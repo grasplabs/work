@@ -93,6 +93,7 @@ import {
   namespace,
   noticeDifference,
   overdue,
+  ownShell,
   parseRegistry,
   pinSchema,
   proposal,
@@ -110,17 +111,6 @@ const ui = path.join(root, "packages", "ui");
 const pinPath = path.join(ui, "damsko.json");
 const localChangesPath = path.join(ui, "local-changes.json");
 const noticePath = path.join(ui, "LICENSE");
-
-/**
- * This process's environment less what a package manager that started it set (Corepack's root,
- * npm's and pnpm's own variables), for a command in another repository that must pick its own.
- */
-const ownShell = (): NodeJS.ProcessEnv =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => name !== "COREPACK_ROOT" && !/^(?:npm|pnpm)_/iu.test(name)
-    )
-  );
 
 const run = async (
   command: string,
@@ -243,7 +233,7 @@ const installInto =
       ["install", "--frozen-lockfile"],
       damsko,
       false,
-      ownShell()
+      ownShell(process.env)
     );
     await run("node", ["scripts/registry-dist.ts", site], damsko);
     const workspace = path.dirname(path.dirname(stage));

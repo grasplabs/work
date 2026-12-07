@@ -16,7 +16,7 @@
   },
   {
     "path": "src/components/command.tsx",
-    "reason": "CommandDialog takes size=\"large\": wider, on the window's middle, its list one height whatever it shows, so the panel holds still while someone types. The onboarding's app search is the step's one question, not a quick jump. The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour. And in a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box.",
+    "reason": "CommandDialog takes size=\"large\": wider, on the window's middle, its list one height whatever it shows, so the panel holds still while someone types. The onboarding's app search is the step's one question, not a quick jump. And in a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box.",
     "since": "2026-11-26"
   },
   {
@@ -51,7 +51,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
+    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X.",
     "since": "2026-11-25"
   },
   {
