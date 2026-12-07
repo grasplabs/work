@@ -384,8 +384,10 @@ export const nativeServer = async (
  * `action` carries (declared-events.ts), in a fresh isolate of
  * `connector`, as `nativeServer` opens one for a call of the action: the
  * egress lets through only the action's routes and a sync's own, with the
- * action's resource's path segment bound to `resource` in each, and adds
- * the connection's credential only where a call's would get it. Both
+ * action's resource's path segment bound to `resource` in each that names
+ * it (one that leaves it out, as the runtime's `ownRouteProblem` allows,
+ * is held to the place by the connector's code alone), and adds the
+ * connection's credential only where a call's would get it. Both
  * close after `timeoutMs`, and it reads answers of `maxBytes` at most.
  */
 export const eventServer = async (

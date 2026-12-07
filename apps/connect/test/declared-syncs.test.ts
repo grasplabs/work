@@ -405,6 +405,68 @@ describe("a declared sync", () => {
     });
   });
 
+  it("sends a sync whose read takes its place in the query on its own route without the place, binds one that names it to the place, and refuses any other, at the egress", async () => {
+    const id = await crmConnected();
+    const searched = {
+      id,
+      connector: "sample-deals",
+      sync: "searched.deals",
+      place: "7",
+    };
+    const pageOf = async (cursor: string | null) => {
+      const mode: "listing" | "changes" =
+        cursor === null ? "listing" : "changes";
+      return syncPollResultSchemaOf({ mode, cursor }).parse(
+        await pollSync(searched, mode, cursor)
+      );
+    };
+    // Through the SDK's API: its own route, the place in the query.
+    const read = await pageOf(null);
+    // Past it, as code that skips the SDK could.
+    const probed = await pageOf(
+      JSON.stringify({
+        probe: [
+          "/api/v2/deals/feed?pipeline_id=7",
+          "/api/v2/pipelines/7/summary",
+          "/api/v2/pipelines/8/summary",
+          "/api/v2/deals/search?pipeline_id=7",
+          "/api/v2/deals/other",
+          "/api/v2/pipelines/7/deals",
+        ],
+      })
+    );
+    expect({
+      read: read.records,
+      probed: probed.records,
+      sent: sent
+        .filter(({ host: to }) => to === sampleDealsHost)
+        .map(({ method, path }) => `${method} ${path}`)
+        .filter((each) => !each.includes("/users/me"))
+        .toSorted(),
+    }).toStrictEqual({
+      read: [{ id: "/api/v2/deals/feed?pipeline_id=7", status: 200 }],
+      probed: [
+        // Its own route without the place: only its code held it.
+        { id: "/api/v2/deals/feed?pipeline_id=7", status: 200 },
+        // Its own route naming the place, to the place.
+        { id: "/api/v2/pipelines/7/summary", status: 200 },
+        // The same, to another place: the egress binds it.
+        { id: "/api/v2/pipelines/8/summary", status: 403 },
+        // Its action's route.
+        { id: "/api/v2/deals/search?pipeline_id=7", status: 200 },
+        // Routes neither it nor its action declares: another tool's too.
+        { id: "/api/v2/deals/other", status: 403 },
+        { id: "/api/v2/pipelines/7/deals", status: 403 },
+      ],
+      sent: [
+        "GET /api/v2/deals/feed?pipeline_id=7",
+        "GET /api/v2/deals/feed?pipeline_id=7",
+        "GET /api/v2/deals/search?pipeline_id=7",
+        "GET /api/v2/pipelines/7/summary",
+      ],
+    });
+  });
+
   it("isn't offered as an event a trigger can listen for", async () => {
     const { id } = await connected();
     const offered = await exports.default.connectionEvents(id);

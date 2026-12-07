@@ -24,7 +24,6 @@ import {
   contentItemParameter,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
-  holdsResourceInPath,
   httpMethods,
   isEventTimestamp,
   maxEventCursorBytes,
@@ -32,6 +31,7 @@ import {
   maxEventIdLength,
   maxPollEvents,
   maxProvenanceItems,
+  ownRouteProblem,
   parameterSegment,
   pathParameters,
   readAs,
@@ -460,13 +460,19 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  * at most its place, the action's resource, and its payload is what each
  * record it reads is, which names the record by its required string `id`.
  * It may declare reads of its own (`routes`), GETs and HEADs on the
- * connector's hosts, each naming the action's resource as its only path
- * parameter where the action has one, so connect's egress holds them to
- * the place as it holds the action's: a poll reaches the action's routes
- * and those. Its permission is still its action's. Where the action has
- * no resource, they name no parameter, and nothing ties them to what the
- * action reads: they are any reads on the connector's hosts that this
- * manifest shows whoever reviews or approves the connector. A sync with a
+ * connector's hosts, naming no path parameter but the action's resource
+ * (`ownRouteProblem`): a poll reaches the action's routes and those, and
+ * its permission is still its action's. Where a route of the action names
+ * its resource in the path, each names it too, so connect's egress holds
+ * them to the place as it holds the action's. Where every route of the
+ * action leaves it out (Google Drive takes a shared drive in the query),
+ * one that leaves it out stays on the action's hosts, and the egress ties
+ * it to neither the place nor the action's paths: the sync's own code
+ * holds it to the place, and this manifest is what whoever reviews or
+ * approves the connector relies on. Where the action has no resource,
+ * they name no parameter, and nothing ties them to what the action reads:
+ * they are any reads on the connector's hosts that this manifest shows
+ * whoever reviews or approves the connector. A sync with a
  * place may say how its places are found (`places`), each then read as a
  * source of its own.
  */
@@ -1172,29 +1178,22 @@ export const connectorManifestSchema = z
         const read = Object.hasOwn(actions, action)
           ? actions[action]
           : undefined;
-        const resource = read?.resource ?? null;
-        const heldInPath =
-          resource !== null &&
-          holdsResourceInPath(
-            (read?.routes ?? []).map(({ path }) => path),
-            resource
-          );
-        return routes.every(({ path }) => {
-          const parameters = pathParameters(path);
-          return (
-            parameters.every((each) => each === resource) &&
-            (parameters.length > 0 || !heldInPath)
-          );
-        });
+        const held = {
+          resource: read?.resource ?? null,
+          routes: read?.routes ?? [],
+        };
+        return routes.every(
+          (route) => ownRouteProblem(held, route) === undefined
+        );
       }),
     // The egress binds that parameter to the place a poll is sent, as it
-    // binds the action's, and nothing else: a route with another would
-    // reach anything there, and one without it, of an action the egress
-    // holds to its resource by the path, would reach past what the
-    // action can. An action that takes its resource elsewhere (Google
-    // Drive's, in the query) is held to it by its own code, and the
-    // sync's routes need not name it.
-    "A sync's own routes name no path parameter but its read action's resource, and name it wherever a route of that action does in its path"
+    // binds the action's, and nothing else (`ownRouteProblem`): a route
+    // with another would reach anything there, and one without it, of an
+    // action the egress holds to its resource by the path, would reach
+    // past what the action can. An action that takes its resource
+    // elsewhere (Google Drive's, in the query) is held to it by its own
+    // code, and the sync's routes may leave it out on the action's hosts.
+    "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts"
   )
   .refine(
     ({ actions, events = {} }) =>
