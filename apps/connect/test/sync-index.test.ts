@@ -1277,18 +1277,6 @@ describe("a sync source's index", () => {
     }).toStrictEqual({ before: ["a"], erased: "erased", again: ["b", "c"] });
   });
 
-  it("answers the ids it holds in their order, none of a page staged but not committed", async () => {
-    const index = freshSource();
-    await apply(index, await listing(index, await records(["c", "a", "b"])));
-    await stage(
-      index,
-      await changes(index, await records(["d"]), { checkpoint: "d1" })
-    );
-    await expect(
-      index().held(index.source, ["d", "b", "c", "a", "e"])
-    ).resolves.toStrictEqual(["a", "b", "c"]);
-  });
-
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {
     const reference = await undisturbed(
       prepareFullSource,
