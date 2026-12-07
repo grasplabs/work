@@ -23504,6 +23504,10 @@ msgstr "Votre entretien est déjà ouvert dans une autre fenêtre. Fermez-le là
 msgid "Your interview isn't open yet. Come back to this link once it is."
 msgstr "Votre entretien n’est pas encore ouvert. Revenez sur ce lien dès qu’il le sera."
 
+#: src/interview/page.tsx
+msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
+msgstr "Votre entretien n’est pas encore enregistré, vos mots n’ont donc pas été envoyés. Réessayez dans un instant."
+
 #: src/onboarding/language-cards.tsx
 msgid "Your language"
 msgstr "Votre langue"

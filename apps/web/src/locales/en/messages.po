@@ -23504,6 +23504,10 @@ msgstr "Your interview is already open in another window. Close it there, then t
 msgid "Your interview isn't open yet. Come back to this link once it is."
 msgstr "Your interview isn't open yet. Come back to this link once it is."
 
+#: src/interview/page.tsx
+msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
+msgstr "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
+
 #: src/onboarding/language-cards.tsx
 msgid "Your language"
 msgstr "Your language"
