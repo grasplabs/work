@@ -13,7 +13,14 @@ import { peopleIn } from "./people.ts";
 
 const TOGGLE = "Show or hide the sidebar";
 
-const sidebarOf = (page: Page) =>
+/**
+ * The sidebar in every state. Folded away it is inert, out of a screen
+ * reader's reach, so its role finds it only while it is open.
+ */
+const sidebarOf = (page: Page) => page.locator('[data-slot="sidebar"]');
+
+/** The sidebar's landmark, as a screen reader finds it: only while open. */
+const landmarkOf = (page: Page) =>
   page.getByRole("complementary", { name: "Sidebar" });
 
 /** The keys as the trigger names them ("Meta+B" on a Mac, "Control+B" elsewhere), pressed. */
@@ -23,16 +30,55 @@ const pressKeys = async (page: Page, trigger: Locator) => {
   await page.keyboard.press(keys?.replace(/B$/u, "b") ?? "");
 };
 
-/** Every motion in the sidebar held `ms` after the press that started it. */
-const holdAt = async (sidebar: Locator, ms: number) =>
+/**
+ * Presses with `press` and holds every motion of the sidebar `ms` in, from
+ * the first frame of the transition the press starts: the hold is set in
+ * the page before the press, so no round trip to the page can come after
+ * the motion has run, on a loaded machine too. Waits until `settled` (the
+ * state the press leads to) is drawn and the hold has been taken, and
+ * returns how many motions it held. A hold the press never took is taken
+ * down again.
+ */
+const pressHeldAt = async (
+  sidebar: Locator,
+  ms: number,
+  press: () => Promise<void>,
+  settled: () => Promise<void>
+): Promise<number> => {
   await sidebar.evaluate((node, at) => {
-    const running = node.getAnimations({ subtree: true });
-    for (const animation of running) {
-      animation.pause();
-      animation.currentTime = at;
-    }
-    return running.length;
+    const hold = () => {
+      const running = node.getAnimations({ subtree: true });
+      for (const animation of running) {
+        animation.pause();
+        animation.currentTime = at;
+      }
+      Reflect.set(node, "heldMotions", running.length);
+    };
+    node.addEventListener("transitionrun", hold, { once: true });
+    node.addEventListener(
+      "drophold",
+      () => {
+        node.removeEventListener("transitionrun", hold);
+      },
+      { once: true }
+    );
   }, ms);
+  const heldNow = async () =>
+    await sidebar.evaluate((node) =>
+      Number(Reflect.get(node, "heldMotions") ?? 0)
+    );
+  try {
+    await press();
+    await settled();
+    await expect.poll(heldNow).toBeGreaterThan(0);
+    return await heldNow();
+  } finally {
+    await sidebar.evaluate((node) => {
+      node.dispatchEvent(new Event("drophold"));
+      Reflect.deleteProperty(node, "heldMotions");
+    });
+  }
+};
 
 const finishMotion = async (sidebar: Locator) => {
   await sidebar.evaluate((node) => {
@@ -60,7 +106,8 @@ test("a person folds the sidebar away and opens it by its triggers and its keys,
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   const sidebar = sidebarOf(page);
-  const own = sidebar.getByRole("button", { name: TOGGLE });
+  // Its own trigger, read only while it is open.
+  const own = landmarkOf(page).getByRole("button", { name: TOGGLE });
   const bar = page.getByRole("main").getByRole("button", { name: TOGGLE });
   await expect(own).toHaveAttribute("aria-expanded", "true");
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
@@ -98,16 +145,27 @@ test("folding away, the sidebar is out of reach from the press: Tab while the pa
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   const sidebar = sidebarOf(page);
-  const row = sidebar
+  const open = landmarkOf(page);
+  const own = open.getByRole("button", { name: TOGGLE });
+  await open
     .getByRole("navigation", { name: "Main" })
     .getByRole("link")
-    .first();
-  await row.focus();
-  await pressKeys(page, sidebar.getByRole("button", { name: TOGGLE }));
+    .first()
+    .focus();
   // Still in sight as the page glides over it, 40 ms in, and Tab pressed then.
-  expect(await holdAt(sidebar, 40)).toBeGreaterThan(0);
+  const held = await pressHeldAt(
+    sidebar,
+    40,
+    async () => {
+      await pressKeys(page, own);
+    },
+    async () => {
+      await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+    }
+  );
+  expect(held).toBeGreaterThan(0);
   await page.keyboard.press("Tab");
-  expect(await focusIs(page)).not.toBe("sidebar");
+  expect(await focusIs(page)).toBe("page");
   await finishMotion(sidebar);
   await expect(sidebar).toHaveAttribute("data-state", "collapsed");
   expect(await focusIs(page)).toBe("page");
@@ -121,7 +179,7 @@ test("with reduced motion the sidebar folds and opens at once", async ({
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const sidebar = sidebarOf(page);
-  const own = sidebar.getByRole("button", { name: TOGGLE });
+  const own = landmarkOf(page).getByRole("button", { name: TOGGLE });
   // The fold's own time, and what of the sidebar moves: its transitions,
   // a colour easing aside.
   const fold = async () =>
