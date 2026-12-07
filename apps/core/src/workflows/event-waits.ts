@@ -22,6 +22,7 @@ import {
   uuidFromHash,
 } from "../audit-outbox.ts";
 import {
+  auditOutbox,
   eventSources,
   eventWaitRefusals,
   eventWaits,
@@ -187,12 +188,17 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   is marked so (`handed_at`), and never let go after, so a later wait
 //   never takes it again, and a wait handed one event takes no other. A
 //   take holds its wait from the insert that makes it, while it is being
-//   handed too: no other event's take, live or kept, deletes it (a
-//   delivery still handing it would hand the wait a second event). One a
-//   hand-off left behind, core cut off past it, holds the wait for that
-//   event, handed as it is delivered again, or until the sweep deletes
-//   it a day on (`sweepEventWaits`), as long as connect keeps one it put
-//   off to deliver again. A
+//   handed too, and only its holder (`holder`, a delivery's own, a wait's
+//   claim's per wait) hands it or lets it go, while its hold lasts
+//   (`held_until`, `takeHoldMs`): no other hand-off of it, nor any other
+//   event's take, live or kept, deletes it (a delivery still handing it
+//   would hand the wait a second event), and one that meets it held tries
+//   again later. One a hand-off left behind, core cut off past it, holds
+//   the wait until its hold is over; then the next hand-off of it takes it
+//   over only while what the run's binding requires still holds, read in
+//   the statement that does, and deletes it otherwise, and another
+//   event's deletes it, unhanded. The sweep deletes what is left a day on
+//   (`sweepEventWaits`). A
 //   wait refused for a reason that can't change (`waitRefusals`, its run
 //   ended) goes in the batch that audits its refusal, so no delivery
 //   tries it again; one refused for the event's own reason keeps waiting,
@@ -1152,36 +1158,104 @@ const auditedIfFull = async (env: Env, origin: string): Promise<void> => {
 };
 
 /**
- * Records that `wait` takes event `eventId` (kept or not), only while
- * `requires` holds, in the one conditional insert that records it, and
- * only if its run took it at no other wait and the wait took no other
- * kept event: `taken` when this wait has it (now, or from a try before),
- * `elsewhere` when its run or the wait took another, `denied` when
- * `requires` didn't hold. Any take at the wait holds it from the insert
- * that makes it (one take a wait, `kept_event_takes_wait`), one in flight
- * too: a take of an event that isn't kept is let go once its hand-off
- * comes to anything but handing it or trying again (`handedLive`), and
- * one a hand-off that never finished left behind holds the wait until
- * that event is delivered again and handed, or the sweep deletes it
- * (`sweepEventWaits`). Never deleted for another event's take: its
- * delivery may still be handing it, and the wait would take two.
+ * How long a take is held for the hand-off that made it or took it over
+ * (`kept_event_takes.holder`, `held_until`): until it is handed, only its
+ * holder hands its event or lets it go, and another meeting it held tries
+ * again later (`held`), so no hand-off lets go of a take another is still
+ * handing. Far past what a hand-off's few calls take; a holder cut off
+ * holds the wait that long, then the next to come takes the take over or
+ * deletes it, reading again what taking it requires.
+ */
+const takeHoldMs = 5 * 60_000;
+
+/** That a take's hold is over, its holder done with it or cut off: SQL on `kept_event_takes`. */
+const holdOverSql = (now: number): SQL =>
+  sql`(${keptEventTakes.heldUntil} IS NULL OR ${keptEventTakes.heldUntil} <= ${now})`;
+
+/** What a take came to: see `takes`. */
+type Took = "taken" | "handed" | "held" | "elsewhere" | "denied";
+
+/** What a take that is there is, for `holder`. */
+const tookOf = (
+  take: { handedAt: Date | null; holder: string | null },
+  holder: string
+): "taken" | "handed" | "held" => {
+  if (take.handedAt !== null) {
+    return "handed";
+  }
+  return take.holder === holder ? "taken" : "held";
+};
+
+/**
+ * Takes event `eventId` (kept or not) for `wait`, held by `holder`, only
+ * while `requires` holds, read in each statement that makes or keeps the
+ * take, and only if its run took it at no other wait and the wait took
+ * no other event: `taken` when `holder` holds this wait's take of it now,
+ * `handed` when it was handed to the run already, `held` when another
+ * hand-off holds it, `elsewhere` when its run or the wait took another,
+ * `denied` when `requires` didn't hold. In the same batch, a take whose
+ * hold is over and that was never handed is taken over while `requires`
+ * holds, and deleted otherwise, as is one of another event at the wait:
+ * nobody hands it, and the wait would take nothing more. A take held or
+ * handed is never deleted for another: its hand-off may still be handing
+ * it, and the wait would take two.
  */
 const takes = async (
   env: Env,
   eventId: string,
   wait: { runId: string; step: string },
-  requires: SQL
-): Promise<"taken" | "elsewhere" | "denied"> => {
+  requires: SQL,
+  holder: string
+): Promise<Took> => {
   const db = drizzle(env.DB);
-  await db
-    .insert(keptEventTakes)
-    .select(
-      sql`SELECT ${eventId}, ${wait.runId}, ${wait.step}, ${Date.now()}, NULL
-        WHERE ${requires}`
-    )
-    .onConflictDoNothing();
+  const now = Date.now();
+  const unheld = and(
+    eq(keptEventTakes.runId, wait.runId),
+    isNull(keptEventTakes.handedAt),
+    holdOverSql(now)
+  );
+  await db.batch([
+    db
+      .delete(keptEventTakes)
+      .where(
+        and(
+          unheld,
+          or(
+            and(
+              eq(keptEventTakes.step, wait.step),
+              ne(keptEventTakes.eventId, eventId)
+            ),
+            and(eq(keptEventTakes.eventId, eventId), sql`NOT (${requires})`)
+          )
+        )
+      ),
+    db
+      .insert(keptEventTakes)
+      .select(
+        sql`SELECT ${eventId}, ${wait.runId}, ${wait.step}, ${now}, NULL,
+          ${holder}, ${now + takeHoldMs}
+          WHERE ${requires}`
+      )
+      .onConflictDoNothing(),
+    db
+      .update(keptEventTakes)
+      .set({ holder, heldUntil: new Date(now + takeHoldMs) })
+      .where(
+        and(
+          unheld,
+          eq(keptEventTakes.eventId, eventId),
+          eq(keptEventTakes.step, wait.step),
+          requires
+        )
+      ),
+  ]);
   const found = await db
-    .select({ eventId: keptEventTakes.eventId, step: keptEventTakes.step })
+    .select({
+      eventId: keptEventTakes.eventId,
+      step: keptEventTakes.step,
+      handedAt: keptEventTakes.handedAt,
+      holder: keptEventTakes.holder,
+    })
     .from(keptEventTakes)
     .where(
       and(
@@ -1192,25 +1266,26 @@ const takes = async (
         )
       )
     );
-  if (
-    found.some((take) => take.eventId === eventId && take.step === wait.step)
-  ) {
-    return "taken";
+  const own = found.find(
+    (take) => take.eventId === eventId && take.step === wait.step
+  );
+  if (own !== undefined) {
+    return tookOf(own, holder);
   }
   return found.length > 0 ? "elsewhere" : "denied";
 };
 
 /**
- * Lets `runId` take event `eventId` at a later wait, as it couldn't now:
- * unless it was handed to the run meanwhile (`handed_at`, read in the
- * statement that lets go), by a delivery of it again while its wait
- * claimed it, which would leave a later wait taking it a second time
- * rather than the event it waits for.
+ * Lets `runId` take event `eventId` at a later wait, as it couldn't now,
+ * once `holder`'s hand-off of it came to nothing: only while `holder`
+ * holds it and it wasn't handed (`handed_at`), read in the statement that
+ * lets go, so no hand-off lets go of a take another holds or handed.
  */
 const letGo = async (
   env: Env,
   eventId: string,
-  runId: string
+  runId: string,
+  holder: string
 ): Promise<void> => {
   await drizzle(env.DB)
     .delete(keptEventTakes)
@@ -1218,25 +1293,33 @@ const letGo = async (
       and(
         eq(keptEventTakes.eventId, eventId),
         eq(keptEventTakes.runId, runId),
+        eq(keptEventTakes.holder, holder),
         isNull(keptEventTakes.handedAt)
       )
     );
 };
 
 /**
- * Deletes `runId`'s take of event `eventId`, which isn't kept, once its
- * hand-off came to anything but handing it: the same delivery again takes
- * and hands it again (`handedLive`).
+ * Ends `holder`'s hold of `runId`'s take of event `eventId`, its hand-off
+ * to be tried again: the take stays, unhanded, and the next hand-off to
+ * come takes it over or deletes it (`takes`, `claimKept`).
  */
-const released = async (
+const heldNoMore = async (
   env: Env,
   eventId: string,
-  runId: string
+  runId: string,
+  holder: string
 ): Promise<void> => {
   await drizzle(env.DB)
-    .delete(keptEventTakes)
+    .update(keptEventTakes)
+    .set({ heldUntil: null })
     .where(
-      and(eq(keptEventTakes.eventId, eventId), eq(keptEventTakes.runId, runId))
+      and(
+        eq(keptEventTakes.eventId, eventId),
+        eq(keptEventTakes.runId, runId),
+        eq(keptEventTakes.holder, holder),
+        isNull(keptEventTakes.handedAt)
+      )
     );
 };
 
@@ -1263,18 +1346,17 @@ const triedNow = async (
  * Takes live `event` for `wait` and hands it to its run: only while
  * `also` holds (when given) and what the run's binding requires of it
  * does (`takingSql`), both read in the statement that takes it (`takes`).
- * One that isn't kept (`keeps`) keeps its take once handed, so the wait
- * takes one event, as a kept one's does, and while it is to be tried
- * again (`retry`); one otherwise not handed is let go, as nothing else
- * could take it after: the same delivery again takes and hands it again. What came of it: `skipped` when its run or the wait
- * took another already.
+ * Its take, kept or not, stays once handed, so the wait takes one event,
+ * and while it is to be tried again (`retry`), held no more; one
+ * otherwise not handed is let go. What came of it: `skipped` when its
+ * run or the wait took another already, `retry` too while another
+ * hand-off of it holds the wait.
  */
 const handedLive = async (
   env: Env,
   wait: Waiting,
   event: Outside,
-  also: SQL | undefined,
-  keeps: boolean
+  also: SQL | undefined
 ): Promise<"taken" | Refusal | "retry" | "stale" | "skipped"> => {
   const taken: Taken = {
     same: event.same,
@@ -1314,14 +1396,26 @@ const handedLive = async (
     return await refused(env, wait, taken, parts);
   }
   const requires = sql`${parts.grant} AND ${parts.approval} AND ${parts.consent} AND ${parts.live}`;
+  // This hand-off's own: only it hands the take it holds or lets it go.
+  const holder = crypto.randomUUID();
   const took = await takes(
     env,
     event.same,
     wait,
-    also === undefined ? requires : sql`${also} AND ${requires}`
+    also === undefined ? requires : sql`${also} AND ${requires}`,
+    holder
   );
   if (took === "elsewhere") {
     return "skipped";
+  }
+  if (took === "handed") {
+    // A delivery of it before handed it to this wait.
+    return "taken";
+  }
+  if (took === "held") {
+    // Another hand-off of it holds the wait: it hands it, or lets it go
+    // and this one is tried again.
+    return "retry";
   }
   if (took === "denied") {
     // Its secret changed under it, or what the run's binding requires
@@ -1335,20 +1429,16 @@ const handedLive = async (
       : await refused(env, wait, taken, why);
   }
   const outcome = await handed(env, run, wait, taken);
-  if (!keeps) {
-    // Handed, its take holds the wait (`handed_at`), so no other event is
-    // handed to it after; one to try again stays, unhanded, holding the
-    // wait, so the same delivery again tries this wait after those it
-    // never tried (`routeEvent`) and hands it (`takes`); otherwise it
-    // goes.
-    if (outcome !== "taken" && outcome !== "retry") {
-      await released(env, event.same, wait.runId);
-    }
-  } else if (outcome !== "taken" && outcome !== "retry") {
-    await letGo(env, event.same, wait.runId);
-  }
+  // Handed, its take holds the wait (`handed_at`), so no other event is
+  // handed to it after. One to try again stays, unhanded and held no
+  // more, so the same delivery again takes it over (`takes`) after the
+  // waits it never tried (`routeEvent`), unless another event took the
+  // wait meanwhile. Otherwise it goes, kept or not.
   if (outcome === "retry") {
+    await heldNoMore(env, event.same, wait.runId, holder);
     await triedNow(env, wait);
+  } else if (outcome !== "taken") {
+    await letGo(env, event.same, wait.runId, holder);
   }
   return outcome;
 };
@@ -1468,11 +1558,9 @@ const handedToEach = async (
   event: Outside,
   {
     also,
-    keeps,
     plainOf,
   }: {
     also: SQL | undefined;
-    keeps: boolean;
     plainOf: ReadonlyMap<string, string>;
   }
 ): Promise<string[] | "stale"> => {
@@ -1489,8 +1577,7 @@ const handedToEach = async (
         env,
         { ...wait, matchHash: plainOf.get(wait.matchHash) ?? wait.matchHash },
         event,
-        also,
-        keeps
+        also
       );
     } catch (error) {
       // This run's hand-off failed: the others still get it.
@@ -1566,12 +1653,15 @@ const waitingFor = async (
             AND ${keptEventTakes.runId} = ${eventWaits.runId}
             AND (${keptEventTakes.handedAt} IS NOT NULL
               OR ${keptEventTakes.step} <> ${eventWaits.step}))`,
-        // A wait that holds another event, handed or being handed
-        // (`takes`), so it takes this one never.
+        // A wait that holds another event, handed or held by its
+        // hand-off (`takes`), so it takes this one never. One whose take
+        // nobody holds any more is tried: its take goes (`takes`).
         sql`NOT EXISTS (SELECT 1 FROM ${keptEventTakes}
           WHERE ${keptEventTakes.runId} = ${eventWaits.runId}
             AND ${keptEventTakes.step} = ${eventWaits.step}
-            AND ${keptEventTakes.eventId} <> ${event.same})`,
+            AND ${keptEventTakes.eventId} <> ${event.same}
+            AND NOT (${keptEventTakes.handedAt} IS NULL
+              AND ${holdOverSql(Date.now())}))`,
         // A wait that refused it, for a reason of its own (`refused`).
         notRefusedSql(
           event.same,
@@ -1655,7 +1745,6 @@ const routeEvent = async (
   const { waits, bound } = await waitingFor(env, event, hashes, bounded);
   const outcomes = await handedToEach(env, waits.slice(0, bound), event, {
     also,
-    keeps,
     plainOf,
   });
   if (outcomes === "stale") {
@@ -1871,16 +1960,29 @@ const claimTries = 8;
 const claimsMax = claimTries + 64;
 
 /**
+ * The holder of the takes wait `step` of run `runId` claims
+ * (`claimKept`): the wait's own, the same for each try of its step, so a
+ * try again after one cut off goes on with what that one held.
+ */
+const claimHolderOf = (runId: string, step: string): string =>
+  JSON.stringify(["claim", runId, step]);
+
+/**
  * The kept event `wait` takes (from `origin`, of one of `types`, matching
  * its hash, one its run took at no other wait and didn't send itself,
  * that this wait didn't refuse (`event_wait_refusals`) nor pass over now
- * (`passed`), its origin live, what the run's binding requires of it
- * holding, its connection not stopped included: `takingSql`), recorded
- * in one conditional insert (`kept_event_takes`): the one it took already
- * if it did (a try of its step again, or handed live), so it takes at
- * most one; none when there is none, or the wait holds an event it
- * couldn't keep, a delivery handing it (`takes`). Other runs take it all
- * the same.
+ * (`passed`), unexpired, its origin live, what the run's binding requires
+ * of it holding, its connection not stopped included: `takingSql`),
+ * recorded in one conditional insert (`kept_event_takes`), held by the
+ * wait's claim (`holder`): the one it holds already if it does (a try of
+ * its step again), so it takes at most one; none when there is none;
+ * `handed` when the wait was handed an event already, `held` when another
+ * hand-off holds its take (a delivery handing it live), which hands it or
+ * lets it go. In the same batch, a take at the wait that nobody holds any
+ * more and was never handed goes, and so does one the claim holds that it
+ * may no longer take (expired, its origin stopped, what the binding
+ * requires gone), read again in that statement: it is never handed. Other
+ * runs take it all the same.
  */
 const claimKept = async (
   env: Env,
@@ -1890,8 +1992,9 @@ const claimKept = async (
   keyHash: string,
   types: readonly string[],
   /** Those this wait found no payload for as it entered (`enterMatchWait`). */
-  passed: readonly string[]
-): Promise<Claimed | undefined> => {
+  passed: readonly string[],
+  holder: string
+): Promise<Claimed | "handed" | "held" | undefined> => {
   const db = drizzle(env.DB);
   const { runId } = wait.run;
   const now = Date.now();
@@ -1899,36 +2002,75 @@ const claimKept = async (
   if (typeof requires === "string") {
     return undefined;
   }
-  await db
-    .insert(keptEventTakes)
-    .select(
-      sql`SELECT event.id, ${runId}, ${wait.step}, ${now}, NULL
-      FROM ${keptEvents} AS event
-      JOIN ${keptEventKeys} AS keyed ON keyed.event_id = event.id
-      WHERE event.origin = ${origin}
-        AND ${inList(sql`event.event_type`, types)}
-        AND keyed.match_hash = ${keyHash}
-        AND event.expires_at > ${now}
-        AND event.stamped_run IS NOT ${runId}
-        AND ${originLiveSql(origin)}
-        AND ${notRefusedSql(sql`event.id`, sql`${runId}`, sql`${wait.step}`)}
-        AND NOT ${inList(sql`event.id`, passed)}
-        AND ${requires}
-        AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes} AS taken
-          WHERE taken.event_id = event.id AND taken.run_id = ${runId})
-      ORDER BY event.received_at, event.id
-      LIMIT 1`
-    )
-    .onConflictDoNothing();
-  const [claimed] = await db
-    .select({ event: keptEvents })
+  // What this wait may take of kept `event` (SQL naming it so) now.
+  const mayTake = sql`event.expires_at > ${now}
+    AND event.stamped_run IS NOT ${runId}
+    AND ${originLiveSql(origin)}
+    AND ${notRefusedSql(sql`event.id`, sql`${runId}`, sql`${wait.step}`)}
+    AND ${requires}`;
+  await db.batch([
+    db.delete(keptEventTakes).where(
+      and(
+        eq(keptEventTakes.runId, runId),
+        eq(keptEventTakes.step, wait.step),
+        isNull(keptEventTakes.handedAt),
+        or(
+          and(holdOverSql(now), sql`${keptEventTakes.holder} IS NOT ${holder}`),
+          and(
+            or(eq(keptEventTakes.holder, holder), holdOverSql(now)),
+            sql`NOT EXISTS (SELECT 1 FROM ${keptEvents} AS event
+                WHERE event.id = ${keptEventTakes.eventId} AND ${mayTake})`
+          )
+        )
+      )
+    ),
+    db
+      .insert(keptEventTakes)
+      .select(
+        sql`SELECT event.id, ${runId}, ${wait.step}, ${now}, NULL, ${holder},
+          ${now + takeHoldMs}
+        FROM ${keptEvents} AS event
+        JOIN ${keptEventKeys} AS keyed ON keyed.event_id = event.id
+        WHERE event.origin = ${origin}
+          AND ${inList(sql`event.event_type`, types)}
+          AND keyed.match_hash = ${keyHash}
+          AND ${mayTake}
+          AND NOT ${inList(sql`event.id`, passed)}
+          AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes} AS taken
+            WHERE taken.event_id = event.id AND taken.run_id = ${runId})
+        ORDER BY event.received_at, event.id
+        LIMIT 1`
+      )
+      .onConflictDoNothing(),
+    db
+      .update(keptEventTakes)
+      .set({ heldUntil: new Date(now + takeHoldMs) })
+      .where(
+        and(
+          eq(keptEventTakes.runId, runId),
+          eq(keptEventTakes.step, wait.step),
+          eq(keptEventTakes.holder, holder),
+          isNull(keptEventTakes.handedAt)
+        )
+      ),
+  ]);
+  const [take] = await db
+    .select({
+      event: keptEvents,
+      handedAt: keptEventTakes.handedAt,
+      holder: keptEventTakes.holder,
+    })
     .from(keptEventTakes)
-    .innerJoin(keptEvents, eq(keptEvents.id, keptEventTakes.eventId))
+    .leftJoin(keptEvents, eq(keptEvents.id, keptEventTakes.eventId))
     .where(
       and(eq(keptEventTakes.runId, runId), eq(keptEventTakes.step, wait.step))
     )
     .limit(1);
-  return claimed?.event;
+  if (take === undefined) {
+    return undefined;
+  }
+  const took = tookOf(take, holder);
+  return took === "taken" ? (take.event ?? undefined) : took;
 };
 
 /**
@@ -2031,6 +2173,93 @@ const originOfBinding = async (
 };
 
 /**
+ * Hands `wait`, entered, the kept events of its match it may take
+ * (`claimKept`), one after another, until one is taken, the wait has its
+ * event or another hand-off holds it, its run went or refused the wait,
+ * or `claimTries` were tried: one whose payload is gone passed over, one
+ * its run refuses let go, for its next wait.
+ */
+const handKept = async (
+  env: Env,
+  wait: MatchWait,
+  {
+    origin,
+    keyHash,
+    types,
+  }: { origin: string; keyHash: string; types: readonly string[] }
+): Promise<void> => {
+  const waiting: Waiting = {
+    workflowId: wait.run.workflowId,
+    runId: wait.run.runId,
+    step: wait.step,
+    binding: wait.binding,
+    matchHash: wait.matchHash,
+  };
+  let tried = 0;
+  const passed: string[] = [];
+  const holder = claimHolderOf(wait.run.runId, wait.step);
+  for (let claims = 0; tried < claimTries && claims < claimsMax; claims += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one kept event after another
+    const claimed = await claimKept(
+      env,
+      wait,
+      origin,
+      keyHash,
+      types,
+      passed,
+      holder
+    );
+    if (claimed === undefined || claimed === "handed" || claimed === "held") {
+      // Nothing to claim; or the wait has its event, or a hand-off holding
+      // it hands it or lets it go.
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const data = await payloadOf(env, claimed);
+    if (data === undefined) {
+      // No payload: past its day, or not written yet (its delivery kept it
+      // in D1 and writes the owner's object next, or failed to and is
+      // delivered again). Let go and passed over here, not one of its
+      // tries, and nothing recorded: the delivery that writes its payload
+      // finds this wait registered and hands it live.
+      log.warn("workflow.kept_payload_gone", {
+        run: wait.run.runId,
+        delivery: claimed.id,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await letGo(env, claimed.id, wait.run.runId, holder);
+      passed.push(claimed.id);
+      continue;
+    }
+    tried += 1;
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const outcome = await handed(env, wait.run, waiting, {
+      same: claimed.id,
+      origin: claimed.origin,
+      type: claimed.eventType,
+      data: z.json().parse(JSON.parse(data)),
+      owner: claimed.ownerId,
+    });
+    if (outcome === "retry") {
+      throw new Error(`Run ${wait.run.runId} couldn't take its kept event now`);
+    }
+    if (outcome === "taken") {
+      return;
+    }
+    // One its run can't take is let go, for its next wait.
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await letGo(env, claimed.id, wait.run.runId, holder);
+    if (outcome === "run_ended" || waitRefusals.has(outcome)) {
+      // Its run went, or the wait was removed (`refused`): nothing kept is
+      // handed to it now.
+      return;
+    }
+    // The event's own refusal, recorded (`refused`): this wait goes on to
+    // the next kept event of its match.
+  }
+};
+
+/**
  * Reaches `wait` (until `until`, its deadline): registers it for the
  * events of its match (`event_waits`), then takes the oldest kept event
  * of its match its run hasn't taken, if any (`claimKept`), and hands it to
@@ -2117,64 +2346,7 @@ export const enterMatchWait = async (
   if (first !== undefined) {
     await db.batch([first, ...rest]);
   }
-  const waiting: Waiting = {
-    workflowId: wait.run.workflowId,
-    runId: wait.run.runId,
-    step: wait.step,
-    binding: wait.binding,
-    matchHash: wait.matchHash,
-  };
-  let tried = 0;
-  const passed: string[] = [];
-  for (let claims = 0; tried < claimTries && claims < claimsMax; claims += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one kept event after another
-    const claimed = await claimKept(env, wait, origin, keyHash, types, passed);
-    if (claimed === undefined) {
-      return;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    const data = await payloadOf(env, claimed);
-    if (data === undefined) {
-      // No payload: past its day, or not written yet (its delivery kept it
-      // in D1 and writes the owner's object next, or failed to and is
-      // delivered again). Let go and passed over here, not one of its
-      // tries, and nothing recorded: the delivery that writes its payload
-      // finds this wait registered and hands it live.
-      log.warn("workflow.kept_payload_gone", {
-        run: wait.run.runId,
-        delivery: claimed.id,
-      });
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await letGo(env, claimed.id, wait.run.runId);
-      passed.push(claimed.id);
-      continue;
-    }
-    tried += 1;
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    const outcome = await handed(env, wait.run, waiting, {
-      same: claimed.id,
-      origin: claimed.origin,
-      type: claimed.eventType,
-      data: z.json().parse(JSON.parse(data)),
-      owner: claimed.ownerId,
-    });
-    if (outcome === "retry") {
-      throw new Error(`Run ${wait.run.runId} couldn't take its kept event now`);
-    }
-    if (outcome === "taken") {
-      return;
-    }
-    // One its run can't take is let go, for its next wait.
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await letGo(env, claimed.id, wait.run.runId);
-    if (outcome === "run_ended" || waitRefusals.has(outcome)) {
-      // Its run went, or the wait was removed (`refused`): nothing kept is
-      // handed to it now.
-      return;
-    }
-    // The event's own refusal, recorded (`refused`): this wait goes on to
-    // the next kept event of its match.
-  }
+  await handKept(env, wait, { origin, keyHash, types });
 };
 
 /** Ends wait `step` of run `runId`: it takes no event of its match more. */
@@ -2374,34 +2546,56 @@ const sweptBatch = async (env: Env, now: Date): Promise<number> => {
     return 0;
   }
   const ids = due.map(({ id }) => id);
-  // Untaken events, by what the audit log names their origin by (a
-  // connection's parts together); a personal connection's never.
-  const untaken = new Map<string, { origin: string; events: number }>();
-  for (const { origin, taken, ownerId } of due) {
-    if (taken === 0 && ownerId === null) {
+  // The origins of shared connections' and sources' events, by what the
+  // audit log names them by (a connection's parts together); a personal
+  // connection's never.
+  const audited = new Map<string, string[]>();
+  for (const { origin, ownerId } of due) {
+    if (ownerId === null) {
       const { target } = auditedAs(origin);
       const key = `${target.type}:${target.id}`;
-      const counted = untaken.get(key) ?? { origin, events: 0 };
-      untaken.set(key, { origin, events: counted.events + 1 });
+      const origins = audited.get(key) ?? [];
+      audited.set(
+        key,
+        origins.includes(origin) ? origins : [...origins, origin]
+      );
     }
   }
-  const audits = await Promise.all(
-    [...untaken.values()].map(async ({ origin, events }) => {
-      const { prefix, target } = auditedAs(origin);
-      return await onceEventOf(
+  const events = await Promise.all(
+    [...audited.values()].map(async (origins) => {
+      const { prefix, target } = auditedAs(origins[0] ?? "");
+      const event = await onceEventOf(
         `${prefix}.kept_expired`,
         `${now.toISOString()}:${ids[0] ?? ""}`,
         target,
-        { events }
+        { events: 0 }
       );
+      return { id: event.id, event: JSON.stringify(event), origins };
     })
   );
+  // Each origin's event counts, as the batch runs and before it deletes
+  // them, the events still due that no run took: what the read above saw
+  // may have changed since. None, and it isn't recorded.
+  const audits = db.insert(auditOutbox).select(
+    sql`SELECT id, json_set(event, '$.detail.events', events), ${now.getTime()}
+      FROM (SELECT audit.value ->> 'id' AS id, audit.value ->> 'event' AS event,
+          (SELECT count(*) FROM ${keptEvents}
+            WHERE ${inList(keptEvents.id, ids)}
+              AND ${keptEvents.origin} IN (SELECT value
+                FROM json_each(audit.value -> 'origins'))
+              AND ${keptEvents.ownerId} IS NULL
+              AND ${dueSql}
+              AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes}
+                WHERE ${keptEventTakes.eventId} = ${keptEvents.id})) AS events
+        FROM json_each(${JSON.stringify(events)}) AS audit)
+      WHERE events > 0 AND id NOT IN (SELECT ${auditOutbox.id} FROM ${auditOutbox})`
+  );
   const results = await auditedBatch(env, db, [
+    audits,
     ...keptDeleted(db, ids, dueSql ?? sql`0`),
-    ...audits.map((event) => onceIn(db, event)),
   ]);
   // `keptDeleted`'s last statement: the events it deleted.
-  await payloadsDeleted(env, results[3]);
+  await payloadsDeleted(env, results[4]);
   return due.length;
 };
 

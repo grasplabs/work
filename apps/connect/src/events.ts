@@ -673,9 +673,10 @@ export const connectionEvents = async (
 /**
  * Whether connect would listen for `type` on `part` of connection
  * `connectionId` (null: all of it), as a listener there that it allows
- * otherwise (`ConnectApi.listensOn`): the type's sources may be that part
- * (`fitsSource`, as `mayListen` asks, a sync's places picked now
- * included). False for anything connect doesn't know.
+ * otherwise (`ConnectApi.listensOn`): a connection not disconnected,
+ * whose type's sources may be that part (`fitsSource`, as `mayListen`
+ * asks, a sync's places picked now included). False for anything connect
+ * doesn't know.
  */
 export const listensOn = async (
   env: Env,
@@ -697,6 +698,7 @@ export const listensOn = async (
   return (
     listened !== undefined &&
     connection !== undefined &&
+    connection.status !== "disconnected" &&
     fitsSource(listened, connection, part, await picksOf(env.DB, [id.data]))
   );
 };

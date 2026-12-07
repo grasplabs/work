@@ -3975,8 +3975,10 @@ export const keptEvents = sqliteTable(
  * waits.ts): a run takes an event once (its primary key), and a wait
  * takes at most one (`run_id`, `step`), whether it was handed live or
  * taken kept, and when it was handed to the run (`handed_at`), so a take
- * that was handed is never let go for a later wait of the run. Deleted
- * with its event, or past a day for one never kept.
+ * that was handed is never let go for a later wait of the run. Until it
+ * is handed, only its holder hands it or lets it go (`holder`, while
+ * `held_until` is ahead). Deleted with its event, or past a day for one
+ * never kept.
  */
 export const keptEventTakes = sqliteTable(
   "kept_event_takes",
@@ -3986,6 +3988,10 @@ export const keptEventTakes = sqliteTable(
     step: text().notNull(),
     takenAt: timestamp("taken_at").notNull(),
     handedAt: timestamp("handed_at"),
+    /** The hand-off that holds it: a delivery's own, or its wait's claim. */
+    holder: text(),
+    /** Until when its holder holds it; null once the holder is done with it. */
+    heldUntil: timestamp("held_until"),
   },
   (table) => [
     primaryKey({ columns: [table.eventId, table.runId] }),

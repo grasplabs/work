@@ -1105,6 +1105,46 @@ describe(
       });
     });
 
+    it("hands a wait one event when two deliveries of one it can't keep overlap and its run refuses one", async () => {
+      const paying = await paymentWorkflow();
+      await keptRows(paying.source.id, keptPerSource, { fresh: true });
+      const runId = await waitingRun(paying, "INV-1");
+      const run = await callingRunOf(env, paying.workflow.id, runId);
+      if (run === undefined) {
+        throw new Error(`Run ${runId} isn't live`);
+      }
+      await enterMatchWait(
+        env,
+        {
+          run,
+          step: "awaitPaid",
+          binding: "payments",
+          types: [paid],
+          matchHash: await matchHashOf("/invoice", "INV-1"),
+        },
+        Date.now() + 3_600_000
+      );
+      const id = `msg_${unique()}`;
+      // The sender's retry of the same event comes once the first try took
+      // the wait, and is handed it; the first try's run then refuses it
+      // (as one past its age does), and the first try lets the wait go.
+      const handing = interleaving(
+        { pattern: /^select .* from "kept_event_takes" where/u, bound: runId },
+        async () => {},
+        async () => {
+          await send(paying.source, invoice("INV-1"), { id });
+        }
+      );
+      await send(paying.source, invoice("INV-1"), {
+        id,
+        coreEnv: { ...handing, TEST_QUOTA_LIMITS: { workflowAgeMs: 1 } },
+      });
+      // Another invoice payment for the same invoice comes after.
+      await send(paying.source, invoice("INV-1", 80));
+
+      await expect(inboxOf(runId)).resolves.toStrictEqual(["INV-1"]);
+    });
+
     it("hands an event to every run waiting on its match in its one delivery, more than a connection's event reaches in one", async () => {
       const paying = await paymentWorkflow();
       const matchHash = await matchHashOf("/invoice", "INV-1");
@@ -1150,7 +1190,7 @@ describe(
         runId,
         waiting(),
         inboxEngine(runId),
-        failingAt(/from "kept_event_takes" inner join/u)
+        failingAt(/from "kept_event_takes" left join/u)
       )
         .then((outcome) => outcome)
         .catch(() => ({ ended: "killed", tampered: [] }));
@@ -1223,6 +1263,46 @@ describe(
         kept: [],
         audited: [1],
       });
+    });
+
+    it("audits a kept event past its day once when two sweeps overlap, as the one that deletes it counts it", async () => {
+      const paying = await paymentWorkflow();
+      await send(paying.source, invoice("INV-1"));
+      // Nothing else due: the sweep's batch is of this event alone.
+      await sweepEventWaits(env);
+      await env.DB.prepare(
+        "UPDATE kept_events SET expires_at = ? WHERE origin = 'source:' || ?"
+      )
+        .bind(Date.now() - 1, paying.source.id)
+        .run();
+      const kept = await env.DB.prepare(
+        "SELECT id FROM kept_events WHERE origin = 'source:' || ?"
+      )
+        .bind(paying.source.id)
+        .first<{ id: string }>();
+      const at = Date.now();
+      // The next minute's sweep runs whole between what this one read and
+      // the batch that deletes it.
+      const overlapping = interleaving(
+        {
+          pattern: /^delete from "kept_event_takes"/u,
+          // The batch's events, as it binds them (`inList`).
+          bound: JSON.stringify([kept?.id]),
+        },
+        async () => {
+          await sweepEventWaits(env, new Date(at + 60_000));
+        }
+      );
+      await sweepEventWaits(overlapping, new Date(at));
+
+      expect({
+        kept: await keptOf(paying.source.id),
+        audited: await auditedOf(
+          "workflow.webhook.kept_expired",
+          paying.source.id,
+          "events"
+        ),
+      }).toStrictEqual({ kept: [], audited: [1] });
     });
 
     it("fails a wait whose match is no text, number or boolean, and refuses one its build didn't seal", async () => {

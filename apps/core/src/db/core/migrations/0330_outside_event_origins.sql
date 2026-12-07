@@ -44,4 +44,6 @@ CREATE INDEX `kept_events_owner` ON `kept_events` (`owner_id`);--> statement-bre
 ALTER TABLE `kept_event_takes` ADD `handed_at` integer;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `event_listen` text;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_by` text;--> statement-breakpoint
-ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_at` integer;
+ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_at` integer;--> statement-breakpoint
+ALTER TABLE `kept_event_takes` ADD `holder` text;--> statement-breakpoint
+ALTER TABLE `kept_event_takes` ADD `held_until` integer;

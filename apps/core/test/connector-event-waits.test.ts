@@ -28,6 +28,7 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
+import { retryErasures } from "../src/person-erasure.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
@@ -63,6 +64,7 @@ import {
 import { keptPerStatement } from "../src/workflows/kept-events.ts";
 import { stampedEventRun, stampedMail } from "../src/workflows/mail-stamps.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
+import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { consentCode, graphControlUrl } from "./connect-providers.ts";
 import {
@@ -471,6 +473,17 @@ const inboxOf = async (runId: string): Promise<unknown[]> => {
   );
 };
 
+/** The subjects of the mails in run `runId`'s inbox, oldest first. */
+const subjectsOf = async (runId: string): Promise<unknown[]> => {
+  const journal = await runObject(runId).journal();
+  return (journal?.events ?? []).map(
+    (each) =>
+      z
+        .object({ data: z.object({ subject: z.string() }) })
+        .parse(decode(each.payload)).data.subject
+  );
+};
+
 /** How many events connection `connectionId`'s whole account keeps. */
 const keptCount = async (connectionId: string): Promise<number> => {
   const row = await env.DB.prepare(
@@ -507,6 +520,31 @@ const keptRowsOf = async (
       owner
     )
     .run();
+};
+
+/**
+ * How many disconnects of `connectionId` connect's outbox holds still: a
+ * drain appends each to the log, and keeps it until what must be done
+ * before it leaves is done (audit-drains.ts).
+ */
+const disconnectsHeld = async (connectionId: string): Promise<number> => {
+  const row = await connectDb()
+    .prepare(
+      "SELECT count(*) AS held FROM audit_outbox WHERE event ->> '$.action' = 'connection.disconnect' AND event ->> '$.target.id' = ?"
+    )
+    .bind(connectionId)
+    .first<{ held: number }>();
+  return row?.held ?? 0;
+};
+
+/** Where `userId`'s erasure's `connect` area stands. */
+const connectAreaOf = async (userId: string): Promise<string | undefined> => {
+  const row = await env.DB.prepare(
+    "SELECT state FROM person_erasure_areas WHERE user_id = ? AND area = 'connect'"
+  )
+    .bind(userId)
+    .first<{ state: string }>();
+  return row?.state;
 };
 
 /** The `field` of each audit event of `action` on `target`. */
@@ -983,7 +1021,7 @@ describe("waits on a connection's events", () => {
     }).toStrictEqual({ early: [], another: ["conv-1"], looping: [] });
   });
 
-  it("keeps a wait whose hand-off was cut off past its take for the cut-off event, handed it as it is delivered again, never the next one it couldn't keep: one wait, one event", async () => {
+  it("holds a wait whose hand-off was cut off past its take for the cut-off event while its hold lasts, then hands it as it is delivered again, never the next one it couldn't keep: one wait, one event", async () => {
     const admin = await person("admin");
     const mailing = await mailWorkflow(admin, await connection());
     const origin = `connection:${JSON.stringify([mailing.connectionId, null])}`;
@@ -1016,15 +1054,6 @@ describe("waits on a connection's events", () => {
           from: { address: "customer@outside.test" },
         },
       });
-    const handedSubjects = async (): Promise<unknown[]> => {
-      const journal = await runObject(runId).journal();
-      return (journal?.events ?? []).map(
-        (each) =>
-          z
-            .object({ data: z.object({ subject: z.string() }) })
-            .parse(decode(each.payload)).data.subject
-      );
-    };
     const first = titled("cut off");
     // Core dies once the wait's take is written, before handing it.
     const cut = interleaving(
@@ -1036,20 +1065,27 @@ describe("waits on a connection's events", () => {
     );
     const broken = await delivered(first, { on: cut });
     // The minute that delivers the next mail routes the cut-off one, put
-    // off, first.
+    // off, first: its take is held still, so it is tried again later, and
+    // the next goes to no wait.
     const next = await delivered(titled("next"));
-    const handed = await handedSubjects();
+    const handed = await subjectsOf(runId);
+    // Its hold over, the cut-off one delivered again takes it over.
+    await env.DB.prepare(
+      "UPDATE kept_event_takes SET held_until = ? WHERE run_id = ?"
+    )
+      .bind(Date.now() - 1, runId)
+      .run();
     await deliveredAgain();
 
     expect({
       broken,
       next,
       handed,
-      again: await handedSubjects(),
+      again: await subjectsOf(runId),
     }).toStrictEqual({
       broken: "triggered",
       next: "done",
-      handed: ["cut off"],
+      handed: [],
       again: ["cut off"],
     });
   });
@@ -1186,6 +1222,30 @@ describe("what a connection's kept events are", () => {
     }).toStrictEqual({ before: 251, after: 0, elsewhere: 1 });
   });
 
+  it("hold their disconnect's record in connect's outbox while more are left than one drain deletes, and let it go once the next drain deleted the rest", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    await delivered(mail(mailing.connectionId, "conv-1"));
+    // More than one drain's ten batches of a hundred.
+    await keptRowsOf(mailing.connectionId, 1050);
+    await env.CONNECT.disconnect({
+      person: await personOf(env, admin),
+      connectionId: mailing.connectionId,
+    });
+    await drainAuditOutboxes(env);
+    const first = {
+      kept: await keptCount(mailing.connectionId),
+      held: await disconnectsHeld(mailing.connectionId),
+    };
+    await drainAuditOutboxes(env);
+
+    expect({
+      first,
+      kept: await keptCount(mailing.connectionId),
+      held: await disconnectsHeld(mailing.connectionId),
+    }).toStrictEqual({ first: { kept: 51, held: 1 }, kept: 0, held: 0 });
+  });
+
   it("are never kept from a delivery read before the disconnect that lands after its deletion", async () => {
     const admin = await person("admin");
     const mailing = await mailWorkflow(admin, await connection());
@@ -1252,6 +1312,34 @@ describe("what a connection's kept events are", () => {
       personal: 0,
       payload: undefined,
       shared: 1,
+    });
+  });
+
+  it("keep their owner's erasure's connect area pending while more are left than one run of it deletes, complete once the next deleted the rest", async () => {
+    const owner = await person("admin");
+    const admin = await signedInApi(idp, "admin");
+    const personal = await mailWorkflow(
+      owner,
+      await connection({ owner: owner.userId })
+    );
+    // More than one run's ten batches of a hundred.
+    await keptRowsOf(personal.connectionId, 1050, owner.userId);
+    await admin.api.members.remove(owner.userId);
+    await admin.api.members.erase(owner.userId, "Person");
+    const first = {
+      kept: await keptCount(personal.connectionId),
+      area: await connectAreaOf(owner.userId),
+    };
+    await retryErasures(env);
+
+    expect({
+      first,
+      kept: await keptCount(personal.connectionId),
+      area: await connectAreaOf(owner.userId),
+    }).toStrictEqual({
+      first: { kept: 50, area: "pending" },
+      kept: 0,
+      area: "complete",
     });
   });
 });
@@ -1471,6 +1559,44 @@ describe("a personal connection's kept events", () => {
     }).toStrictEqual({ before: true, payload: undefined, kept: 0 });
   });
 
+  it("hold their disconnect's record while the owner's object can't delete their payloads, and are deleted, payloads first, by a later drain", async () => {
+    const owner = await person("admin");
+    const mailing = await personalMail(owner);
+    await waitingRun(mailing, "conv-1");
+    const event = mail(mailing.connectionId, "conv-1", { owner: owner.userId });
+    await delivered(event);
+    await env.CONNECT.disconnect({
+      person: await personOf(env, owner),
+      connectionId: mailing.connectionId,
+    });
+    // The owner's object out of reach for the first drain.
+    await drainAuditOutboxes({
+      ...env,
+      WORKSPACES: z
+        .custom<Env["WORKSPACES"]>()
+        .parse(refusingCallsOf(env.WORKSPACES, "deleteEventPayloads")),
+    });
+    const away = {
+      kept: await keptCount(mailing.connectionId),
+      payload:
+        (await payloadIn(owner, mailing.connectionId, event.id)) !== undefined,
+      held: await disconnectsHeld(mailing.connectionId),
+    };
+    await drainAuditOutboxes(env);
+
+    expect({
+      away,
+      kept: await keptCount(mailing.connectionId),
+      payload: await payloadIn(owner, mailing.connectionId, event.id),
+      held: await disconnectsHeld(mailing.connectionId),
+    }).toStrictEqual({
+      away: { kept: 1, payload: true, held: 1 },
+      kept: 0,
+      payload: undefined,
+      held: 0,
+    });
+  });
+
   it("leaves no payload in the owner's object when the disconnect's deletion comes between keeping it in D1 and in their object", async () => {
     const owner = await person("admin");
     const mailing = await personalMail(owner);
@@ -1498,7 +1624,7 @@ describe("a personal connection's kept events", () => {
     }).toStrictEqual({ payload: undefined, kept: 0 });
   });
 
-  it("never lets go a take its delivery again handed while the wait found the payload gone", async () => {
+  it("hands the event its delivery again brought as its wait, the payload gone, let it go, on the next delivery, and the run's next wait the next mail", async () => {
     const owner = await person("admin");
     const mailing = await personalMail(owner);
     const runId = await waitingRun(mailing, "conv-1");
@@ -1513,7 +1639,8 @@ describe("a personal connection's kept events", () => {
     );
     await delivered(event, { on: cut });
     // Its wait claims it and finds its payload gone; before it lets go,
-    // the delivery again keeps the payload and hands it to the wait.
+    // the delivery again keeps the payload and meets the wait's hold: it
+    // is tried again, and the wait lets go.
     const redelivered = interleaving(
       {
         pattern:
@@ -1547,8 +1674,106 @@ describe("a personal connection's kept events", () => {
     );
 
     expect({ handed, next: await inboxOf(runId) }).toStrictEqual({
-      handed: ["conv-1"],
+      handed: [],
       next: ["conv-1", "conv-1"],
+    });
+  });
+
+  it("hands a wait one event when the delivery again of a kept one whose payload was missing is handing it as the wait lets it go", async () => {
+    const owner = await person("admin");
+    const mailing = await personalMail(owner);
+    const runId = await waitingRun(mailing, "conv-1");
+    const titled = (subject: string) =>
+      mail(mailing.connectionId, "conv-1", {
+        owner: owner.userId,
+        payload: {
+          conversationId: "conv-1",
+          subject,
+          from: { address: "customer@outside.test" },
+        },
+      });
+    // In one minute: core dies once D1 kept the first, before the owner's
+    // object did; the second is kept whole.
+    const cut = interleaving(
+      { pattern: /^insert into "kept_events"/u, bound: owner.userId },
+      async () => {},
+      () => {
+        throw new Error("core went down");
+      }
+    );
+    const first = titled("first");
+    await outboxed([first, titled("second")]);
+    await minute({ on: cut });
+    // Received before the second, so the wait claims it first.
+    await env.DB.prepare(
+      "UPDATE kept_events SET received_at = received_at - 1000 WHERE id = ?"
+    )
+      .bind(await keptIdOf(mailing.connectionId, first.id))
+      .run();
+    // The wait claims the first and finds its payload missing. Before it
+    // lets it go, the first is delivered again, keeps its payload and
+    // takes the wait for it; it hands it once the wait went on to the
+    // second.
+    const took = Promise.withResolvers<null>();
+    const entered = Promise.withResolvers<null>();
+    let again: Promise<Settlement[]> | undefined;
+    const handingAgain = interleaving(
+      { pattern: /^select .* from "kept_event_takes" where/u, bound: runId },
+      async () => {},
+      async () => {
+        took.resolve(null);
+        await entered.promise;
+      }
+    );
+    const lettingGo = interleaving(
+      {
+        pattern:
+          /^delete from "kept_event_takes" where \("kept_event_takes"\."event_id" = \?/u,
+        bound: runId,
+      },
+      async () => {
+        again = deliveredAgain({ on: handingAgain });
+        await took.promise;
+      }
+    );
+    await reachesWait(mailing, runId, "conv-1", "awaitMail", lettingGo);
+    entered.resolve(null);
+    await again;
+
+    await expect(subjectsOf(runId)).resolves.toStrictEqual(["second"]);
+  });
+
+  it("hands a wait entered again after its claim was cut off no kept event past its day", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    await delivered(mail(mailing.connectionId, "conv-1"));
+    const runId = await waitingRun(mailing, "conv-1");
+    // Core dies once the wait claimed the kept mail, before handing it.
+    const cut = interleaving(
+      { pattern: /^insert into "kept_event_takes"/u, bound: runId },
+      async () => {},
+      () => {
+        throw new Error("core went down");
+      }
+    );
+    const first = await outcomeOf(
+      reachesWait(mailing, runId, "conv-1", "awaitMail", cut)
+    );
+    // Its day passes before the run enters the wait again, before the
+    // sweep.
+    await env.DB.prepare(
+      "UPDATE kept_events SET expires_at = ? WHERE origin = ?"
+    )
+      .bind(
+        Date.now() - 1,
+        `connection:${JSON.stringify([mailing.connectionId, null])}`
+      )
+      .run();
+    await reachesWait(mailing, runId, "conv-1");
+
+    expect({ first, inbox: await inboxOf(runId) }).toStrictEqual({
+      first: "failed",
+      inbox: [],
     });
   });
 
@@ -2697,7 +2922,12 @@ describe("a reply to its owner's own mailbox, end to end", () => {
       inbox: await inboxOf(runId),
     };
     // The next mail, read by the next minute, once the event's wait to be
-    // delivered again is over.
+    // delivered again is over, and the take its cut-off hand-off held.
+    await env.DB.prepare(
+      "UPDATE kept_event_takes SET held_until = ? WHERE run_id = ?"
+    )
+      .bind(Date.now() - 1, runId)
+      .run();
     await sent(connectionId, mailbox, {
       ...invoiceMail(mailbox, 2, new Date().toISOString()),
       conversationId: "conv-other",
