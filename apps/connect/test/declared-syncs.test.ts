@@ -7,13 +7,14 @@ import {
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
+import { eraseIndexOf } from "../src/declared-syncs.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { someone } from "./connect.ts";
@@ -423,15 +424,15 @@ const notes = "sample-deals/pipeline.notes";
 
 /**
  * Has connection `id`'s notes of pipeline `place` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`,
- * through its own stage and commit, as the listing's one page read there
- * would, once core took it.
+ * trigger's listener has core make its source, and its index hold `ids`
+ * for that source, through its own stage and commit, as the listing's one
+ * page read there would, once core took it. The source's ID.
  */
 const listed = async (
   id: string,
   place: string,
   ids: readonly string[]
-): Promise<void> => {
+): Promise<string> => {
   const now = new Date();
   await drizzle(env.DB)
     .insert(eventSources)
@@ -445,9 +446,25 @@ const listed = async (
       updatedAt: now,
     })
     .onConflictDoNothing();
+  // The source listened for there, made now or before.
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, id),
+        eq(eventSources.type, notes),
+        eq(eventSources.resource, place)
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
   const index = syncIndex(env, { connectionId: id, feed: notes, place });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
+    source: source.id,
     stream: "listing",
     from: at.checkpoint,
     after: at.after,
@@ -463,6 +480,7 @@ const listed = async (
     throw new Error(`Not staged: ${staged.outcome}`);
   }
   await index.commit(staged.pageId);
+  return source.id;
 };
 
 /** What connect answers core's read of `ids` of `type` in `place`, or the code it refused with. */
@@ -492,6 +510,39 @@ const noteRequests = (): string[] =>
     .map(({ host: to, path }) => `${to}${path}`);
 
 describe("a sync of Brain items' content", () => {
+  it("reads nothing for a source whose index was erased as it stopped, and for one picked again at the place only what that one listed", async () => {
+    const id = await crmConnected();
+    const first = await listed(id, "7", ["a", "b"]);
+    const before = noteRequests().length;
+    // Stopping: its index erased first, its row not yet gone.
+    await eraseIndexOf(env, {
+      id: first,
+      connectionId: id,
+      type: notes,
+      resource: "7",
+    });
+    const stopping = await contentOf(id, ["a", "b"]);
+    // Stopped, then picked again: another source at the place, which
+    // listed only b.
+    await drizzle(env.DB)
+      .delete(eventSources)
+      .where(eq(eventSources.id, first));
+    await listed(id, "7", ["b"]);
+    const again = await contentOf(id, ["a", "b"]);
+    expect({
+      stopping,
+      again,
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      stopping: "sync.not_found",
+      again: {
+        contents: [{ id: "b", content: { type: "text", text: "Note b" } }],
+        notHeld: ["a"],
+      },
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/b`],
+    });
+  });
+
   it("reads the notes the sync listed, by item in their pipeline, and a file through its redirect to the app's storage", async () => {
     const id = await crmConnected();
     await listed(id, "7", ["a", "file-1"]);
