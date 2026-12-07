@@ -1296,8 +1296,7 @@ export class SyncIndex extends DurableObject<Env> {
    * `limit`th failure since the relist began, gives the relist up until
    * `retryAt`. None deletes anything, nor touches the changes or the
    * restart mark. Each moves the page committed last on, so the same
-   * failure is never counted twice, and drops the page staged, so no page
-   * read before it is taken. `stale` for a read the index moved on from
+   * failure is never counted twice. `stale` for a read the index moved on from
    * since it began (`standsAt`), where no relist may run (a listing under
    * way, or no changes to read on from), where a read whose lease ends
    * later than this one's (`leaseEnds`) staged its page, as `stage` keeps
@@ -1345,8 +1344,6 @@ export class SyncIndex extends DurableObject<Env> {
         }
         return "stale";
       }
-      tx.delete(staged).run();
-      tx.delete(stagedRecords).run();
       return countRelistFailure(tx, failure);
     });
   }
