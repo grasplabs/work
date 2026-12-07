@@ -58,9 +58,10 @@ const router = createRouter({
  * its URL: what main.tsx reports an uncaught error with.
  */
 keepNoFailedPreload(router);
-// Once a newer build of Grasp is live, the next page the person goes to
-// is loaded anew from it (newer-build.ts): before any page's own check of
-// leaving, so the browser asks where a page holds what would be lost.
+// Once another build of Grasp is live, the next page the person goes to
+// is loaded anew from it, once (newer-build.ts): the first check of
+// leaving, so the browser asks where a page holds what would be lost, and
+// it is checked as the navigation starts, before anything else runs.
 loadAnewOnNavigation(router.history);
 
 export const routePattern = (): string | undefined =>

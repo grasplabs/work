@@ -434,15 +434,12 @@ export const useAsk = (
       });
     }
   };
-  /**
-   * Asks `question`: true once core took it, false when it was not sent.
-   * From the box (`fromBox`), a question that fails goes back into it.
-   */
-  const ask = async (
+  /** `ask`, from the moment the box lets go of the question. */
+  const askOnItsWay = async (
     question: string,
-    carried: readonly BoxFile[] = [],
-    mentioned: readonly BoxMention[] = [],
-    fromBox = false
+    carried: readonly BoxFile[],
+    mentioned: readonly BoxMention[],
+    fromBox: boolean
   ): Promise<boolean> => {
     if (sending.current || otherOnItsWay) {
       return false;
@@ -550,9 +547,6 @@ export const useAsk = (
     // Checked for as long as it is on its way, whatever box shows it then:
     // Chat's start goes as the chat's page opens.
     const letGo = holdAlive();
-    // Only in this page until core took it: no way elsewhere loads the
-    // page anew meanwhile (newer-build.ts).
-    const arrived = onItsWay();
     // Asked once more on the next connection when the one it went on
     // broke: with the same keys, core takes the question, its chat and its
     // files once either way. A file the browser couldn't read (moved since
@@ -570,7 +564,6 @@ export const useAsk = (
       { repeatable: true }
     );
     letGo();
-    arrived();
     sending.current = false;
     if (sent === undefined) {
       // From the box, the question leaves the thread and goes back into a
@@ -603,6 +596,27 @@ export const useAsk = (
       setPending(askedIn, { ...asked, state: "sent" });
     }
     return true;
+  };
+  /**
+   * Asks `question`: true once core took it, false when it was not sent.
+   * From the box (`fromBox`), a question that fails goes back into it.
+   * Until then the question, its files and why it failed are in this page
+   * alone: no navigation loads the page anew meanwhile (newer-build.ts),
+   * that of its chat's page opening as it failed included, which goes
+   * client-side as it starts, so that page takes the question back.
+   */
+  const ask = async (
+    question: string,
+    carried: readonly BoxFile[] = [],
+    mentioned: readonly BoxMention[] = [],
+    fromBox = false
+  ): Promise<boolean> => {
+    // Let go of however it ends, a throw included (React Compiler takes
+    // no `try` with a `finally` alone).
+    const arrived = onItsWay();
+    return await askOnItsWay(question, carried, mentioned, fromBox).finally(
+      arrived
+    );
   };
   // A stop drops what was queued behind the answer (core's `cancel` says
   // which): it comes back into the box, the oldest first and before what

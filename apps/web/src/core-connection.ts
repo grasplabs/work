@@ -23,7 +23,7 @@ import {
 } from "./core.ts";
 import type { Session } from "./core.ts";
 import { forgetKeptWhileSigningIn } from "./interview/signing-in.ts";
-import { liveBuild } from "./newer-build.ts";
+import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
 import { forgetChatLink } from "./settings/chat-link.ts";
@@ -212,25 +212,28 @@ const signedIn = async (
  * `api` once it has said who is signed in on it, which is the first thing
  * every connection is asked. Core out of reach or failing rejects; nobody
  * signed in is an answer. Which build of the frontend core serves goes in
- * the same round trip, not waited for: a release drops every connection,
- * so a page open across it hears of the newer one as it connects again
- * (newer-build.ts).
+ * the same round trip, and is known to the page (newer-build.ts) by the
+ * time the connection is: a release drops every connection, so a page open
+ * across it hears of the newer one as it connects again. Core failing to
+ * say keeps what the page knew.
  */
 const answered = async (
   api: RpcStub<CoreApi>,
   withBehind: boolean
 ): Promise<Connected> => {
-  void (async () => {
+  const learned = (async () => {
     liveBuild(await unlessFailed(api.frontendBuild()));
   })();
-  try {
-    return await withTimeout(signedIn(api, withBehind));
-  } catch (error) {
-    if (authErrors.codeOf(error) === "auth.unauthenticated") {
-      return { api };
-    }
-    throw error;
+  const [connected] = await withTimeout(
+    Promise.allSettled([signedIn(api, withBehind), learned])
+  );
+  if (connected.status === "fulfilled") {
+    return connected.value;
   }
+  if (authErrors.codeOf(connected.reason) === "auth.unauthenticated") {
+    return { api };
+  }
+  throw connected.reason;
 };
 
 /**
@@ -600,13 +603,21 @@ export class CoreConnection {
     signal?: AbortSignal,
     repeat: Repeat = {}
   ): Promise<T> {
-    return await onceMoreIfDropped(
-      async (again) =>
-        await this.#withSessionOnce(run, signal ?? deadline(), {
-          patient: again,
-        }),
-      repeat
-    );
+    // On its way until it settled, tries and waits for the connection
+    // included: no navigation loads the page anew meanwhile
+    // (newer-build.ts), whatever the call is.
+    const arrived = onItsWay();
+    try {
+      return await onceMoreIfDropped(
+        async (again) =>
+          await this.#withSessionOnce(run, signal ?? deadline(), {
+            patient: again,
+          }),
+        repeat
+      );
+    } finally {
+      arrived();
+    }
   }
 
   /** `withSession`, on one connection, waited for as `waiting` says. */
