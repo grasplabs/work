@@ -1100,8 +1100,7 @@ describe("a chat's own page", () => {
   });
 
   it("asks a stopped question again with Try again or Ask again, but offers neither while a change still waits, whatever stopped the turn", async () => {
-    const heldUnheard =
-      "Something went wrong, so the answer stopped. The change is still waiting for your OK.";
+    const heldUnheard = "Something went wrong, so the answer stopped.";
     const notCancelled =
       "The change that was waiting couldn't be cancelled. Try again.";
     const unchecked =

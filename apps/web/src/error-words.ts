@@ -306,7 +306,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.erasure_unchecked": msg`Grasp couldn't check this chat just now. Try again in a moment.`,
   "agent.turn_overdue": msg`This answer took too long, so it was stopped.`,
   "agent.turn_lost": msg`Grasp couldn't reach this chat for a while, so the answer stopped.`,
-  "agent.held_unheard": msg`Something went wrong, so the answer stopped. The change is still waiting for your OK.`,
+  "agent.held_unheard": msg`Something went wrong, so the answer stopped.`,
   "instructions.too_large": msg`These instructions are too long. Shorten them.`,
   "instructions.changed": msg`Someone else saved these instructions since you opened them. Reload the page to see their version, then make your change.`,
   "permission.denied": msg`Grasp doesn't have access to do this, so nothing was done.`,

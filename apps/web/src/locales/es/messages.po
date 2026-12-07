@@ -17201,8 +17201,8 @@ msgid "Something to fix first"
 msgstr "Hay algo que corregir antes"
 
 #: src/error-words.ts
-msgid "Something went wrong, so the answer stopped. The change is still waiting for your OK."
-msgstr "Algo ha fallado, así que la respuesta se ha detenido. El cambio sigue esperando tu visto bueno."
+msgid "Something went wrong, so the answer stopped."
+msgstr "Algo ha fallado, así que la respuesta se ha detenido."
 
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx

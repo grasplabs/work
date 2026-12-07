@@ -1990,7 +1990,7 @@ describe(
         cutOff: shown.cutOff,
       }).toStrictEqual({
         waiting: { requests: 1, waits: change.id },
-        early: "agent.erasure_unchecked",
+        early: "agent.busy",
         decided: 1,
         still: [change.id],
         answer: "Sent to Ben, and nobody else.",
@@ -2390,7 +2390,7 @@ describe(
       });
     });
 
-    it("shows its card with nothing to decide once a permission its script read with was revoked, which declined it: the run that waited stops, a press on it is answered as decided already, nothing is sent, and the next message is answered", async () => {
+    it("shows its card without what it would send once a permission its script read with was revoked, which declined it: the run that waited stops, a press on it is answered as decided already, nothing is sent, and the next message is answered", async () => {
       const { person, admin, chat, mail, readA } = await readThenSend(
         says("Answered.")
       );
@@ -2418,7 +2418,7 @@ describe(
         answer: next.answer,
         sent: await sentCalls(mail),
       }).toStrictEqual({
-        card: [],
+        card: "permission.denied",
         pressed: [{ id: held.id, outcome: "duplicate" }],
         waiting: [],
         answer: "Answered.",

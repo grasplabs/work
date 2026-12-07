@@ -268,14 +268,14 @@ const lines = {
   },
   /**
    * The run that held a change went on before it heard the decision: it
-   * stopped, and the change still waits on its card.
+   * stopped, and its end declined the change.
    */
   heldUnheard: {
-    en: "Something went wrong, so I stopped. The change is still waiting for you to confirm it.",
-    nl: "Er ging iets mis, dus ben ik gestopt. De wijziging wacht nog tot je die bevestigt.",
-    de: "Etwas ist schiefgelaufen, deshalb habe ich aufgehört. Die Änderung wartet noch darauf, dass Sie sie bestätigen.",
-    fr: "Un problème est survenu, je me suis donc arrêté. La modification attend toujours que vous la confirmiez.",
-    es: "Algo ha fallado, así que me he detenido. El cambio sigue esperando a que lo confirmes.",
+    en: "Something went wrong, so I stopped.",
+    nl: "Er ging iets mis, dus ben ik gestopt.",
+    de: "Etwas ist schiefgelaufen, deshalb habe ich aufgehört.",
+    fr: "Un problème est survenu, je me suis donc arrêté.",
+    es: "Algo ha fallado, así que me he detenido.",
   },
   /**
    * A new message while a change of a run that ended still waits: refused

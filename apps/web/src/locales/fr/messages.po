@@ -17201,8 +17201,8 @@ msgid "Something to fix first"
 msgstr "Quelque chose à corriger d’abord"
 
 #: src/error-words.ts
-msgid "Something went wrong, so the answer stopped. The change is still waiting for your OK."
-msgstr "Un problème est survenu, la réponse s’est donc arrêtée. La modification attend toujours votre accord."
+msgid "Something went wrong, so the answer stopped."
+msgstr "Un problème est survenu, la réponse s’est donc arrêtée."
 
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx

@@ -1613,7 +1613,7 @@ describe("a step that held calls", setUpTime, () => {
         calls: await sentCalls(mail),
         waiting: await heldFor(person, "grasp"),
       }).toStrictEqual({
-        early: "agent.erasure_unchecked",
+        early: "agent.busy",
         still: [one.id],
         // Waited on until its run read the decision.
         heard: heardFirst ? one.id : null,
