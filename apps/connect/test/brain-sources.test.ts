@@ -1,4 +1,4 @@
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import { brainPagePartSchema, connectErrors } from "@grasp-os/shared/connect";
 import type {
   ConnectorEventsAck,
   EventListener,
@@ -18,6 +18,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { declaredSyncTypes } from "../src/declared-events.ts";
 import { relistDueAt } from "../src/declared-syncs.ts";
 import {
   maxDeliveryAttempts,
@@ -47,7 +48,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // - The Brain reading where connect's rules don't let it: a sync that
 //   isn't one of Brain items, one whose read reaches others, a place no
 //   admin picked, a place an admin picks read on a personal connection,
-//   or a connection core no longer names.
+//   or a connection or a sync core no longer names, or never did.
 // - A workflow starting, stopping or reading a source of the Brain's, or
 //   its events, or the Brain a workflow's.
 // - One consumer's index handed to the other, as a release makes a sync
@@ -117,7 +118,16 @@ const { sent } = fakeInternet((request, url) => {
       next: page?.next ?? null,
     });
   }
-  const text = /^\/v1\/texts\/(?<id>[^/]+)$/u.exec(url.pathname)?.groups?.id;
+  if (
+    url.hostname === samplePlacesHost &&
+    /^\/v1\/sites\/[^/]+\/items$/u.test(url.pathname)
+  ) {
+    return Response.json({ items: [{ id: "i1", title: "Item i1" }] });
+  }
+  const text =
+    /^\/v1\/(?:(?:sites|folders)\/[^/]+\/)?texts\/(?<id>[^/]+)$/u.exec(
+      url.pathname
+    )?.groups?.id;
   if (url.hostname === samplePlacesHost && text !== undefined) {
     return Response.json({ text: `Text of ${text}` });
   }
@@ -130,6 +140,20 @@ const notes = "sample-places/brain-notes";
 
 /** The same notes as `notes`, read the same way, but none of the Brain's items. */
 const notesPages = "sample-places/notes-pages";
+
+/**
+ * Core naming `connections` and the `syncs` it takes for the Brain: every
+ * sync the release declares, unless said.
+ */
+const syncBrain = async (
+  connections: readonly string[],
+  syncs: readonly string[] = declaredSyncTypes()
+): Promise<void> => {
+  await exports.default.syncBrainSources({
+    connections: [...connections],
+    syncs: [...syncs],
+  });
+};
 
 /** A connection to the sample app, `scope`, made by `person` with `key`. */
 const connected = async (
@@ -267,16 +291,17 @@ const readBefore = async (
   consumer: "workflows" | "brain",
   connection: string,
   feed: string,
-  ids: readonly string[]
+  ids: readonly string[],
+  place = ""
 ): Promise<string> => {
   const source = crypto.randomUUID();
   const now = Date.now();
   await env.DB.prepare(
-    "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at, consumer) VALUES (?, ?, ?, '', ?, ?, ?, ?)"
+    "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at, consumer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   )
-    .bind(source, connection, feed, now, now, now, consumer)
+    .bind(source, connection, feed, place, now, now, now, consumer)
     .run();
-  const index = syncIndex(env, { connectionId: connection, feed, place: "" });
+  const index = syncIndex(env, { connectionId: connection, feed, place });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
     source,
@@ -367,13 +392,14 @@ const contentOf = async (
   ids: readonly string[],
   connect: {
     readSyncContent: (request: SyncContentRequest) => Promise<unknown>;
-  } = exports.default
+  } = exports.default,
+  { type = notes, place = "" }: { type?: string; place?: string } = {}
 ) => {
   try {
     return await connect.readSyncContent({
       connectionId: connection,
-      type: notes,
-      place: "",
+      type,
+      place,
       ids: [...ids],
     });
   } catch (error) {
@@ -385,11 +411,9 @@ const contentOf = async (
 const texts = (ids: readonly string[]) =>
   ids.map((id) => ({ id, content: { type: "text", text: `Text of ${id}` } }));
 
-/** The paths of the requests for notes' texts that left connect, as sent. */
+/** The paths of the requests for items' texts that left connect, as sent. */
 const textReads = (): string[] =>
-  sent
-    .filter(({ path }) => path.startsWith("/v1/texts/"))
-    .map(({ path }) => path);
+  sent.filter(({ path }) => path.includes("texts/")).map(({ path }) => path);
 
 /**
  * Connect, `ack` of the Brain's pages landing in each content read after
@@ -408,7 +432,7 @@ const overtakenBy = (ack: ConnectorEventsAck) =>
  * each event taken and acked. The parts taken (`partsOf`).
  */
 const run = async (connection: string) => {
-  await exports.default.syncBrainSources([connection]);
+  await syncBrain([connection]);
   const taken = await exports.default.takeBrainPages();
   await exports.default.ackBrainPages({ done: idsOf(taken), failed: [] });
   return partsOf(taken);
@@ -463,7 +487,7 @@ describe("the Brain's sources", () => {
     const personal = await connected("personal");
     const shared = await connected("shared");
     await pickSites(shared, ["s1"]);
-    await exports.default.syncBrainSources([personal, shared]);
+    await syncBrain([personal, shared]);
     const both = await sources();
     const taken = await exports.default.takeBrainPages();
     const owners = taken.map(({ event }) =>
@@ -471,7 +495,7 @@ describe("the Brain's sources", () => {
         .looseObject({ type: z.string(), owner: z.string().nullable() })
         .parse(JSON.parse(event))
     );
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     expect({
       both,
       owners: owners
@@ -497,11 +521,80 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("starts a source only of a sync core takes, on a personal connection or a shared one, and refuses a call that doesn't name the syncs", async () => {
+    const personal = await connected("personal");
+    const shared = await connected("shared");
+    await pickSites(shared, ["s1"]);
+    const sites = "sample-places/brain-sites";
+    const refused = await Promise.all(
+      [
+        [personal],
+        { connections: [personal] },
+        { connections: [personal], syncs: [notes], more: true },
+      ].map(async (request) => {
+        try {
+          await exports.default.syncBrainSources(request);
+          return "synced";
+        } catch (error) {
+          return connectErrors.codeOf(error) ?? String(error);
+        }
+      })
+    );
+    await syncBrain([personal, shared], []);
+    const none = await sources();
+    await syncBrain([personal, shared], [notes]);
+    const notesOnly = await sources();
+    await syncBrain([personal, shared], [sites]);
+    expect({
+      refused,
+      none,
+      notesOnly,
+      sitesOnly: await sources(),
+    }).toStrictEqual({
+      refused: ["connect.invalid", "connect.invalid", "connect.invalid"],
+      none: [],
+      notesOnly: [`brain ${personal}:${notes}:`],
+      sitesOnly: [`brain ${shared}:${sites}:s1`],
+    });
+  });
+
+  it("stops a sync core no longer takes, and hands over nothing of the page it read, nor its content", async () => {
+    const personal = await connected("personal");
+    await syncBrain([personal]);
+    const waiting = await env.DB.prepare(
+      "SELECT count(*) AS count FROM connector_events"
+    ).first<{ count: number }>();
+    await syncBrain([personal], ["sample-places/brain-sites"]);
+    const reads = textReads().length;
+    const recorded = await audit.events();
+    expect({
+      waiting: waiting?.count,
+      taken: idsOf(await exports.default.takeBrainPages()),
+      content: await contentOf(personal, ["n1"]),
+      sources: await sources(),
+      left: await env.DB.prepare(
+        "SELECT count(*) AS count FROM connector_events"
+      ).first<{ count: number }>(),
+      reads: textReads().slice(reads),
+      stopped: recorded
+        .filter(({ action }) => action === "connection.events.stopped")
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      waiting: 1,
+      taken: [],
+      content: "sync.not_found",
+      sources: [],
+      left: { count: 0 },
+      reads: [],
+      stopped: [{ type: notes, consumer: "brain", dropped: 1 }],
+    });
+  });
+
   it("never lets a workflow's listener start, stop, take or settle what the Brain reads, nor the Brain a workflow's", async () => {
     const personal = await connected("personal");
     const plainNotes = listener(personal, "sample-places/notes", "notes.list");
     await exports.default.syncEventSources([plainNotes]);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const started = await sourceIds();
     // A workflow's event, waiting in the outbox beside the Brain's page.
     const workflowEvent = crypto.randomUUID();
@@ -552,7 +645,7 @@ describe("the Brain's sources", () => {
       forBrain: recordsOf(await exports.default.takeBrainPages()),
     };
     const kept = await sourceIds();
-    await exports.default.syncBrainSources([]);
+    await syncBrain([]);
     expect({
       kept,
       forWorkflows: forWorkflows.map(({ id }) => id),
@@ -573,12 +666,12 @@ describe("the Brain's sources", () => {
     // Read for the workflows under an earlier release, which declared the
     // sync as a plain one: its index holds the two notes as read.
     await readBefore("workflows", personal, notes, ["n1", "n2"]);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const whileHeld = await sources();
     // The workflows' reconcile stops it: no listener may read the Brain's
     // items.
     await exports.default.syncEventSources([]);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     expect({
       whileHeld,
       read: recordsOf(await exports.default.takeBrainPages()),
@@ -599,7 +692,7 @@ describe("the Brain's sources", () => {
     await exports.default.syncEventSources([pages]);
     const whileHeld = await sources();
     // The Brain's reconcile stops it: it reads no sync of plain items.
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const indexLeft = await heldIn(personal, notesPages);
     await exports.default.syncEventSources([pages]);
     expect({
@@ -624,7 +717,7 @@ describe("the Brain's sources", () => {
     const personal = await connected("personal");
     // The workflows' lane full: events of a source that ended since.
     await fillOutbox(personal, "ended-source", outboxMax);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const forBrain = recordsOf(await exports.default.takeBrainPages());
     // Then the Brain's lane full instead.
     await env.DB.prepare(
@@ -647,7 +740,7 @@ describe("the Brain's sources", () => {
 
   it("drops a disconnected connection's events lane by lane, the workflows' recorded once with what went, the Brain's as its source stops", async () => {
     const personal = await connected("personal");
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const [page] = await exports.default.takeBrainPages();
     // A workflow's event of a source that ended since.
     await fillOutbox(personal, "ended-source", 1);
@@ -658,7 +751,7 @@ describe("the Brain's sources", () => {
       exports.default.syncEventSources([]),
     ]);
     const afterWorkflows = await outboxed();
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const events = await audit.events();
     expect({
       afterWorkflows,
@@ -692,7 +785,7 @@ describe("the Brain's sources", () => {
       serverKind: "connector",
       server: "sample-places",
     });
-    await exports.default.syncBrainSources([theirs, gone]);
+    await syncBrain([theirs, gone]);
     const read = await sources();
     // A workflow's event of theirs, of a source that ended since.
     await fillOutbox(theirs, "ended-source", 1);
@@ -702,7 +795,7 @@ describe("the Brain's sources", () => {
       forBrain: await exports.default.takeBrainPages(),
       forWorkflows: await exports.default.takeConnectorEvents(),
     };
-    await exports.default.syncBrainSources([theirs, gone, client]);
+    await syncBrain([theirs, gone, client]);
     expect({
       read,
       taken,
@@ -718,16 +811,16 @@ describe("the Brain's sources", () => {
 
   it("commits a page only once core acked it: taken again until then, read on once, however often acked", async () => {
     const personal = await connected("personal");
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const first = await exports.default.takeBrainPages();
     const again = await exports.default.takeBrainPages();
     // A sync before the ack reads nothing more.
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const beforeAck = noteReads();
     const done = { done: first.map(({ id }) => id), failed: [] };
     await exports.default.ackBrainPages(done);
     await exports.default.ackBrainPages(done);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const next = await exports.default.takeBrainPages();
     expect({
       first: recordsOf(first),
@@ -746,15 +839,15 @@ describe("the Brain's sources", () => {
 
   it("commits nothing of a page whose source stopped between its take and its ack, and lists from the start where the Brain reads again", async () => {
     const personal = await connected("personal");
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const taken = await exports.default.takeBrainPages();
-    await exports.default.syncBrainSources([]);
+    await syncBrain([]);
     await exports.default.ackBrainPages({
       done: taken.map(({ id }) => id),
       failed: [],
     });
     const stopped = await sources();
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const events = await audit.events();
     expect({
       stopped,
@@ -782,7 +875,7 @@ describe("the Brain's sources", () => {
   it("erases the index of every Brain source of a person erased, with their sources", async () => {
     const erased = someone("admin");
     const personal = await connected("personal", erased);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const taken = await exports.default.takeBrainPages();
     await exports.default.ackBrainPages({
       done: taken.map(({ id }) => id),
@@ -799,7 +892,7 @@ describe("the Brain's sources", () => {
 
   it("reads the content of a page core took before it acks it, and after, never of a note no page told core", async () => {
     const personal = await connected("personal");
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const taken = await exports.default.takeBrainPages();
     const beforeAck = await contentOf(personal, ["n1", "n2", "n3"]);
     await exports.default.ackBrainPages({ done: idsOf(taken), failed: [] });
@@ -817,7 +910,7 @@ describe("the Brain's sources", () => {
   it("reads nothing of another source's page core took", async () => {
     const mine = await connected("personal");
     const theirs = await connected("personal", owner, otherKey);
-    await exports.default.syncBrainSources([mine, theirs]);
+    await syncBrain([mine, theirs]);
     const taken = await exports.default.takeBrainPages();
     expect({
       taken: recordsOf(taken).toSorted(),
@@ -882,16 +975,64 @@ describe("the Brain's sources", () => {
     }).toStrictEqual({ read: "sync.not_found", reads: [] });
   });
 
+  it("hands core nothing of a site an admin unpicked while its page waited, reads nothing of it, and drops the page as the next sync stops its source", async () => {
+    const shared = await connected("shared");
+    await pickSites(shared, ["s1"]);
+    await syncBrain([shared]);
+    const site = { type: "sample-places/brain-sites", place: "s1" };
+    const picked = await contentOf(shared, ["i1"], exports.default, site);
+    const waiting = await outboxed();
+    await pickSites(shared, []);
+    const taken = await exports.default.takeBrainPages();
+    const unpicked = await contentOf(shared, ["i1"], exports.default, site);
+    await syncBrain([shared]);
+    expect({
+      picked,
+      waiting: waiting.length,
+      taken: idsOf(taken),
+      unpicked,
+      left: await outboxed(),
+      sources: await sources(),
+      reads: textReads(),
+    }).toStrictEqual({
+      picked: { contents: texts(["i1"]), notHeld: [] },
+      waiting: 1,
+      taken: [],
+      unpicked: "sync.not_found",
+      left: [],
+      sources: [],
+      reads: ["/v1/sites/s1/texts/i1"],
+    });
+  });
+
+  it("reads nothing of a source of a sync the release now declares of listed places, though an admin picked its place before", async () => {
+    const shared = await connected("shared");
+    const folders = "sample-places/brain-folders";
+    await readBefore("brain", shared, folders, ["f1"], "inbox");
+    await env.DB.prepare(
+      "INSERT INTO sync_picks (connection_id, feed, place, picked_at) VALUES (?, 'brain-folders', 'inbox', 0)"
+    )
+      .bind(shared)
+      .run();
+    expect({
+      read: await contentOf(shared, ["f1"], exports.default, {
+        type: folders,
+        place: "inbox",
+      }),
+      reads: textReads(),
+    }).toStrictEqual({ read: "sync.not_found", reads: [] });
+  });
+
   it("reads nothing of a page core rejected or that failed too often, and its page again once it is read and handed over again", async () => {
     const personal = await connected("personal");
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     await exports.default.ackBrainPages({
       done: [],
       failed: [],
       rejected: idsOf(await exports.default.takeBrainPages()),
     });
     const rejected = await contentOf(personal, ["n1"]);
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const again = await exports.default.takeBrainPages();
     const readAgain = await contentOf(personal, ["n1"]);
     await env.DB.prepare("UPDATE connector_events SET attempts = ?")
@@ -917,9 +1058,9 @@ describe("the Brain's sources", () => {
     const erasing = someone("admin");
     const theirs = await connected("personal", erasing);
     const stopped = await connected("personal");
-    await exports.default.syncBrainSources([theirs, stopped]);
+    await syncBrain([theirs, stopped]);
     const taken = await exports.default.takeBrainPages();
-    await exports.default.syncBrainSources([theirs]);
+    await syncBrain([theirs]);
     await exports.default.beginErasure({ ownerUserId: erasing.userId });
     expect({
       taken: recordsOf(taken),
@@ -938,7 +1079,7 @@ describe("the Brain's sources", () => {
     const acked = await connected("personal");
     const rejected = await connected("personal");
     const committing = await connected("personal");
-    await exports.default.syncBrainSources([acked, rejected, committing]);
+    await syncBrain([acked, rejected, committing]);
     const taken = await exports.default.takeBrainPages();
     const overAck = await contentOf(
       acked,
@@ -976,7 +1117,7 @@ describe("the Brain's sources", () => {
     await runs(personal, 3);
     await pastRelistTime(personal);
     notePages.first = { ids: ["n1", "n2", "n4"], next: "2" };
-    await exports.default.syncBrainSources([personal]);
+    await syncBrain([personal]);
     const relist = await exports.default.takeBrainPages();
     expect({
       relist: partsOf(relist),

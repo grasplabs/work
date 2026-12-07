@@ -149,7 +149,7 @@ describe("which syncs a workflow's listener has connect read", () => {
       ),
       listener(
         crm,
-        "sample-deals/pipeline.notes",
+        "sample-deals/pipeline-notes",
         "pipelines.deals.list",
         "p1"
       ),
@@ -165,7 +165,7 @@ describe("which syncs a workflow's listener has connect read", () => {
 
   it("stops a source started for a sync once the release declares it as the Brain's items, while its trigger still listens there", async () => {
     const crm = await connected("sample-deals", "shared");
-    const type = "sample-deals/pipeline.notes";
+    const type = "sample-deals/pipeline-notes";
     // Started under an earlier release, which declared it as a plain sync.
     const now = Date.now();
     await env.DB.prepare(

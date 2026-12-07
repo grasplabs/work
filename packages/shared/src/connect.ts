@@ -2810,16 +2810,26 @@ export const eventListenersSchema = z
 /** Most connections core names for the Brain at once (`syncBrainSources`). */
 export const brainConnectionsMax = eventListenersMax;
 
+/** Most syncs core names for the Brain at once (`syncBrainSources`). */
+export const brainSyncsMax = 100;
+
 /**
- * The connections whose release syncs of Brain items the Brain reads, as
- * core names them, all of them each time (`syncBrainSources`): those it
- * reads into the Brain, by its own rules (an audience, no erasure under
- * way, not closed by a disconnect). Connect reads each only where its own
- * rules let it (its events.ts).
+ * What the Brain reads, as core names it, all of it each time
+ * (`syncBrainSources`): the connections it reads into the Brain, by its
+ * own rules (an audience, no erasure under way, not closed by a
+ * disconnect), and the release syncs of Brain items it takes, each by its
+ * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
+ * those syncs on those connections, each only where its own rules let it
+ * (its events.ts): a sync core no longer names stops as one the release no
+ * longer declares as the Brain's does.
  */
-export const brainConnectionsSchema = z
-  .array(connectionIdSchema)
-  .max(brainConnectionsMax);
+export const brainSourcesSchema = z.strictObject({
+  connections: z.array(connectionIdSchema).max(brainConnectionsMax),
+  syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+});
+
+/** What core names for the Brain (`brainSourcesSchema`). */
+export type BrainSources = z.infer<typeof brainSourcesSchema>;
 
 /**
  * Which stream of its source a page of the Brain's was read from, as its
@@ -3439,16 +3449,17 @@ export interface ConnectApi
   /** Settles taken events; IDs already settled are ignored. */
   ackConnectorEvents: (ack: ConnectorEventsAck) => Promise<void>;
   /**
-   * Reads the release syncs of Brain items on `connections` for the Brain,
-   * and only there: starts a source of each where connect's rules let it
-   * (a sync of the whole connection, or a place an admin picked on a
-   * shared one), stops every other source of the Brain's, then reads the
-   * pages due into the Brain's own lane of the outbox, with reads,
-   * requests and time of its own. Core names every connection each time,
-   * so one it no longer reads stops at the next call. Never a workflow's
+   * Reads the release syncs of Brain items core takes (`syncs`) on
+   * `connections` for the Brain, and only there: starts a source of each
+   * where connect's rules let it (a sync of the whole connection, or a
+   * place an admin picked on a shared one), stops every other source of
+   * the Brain's, then reads the pages due into the Brain's own lane of the
+   * outbox, with reads, requests and time of its own. Core names every
+   * connection and sync each time, so one it no longer names stops at this
+   * call, its pages waiting in the outbox with it. Never a workflow's
    * source, nor its events.
    */
-  syncBrainSources: (connections: readonly string[]) => Promise<void>;
+  syncBrainSources: (sources: BrainSources) => Promise<void>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:

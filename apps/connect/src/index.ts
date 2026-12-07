@@ -434,11 +434,11 @@ export default class Connect
   }
 
   // The Brain's sources (src/events.ts). Core's clock names the
-  // connections the Brain reads, then takes the pages read, applies them to
+  // connections the Brain reads and the syncs it takes, then takes the pages read, applies them to
   // the Brain, and settles them; never a workflow's.
 
-  async syncBrainSources(connections: unknown): Promise<void> {
-    await syncBrainSources(this.env, connections);
+  async syncBrainSources(sources: unknown): Promise<void> {
+    await syncBrainSources(this.env, sources);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
