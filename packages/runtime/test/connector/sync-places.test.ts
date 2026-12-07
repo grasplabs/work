@@ -458,6 +458,11 @@ const refusalOf = (build: () => unknown): string => {
   return "built";
 };
 
+/** The shelves' own listing, through `routes` instead. */
+const listing = (
+  routes: PlaceListing<ListedPlaces>["routes"]
+): PlaceListing<ListedPlaces> => ({ ...listedShelves, routes });
+
 /** A listing's manifest of one route, as a manifest declares it. */
 const listedOn = (path: string, method = "GET", on = host) => ({
   kind: "listed",
@@ -482,9 +487,6 @@ describe("a sync's places, as declared", () => {
   });
 
   it("are refused where they'd reach a request the sync reads a place with, write or deliver, or where a sync has no place or says both", () => {
-    const listing = (
-      routes: PlaceListing<ListedPlaces>["routes"]
-    ): PlaceListing<ListedPlaces> => ({ ...listedShelves, routes });
     expect({
       both: refusalOf(() =>
         shelves({
