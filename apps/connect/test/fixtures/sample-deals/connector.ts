@@ -227,6 +227,19 @@ const Probe = v.object({ id: v.string(), status: v.number().integer() });
  */
 const Probes = v.object({ probe: v.array(v.string()) });
 
+/** A record of a pipeline's change feed, which its syncs here never answer. */
+const FeedRecord = v.object({ id: v.string() });
+
+/** The page of a pipeline's change feed after `token`: none, and the next token. */
+const feedAfter = async (api: Api, pipeline: string, token: string | null) => {
+  const { token: next } = await api.get("/pipelines/{pipeline}/changes", {
+    path: { pipeline },
+    query: { token: token ?? undefined },
+    returns: v.object({ token: v.string() }),
+  });
+  return { records: [], checkpoint: next, hasMore: false };
+};
+
 /**
  * The pipeline's probing sync's read (`pipeline.deals`, `searched.deals`):
  * from null, `first` through the SDK's `api`; from a checkpoint of
@@ -415,18 +428,13 @@ export default defineConnector({
       action: "pipelines.deals.list",
       place: v.string().segment(),
       routes: ["GET /pipelines/{pipeline}/changes"],
-      record: v.object({ id: v.string() }),
+      record: FeedRecord,
       read: async ({ checkpoint, mode, args: { place } }, api) => {
         if (mode === "listing") {
           return { records: [], checkpoint: "first", hasMore: false };
         }
         try {
-          const { token } = await api.get("/pipelines/{pipeline}/changes", {
-            path: { pipeline: place },
-            query: { token: checkpoint ?? undefined },
-            returns: v.object({ token: v.string() }),
-          });
-          return { records: [], checkpoint: token, hasMore: false };
+          return await feedAfter(api, place, checkpoint);
         } catch (error) {
           if (error instanceof ToolError && error.details?.code === "gone") {
             throw new ToolError("The pipeline's changes from there are gone", {
@@ -436,6 +444,20 @@ export default defineConnector({
           throw error;
         }
       },
+    }),
+    // The same feed, read by a sync that doesn't catch the app's 410: its
+    // page fails as `gone`, which the runtime doesn't turn into a restart
+    // for it (test/declared-syncs.test.ts).
+    "pipeline.history": sync({
+      description: "A pipeline's changes, failing when its token is gone",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: FeedRecord,
+      read: async ({ checkpoint, mode, args: { place } }, api) =>
+        mode === "listing"
+          ? { records: [], checkpoint: "first", hasMore: false }
+          : await feedAfter(api, place, checkpoint),
     }),
     // A pipeline's notes, as the Brain's items: content read by item in the
     // pipeline, or as a file the app redirects to its storage for. A note

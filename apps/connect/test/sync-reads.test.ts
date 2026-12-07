@@ -955,6 +955,35 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("fails a page Pipedrive answers 410 for, which its sync doesn't take for a restart, and reads it again from the same checkpoint", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = told(await delivered());
+    instead = () => new Response(null, { status: 410 });
+    await sync([listener]);
+    const failed = {
+      told: told(await delivered()),
+      source: await theSource(id),
+    };
+    later();
+    await sync([listener]);
+    expect({
+      first,
+      failed: {
+        told: failed.told,
+        failures: failed.source.failures,
+        lostAt: failed.source.lost_at,
+      },
+      again: told(await delivered()),
+    }).toStrictEqual({
+      first: [{ records: ids(1, 100), deleted: [] }],
+      // Failed, not started over: nothing lost, no listing from the start.
+      failed: { told: [], failures: 1, lostAt: null },
+      again: [{ records: ids(101, 150), deleted: [] }],
+    });
+  });
+
   it("reads a source's next page only once core took the one before", async () => {
     const { listener } = await connected();
     putEach(1, 250);
