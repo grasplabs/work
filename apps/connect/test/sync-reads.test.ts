@@ -20,7 +20,7 @@ import { z } from "zod";
 import {
   maxDeliveryAttempts,
   pollIntervalMs,
-  syncStallLimit,
+  syncFailedLimit,
 } from "../src/events.ts";
 import { syncIndex } from "../src/sync-index.ts";
 import {
@@ -56,6 +56,9 @@ const leaseOutrun = 3 * 60_000;
 
 /** The longest a sync's source waits while its polls find nothing new (events.ts). */
 const quietMaxWait = 15 * 60_000;
+
+/** How long a sync's source told failing waits between reads (events.ts). */
+const day = 24 * 60 * 60_000;
 
 interface Deal {
   id: number;
@@ -356,18 +359,6 @@ const sourceSchema = z.object({
   lost_at: z.number().nullable(),
   cursor: z.string().nullable(),
 });
-
-/** The source of connection `id`, as it stands, stalled or not (`poll_at` none). */
-const theStalled = async (id: string) =>
-  sourceSchema
-    .extend({ poll_at: z.number().nullable() })
-    .parse(
-      await env.DB.prepare(
-        "SELECT failures, poll_at, lost_at, cursor FROM event_sources WHERE connection_id = ?"
-      )
-        .bind(id)
-        .first()
-    );
 
 /** The source of connection `id`, as it stands. */
 const theSource = async (id: string) =>
@@ -2432,7 +2423,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("stalls the source when the sync restarts again in a listing begun from a restart", async () => {
+  it("tells once and reads the source only daily when the sync restarts again in a listing begun from a restart", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);
     for (let page = 0; page < 2; page += 1) {
@@ -2449,7 +2440,7 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     await moveTo(id, "listing", "not a checkpoint either");
     await sync([listener]);
-    const failed = await theStalled(id);
+    const failed = await theSource(id);
     const listing = await indexOf(id).checkpoint("listing");
     const failedEvents = await audited();
     expect({
@@ -2460,9 +2451,9 @@ describe("a sync connect reads where a listener names it", () => {
         ([action]) => action === "connection.events.failed"
       ),
     }).toStrictEqual({
-      due: null,
-      failures: syncStallLimit,
-      // Abandoned: once signed in again, it lists from the start.
+      due: Date.now() + day,
+      failures: syncFailedLimit,
+      // Abandoned: its next read lists from the start.
       listing: null,
       audited: [
         ["connection.events.failed", { type, failures: 48, failsSource: true }],
@@ -2470,7 +2461,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("stalls the source, telling once and reading nothing more, when the sync restarts again on the checkpoint its own listing ends with", async () => {
+  it("tells once and reads nothing more for a day when the sync restarts again on the checkpoint its own listing ends with", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
     await sync([listener]);
@@ -2485,14 +2476,15 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     later();
     await sync([listener]);
-    const failed = await theStalled(id);
+    const failed = await theSource(id);
+    const failedAt = Date.now();
     const asked = dealRequests().length;
     for (let hour = 0; hour < 2; hour += 1) {
       later(60 * 60_000);
       // oxlint-disable-next-line no-await-in-loop -- a sync an hour
       await sync([listener]);
     }
-    const after = await theStalled(id);
+    const after = await theSource(id);
     const failedEvents = await audited();
     expect({
       failed: [failed.failures, failed.poll_at],
@@ -2502,8 +2494,8 @@ describe("a sync connect reads where a listener names it", () => {
         ([action]) => action === "connection.events.failed"
       ),
     }).toStrictEqual({
-      failed: [syncStallLimit, null],
-      after: [syncStallLimit, null],
+      failed: [syncFailedLimit, failedAt + day],
+      after: [syncFailedLimit, failedAt + day],
       asked: 0,
       audited: [
         ["connection.events.failed", { type, failures: 48, failsSource: true }],
@@ -2511,7 +2503,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("stalls the source, telling once, when a sync that restarted again loses its lease before counting it, and another restarts after it", async () => {
+  it("tells once when a sync that restarted again loses its lease before counting it, and another restarts after it", async () => {
     const { listener } = await connected();
     putEach(1, 3);
     await sync([listener]);
@@ -2701,7 +2693,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("counts failures afresh once a failed listing finishes: two outages each one short of the stall tell nothing, a stray one waits a minute, a refusal is one", async () => {
+  it("counts failures afresh once a failed listing finishes: two outages each one short of the limit tell nothing, a stray one waits a minute, a refusal is one", async () => {
     const { id, listener } = await connected();
     putEach(1, 250);
     /** `times` reads in a row that Pipedrive answers with `status`. */
@@ -2719,7 +2711,7 @@ describe("a sync connect reads where a listener names it", () => {
       await sync([listener]);
       await delivered();
     };
-    await outage(syncStallLimit - 1);
+    await outage(syncFailedLimit - 1);
     // The listing, its first page to its last.
     await page();
     const listing = await theSource(id);
@@ -2733,7 +2725,7 @@ describe("a sync connect reads where a listener names it", () => {
     const strayWait = stray.poll_at - Date.now();
     later();
     await page();
-    await outage(syncStallLimit - 1);
+    await outage(syncFailedLimit - 1);
     await page();
     // Once due: a quiet page has the next wait longer than a minute.
     const quiet = await theSource(id);
@@ -2751,17 +2743,17 @@ describe("a sync connect reads where a listener names it", () => {
         .map(([action]) => action),
     }).toStrictEqual({
       // Still failing until the listing finishes.
-      listing: syncStallLimit - 1,
+      listing: syncFailedLimit - 1,
       stray: [1, 60_000],
       refused: [1, 60_000],
       told: [],
     });
   });
 
-  it("counts one failure, stalling and auditing once, when two syncs fail one source, the first outliving its lease", async () => {
+  it("counts one failure, auditing once, when two syncs fail one source at its limit, the first outliving its lease", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
-    for (let read = 0; read < syncStallLimit - 1; read += 1) {
+    for (let read = 0; read < syncFailedLimit - 1; read += 1) {
       instead = () => Response.json({ error: "Broken" }, { status: 500 });
       // oxlint-disable-next-line no-await-in-loop -- one failure a sync
       await sync([listener]);
@@ -2782,11 +2774,12 @@ describe("a sync connect reads where a listener names it", () => {
     later(leaseOutrun);
     instead = () => Response.json({ error: "Broken" }, { status: 500 });
     await sync([listener]);
-    const second = await theStalled(id);
+    const second = await theSource(id);
+    const secondAt = Date.now();
     instead = () => Response.json({ error: "Broken" }, { status: 500 });
     held.open();
     await first;
-    const after = await theStalled(id);
+    const after = await theSource(id);
     const events = await audited();
     expect({
       second: [second.failures, second.poll_at],
@@ -2795,8 +2788,8 @@ describe("a sync connect reads where a listener names it", () => {
         ([action]) => action === "connection.events.failed"
       ),
     }).toStrictEqual({
-      second: [syncStallLimit, null],
-      after: [syncStallLimit, null],
+      second: [syncFailedLimit, secondAt + day],
+      after: [syncFailedLimit, secondAt + day],
       failed: [["connection.events.failed", { type, failures: 48 }]],
     });
   });
@@ -2856,8 +2849,8 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("stalls a source whose page failed 48 times in a row, telling its owner once, reading it no more until the connection is signed in to again", async () => {
-    const { id, person, listener } = await connected();
+  it("tells its owner once at a source's 48th failure in a row, then reads it only daily, telling nothing more, until a page of it is kept", async () => {
+    const { id, listener } = await connected();
     putEach(1, 3);
     /** A read Pipedrive fails, then the wait out to the next. */
     const failing = async () => {
@@ -2865,23 +2858,122 @@ describe("a sync connect reads where a listener names it", () => {
       await sync([listener]);
       later(60 * 60_000);
     };
-    for (let read = 1; read < syncStallLimit; read += 1) {
+    for (let read = 1; read < syncFailedLimit; read += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one failure a sync
       await failing();
     }
-    const beforeLast = { source: await theStalled(id), told: await audited() };
-    await failing();
-    const stalled = await theStalled(id);
+    const beforeLast = { source: await theSource(id), told: await audited() };
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    await sync([listener]);
+    const failedAt = Date.now();
+    const failed = await theSource(id);
     const asked = dealRequests().length;
-    for (let day = 0; day < 3; day += 1) {
-      later(24 * 60 * 60_000);
-      // oxlint-disable-next-line no-await-in-loop -- a sync a day
+    // A sync an hour, up to a second short of a day: nothing is read.
+    for (let hour = 1; hour < 24; hour += 1) {
+      vi.setSystemTime(failedAt + hour * 60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- a sync an hour
       await sync([listener]);
     }
-    const stillStalled = {
-      source: await theStalled(id),
-      asked: dealRequests().length - asked,
+    vi.setSystemTime(failedAt + day - 1000);
+    await sync([listener]);
+    const withinTheDay = dealRequests().length - asked;
+    // A day on, read again, and failing still.
+    vi.setSystemTime(failedAt + day);
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    await sync([listener]);
+    const again = await theSource(id);
+    // A day on again, Pipedrive answers.
+    vi.setSystemTime(failedAt + 2 * day);
+    await sync([listener]);
+    const read = told(await delivered());
+    const kept = await theSource(id);
+    const told2 = await env.DB.prepare(
+      "SELECT failing_told_at FROM event_sources WHERE connection_id = ?"
+    )
+      .bind(id)
+      .first("failing_told_at");
+    expect({
+      beforeLast: [beforeLast.source.failures, beforeLast.told],
+      failed: [failed.failures, failed.poll_at],
+      withinTheDay,
+      again: [again.failures, again.poll_at],
+      read,
+      kept: [kept.failures, told2],
+      told: await failedAudited(),
+    }).toStrictEqual({
+      // The 47th failure tells nothing.
+      beforeLast: [47, []],
+      failed: [syncFailedLimit, failedAt + day],
+      withinTheDay: 0,
+      again: [syncFailedLimit + 1, failedAt + 2 * day],
+      read: [{ records: ids(1, 3), deleted: [] }],
+      // The stretch ended: its next failure counts from one, and a later
+      // stretch is told again.
+      kept: [0, null],
+      told: [["connection.events.failed", { type, failures: 48 }]],
+    });
+  });
+
+  it("counts nothing against a key replaced while a read with the old one was out, the source failing, and reads it at once", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    for (let read = 1; read < syncFailedLimit; read += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+      later(60 * 60_000);
+    }
+    let signedInAt = 0;
+    // The read with the old key: while Pipedrive answers it, the key is
+    // replaced, and then it fails.
+    instead = async () => {
+      later();
+      sameAccount = true;
+      await exports.default.connectWithKey({
+        person,
+        provider: "pipedrive",
+        scope: "shared",
+        key: "a-pipedrive-key-again",
+      });
+      signedInAt = Date.now();
+      return Response.json({ error: "Broken" }, { status: 500 });
     };
+    await sync([listener]);
+    const after = await theSource(id);
+    await sync([listener]);
+    const events = await audit.events();
+    expect({
+      after: [after.failures, after.poll_at],
+      read: told(await delivered()),
+      failed: await failedAudited(),
+      reconnected: events.filter(
+        ({ action }) => action === "connection.reconnected"
+      ).length,
+    }).toStrictEqual({
+      // Its failures forgotten, due as the key was replaced: the read
+      // with the old key, its lease gone, counted nothing.
+      after: [0, signedInAt],
+      read: [{ records: ids(1, 3), deleted: [] }],
+      failed: [],
+      reconnected: 1,
+    });
+  });
+
+  it("tells again, once, and reads only daily, when a source failed by restarting again restarts again once signed in to again, its listing finished", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    expireChanges();
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    later();
+    // The listing ends at the time it began, which Pipedrive expired.
+    await sync([listener]);
+    later();
+    // The restart again: the source fails.
+    await sync([listener]);
     sameAccount = true;
     await exports.default.connectWithKey({
       person,
@@ -2889,52 +2981,55 @@ describe("a sync connect reads where a listener names it", () => {
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
-    const resumed = await theStalled(id);
+    const resumed = await theSource(id);
+    // Signed in again: it lists from the start, and the listing finishes.
     await sync([listener]);
-    const failed = await failedAudited();
-    const events = await audit.events();
-    const reconnected = events.filter(
-      ({ action }) => action === "connection.reconnected"
-    );
+    const listed = await theSource(id);
+    // Its changes, from where the listing ended, which Pipedrive expired.
+    await sync([listener]);
+    const failedAt = Date.now();
+    const failed = await theSource(id);
+    const asked = dealRequests().length;
+    for (let hour = 0; hour < 12; hour += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- a sync an hour
+      await sync([listener]);
+    }
     expect({
-      beforeLast: [
-        beforeLast.source.failures,
-        beforeLast.source.poll_at !== null,
-        beforeLast.told,
-      ],
-      stalled: [stalled.failures, stalled.poll_at],
-      stillStalled: [stillStalled.source.poll_at, stillStalled.asked],
-      resumed: [resumed.failures, resumed.poll_at],
-      told: told(await delivered()),
-      failed,
-      reconnected: reconnected.length,
+      resumed: resumed.failures,
+      listed: [listed.failures, listed.lost_at],
+      failed: [failed.failures, failed.poll_at],
+      asked: dealRequests().length - asked,
+      told: await failedAudited(),
     }).toStrictEqual({
-      // The 47th failure tells nothing, and the source is still read.
-      beforeLast: [47, true, []],
-      stalled: [syncStallLimit, null],
-      stillStalled: [null, 0],
-      resumed: [0, Date.now()],
-      told: [{ records: ids(1, 3), deleted: [] }],
-      failed: [["connection.events.failed", { type, failures: 48 }]],
-      reconnected: 1,
+      resumed: 0,
+      listed: [0, null],
+      failed: [syncFailedLimit, failedAt + day],
+      // Not listed again hourly: read only daily.
+      asked: 0,
+      // One notice each stretch: before the sign-in, and after it.
+      told: [
+        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+      ],
     });
   });
 
-  it("stalls a source Pipedrive refused 48 times in a row as refused, reading it no more", async () => {
+  it("tells of a source Pipedrive refused 48 times in a row as refused, and reads it only daily", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
-    for (let read = 0; read < syncStallLimit; read += 1) {
+    for (let read = 0; read < syncFailedLimit; read += 1) {
+      later(60 * 60_000);
       instead = () => Response.json({ error: "Refused" }, { status: 403 });
       // oxlint-disable-next-line no-await-in-loop -- one refusal a sync
       await sync([listener]);
-      later(60 * 60_000);
     }
-    const stalled = await theStalled(id);
+    const refused = await theSource(id);
     expect({
-      stalled: [stalled.failures, stalled.poll_at],
+      refused: [refused.failures, refused.poll_at],
       told: await failedAudited(),
     }).toStrictEqual({
-      stalled: [syncStallLimit, null],
+      refused: [syncFailedLimit, Date.now() + day],
       told: [
         ["connection.events.refused", { type, failures: 48, status: 403 }],
       ],
@@ -2945,7 +3040,7 @@ describe("a sync connect reads where a listener names it", () => {
     const { id, listener } = await connected();
     putEach(1, 3);
     const waits = [];
-    for (let read = 0; read < syncStallLimit + 2; read += 1) {
+    for (let read = 0; read < syncFailedLimit + 2; read += 1) {
       instead = () =>
         Response.json(
           { error: "Too many requests" },
@@ -2978,23 +3073,23 @@ describe("a sync connect reads where a listener names it", () => {
     )
       .bind(id)
       .run();
-    for (let read = 0; read < syncStallLimit + 2; read += 1) {
+    for (let read = 0; read < syncFailedLimit + 2; read += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one sync a while
       await sync([listener]);
       later(60 * 60_000);
     }
-    const held = await theStalled(id);
+    const held = await theSource(id);
     expect({
-      held: [held.failures, held.poll_at !== null],
+      held: held.failures,
       asked: dealRequests(),
       told: await audited(),
-    }).toStrictEqual({ held: [0, true], asked: [], told: [] });
+    }).toStrictEqual({ held: 0, asked: [], told: [] });
   });
 
-  it("counts nothing and stalls nothing when the read that would fail the 48th time outlived its lease and another read the source well meanwhile", async () => {
+  it("counts nothing and tells nothing when the read that would fail the 48th time outlived its lease and another read the source well meanwhile", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
-    for (let read = 1; read < syncStallLimit; read += 1) {
+    for (let read = 1; read < syncFailedLimit; read += 1) {
       instead = () => Response.json({ error: "Broken" }, { status: 500 });
       // oxlint-disable-next-line no-await-in-loop -- one failure a sync
       await sync([listener]);
@@ -3021,7 +3116,7 @@ describe("a sync connect reads where a listener names it", () => {
     instead = () => Response.json({ error: "Broken" }, { status: 500 });
     held.open();
     await first;
-    const after = await theStalled(id);
+    const after = await theSource(id);
     expect({
       read,
       second: second.failures,
@@ -3306,12 +3401,12 @@ describe("a sync connect reads where a listener names it", () => {
       listing: null,
       fromStart: [false, true, true],
       deleted: ["50"],
-      // Told only if it stalls (`syncStallLimit`).
+      // Told only at its limit (`syncFailedLimit`).
       failedEvents: [],
     });
   });
 
-  it("stalls the source at once when a listing comes back to a checkpoint it already reached, giving the listing up", async () => {
+  it("tells at once and reads the source only daily when a listing comes back to a checkpoint it already reached, giving the listing up", async () => {
     const { id, listener } = await connected();
     putEach(1, 300);
     cycling = true;
@@ -3322,7 +3417,7 @@ describe("a sync connect reads where a listener names it", () => {
       // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
       pages.push(told(await delivered()));
     }
-    const failed = await theStalled(id);
+    const failed = await theSource(id);
     const listing = await indexOf(id).checkpoint("listing");
     const failedEvents = await audited();
     expect({
@@ -3340,8 +3435,8 @@ describe("a sync connect reads where a listener names it", () => {
         // Its second page again, never told.
         [],
       ],
-      due: null,
-      failures: syncStallLimit,
+      due: Date.now() + day,
+      failures: syncFailedLimit,
       listing: null,
       audited: [
         ["connection.events.failed", { type, failures: 48, failsSource: true }],
@@ -3393,7 +3488,8 @@ describe("a sync connect reads where a listener names it", () => {
         )
         .map(({ action, target, detail }) => [action, target, detail]),
     }).toStrictEqual({
-      empty: [[], 0, null, pollIntervalMs],
+      // Due at once: a finished listing's changes come next.
+      empty: [[], 0, null, 0],
       // Its changes, from the time it began: every deal Pipedrive answers
       // again, deals 1 and 3 unchanged, and no deletion before them.
       next: [true],
@@ -3449,26 +3545,30 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("stalls a listing whose page always fails at its 48th failure across the listings it gives up, telling once, reading nothing more", async () => {
+  it("tells of a listing whose page always fails at its 48th failure across the listings it gives up, once, and reads it only daily from then on", async () => {
     const { id, listener } = await connected();
     putEach(1, 250);
     brokenCursor = btoa("100");
     const counts: number[] = [];
-    for (let read = 0; read < 100; read += 1) {
+    for (
+      let read = 0;
+      (counts.at(-1) ?? 0) < syncFailedLimit && read < 200;
+      read += 1
+    ) {
       later(60 * 60_000);
       // oxlint-disable-next-line no-await-in-loop -- one read a sync
       await sync([listener]);
       // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
       await delivered();
       // oxlint-disable-next-line no-await-in-loop -- the source as it stands
-      const { failures } = await theStalled(id);
+      const { failures } = await theSource(id);
       counts.push(failures);
     }
-    const source = await theStalled(id);
+    const source = await theSource(id);
     const listing = await indexOf(id).checkpoint("listing");
     expect({
       // From the start: the first, then once each listing given up, at
-      // each tenth failure in a row, until it stalls.
+      // each tenth failure in a row, until the limit.
       fromStart: dealRequests().filter(
         (path) => path.includes("sort_by=id") && !path.includes("cursor=")
       ).length,
@@ -3477,14 +3577,14 @@ describe("a sync connect reads where a listener names it", () => {
       fellBack: counts.some(
         (count, at) => count >= 10 && count < (counts[at - 1] ?? 0)
       ),
-      stalled: [source.failures, source.poll_at],
+      failing: [source.failures, source.poll_at],
       listing: listing.checkpoint,
       told: await failedAudited(),
     }).toStrictEqual({
-      fromStart: 1 + Math.floor(syncStallLimit / 10),
+      fromStart: 1 + Math.floor(syncFailedLimit / 10),
       fellBack: false,
-      stalled: [syncStallLimit, null],
-      // Once signed in again, it reads on from the page that failed.
+      failing: [syncFailedLimit, Date.now() + day],
+      // Its daily read goes on from the page that failed.
       listing: JSON.stringify({
         listing: { since: "2026-12-01T09:04:10Z", page: btoa("100") },
       }),
@@ -3492,7 +3592,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("keeps a listing's place through a stray failure in its source's stretch of failing, counting it on, and finishes it, telling nothing short of the stall", async () => {
+  it("keeps a listing's place through a stray failure in its source's stretch of failing, counting it on, and finishes it, telling nothing short of the limit", async () => {
     const { id, listener } = await connected();
     putEach(1, 250);
     /** One read once the source is due, failing with `status` if given. */

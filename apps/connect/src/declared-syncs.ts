@@ -74,8 +74,9 @@ import { pausedWait } from "./tokens.ts";
 //    again. A `restart` gives up the listing under way (`restart(at)`); a
 //    second one before a page of changes committed since, one on the
 //    checkpoint the restart's own listing ended with included, fails the
-//    source, which stalls it (events.ts `failSyncRead`); each after it,
-//    once someone signed in again, until changes are read, waits an hour.
+//    source outright (events.ts `failSyncRead`), as does each after it
+//    until changes are read: its owners are told once, and it is read
+//    only daily, until a page of it is kept.
 // 3. Staged in the index, each record by its hash, which answers what
 //    changed: an unchanged record is never sent again. Each record the
 //    page left out is kept as the index has it, never deleted. Not for a
@@ -157,8 +158,8 @@ import { pausedWait } from "./tokens.ts";
 //   `maxEventPayloadLength` of them: never more characters than bytes, so
 //   within what core takes of an event too, and half a run's input.
 // - A listing that goes round, its checkpoints coming back: the index
-//   refuses the page (`cycle`), and the source fails at once, which
-//   stalls it.
+//   refuses the page (`cycle`), and the source fails outright: its
+//   owners are told, and it is read only daily.
 // - A listing whose page keeps failing: each `failedLimit`th failure in a
 //   row of its source (events.ts) gives the listing up
 //   (`abandonFailedListing`), deleting nothing, and the
@@ -168,8 +169,9 @@ import { pausedWait } from "./tokens.ts";
 //   and giving up changes neither, so its changes stay held back until a
 //   listing finishes. Once given up, the pages read again up to the one
 //   that fails leave its failures as they were (events.ts
-//   `failuresKept`), so the stretch counts on to the stall (events.ts
-//   `syncStallLimit`), told once, then (`failing_told_at`). A listing that fails for a broken token is
+//   `failuresKept`), so the stretch counts on to its limit (events.ts
+//   `syncFailedLimit`), where its owners are told once (`failing_told_at`)
+//   and it is read only daily. A listing that fails for a broken token is
 //   given up so too, and once the token is fixed the whole listing is
 //   read again from the start, not resumed.
 // - A listing that saw nothing: as an outage or a token that lost its
@@ -550,8 +552,11 @@ const deletionsRead = async (
  * and fails the source (`failsSource`). A `restart` gives up the listing
  * under way, so the source lists from the start, and is answered as a
  * `SyncRestart` to count: a second one before a page of changes
- * committed since fails the source, which stalls it, and each after it
- * (once someone signed in again) waits an hour, counted as one failure. Neither is taken for a read another overtook
+ * committed since fails the source outright, as does each after it,
+ * which events.ts tells once and reads only daily (`failSyncRead`): a
+ * finished listing would otherwise end the stretch each time, and a
+ * source that restarts on every checkpoint would list over and over,
+ * never told. Neither is taken for a read another overtook
  * since it began: the index gives up nothing of the newer read's listing,
  * and the read is `stale`, counting nothing. Nor is a page of a read whose
  * lease, ending at `leaseEnds`, another read took since: the index keeps
@@ -599,10 +604,10 @@ export const readSyncPage = async (
         mark: async () => await index.markRestart(source.id, "none"),
       };
     }
-    // Failed once, on the second; any after it is an hour's wait more.
+    // Fails the source on the second, and on each after it.
     const again = new SourceError(
       "The sync restarted again before it read any changes since its last restart",
-      { resync: true, retryAfterMs: maxWaitMs, failsSource: answer === "again" }
+      { resync: true, failsSource: true }
     );
     return answer === "again"
       ? {

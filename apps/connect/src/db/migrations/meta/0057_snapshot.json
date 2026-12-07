@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "86024d14-254b-4bfa-91df-fe0a83646ca6",
+  "id": "01fdea83-ba50-4124-b7ce-3c3bc87cd65b",
   "prevId": "5ed99310-0eb5-4b4e-a1db-543e79e9c422",
   "tables": {
     "ai_provider_keys": {
@@ -1516,7 +1516,7 @@
           "name": "poll_at",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "failures": {

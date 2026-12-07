@@ -99,7 +99,7 @@ const connected = async () => {
   const id = connectionIdSchema.parse(
     await connectAccount(providers, person, account)
   );
-  return { id, person, oid: account.subject };
+  return { id, person, account, oid: account.subject };
 };
 
 type Connected = Awaited<ReturnType<typeof connected>>;
@@ -1207,6 +1207,39 @@ describe("connector events", () => {
           },
         },
       ],
+    });
+  });
+
+  it("read a source told failing at once, its failures forgotten, once its owner signs in again after the grant ran out", async () => {
+    const outlook = await connected();
+    await failedReads(outlook, 403);
+    // The grant runs out: Microsoft refuses its renewal.
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+    )
+      .bind(outlook.id)
+      .run();
+    providers.state.refresh = () => providers.oauthError("invalid_grant");
+    const renewed = await accessTokenFor(env, outlook.id)
+      .then(() => "renewed")
+      .catch(() => "ran out");
+    providers.state.refresh = undefined;
+    later(60 * 60_000);
+    await connectAccount(providers, outlook.person, outlook.account);
+    const signedInAt = Date.now();
+    const signedIn = await env.DB.prepare(
+      "SELECT failures, poll_at, failing_told_at FROM event_sources"
+    ).first();
+    await sync([listener(outlook, { resource: invoices })]);
+    const [read] = await sources();
+    expect({
+      renewed,
+      signedIn,
+      read: [read?.failures, read?.cursor !== null],
+    }).toStrictEqual({
+      renewed: "ran out",
+      signedIn: { failures: 0, poll_at: signedInAt, failing_told_at: null },
+      read: [0, true],
     });
   });
 

@@ -96,8 +96,9 @@ import { McpError } from "./mcp.ts";
 //   its refusal of the connection's access is a failure, read daily only
 //   after `failedLimit` in a row, as connect's own types' are; any other
 //   failure backs off. A sync's are held otherwise (events.ts
-//   `failSyncRead`): its rate limit counts no failure, and it stalls
-//   after `syncStallLimit` failures in a row, refusals among them.
+//   `failSyncRead`): its rate limit counts no failure, and it is told
+//   failing and read only daily after `syncFailedLimit` failures in a
+//   row, refusals among them.
 
 /** A connector's declared event, as connect listens for it. */
 export interface DeclaredEvent {

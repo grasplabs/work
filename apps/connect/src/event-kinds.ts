@@ -255,10 +255,11 @@ export class SourceError extends Error {
   readonly serviceOff: boolean;
   /**
    * The source failed outright, not once more in a row: a sync's source,
-   * the only kind that fails so, stalls at once, as after
-   * `syncStallLimit` failures (events.ts `failSyncRead`). A sync's second
-   * `restart` before it read changes since its first, or a listing that
-   * comes back to a checkpoint it already reached (declared-syncs.ts).
+   * the only kind that fails so, is told failing and read only daily at
+   * once, as after `syncFailedLimit` failures (events.ts `failSyncRead`).
+   * A sync's second `restart` before it read changes since its first, and
+   * each after it, or a listing that comes back to a checkpoint it
+   * already reached (declared-syncs.ts).
    */
   readonly failsSource: boolean;
   /**
