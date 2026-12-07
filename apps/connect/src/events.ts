@@ -178,6 +178,11 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 //   once core acked its last event, as a workflow's (`commitTakenPages`);
 //   a page taken and never acked is taken again, and read again if its
 //   index replaced it; an ack of a source stopped since commits nothing.
+// - Content read for what the Brain doesn't hold: only the records of a
+//   source of the Brain's that its committed pages told core, or that
+//   the one page its lane holds for core names, bound to that page in
+//   the index's transaction, so not once it is discarded, given up,
+//   replaced or its source stopped (declared-syncs.ts `readSyncContent`).
 // - The Brain starving the workflows, or the reverse: each has its own
 //   call with its own budget, time and places, and room in the outbox is
 //   counted by lane (`outboxHeld`).

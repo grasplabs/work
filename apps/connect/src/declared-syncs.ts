@@ -95,7 +95,10 @@ import { pausedWait } from "./tokens.ts";
 // 4. Kept by events.ts in one batch with its audit event: the page's
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
-//    (`maxEventPayloadLength`), and where the source stands.
+//    (`maxEventPayloadLength`), and where the source stands. A page of
+//    the Brain's says too which stream it was read from and whether more
+//    of it follow (`brainPagePartSchema`), and a listing's end is told
+//    the Brain even where nothing it saw changed, so core knows it ended.
 // 5. Committed only once core took the whole page: by connect's ack that
 //    removes the page's last event from the outbox (events.ts
 //    `ackConnectorEvents`, `commitTakenPage`). A page with no events never
