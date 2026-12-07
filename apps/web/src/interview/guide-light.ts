@@ -179,6 +179,9 @@ export const startLight = (
     context.fillStyle = shade;
     context.fillRect(0, 0, width, height);
     context.globalCompositeOperation = "destination-out";
+    // Erased with an opaque fill: `destination-out` takes away as much as the fill's own alpha,
+    // so the translucent shade would leave the lit control under a film of it.
+    context.fillStyle = "#000";
     for (const mark of marks) {
       if (mark.box === null || mark.alpha < 0.01) {
         continue;
@@ -231,12 +234,19 @@ export const startLight = (
     }
     if (current !== null) {
       current.alpha = approach(current.alpha, 1, step);
+      // Settled at full, not a hair under it for ever.
+      current.alpha = current.alpha > 0.995 ? 1 : current.alpha;
     }
     for (const mark of leaving) {
       mark.alpha = approach(mark.alpha, 0, step);
     }
     leaving = leaving.filter((mark) => mark.alpha >= 0.01);
     dimmed = approach(dimmed, current === null ? 0 : 1, step);
+    if (current === null) {
+      dimmed = dimmed < 0.005 ? 0 : dimmed;
+    } else {
+      dimmed = dimmed > 0.995 ? 1 : dimmed;
+    }
     if (now - paintAt > 400) {
       ({ mark: paint, shade } = colours());
       paintAt = now;
