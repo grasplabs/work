@@ -985,9 +985,16 @@ export const callChanges = sqliteTable(
  * read is claimed by; a sync's source that failed too often in a row has
  * none, and is read again only once someone signs in to its connection
  * again (src/events.ts `syncStallLimit`). `failures` counts reads that
- * failed in a row, each waiting longer; `quiet`, a sync's polls in a row
- * that found nothing new, each waiting longer. `read_at` is when the last
- * read that reached the end of what the provider had began (one that
+ * failed in a row, each waiting longer, back to none with each read kept,
+ * but a sync's listing page read again after its listing was given up
+ * (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
+ * found nothing new, each waiting longer. `failing_told_at` is when the
+ * audit log was told the source is failing (`connection.events.failed` or
+ * `refused`: at `failedLimit` failures in a row, or for a sync's source as
+ * it stalls), until the stretch of failing ends: a read kept, or for a
+ * sync's source, a page kept that ends a listing or isn't one of its
+ * (src/events.ts `toldKept`), or the connection signed in to again. `read_at` is when the
+ * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
  * it last lost its place, until the listing it then reads from the start
@@ -1014,6 +1021,7 @@ export const eventSources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
+    failingToldAt: timestamp("failing_told_at"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

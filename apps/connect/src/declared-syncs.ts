@@ -127,24 +127,27 @@ import type {
 // - A listing that goes round, its checkpoints coming back: the index
 //   refuses the page (`cycle`), and the source fails at once, which
 //   stalls it.
-// - A listing whose page keeps failing: once its source failed
-//   `failedLimit` times in a row (events.ts), each failure counted gives
-//   the listing up (`abandonFailedListing`), deleting nothing, and the
+// - A listing whose page keeps failing: each `failedLimit`th failure in a
+//   row of its source (events.ts) gives the listing up
+//   (`abandonFailedListing`), deleting nothing, and the
 //   source lists from the start again, with a fresh cursor, which helps
 //   when the failure is tied to the listing's cursor. A listing runs only
 //   while the source lost its place or has no changes to read on from,
 //   and giving up changes neither, so its changes stay held back until a
-//   listing finishes. That stretch of failing counts on to the stall and
-//   is told once, then: the pages read again up to the one that fails
-//   don't count its failures afresh (events.ts `failuresKept`). A listing that fails for a broken token is
+//   listing finishes. Once given up, the pages read again up to the one
+//   that fails leave its failures as they were (events.ts
+//   `failuresKept`), so the stretch counts on to the stall (events.ts
+//   `syncStallLimit`), told once, then (`failing_told_at`). A listing that fails for a broken token is
 //   given up so too, and once the token is fixed the whole listing is
 //   read again from the start, not resumed.
 // - A listing that saw nothing: as an outage or a token that lost its
 //   scope answers one, it may be no listing at all. It finishes and
 //   deletes nothing (sync-index.ts), and the changes read on from where
 //   it ends, so what changed between the checkpoint before it and its
-//   start is never read; the audit log records it (events.ts
-//   `settleCommitted`).
+//   start is never read. Staging its last page says so (sync-index.ts
+//   `emptyListing`), and the audit log records it with that page's
+//   keeping, in the same batch, before the commit: never lost, at least
+//   once (events.ts `keepRead`).
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
 //   turns what it didn't see into deletions. One that left out a record
@@ -223,6 +226,11 @@ export interface SyncRead {
   dropped: number;
   /** Whether its changes left out a record, so the source lists again. */
   relist: boolean;
+  /**
+   * For the last page of a listing that saw no record, how many records
+   * the index holds and keeps (sync-index.ts `StageOutcome`).
+   */
+  emptyListing?: number;
   /**
    * Commits the page, once it is kept: only for one with no events, which
    * no ack ever commits (`commitTakenPage`).
@@ -601,6 +609,9 @@ export const readSyncPage = async (
     hasMore: page.hasMore,
     dropped: page._meta[droppedEventsMetaKey],
     relist: mode === "changes" && !isWhole(page, mode),
+    ...(staged.emptyListing === undefined
+      ? {}
+      : { emptyListing: staged.emptyListing }),
     commit: async () => await index.commit(staged.pageId),
   };
 };

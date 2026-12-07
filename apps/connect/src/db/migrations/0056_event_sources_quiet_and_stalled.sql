@@ -17,10 +17,11 @@ CREATE TABLE `__new_event_sources` (
 	`lost_at` integer,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
-	`dropping_since` integer
+	`dropping_since` integer,
+	`failing_told_at` integer
 );
 --> statement-breakpoint
-INSERT INTO `__new_event_sources`("id", "connection_id", "type", "resource", "cursor", "poll_at", "failures", "read_at", "lost_at", "created_at", "updated_at", "dropping_since") SELECT "id", "connection_id", "type", "resource", "cursor", "poll_at", "failures", "read_at", "lost_at", "created_at", "updated_at", "dropping_since" FROM `event_sources`;--> statement-breakpoint
+INSERT INTO `__new_event_sources`("id", "connection_id", "type", "resource", "cursor", "poll_at", "failures", "read_at", "lost_at", "created_at", "updated_at", "dropping_since", "failing_told_at") SELECT "id", "connection_id", "type", "resource", "cursor", "poll_at", "failures", "read_at", "lost_at", "created_at", "updated_at", "dropping_since", "failing_told_at" FROM `event_sources`;--> statement-breakpoint
 DROP TABLE `event_sources`;--> statement-breakpoint
 ALTER TABLE `__new_event_sources` RENAME TO `event_sources`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint

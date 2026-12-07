@@ -835,9 +835,10 @@ describe("a sync source's index", () => {
       index,
       await listing(index, [], { checkpoint: "c0", last: true })
     );
-    // Finished, with how many records it kept.
+    // Staged saying how many records its commit keeps, then finished.
+    expect(last.emptyListing).toBe(2);
     await expect(commitEach(index, [last.pageId])).resolves.toStrictEqual([
-      { finished: "empty", held: 2 },
+      "finished",
     ]);
     await expect(
       Promise.all([

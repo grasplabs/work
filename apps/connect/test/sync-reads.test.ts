@@ -2857,8 +2857,8 @@ describe("a sync connect reads where a listener names it", () => {
     const source = await theStalled(id);
     const listing = await indexOf(id).checkpoint("listing");
     expect({
-      // From the start: the first, then once each listing given up, from
-      // the tenth failure on, every other read, until it stalls.
+      // From the start: the first, then once each listing given up, at
+      // each tenth failure in a row, until it stalls.
       fromStart: dealRequests().filter(
         (path) => path.includes("sort_by=id") && !path.includes("cursor=")
       ).length,
@@ -2871,12 +2871,65 @@ describe("a sync connect reads where a listener names it", () => {
       listing: listing.checkpoint,
       told: await failedAudited(),
     }).toStrictEqual({
-      fromStart: 1 + (syncStallLimit - 10),
+      fromStart: 1 + Math.floor(syncStallLimit / 10),
       fellBack: false,
       stalled: [syncStallLimit, null],
-      // Given up at the stall too: once signed in again, it lists from the start.
-      listing: null,
+      // Once signed in again, it reads on from the page that failed.
+      listing: JSON.stringify({
+        listing: { since: "2026-12-01T09:04:10Z", page: btoa("100") },
+      }),
       told: [["connection.events.failed", { type, failures: 48 }]],
+    });
+  });
+
+  it("keeps a listing's place through a stray failure in its source's stretch of failing, counting it on, and finishes it, telling nothing short of the stall", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    /** One read once the source is due, failing with `status` if given. */
+    const read = async (status?: number) => {
+      later(60 * 60_000);
+      if (status !== undefined) {
+        instead = () => Response.json({ error: "Broken" }, { status });
+      }
+      await sync([listener]);
+      await delivered();
+    };
+    for (let failure = 0; failure < 10; failure += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await read(500);
+    }
+    // The listing's first page, then a stray failure of its second.
+    await read();
+    const reached = await indexOf(id).checkpoint("listing");
+    await read(500);
+    const stray = await theSource(id);
+    const strayWait = stray.poll_at - Date.now();
+    const kept = await indexOf(id).checkpoint("listing");
+    const asked = dealRequests().length;
+    await read();
+    await read();
+    const listing = await indexOf(id).checkpoint("listing");
+    const events = await audited();
+    expect({
+      stray: [stray.failures, strayWait],
+      kept: kept.checkpoint,
+      // Read on from its place: neither page from the start.
+      fromStart: dealRequests()
+        .slice(asked)
+        .filter((path) => path.includes("sort_by=id"))
+        .map((path) => !path.includes("cursor=")),
+      finished: listing.checkpoint,
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      // The stretch goes on through the page read again: one more failure
+      // of it, waiting the hour, giving nothing up (only each tenth does).
+      stray: [11, 60 * 60_000],
+      kept: reached.checkpoint,
+      fromStart: [false, false],
+      finished: null,
+      failedEvents: [],
     });
   });
 

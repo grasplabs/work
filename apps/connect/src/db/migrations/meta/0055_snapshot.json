@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "84ad3b33-367c-4fb9-a38b-f66f63319260",
+  "id": "38df0aa0-fcb8-4d61-b273-c5c48cf59120",
   "prevId": "d3f69ad6-d834-46c8-b4a3-4c0791196617",
   "tables": {
     "ai_provider_keys": {
@@ -1421,19 +1421,11 @@
           "name": "poll_at",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "failures": {
           "name": "failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "quiet": {
-          "name": "quiet",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -1470,6 +1462,13 @@
         },
         "dropping_since": {
           "name": "dropping_since",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "failing_told_at": {
+          "name": "failing_told_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

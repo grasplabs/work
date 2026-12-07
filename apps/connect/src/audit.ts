@@ -174,6 +174,26 @@ export const recordEventAfter = async (
 };
 
 /**
+ * Records one event only if a row of `from` matches `where`, read before
+ * `writes`, in one transaction with them (`recordEventsIf`): for a change
+ * whose caller needs to know what its writes did whether or not the event
+ * was recorded. Whether it was, and each write's result.
+ */
+export const recordEventBefore = async (
+  env: Env,
+  entry: AuditEntry,
+  { from, where, counted }: Pick<GuardedChange, "from" | "where" | "counted">,
+  writes: readonly [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]
+): Promise<{ recorded: boolean; written: unknown[] }> => {
+  const db = drizzle(env.DB);
+  const [inserted, ...written]: unknown[] = await db.batch([
+    guardedEvent(db, entry, { from, where, counted }),
+    ...writes,
+  ]);
+  return { recorded: Array.isArray(inserted) && inserted.length > 0, written };
+};
+
+/**
  * Records one event only if a row of `from` matches `where`, in the same
  * transaction as `writes` (`recordEventsIf`). Whether it was.
  */
