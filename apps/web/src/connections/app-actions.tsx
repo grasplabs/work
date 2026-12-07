@@ -136,7 +136,12 @@ export const useAppActions = ({
   // The client the company registered at a built-in's vendor, entered
   // by an admin: again, when the vendor turned it down or it was rotated
   // there, or once a release moved its server while connections remain.
-  if (integration.companyClient !== undefined && isAdmin(identity.role)) {
+  // Not for an app the organization hid: core starts no sign-in to one.
+  if (
+    integration.offered &&
+    integration.companyClient !== undefined &&
+    isAdmin(identity.role)
+  ) {
     actions.onNewClient = () => {
       setNative({ again: undefined, newClient: true });
     };
