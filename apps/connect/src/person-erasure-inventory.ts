@@ -23,16 +23,13 @@ export const noPerson = { none: "holds no person" } as const;
 /**
  * A sync source's index (sync-index.ts), one object per connection, feed
  * and place: the ids and hashes of the records a source read, and the
- * vendor's checkpoints, of a person's personal connection too. Connect's
- * sync writes it (declared-syncs.ts), but nothing erases it yet: a
- * person's erasure keeps it. No production index can exist before
- * GRA-2472 erases them, as no listener can name a sync until a sync is
- * offered as a trigger, which waits for GRA-2472; this becomes erased:
- * connect then.
+ * vendor's checkpoints, of a person's personal connection too. Erased with
+ * its source, whenever it ends (events.ts `stopSource`), and by a person's
+ * erasure for each source of their connections before their sources go
+ * (person-erasure.ts), which completes only once each is. A shared
+ * connection's is the company's, erased when its source ends.
  */
-const syncIndexKept = {
-  kept: "a personal connection's record ids, hashes and checkpoints: nothing erases a source's index yet (GRA-2472, which must merge before a sync is offered as a trigger, so before any listener can have one written)",
-} as const;
+const syncIndexErased = { erased: "connect" } as const;
 
 /** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
@@ -100,16 +97,19 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
-  // A sync source's index (sync-index.ts): see `syncIndexKept`.
-  "sync_index.records": syncIndexKept,
-  "sync_index.checkpoints": syncIndexKept,
+  // A sync source's index (sync-index.ts): see `syncIndexErased`.
+  "sync_index.records": syncIndexErased,
+  "sync_index.checkpoints": syncIndexErased,
   // The SHA-256 of each checkpoint the listing under way reached.
-  "sync_index.listing_checkpoints": syncIndexKept,
-  "sync_index.staged": syncIndexKept,
-  "sync_index.staged_records": syncIndexKept,
-  "sync_index.tombstones": syncIndexKept,
+  "sync_index.listing_checkpoints": syncIndexErased,
+  "sync_index.staged": syncIndexErased,
+  "sync_index.staged_records": syncIndexErased,
+  "sync_index.tombstones": syncIndexErased,
   // Counters and random page IDs.
   "sync_index.state": noPerson,
+  // The random IDs of the event sources erased there, kept for good: what
+  // refuses a late write of one.
+  "sync_index.erased_sources": noPerson,
 };
 
 /**
