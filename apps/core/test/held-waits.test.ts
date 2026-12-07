@@ -927,7 +927,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
   it("refuses its person's stop plainly while connect can't decline the change, which still waits, and stops once connect answers", async () => {
     const { person, mail, chat } = await setUp([], sendStep);
     const { held } = await heldOnHost(person, chat);
-    const connect = connectFailing("declineAction", 1);
+    const connect = connectFailing("declineUnwaited", 1);
     const seen = await hostedOn(
       chat,
       { env: { CONNECT: connect.CONNECT } },
@@ -1905,7 +1905,7 @@ describe(
         );
         const { held } = await heldOnHost(person, chat);
         // Its person's Stop: the run stops, but connect can't decline it.
-        const connect = connectFailing("declineAction", 1);
+        const connect = connectFailing("declineUnwaited", 1);
         const stop = await hostedOn(
           chat,
           { env: { CONNECT: connect.CONNECT } },
