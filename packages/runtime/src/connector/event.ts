@@ -15,8 +15,13 @@ import type {
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText } from "./api.ts";
-import { brainItem, fitBrainItem, fitContents } from "./brain-item.ts";
-import type { BrainContent } from "./brain-item.ts";
+import {
+  brainItem,
+  fitBrainItem,
+  fitContents,
+  fitDetails,
+} from "./brain-item.ts";
+import type { BrainContent, BrainDetails } from "./brain-item.ts";
 import { isClosed } from "./closed-schema.ts";
 import { maxContentBytes } from "./content.ts";
 import type { EventManifest, PlacesManifest, Route } from "./manifest.ts";
@@ -594,7 +599,7 @@ interface DeclaredKind<Args extends ValueShape> {
    * What its manifest says of a sync besides: that its records are Brain
    * items (`record`), and that it answers their content (`content`).
    */
-  marks?: Pick<EventManifest, "record" | "content">;
+  marks?: Pick<EventManifest, "record" | "content" | "details">;
   /** The requests a content read may send besides a poll's. */
   contentRoutes?: readonly Route[];
   /**
@@ -603,6 +608,13 @@ interface DeclaredKind<Args extends ValueShape> {
    * checked too.
    */
   content?: (
+    request: { params: JsonObject; args: ObjectOutput<Args> },
+    api: Api
+  ) => Promise<PollAnswer>;
+  /** The requests a details read may send besides a poll's. */
+  detailsRoutes?: readonly Route[];
+  /** A sync of Brain items' read of a page's details, as `content`. */
+  details?: (
     request: { params: JsonObject; args: ObjectOutput<Args> },
     api: Api
   ) => Promise<PollAnswer>;
@@ -726,21 +738,26 @@ const builtDeclared = <Args extends ValueShape>(
     }
     return await declared.poll({ params, args: given.args, cursor }, apiNow());
   };
-  const { content } = declared;
+  /** `read` with its arguments checked, and an API that adds `more`. */
+  const withArgs =
+    (
+      read: NonNullable<DeclaredKind<Args>["content"]>,
+      more: readonly Route[] = []
+    ) =>
+    async (params: JsonObject): Promise<PollAnswer> => {
+      const given = argsOf(params);
+      return "error" in given
+        ? given
+        : await read({ params, args: given.args }, apiNow(more));
+    };
+  const { content, details } = declared;
   return {
     ...(content === undefined
       ? {}
-      : {
-          content: async (params: JsonObject): Promise<PollAnswer> => {
-            const given = argsOf(params);
-            return "error" in given
-              ? given
-              : await content(
-                  { params, args: given.args },
-                  apiNow(declared.contentRoutes)
-                );
-          },
-        }),
+      : { content: withArgs(content, declared.contentRoutes) }),
+    ...(details === undefined
+      ? {}
+      : { details: withArgs(details, declared.detailsRoutes) }),
     name,
     manifest,
     description: {
@@ -831,6 +848,9 @@ const servedOnce =
       poll: async (params) => await built().poll(params),
       get content() {
         return built().content;
+      },
+      get details() {
+        return built().details;
       },
       places: async (params) => await built().places(params),
     };
@@ -1020,6 +1040,47 @@ export interface SyncDeclaration<
    * (`ContentDeclaration`).
    */
   content?: ContentDeclaration<Place>;
+  /**
+   * For a sync of Brain items alone: what connect reads of each record of
+   * a page before it keeps the page, such as who may read it now or its
+   * attachments (`DetailsDeclaration`).
+   */
+  details?: DetailsDeclaration<Place>;
+}
+
+/**
+ * What a sync of Brain items reads of each record of a page before connect
+ * keeps the page: who may read it, where the listing can't say (a file's
+ * permissions), and the items part of it (a message's attachments). Its
+ * answer is part of each record, so a change of readers is a new version
+ * of it though the vendor's version stays. A sync that declares it lists
+ * at most `syncPageLimits.requests` records a page, one request each.
+ */
+export interface DetailsDeclaration<Place extends PlaceSchema | undefined> {
+  /**
+   * Its reads, GETs and HEADs, held as content routes are (connect's
+   * egress binds `{item}` and an ID's parts to the page's record IDs, and
+   * the place's parameter to the place), with no free parameter:
+   * `"GET /files/{item}/permissions"`.
+   */
+  routes: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * The details of each of `ids`, the page's record IDs: answer every one.
+   * `readers` replaces the record's (null where the list can't be read
+   * whole); `children` are items part of it, each `partOf` it with an ID
+   * under its own (`${id}/…`); `refused: true` where the vendor refused the
+   * record (a 403 or 404), which gives it readers unknown (`null`). Throw
+   * where a read failed otherwise (a 429, a 5xx, the deadline): the page
+   * fails and is read again, never kept with readers guessed.
+   */
+  read: (
+    request: {
+      ids: readonly string[];
+      args: SyncArgs<Place>;
+      deadline: number;
+    },
+    api: Api
+  ) => Promise<readonly BrainDetails[]>;
 }
 
 /**
@@ -1306,12 +1367,17 @@ const listingOf = <
  * of them, so connect's egress holds each to the place or to the IDs
  * asked for. Throws for one that isn't, for item ID shapes that can't
  * split an ID one way, and for redirects of a route it doesn't declare,
- * or of a HEAD.
+ * or of a HEAD. A sync's details routes (`DetailsDeclaration.routes`) are
+ * held alike, `what` naming them in what it throws.
  */
 const contentRoutesOf = (
   connector: EventConnector,
   name: string,
-  content: ContentDeclaration<PlaceSchema | undefined>
+  content: Pick<
+    ContentDeclaration<PlaceSchema | undefined>,
+    "routes" | "itemId" | "free" | "redirects"
+  >,
+  what: "content" | "details" = "content"
 ): Route[] => {
   const { resource } = connector.read;
   const shapesIssue = itemIdTemplatesIssue(content.itemId ?? []);
@@ -1348,7 +1414,7 @@ const contentRoutesOf = (
   for (const text of Object.keys(redirects)) {
     if (!texts.includes(text) || !text.startsWith("GET ")) {
       throw new Error(
-        `${name}: "${text}": content's redirects are for its own GET routes`
+        `${name}: "${text}": ${what}'s redirects are for its own GET routes`
       );
     }
   }
@@ -1357,12 +1423,12 @@ const contentRoutesOf = (
     const { method, path } = route;
     if (method !== "GET" && method !== "HEAD") {
       throw new Error(
-        `${name}: content only reads, so its routes are GETs and HEADs, which ${text} isn't`
+        `${name}: ${what} only reads, so its routes are GETs and HEADs, which ${text} isn't`
       );
     }
     if (isDeliveringPath(path)) {
       throw new Error(
-        `${name}: content is read on its own, so its routes may not deliver to people, as ${text} does`
+        `${name}: ${what} is read on its own, so its routes may not deliver to people, as ${text} does`
       );
     }
     const parameters = pathParameters(path);
@@ -1371,7 +1437,7 @@ const contentRoutesOf = (
       (resource !== undefined && parameters.length === 0)
     ) {
       throw new Error(
-        `${name}: connect's egress holds a content route's {${bound.join("} and {")}} alone, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+        `${name}: connect's egress holds a ${what} route's {${bound.join("} and {")}} alone, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
       );
     }
     const freeIssue =
@@ -1423,6 +1489,47 @@ const servedContent =
       return contents === undefined
         ? undefined
         : { resultType: "complete", contents };
+    });
+  };
+
+/**
+ * A sync of Brain items' `details`, as its server answers it: the page's
+ * record IDs checked (`askedIds`), its handler's answer fitted to what may
+ * leave the isolate (brain-item.ts `fitDetails`). A handler that throws
+ * fails the read as a poll's failure does, its page then read again.
+ */
+const servedDetails =
+  <Place extends PlaceSchema | undefined>(
+    details: DetailsDeclaration<Place>,
+    ids: AnySchema,
+    placeArgsOf: (given: ObjectOutput<ValueShape>) => SyncArgs<Place>
+  ): NonNullable<DeclaredKind<ValueShape>["details"]> =>
+  async ({ params, args: given }, api) => {
+    const asked = askedIds(ids, params.ids);
+    if (asked === undefined) {
+      return refused(
+        invalidParams,
+        `Details are asked for by the IDs of 1 to ${syncPageLimits.requests} records, each once`
+      );
+    }
+    let answer: unknown;
+    try {
+      answer = await details.read(
+        {
+          ids: asked,
+          args: placeArgsOf(given),
+          deadline: Date.now() + syncPageLimits.millis,
+        },
+        api
+      );
+    } catch (error) {
+      return pollFailure(error, false);
+    }
+    return checkedAnswer("sync", () => {
+      const fitted = fitDetails(asked, answer);
+      return fitted === undefined
+        ? undefined
+        : { resultType: "complete", details: fitted };
     });
   };
 
@@ -1494,6 +1601,91 @@ const recordIdsOf = (name: string, record: AnySchema): AnySchema => {
   return id === undefined ? v.string() : schemaOf(id);
 };
 
+/** What a sync builds of its Brain items' reads, as `builtDeclared` takes it. */
+type ItemReads = Pick<
+  DeclaredKind<ValueShape>,
+  "marks" | "contentRoutes" | "content" | "detailsRoutes" | "details"
+>;
+
+/** A sync not of Brain items: it reads no content or details. Throws for one that declares either. */
+const noItemReads = <Place extends PlaceSchema | undefined>(
+  name: string,
+  {
+    content,
+    details,
+  }: Pick<SyncDeclaration<AnySchema, Place>, "content" | "details">
+): ItemReads => {
+  for (const [what, declared] of [
+    ["content", content],
+    ["details", details],
+  ] as const) {
+    if (declared !== undefined) {
+      throw new Error(
+        `${name}: only a sync of Brain items (record: brainItem) answers ${what}`
+      );
+    }
+  }
+  return { contentRoutes: [], detailsRoutes: [] };
+};
+
+/**
+ * A sync of Brain items' marks, and its content and details reads, each
+ * held to its routes (`contentRoutesOf`): details by the item IDs'
+ * shapes its content declares, with no free parameter.
+ */
+const servedItemReads = <Place extends PlaceSchema | undefined>(
+  connector: EventConnector,
+  name: string,
+  {
+    content,
+    details,
+  }: Pick<SyncDeclaration<AnySchema, Place>, "content" | "details">,
+  ids: AnySchema,
+  placeArgsOf: (given: ObjectOutput<ValueShape>) => SyncArgs<Place>
+): ItemReads => {
+  const contentRoutes =
+    content === undefined ? [] : contentRoutesOf(connector, name, content);
+  const detailsRoutes =
+    details === undefined
+      ? []
+      : contentRoutesOf(
+          connector,
+          name,
+          {
+            routes: details.routes,
+            ...(content?.itemId === undefined
+              ? {}
+              : { itemId: content.itemId }),
+          },
+          "details"
+        );
+  return {
+    marks: {
+      record: "brainItem",
+      ...(content === undefined
+        ? {}
+        : {
+            content: {
+              routes: contentRoutes,
+              ...(content.itemId === undefined
+                ? {}
+                : { itemId: [...content.itemId] }),
+              ...(content.free === undefined ? {} : { free: content.free }),
+            },
+          }),
+      ...(details === undefined ? {} : { details: { routes: detailsRoutes } }),
+    },
+    contentRoutes,
+    ...(content === undefined
+      ? {}
+      : { content: servedContent(content, ids, placeArgsOf) }),
+    detailsRoutes,
+    ...(details === undefined
+      ? {}
+      : { details: servedDetails(details, ids, placeArgsOf) }),
+  };
+};
+
 /** A declared sync as the runtime's server serves it, built whole. */
 const builtSync = <
   Item extends AnySchema,
@@ -1530,14 +1722,9 @@ const builtSync = <
   // that doesn't fit is dropped alone (brain-item.ts).
   const declared: AnySchema = record;
   const carriesItems = declared === brainItem;
-  const { content } = declaration;
-  if (content !== undefined && !carriesItems) {
-    throw new Error(
-      `${name}: only a sync of Brain items (record: brainItem) answers content`
-    );
-  }
-  const contentRoutes =
-    content === undefined ? [] : contentRoutesOf(connector, name, content);
+  const items = carriesItems
+    ? servedItemReads(connector, name, declaration, ids, placeArgsOf)
+    : noItemReads(name, declaration);
   const reader: RecordReader = {
     record,
     ids,
@@ -1558,30 +1745,7 @@ const builtSync = <
     payload: record,
     fromNull: "from the start",
     routes: own,
-    ...(carriesItems
-      ? {
-          marks: {
-            record: "brainItem",
-            ...(content === undefined
-              ? {}
-              : {
-                  content: {
-                    routes: contentRoutes,
-                    ...(content.itemId === undefined
-                      ? {}
-                      : { itemId: [...content.itemId] }),
-                    ...(content.free === undefined
-                      ? {}
-                      : { free: content.free }),
-                  },
-                }),
-          },
-        }
-      : {}),
-    contentRoutes,
-    ...(content === undefined
-      ? {}
-      : { content: servedContent(content, ids, placeArgsOf) }),
+    ...items,
     ...(listing === undefined ? {} : { listing }),
     poll: async ({ params, args: given, cursor }, api) => {
       const meta = isRecord(params._meta) ? params._meta : {};

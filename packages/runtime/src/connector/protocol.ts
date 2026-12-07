@@ -507,6 +507,14 @@ export const syncModes = ["listing", "changes"] as const;
 export const syncContentMethod = "grasp-os/sync-content";
 
 /**
+ * The JSON-RPC method connect asks a sync of Brain items for the details
+ * of a page's records by, before it keeps the page (event.ts
+ * `DetailsDeclaration`): params `name`, `arguments` (its place) and `ids`,
+ * the page's record IDs. Only a sync that declares `details` answers it.
+ */
+export const syncDetailsMethod = "grasp-os/sync-details";
+
+/**
  * The path parameter a sync of Brain items' content route names an item
  * by (`{item}`), which connect's egress holds to the IDs a content read
  * asks for.

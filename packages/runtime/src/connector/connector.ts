@@ -17,9 +17,12 @@ export {
   withNativeSyncs,
 } from "./define.ts";
 export { brainItem } from "./brain-item.ts";
-export { syncContentResultSchemaOf } from "./brain-content.ts";
-export type { BrainContent } from "./brain-item.ts";
-export type { SyncContentResult } from "./brain-content.ts";
+export {
+  syncContentResultSchemaOf,
+  syncDetailsResultSchemaOf,
+} from "./brain-content.ts";
+export type { BrainContent, BrainDetails } from "./brain-item.ts";
+export type { SyncContentResult, SyncDetailsResult } from "./brain-content.ts";
 export { event, sync, syncPageLimits } from "./event.ts";
 export type {
   ConnectorEvent,
@@ -27,6 +30,7 @@ export type {
   EventOccurrence,
   EventPoll,
   ContentDeclaration,
+  DetailsDeclaration,
   ListedPlaces,
   PlaceChoice,
   PlaceChoices,
@@ -200,6 +204,7 @@ export {
   contentRowsOf,
   contentItemParameter,
   syncContentMethod,
+  syncDetailsMethod,
   syncModes,
   syncPlacesMethod,
 } from "./protocol.ts";

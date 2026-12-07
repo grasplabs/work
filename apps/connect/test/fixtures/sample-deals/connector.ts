@@ -8,7 +8,9 @@
  * (test/declared-events.test.ts). And a sync held to one pipeline, which
  * reads a change feed of its own, for connect's egress to hold to its
  * place whatever the sync's code sends (test/declared-syncs.test.ts), and
- * a sync of Brain items whose content connect holds to the items asked for.
+ * a sync of Brain items whose content connect holds to the items asked for,
+ * and one whose details it holds to the items of the page
+ * (test/sync-details.test.ts).
  */
 import {
   auth,
@@ -18,9 +20,10 @@ import {
   page,
   sync,
   tool,
+  ToolError,
   v,
 } from "@grasp-os/sdk/connector";
-import type { Api, Infer } from "@grasp-os/sdk/connector";
+import type { Api, BrainDetails, Infer } from "@grasp-os/sdk/connector";
 
 import { sampleDealsHeader, sampleDealsHost } from "./app.ts";
 
@@ -283,6 +286,86 @@ const noteText = async (
   });
 };
 
+/** A pipeline's file, as the app lists it. */
+const PipelineFile = v.object({
+  id: v.string(),
+  name: v.string(),
+  version: v.string(),
+  changed: v.string(),
+});
+
+/**
+ * A file's attachment, as the app lists it: `under`, where the app names
+ * one, the file it says the attachment belongs to.
+ */
+const FileAttachment = v.object({
+  id: v.string(),
+  name: v.string(),
+  version: v.string(),
+  changed: v.string(),
+  under: v.string().optional(),
+});
+
+/** Who may open a file, as the app lists them. */
+const FilePermissions = v.object({
+  data: v.array(v.object({ user: v.string() })),
+});
+
+/**
+ * The details of the file `id`: who may open it, and its attachments, each
+ * `<file>/<attachment>`, or under the file the app names for it. The app
+ * refusing the file (a 403 or 404) is `refused`; anything else fails the
+ * page. `mute` answers nothing, and `peek` reads the permissions of a file
+ * the page never listed (`secret`), past connect's egress.
+ */
+const fileDetails = async (
+  api: Api,
+  id: string
+): Promise<BrainDetails | undefined> => {
+  if (id === "mute") {
+    return undefined;
+  }
+  try {
+    const { data: permissions } = await api.get("/files/{item}/permissions", {
+      path: { item: id === "peek" ? "secret" : id },
+      returns: FilePermissions,
+    });
+    const { data: attachments } = await api.get("/files/{item}/attachments", {
+      path: { item: id },
+      returns: v.object({ data: v.array(FileAttachment) }),
+    });
+    return {
+      id,
+      readers: permissions.map(({ user }) => ({
+        kind: "account" as const,
+        id: user,
+      })),
+      children: attachments.map((attachment) => {
+        const under = attachment.under ?? id;
+        return {
+          id: `${under}/${attachment.id}`,
+          kind: "file" as const,
+          version: attachment.version,
+          changedAt: attachment.changed,
+          title: attachment.name,
+          readers: null,
+          changedBy: null,
+          partOf: under,
+        };
+      }),
+    };
+  } catch (error) {
+    if (
+      error instanceof ToolError &&
+      (error.details?.code === "access_denied" ||
+        error.details?.code === "not_found")
+    ) {
+      return { id, refused: true };
+    }
+    throw error;
+  }
+};
+
 const wonPayload = v.object({
   id: v.number().integer(),
   title: v.string(),
@@ -453,6 +536,53 @@ export default defineConnector({
               return { id, content: { type: "text" as const, text } };
             })
           ),
+      },
+    }),
+    // A pipeline's files, as the Brain's items, listed whole on each read,
+    // each with its details (who may open it now, and its attachments),
+    // read by the IDs the page lists (test/sync-details.test.ts).
+    "pipeline.files": sync({
+      description: "A pipeline's files",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/files"],
+      record: brainItem,
+      read: async ({ args: { place } }, api) => {
+        const { data } = await api.get("/pipelines/{pipeline}/files", {
+          path: { pipeline: place },
+          returns: v.object({ data: v.array(PipelineFile) }),
+        });
+        return {
+          records: data.map((file) => ({
+            id: file.id,
+            kind: "file" as const,
+            version: file.version,
+            changedAt: file.changed,
+            title: file.name,
+            readers: [],
+            changedBy: null,
+            partOf: null,
+          })),
+          checkpoint: "listed",
+          hasMore: false,
+        };
+      },
+      details: {
+        routes: [
+          "GET /files/{item}/permissions",
+          "GET /files/{item}/attachments",
+        ],
+        read: async ({ ids }, api) => {
+          const answered: BrainDetails[] = [];
+          for (const id of ids) {
+            // oxlint-disable-next-line no-await-in-loop -- one file at a time, in the page's order, as the tests read what was sent
+            const details = await fileDetails(api, id);
+            if (details !== undefined) {
+              answered.push(details);
+            }
+          }
+          return answered;
+        },
       },
     }),
   },

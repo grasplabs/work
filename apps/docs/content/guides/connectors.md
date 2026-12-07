@@ -1211,6 +1211,103 @@ export const files = sync({
 });
 ```
 
+`details` (only on a sync of Brain items) reads more about each item of a page than the vendor's listing gives: who may open it, where the listing doesn't say, and the items that are part of it, such as a file's attachments. Connect calls it for every page the sync reads, before anything of the page is kept, with the IDs of the page's records. It is an object:
+
+- `routes`: the requests it may send besides `read`'s, GETs and HEADs on the connector's hosts, held as content routes are: a path names no parameter but `{item}`, the parts of an ID (the sync's `content.itemId`) and the place's parameter, and connect's egress binds `{item}` and the parts to the IDs of the page. So the details of a page reach only the items the page lists: a request for any other item is refused, and fails the page. They take no free parameter.
+- `read({ ids, args, deadline }, api)`: answers a list of `{ id, readers?, children?, refused? }`, one for each of `ids`. `readers` takes the place of the readers the page gave the record, fitted as a record's are; leave it out to keep the page's. `children` are Brain items part of it, each with `partOf` its ID and an ID under its own (`${id}/…`), kept as records of the page right after it. `refused: true` says the vendor refused the item (a 403 or 404): its readers become `null` (unknown) and none of its children are kept. Throw where a read failed for another reason, such as a rate limit, a 5xx or the deadline.
+
+Connect reads who may open an item only from an answer for it. An ID the answer leaves out, or a read that fails, fails the whole page: nothing of it is kept or told, and the next poll reads it again from the same place, under the same event IDs if nothing changed meanwhile. A rate limit waits as the vendor asks, as a poll's does. The server keeps only the IDs asked for, each once, and only children that fit: a child that isn't a Brain item, isn't part of the item that names it or has an ID outside it is dropped. Readers are part of a record, so an item whose readers changed is told again as changed, though the vendor's version stayed.
+
+Details cost one more call of the connector for every page a poll reads, within the poll's time and its budget, and that call, like any, sends at most 50 requests. A page of a sync with details lists at most 50 records, and its records and their children together are at most 100. Size the pages so the details of every record fit: at most 50 records where each takes one request, 25 where each takes two. Where the vendor's listing can name who may open each item, list them there and declare no details.
+
+```ts brain-details.ts
+import { brainItem, sync, ToolError, v } from "@grasp-os/sdk/connector";
+import type { Api, BrainDetails } from "@grasp-os/sdk/connector";
+
+const Folder = v.object({
+  id: v.string(),
+  name: v.string(),
+  etag: v.string(),
+  modified: v.string(),
+});
+
+const Permissions = v.object({ emails: v.array(v.string()) });
+
+const Attachments = v.object({ attachments: v.array(Folder) });
+
+/** Who may open the folder `id`, and the files in it: two requests. */
+const detailsOf = async (api: Api, id: string): Promise<BrainDetails> => {
+  try {
+    const { emails } = await api.get("/v1/folders/{item}/permissions", {
+      path: { item: id },
+      returns: Permissions,
+    });
+    const { attachments } = await api.get("/v1/folders/{item}/files", {
+      path: { item: id },
+      returns: Attachments,
+    });
+    return {
+      id,
+      readers: emails.map((email) => ({ kind: "account" as const, id: email })),
+      children: attachments.map((file) => ({
+        id: `${id}/${file.id}`,
+        kind: "file" as const,
+        version: file.etag,
+        changedAt: file.modified,
+        title: file.name,
+        readers: null,
+        changedBy: null,
+        partOf: id,
+      })),
+    };
+  } catch (error) {
+    const code = error instanceof ToolError ? error.details?.code : undefined;
+    if (code === "access_denied" || code === "not_found") {
+      return { id, refused: true };
+    }
+    throw error;
+  }
+};
+
+export const folders = sync({
+  description: "The account's shared folders",
+  action: "folders.list",
+  record: brainItem,
+  read: async ({ checkpoint }, api) => {
+    // 25 a page: each folder's details take two requests.
+    const page = await api.get("/v1/folders", {
+      query: { page: checkpoint ?? undefined, limit: 25 },
+      returns: v.object({
+        folders: v.array(Folder),
+        next: v.string().nullable(),
+      }),
+    });
+    return {
+      records: page.folders.map((folder) => ({
+        id: folder.id,
+        kind: "file" as const,
+        version: folder.etag,
+        changedAt: folder.modified,
+        title: folder.name,
+        readers: [],
+        changedBy: null,
+        partOf: null,
+      })),
+      checkpoint: page.next ?? "done",
+      hasMore: page.next !== null,
+    };
+  },
+  details: {
+    routes: [
+      "GET /v1/folders/{item}/permissions",
+      "GET /v1/folders/{item}/files",
+    ],
+    read: async ({ ids }, api) =>
+      await Promise.all(ids.map(async (id) => await detailsOf(api, id))),
+  },
+});
+```
+
 ## Using a connector
 
 A connector's tools are used through a connection: someone connects an account at the vendor, and Apps, workflows and the chat's agent call the tools through it. An App or a workflow needs a permission for the tools it calls, which an admin grants. The chat's agent may call only the tools whose class is on for the person it acts for.

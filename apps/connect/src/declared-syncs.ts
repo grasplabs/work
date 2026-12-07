@@ -32,6 +32,7 @@ import { connections, eventSources } from "./db/schema.ts";
 import {
   declaredSyncOf,
   pollDeclaredSync,
+  readSyncDetails,
   reportsDeclared,
 } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
@@ -231,6 +232,55 @@ const idOf = (record: Record<string, Json>): string => {
     throw new TypeError("A checked record has a string id");
   }
   return id;
+};
+
+/**
+ * `page`'s records of `sync` at `source`, each with its details where the
+ * sync declares them (`readSyncDetails`), before anything of the page is
+ * hashed or staged: its readers in place of the page's (`null` where the
+ * record would then pass a record's bound, as the connector's server
+ * fits one), and its children after it. Readers are part of a record's
+ * hash, so a change of them is a new version though the vendor's stays;
+ * a failed read fails the page, which is read again from where it was.
+ */
+const withDetails = async (
+  env: Env,
+  sync: DeclaredEvent,
+  source: EventSource,
+  connection: Connection,
+  budget: RequestBudget,
+  page: SyncPollResult
+): Promise<SyncPollResult["records"]> => {
+  if (sync.declared.details === undefined) {
+    return page.records;
+  }
+  const details = await readSyncDetails(
+    env,
+    sync,
+    {
+      resource: source.resource,
+      ids: page.records.map((record) => idOf(record)),
+    },
+    connection,
+    budget
+  );
+  const answered = new Map(details.map((each) => [each.id, each]));
+  return page.records.flatMap((record) => {
+    const found = answered.get(idOf(record));
+    if (found === undefined) {
+      return [record];
+    }
+    const merged =
+      found.readers === undefined
+        ? record
+        : { ...record, readers: found.readers };
+    const fitted =
+      new TextEncoder().encode(JSON.stringify(merged)).byteLength >
+      maxEventDataBytes
+        ? { ...merged, readers: null }
+        : merged;
+    return [fitted, ...found.children];
+  });
 };
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
@@ -592,11 +642,19 @@ export const readSyncPage = async (
         }
       : { restart: again };
   }
+  const records = await withDetails(
+    env,
+    sync,
+    source,
+    connection,
+    budget,
+    page
+  );
   if (!(await stillReadFor(env, connection))) {
     return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
-    page.records.map(async (record) => ({
+    records.map(async (record) => ({
       id: idOf(record),
       hash: await recordHash(record),
     }))
@@ -625,11 +683,11 @@ export const readSyncPage = async (
   }
   // What changed and went, in the page's order.
   const changed = new Set(staged.changed);
-  const records = page.records.filter((record) => changed.has(idOf(record)));
+  const told = records.filter((record) => changed.has(idOf(record)));
   const gone = new Set(staged.deleted);
   const deleted = page.deleted.filter((id) => gone.has(id));
-  const told = records.length + deleted.length > 0;
-  const read = told
+  const any = told.length + deleted.length > 0;
+  const read = any
     ? await pageDigest({
         source,
         position: began,
@@ -640,8 +698,11 @@ export const readSyncPage = async (
         hasMore: page.hasMore,
       })
     : "";
-  const events = told
-    ? eventsOf(read, staged.pageId, staged.sequence, { records, deleted })
+  const events = any
+    ? eventsOf(read, staged.pageId, staged.sequence, {
+        records: told,
+        deleted,
+      })
     : [];
   return {
     stream: mode,

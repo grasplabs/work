@@ -411,6 +411,45 @@ export const eventServer = async (
   );
 
 /**
+ * The server for one read of the details of a page of a sync of Brain
+ * items `declared` of `connector` (declared-syncs.ts `readSyncPage`), in a
+ * fresh isolate: the egress lets through only what a poll of it may send
+ * (`eventServer`) and its details routes, the read action's resource bound
+ * to `resource`, and each details route's `{item}` and an ID's parts bound
+ * together to one of `ids`, the page's record IDs (`contentRowsOf`). No
+ * free parameter.
+ */
+export const detailsServer = async (
+  env: Env,
+  connection: Connection,
+  connector: NativeConnector,
+  { action, declared }: { action: ActionManifest; declared: EventManifest },
+  resource: string | null,
+  ids: readonly string[],
+  maxBytes: number,
+  timeoutMs: number
+): Promise<NativeMcpServer> =>
+  await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: `details-${crypto.randomUUID()}`,
+      routes: [...action.routes, ...(declared.routes ?? [])],
+      values:
+        action.resource === null || resource === null
+          ? {}
+          : { [action.resource]: resource },
+      joint: {
+        routes: declared.details?.routes ?? [],
+        rows: contentRowsOf(declared.content?.itemId ?? [], ids),
+      },
+    },
+    maxBytes,
+    timeoutMs
+  );
+
+/**
  * The server for one content read of a sync of Brain items `declared` of
  * `connector`, in a fresh isolate: the egress lets through only what a
  * poll of it may send (`eventServer`) and its content routes, with the

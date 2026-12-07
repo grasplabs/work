@@ -14,21 +14,27 @@ import {
   defineConnector,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
+  eventErrorCodes,
   maxEventDataBytes,
   syncContentMethod,
   syncContentResultSchemaOf,
+  syncDetailsMethod,
+  syncDetailsResultSchemaOf,
   syncModeMetaKey,
   syncPageLimits,
   syncPollResultSchemaOf,
   sync,
   tool,
+  ToolError,
   v,
 } from "../../src/connector/connector.ts";
 import type {
   BrainContent,
+  BrainDetails,
   Connector,
   ContentDeclaration,
   ConnectorEvent,
+  DetailsDeclaration,
   OwnReader,
 } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
@@ -756,5 +762,260 @@ describe("a Brain item's content", () => {
     expect(without.manifest.events?.docs?.content).toBeUndefined();
     const { error } = await contentOf(without, ["a"]);
     expect(error?.code).toBe(-32_023);
+  });
+});
+
+/** Who may open a document, as the vendor answers it. */
+const Permissions = v.object({ users: v.array(v.string()) });
+
+/** The details of the folders' sync: each document's readers, in its folder. */
+const permissionsDetails: DetailsDeclaration<ReturnType<typeof v.string>> = {
+  routes: ["GET /folders/{folder}/docs/{item}/permissions"],
+  read: async ({ ids, args: { place } }, api) =>
+    await Promise.all(
+      ids.map(async (id) => {
+        const { users } = await api.get(
+          "/folders/{folder}/docs/{item}/permissions",
+          { path: { folder: place, item: id }, returns: Permissions }
+        );
+        return {
+          id,
+          readers: users.map((user) => ({
+            kind: "account" as const,
+            id: user,
+          })),
+        };
+      })
+    ),
+};
+
+/** A store whose sync of Brain items answers `details`, and reads no content. */
+const withDetails = (
+  details: DetailsDeclaration<ReturnType<typeof v.string>>
+) =>
+  folders({
+    docs: sync({
+      description: "A folder's documents",
+      action: "docs.list",
+      place: v.string(),
+      record: brainItem,
+      details,
+      read: async () =>
+        await Promise.resolve({ records: [], checkpoint: "c", hasMore: false }),
+    }),
+  });
+
+/** A store whose details answer `answer`, whatever they were asked. */
+const answeringDetails = (answer: unknown) =>
+  withDetails({
+    routes: permissionsDetails.routes,
+    read: async () =>
+      // SAFETY: what a connector's code might answer, whatever its types say.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      await Promise.resolve(answer as BrainDetails[]),
+  });
+
+/** What the details of the folder `front` answer for `ids`, as connect takes it. */
+const detailsOf = async (connector: Connector, ids: unknown) =>
+  await rpc(connector, syncDetailsMethod, {
+    name: "docs",
+    arguments: { folder: "front" },
+    ids,
+  });
+
+const ada = { kind: "account", id: "ada@acme.test" };
+
+/** Why `build` threw, or undefined where it built. */
+const builtWith = (build: () => unknown): string | undefined => {
+  try {
+    build();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+describe("a Brain item's details", () => {
+  withVendor();
+
+  it("say in the manifest the routes they may send, held to the page's items, and belong to a sync of Brain items alone", () => {
+    const served = withDetails(permissionsDetails);
+    const refusalsOf = (
+      edit: (docs: { record?: string; details?: { routes: unknown[] } }) => void
+    ) => {
+      const manifest = structuredClone(served.manifest);
+      const docs = manifest.events?.docs;
+      if (docs !== undefined) {
+        edit(docs);
+      }
+      return connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said);
+    };
+    expect({
+      details: served.manifest.events?.docs?.details,
+      manifest: connectorManifestSchema.safeParse(served.manifest).error,
+      notItems: builtWith(() =>
+        folders({
+          docs: sync({
+            description: "A folder's documents",
+            action: "docs.list",
+            place: v.string(),
+            record: v.object({ id: v.string() }),
+            details: permissionsDetails,
+            read: async () =>
+              await Promise.resolve({
+                records: [],
+                checkpoint: "c",
+                hasMore: false,
+              }),
+          }),
+        })
+      ),
+      otherParameter: builtWith(() =>
+        withDetails({
+          routes: ["GET /docs/{other}/permissions"],
+          read: permissionsDetails.read,
+        })
+      )?.endsWith("which GET /docs/{other}/permissions doesn't"),
+      editedRoute: refusalsOf((docs) => {
+        docs.details?.routes.push({
+          method: "GET",
+          host,
+          path: "/docs/{other}/permissions",
+        });
+      }),
+      editedRecord: refusalsOf((docs) => {
+        delete docs.record;
+      }),
+    }).toStrictEqual({
+      details: {
+        routes: [
+          {
+            method: "GET",
+            host,
+            path: "/folders/{folder}/docs/{item}/permissions",
+          },
+        ],
+      },
+      manifest: undefined,
+      notItems:
+        "docs: only a sync of Brain items (record: brainItem) answers details",
+      otherParameter: true,
+      editedRoute: [
+        "Details routes name no path parameter but {item}, the parts of an item ID and their read action's resource, and one of them where it has a resource",
+      ],
+      editedRecord: ["Only a sync of Brain items answers details"],
+    });
+  });
+
+  it("are read by the page's IDs, in the sync's place, through their own routes", async () => {
+    answers.set("/folders/front/docs/a/permissions", {
+      users: ["ada@acme.test"],
+    });
+    answers.set("/folders/front/docs/b/permissions", { users: [] });
+    const { result, error } = await detailsOf(withDetails(permissionsDetails), [
+      "a",
+      "b",
+    ]);
+    expect(error).toBeUndefined();
+    expect(syncDetailsResultSchemaOf(["a", "b"]).parse(result)).toStrictEqual({
+      resultType: "complete",
+      details: [
+        { id: "a", readers: [ada], children: [] },
+        { id: "b", readers: [], children: [] },
+      ],
+    });
+    expect(asked).toStrictEqual([
+      "GET /folders/front/docs/a/permissions",
+      "GET /folders/front/docs/b/permissions",
+    ]);
+  });
+
+  it("answer only the IDs asked for, each once: readers that don't fit dropped alone, a refused one's unknown and its items left out, and only items part of the one that names them", async () => {
+    const { result } = await detailsOf(
+      answeringDetails([
+        { id: "z", readers: [ada] },
+        {
+          id: "a",
+          readers: [ada, { kind: "robot", id: "r2" }],
+          children: [
+            item("a/1", { partOf: "a" }),
+            item("b/2", { partOf: "a" }),
+            item("a/3", { partOf: "b" }),
+            item("a/4", { partOf: "a", version: "" }),
+            item("a", { partOf: "a" }),
+          ],
+        },
+        { id: "a", readers: [] },
+        {
+          id: "b",
+          refused: true,
+          readers: [ada],
+          children: [item("b/1", { partOf: "b" })],
+        },
+        { id: "c", readers: "everyone" },
+        { id: "d" },
+      ]),
+      ["a", "b", "c", "d"]
+    );
+    expect(
+      syncDetailsResultSchemaOf(["a", "b", "c", "d"]).parse(result)
+    ).toStrictEqual({
+      resultType: "complete",
+      details: [
+        { id: "a", readers: [ada], children: [item("a/1", { partOf: "a" })] },
+        { id: "b", readers: null, children: [] },
+        { id: "c", readers: null, children: [] },
+        { id: "d", children: [] },
+      ],
+    });
+  });
+
+  it("leave an ID they didn't answer out, for connect to refuse the page, never readers unknown", async () => {
+    const { result } = await detailsOf(
+      answeringDetails([{ id: "a", readers: [ada] }]),
+      ["a", "b"]
+    );
+    expect({
+      answered: result?.details,
+      taken: syncDetailsResultSchemaOf(["a", "b"]).safeParse(result).success,
+    }).toStrictEqual({
+      answered: [{ id: "a", readers: [ada], children: [] }],
+      taken: false,
+    });
+  });
+
+  it("fail where the vendor rate limits them, with its wait, and are refused for IDs a page couldn't ask", async () => {
+    const throttled = withDetails({
+      routes: permissionsDetails.routes,
+      read: () => {
+        throw new ToolError("Rate limited", {
+          code: "throttled",
+          retryAfterSeconds: 30,
+        });
+      },
+    });
+    const { result, error } = await detailsOf(throttled, ["a"]);
+    const tooMany = Array.from(
+      { length: syncPageLimits.requests + 1 },
+      (_, index) => `doc-${index}`
+    );
+    const refused = await Promise.all(
+      [[], tooMany, ["a", "a"], "a"].map(async (ids) => {
+        const { error: refusal } = await detailsOf(throttled, ids);
+        return refusal?.code;
+      })
+    );
+    expect({ result, code: error?.code, refused }).toStrictEqual({
+      result: undefined,
+      code: eventErrorCodes.resourceExhausted,
+      refused: [-32_602, -32_602, -32_602, -32_602],
+    });
+  });
+
+  it("are answered by no sync without them", async () => {
+    const { error } = await detailsOf(store, ["a"]);
+    expect(error?.code).toBe(eventErrorCodes.notFound);
   });
 });

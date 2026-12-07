@@ -36,6 +36,7 @@ import {
   stampMetaKey,
   stampPattern,
   syncContentMethod,
+  syncDetailsMethod,
   syncMethod,
   syncPlacesMethod,
 } from "./protocol.ts";
@@ -252,6 +253,11 @@ export interface ServedEvent {
    * request's params, as connect sent them: none for any other.
    */
   readonly content?: (params: JsonObject) => Promise<PollAnswer>;
+  /**
+   * A sync of Brain items' read of a page's details, with a
+   * `syncDetailsMethod` request's params: none for any other.
+   */
+  readonly details?: (params: JsonObject) => Promise<PollAnswer>;
   /**
    * Reads a sync's places once with a `placesMethod` request's params, as
    * connect sent them: refused for one that lists none.
@@ -679,18 +685,22 @@ export const serveConnector = (
     return answer(id, await found.places(params));
   };
 
-  /** Answers `syncContentMethod`: a sync of Brain items' content. */
-  const respondWithContent = async (
+  /**
+   * Answers `syncContentMethod` or `syncDetailsMethod` (`which`): a sync
+   * of Brain items' content, or its page's details.
+   */
+  const respondWithItems = async (
     id: Id,
-    params: JsonObject
+    params: JsonObject,
+    which: "content" | "details"
   ): Promise<Response> => {
     const { name } = params;
-    const content =
-      typeof name === "string" ? events.get(name)?.content : undefined;
-    if (content === undefined) {
-      return refusal(id, eventErrorCodes.notFound, "No such sync of content");
+    const reads =
+      typeof name === "string" ? events.get(name)?.[which] : undefined;
+    if (reads === undefined) {
+      return refusal(id, eventErrorCodes.notFound, `No such sync of ${which}`);
     }
-    const read = await content(params);
+    const read = await reads(params);
     if ("result" in read) {
       return answer(id, read.result);
     }
@@ -782,7 +792,10 @@ export const serveConnector = (
         return await respondWithAddresses(id);
       }
       case syncContentMethod: {
-        return await respondWithContent(id, params);
+        return await respondWithItems(id, params, "content");
+      }
+      case syncDetailsMethod: {
+        return await respondWithItems(id, params, "details");
       }
       case syncPlacesMethod: {
         return await respondWithPlaces(id, params);

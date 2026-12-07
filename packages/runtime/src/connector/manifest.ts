@@ -536,6 +536,31 @@ export const eventManifestSchema = z
           .optional(),
       })
       .optional(),
+    /**
+     * A sync of Brain items reads details of each record of a page before
+     * connect keeps it (`syncDetailsMethod`), sending its read action's
+     * routes, its own, and these: GETs and HEADs naming no path parameter
+     * but `{item}` and an ID's parts, held to the page's record IDs, and
+     * the action's resource.
+     */
+    details: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .min(1)
+          .max(maxRoutes)
+          .refine(
+            (routes) =>
+              routes.every(
+                ({ method, path, redirects }) =>
+                  (method === "GET" || method === "HEAD") &&
+                  !isDeliveringPath(path) &&
+                  redirects === undefined
+              ),
+            "Details only read: their routes are GETs and HEADs, delivering to nobody, redirected nowhere"
+          ),
+      })
+      .optional(),
     places: placesManifestSchema.optional(),
   })
   .refine(
@@ -545,6 +570,10 @@ export const eventManifestSchema = z
   .refine(
     ({ record, content }) => content === undefined || record === "brainItem",
     "Only a sync of Brain items answers content"
+  )
+  .refine(
+    ({ record, details }) => details === undefined || record === "brainItem",
+    "Only a sync of Brain items answers details"
   )
   .refine(
     ({ sync, places }) => places === undefined || sync === true,
@@ -1084,6 +1113,7 @@ export const connectorManifestSchema = z
         ...Object.values(syncs),
         ...Object.values(events),
         ...Object.values(events).flatMap(({ content }) => content ?? []),
+        ...Object.values(events).flatMap(({ details }) => details ?? []),
         ...Object.values(events).flatMap(({ places }) => places ?? []),
       ].every(({ routes = [] }) =>
         routes.every(({ host }) => hosts.includes(host))
@@ -1240,6 +1270,37 @@ export const connectorManifestSchema = z
     // parameter would reach anything there, and one of a place without
     // any of them anything in it.
     `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content, details }) => {
+        if (details === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const parts = itemIdPartNames(content?.itemId ?? []);
+        const bound = new Set([
+          contentItemParameter,
+          ...parts,
+          ...(resource === null ? [] : [resource]),
+        ]);
+        return (
+          (resource === null ||
+            ![contentItemParameter, ...parts].includes(resource)) &&
+          details.routes.every(({ path }) => {
+            const parameters = pathParameters(path);
+            return (
+              parameters.every((each) => bound.has(each)) &&
+              (resource === null || parameters.length > 0)
+            );
+          })
+        );
+      }),
+    // Held as content routes are, with no free parameter: the egress binds
+    // `{item}` and the parts to the page's record IDs.
+    `Details routes name no path parameter but {${contentItemParameter}}, the parts of an item ID and their read action's resource, and one of them where it has a resource`
   )
   .refine(
     ({ actions, events = {} }) =>

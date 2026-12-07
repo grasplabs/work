@@ -3,8 +3,10 @@ import type { SyncContent } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 
 import type { AnySchema } from "../common/value-schema.ts";
+import type { Infer } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { maxEventDataBytes, maxEventIdLength, utf8Bytes } from "./protocol.ts";
+import type { JsonObject } from "./server.ts";
 
 // The Brain's record type (GRA-2452): what one item a sync of Brain items
 // keeps is, whichever system it comes from. Today's `SyncItem` of the
@@ -207,6 +209,79 @@ export const fitContents = (
     } else {
       break;
     }
+  }
+  return kept;
+};
+
+/**
+ * What a sync's `details` answer of one record of its page (event.ts
+ * `DetailsDeclaration`): who may read it now, in place of the readers the
+ * page gave (left as the page gave them where it says none), and the items
+ * part of it, each `partOf` it with an ID under its own (`${id}/…`). A
+ * vendor that refused this record (a 403 or 404) is `refused`: its
+ * readers `null`, and no items of it kept.
+ */
+export interface BrainDetails {
+  id: string;
+  readers?: Infer<typeof brainItemReader>[] | null;
+  children?: Infer<typeof brainItem>[];
+  refused?: true;
+}
+
+/** The readers of one details answer, as `fitBrainItem` fits a record's. */
+const readersIn = (raw: unknown): unknown[] | null =>
+  Array.isArray(raw)
+    ? Array.from(raw, (reader: unknown) => reader).filter((reader) =>
+        fits(brainItemReader, reader)
+      )
+    : null;
+
+/**
+ * What a sync's `details` answered for the page's record IDs `ids`, fitted
+ * to what may leave its isolate: only the IDs asked for, each once, in the
+ * order answered; readers fitted as a record's are (a reader that doesn't
+ * fit dropped alone, a list that isn't one `null`), or `null` for one
+ * refused; and only the items of each that are one (`brainItem`), part of
+ * it, with an ID under its own, none of one refused. An ID it didn't
+ * answer is left out: connect refuses the page for it, never takes silence
+ * for readers unknown. Undefined for an answer that isn't a list.
+ */
+export const fitDetails = (
+  ids: readonly string[],
+  answer: unknown
+): JsonObject[] | undefined => {
+  if (!Array.isArray(answer)) {
+    return undefined;
+  }
+  const asked = new Set(ids);
+  const kept: JsonObject[] = [];
+  for (const each of Array.from(answer, (entry: unknown) => entry)) {
+    const id = isRecord(each) ? each.id : undefined;
+    if (!isRecord(each) || typeof id !== "string" || !asked.has(id)) {
+      continue;
+    }
+    asked.delete(id);
+    if (each.refused === true) {
+      kept.push({ id, readers: null, children: [] });
+      continue;
+    }
+    const children = Array.isArray(each.children)
+      ? Array.from(each.children, (child: unknown) => fitBrainItem(child))
+      : [];
+    kept.push({
+      id,
+      ...(Object.hasOwn(each, "readers")
+        ? { readers: readersIn(each.readers) }
+        : {}),
+      children: children.filter(
+        (child): child is JsonObject =>
+          fits(brainItem, child) &&
+          isRecord(child) &&
+          child.partOf === id &&
+          typeof child.id === "string" &&
+          child.id.startsWith(`${id}/`)
+      ),
+    });
   }
   return kept;
 };

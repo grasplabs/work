@@ -4,6 +4,9 @@ import {
   eventPollResultSchema,
   eventsPollMethod,
   maxRetryAfterSeconds,
+  syncDetailsMethod,
+  syncDetailsResultSchemaOf,
+  syncPageLimits,
   syncModeMetaKey,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
@@ -11,6 +14,7 @@ import type {
   ActionManifest,
   EventManifest,
   EventPollResult,
+  SyncDetailsResult,
   SyncMode,
   SyncPollResult,
 } from "@grasp-os/runtime/connector";
@@ -19,7 +23,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
-import { eventServer } from "./connectors.ts";
+import { detailsServer, eventServer } from "./connectors.ts";
 import { declaredTypeSeparator, typesDeclaredBy } from "./declared-types.ts";
 import { SourceError } from "./event-kinds.ts";
 import type {
@@ -422,4 +426,68 @@ export const pollDeclaredSync = async (
     throw notDeclared("isn't a page of the sync connect reads");
   }
   return page;
+};
+
+/**
+ * Reads the details of the records `ids` of a page of the sync of Brain
+ * items `sync` (declared-syncs.ts `readSyncPage`), in a fresh isolate of
+ * its connector held to its read action, its own routes and its details
+ * routes, those bound to `ids` (`detailsServer`), counted against the
+ * sync's budget as a poll is. A failure is the poll's (`pollFailure`: a
+ * rate limit waits, the vendor's refusal of the connection fails it); an
+ * answer that isn't every one of `ids`, each once, is refused whole as a
+ * failed poll (`syncDetailsResultSchemaOf`), never taken in part.
+ */
+export const readSyncDetails = async (
+  env: Env,
+  sync: DeclaredEvent,
+  request: { resource: string; ids: readonly string[] },
+  connection: Connection,
+  budget: RequestBudget
+): Promise<SyncDetailsResult["details"]> => {
+  if (request.ids.length === 0) {
+    return [];
+  }
+  // One request each, within what one call of the isolate may send.
+  if (request.ids.length > syncPageLimits.requests) {
+    throw notDeclared(
+      `lists more than the ${syncPageLimits.requests} records a page its details read may have`
+    );
+  }
+  for (let spent = 0; spent < requestsPerPoll; spent += 1) {
+    budget.spend();
+  }
+  const field = sync.action.resource;
+  const server = await detailsServer(
+    env,
+    connection,
+    sync.connector,
+    sync,
+    field === null ? null : request.resource,
+    request.ids,
+    maxAnswerBytes,
+    pollTimeoutMs
+  );
+  let answer: unknown;
+  try {
+    answer = await server.send(syncDetailsMethod, {
+      name: sync.name,
+      arguments: field === null ? {} : { [field]: request.resource },
+      ids: [...request.ids],
+    });
+  } catch (error) {
+    throw pollFailure(error);
+  }
+  let details: SyncDetailsResult["details"] | undefined;
+  try {
+    details = syncDetailsResultSchemaOf(request.ids).safeParse(answer).data
+      ?.details;
+  } catch {
+    // Reading it may throw on one nested deep.
+    details = undefined;
+  }
+  if (details === undefined) {
+    throw notDeclared("isn't the details of every record of the page");
+  }
+  return details;
 };
