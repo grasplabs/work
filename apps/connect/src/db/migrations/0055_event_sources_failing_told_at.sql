@@ -1,0 +1,1 @@
+ALTER TABLE `event_sources` ADD `failing_told_at` integer;

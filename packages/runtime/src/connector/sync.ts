@@ -30,6 +30,7 @@ import {
 import type { Route, SyncManifest } from "./manifest.ts";
 import {
   egressTooLargeMessage,
+  placeName,
   providerReason,
   providerReasonIn,
 } from "./protocol.ts";
@@ -293,23 +294,7 @@ const answeredPageSchema = z.object({
   more: z.boolean(),
 });
 
-/**
- * Control and format characters, bidirectional overrides among them: what
- * could make a planted name show as something else.
- */
-const invisible = /[\p{Cc}\p{Cf}]/gu;
-const spaces = /\s+/gu;
-
-/**
- * A place's name as an admin is shown it: anyone who can name a shared
- * drive, a site or a library can name it anything, so it is only data, on
- * one line, without control or format characters. It is never cut: it is
- * only shown, and connect reads a connector's answer up to its bound.
- */
-const cleanName = (name: string): string =>
-  name.replaceAll(spaces, " ").replaceAll(invisible, "").trim();
-
-/** Places to pick from as a sync answered them, each name cleaned (`cleanName`). */
+/** Places to pick from as a sync answered them, each name cleaned (`placeName`). */
 const withCleanNames = (answered: unknown): unknown => {
   const choices = fieldOf(answered, "choices");
   if (!Array.isArray(choices)) {
@@ -323,8 +308,8 @@ const withCleanNames = (answered: unknown): unknown => {
         (typeof within === "string" || within === null)
         ? {
             place: fieldOf(choice, "place"),
-            title: cleanName(title),
-            within: within === null ? null : cleanName(within),
+            title: placeName(title),
+            within: within === null ? null : placeName(within),
           }
         : choice;
     }),

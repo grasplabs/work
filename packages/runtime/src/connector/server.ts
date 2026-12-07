@@ -31,6 +31,7 @@ import {
   mcpProtocolVersion,
   notPerformedMetaKey,
   outcomeUnknownMetaKey,
+  placesMethod,
   providerReasonIn,
   stampMetaKey,
   stampPattern,
@@ -251,6 +252,11 @@ export interface ServedEvent {
    * request's params, as connect sent them: none for any other.
    */
   readonly content?: (params: JsonObject) => Promise<PollAnswer>;
+  /**
+   * Reads a sync's places once with a `placesMethod` request's params, as
+   * connect sent them: refused for one that lists none.
+   */
+  places: (params: JsonObject) => Promise<PollAnswer>;
 }
 
 /** What connect sends beside a call's input, in its `_meta`. */
@@ -618,7 +624,17 @@ export const serveConnector = (
     ...(events.size === 0 ? {} : { extensions: { [eventsExtension]: {} } }),
   };
 
-  /** Answers `events/list` and `events/poll` (SEP-3415). */
+  /** The methods `respondToEvents` answers. */
+  const eventMethods = new Set([
+    eventsListMethod,
+    eventsPollMethod,
+    placesMethod,
+  ]);
+
+  /**
+   * Answers `events/list` and `events/poll` (SEP-3415), and a declared
+   * sync's places (`placesMethod`).
+   */
   const respondToEvents = async (
     id: Id,
     method: string,
@@ -640,7 +656,10 @@ export const serveConnector = (
     if (found === undefined) {
       return refusal(id, eventErrorCodes.notFound, "No such event");
     }
-    const polled = await found.poll(params);
+    const polled =
+      method === placesMethod
+        ? await found.places(params)
+        : await found.poll(params);
     if ("result" in polled) {
       return answer(id, polled.result);
     }
@@ -648,7 +667,7 @@ export const serveConnector = (
     return refusal(id, code, message, data);
   };
 
-  /** Answers `syncContentMethod`: a sync of Brain items' content. */
+  /** Answers `syncPlacesMethod`: a native sync's places. */
   const respondWithPlaces = async (
     id: Id,
     params: JsonObject
@@ -660,6 +679,7 @@ export const serveConnector = (
     return answer(id, await found.places(params));
   };
 
+  /** Answers `syncContentMethod`: a sync of Brain items' content. */
   const respondWithContent = async (
     id: Id,
     params: JsonObject
@@ -710,6 +730,9 @@ export const serveConnector = (
     method: string,
     params: JsonObject
   ): Promise<Response> => {
+    if (eventMethods.has(method)) {
+      return await respondToEvents(id, method, params);
+    }
     switch (method) {
       case "initialize": {
         return answer(id, {
@@ -757,10 +780,6 @@ export const serveConnector = (
       }
       case accountAddressesMethod: {
         return await respondWithAddresses(id);
-      }
-      case eventsListMethod:
-      case eventsPollMethod: {
-        return await respondToEvents(id, method, params);
       }
       case syncContentMethod: {
         return await respondWithContent(id, params);
