@@ -1,3 +1,4 @@
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -204,7 +205,8 @@ export const useFollowedRun = (
           return { run };
         }
         // The run read stands though its steps are refused (no longer a
-        // builder of it): said in their place.
+        // builder of it): said in their place. Anything else fails the
+        // read, as a read that failed: said, with Try again.
         try {
           return {
             run,
@@ -214,6 +216,9 @@ export const useFollowedRun = (
             ),
           };
         } catch (error) {
+          if (roleErrors.codeOf(error) !== "role.forbidden") {
+            throw error;
+          }
           return { run, stepsFailure: failureText(error) };
         }
       },

@@ -1,5 +1,6 @@
-import { roleErrors } from "@grasp-os/shared/roles";
 // @vitest-environment happy-dom
+import { roleErrors } from "@grasp-os/shared/roles";
+import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type {
   WorkflowResourceRun,
   WorkflowRunTold,
@@ -18,6 +19,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { droppedUnder } from "../test-core.ts";
 import { RunPage } from "./run-page.tsx";
 
 // A run's page follows its run while it goes on: it reads the run again
@@ -68,9 +70,13 @@ let readsEnded = 0;
 const readers = new Set<{ count: number; resolve: () => void }>();
 let gate: PromiseWithResolvers<true> | undefined;
 
-/** How many of the next reads fail, and whether its steps are refused. */
+/**
+ * How many of the next reads fail; whether its steps are refused; and how
+ * many of the next reads of its steps fail as a dropped connection does.
+ */
 let failingReads = 0;
 let stepsRefused = false;
+let failingSteps = 0;
 
 /** The reader's role, as core says it. */
 let role = "user";
@@ -122,12 +128,27 @@ const session = {
       }
       return nowAt.get(call) ?? now;
     },
-    runTrace: async () => {
+    runTrace: async (): Promise<WorkflowRunTrace> => {
       await Promise.resolve();
       if (stepsRefused) {
         throw roleErrors.create("role.forbidden");
       }
-      throw new Error("Only a refusal is read here");
+      if (failingSteps > 0) {
+        failingSteps -= 1;
+        // As the tab's connection rejects a call whose socket dropped.
+        throw droppedUnder();
+      }
+      // Its details gone: what shows of its steps is only that.
+      return {
+        runId: now.id,
+        version: 1,
+        status: now.status,
+        diagram: { tasks: [] },
+        tasks: [],
+        steps: [],
+        truncated: false,
+        detailsRemoved: true,
+      };
     },
     watchRun: async (
       _workflow: string,
@@ -234,6 +255,7 @@ describe("a run's page, following its run", () => {
     readers.clear();
     failingReads = 0;
     stepsRefused = false;
+    failingSteps = 0;
     role = "user";
     document.body.replaceChildren();
   });
@@ -359,7 +381,8 @@ describe("a run's page, following its run", () => {
     role = "builder";
     stepsRefused = true;
     await opened(running);
-    // Its steps opened: read with the run, on a follow of their own.
+    // Its steps opened: read with the run from now on, on its follow,
+    // opened anew.
     tell = Promise.withResolvers();
     await act(async () => {
       buttonNamed("Open its steps")?.click();
@@ -372,5 +395,40 @@ describe("a run's page, following its run", () => {
       done: pageText().includes("Done"),
       refused: pageText().includes("You don't have permission to do this."),
     }).toStrictEqual({ done: true, refused: true });
+  });
+
+  it("says a read of the run with its steps failed for anything but a refusal, and reads both again as the person tries again", async () => {
+    role = "builder";
+    await opened(running);
+    tell = Promise.withResolvers();
+    await act(async () => {
+      buttonNamed("Open its steps")?.click();
+      await readTimes(2);
+    });
+    failingSteps = 1;
+
+    // The run ended, but its steps couldn't be read with it.
+    await changed(ended);
+    const failed = {
+      done: pageText().includes("Done"),
+      tryAgain: buttonNamed("Try again") !== undefined,
+      socketWords: pageText().includes("Peer closed"),
+    };
+    await act(async () => {
+      buttonNamed("Try again")?.click();
+      await readTimes(4);
+    });
+
+    expect({
+      failed,
+      tried: {
+        done: pageText().includes("Done"),
+        tryAgain: buttonNamed("Try again") !== undefined,
+        steps: pageText().includes("The details of this run were removed"),
+      },
+    }).toStrictEqual({
+      failed: { done: false, tryAgain: true, socketWords: false },
+      tried: { done: true, tryAgain: false, steps: true },
+    });
   });
 });

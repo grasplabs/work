@@ -15,8 +15,15 @@ import { failureText } from "../error-words.ts";
 // is followed again (follow-chat.ts `follow`), and core tells it once as
 // it opens, so what changed meanwhile is read. A read that failed says
 // why, and the person reads again with `retry`, as a chat that didn't
-// load is tried again (chat-body.tsx): what was read last is never shown
-// as if it were current without saying so.
+// load is tried again (chat-body.tsx).
+//
+// The one rule it holds: what the page shows is current (the last read
+// came back, and every run it names that still goes has a follow open or
+// opening), or the page says it isn't (`onFailed`, with Try again). So a
+// read that fails says so; a follow that fails for good says so and is
+// forgotten, so the next read that came back follows that run anew (and
+// says so again if it fails again); nothing that fails reads by itself,
+// so a failure never loops.
 
 /** A page's callback for a run's tellings, with how core lets go of it. */
 type Told = ((told: WorkflowRunTold) => void) & Disposable;
@@ -95,6 +102,10 @@ export const followRunReads = <T>(
       if (found !== undefined) {
         last = found.value;
         onRead(found.value);
+        // Stopped as it took the read (its page went).
+        if (done) {
+          return;
+        }
         if (settled(found.value)) {
           done = true;
           unfollow();
@@ -117,6 +128,9 @@ export const followRunReads = <T>(
   };
   /** Follows the runs the last read names, and only those. */
   const followNamed = (): void => {
+    if (done) {
+      return;
+    }
     const named = watchesOf(last);
     for (const [runId, stop] of following) {
       if (!named.has(runId)) {
@@ -128,24 +142,29 @@ export const followRunReads = <T>(
       if (following.has(runId)) {
         continue;
       }
-      following.set(
-        runId,
-        follow(
-          core,
-          async (session, ended) =>
-            await watch(
-              session,
-              Object.assign(
-                () => {
-                  readNow();
-                },
-                { [Symbol.dispose]: ended }
-              )
-            ),
-          followFailed,
-          { onDropped: readNow }
-        )
+      const stop = follow(
+        core,
+        async (session, ended) =>
+          await watch(
+            session,
+            Object.assign(
+              () => {
+                readNow();
+              },
+              { [Symbol.dispose]: ended }
+            )
+          ),
+        (reason) => {
+          // Forgotten, if it is still this follow: the next read that
+          // comes back follows the run anew. Nothing is read for it.
+          if (following.get(runId) === stop) {
+            following.delete(runId);
+          }
+          followFailed(reason);
+        },
+        { onDropped: readNow }
       );
+      following.set(runId, stop);
     }
   };
   readNow();
