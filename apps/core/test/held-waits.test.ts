@@ -17,6 +17,10 @@ import { withheldResult } from "../src/agent.ts";
 import { turnStopError } from "../src/chat-turn.ts";
 import { memberOf } from "../src/connections.ts";
 import {
+  confirmPendingAction,
+  declinePendingAction,
+} from "../src/pending-actions.ts";
+import {
   askIn,
   chatObjectOf,
   chatOf,
@@ -233,24 +237,31 @@ const deciderOf = async (personId: string) => {
 };
 
 /**
- * Has connect decide `held` for its person, as the Inbox does, without
- * telling the chat (`tellChat`): a word of it lost on its way. Approved,
- * with the input shown, or declined.
+ * Core as it reaches the chat's Workspace, which refuses to be told what
+ * became of a held change (`Workspace.heldDecided`): the word lost on its
+ * way. Everything else as it is.
+ */
+const untold: Env = new Proxy(env, {
+  get: (target, name): unknown =>
+    name === "WORKSPACES"
+      ? refusingCallsOf(target.WORKSPACES, "heldDecided")
+      : Reflect.get(target, name),
+});
+
+/**
+ * Has its person decide `held` as the Inbox does (`confirmPendingAction`,
+ * `declinePendingAction`), the chat's word of it lost on its way
+ * (`untold`). Approved, with the input shown, or declined.
  */
 const decidedUntold = async (
   personId: string,
   held: PendingAction,
   approve: boolean
 ): Promise<void> => {
-  const { identity, person } = await deciderOf(personId);
-  const { confirmHeld } = await import("../src/pending-actions.ts");
+  const { identity } = await deciderOf(personId);
   await (approve
-    ? confirmHeld(env, identity, held, {
-        person,
-        id: held.id,
-        inputHash: held.inputHash,
-      })
-    : env.CONNECT.declineAction({ person, id: held.id }));
+    ? confirmPendingAction(untold, identity, held.id, held.inputHash)
+    : declinePendingAction(untold, identity, held.id));
 };
 
 /**

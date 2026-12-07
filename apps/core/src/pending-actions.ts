@@ -127,7 +127,7 @@ const heldChecked = async (
  * the run that held it read what the chat may no longer read
  * (`heldChecked`). What `confirmPendingAction` runs.
  */
-export const confirmHeld = async (
+const confirmHeld = async (
   env: Env,
   identity: Identity,
   held: PendingAction,
