@@ -1,3 +1,4 @@
+import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramScope,
   DiagramTask,
@@ -53,11 +54,13 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import { CARD_H, CARD_W, endsRun, layoutOf } from "./canvas-layout.ts";
 import type { CanvasLayout, LaneLabel, PlacedCard } from "./canvas-layout.ts";
+import { StepMark, stepAppOf } from "./step-app.tsx";
+import type { StepApp, StepAppOf } from "./step-app.tsx";
 
 // A workflow's canvas, read only, as the concept canvas draws a saved
 // workflow: what starts it on a card at the top, then each step a card
-// (its kind's mark on a tile, its name, its kind and what it does in a
-// quiet line) joined by curved lines from port to port, top to bottom; a
+// (its kind's mark on a tile, or the logo of the app it acts in, its
+// name, its kind and what it does in a quiet line: the app's name) joined by curved lines from port to port, top to bottom; a
 // step's ways side by side under it, each named on its line (Yes, No, For
 // each item, When it fails); a `try`'s steps when it fails in a lane
 // beside it. On the dotted ground, the canvas's tools over its top left
@@ -435,18 +438,22 @@ export const useKindWords = (): ((kind: string) => KindWords) => {
 };
 
 /**
- * A step's quiet line: its kind and what it acts on, as the step says it
- * (an app's action), else what such a step does.
+ * A step's quiet line: its kind and what it acts on, the app (`app`)
+ * where it is known, else as the step says it (an app's action), else
+ * what such a step does.
  */
-export const useStepLine = (): ((task: DiagramTask) => string) => {
+export const useStepLine = (): ((
+  task: DiagramTask,
+  app?: StepApp
+) => string) => {
   const { t } = useLingui();
   const kindOf = useKindWords();
-  const lineOf = (task: DiagramTask): string => {
-    if (task.kind !== "call" || task.detail === null) {
+  const lineOf = (task: DiagramTask, app?: StepApp): string => {
+    const detail = app?.name ?? task.detail;
+    if (task.kind !== "call" || detail === null) {
       return kindOf(task.kind).line;
     }
     const { kind } = kindOf(task.kind);
-    const { detail } = task;
     return t`${kind} · ${detail}`;
   };
   return lineOf;
@@ -496,13 +503,25 @@ export const useScopeWords = (): ((scope: DiagramScope) => string) => {
       : (words.get(scope.kind) ?? scope.kind);
 };
 
-/** A card's mark: its kind's icon on a tile, what such a step does under the pointer. */
-const Mark = ({ icon, hint }: { icon: IconData; hint?: string }) => (
+/**
+ * A card's mark on a tile: the logo of the app it acts in, else its kind's
+ * icon; what such a step does under the pointer.
+ */
+const Mark = ({
+  icon,
+  hint,
+  app,
+}: {
+  icon: IconData;
+  hint?: string;
+  app?: StepApp;
+}) => (
   // What such a step does shows under the pointer as the browser's own
   // hint; a screen reader hears it with the step (its description). The
   // tile itself is for the eye: no control, no name in the step's name.
+  // The app's name is in the quiet line.
   <span aria-hidden="true" title={hint} {...stylex.props(styles.tile)}>
-    <Icon icon={icon} />
+    <StepMark app={app} icon={icon} tile="sm" />
   </span>
 );
 
@@ -510,16 +529,18 @@ const Mark = ({ icon, hint }: { icon: IconData; hint?: string }) => (
 const Face = ({
   icon,
   hint,
+  app,
   title,
   line,
 }: {
   icon: IconData;
   hint?: string;
+  app?: StepApp;
   title: string;
   line?: string;
 }) => (
   <>
-    <Mark hint={hint} icon={icon} />
+    <Mark app={app} hint={hint} icon={icon} />
     <span {...stylex.props(styles.words)}>
       <span {...stylex.props(styles.title)}>{title}</span>
       {line === undefined ? null : (
@@ -636,11 +657,13 @@ const StepCard = ({
   card,
   chosen,
   described,
+  app,
 }: {
   card: PlacedCard;
   chosen: boolean;
   /** The ID of the words that say what it is and where it goes. */
   described: string;
+  app: StepApp | undefined;
 }) => {
   const lineOf = useStepLine();
   const kindOf = useKindWords();
@@ -661,9 +684,10 @@ const StepCard = ({
       children: (
         <>
           <Face
+            app={app}
             hint={kindOf(task.kind).hint}
             icon={kindIconOf(task.kind)}
-            line={lineOf(task)}
+            line={lineOf(task, app)}
             title={stepName(task)}
           />
           <Pills task={task} />
@@ -681,6 +705,7 @@ interface Drawn {
   labels: ReadonlyMap<string, LaneLabel[]>;
   ways: ThenOf;
   chosen: string | null;
+  appOf: StepAppOf;
 }
 
 /**
@@ -717,6 +742,7 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
     <li aria-label={stepName(task)} data-pointer={task.pointer}>
       {card === undefined ? null : (
         <StepCard
+          app={drawn.appOf(task)}
           card={card}
           chosen={drawn.chosen === task.id}
           described={said}
@@ -844,7 +870,8 @@ const ROOM = 32;
  * step and `chosen` is the one open, whose `panel` stands docked at the
  * canvas's end edge. `trigger` is what starts it, its first trigger's kind
  * (null: by hand), unset where the reader isn't told; `source`, for its
- * builders, the workflow as its draft holds it.
+ * builders, the workflow as its draft holds it. `catalog` names the apps
+ * steps act in and has their logos (none while it isn't read).
  */
 export const WorkflowCanvas = ({
   diagram,
@@ -854,9 +881,11 @@ export const WorkflowCanvas = ({
   trigger,
   source,
   panel,
+  catalog,
 }: {
   diagram: WorkflowDiagram;
   label: string;
+  catalog: readonly CatalogEntry[];
   chosen: string | null;
   onStep: (task: DiagramTask) => void;
   trigger?: TriggerKind | null;
@@ -903,7 +932,13 @@ export const WorkflowCanvas = ({
   for (const lane of layout.labels) {
     labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
   }
-  const drawn: Drawn = { cards, labels, ways: useThenOf(diagram), chosen };
+  const drawn: Drawn = {
+    cards,
+    labels,
+    ways: useThenOf(diagram),
+    chosen,
+    appOf: (task) => stepAppOf(task.app, catalog),
+  };
   // The open step's panel is docked, not modal: Escape closes it only when
   // pressed in the panel or on the open step's card, and only once nothing
   // in there has taken the key. Anywhere else, Escape stays the page's.

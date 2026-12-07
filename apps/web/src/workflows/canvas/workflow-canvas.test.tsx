@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { catalogGroupOf, catalogLogoUrl } from "@grasp-os/shared/connect";
+import type { CatalogEntry, CatalogSource } from "@grasp-os/shared/connect";
 import type {
   DiagramScope,
   DiagramTask,
@@ -44,6 +46,7 @@ const step = (
   label: id,
   detail: null,
   guarded: false,
+  app: null,
   next: { kind: "continue" },
   scopes,
 });
@@ -64,8 +67,14 @@ const routing: WorkflowDiagram = {
   ],
 };
 
-/** The canvas of `diagram`; what it was asked to open; how often it rendered. */
-const drawn = async (diagram: WorkflowDiagram) => {
+/**
+ * The canvas of `diagram`, its steps' apps named by `catalog`; what it was
+ * asked to open; how often it rendered.
+ */
+const drawn = async (
+  diagram: WorkflowDiagram,
+  catalog: readonly CatalogEntry[] = []
+) => {
   const opened: string[] = [];
   const renders = { count: 0 };
   await act(async () => {
@@ -81,6 +90,7 @@ const drawn = async (diagram: WorkflowDiagram) => {
           }}
         >
           <WorkflowCanvas
+            catalog={catalog}
             chosen={null}
             diagram={diagram}
             label="Diagram"
@@ -187,6 +197,45 @@ const said = (id: string): string | undefined => {
   return words === null
     ? undefined
     : (document.querySelector(`#${words}`)?.textContent ?? undefined);
+};
+
+/** A catalog entry, with the logo core serves for it, if any. */
+const entry = (
+  source: CatalogSource,
+  id: string,
+  name: string,
+  logo: string | null
+): CatalogEntry => ({
+  source,
+  id,
+  name,
+  categories: [],
+  toolCount: null,
+  logo,
+  description: null,
+  group: catalogGroupOf([]),
+  auth: "managed",
+});
+
+/** A step that calls `app` through a connection, as core draws it. */
+const calling = (id: string, app: DiagramTask["app"]): DiagramTask => ({
+  ...step(id, "call"),
+  detail: `${id} · send`,
+  app,
+});
+
+/** What the mark on step `id`'s card shows: its kind's icon, a mark, or an image, and the image's state. */
+const markOf = (id: string) => {
+  const image = card(id).querySelector("img");
+  return {
+    image: image?.getAttribute("src") ?? null,
+    imageShown: image !== null && image.getAttribute("aria-hidden") === null,
+    brandMark: card(id).querySelector("[data-slot='brand-icon']") !== null,
+    // An icon of the product's, not inside an app's mark.
+    kindIcon: [...card(id).querySelectorAll("svg")].some(
+      (icon) => icon.closest("[data-slot='brand-icon']") === null
+    ),
+  };
 };
 
 describe("a workflow's canvas", () => {
@@ -409,6 +458,112 @@ describe("a workflow's canvas", () => {
       rendersPanning: 0,
       rendersZooming: 1,
       figure: ["100%", "125%"],
+    });
+  });
+
+  it("shows the app a step acts in by its logo and in its line, the logo core serves once it has loaded, else the product's own mark, else the step's kind, as for a step whose app isn't known", async () => {
+    await drawn(
+      {
+        tasks: [
+          calling("served", {
+            kind: "connection",
+            source: "composio",
+            id: "gmail",
+          }),
+          calling("broken", {
+            kind: "connection",
+            source: "composio",
+            id: "trello",
+          }),
+          calling("own", {
+            kind: "connection",
+            source: "native",
+            id: "microsoft",
+          }),
+          calling("unlisted", {
+            kind: "connection",
+            source: "composio",
+            id: "stripe",
+          }),
+          calling("unknown", null),
+          calling("notes", { kind: "app", title: "Notes" }),
+        ],
+      },
+      [
+        entry(
+          "composio",
+          "gmail",
+          "Gmail",
+          catalogLogoUrl("composio", "gmail")
+        ),
+        entry(
+          "composio",
+          "trello",
+          "Trello",
+          catalogLogoUrl("composio", "trello")
+        ),
+        entry("native", "microsoft", "Microsoft 365", null),
+      ]
+    );
+    const loading = markOf("served");
+    await act(async () => {
+      card("served").querySelector("img")?.dispatchEvent(new Event("load"));
+      card("broken").querySelector("img")?.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+    });
+
+    expect({
+      // What a screen reader hears of each card: its name, then its line.
+      names: ["served", "own", "unlisted", "unknown", "notes"].map((id) =>
+        card(id).textContent.trim()
+      ),
+      loading,
+      served: markOf("served"),
+      broken: markOf("broken"),
+      own: markOf("own"),
+      unlisted: markOf("unlisted"),
+      notes: markOf("notes"),
+    }).toStrictEqual({
+      names: [
+        "servedDo · Gmail",
+        "ownDo · Microsoft 365",
+        "unlistedDo · unlisted · send",
+        "unknownDo · unknown · send",
+        "notesDo · Notes",
+      ],
+      // Until it has loaded: out of sight, the kind's icon in its place.
+      loading: {
+        image: "/api/catalog/logos/composio/gmail",
+        imageShown: false,
+        brandMark: false,
+        kindIcon: true,
+      },
+      served: {
+        image: "/api/catalog/logos/composio/gmail",
+        imageShown: true,
+        brandMark: false,
+        kindIcon: false,
+      },
+      // One that doesn't load: never a broken image, the kind's icon.
+      broken: {
+        image: "/api/catalog/logos/composio/trello",
+        imageShown: false,
+        brandMark: false,
+        kindIcon: true,
+      },
+      own: { image: null, imageShown: false, brandMark: true, kindIcon: false },
+      unlisted: {
+        image: null,
+        imageShown: false,
+        brandMark: false,
+        kindIcon: true,
+      },
+      notes: {
+        image: null,
+        imageShown: false,
+        brandMark: false,
+        kindIcon: true,
+      },
     });
   });
 });

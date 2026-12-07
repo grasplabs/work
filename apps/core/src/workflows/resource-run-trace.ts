@@ -17,7 +17,6 @@ import type { Acting } from "../auth/identity.ts";
 import { workflowStartReceipts } from "../db/core/schema.ts";
 import type { LoadedBuild } from "../workflow-builds.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
-import { workflowDiagram } from "../workflow-diagram.ts";
 import {
   requireWorkflowRole,
   workflowDefinition,
@@ -28,6 +27,7 @@ import { resourceRunFor } from "./resource-runs.ts";
 import { detailsRemoved } from "./retention.ts";
 import { sealedStepOf, sealedStepsOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
+import { drawnFor } from "./step-apps.ts";
 
 // A run of an independent workflow laid over its version's diagram
 // (platform specification 13.10): the tasks its journal reached, read from
@@ -539,7 +539,7 @@ export const resourceRunTrace = async (
     workflow.id,
     run.version
   );
-  const diagram = workflowDiagram(definition);
+  const diagram = await drawnFor(env, by, workflow.id, definition);
   // Past its retention, or once swept, no more of it is shown than of its
   // result (resource-runs.ts): the engine may still hold its journal a
   // moment longer, on its own clock.

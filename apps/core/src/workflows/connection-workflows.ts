@@ -8,13 +8,12 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
 import {
-  permissions,
   sdkResourceBindings,
   workflowBindingApprovals,
   workflowResources,
 } from "../db/core/schema.ts";
-import { inList } from "../db/d1.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
+import { connectionsOfPermissions } from "./step-apps.ts";
 
 // Which independent workflows use each connection, for Integrations: each
 // whose current version declares a connector binding that an active
@@ -118,32 +117,6 @@ export const connectorBindingsOf = async (
         ])
       ) ?? null,
   }));
-};
-
-/**
- * The connection each of the workflows' own active connection
- * permissions `ids` is on: a revoked one serves no start, so it serves
- * nothing here either.
- */
-export const connectionsOfPermissions = async (
-  env: Env,
-  ids: readonly string[]
-): Promise<Map<string, string>> => {
-  if (ids.length === 0) {
-    return new Map();
-  }
-  const rows = await drizzle(env.DB)
-    .select({ id: permissions.id, connectionId: permissions.objectId })
-    .from(permissions)
-    .where(
-      and(
-        inList(permissions.id, ids),
-        eq(permissions.subjectType, "workflow"),
-        eq(permissions.objectType, "connection"),
-        eq(permissions.status, "active")
-      )
-    );
-  return new Map(rows.map(({ id, connectionId }) => [id, connectionId]));
 };
 
 /** The independent workflows that use each connection, by their IDs. */

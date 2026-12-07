@@ -47,6 +47,7 @@ const live = {
         label: "Approve the invoice",
         detail: "approval",
         guarded: false,
+        app: null,
         next: { kind: "continue" },
         scopes: [],
       },

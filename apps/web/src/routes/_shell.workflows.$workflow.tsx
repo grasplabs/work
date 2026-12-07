@@ -55,6 +55,7 @@ import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
+import { useCatalogEntries } from "../workflows/canvas/step-app.tsx";
 import { workflowBlock } from "../workflows/overview.ts";
 import type { TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -551,6 +552,7 @@ const BuilderViews = ({
   names: Names;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
+  const catalog = useCatalogEntries();
   return (
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
@@ -561,7 +563,11 @@ const BuilderViews = ({
           )}
         >
           {draft.state === "ready" ? (
-            <WorkflowFlow draft={latest ?? draft.data} trigger={trigger} />
+            <WorkflowFlow
+              catalog={catalog}
+              draft={latest ?? draft.data}
+              trigger={trigger}
+            />
           ) : (
             <NotLoadedState page={draft} />
           )}
@@ -592,16 +598,18 @@ const ReaderFlow = ({
   published,
 }: {
   published: Loaded<WorkflowPublishedDiagram | null> | undefined;
-}) =>
-  published === undefined ? null : (
+}) => {
+  const catalog = useCatalogEntries();
+  return published === undefined ? null : (
     <div {...stylex.props(styles.flow, styles.bleed)}>
       {published.state === "ready" ? (
-        <LiveFlow published={published.data} />
+        <LiveFlow catalog={catalog} published={published.data} />
       ) : (
         <NotLoadedState page={published} />
       )}
     </div>
   );
+};
 
 const WorkflowResourceView = ({
   back,

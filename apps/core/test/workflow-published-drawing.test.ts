@@ -1,12 +1,26 @@
-import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+import { readDefinition } from "@grasp-os/runtime/definition";
+import type {
+  DiagramApp,
+  DiagramTask,
+} from "@grasp-os/shared/workflow-diagrams";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { memberOf } from "../src/auth/identity.ts";
+import { revokeWorkflowBinding } from "../src/workflow-bindings.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { newTeam } from "./admin-teams.ts";
+import { testApp } from "./app-definitions.ts";
+import { commitApp } from "./apps.ts";
+import {
+  connectHubspot,
+  connectingAdmin,
+  crmWorkflow,
+} from "./hubspot-workflow.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishAs } from "./workflow-publishing.ts";
 
@@ -204,6 +218,179 @@ describe("a workflow's live version drawn", () => {
     }).toStrictEqual({
       before: null,
       deleted: "workflow.resource_unavailable",
+    });
+  });
+});
+
+/** Each step's app in a drawing, by the step's ID. */
+const appsOf = (
+  tasks: readonly DiagramTask[] | undefined
+): Record<string, DiagramApp | null> =>
+  Object.fromEntries((tasks ?? []).map(({ id, app }) => [id, app]));
+
+/** The Notes App, with one query, `titles`, as its code exports it. */
+const notes = () =>
+  testApp(
+    {
+      name: "Notes",
+      tables: {
+        notes: {
+          fields: { title: "v.string()" },
+          access: { read: "appMembers", write: "appMembers" },
+        },
+      },
+    },
+    {
+      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+
+export const titles = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(10);
+    return notes.map((note) => note.title);
+  },
+});
+`,
+    }
+  );
+
+/** The ID the latest version of App `app` gives its one function. */
+const onlyFunctionOf = async (app: string): Promise<string> => {
+  const row = await env.DB.prepare(
+    "SELECT definition FROM app_versions WHERE app_id = ? ORDER BY version DESC LIMIT 1"
+  )
+    .bind(app)
+    .first<{ definition: string }>();
+  const { functions = [] } = readDefinition(
+    JSON.parse(row?.definition ?? "null")
+  );
+  const [only] = functions;
+  if (only === undefined) {
+    throw new Error("Expected the App to have a function");
+  }
+  return only.id;
+};
+
+// Which app each step acts in (workflows/step-apps.ts), as its card
+// shows it. What could go wrong, and is tried here: a connection's
+// account, its ID or who approved it leaving with the drawing; an app
+// named for a step no admin approved a connection for, or whose approval
+// or connection is gone; and an App's title told to someone who may not
+// open the App.
+describe("a step's app in a workflow's drawing", () => {
+  it("names the catalog app an admin approved a connection of, for its builders and anyone it is shared with, never the connection, and no longer once the approval or the connection goes", async () => {
+    const by = await connectingAdmin(idp);
+    const hubspot = await connectHubspot(by);
+    const [kept, revoked] = await Promise.all([
+      crmWorkflow(by, hubspot),
+      crmWorkflow(by, hubspot),
+    ]);
+    const reader = await signedInApi(idp, "user");
+    await shareWorkflowResource(env, by.identity, kept.id, {
+      type: "person",
+      id: reader.userId,
+      role: "user",
+    });
+    const admin = await memberOf(env, by.identity.userId);
+    if (admin === undefined) {
+      throw new Error("Expected the admin to be a member");
+    }
+    const listed = await by.connections.list();
+    const account = listed.find(({ id }) => id === hubspot)?.accountName;
+    const read = await reader.api.workflowResources.published(kept.id);
+    const draft = await workflowDraft(env, admin, kept.id);
+    const said = JSON.stringify(read);
+    const hubspotApp = {
+      kind: "connection",
+      source: "composio",
+      id: "hubspot",
+    };
+
+    await revokeWorkflowBinding(env, by.identity, revoked.id, revoked.approval);
+    const afterRevoking = await workflowDraft(env, admin, revoked.id);
+    const stillKept = await reader.api.workflowResources.published(kept.id);
+    await by.connections.disconnect(hubspot);
+    const afterDisconnecting = await reader.api.workflowResources.published(
+      kept.id
+    );
+
+    expect({
+      read: appsOf(read?.diagram.tasks),
+      draft: appsOf(draft.diagram?.tasks),
+      leaked: [hubspot, account, by.identity.userId].filter(
+        (words) => typeof words === "string" && said.includes(words)
+      ),
+      afterRevoking: appsOf(afterRevoking.diagram?.tasks),
+      stillKept: appsOf(stillKept?.diagram.tasks),
+      afterDisconnecting: appsOf(afterDisconnecting?.diagram.tasks),
+    }).toStrictEqual({
+      // `mail` waits for an admin: no app is named for it yet.
+      read: { crm: hubspotApp, mail: null },
+      draft: { crm: hubspotApp, mail: null },
+      leaked: [],
+      afterRevoking: { crm: null, mail: null },
+      stillKept: { crm: hubspotApp, mail: null },
+      afterDisconnecting: { crm: null, mail: null },
+    });
+  });
+
+  it("names an App by its title only to those who may open the App", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const [stranger, member] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const { id: app } = await builder.api.apps.create({ name: "Notes" });
+    const { version } = await commitApp(builder.api, app, notes());
+    const admin = await signedInApi(idp, "admin");
+    await makeLive(env, await admin.api.whoami(), app, version);
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: member.userId,
+      role: "user",
+    });
+    const titles = await onlyFunctionOf(app);
+    const { id } = await builder.api.workflowResources.create(
+      `notes-${unique()}`
+    );
+    await publishAs(
+      builder,
+      id,
+      JSON.stringify({
+        $schema: workflowSchemaUrl,
+        args: objectSchema({}),
+        returns: objectSchema({}),
+        result: {},
+        permissions: {
+          apps: { notes: { app, functions: { [titles]: "notes.titles" } } },
+        },
+        steps: [{ id: "listed", type: "call", app: "notes", function: titles }],
+      })
+    );
+    for (const reader of [stranger, member]) {
+      // oxlint-disable-next-line no-await-in-loop -- one share after the other
+      await builder.api.workflowResources.members.add(id, {
+        type: "person",
+        id: reader.userId,
+        role: "user",
+      });
+    }
+    const [byStranger, byMember, byBuilder] = await Promise.all([
+      stranger.api.workflowResources.published(id),
+      member.api.workflowResources.published(id),
+      builder.api.workflowResources.published(id),
+    ]);
+
+    expect({
+      stranger: appsOf(byStranger?.diagram.tasks),
+      member: appsOf(byMember?.diagram.tasks),
+      builder: appsOf(byBuilder?.diagram.tasks),
+    }).toStrictEqual({
+      stranger: { listed: null },
+      member: { listed: { kind: "app", title: "Notes" } },
+      builder: { listed: { kind: "app", title: "Notes" } },
     });
   });
 });

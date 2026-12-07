@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { catalogGroupOf } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramTask,
   WorkflowDiagram,
@@ -46,6 +48,7 @@ const task = (id: string, index: number): DiagramTask => ({
   label: null,
   detail: "1 minute",
   guarded: false,
+  app: null,
   next: { kind: "continue" },
   scopes: [],
 });
@@ -139,7 +142,11 @@ const escapeOn = async (where: Element | null): Promise<boolean> => {
 /** Opens step Greet in its panel, from its focused card. */
 const greetOpened = async (): Promise<void> => {
   await shown(
-    <WorkflowFlow draft={draftOf(2, ["greet", "finished"])} trigger={null} />
+    <WorkflowFlow
+      catalog={[]}
+      draft={draftOf(2, ["greet", "finished"])}
+      trigger={null}
+    />
   );
   await act$(() => {
     card("Greet")?.focus();
@@ -158,7 +165,11 @@ describe("a workflow's Flow", () => {
 
   it("draws the draft under what starts it, opens a step in its panel, read only, its fields a tab away, and closes it with Escape back to its card", async () => {
     await shown(
-      <WorkflowFlow draft={draftOf(2, ["greet", "finished"])} trigger={null} />
+      <WorkflowFlow
+        catalog={[]}
+        draft={draftOf(2, ["greet", "finished"])}
+        trigger={null}
+      />
     );
     const starts = document.querySelector(
       "[data-slot='workflow-canvas-world']"
@@ -272,7 +283,11 @@ describe("a workflow's Flow", () => {
 
   it("draws nothing while the draft has never passed, and says why, with no word of an earlier drawing", async () => {
     await shown(
-      <WorkflowFlow draft={draftOf(2, ["greet"], false)} trigger={null} />
+      <WorkflowFlow
+        catalog={[]}
+        draft={draftOf(2, ["greet"], false)}
+        trigger={null}
+      />
     );
 
     expect({
@@ -283,11 +298,14 @@ describe("a workflow's Flow", () => {
   });
 
   it("keeps drawing the draft as it last passed once it doesn't, and says so", async () => {
-    await shown(<WorkflowFlow draft={draftOf(2, ["greet"])} trigger={null} />);
+    await shown(
+      <WorkflowFlow catalog={[]} draft={draftOf(2, ["greet"])} trigger={null} />
+    );
     await act$(() => {
       root?.render(
         <I18nProvider i18n={i18n}>
           <WorkflowFlow
+            catalog={[]}
             draft={draftOf(3, ["greet", "later"], false)}
             trigger={null}
           />
@@ -308,7 +326,7 @@ describe("a workflow's Flow", () => {
       version: 3,
       diagram: { tasks: [task("greet", 0), task("finished", 1)] },
     };
-    await shown(<LiveFlow published={live} />);
+    await shown(<LiveFlow catalog={[]} published={live} />);
     await act$(() => {
       card("Finished")?.click();
     });
@@ -322,5 +340,42 @@ describe("a workflow's Flow", () => {
       opened: true,
       tabs: 0,
     });
+  });
+
+  it("heads a step's panel with the app it acts in: its mark and its name beside the kind", async () => {
+    const send: DiagramTask = {
+      ...task("send", 0),
+      kind: "call",
+      detail: "mail · send",
+      app: { kind: "connection", source: "native", id: "microsoft" },
+    };
+    const microsoft: CatalogEntry = {
+      source: "native",
+      id: "microsoft",
+      name: "Microsoft 365",
+      categories: [],
+      toolCount: null,
+      logo: null,
+      description: null,
+      group: catalogGroupOf([]),
+      auth: "managed",
+    };
+    await shown(
+      <LiveFlow
+        catalog={[microsoft]}
+        published={{ version: 1, diagram: { tasks: [send] } }}
+      />
+    );
+    await act$(() => {
+      card("Send")?.click();
+    });
+    const head = document.querySelector("[aria-label='Step'] h2")?.parentElement
+      ?.parentElement;
+
+    expect({
+      kind: head?.querySelector("h2 + div")?.textContent,
+      mark: head?.querySelector("[data-slot='brand-icon']") !== null,
+      does: panel()?.includes("What it doesmail · send"),
+    }).toStrictEqual({ kind: "Do · Microsoft 365", mark: true, does: true });
   });
 });
