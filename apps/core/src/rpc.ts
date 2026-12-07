@@ -4,6 +4,7 @@ import {
   requestErrors,
   toOpaqueError,
 } from "@grasp-os/shared/errors";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageLimits } from "@grasp-os/shared/pages";
 import type { CoreApi, Identity, SignInOption } from "@grasp-os/shared/rpc";
@@ -280,6 +281,15 @@ const sessionApi = async (
       server.close(sessionEndedCloseCode, "Session ended");
     }
   };
+  /**
+   * The last reading made after the connection ended, handed out again by
+   * a later reading that finds the same: `check` answers the same object
+   * for as long as one reading holds (query-subscriptions.ts `LiveReads`),
+   * which a push's gate compares to see whether a newer reading changed
+   * anything; a new object each time would have it pass the gate again
+   * without end.
+   */
+  let afterEnd: Identity | undefined;
   const check = recheckedEvery(
     sessionRecheckMs,
     async (): Promise<Identity> => {
@@ -313,6 +323,13 @@ const sessionApi = async (
       // of the session's end.
       if (closing.signal.aborted) {
         check.forget();
+        if (
+          afterEnd !== undefined &&
+          canonicalJson({ ...afterEnd }) === canonicalJson({ ...identity })
+        ) {
+          return afterEnd;
+        }
+        afterEnd = identity;
       }
       return identity;
     }
