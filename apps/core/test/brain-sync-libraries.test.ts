@@ -571,6 +571,103 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
+    "keeps a library read by everyone in the company for everyone, and writes nothing of a page naming an owner to the company's store",
+    setUpTime,
+    async () => {
+      const [admin, one, other] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const [plan, own] = [markerOf(), markerOf()];
+      const docs = `b!docs-${unique()}`;
+      const [planId, ownId] = [`plan-${unique()}`, `own-${unique()}`];
+      const planText = `The plan: ${plan}`;
+      const { connectionId } = await connectSharedLibraries(
+        admin,
+        worldOf(
+          { [docs]: [fileIn(docs, planId, planText)] },
+          { [planId]: planText, [ownId]: `Mine alone: ${own}` }
+        )
+      );
+      await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+      await pick(admin, connectionId, [docs]);
+      await settle(connectionId);
+
+      // A page that names a person as its owner, as connect would send of
+      // a person's own source, which it never starts for the Brain here.
+      const owned: OutboxedConnectorEvent = {
+        id: crypto.randomUUID(),
+        event: JSON.stringify({
+          id: `${unique()}.1`,
+          connection: connectionId,
+          owner: one.userId,
+          resource: docs,
+          action: "drives.items.content.download",
+          type: "microsoft-365/libraries",
+          payload: {
+            sequence: 1000,
+            part: 1,
+            parts: 1,
+            records: [
+              {
+                id: ownId,
+                kind: "file",
+                version: '"{own},1"',
+                changedAt: "2026-11-10T09:00:00Z",
+                title: `${ownId}.txt`,
+                readers: null,
+                changedBy: "5d33dd65-0000-4000-8000-000000000001",
+                partOf: null,
+              },
+            ],
+            deleted: [],
+            stream: "changes",
+            more: false,
+          },
+        }),
+      };
+      const rejected: unknown[] = [];
+      await runOnce(
+        connectionId,
+        connectWith({
+          takeBrainPages: async () => [
+            owned,
+            ...(await env.CONNECT.takeBrainPages()),
+          ],
+          ackBrainPages: async (request) => {
+            rejected.push(
+              ...z.object({ rejected: z.array(z.string()) }).parse(request)
+                .rejected
+            );
+            await env.CONNECT.ackBrainPages(request);
+          },
+        })
+      );
+      const held = await heldOf(connectionId);
+
+      expect({
+        plan: {
+          one: await finds(one.userId, plan),
+          other: await finds(other.userId, plan),
+          admin: await finds(admin.userId, plan),
+        },
+        own: {
+          one: await finds(one.userId, own),
+          other: await finds(other.userId, own),
+        },
+        held: held.map(({ itemId, store }) => ({ itemId, store })),
+        rejected,
+      }).toStrictEqual({
+        plan: { one: true, other: true, admin: true },
+        own: { one: false, other: false },
+        held: [{ itemId: planId, store: "shared" }],
+        rejected: [owned.id],
+      });
+    }
+  );
+
+  it(
     "keeps a library the native sync kept as it was through the cut-over to connect's sync: nothing added again or erased, and what the library lost meanwhile taken out",
     setUpTime,
     async () => {

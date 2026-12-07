@@ -894,12 +894,17 @@ const listenedFor = async (
  * The places the Brain reads `sync` at on `connection`: none but for a
  * release's sync of Brain items it reports (`reportsDeclared`), never one
  * whose read reaches others (a source reads every minute, unattended).
- * Of such a sync, the whole connection where its read action takes no
- * place (`''`); on a shared connection, each place an admin picked for
- * it there (`picks`), a place being one (`syncPlaceSchema`); none of any
- * other, nor of a sync that lists places of the account's own, which no
- * sync of Brain items declares yet: listing them asks the vendor, and
- * nothing here does.
+ * As the native syncs (sync.ts `mayRead`), a connection's account is
+ * read only by its own person: a sync of no places, whose read action
+ * takes none, reads the whole connection (`''`) only on a personal one,
+ * its events its owner's. A shared connection's account is one person's
+ * mailbox or drive, never the company's: on it only a sync of picked
+ * places reads, each place an admin picked for it there (`picks`), a
+ * place being one (`syncPlaceSchema`), and a personal connection never
+ * reads one. None of any other: a sync whose read action takes a place
+ * but that says no places has none to read at, and a sync that lists
+ * places of the account's own, which no sync of Brain items declares
+ * yet, would ask the vendor for them, which nothing here does.
  */
 const brainPlacesOf = (
   sync: DeclaredEvent,
@@ -915,7 +920,9 @@ const brainPlacesOf = (
   }
   const places = sync.declared.places?.kind;
   if (places === undefined) {
-    return sync.action.resource === null ? [""] : [];
+    return sync.action.resource === null && connection.scope === "personal"
+      ? [""]
+      : [];
   }
   if (places === "listed" || connection.scope !== "shared") {
     return [];
@@ -1450,7 +1457,13 @@ const keepRead = async (
   const { dropped = 0 } = found;
   // When the source began leaving records out, as this read leaves it.
   const droppingSince = sql`coalesce(${eventSources.droppingSince}, ${done.getTime()})`;
-  const dropping = droppingOf(dropped, events.length, droppingSince);
+  // What a sync's page kept is the records it told, not its events: a
+  // listing's end told the Brain with nothing changed keeps none.
+  const dropping = droppingOf(
+    dropped,
+    sync === undefined ? events.length : sync.changed + sync.deleted,
+    droppingSince
+  );
   const update = db
     .update(eventSources)
     .set({

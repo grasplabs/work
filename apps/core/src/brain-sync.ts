@@ -3285,6 +3285,13 @@ const completeSyncErasures = async (
 // each place one an admin picked. The ways it can go wrong, and what
 // stops each:
 //
+// - A person's own content in the company's store: core names connect
+//   only shared connections with an audience (`brainConnections`; an
+//   audience is refused on a personal connection), so connect starts no
+//   source of a person's own for the Brain, whose pages would name that
+//   person as their owner; a page that names an owner is rejected unread
+//   all the same. A person's own belongs in their own store, which this
+//   doesn't write.
 // - A reader wider than the source allows: a place picked on a shared
 //   connection is read by its group alone, whatever its items' readers
 //   say (`planOf`), as a native sync's is, and only while it is picked
@@ -3505,8 +3512,9 @@ const addBrainSource = async (
  * The content of each of `page`'s records the Brain doesn't hold at its
  * version (`rows`), by ID, read from connect a request's worth of IDs at
  * a time: null for one with none readable. Undefined when connect holds
- * one no longer (the page gone or replaced since it was taken) or answered
- * none of what was asked: the page waits for its next delivery.
+ * one no longer (the page gone or replaced since it was taken), refuses
+ * the read (its place un-picked, its connection paused), or answered none
+ * of what was asked: the page waits for its next delivery.
  */
 const contentsOf = async (
   env: Env,
@@ -3530,13 +3538,24 @@ const contentsOf = async (
   while (wanted.length > 0) {
     const asked = wanted.slice(0, connectorIsolateRequests);
     spend(budget, 1);
-    // oxlint-disable-next-line no-await-in-loop -- a request's worth at a time
-    const read = await env.CONNECT.readSyncContent({
-      connectionId: page.connectionId,
-      type: page.type,
-      place: page.place,
-      ids: asked,
-    });
+    let read: Awaited<ReturnType<Env["CONNECT"]["readSyncContent"]>>;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- a request's worth at a time
+      read = await env.CONNECT.readSyncContent({
+        connectionId: page.connectionId,
+        type: page.type,
+        place: page.place,
+        ids: asked,
+      });
+    } catch (error) {
+      // A place un-picked, or a connection paused, since the page was
+      // read: connect refuses at once, before it stops the source.
+      const code = syncErrors.codeOf(error);
+      if (code === "sync.not_found" || code === "sync.inactive") {
+        return undefined;
+      }
+      throw error;
+    }
     // Connect holds every record of the page until core acks it: one not
     // held is of a page gone or replaced since this run took it.
     if (read.notHeld.length > 0) {

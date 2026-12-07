@@ -16,11 +16,12 @@ import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
   connectAccount,
+  heldPicks,
   mailboxAccount,
   pauseWaitedOut,
   someone,
@@ -309,6 +310,11 @@ const held = async (
       createdAt: now,
       updatedAt: now,
     })
+    .onConflictDoNothing();
+  // Read only where an admin picked it.
+  await drizzle(env.DB)
+    .insert(syncPicks)
+    .values({ connectionId, feed: declared, place, pickedAt: now })
     .onConflictDoNothing();
   const source = await drizzle(env.DB)
     .select({ id: eventSources.id })
@@ -1065,6 +1071,34 @@ describe("the picked shared drives' content", () => {
         swapped: null,
       },
       downloads: ["mine"],
+    });
+  });
+
+  it("reads nothing of a drive an admin unpicked, before the Brain's next sync stops its source", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    salesOf(["mine"]);
+    await held(connectionId, sales.id, ["mine"]);
+    const picked = await contentOf(connectionId, sales.id, ["mine"]);
+    await exports.default.pickSyncPlaces({
+      person: admin,
+      connectionId,
+      feed: declared,
+      from: await heldPicks(connectionId, declared),
+      places: [],
+      audience: { kind: "everyone" },
+    });
+    const before = sentToGoogle().length;
+    expect({
+      picked,
+      unpicked: await contentOf(connectionId, sales.id, ["mine"]),
+      sent: sentToGoogle().slice(before),
+    }).toStrictEqual({
+      picked: {
+        contents: [{ id: "mine", content: pdfOf("bytes of mine") }],
+        notHeld: [],
+      },
+      unpicked: "sync.not_found",
+      sent: [],
     });
   });
 

@@ -465,15 +465,34 @@ describe("the Brain's sources", () => {
     await pickSites(shared, ["s1"]);
     await exports.default.syncBrainSources([personal, shared]);
     const both = await sources();
+    const taken = await exports.default.takeBrainPages();
+    const owners = taken.map(({ event }) =>
+      z
+        .looseObject({ type: z.string(), owner: z.string().nullable() })
+        .parse(JSON.parse(event))
+    );
     await exports.default.syncBrainSources([personal]);
-    expect({ both, one: await sources() }).toStrictEqual({
+    expect({
+      both,
+      owners: owners
+        .map(({ type, owner: of }) => [type, of])
+        .toSorted(([x], [y]) => String(x).localeCompare(String(y))),
+      one: await sources(),
+    }).toStrictEqual({
       // Never a sync of no Brain items, nor one whose read reaches others,
-      // nor sites on the personal connection, where nobody picks them.
+      // nor sites on the personal connection, where nobody picks them, nor
+      // the shared connection's own notes: its account is one person's,
+      // read only at places an admin picks.
       both: [
         `brain ${personal}:${notes}:`,
-        `brain ${shared}:${notes}:`,
         `brain ${shared}:sample-places/brain-sites:s1`,
       ].toSorted(),
+      // The personal connection's notes are its owner's; the site's,
+      // which listed nothing, no one's.
+      owners: [
+        [notes, owner.userId],
+        ["sample-places/brain-sites", null],
+      ],
       one: [`brain ${personal}:${notes}:`],
     });
   });
@@ -854,6 +873,15 @@ describe("the Brain's sources", () => {
     }).toStrictEqual({ read: "sync.not_found", reads: [] });
   });
 
+  it("reads nothing of a shared connection's own notes, though a source of them is left from an earlier release", async () => {
+    const shared = await connected("shared");
+    await readBefore("brain", shared, notes, ["n1"]);
+    expect({
+      read: await contentOf(shared, ["n1"]),
+      reads: textReads(),
+    }).toStrictEqual({ read: "sync.not_found", reads: [] });
+  });
+
   it("reads nothing of a page core rejected or that failed too often, and its page again once it is read and handed over again", async () => {
     const personal = await connected("personal");
     await exports.default.syncBrainSources([personal]);
@@ -988,6 +1016,26 @@ describe("the Brain's sources", () => {
         ],
       }
     );
+  });
+
+  it("keeps when its source began leaving records out across a listing's end that told the Brain nothing changed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    notePages["2"] = { ids: [], next: null };
+    await runs(personal, 1);
+    // As a read that left a record out would have set it.
+    const since = Date.now() - pollIntervalMs;
+    await env.DB.prepare("UPDATE event_sources SET dropping_since = ?")
+      .bind(since)
+      .run();
+    const end = await runs(personal, 1);
+    const row = await env.DB.prepare(
+      "SELECT dropping_since FROM event_sources"
+    ).first<{ dropping_since: number | null }>();
+    expect({ end, droppingSince: row?.dropping_since }).toStrictEqual({
+      end: [["listing", false, [], []]],
+      droppingSince: since,
+    });
   });
 
   it("tells a first listing's end though its last page holds nothing, never a page of changes that holds nothing, and a relist that saw nothing as a gap, deleting nothing", async () => {
