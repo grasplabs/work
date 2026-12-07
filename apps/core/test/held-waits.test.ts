@@ -43,7 +43,7 @@ import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A change a chat's code holds for its person parks the run that held it
@@ -109,8 +109,10 @@ const followed = async (person: SetUp["person"], chatId: string) => {
     running: boolean;
     stopped: ChatStop | null;
     cutOff: boolean;
-  } = { queued: [], running: false, stopped: null, cutOff: false };
+    updates: number;
+  } = { queued: [], running: false, stopped: null, cutOff: false, updates: 0 };
   await person.api.chats.watch(chatId, null, (update) => {
+    shown.updates += 1;
     shown.queued = (update.queued ?? []).map(({ text }) => text);
     shown.running = update.running;
     shown.stopped = update.stopped;
@@ -1084,7 +1086,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
-  it("stops its turn plainly once pi ended the task that waits on it, cut off as it asked connect: no request goes without the decision, the change still waits, and once decided the chat goes on to answer what was sent meanwhile", async () => {
+  it("stops its turn plainly once pi ended the task that waits on it, cut off as it asked connect: no request goes without the decision, the change still waits on its card with no Continue offered, and once decided a Continue answers what was sent meanwhile", async () => {
     const question = "Can Cleo have a copy?";
     const answered = "Sent. Cleo can have a copy too.";
     const { person, mail, chat } = await setUp([], sendStep, says(answered));
@@ -1160,10 +1162,32 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
     const held = await waitingOne(person, chat.chat.id);
     const listed = await inboxHeld(person);
+    // As its person's page shows it now, after the restart that took the
+    // stop's line: the card waits with its answers, and Continue isn't
+    // offered, as the run can't go on before the decision.
+    const page = await pageOf(person, chat.chat.id);
+    const shown = await followed(person, chat.chat.id);
+    await vi.waitFor(() => {
+      expect(page.step?.states).toStrictEqual(["waiting"]);
+      expect(shown.updates).toBeGreaterThan(0);
+    });
+    const before = {
+      cutOff: shown.cutOff,
+      requests: chat.provider.requests.length,
+    };
+    const continued = await settledOutcome(
+      person.api.chats.continueTurn(chat.chat.id, { model })
+    );
     expect({
       ...seen,
       waiting: listed.map(({ id }) => id),
+      before,
+      continued,
+      after: chat.provider.requests.length,
     }).toStrictEqual({
+      before: { cutOff: false, requests: 1 },
+      continued: "agent.nothing_to_continue",
+      after: 1,
       queued: true,
       task: ["faulted"],
       stopped: "held_unheard",

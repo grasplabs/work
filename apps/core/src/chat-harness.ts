@@ -2657,10 +2657,13 @@ export class ChatHarness {
 
   /**
    * Whether the chat's last turn ended cut off (`cutOffIn`), with none
-   * claimed since: what a continue picks up.
+   * claimed since: what a continue picks up. Not while a change its code
+   * held still waits for its person: nothing goes on before their decision
+   * (chat-agent.ts `requestRefusal`), so their way on is its card; once
+   * decided, a continue reads the decision first.
    */
   async cutOff(): Promise<boolean> {
-    if (this.#active !== undefined) {
+    if (this.#active !== undefined || this.#write.get() !== undefined) {
       return false;
     }
     const [turn, stopped, live, last] = await Promise.all([
@@ -3176,6 +3179,8 @@ export class ChatHarness {
     }
     this.#write.clear(id);
     this.#showParked();
+    // A turn cut off while it waited can be continued now (`cutOff`).
+    this.#syncSoon();
   }
 
   /** Whether the note of what became of write `id` is in pi (`decidedNoteOf`). */
