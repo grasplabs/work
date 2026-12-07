@@ -982,8 +982,14 @@ export const callChanges = sqliteTable(
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
  * first read sets it. Reading is due at `poll_at`; `failures` counts reads
- * that failed in a row, each waiting longer. `read_at` is when the last
- * read that reached the end of what the provider had began (one that
+ * that failed in a row, each waiting longer, back to none with each read
+ * kept. `failing_told_at` is when the audit log was told the source is
+ * failing (`connection.events.failed` or `refused`, at `failedLimit`
+ * failures in a row), until the stretch of failing ends: a read kept, or
+ * for a sync's source, a page kept that ends a listing or isn't one of
+ * its (src/events.ts `toldKept`), so a listing read again from the start
+ * up to a page that keeps failing tells it once. `read_at` is when the
+ * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
  * it last lost its place, until the listing it then reads from the start
@@ -1009,6 +1015,7 @@ export const eventSources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
+    failingToldAt: timestamp("failing_told_at"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(
