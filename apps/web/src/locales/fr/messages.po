@@ -19379,6 +19379,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Cette application n’est pas autorisée à ouvrir des liens vers ce site."
 
 #: src/error-words.ts
+msgid "This App keeps no records, so it keeps no files."
+msgstr "Cette App ne conserve aucun enregistrement, donc aucun fichier."
+
+#: src/error-words.ts
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Cette application conserve ce que des personnes extérieures à l’entreprise lui envoient via une adresse e-mail ou un webhook : elle ne peut donc pas être partagée avec un invité. Elle peut toujours être partagée avec des personnes de l’entreprise."
 
@@ -19714,6 +19718,10 @@ msgstr "Ce fichier est trop volumineux. Un document peut faire jusqu’à {chatF
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Ce fichier est trop volumineux. Un fichier peut faire jusqu’à {chatFileMax} Mo, avec jusqu’à 1 Mo de texte, et une image jusqu’à {pictureMax} Mo et {picturePixels} pixels de côté."
+
+#: src/error-words.ts
+msgid "This file no longer exists, or it isn't shared with you."
+msgstr "Ce fichier n’existe plus ou n’est pas partagé avec vous."
 
 #: src/error-words.ts
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."

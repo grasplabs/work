@@ -98,6 +98,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "draft.conflict": msg`Someone else changed this at the same time. Check the changes, then try again.`,
   "draft.empty": msg`There are no changes to publish.`,
   "draft.checkpoint_not_found": msg`This earlier version is no longer available.`,
+  "file.not_found": msg`This file no longer exists, or it isn't shared with you.`,
+  "file.unavailable": msg`This App keeps no records, so it keeps no files.`,
   "file.operation_denied": msg`This App isn't allowed to do that with this file.`,
   "file.invalid": msg`This App can't take this file.`,
   "file.too_large": msg`This file is larger than ${fileMax} MB. Choose a smaller file.`,
