@@ -1,11 +1,4 @@
-import { Button } from "@grasp-os/ui/components/button";
 import type { CommandItemData } from "@grasp-os/ui/components/command";
-import {
-  Item,
-  ItemContent,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
@@ -120,51 +113,4 @@ export const useMoreChatsRow = (
       />
     ),
   };
-};
-
-/**
- * The last row of a list of chats as Items while more come, as
- * `useMoreChatsRow`: drawn only then (`state.more`), as each child of an
- * ItemGroup takes a row.
- */
-export const MoreChats = ({ state }: { state: MoreChatsState }) => {
-  const { t } = useLingui();
-  if (!state.more) {
-    return null;
-  }
-  if (state.failed && !state.loading) {
-    return (
-      <Item size="sm">
-        <ItemContent>
-          <Button
-            onClick={() => {
-              state.readMore();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            {t`Couldn't load more. Try again`}
-          </Button>
-        </ItemContent>
-      </Item>
-    );
-  }
-  return (
-    <Item size="sm">
-      <ItemMedia variant="default">
-        {state.loading ? (
-          <Spinner />
-        ) : (
-          <Mark
-            onReach={() => {
-              state.readMore();
-            }}
-          />
-        )}
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{t`Loading more chats`}</ItemTitle>
-      </ItemContent>
-    </Item>
-  );
 };

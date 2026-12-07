@@ -1,5 +1,6 @@
 import { connectErrors } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
+import { z } from "zod";
 
 import type { Connection, ToolRule } from "./connections.ts";
 import type { McpServerTool, McpTool, McpToolResult } from "./mcp.ts";
@@ -88,6 +89,42 @@ export const checkResourceScope = (
  */
 export const didNothing = (kind: ServerKind, result: McpToolResult): boolean =>
   !isRemote(kind) && result.notPerformed;
+
+const accessDeniedSchema = z.object({
+  error: z.object({ code: z.literal("access_denied") }),
+});
+
+/**
+ * Whether a native connector's tool says its provider refused it access
+ * (`{ error: { code: "access_denied" } }`, as runtime/connector reports a
+ * 401 or 403). Where the connection's grant lacks a right, that frees the
+ * call's key too (call.ts `refusedForRights`).
+ */
+export const isAccessDenied = (
+  kind: ServerKind,
+  { isError, output }: McpToolResult
+): boolean => {
+  if (kind !== "native" || !isError) {
+    return false;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    return false;
+  }
+  return accessDeniedSchema.safeParse(parsed).success;
+};
+
+/**
+ * Whether a native connector's result says something that frees its
+ * call's key (call.ts `sendClaimed`): that it did nothing (`didNothing`),
+ * or that its provider refused it access (`isAccessDenied`). After a
+ * write that went out, connect believes neither unless its vendor refused
+ * the write (connectors.ts `serverWith`).
+ */
+export const freesKey = (result: McpToolResult): boolean =>
+  didNothing("native", result) || isAccessDenied("native", result);
 
 /**
  * Whether a side effect's error result leaves open whether it acted, so it

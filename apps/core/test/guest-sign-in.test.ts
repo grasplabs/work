@@ -18,7 +18,7 @@ import {
   guestCodesPerWindow,
   guestSignInPath,
 } from "../src/auth/guest-codes.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import {
   captureMail,

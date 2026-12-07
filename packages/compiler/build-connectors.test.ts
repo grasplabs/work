@@ -180,6 +180,14 @@ const builtNow = (): string[] => {
 
 const byText = (one: string, other: string): number => one.localeCompare(other);
 
+const importing = (source: string): string =>
+  connector
+    .replace('import { title } from "./title.ts";\n', "")
+    .replace(
+      "export default",
+      `import { title } from ${JSON.stringify(source)};\nexport default`
+    );
+
 // Each builder bundles the SDK and starts esbuild's WebAssembly, which
 // took past the default 5 seconds cold.
 describe("a connector's build", { timeout: 120_000 }, () => {
@@ -311,13 +319,6 @@ describe("a connector's build", { timeout: 120_000 }, () => {
       (file) => !entryFiles.includes(file)
     );
     const [entryFile] = entryFiles;
-    const importing = (source: string): string =>
-      connector
-        .replace('import { title } from "./title.ts";\n', "")
-        .replace(
-          "export default",
-          `import { title } from ${JSON.stringify(source)};\nexport default`
-        );
     const refused = async (source: string): Promise<boolean | "built"> => {
       const built = await build(
         folder({ [entry]: importing(source), ...ownFiles })

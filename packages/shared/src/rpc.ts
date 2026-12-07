@@ -29,7 +29,6 @@ import type { OrgSettingsApi } from "./org-settings.ts";
 import type { OrganizationApi } from "./organization.ts";
 import type { PagesApi } from "./pages.ts";
 import type { PermissionsApi } from "./permissions.ts";
-import type { ProjectsApi } from "./projects.ts";
 import type { ResourceBindingsApi } from "./resource-bindings.ts";
 import type { Role } from "./roles.ts";
 import type { SessionsApi } from "./sign-in.ts";
@@ -171,11 +170,6 @@ export interface SessionApi {
    */
   readonly workflowResources: WorkflowResourcesApi;
   /**
-   * Projects: groupings of Apps and workflows the person is in, and what
-   * is filed in them that they may open. Filing never shares.
-   */
-  readonly projects: ProjectsApi;
-  /**
    * What core tells the person: the workflows that failed while acting for
    * them.
    */
@@ -280,4 +274,11 @@ export interface CoreApi {
    * with. Throws `auth.unauthenticated` when there is none.
    */
   authenticate: () => SessionApi;
+  /**
+   * The build of the frontend core serves now: its entry file's name, as
+   * a page names its own (`entryBuild`); null where core serves none.
+   * Asked as each connection opens, so a page open across a release
+   * learns that a newer one is live (apps/web/src/newer-build.ts).
+   */
+  frontendBuild: () => Promise<string | null>;
 }

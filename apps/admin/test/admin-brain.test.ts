@@ -227,10 +227,9 @@ describe("how an organization's Brain is doing", () => {
 
     const refused = await callServerFn(brainActionFn, requeue, {
       email: null,
-    }).then(
-      () => "answered",
-      () => "refused"
-    );
+    })
+      .then(() => "answered")
+      .catch(() => "refused");
     const asksBefore = acme.core.brainAsks.length;
     const requeued = await callServerFn(brainActionFn, requeue, {
       email: "grace@grasp.test",
@@ -299,10 +298,9 @@ describe("how an organization's Brain is doing", () => {
       fetchBrainReport,
       { clientId: acme.clientId },
       { email: null }
-    ).then(
-      () => "answered",
-      () => "refused"
-    );
+    )
+      .then(() => "answered")
+      .catch(() => "refused");
 
     expect({ outcome, asks: acme.core.brainAsks.length }).toStrictEqual({
       outcome: "refused",
@@ -472,10 +470,9 @@ describe("how an organization's Brain is doing", () => {
 
     const refused = await callServerFn(brainErasureFn, source, {
       email: null,
-    }).then(
-      () => "answered",
-      () => "refused"
-    );
+    })
+      .then(() => "answered")
+      .catch(() => "refused");
     const asksBefore = acme.core.brainAsks.length;
     acme.core.brainErasure = {
       state: "erased",
@@ -623,10 +620,8 @@ describe("how an organization's Brain is doing", () => {
     expect({
       month: text.includes("Nov 2026, as the model gateway recorded"),
       purposes: [
-        text.includes("brain.extract 120 2.4 million 36 thousand $4.22"),
-        text.includes(
-          "brain.recall_analysis 900 312 thousand 9 thousand under $0.01"
-        ),
+        text.includes("brain.extract 120 2.4M 36K $4.22"),
+        text.includes("brain.recall_analysis 900 312K 9K under $0.01"),
       ],
       dearestFirst:
         text.indexOf("brain.extract ") < text.indexOf("brain.recall_analysis"),

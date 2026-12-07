@@ -180,6 +180,12 @@ const referencesOf = async (
   };
 };
 
+const lateDefinition = () => definitionOf(`late ${unique()}`);
+
+// A read the type check takes, unique so no earlier check answers it.
+const expressionDefinition = (name: string) =>
+  definitionOf({ $expr: `args.who + '${name}'` });
+
 describe("JSON workflow builds", () => {
   it("seals SDK TypeScript that runs each step in the definition's order, and exports it", async () => {
     const by = await builder();
@@ -446,7 +452,6 @@ describe("JSON workflow builds", () => {
   it("refuses a publication whose build outlasts the build wait, or dies, as one to try again", async () => {
     const by = await builder();
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
-    const request = () => definitionOf(`late ${unique()}`);
     const hungTargets: string[] = [];
     const diedTargets: string[] = [];
     const hung = compilerThat(
@@ -462,12 +467,17 @@ describe("JSON workflow builds", () => {
       throw new Error("Worker exceeded CPU time limit.");
     }, diedTargets);
     const late = await outcome(
-      publishDefinition(hung, by, workflow.id, request())
+      publishDefinition(hung, by, workflow.id, lateDefinition())
     );
     const killed = await outcome(
-      publishDefinition(died, by, workflow.id, request())
+      publishDefinition(died, by, workflow.id, lateDefinition())
     );
-    const saved = await publishDefinition(env, by, workflow.id, request());
+    const saved = await publishDefinition(
+      env,
+      by,
+      workflow.id,
+      lateDefinition()
+    );
     expect({
       late,
       killed,
@@ -489,9 +499,6 @@ describe("JSON workflow builds", () => {
   it("refuses a publication whose expression check outlasts the build wait, dies or crashes, as one to try again, and keeps none of it", async () => {
     const by = await builder();
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
-    // A read the type check takes, unique so no earlier check answers it.
-    const request = (name: string) =>
-      definitionOf({ $expr: `args.who + '${name}'` });
     const hung = checkerThat(
       async () =>
         // oxlint-disable-next-line promise/avoid-new -- a check that never answers
@@ -517,20 +524,25 @@ describe("JSON workflow builds", () => {
     );
     const [lateName, killedName, crashedName] = [unique(), unique(), unique()];
     const late = await outcome(
-      publishDefinition(hung, by, workflow.id, request(lateName))
+      publishDefinition(hung, by, workflow.id, expressionDefinition(lateName))
     );
     const killed = await outcome(
-      publishDefinition(died, by, workflow.id, request(killedName))
+      publishDefinition(died, by, workflow.id, expressionDefinition(killedName))
     );
     const crash = await outcome(
-      publishDefinition(crashed, by, workflow.id, request(crashedName))
+      publishDefinition(
+        crashed,
+        by,
+        workflow.id,
+        expressionDefinition(crashedName)
+      )
     );
     // The same expressions, checked again: nothing of the crash was kept.
     const saved = await publishDefinition(
       env,
       by,
       workflow.id,
-      request(crashedName)
+      expressionDefinition(crashedName)
     );
     expect({ late, killed, crash, published: saved.version }).toStrictEqual({
       late: "workflow.build_slow",

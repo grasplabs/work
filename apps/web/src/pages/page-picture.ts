@@ -1,6 +1,7 @@
 import type { PreviewCapture } from "@grasp-os/shared/app-review";
 import { appPictureMaxBytes } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
+import { pageSandbox } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
@@ -50,9 +51,10 @@ export type WriteSamples = (
  * The reads of a picture's page, answered in at most {@link batches}
  * calls of `write`. A query read again keeps its answer (a live list
  * re-reads its first page to pin it); one first read after the last call
- * began gets null.
+ * began gets null, and so does every read once `signal` stops the
+ * picture: nothing is asked of `write` then.
  */
-export const pictureReads = (write: WriteSamples) => {
+export const pictureReads = (write: WriteSamples, signal?: AbortSignal) => {
   let gathering: { names: Set<string>; answer: Promise<unknown> } | undefined;
   let calls = 0;
   let failed = false;
@@ -62,8 +64,12 @@ export const pictureReads = (write: WriteSamples) => {
     calls += 1;
     const names = new Set<string>();
     const answer = (async () => {
-      await wait(gatherMs);
+      await wait(gatherMs, signal);
       gathering = undefined;
+      if (signal?.aborted === true) {
+        failed = true;
+        return null;
+      }
       try {
         const written = await write([...names]);
         failed ||= written === null;
@@ -200,7 +206,7 @@ const pictureOf = (answer: unknown): Uint8Array | undefined => {
 
 const pictureFrame = (): HTMLIFrameElement => {
   const frame = document.createElement("iframe");
-  frame.sandbox.add("allow-scripts");
+  frame.setAttribute("sandbox", pageSandbox);
   frame.referrerPolicy = "no-referrer";
   frame.inert = true;
   frame.tabIndex = -1;
@@ -229,12 +235,16 @@ export const takePicture = async (
   write: WriteSamples,
   signal: AbortSignal
 ): Promise<Uint8Array | undefined> => {
-  const reads = pictureReads(write);
+  // Stopped before it began: no frame for nobody.
+  if (signal.aborted) {
+    return undefined;
+  }
   let problem = false;
   const frame = pictureFrame();
   // Stopped by `signal`, or by the frame closing its bridge.
   const closed = new AbortController();
   const stopped = AbortSignal.any([signal, closed.signal]);
+  const reads = pictureReads(write, stopped);
   const cleanups: (() => void)[] = [];
   const picture = new MessageChannel();
   const taken = async (): Promise<Uint8Array | undefined> => {
@@ -279,12 +289,18 @@ export const takePicture = async (
       return undefined;
     }
     await wait(settleMs, stopped);
+    if (stopped.aborted) {
+      return undefined;
+    }
     for (let round = 0; round < batches; round += 1) {
       const begun = reads.calls();
       // oxlint-disable-next-line no-await-in-loop -- one batch after the other
       await reads.settled();
       // oxlint-disable-next-line no-await-in-loop -- its render after its answers
       await wait(settleMs, stopped);
+      if (stopped.aborted) {
+        return undefined;
+      }
       if (reads.calls() === begun) {
         break;
       }
@@ -311,6 +327,8 @@ export const takePicture = async (
       cleanup();
     }
     picture.port1.close();
+    // Not handed to the frame when it never started.
+    picture.port2.close();
     frame.remove();
   }
 };

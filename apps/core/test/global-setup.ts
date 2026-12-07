@@ -1,8 +1,9 @@
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { TestProject } from "vite-plus/test/node";
+import { z } from "zod";
 
 import { writeAgentDocs } from "../build-agent-docs.ts";
 import {
@@ -11,68 +12,22 @@ import {
   testBlueprintsModule,
   writeBlueprints,
 } from "../build-blueprints.ts";
-import { catalogOf } from "../build-connector-catalog.ts";
-import buildExtractor from "../build-extractor.ts";
 import { writeSealCode } from "../build-seal-code.ts";
-import {
-  bundleConnect,
-  connectBundle,
-  testConnectorEntries,
-} from "./build-connect.ts";
+import { connectBundle } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
-import { lazyImports } from "./lazy-imports.ts";
-import { prebuiltKey, restorePrebuilt, savePrebuilt } from "./prebuilt.ts";
+import { prebuiltKey, removePrebuilt, restorePrebuilt } from "./prebuilt.ts";
 import { runNode } from "./run-node.ts";
-import {
-  removeEndedRuns,
-  removeTestRun,
-  testAssets,
-  testRun,
-} from "./test-run.ts";
+import { removeEndedRuns, removeTestRun, testAssets } from "./test-run.ts";
 
 /**
- * Builds the App compiler as core's build does, in a process of its
- * own: what the tests load and measure is then what a release ships, byte
- * for byte. Built in this process, Vite's own code would be the copy the
- * test runner transformed, and some of that ends up in the kit.
+ * What builds core's tests' builds (the App compiler, the extractor,
+ * connect's bundle) and keeps them by their inputs' key: the script CI's
+ * test-caches job runs on main.
  */
-const buildAppCompiler = async (): Promise<void> => {
-  // Core's tests call connect's sample API-key app through an App
-  // (resource-connectors-sdk.test.ts), and it isn't a release connector:
-  // the test kit's catalog, which App code is type-checked against, lists
-  // the contracts of every connector the tests bundle, the release's and
-  // the fixtures', made as the release's is (build-connector-catalog.ts).
-  const catalog = path.join(testRun, "connector-catalog.ts");
-  mkdirSync(testRun, { recursive: true });
-  writeFileSync(
-    catalog,
-    connectorCatalogSource(await catalogOf(testConnectorEntries()))
-  );
-  await runNode(
-    [
-      path.join(import.meta.dirname, "../../../packages/compiler/build.ts"),
-      testAssets,
-      testVersionModule,
-      catalog,
-    ],
-    { output: "inherit" }
-  );
-};
-
-const writeTestAssets = async (): Promise<void> => {
-  rmSync(testAssets, { recursive: true, force: true });
-  cpSync(path.join(import.meta.dirname, "fixtures/assets"), testAssets, {
-    recursive: true,
-  });
-  // The compiler builds in a process of its own, so the extractor builds
-  // here meanwhile.
-  await Promise.all([buildAppCompiler(), buildExtractor(testAssets)]);
-};
-
-const writeConnectBundle = async (): Promise<void> => {
-  mkdirSync(path.dirname(connectBundle), { recursive: true });
-  await bundleConnect(connectBundle);
-};
+const builder = path.join(
+  import.meta.dirname,
+  "../../../scripts/build-core-test-prebuilt.ts"
+);
 
 const prepare = async (): Promise<void> => {
   removeEndedRuns();
@@ -84,8 +39,10 @@ const prepare = async (): Promise<void> => {
   // core's build writes them.
   writeAgentDocs();
   writeSealCode();
-  // The builds below, reused when their inputs are those of a build kept
-  // earlier (prebuilt.ts).
+  // The builds below, kept by their inputs' key (prebuilt.ts). One missing
+  // is built by the same script, in a Node process of its own, that saves
+  // them on main: never under the test runner's transform, so the tests
+  // run the same bytes whether this run restored them or built them.
   const files = {
     assets: testAssets,
     versionModule: testVersionModule,
@@ -95,12 +52,18 @@ const prepare = async (): Promise<void> => {
   if (key !== null && restorePrebuilt(key, files)) {
     return;
   }
-  // At once: the compiler's build and Wrangler's bundle of connect run in
-  // processes of their own, and each took over 10 s of a CI runner's
-  // start, one after the other.
-  await Promise.all([writeTestAssets(), writeConnectBundle()]);
-  if (key !== null) {
-    savePrebuilt(key, files);
+  // Outside a git checkout there is no key: this run's own build, under a
+  // name no other run looks up, removed once restored.
+  const built = key ?? `once-${randomUUID()}`;
+  try {
+    await runNode([builder, built], { output: "inherit" });
+    if (!restorePrebuilt(built, files)) {
+      throw new Error(`The build of core's tests under ${built} wasn't kept.`);
+    }
+  } finally {
+    if (key === null) {
+      removePrebuilt(built);
+    }
   }
 };
 
@@ -115,18 +78,21 @@ declare global {
   // Both of core's projects run this setup, in one process: the work is
   // done once per run, by whichever comes first.
   var coreTestSetup: Promise<void> | undefined;
+  // And what core imports lazily, read once for both (`lazyImportsInNode`).
+  var coreLazyImports: string[] | undefined;
 }
 
 /**
  * Embeds the built-in blueprints and the docs' guides the agent reads
- * (build-agent-docs.ts), writes the test assets and bundles the connect
- * Worker, which the project's config reads when its pool starts. Returns
+ * (build-agent-docs.ts), and puts the run's test assets and connect
+ * Worker bundle in place, which the project's config reads when its pool
+ * starts: restored, or built by the builder script first. Returns
  * what removes what it wrote for itself; Vitest tears down only once
  * every project's tests are done. A watch run whose config changed tears
  * down and sets up again in this process: forgetting the setup then makes
  * it build again, rather than find its directory gone.
  */
-export const buildForTests = async (): Promise<() => void> => {
+const buildForTests = async (): Promise<() => void> => {
   globalThis.coreTestSetup ??= prepare();
   await globalThis.coreTestSetup;
   return () => {
@@ -135,13 +101,54 @@ export const buildForTests = async (): Promise<() => void> => {
   };
 };
 
+/** How long reading what core imports lazily may take, at most. */
+const lazyImportsMs = 30_000;
+
+/**
+ * What core imports lazily (lazy-imports.ts), read in a Node process of
+ * its own, which gets none of this one's environment: it reads none.
+ * Not here: this setup runs under the test runner's module resolution,
+ * which for a Workers project resolves a package as a browser would (the
+ * Cloudflare plugin's conditions), and oxc-parser's browser build is its
+ * WebAssembly one, which isn't installed.
+ */
+const lazyImportsInNode = (): string[] => {
+  const script = path.join(import.meta.dirname, "lazy-imports.ts");
+  let listed: string;
+  try {
+    listed = execFileSync(process.execPath, [script], {
+      encoding: "utf-8",
+      // SAFETY: no environment at all. The keys the type requires are the
+      // Worker's (worker-configuration.d.ts), which no Node script reads.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      env: {} as NodeJS.ProcessEnv,
+      timeout: lazyImportsMs,
+    });
+  } catch (error) {
+    const { signal, status } = z
+      .object({ signal: z.string().nullish(), status: z.number().nullish() })
+      .parse(error);
+    const ended =
+      typeof signal === "string"
+        ? `got ${signal} (it may take ${String(lazyImportsMs / 1000)} s at most)`
+        : `exited with ${String(status)}`;
+    throw new Error(`node ${script} ${ended}`, { cause: error });
+  }
+  return z.array(z.string()).parse(JSON.parse(listed));
+};
+
 /**
  * Before any test of a project: hands its files what core imports lazily
- * (lazy-imports.ts), and builds what they run (`buildForTests`).
+ * (`lazyImportsInNode`), and builds what they run (`buildForTests`).
  */
 const setup = async (project: TestProject): Promise<() => void> => {
-  project.provide("lazyImports", lazyImports());
-  return await buildForTests();
+  globalThis.coreLazyImports ??= lazyImportsInNode();
+  project.provide("lazyImports", globalThis.coreLazyImports);
+  const teardown = await buildForTests();
+  return () => {
+    globalThis.coreLazyImports = undefined;
+    teardown();
+  };
 };
 
 export default setup;

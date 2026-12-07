@@ -3,7 +3,12 @@ import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer } from "../common/value-types.ts";
 import { requestHost } from "./hosts.ts";
 import type { Route } from "./manifest.ts";
-import { egressHeader, httpMethods, pathMatches } from "./protocol.ts";
+import {
+  egressHeader,
+  httpMethods,
+  isTooLarge,
+  pathMatches,
+} from "./protocol.ts";
 import { providerFetch, segment } from "./provider.ts";
 import { isWriteMethod, ToolError } from "./server.ts";
 
@@ -17,8 +22,10 @@ import { isWriteMethod, ToolError } from "./server.ts";
 //
 // It sends at most one write per call, as the call's last request: a write
 // waits for no answer still out, and once it went out any further request
-// is refused. Connect's "nothing was done" (a 429 to the one write) and
-// "outcome unknown" rest on that.
+// is refused. Connect's egress holds the isolate's `fetch` to the same rule,
+// so code that goes around this client can't break it either. Connect's
+// "nothing was done" (a 429 to the one write) and "outcome unknown" rest
+// on that.
 
 /** The HTTP methods a route may have. */
 export type RouteMethod = (typeof httpMethods)[number];
@@ -354,13 +361,18 @@ const answerOf = <Returns extends AnySchema | undefined>(
  * an answer other than a 429 is a rate limit, whether a 401 or 403 refuses
  * a whole service to the app Grasp connects with rather than the
  * connection's access (`service_off`: an API the vendor has switched off
- * for that app, which no connection fixes; none by default), and the
- * statuses it refuses a request as not valid with (400 and 422).
+ * for that app, which no connection fixes; none by default), whether one
+ * refuses a service because the company's own settings at the vendor
+ * switched it off for Grasp (`org_blocked`: whoever manages the vendor at
+ * the company switches it on, and no connection fixes it; none by
+ * default), and the statuses it refuses a request as not valid with (400
+ * and 422).
  */
 export interface VendorErrors {
   code?: (body: unknown) => string | undefined;
   isThrottled?: (status: number, code: string | undefined) => boolean;
   isServiceOff?: (status: number, code: string | undefined) => boolean;
+  isOrgBlocked?: (status: number, code: string | undefined) => boolean;
   invalid?: readonly number[];
 }
 
@@ -395,6 +407,20 @@ const fromAnotherHost = (error: unknown): unknown =>
     : error;
 
 /**
+ * What a request's failure stands for: a read's answer past what connect's
+ * egress reads of one, cut off while it came, is a read that asked for too
+ * much, which the caller fixes by asking for less, as an answer too
+ * complex to check (`answerOf`). A write's answer cut off stays a failure
+ * of unknown outcome.
+ */
+const sentFailure = (name: string, write: boolean, error: unknown): unknown =>
+  !write && isTooLarge(error)
+    ? new ToolError(`${name}'s answer is too large to read: ask for less`, {
+        code: "too_large",
+      })
+    : error;
+
+/**
  * The API one call of a tool may use: its `routes` on the connector's
  * hosts under its base, its vendor's error answers read as its `errors`
  * say. A refusal of another route names whose routes they are (`owner`):
@@ -414,6 +440,9 @@ export const apiFor = (
     ...(errors.isServiceOff === undefined
       ? {}
       : { isServiceOff: errors.isServiceOff }),
+    ...(errors.isOrgBlocked === undefined
+      ? {}
+      : { isOrgBlocked: errors.isOrgBlocked }),
     invalidStatuses: errors.invalid ?? [400, 422],
   });
   let wrote = false;
@@ -484,12 +513,13 @@ export const apiFor = (
             ? new Uint8Array(await response.arrayBuffer())
             : await response.text();
       } catch (error) {
+        const failure = sentFailure(name, write, error);
         // Refused (a throttle, a 4xx, egress) rather than lost on the way.
         writeDidNothing ||=
-          write && error instanceof ToolError && !error.outcomeUnknown;
+          write && failure instanceof ToolError && !failure.outcomeUnknown;
         throw credentialHosts.includes(target.host)
-          ? error
-          : fromAnotherHost(error);
+          ? failure
+          : fromAnotherHost(failure);
       } finally {
         pending -= 1;
       }

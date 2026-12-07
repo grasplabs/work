@@ -11,15 +11,18 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { InterviewsPanel } from "./interviews.tsx";
+import { CoreDroppedError } from "../core-dropped-error.ts";
+import { Route } from "../routes/_shell.settings.interviews.tsx";
+import { untilShown } from "../test-dom.ts";
 
 // Settings › Interviews, on what core answers the company's admin
 // (`onboarding.campaign`, `links` and `view`): where the interviews stand,
@@ -154,6 +157,8 @@ interface Fake {
   nudge: (team: string) => number;
   /** How core answers a corrected address: nothing, or the refusal it throws. */
   correct?: () => void;
+  /** Whether core can't be reached: every read fails as a dropped connection does. */
+  down?: boolean;
   asked: string[];
 }
 
@@ -177,13 +182,28 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The section, on a core that answers from `fake`. */
-const shown = async (fake: Fake): Promise<void> => {
+/**
+ * The section, on a core that answers from `fake`, its reads once
+ * `answered` resolves. Until core answers, the section stands as its
+ * route's pending view, which shows at once (`defaultPendingMs` 0).
+ * `loaded` ends once the section is read.
+ */
+const opened = (
+  fake: Fake,
+  answered: Promise<boolean> = Promise.resolve(true)
+) => {
+  const read = async <T,>(value: () => T): Promise<T> => {
+    await answered;
+    if (fake.down === true) {
+      throw new CoreDroppedError(new Error("The socket closed"));
+    }
+    return value();
+  };
   const session = {
     onboarding: {
-      view: async () => await Promise.resolve(fake.view),
-      campaign: async () => await Promise.resolve(fake.campaign),
-      links: async () => await Promise.resolve(fake.links),
+      view: async () => await read(() => fake.view),
+      campaign: async () => await read(() => fake.campaign),
+      links: async () => await read(() => fake.links),
       nudge: async (id: string) => {
         fake.asked.push(`nudge ${id}`);
         return await Promise.resolve({ mailed: fake.nudge(id) });
@@ -219,22 +239,63 @@ const shown = async (fake: Fake): Promise<void> => {
     withSession: async <T,>(
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
+    // Out of reach until asked again by hand: no connection comes back.
+    connected: false,
+    onConnected: () => () => {
+      // Nothing to stop listening to.
+    },
   };
+  const top = createRootRoute();
+  // The shell's part: an admin signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+  });
+  const pageAt = {
+    id: "/settings/interviews",
+    path: "/settings/interviews",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: InterviewsPanel }),
-    history: createMemoryHistory(),
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/settings/interviews"] }),
     context: { core },
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
+    loaded = router.load();
+  });
+  /** The section read again, as the route does after a change: once it has. */
+  const readAgain = async (): Promise<boolean> => {
+    const resolved = Promise.withResolvers<boolean>();
+    const stop = router.subscribe("onResolved", () => {
+      stop();
+      resolved.resolve(true);
+    });
+    return await resolved.promise;
+  };
+  return { loaded, router, readAgain };
+};
+
+/** The section on a core that answers from `fake`, once read. */
+const shown = async (fake: Fake): Promise<void> => {
+  const { loaded } = opened(fake);
+  await act(async () => {
+    await loaded;
   });
   await settled();
 };
@@ -363,7 +424,44 @@ const byHand = (links: LinkToSend[]): Fake =>
     links,
   });
 
+const reasonOf = (name: string): string | null | undefined => {
+  const why = found('[role="checkbox"]', `Select ${name}`).getAttribute(
+    "aria-describedby"
+  );
+  return why === null
+    ? null
+    : document.querySelector(`#${CSS.escape(why)}`)?.textContent;
+};
+
+const sortedBy = (): string[] =>
+  [...tableOf("Teams").querySelectorAll("th[aria-sort]")]
+    .filter((head) => head.getAttribute("aria-sort") !== "none")
+    .map((head) => `${wordsOf(head)} ${head.getAttribute("aria-sort")}`);
+
+const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
+  await shown(fakeOf({ view: { ...view, mailHeld } }));
+  const text = pageText();
+  act(() => {
+    root?.unmount();
+  });
+  return {
+    paused: text.includes(
+      "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself."
+    ),
+    limit: text.includes("Today’s email limit is reached."),
+    perDay: text.includes(
+      "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
+    ),
+  };
+};
+
 describe("Settings › Interviews", () => {
+  // The page's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await Route.options.component?.preload?.();
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -372,7 +470,55 @@ describe("Settings › Interviews", () => {
     document.body.innerHTML = "";
   });
 
-  it("says where the interviews stand: who talked, the day, the close and how near Grasp's go is", async () => {
+  it("stands as its figures' skeleton until core answers, then says where the interviews stand", async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<boolean>();
+    const { loaded, router } = opened(fakeOf(), answered);
+    // The section's skeleton, as it shows: the router waits for its reads.
+    await untilShown('[aria-busy="true"]');
+    const waiting = {
+      figures: pageText().includes("Colleagues talked"),
+      counted: pageText().includes("6 of 16"),
+      router: router.state.status,
+    };
+    resolve(true);
+    await act(async () => {
+      await loaded;
+    });
+
+    expect({
+      waiting,
+      answered: {
+        busy: document.querySelector('[aria-busy="true"]') !== null,
+        counted: pageText().includes("Colleagues talked6 of 16"),
+        router: router.state.status,
+      },
+    }).toStrictEqual({
+      waiting: { figures: true, counted: false, router: "pending" },
+      answered: { busy: false, counted: true, router: "idle" },
+    });
+  });
+
+  it("says when core can't be reached, then where the interviews stand once Try again reads them", async () => {
+    const fake = fakeOf({ down: true });
+    const { loaded, readAgain } = opened(fake);
+    await act(async () => {
+      await loaded;
+    });
+    const failed = found("button", "Try again") !== undefined;
+    fake.down = false;
+    const read = readAgain();
+    await click(found("button", "Try again"));
+    await act(async () => {
+      await read;
+    });
+
+    expect({
+      failed,
+      counted: pageText().includes("Colleagues talked6 of 16"),
+    }).toStrictEqual({ failed: true, counted: true });
+  });
+
+  it("says where the interviews stand: who talked, the day and the close, and nothing of a go", async () => {
     await shown(fakeOf());
     const text = pageText();
 
@@ -381,8 +527,8 @@ describe("Settings › Interviews", () => {
       leads: text.includes("Team leads talked2 of 3"),
       day: text.includes("Day3 of 5"),
       closes: text.includes("Closes Nov 27, 2026"),
-      known: text.includes("Grasp knows75%"),
-      go: text.includes("Grasp opens from 80%"),
+      known: text.includes("Grasp knows"),
+      go: text.includes("Grasp opens from"),
       bars: [...document.querySelectorAll('[role="progressbar"]')]
         .map((bar) => bar.getAttribute("aria-label"))
         .filter(
@@ -393,9 +539,9 @@ describe("Settings › Interviews", () => {
       leads: true,
       day: true,
       closes: true,
-      known: true,
-      go: true,
-      bars: ["Colleagues talked", "Grasp knows"],
+      known: false,
+      go: false,
+      bars: ["Colleagues talked"],
     });
   });
 
@@ -559,14 +705,6 @@ describe("Settings › Interviews", () => {
   });
 
   it("lets no reminder go to a team reminded today, where everyone talked, or outside the plan's days", async () => {
-    const reasonOf = (name: string): string | null | undefined => {
-      const why = found('[role="checkbox"]', `Select ${name}`).getAttribute(
-        "aria-describedby"
-      );
-      return why === null
-        ? null
-        : document.querySelector(`#${CSS.escape(why)}`)?.textContent;
-    };
     await shown(
       fakeOf({
         campaign: {
@@ -630,10 +768,6 @@ describe("Settings › Interviews", () => {
     });
     await shown(fake);
     const first = namesOf("Teams", 1);
-    const sortedBy = (): string[] =>
-      [...tableOf("Teams").querySelectorAll("th[aria-sort]")]
-        .filter((head) => head.getAttribute("aria-sort") !== "none")
-        .map((head) => `${wordsOf(head)} ${head.getAttribute("aria-sort")}`);
     const firstSort = sortedBy();
 
     await click(found("table th button", "Team"));
@@ -912,7 +1046,7 @@ describe("Settings › Interviews", () => {
     }).toStrictEqual({ all: ["Ada Lund"], calm: true, table: null });
   });
 
-  it("shows the plan's facts and the way to the campaign page", async () => {
+  it("shows the plan's facts, and no way to a campaign page", async () => {
     await shown(fakeOf());
     const activity = groupText("Activity");
 
@@ -921,13 +1055,13 @@ describe("Settings › Interviews", () => {
       last: activity.includes("Last dayNov 27, 2026"),
       links: activity.includes("LinksEmailed by Grasp, from mail.grasp.test"),
       reminder: activity.includes("Grasp’s reminderOnce, after 3 working days"),
-      way: found("a", "Open the campaign page").getAttribute("href"),
+      way: document.querySelector('a[href*="step=listening"]'),
     }).toStrictEqual({
       first: true,
       last: true,
       links: true,
       reminder: true,
-      way: "/setup?step=listening",
+      way: null,
     });
   });
 
@@ -944,27 +1078,10 @@ describe("Settings › Interviews", () => {
   });
 
   it("says when Grasp's email is paused, or today's limit is reached and the rest go tomorrow, and nothing of either otherwise", async () => {
-    const said = async (mailHeld: OnboardingView["mailHeld"]) => {
-      await shown(fakeOf({ view: { ...view, mailHeld } }));
-      const text = pageText();
-      act(() => {
-        root?.unmount();
-      });
-      return {
-        paused: text.includes(
-          "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself."
-        ),
-        limit: text.includes("Today’s email limit is reached."),
-        perDay: text.includes(
-          "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
-        ),
-      };
-    };
-
     expect({
-      stopped: await said({ kind: "stopped" }),
-      limit: await said({ kind: "limit", limit: 1000 }),
-      neither: await said(null),
+      stopped: await mailHeldWords({ kind: "stopped" }),
+      limit: await mailHeldWords({ kind: "limit", limit: 1000 }),
+      neither: await mailHeldWords(null),
     }).toStrictEqual({
       stopped: { paused: true, limit: false, perDay: false },
       limit: { paused: false, limit: true, perDay: true },

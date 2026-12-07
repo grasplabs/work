@@ -1,24 +1,58 @@
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, sharedMailboxSchema } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { Connection } from "./connections.ts";
 import type { McpTool } from "./mcp.ts";
 
-// Which mailboxes a chat's agent reaches (GRA-724): its person's own,
-// through their own connection, and the shared mailboxes their company
-// pointed it at for them (core's shared-mailboxes.ts, in the capability
-// core signs). A native mail tool takes, as its resource (its manifest's
-// `mail` and `resource`), any mailbox the account may open, so it is
-// checked here, where the call's mailbox is known, not only
-// in core. The ways it can fail, which the tests start
-// from: a shared mailbox read without a pointer, or by someone it doesn't
-// name; another case or spelling of an address passing for one pointed
-// at; a shared connection's own mailbox taken as the person's own; a held
-// sort run, once confirmed, on a mailbox its pointer no longer names.
+// Which mailboxes a chat's agent reaches (GRA-724, GRA-2405): the
+// connection's own, and the further mailboxes the account may open that
+// its company pointed it at for its person (core's shared-mailboxes.ts,
+// in the capability core signs). A native mail tool takes, as its
+// resource (its manifest's `mail` and `resource`), any mailbox the account
+// may open, so it is checked here, where the call's mailbox is known.
+//
+// A connection's own mailbox is its person's own on a personal connection
+// (connect refuses anyone else's personal connection before this,
+// `connect.not_owner`), and on a company connection it is the company's,
+// open to whoever the connection is open to: core signs a capability for
+// the chat's agent on a company connection only while its one audience
+// holds the person (core's ungranted-reads.ts), as it does for every other
+// tool of it. Its own addresses are those the provider gives the account,
+// never ones it merely sends as (`accountSenders`): its sign-in's address
+// and name, as its checked ID token says them, and those its mailbox
+// receives at (account-addresses.ts).
+//
+// The ways it can fail, which the tests start from: a further mailbox the
+// account opens read without a pointer, or by someone it doesn't name;
+// another case or spelling of an address, or an alias such as Google's
+// `me`, passing for one; a held sort run, once confirmed, on a mailbox its
+// pointer no longer names.
 //
 // Apps and workflows aren't bound by it: their permissions name the
 // mailbox they may use as the call's resource.
+//
+// The call's `connection.call` event names the mailbox (GRA-2460), for
+// every caller of a native mail tool: the one the call named, read once
+// here, so what the audit log says and what the agent was held to are the
+// same. Only a mailbox named by its address, of at most 254 characters, so
+// it fits an event: one of the connection's own, as connect compares them
+// (its account's address and name as the provider gives them, which the
+// address grammar doesn't check), a pointed one, or another that is an
+// address by the grammar. An alias, an ID or anything else leaves it out.
+// The log, which is never purged, has it in plain only where it is a
+// mailbox for certain: the connection's own, a pointed one, or one the
+// call reached; any other is text the caller chose, kept as its hash
+// (audit.ts `auditCall`).
+
+/**
+ * `address` with only its ASCII letters in lower case, as the address
+ * grammar compares them: never a Unicode fold, which takes the Kelvin sign
+ * (U+212A) for a `k`, so a string the provider would read as another
+ * mailbox passes for this one and goes to it unchanged.
+ */
+const folded = (address: string): string =>
+  address.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase());
 
 /** The addresses a connection's own account receives mail at. */
 const ownAddresses = (
@@ -34,47 +68,87 @@ const ownAddresses = (
       ...(connection.accountAddresses ?? []),
     ]
       .filter((address) => address !== null)
-      .map((address) => address.toLowerCase())
+      .map(folded)
   );
 
+/** The longest address: what the address grammar allows in a path. */
+const addressMaxLength = 254;
+
+/** The mailbox a call of a native mail tool named (`mailboxOfCall`). */
+export interface CallMailbox {
+  /**
+   * Its address, its ASCII letters in lower case, as connect compares it
+   * (for the connection's own, an address or name as the provider gives
+   * it): undefined when it names none, such as an alias or an ID.
+   */
+  address?: string;
+  /** Whether it is the connection's own or one pointed at for its person. */
+  known: boolean;
+}
+
 /**
- * Refuses a chat agent's call of a native mail tool on a mailbox that is
- * neither its person's own, through their own personal connection, nor
- * one its company pointed it at for them (`connect.mailbox_not_pointed`).
+ * The mailbox a call of a native mail tool names in its resource field,
+ * read once: what its event records and what `requirePointedMailbox` holds
+ * a chat's agent to. Undefined for any other tool.
  */
-export const requirePointedMailbox = (
-  claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
+export const mailboxOfCall = (
+  claims: Pick<CapabilityClaims, "mailboxes">,
   connection: Pick<
     Connection,
-    "scope" | "accountEmail" | "accountName" | "accountAddresses"
+    "accountEmail" | "accountName" | "accountAddresses"
   >,
   tool: Pick<McpTool, "resourceField" | "mail">,
   input: Readonly<Record<string, Json>>
-): void => {
+): CallMailbox | undefined => {
   const { mail, resourceField } = tool;
+  if (mail !== true || resourceField === undefined) {
+    return undefined;
+  }
+  const mailbox = Object.hasOwn(input, resourceField)
+    ? input[resourceField]
+    : undefined;
+  if (typeof mailbox !== "string" || mailbox.length > addressMaxLength) {
+    return { known: false };
+  }
+  // Compared as given, its ASCII letters in lower case, first: an address
+  // the provider gave the account is its own whatever the address grammar
+  // below takes.
+  const wanted = folded(mailbox);
+  const known =
+    ownAddresses(connection).has(wanted) ||
+    (claims.mailboxes ?? []).some((pointed) => folded(pointed) === wanted);
+  // Any other is an address only by the grammar: an alias or an ID isn't.
+  return known || sharedMailboxSchema.safeParse(mailbox).success
+    ? { address: wanted, known }
+    : { known: false };
+};
+
+/**
+ * Refuses a chat agent's call of a native mail tool on a mailbox that is
+ * neither the connection's own nor one its company pointed it at for its
+ * person (`connect.mailbox_not_pointed`), and one that names no mailbox
+ * by its address, such as an alias (`connect.mailbox_not_address`), as
+ * `mailboxOfCall` read it.
+ */
+export const requirePointedMailbox = (
+  claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
+  named: CallMailbox | undefined
+): void => {
   // Core signs the mailboxes into every capability of a chat's agent; one
   // without them (a core from before them) isn't held to them.
   if (
     claims.authority.subject.type !== "agent" ||
     claims.mailboxes === undefined ||
-    mail !== true ||
-    resourceField === undefined
+    named === undefined ||
+    named.known
   ) {
     return;
   }
-  const mailbox = Object.hasOwn(input, resourceField)
-    ? input[resourceField]
-    : undefined;
-  if (typeof mailbox !== "string") {
-    throw connectErrors.create("connect.mailbox_not_pointed");
-  }
-  const wanted = mailbox.toLowerCase();
-  // A shared connection's own mailbox is the company's, never the
-  // person's: it needs a pointer like any other.
-  const own =
-    connection.scope === "personal" && ownAddresses(connection).has(wanted);
-  if (own || claims.mailboxes.includes(wanted)) {
-    return;
-  }
-  throw connectErrors.create("connect.mailbox_not_pointed");
+  // Only an address is ever the connection's own or pointed at, so an
+  // alias or an ID is told apart, for the agent to name the address.
+  throw connectErrors.create(
+    named.address === undefined
+      ? "connect.mailbox_not_address"
+      : "connect.mailbox_not_pointed"
+  );
 };

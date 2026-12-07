@@ -21,6 +21,8 @@
 
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import {
   AppShellHeader,
@@ -71,6 +73,7 @@ import {
 import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
+import { formatTime } from "./format.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";
@@ -286,17 +289,32 @@ const useReadAgain = (): { busy: boolean; readAgain: () => void } => {
   };
 };
 
-/** What an unread section is titled: not set up, kept out, or not answering. */
+/** What an unread section is titled: not set up, being taken back, kept out, or not answering. */
 const titleOf = (
-  error: Extract<ClientAdmin, { state: "unreachable" }>["error"],
+  admin: Extract<ClientAdmin, { state: "unreachable" }>,
   name: string
 ): string => {
+  const { error } = admin;
   if (error === "not_deployed") {
-    return `${name} isn’t set up yet`;
+    return admin.client.state.setup === "returning"
+      ? `${name} is being taken back`
+      : `${name} isn’t set up yet`;
   }
   return error === "staff_access_off"
     ? `${name} has turned Grasp staff access off`
     : `${name}’s Grasp didn’t answer`;
+};
+
+/** Where its Setup button goes, in words: its setting up, its take-back, or its Setup. */
+const setupWords = (
+  admin: Extract<ClientAdmin, { state: "unreachable" }>
+): string => {
+  if (admin.error !== "not_deployed") {
+    return "Open its Setup";
+  }
+  return admin.client.state.setup === "returning"
+    ? "See how taking it back goes"
+    : "See how its setting up goes";
 };
 
 /**
@@ -318,7 +336,7 @@ const UnreadSection = ({
     <Empty>
       <EmptyHeader>
         <EmptyMedia icon={unset ? ClockIcon : CircleAlertIcon} variant="icon" />
-        <EmptyTitle level={2}>{titleOf(admin.error, name)}</EmptyTitle>
+        <EmptyTitle level={2}>{titleOf(admin, name)}</EmptyTitle>
         <EmptyDescription>
           {section === "overview"
             ? `${unreadWhy(admin)} Its Setup shows what the admin itself knows, and what to do.`
@@ -330,7 +348,7 @@ const UnreadSection = ({
           {/* The page's one primary action: a link that looks like a button, announced as the link it is. */}
           <Button asChild>
             <Link params={{ clientId }} to={sectionTo.setup}>
-              {unset ? "See how its setting up goes" : "Open its Setup"}
+              {setupWords(admin)}
             </Link>
           </Button>
           {unset ? null : (
@@ -451,6 +469,9 @@ const StatusLine = ({
       : `${client.release} on ${channelWords[client.channel]}`;
   let standing: Standing = "unreachable";
   let facts: ReactNode[] = [];
+  // Taken back, its page says so, where the lists of every organization
+  // count it with those being set up.
+  const returning = client.state.setup === "returning";
   if (admin.state === "answered") {
     if (view === null) {
       return null;
@@ -466,14 +487,23 @@ const StatusLine = ({
     return null;
   } else if (admin.error === "not_deployed") {
     standing = "not_deployed";
-    facts = ["Its first release isn’t live yet", release];
+    facts = [
+      returning
+        ? "Its release isn’t live yet"
+        : "Its first release isn’t live yet",
+      release,
+    ];
   } else {
     facts = [release];
   }
   const shown = facts.filter((fact) => fact !== null);
   return (
     <span {...stylex.props(styles.status)}>
-      <Badge variant={standingTones[standing]}>{standingWords[standing]}</Badge>
+      <Badge variant={standingTones[standing]}>
+        {standing === "not_deployed" && returning
+          ? "Being taken back"
+          : standingWords[standing]}
+      </Badge>
       <Text as="span" color="muted" size="sm">
         {shown.map((fact, index) => (
           // The facts keep their order: their place names them.
@@ -587,10 +617,40 @@ export const OrganizationPage = ({
 };
 
 /**
- * An organization the admin offboarded: its core is gone, so nothing of
- * it is read, on any of its sections. Platform keeps what is left of it.
+ * Where offboarded organization `kept` stands, in plain words: stopped,
+ * its data kept until when and until then taken back; its retention over;
+ * or being deleted. Null when Platform doesn't list it.
  */
-export const OffboardedPage = ({ client }: { client: GridRow }) => (
+const offboardedWords = (kept: OffboardedClient | null): string => {
+  if (kept === null) {
+    return "It was offboarded.";
+  }
+  if (kept.deleted > 0 || kept.emptying.length > 0) {
+    return kept.remaining === 0
+      ? "Its Grasp and its data are deleted."
+      : "Deleting its Grasp and its data has begun.";
+  }
+  if (kept.deletable) {
+    return `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page.${kept.wasLive ? " It can't be taken back any more." : ""}`;
+  }
+  // Never live, it has nothing to take back.
+  return kept.wasLive
+    ? `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`
+    : `Its Grasp is stopped: nothing of it runs. It never went live, so there's nothing to take back. Its data is kept until ${formatTime(kept.deletableFrom)} UTC; after that, someone at Grasp deletes it from Platform's Offboarded page.`;
+};
+
+/**
+ * An organization the admin offboarded: its core is stopped, so nothing of
+ * it is read, on any of its sections. Where it stands comes from
+ * Platform's Offboarded page (`kept`).
+ */
+export const OffboardedPage = ({
+  client,
+  kept,
+}: {
+  client: GridRow;
+  kept: OffboardedClient | null;
+}) => (
   <>
     <AdminHeader page={client.name} />
     <AppShellPage>
@@ -598,10 +658,7 @@ export const OffboardedPage = ({ client }: { client: GridRow }) => (
       <Empty>
         <EmptyHeader>
           <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
-          <EmptyDescription>
-            Its own Grasp is gone, so there is nothing of it to read. Platform
-            keeps what is left of it.
-          </EmptyDescription>
+          <EmptyDescription>{offboardedWords(kept)}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           {/* A link that looks like a button: it is announced as the link it is. */}

@@ -34,11 +34,11 @@ export const useChecks = (): void => {
     expectTypeOf(exported.error).toEqualTypeOf<GraspError>();
   }
   if (exported.status === "idle") {
-    // @ts-expect-error -- an idle stream has no progress yet
-    void exported.progress;
+    // An idle stream has no progress yet.
+    expectTypeOf(exported).not.toHaveProperty("progress");
   }
-  // @ts-expect-error -- no output before it completed
-  void exported.output;
+  // No output before it completed.
+  expectTypeOf(exported).not.toHaveProperty("output");
   // @ts-expect-error -- the wrong input
   void exported.run({ format: "xml" });
   // @ts-expect-error -- an action that answers once has useAction

@@ -3,48 +3,42 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
 import { devResetPath } from "@grasp-os/shared/dev-reset";
 
+import { isCached } from "../scripts/model-files.ts";
 import { seedConnections } from "./connections-seed.ts";
 import { signInCast } from "./people.ts";
 import { warmPlatform } from "./platform-warm-up.ts";
 import { objectDatabases, origin } from "./stack.ts";
 
 /**
- * The clock's task that has the question embedder load its model
- * (apps/core/src/clock.ts, src/embedder.ts).
- */
-const embedderWarmUp = "embed.warm";
-
-/**
  * How long the stack may take to warm the question embedder: its first
  * load copied the model's 99 MB token table in 8 to 10 s on a CI runner
- * (November 2026); without the model's files it ends at once.
+ * (November 2026).
  */
 const warmWithinMs = 120_000;
 
-/** How often the clock's record is read while it hasn't run the warm-up. */
+/** How often the embedders' databases are read while none has loaded the model. */
 const readEveryMs = 250;
 
 /**
- * Whether the clock whose database is `file` has run `embedderWarmUp` to
- * its end, by its own record: only core's clock has the task. A file
- * without the clock's table (Miniflare's `metadata.sqlite`) hasn't.
+ * Whether the embedder whose database is `file` has loaded its model, by
+ * its own record (`loaded_model`, @grasp-os/embed's embedder.ts). A file
+ * without the table (Miniflare's `metadata.sqlite`) hasn't.
  */
-const warmUpRanIn = (file: string): boolean => {
+const modelLoadedIn = (file: string): boolean => {
   const database = new DatabaseSync(file, { readOnly: true });
   try {
-    const hasTasks =
+    const hasTable =
       database
         .prepare(
-          "select 1 from sqlite_master where type = 'table' and name = 'clock_schedule'"
+          "select 1 from sqlite_master where type = 'table' and name = 'loaded_model'"
         )
         .get() !== undefined;
     return (
-      hasTasks &&
-      database
-        .prepare("select 1 from clock_schedule where name = ? and runs > 0")
-        .get(embedderWarmUp) !== undefined
+      hasTable &&
+      database.prepare("select 1 from loaded_model").get() !== undefined
     );
   } finally {
     database.close();
@@ -52,48 +46,63 @@ const warmUpRanIn = (file: string): boolean => {
 };
 
 /**
- * Resolves once core's clock has warmed the question embedder up
- * (`embedderWarmUp`), which its first tick does a second after the stack's
- * first request. With the model's files there, that first load copies the
- * model into the embedder's storage and holds the stack's one workerd
- * thread for seconds: core answers nothing meanwhile. A sign-in's callback
- * caught in it had its fetch of the IdP's keys time out after the 5 s the
- * SSO plugin gives it, and was refused as `token_not_verified` (merge
- * queue, November 2026). So the setup sends the first request itself, here,
- * and signs nobody in before the clock records the warm-up as run. Throws,
- * with what it last met, when that takes longer than `warmWithinMs`.
+ * Whether the stack has the model's files: the stack's start puts them in
+ * its bucket from this machine's cache, and only then
+ * (scripts/local-model-files.ts).
+ */
+const stackHasModel = async (): Promise<boolean> => {
+  const cached = await Promise.all(modelFilesOf(shippedModel).map(isCached));
+  return cached.every(Boolean);
+};
+
+/**
+ * Resolves once core has warmed the question embedder up, which its
+ * clock does at its first alarm, a second after the stack's first request
+ * arms it (apps/core/src/clock.ts). With the model's files there, that
+ * first load copies the model into the embedder's storage and holds the
+ * stack's one workerd thread for seconds: core answers nothing meanwhile.
+ * A sign-in's callback caught in it had its fetch of the IdP's keys time
+ * out after the 5 s the SSO plugin gives it, and was refused as
+ * `token_not_verified` (merge queue, November 2026). So the setup sends
+ * the first request itself, here, and signs nobody in before an embedder
+ * records the model loaded. Without the model's files nothing loads, and
+ * there is nothing to wait for. Throws, with what it last met, when the
+ * load takes longer than `warmWithinMs`.
  */
 const stackWarm = async (): Promise<void> => {
   const deadline = AbortSignal.timeout(warmWithinMs);
-  // Any request starts the clock (apps/core/src/entry.ts).
+  // Any request core routes arms the clock (apps/core/src/routes.ts).
   const first = await fetch(new URL("/health", origin), { signal: deadline });
   await first.body?.cancel();
   if (!first.ok) {
     throw new Error(`Core answered /health with ${first.status}`);
   }
-  let met = "no run of it recorded yet";
+  if (!(await stackHasModel())) {
+    return;
+  }
+  let met = "no load of it recorded yet";
   while (!deadline.aborted) {
     try {
-      // oxlint-disable-next-line no-await-in-loop -- read until it has run
-      const clocks = await objectDatabases("Clock");
-      if (clocks.some(warmUpRanIn)) {
+      // oxlint-disable-next-line no-await-in-loop -- read until it has loaded
+      const embedders = await objectDatabases("Embedder");
+      if (embedders.some(modelLoadedIn)) {
         return;
       }
-      met = "no run of it recorded yet";
+      met = "no load of it recorded yet";
     } catch (error) {
       // The state's folders before core first writes them, or a database
       // core holds at that moment: read again.
       met = String(error);
     }
     try {
-      // oxlint-disable-next-line no-await-in-loop -- read until it has run
+      // oxlint-disable-next-line no-await-in-loop -- read until it has loaded
       await sleep(readEveryMs, undefined, { signal: deadline });
     } catch {
       // The deadline passed while waiting.
     }
   }
   throw new Error(
-    `Core's clock did not run ${embedderWarmUp} within ${warmWithinMs / 1000} s (last: ${met})`
+    `Core's question embedder did not load its model within ${warmWithinMs / 1000} s (last: ${met})`
   );
 };
 

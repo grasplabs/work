@@ -132,6 +132,13 @@ const mailedKey = "mailed";
 const mailedSchema = z.array(z.string());
 
 /**
+ * Where the chat keeps, for good, that one of its runs read from outside
+ * (`readOutside`). Kept apart from the runs' own records, which are
+ * pruned, while the model still carries what it read.
+ */
+const outsideReadKey = "outside-read";
+
+/**
  * Where the chat keeps the calls its latest code run had held for its
  * person, by the run: kept as each is held (`keepHeld`), for the run's
  * step to wait on once its code ends (`held`). A chat runs one step at a
@@ -513,7 +520,20 @@ export class ChatCodeRuns {
       )
       .onConflictDoNothing()
       .run();
+    if (reads.some((source) => outsideReadOf(source) !== undefined)) {
+      this.#storage.kv.put(outsideReadKey, true);
+    }
     return reads.flatMap((source) => memoryUseOf(source) ?? []);
+  }
+
+  /**
+   * Whether a run of the chat ever handed over what it read from outside:
+   * anything a run's result names in its `readFrom` (a connection's
+   * answer, or its words an App's answer or the Brain carried), as it was
+   * recorded (`recordRunReads`, `noteOutsideText`). For good.
+   */
+  readOutside(): boolean {
+    return this.#storage.kv.get(outsideReadKey) === true;
   }
 
   /**
@@ -674,6 +694,9 @@ export class ChatCodeRuns {
       .get();
     if (row === undefined) {
       return false;
+    }
+    if (told.length > 0) {
+      this.#storage.kv.put(outsideReadKey, true);
     }
     const noted = row.outsideText ?? [];
     const keys = new Set(

@@ -1,5 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import type {
   MemberRole,
   ShareCandidates,
@@ -20,6 +20,13 @@ import {
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/ui/components/card";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -29,7 +36,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
-import { FolderIcon, Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -50,10 +57,9 @@ import type { ShareCandidate } from "./share-access.tsx";
 
 // Whom an App or a workflow is shared with besides its owner and the
 // admins, as a user or a builder: its Sharing settings, and Share in its
-// bar (share-with-team.tsx), on Share access (share-access.tsx): each member with
-// their role at the row's end, and a picker of the people, teams and
-// projects core offers to add. Taking someone off asks
-// first. Both kinds give their members alike (`apps.members`,
+// bar (share-with-team.tsx), on Share access (share-access.tsx): each
+// member with their role at the row's end, and a picker of the people and
+// teams core offers to add. Taking someone off asks first. Both kinds give their members alike (`apps.members`,
 // `workflowResources.members`), named by core; whom to share with comes
 // from their `candidates`, the organization's people and teams by name,
 // for whoever may share it, as a builder isn't an admin and can't list the
@@ -61,13 +67,16 @@ import type { ShareCandidate } from "./share-access.tsx";
 // audit log.
 
 /** The members of `kind`'s subjects, over `session`. */
-const membersOf = (session: Session, kind: SubjectKind): SubjectMembersApi =>
+const membersOf = (
+  session: Session,
+  kind: ChatSubjectKind
+): SubjectMembersApi =>
   kind === "app" ? session.apps.members : session.workflowResources.members;
 
 /** Whom `subject` is shared with. */
 const readMembers = async (
   session: Session,
-  { kind, id }: Subject
+  { kind, id }: ChatSubject
 ): Promise<SubjectMember[]> => await membersOf(session, kind).list(id);
 
 /**
@@ -77,7 +86,7 @@ const readMembers = async (
  * for). Undefined only until the first read lands, failed or not.
  */
 export const useMembersRead = (
-  subject: Subject | undefined,
+  subject: ChatSubject | undefined,
   shares = 0
 ): Loaded<SubjectMember[]> | undefined => {
   const scope =
@@ -95,7 +104,7 @@ export const useMembersRead = (
  * read, or when it couldn't be.
  */
 export const useMembers = (
-  subject: Subject | undefined,
+  subject: ChatSubject | undefined,
   shares = 0
 ): readonly SubjectMember[] | undefined => {
   const read = useMembersRead(subject, shares);
@@ -103,18 +112,15 @@ export const useMembers = (
 };
 
 /**
- * Who uses it by name, as its status says it: the teams, people and
- * projects it is shared with, those with a name the person may read.
+ * Who uses it by name, as its status says it: the teams and people it is
+ * shared with, those with a name the person may read.
  */
 export const memberNames = (members: readonly SubjectMember[]): string[] =>
   members.flatMap(({ name }) => (name === null ? [] : [name]));
 
-/** How a member is named: a team, and everyone in a project, say so. */
+/** How a member is named: a team says so. */
 interface MemberWords {
   team: (name: string) => string;
-  project: (name: string) => string;
-  /** A project the viewer isn't in, whose name is its members' alone. */
-  unnamedProject: string;
   /** Marks a guest, someone from outside the company, wherever they are listed. */
   guest: string;
 }
@@ -125,11 +131,6 @@ const memberName = (
   words: MemberWords,
   apart: PeopleApart
 ) => {
-  if (member.type === "project") {
-    return member.name === null
-      ? words.unnamedProject
-      : words.project(member.name);
-  }
   const name = member.name ?? member.id;
   return member.type === "team"
     ? words.team(name)
@@ -143,7 +144,7 @@ const styles = stylex.create({
 /** The roles to give, from least to most. */
 const roles: readonly MemberRole[] = ["user", "builder"];
 
-/** Whom a member is: a person's face, or a team's or project's mark. */
+/** Whom a member is: a person's face, or a team's mark. */
 const Mark = ({
   type,
   name,
@@ -158,7 +159,7 @@ const Mark = ({
       </Avatar>
     );
   }
-  return <Icon icon={type === "team" ? UsersIcon : FolderIcon} />;
+  return <Icon icon={UsersIcon} />;
 };
 
 /** The words that say a member's kind, in the page's language. */
@@ -166,8 +167,6 @@ const useMemberWords = (): MemberWords => {
   const { t } = useLingui();
   return {
     team: (team) => t`${team} (team)`,
-    project: (project) => t`Everyone in ${project}`,
-    unnamedProject: t`Everyone in a project you aren’t in`,
     guest: t`Guest`,
   };
 };
@@ -179,9 +178,7 @@ const keyOf = ({ type, id }: SubjectMemberRef): string => `${type}:${id}`;
 const refOf = (key: string): SubjectMemberRef | undefined => {
   const [type, ...rest] = key.split(":");
   const id = rest.join(":");
-  return type === "person" || type === "team" || type === "project"
-    ? { type, id }
-    : undefined;
+  return type === "person" || type === "team" ? { type, id } : undefined;
 };
 
 /** Everyone it can be shared with, as Share access offers them. */
@@ -207,13 +204,6 @@ const candidatesOf = (
     id: keyOf({ type: "team", id: team.id }),
     name: words.team(team.name),
     kind: "team" as const,
-  })),
-  // Only the projects the person builds: sharing with one reaches everyone
-  // in it, which its builders decide.
-  ...offered.projects.map((project) => ({
-    id: keyOf({ type: "project", id: project.id }),
-    name: words.project(project.name),
-    kind: "project" as const,
   })),
 ];
 
@@ -243,7 +233,7 @@ const MemberRow = ({
 /**
  * Sharing, for its builders, on Share access: who it is shared with at
  * which role, a role to change at each row's end, and a picker of the
- * organization's people, teams and projects to add.
+ * organization's people and teams to add.
  * Taking someone off asks first.
  */
 const ShareWith = ({
@@ -253,7 +243,7 @@ const ShareWith = ({
   named,
   onChanged,
 }: {
-  subject: Subject;
+  subject: ChatSubject;
   /** Its owner, who always opens it and isn't offered. */
   owner: string;
   members: readonly SubjectMember[];
@@ -426,7 +416,7 @@ export const ShareMembersAccess = ({
   members,
   onChanged,
 }: {
-  subject: Subject;
+  subject: ChatSubject;
   owner: string;
   members: readonly SubjectMember[];
   /** Told once whom it is shared with changed, to read it again. */
@@ -446,8 +436,8 @@ export const ShareMembersAccess = ({
 
 /**
  * Sharing, in an App's or a workflow's settings: who opens it, its owner
- * and the admins, who build it, and the people, teams and projects it is
- * shared with, each as a user or a builder, read again after each change
+ * and the admins, who build it, and the people and teams it is shared
+ * with, each as a user or a builder, read again after each change
  * made here. Whoever may change it (`editable`) shares it, changes a role
  * and unshares it; everyone else only sees with whom.
  */
@@ -457,7 +447,7 @@ export const Sharing = ({
   editable,
   identity,
 }: {
-  subject: Subject;
+  subject: ChatSubject;
   owner: string;
   editable: boolean;
   identity: Pick<Identity, "userId">;
@@ -484,38 +474,49 @@ export const Sharing = ({
     );
   }
   return (
-    <div {...stylex.props(styles.section)}>
-      <Text color="muted" size="sm">
-        {owner === identity.userId
-          ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
-          : t`It opens for the member who created it, the admins, and whoever it is shared with.`}
-      </Text>
-      {editable ? (
-        <ShareWith
-          members={members}
-          named={named}
-          onChanged={() => {
-            setChanges((before) => before + 1);
-          }}
-          owner={owner}
-          subject={subject}
-        />
-      ) : null}
-      {members.length === 0 ? (
-        <Text color="muted" size="sm">
-          {t`It isn’t shared with anyone.`}
-        </Text>
-      ) : null}
-      {!editable && members.length > 0 ? (
-        <ItemGroup aria-label={t`Shared with`}>
-          {members.map((member, at) => (
-            <Fragment key={keyOf(member)}>
-              {at === 0 ? null : <ItemSeparator />}
-              <MemberRow member={member} name={named(member)} />
-            </Fragment>
-          ))}
-        </ItemGroup>
-      ) : null}
-    </div>
+    // One card, as every settings section is: who it opens for under its
+    // title, then the add row and whom it is shared with.
+    <Card asChild>
+      <section aria-label={t`Access`}>
+        <CardHeader>
+          <CardTitle>{t`Access`}</CardTitle>
+          <CardDescription>
+            {owner === identity.userId
+              ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
+              : t`It opens for the member who created it, the admins, and whoever it is shared with.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div {...stylex.props(styles.section)}>
+            {editable ? (
+              <ShareWith
+                members={members}
+                named={named}
+                onChanged={() => {
+                  setChanges((before) => before + 1);
+                }}
+                owner={owner}
+                subject={subject}
+              />
+            ) : null}
+            {members.length === 0 ? (
+              <Text color="muted" size="sm">
+                {t`It isn’t shared with anyone.`}
+              </Text>
+            ) : null}
+            {!editable && members.length > 0 ? (
+              <ItemGroup aria-label={t`Shared with`}>
+                {members.map((member, at) => (
+                  <Fragment key={keyOf(member)}>
+                    {at === 0 ? null : <ItemSeparator />}
+                    <MemberRow member={member} name={named(member)} />
+                  </Fragment>
+                ))}
+              </ItemGroup>
+            ) : null}
+          </div>
+        </CardContent>
+      </section>
+    </Card>
   );
 };

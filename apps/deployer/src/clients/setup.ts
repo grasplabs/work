@@ -78,12 +78,11 @@ const standingOf = async (
   }: { deploy: ClientSetup["deploy"]; waits: ReadonlyMap<string, boolean> },
   now: Date
 ): Promise<Pick<ClientSetup, "standing" | "movingFrom">> => {
-  const { clientId, client } = provisioning;
+  const { clientId, state } = provisioning;
   return {
-    standing:
-      client.status === "active"
-        ? await clientProgressOf(env, clientId, now, waits)
-        : null,
+    standing: state.live
+      ? await clientProgressOf(env, clientId, now, waits)
+      : null,
     movingFrom:
       deploy?.status === "deploying"
         ? await movingFromOf(adminDatabase(env.DB), clientId)
@@ -224,7 +223,11 @@ export const getClientSetup = async (
     sealedSecretsOf(db, clientId),
     workersOf(db, clientId),
     listReleases(db),
-    deployOf(db, clientId),
+    // Taken back, its last deploy is from before it was offboarded: none
+    // of what it does now.
+    provisioning.state.setup === "returning"
+      ? Promise.resolve(null)
+      : deployOf(db, clientId),
     clientHistory(db, clientId),
     targetOf(db, env.RELEASES, clientId),
   ]);

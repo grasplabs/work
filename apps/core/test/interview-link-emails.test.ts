@@ -11,7 +11,7 @@ import {
   reminderMail,
   updateMail,
 } from "../src/onboarding/mail-text.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm, onLink, participate } from "./interview-link.ts";
@@ -115,6 +115,25 @@ const whichTo = ({ to, subject }: EmailMessageBuilder) => [
   to,
   subject.startsWith("Reminder: ") ? "reminder" : "link",
 ];
+
+/** The list, Lea on it at `email` or not at all. */
+const listWith = (email: string | null) => ({
+  teams: roster.teams.map((team) => ({
+    does: "",
+    off: false,
+    ...team,
+    lead: email === null ? null : team.lead,
+  })),
+  people: roster.people
+    .filter((one) => email !== null || one.id !== "lea")
+    .map((one) => ({
+      email: "",
+      title: "",
+      away: false,
+      ...one,
+      ...(one.id === "lea" && email !== null ? { email } : {}),
+    })),
+});
 
 describe("the interview link emails", () => {
   // Each test releases, reminds and delivers by hand, on the day it
@@ -993,24 +1012,6 @@ describe("the interview link emails", () => {
     const start = startMonday();
     const store = await plannedStore(start);
     const by = { type: "system" } as const;
-    /** The list, Lea on it at `email` or not at all. */
-    const listWith = (email: string | null) => ({
-      teams: roster.teams.map((team) => ({
-        does: "",
-        off: false,
-        ...team,
-        lead: email === null ? null : team.lead,
-      })),
-      people: roster.people
-        .filter((one) => email !== null || one.id !== "lea")
-        .map((one) => ({
-          email: "",
-          title: "",
-          away: false,
-          ...one,
-          ...(one.id === "lea" && email !== null ? { email } : {}),
-        })),
-    });
     // Lea's first link is mailed; she leaves the list and comes back.
     await captureMail(store);
     await store.releaseDue(morning(start));

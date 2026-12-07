@@ -6,6 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import {
   isValidElement,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -16,6 +17,7 @@ import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import type { Pose } from "../onboarding/field/engine.ts";
 import { beside } from "../onboarding/field/poses.ts";
+import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
   giveFeedback,
@@ -36,17 +38,23 @@ import {
 } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
 import { Frame, tool } from "./frame.tsx";
-import { useGuided } from "./guide.tsx";
+import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
 import {
   forgetInterview,
   keepNow,
+  keptCompleted,
   linkNow,
   onTaken,
+  progressNow,
   update,
   useInterviewer,
   useProgress,
 } from "./kept.ts";
+import { warmAgent } from "./live.ts";
 import {
+  clocked,
+  loopCompany,
+  loopFirstName,
   setLoopCompany,
   setLoopName,
   setLoopWords,
@@ -60,7 +68,7 @@ import {
   useNotThem,
   useStoppedForNow,
 } from "./loop.ts";
-import { reachMic } from "./mic.ts";
+import { hangUp, reachMic } from "./mic.ts";
 import {
   begun,
   feedbackWords,
@@ -69,9 +77,13 @@ import {
   rated,
   reopened,
   resumed,
-  ticked,
 } from "./progress.ts";
-import { setSound } from "./speech.ts";
+import {
+  prepareSentences,
+  setSound,
+  soundIsOn,
+  unlockAudio,
+} from "./speech.ts";
 import {
   Consent,
   NotNow,
@@ -109,11 +121,13 @@ const onBeside = (listener: () => void): (() => void) => {
 };
 
 /**
- * Runs the conversation until stopped; a moment after, so a screen that
- * only flashes by asks nothing.
+ * Runs the conversation until stopped: from the next task, not at once, so
+ * a screen mounted and taken down in the same go (React's strict mode, a
+ * render that only flashes by) opens nothing; no longer than that, as it
+ * opens after a press they wait on.
  */
 const runLoop = (): (() => void) => {
-  const id = window.setTimeout(startLoop, 80);
+  const id = window.setTimeout(startLoop, 0);
   const stopTaken = onTaken(() => {
     // The copy kept elsewhere is the interview now: the conversation goes on from it.
     stopLoop({ keep: false });
@@ -230,6 +244,7 @@ const useWordsOnScreen = (): void => {
  * and given, the conversation goes on out loud from where it is.
  */
 const talkAgain = async (): Promise<void> => {
+  unlockAudio();
   if (!(await reachMic())) {
     // Still refused: the line over the card stays.
     return;
@@ -352,11 +367,27 @@ const BeforeTalk = ({
   /** The language is chosen: from now on the header offers to change it. */
   onLanguage: () => void;
 }) => {
-  const who = interviewerNames[useInterviewer()];
+  const speaker = useInterviewer();
+  const who = interviewerNames[speaker];
   // First the language they talk in, then the welcome in it.
   const [before, setBefore] = useState<Before>(() =>
     languagePicked ? { at: "start" } : { at: "language" }
   );
+  // The guide that follows their yes, when it does: its first words are fetched while they read
+  // the start, and the voice's own code, so he is heard the moment they agree.
+  // Only for whoever the guide is shown to (`useTalkingAt`): one back with lines said already
+  // goes straight into the conversation.
+  const guided = useGuided();
+  const { lines } = useProgress();
+  const willGuide = !guided && lines.length === 0;
+  const opening = useGuideOpening(loopFirstName(), loopCompany());
+  const atStart = before.at === "start";
+  useEffect(() => {
+    if (atStart && willGuide && soundIsOn()) {
+      prepareSentences(opening, guideVoicing(speaker));
+      warmAgent();
+    }
+  }, [atStart, willGuide, opening, speaker]);
   const [refusal, setRefusal] = useState<string | null>(null);
   // A second press while core is asked does nothing.
   const [asking, setAsking] = useState(false);
@@ -364,14 +395,35 @@ const BeforeTalk = ({
     setRefusal(null);
     setBefore({ at: "start" });
   };
+  // Read and set at once, unlike `asking`, which a press in the same tick
+  // still reads as before: a double click agrees once.
+  const agreeing = useRef(false);
   /** Core keeps that they take part, then they talk; or it says why not. */
   const agree = async (): Promise<void> => {
+    // Their press lets his voice be heard: asked for now, not once core answered.
+    unlockAudio();
     const link = linkNow();
-    if (link === null) {
+    if (link === null || agreeing.current) {
       return;
     }
+    // Without the guide the conversation opens once core answered: the microphone is asked for on
+    // this press, before anything is waited on, as the browser allows it only in answer to one.
+    // With it, on "I'm ready" (guide.tsx), after he told them how it works.
+    const guiding = !guided && progressNow().lines.length === 0;
+    const opensTalk = !guiding && progressNow().person !== "completed";
+    if (opensTalk) {
+      void reachMic();
+    }
+    agreeing.current = true;
+    setAsking(true);
     const answer = await participate(link.secret);
+    agreeing.current = false;
+    setAsking(false);
     if (isRefused(answer)) {
+      // Nothing opens: the microphone asked for on the press is let go of.
+      if (opensTalk) {
+        hangUp();
+      }
       setRefusal(answer.message);
       return;
     }
@@ -382,7 +434,8 @@ const BeforeTalk = ({
   };
   // The times to be reminded at, while any is left before the interviews
   // close; none where Grasp can't email them a reminder.
-  const times = session.reminds ? remindTimes(new Date(), session.closes) : [];
+  const now = useMinute();
+  const times = session.reminds ? remindTimes(now, session.closes) : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
     const link = linkNow();
@@ -465,10 +518,26 @@ const Failed = ({ message }: { message: string | null }) => (
   <TopError>{message}</TopError>
 );
 
-/** They pause: the clock stops with them, and what is away from here is not interview time. */
+/**
+ * They pause: the clock stops with them, and what is away from here is not interview time. It moves
+ * on only as far as the conversation went on (`clocked`): a time it was held is added once, as the
+ * loop stops (`stopLoop`).
+ */
 const pauseNow = (): void => {
-  update((was) => leftFor(ticked(was, Date.now())));
+  update((was) => leftFor(clocked(was)));
   keepNow();
+};
+
+/**
+ * A press that goes back to talking: his voice may be heard from it, and the
+ * microphone is asked for on it, as the browser allows it on a press and
+ * the conversation opening a moment later doesn't wait for it.
+ */
+const pressedToTalk = (): void => {
+  unlockAudio();
+  if (progressNow().mode === "talk") {
+    void reachMic();
+  }
 };
 
 /** Back from the pause: all of it was time away. */
@@ -485,30 +554,58 @@ const carryOn = (): void => {
 const Thanks = ({
   name,
   readOnly,
-  feedbackKept,
+  feedback,
+  onFeedbackKept,
 }: {
   name: string;
   readOnly: boolean;
-  /** What they wrote with their rating, as core kept it when the link opened. */
-  feedbackKept: string | null;
+  /**
+   * What they wrote with their rating, as core keeps it: held by the page, so
+   * it stands when they add something and agree again.
+   */
+  feedback: string | null;
+  onFeedbackKept: (feedback: string | null) => void;
 }) => {
+  const { t } = useLingui();
   const { rating } = useProgress();
-  // Kept beside their interview, not in it: its own request, and core's answer is what stands.
-  const [feedback, setFeedback] = useState(feedbackKept ?? undefined);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <Page>
-      {problem === null ? null : <TopError>{problem}</TopError>}
+      {problem === null ? null : (
+        <TopError
+          onClose={() => {
+            // Put away: the same words, said again, show again.
+            setProblem(null);
+          }}
+        >
+          {problem}
+        </TopError>
+      )}
       <Closed
-        feedback={feedback}
+        feedback={feedback ?? undefined}
         name={name}
         readOnly={readOnly}
         onAdd={() => {
+          // Back to talking on this press: his voice and the microphone are had from it.
+          pressedToTalk();
           update(reopened);
         }}
         onFeedback={async (words) => {
+          // Each press is said anew: what it says next shows, though it says the same.
+          setProblem(null);
           const link = linkNow();
           if (link === null) {
+            return false;
+          }
+          // Core takes their words only once it keeps the interview completed,
+          // which the save of their agreeing may still be on its way to.
+          const completed = await keptCompleted();
+          if (!completed.ok) {
+            // Refused for good, core's words say why; otherwise it can be tried again soon.
+            setProblem(
+              completed.refused ??
+                t`Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment.`
+            );
             return false;
           }
           const answer = await giveFeedback(
@@ -520,7 +617,7 @@ const Thanks = ({
             return false;
           }
           setProblem(null);
-          setFeedback(answer.feedback ?? undefined);
+          onFeedbackKept(answer.feedback);
           return true;
         }}
         onRate={(given) => {
@@ -604,6 +701,7 @@ const Gone = ({
       closes={closes}
       minutesLeft={minutesLeft}
       onCarryOn={() => {
+        pressedToTalk();
         carryOn();
         carryOnAfterStop();
       }}
@@ -635,6 +733,7 @@ const endedAs = ({
   closed,
   readOnly,
   feedback,
+  onFeedbackKept,
 }: {
   name: string;
   deleted: boolean;
@@ -644,6 +743,7 @@ const endedAs = ({
   closed: boolean;
   readOnly: boolean;
   feedback: string | null;
+  onFeedbackKept: (feedback: string | null) => void;
 }): ReactNode => {
   if (deleted) {
     return <Deleted removing={removingDeleted} />;
@@ -655,7 +755,12 @@ const endedAs = ({
     return <Over />;
   }
   return readOnly ? (
-    <Thanks feedbackKept={feedback} name={name} readOnly />
+    <Thanks
+      feedback={feedback}
+      name={name}
+      onFeedbackKept={onFeedbackKept}
+      readOnly
+    />
   ) : null;
 };
 
@@ -829,6 +934,9 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();
   const { withdrawn, removing, withdrawFailed, withdraw } =
     useWithdrawing(session);
+  // What they wrote with their rating, as core keeps it: here, not on his
+  // thanks, which goes while they add something and comes again after.
+  const [feedback, setFeedback] = useState(session.feedback);
   const closes = formatDay(session.closes);
   const { readOnly } = session;
   const talking = inTalkNow(
@@ -906,7 +1014,8 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
     removingWithdrawn: removing,
     closed: session.closed,
     readOnly,
-    feedback: session.feedback,
+    feedback,
+    onFeedbackKept: setFeedback,
   });
   let stage: ReactNode;
   if (ended !== null) {
@@ -920,6 +1029,7 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
         alone={alone}
         guiding={false}
         onResume={() => {
+          pressedToTalk();
           carryOn();
           setStopped(false);
         }}
@@ -930,8 +1040,9 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   } else if (progress.person === "completed" && progress.told) {
     stage = (
       <Thanks
-        feedbackKept={session.feedback}
+        feedback={feedback}
         name={session.name}
+        onFeedbackKept={setFeedback}
         readOnly={false}
       />
     );

@@ -29,6 +29,16 @@ import { z } from "zod";
  */
 const maxResponseBytes = 1024 * 1024;
 
+/**
+ * Largest answer connect reads from a native connector, in bytes: a read
+ * of a file or an attachment carries its content, and runtime/connector
+ * keeps that to 8 MiB as JSON (4 MiB of file, in base64 or as escaped
+ * text; `contentAs`), with room to spare. Connect's build reads a
+ * connector's manifest and declaration up to it too: a suite's manifest
+ * is larger than a URL connector's.
+ */
+export const nativeResponseBytes = 16 * 1024 * 1024;
+
 /** How long one call may take, all its MCP requests together. */
 export const callTimeoutMs = 30_000;
 
@@ -1137,6 +1147,14 @@ export interface ModernMcpServer {
   close: () => Promise<void>;
 }
 
+/** `result` of `method`, as long as it is complete. */
+const completed = (method: string, result: unknown): unknown => {
+  if (!completeResultSchema.safeParse(result).success) {
+    throw new McpError(`The server didn't complete ${method}`);
+  }
+  return result;
+};
+
 /**
  * A client for the server at `endpoint`, reached through `send`, with one
  * deadline for everything it sends. It speaks the protocol version
@@ -1185,14 +1203,6 @@ export const modernMcpServer = (
           refused: versionChanged,
           names: true,
         };
-
-  /** `result` of `method`, as long as it is complete. */
-  const completed = (method: string, result: unknown): unknown => {
-    if (!completeResultSchema.safeParse(result).success) {
-      throw new McpError(`The server didn't complete ${method}`);
-    }
-    return result;
-  };
 
   /** `method` through the handshake client, within what is left of the deadline. */
   const throughHandshake = async (

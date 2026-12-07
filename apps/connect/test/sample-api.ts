@@ -4,9 +4,11 @@
  * out lands here, where tests read it back. The provider answers what the
  * sample connector asks, and the probes' special cases (a redirect, a flood
  * of bytes); any other host takes whatever it is sent, as an attacker's
- * would. Tests can have it rate limit its next writes (`rateLimited`),
- * fail its next reads (`failingReads`), and hold its next reads
- * unanswered (`holdingReads`) until they answer each (`held`).
+ * would. Tests can have it rate limit its next writes (`rateLimited`, or
+ * as a 403, `refusingWrites`), carry them out and answer a refusal all the
+ * same (`actingRefusals`), fail its next reads (`failingReads`), and hold
+ * its next reads or writes unanswered (`holdingReads`, `holdingWrites`)
+ * until they answer each (`held`).
  */
 import { beforeEach } from "vite-plus/test";
 
@@ -16,7 +18,7 @@ import {
   sampleCookieHost,
   sampleCookieName,
 } from "./fixtures/sample-cookie-connector.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import {
   sampleLoginApiHost,
   sampleLoginPath,
@@ -50,6 +52,8 @@ const heldPollMs = 5;
 const itemsPath = /^\/v1\/mailboxes\/(?<mailbox>[^/]+)\/items$/u;
 
 const downloadsPath = /^\/v1\/downloads\/(?<name>[^/]+)$/u;
+
+const dealPath = /^\/api\/v2\/deals\/(?<id>\d+)$/u;
 
 /** Downloads redirect to the provider's storage, as Graph's do. */
 const download = (url: URL): Response | undefined => {
@@ -143,12 +147,30 @@ export const fakeSampleApi = () => {
   const counters = {
     /** How many of the next item writes it answers 429, doing nothing. */
     rateLimited: 0,
+    /**
+     * How many of the next item writes it refuses 403 as a rate limit named
+     * only in its body, doing nothing, as Google does.
+     */
+    refusingWrites: 0,
+    /**
+     * The statuses it answers its next item writes with, each carried out
+     * first, as a vendor that acts in part and still answers a 4xx.
+     */
+    actingRefusals: Array.of<number>(),
     /** The item writes it carried out. */
     written: 0,
     /** How many of the next item reads it answers 503. */
     failingReads: 0,
     /** How many of the next item reads it holds for the test to answer. */
     holdingReads: 0,
+    /**
+     * How many of the next item writes it carries out and then holds
+     * unanswered for the test to answer (`held`), as a vendor that acted
+     * and is slow to say so.
+     */
+    holdingWrites: 0,
+    /** The deal writes the sample deals app carried out. */
+    dealsWritten: 0,
   };
   /**
    * The held reads, in the order they arrived: a test answers one by
@@ -159,9 +181,13 @@ export const fakeSampleApi = () => {
   const held: { answer?: ResponseInit }[] = [];
   beforeEach(() => {
     counters.rateLimited = 0;
+    counters.refusingWrites = 0;
+    counters.actingRefusals = [];
     counters.written = 0;
     counters.failingReads = 0;
     counters.holdingReads = 0;
+    counters.holdingWrites = 0;
+    counters.dealsWritten = 0;
     held.length = 0;
   });
   const answerItems = async (method: string, url: URL): Promise<Response> => {
@@ -176,6 +202,29 @@ export const fakeSampleApi = () => {
         await scheduler.wait(heldPollMs);
       }
       return new Response(null, read.answer);
+    }
+    if (isWrite && counters.holdingWrites > 0) {
+      counters.holdingWrites -= 1;
+      counters.written += 1;
+      const write: { answer?: ResponseInit } = {};
+      held.push(write);
+      while (write.answer === undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- waits for the test
+        await scheduler.wait(heldPollMs);
+      }
+      return new Response(null, write.answer);
+    }
+    const actingRefusal = isWrite ? counters.actingRefusals.shift() : undefined;
+    if (actingRefusal !== undefined) {
+      counters.written += 1;
+      return new Response("Refused", { status: actingRefusal });
+    }
+    if (isWrite && counters.refusingWrites > 0) {
+      counters.refusingWrites -= 1;
+      return Response.json(
+        { error: { errors: [{ reason: "rateLimitExceeded" }] } },
+        { status: 403 }
+      );
     }
     if (isWrite && counters.rateLimited > 0) {
       counters.rateLimited -= 1;
@@ -216,6 +265,23 @@ export const fakeSampleApi = () => {
       url.pathname === "/api/v2/users/me"
     ) {
       return Response.json({ data: { id: "deals-api" } });
+    }
+    // Its deals, each read and renamed alike.
+    const deal = dealPath.exec(url.pathname)?.groups?.id;
+    if (url.hostname === sampleDealsHost && deal !== undefined) {
+      if (request.method === "PATCH") {
+        counters.dealsWritten += 1;
+      }
+      return Response.json({
+        data: {
+          id: Number(deal),
+          title: "Renewal",
+          status: "open",
+          pipeline_id: 1,
+          update_time: "2026-01-01T00:00:00Z",
+          won_time: null,
+        },
+      });
     }
     // An app on a host of its own (sample-host): its account lookup.
     if (url.hostname === sampleHostHost && url.pathname === "/v1/whoami") {

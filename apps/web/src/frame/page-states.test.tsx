@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 
+import { setImmediate as nextTurn } from "node:timers/promises";
+
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -16,7 +18,14 @@ import type { AnyRoute } from "@tanstack/react-router";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
 import { CoreConnection } from "../core-connection.ts";
@@ -145,14 +154,13 @@ const opened = async (path: string, inFrame = true, core?: object) => {
   return { router, reads };
 };
 
-/** Lets every pending promise and render settle. */
+/**
+ * Lets every pending promise and render settle: a turn of the event loop,
+ * which moves no clock, a faked one included.
+ */
 const settled = async (): Promise<void> => {
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 0);
-    await promise;
+    await nextTurn();
   });
 };
 
@@ -318,9 +326,11 @@ describe("where a page can't stand", () => {
 // while none does. Core stands in as the tab's connections, each scripted:
 // the first two drop under the page's read, as a socket does (one drop
 // alone the read gets past, read again on the next: core-connection.ts),
-// and the next ones answer, or fail, as the test says. The page coming
-// back online cuts the pause before each attempt short, so the test, not
-// a clock, says when the tab tries again.
+// and the next ones answer, or fail, as the test says. The pause before
+// each attempt is a timer of up to a second or two, full jitter, so it
+// can run out at any moment, even at once: here it is faked and never
+// runs out, and the page coming back online cuts it short, so the test,
+// not a clock, says when the tab tries again.
 
 /** How each connection after the first two does: answers, or fails as core down does. */
 type Attempt = "answers" | "down";
@@ -399,27 +409,50 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
     },
   });
   /** The page comes back online: the tab tries at once, then settles. */
+  /** The page comes back online, as the browser tells the tab. */
+  const comesBack = (): void => {
+    back?.();
+  };
   const online = async (): Promise<void> => {
     await act(async () => {
-      back?.();
+      comesBack();
       await Promise.resolve();
     });
     await settled();
     await settled();
   };
+  /** Ends the tab's connection, as a test is done with it. */
+  const close = (): void => {
+    core.end("signed-out");
+  };
   /** The first connection drops, with nothing on its way. */
   const drop = (): void => {
     breaks[0]?.(new Error("Peer closed WebSocket: 1006"));
   };
-  return { core, reads, online, drop, connections: () => connections };
+  return {
+    core,
+    reads,
+    comesBack,
+    online,
+    drop,
+    close,
+    connections: () => connections,
+  };
 };
 
 /** Whether `data`, a route's loader data, is what the Apps page read. */
 const isRead = (data: unknown): data is Loaded<{ name: string }[]> =>
   typeof data === "object" && data !== null && "state" in data;
 
-/** `routeTree` over `core`, rendered in the frame. */
-const render = async (core: CoreConnection, routeTree: AnyRoute) => {
+/**
+ * `routeTree` over `core`, rendered in the frame; `meanwhile` runs while
+ * its first load is under way, in the same `act`.
+ */
+const render = async (
+  core: CoreConnection,
+  routeTree: AnyRoute,
+  meanwhile?: () => Promise<void>
+) => {
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -438,7 +471,9 @@ const render = async (core: CoreConnection, routeTree: AnyRoute) => {
         </SidebarProvider>
       </I18nProvider>
     );
-    await router.load();
+    const loading = router.load();
+    await meanwhile?.();
+    await loading;
   });
   await settled();
 };
@@ -458,22 +493,29 @@ const workPage = async (core: CoreConnection) => {
   );
 };
 
-/** The page listing Ada's Apps, read over `core`, shown with what it read. */
-const appsPage = async (core: CoreConnection) => {
+const Apps = () => {
+  const page: unknown = useRouterState({
+    select: ({ matches }) => matches.at(-1)?.loaderData,
+  });
+  if (!isRead(page)) {
+    return null;
+  }
+  return page.state === "ready" ? (
+    <h1>{page.data.map(({ name }) => name).join(",")}</h1>
+  ) : (
+    <PageNotLoaded crumbs={[{ label: "Apps" }]} page={page} />
+  );
+};
+
+/**
+ * The page listing Ada's Apps, read over `core`, shown with what it read;
+ * `meanwhile` runs while it first loads.
+ */
+const appsPage = async (
+  core: CoreConnection,
+  meanwhile?: () => Promise<void>
+) => {
   const rootRoute = createRootRoute({ component: Outlet });
-  const Apps = () => {
-    const page: unknown = useRouterState({
-      select: ({ matches }) => matches.at(-1)?.loaderData,
-    });
-    if (!isRead(page)) {
-      return null;
-    }
-    return page.state === "ready" ? (
-      <h1>{page.data.map(({ name }) => name).join(",")}</h1>
-    ) : (
-      <PageNotLoaded crumbs={[{ label: "Apps" }]} page={page} />
-    );
-  };
   await render(
     core,
     rootRoute.addChildren([
@@ -487,41 +529,93 @@ const appsPage = async (core: CoreConnection) => {
           ),
         component: Apps,
       }),
-    ])
+    ]),
+    meanwhile
   );
 };
 
 describe("a page that found Grasp out of reach", () => {
+  /** What each test is done with: its tab's connection. */
+  let done: (() => void) | undefined;
+
+  beforeEach(() => {
+    // The pause before each reconnect never runs out by itself.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    done?.();
+    done = undefined;
+    vi.useRealTimers();
   });
 
   it("reads again by itself once Grasp answers, and says it can't be reached only until then", async () => {
-    const { core, reads, online } = tabOnCore(["down", "answers"]);
-    await appsPage(core);
-    const dropped = { heading: heading(), reads: reads.apps };
+    const { core, reads, comesBack, online, close, connections } = tabOnCore([
+      "down",
+      "answers",
+    ]);
+    done = close;
+    // Its read drops, and asks again on the next connection, made once the
+    // reconnect's pause ends: the page coming back cuts it short.
+    await appsPage(core, async () => {
+      await nextTurn();
+      comesBack();
+    });
+    const dropped = {
+      heading: heading(),
+      reads: reads.apps,
+      reach: core.reach,
+      connections: connections(),
+    };
     // The next connection fails: still out of reach, and nothing is read.
     await online();
-    const stillDown = { heading: heading(), reads: reads.apps };
+    const stillDown = {
+      heading: heading(),
+      reads: reads.apps,
+      reach: core.reach,
+      connections: connections(),
+    };
     // The one after answers: the page reads again, without Try again.
     await online();
     expect({
       dropped,
       stillDown,
-      back: { heading: heading(), reads: reads.apps },
+      back: {
+        heading: heading(),
+        reads: reads.apps,
+        reach: core.reach,
+        connections: connections(),
+      },
     }).toStrictEqual({
-      dropped: { heading: "This page didn't load", reads: 2 },
-      stillDown: { heading: "This page didn't load", reads: 2 },
-      back: { heading: "Invoices", reads: 3 },
+      dropped: {
+        heading: "This page didn't load",
+        reads: 2,
+        reach: "unreachable",
+        connections: 2,
+      },
+      stillDown: {
+        heading: "This page didn't load",
+        reads: 2,
+        reach: "unreachable",
+        connections: 3,
+      },
+      back: {
+        heading: "Invoices",
+        reads: 3,
+        reach: "reachable",
+        connections: 4,
+      },
     });
   });
 
   it("reads a part it reads itself again too, once Grasp answers, rather than the page", async () => {
-    const { core, reads, online } = tabOnCore(["answers"]);
+    const { core, reads, online, close } = tabOnCore(["answers"]);
+    done = close;
     await workPage(core);
     // Its read dropped, it waits out the reconnect's pause to read again,
     // which the page coming back cuts short; that read drops too.
@@ -551,10 +645,11 @@ describe("a page that found Grasp out of reach", () => {
   ])(
     "never reads a page core answered %s again as its connection comes back",
     async (_answer, code) => {
-      const { core, reads, online, drop, connections } = tabOnCore(
+      const { core, reads, online, drop, connections, close } = tabOnCore(
         ["answers"],
         code
       );
+      done = close;
       await appsPage(core);
       drop();
       await online();

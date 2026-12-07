@@ -15,7 +15,7 @@ import {
 } from "../../deployer/test/snapshots.ts";
 import { adminCaller } from "../src/clients/admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "../src/clients/admin.ts";
-import type { ClientAdmin } from "../src/clients/admin.ts";
+import type { ListedAdmin } from "../src/clients/admin.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
 import {
   fetchClientAdmin,
@@ -80,9 +80,9 @@ const liveClient = async (releaseId: string, order = "") => {
 
 /** Client `clientId`'s entry in `read`. */
 const entryOf = (
-  read: ClientAdmin[],
+  read: ListedAdmin[],
   clientId: string
-): ClientAdmin | undefined => read.find(({ client }) => client.id === clientId);
+): ListedAdmin | undefined => read.find(({ client }) => client.id === clientId);
 
 /** Every active client's core, as the admin calls them in one request. */
 const callers = async () =>

@@ -9,8 +9,15 @@ import { oxcParseTestConfig } from "./oxc-parse-test-config.ts";
 export default defineProject({
   // Fails the suite when it isn't running in workerd.
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     setupFiles: ["../../scripts/assert-workerd.ts"],
-    exclude: [...defaultExclude, "test/**/*.browser.test.ts"],
+    exclude: [
+      ...defaultExclude,
+      "test/**/*.browser.test.ts",
+      // Pure logic runs in Node (the root config's `scripts`).
+      "**/*.node.test.ts",
+    ],
   },
   resolve: { alias: oxcParseTestConfig.alias },
   plugins: [

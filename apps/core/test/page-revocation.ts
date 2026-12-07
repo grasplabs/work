@@ -530,6 +530,12 @@ export const lettingGoEarly = async (opened: Opened) => {
  */
 export const hostAway = async (opened: Opened, losesTellings = false) => {
   let undo = nothingToUndo;
+  /** Whether `self` is the opened App's host: others answer as ever. */
+  const isAway = (self: unknown): boolean =>
+    // SAFETY: an App's object holds its state as `ctx`.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
+
   await runInDurableObject(appHost(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -541,11 +547,6 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     if (original === undefined || tells === undefined) {
       throw new Error("An App's object takes followers and tells them");
     }
-    /** Whether `self` is the opened App's host: others answer as ever. */
-    const isAway = (self: unknown): boolean =>
-      // SAFETY: an App's object holds its state as `ctx`.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
     methods.fetch = function fetch(this: unknown, ...args) {
       if (isAway(this)) {
         throw new Error("The App's host can't be reached.");
@@ -587,7 +588,7 @@ export const holdNextSocket = async (
   object: DurableObjectStub,
   name: string
 ) => {
-  const gate = { armed: true, held: false, released: false };
+  const gate = { armed: true, held: false, released: false, answered: false };
   let undo = nothingToUndo;
   await runInDurableObject(object, (instance) => {
     // SAFETY: an object's prototype holds its methods.
@@ -613,6 +614,11 @@ export const holdNextSocket = async (
           // oxlint-disable-next-line no-await-in-loop -- until the test lets it
           await scheduler.wait(20);
         }
+        try {
+          return await Promise.resolve(original.apply(this, args));
+        } finally {
+          gate.answered = true;
+        }
       }
       return await Promise.resolve(original.apply(this, args));
     };
@@ -622,6 +628,8 @@ export const holdNextSocket = async (
   });
   return {
     held: () => gate.held,
+    /** Whether the socket held was answered, once let go. */
+    answered: () => gate.answered,
     release: () => {
       gate.released = true;
     },

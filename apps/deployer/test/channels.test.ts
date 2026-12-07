@@ -816,10 +816,11 @@ describe("release channels", () => {
     const skipping = await promote(env, staff, {
       channel: "stable",
       releaseId: release,
-    }).then(
-      () => null,
-      (error: unknown) => (error instanceof RolloutError ? error.code : error)
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) =>
+        error instanceof RolloutError ? error.code : error
+      );
     await promote(env, staff, { channel: "beta", releaseId: release });
     await runs.converge();
     const promoted = await releasesOf(client.clientId);
@@ -849,10 +850,11 @@ describe("release channels", () => {
     const back = await promote(env, staff, {
       channel: "beta",
       releaseId: previous,
-    }).then(
-      () => null,
-      (error: unknown) => (error instanceof RolloutError ? error.code : error)
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) =>
+        error instanceof RolloutError ? error.code : error
+      );
     await runs.converge();
 
     const pointing = await channelReleases(db);
@@ -1150,10 +1152,9 @@ describe("release channels", () => {
         clientDeploys,
         inArray(clientDeploys.clientId, [a, b, c, d])
       ),
-      again: await resumeRollout(env, staff, { channel: "edge" }).then(
-        () => null,
-        codeOf
-      ),
+      again: await resumeRollout(env, staff, { channel: "edge" })
+        .then(() => null)
+        .catch(codeOf),
     }).toStrictEqual({
       atTwo: ["running", 2, 2],
       started: 0,
@@ -1242,7 +1243,9 @@ describe("release channels", () => {
     const refused = await promote(env, staff, {
       channel: "beta",
       releaseId: release,
-    }).then(() => null, codeOf);
+    })
+      .then(() => null)
+      .catch(codeOf);
     await resumeRollout(env, staff, { channel: "edge" });
     await promote(env, staff, { channel: "beta", releaseId: release });
 
@@ -1376,10 +1379,11 @@ describe("release channels", () => {
     await releaseToEdge(env, [stableRelease]);
     const refused = await placeAndProvision(env, staff, {
       clientId: waiting.clientId,
-    }).then(
-      () => null,
-      (error: unknown) => (error instanceof PlacementError ? error.code : error)
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) =>
+        error instanceof PlacementError ? error.code : error
+      );
     await promoteTo("stable", stableRelease);
     await releaseToEdge(env, [edgeRelease]);
     await using runs = followRuns();

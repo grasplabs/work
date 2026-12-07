@@ -2,6 +2,7 @@
 import type {
   Agent,
   AgentApp,
+  AgentDetails,
   AgentDocument,
   AgentInput,
   AgentSettings,
@@ -166,18 +167,17 @@ const fakeConnections = () => {
         : agent
     );
   };
+  // Each agent with its settings and wake-ups, as core lists it: none for
+  // the first agent, whose are Settings › Stephen's, or a person's own.
+  const detailsOf = (agent: Agent): AgentDetails => ({
+    ...agent,
+    settings: settings.get(agent.id) ?? null,
+    wakes: wakes.filter((wake) => wake.agentId === agent.id),
+  });
   const connections = {
-    agents: async (): Promise<Agent[]> => {
+    agents: async (): Promise<AgentDetails[]> => {
       await Promise.resolve();
-      return agents;
-    },
-    agentSettings: async (id: string): Promise<AgentSettings> => {
-      await Promise.resolve();
-      const found = settings.get(id);
-      if (found === undefined) {
-        throw new Error("No such agent");
-      }
-      return found;
+      return agents.map(detailsOf);
     },
     makeAgent: async (input: AgentInput): Promise<Agent> => {
       await Promise.resolve();
@@ -247,10 +247,6 @@ const fakeConnections = () => {
       await Promise.resolve();
       asked.push(["paused", id, paused]);
       changed(id, { state: paused ? "paused" : "on" });
-    },
-    agentWakes: async (agentId: string): Promise<AgentWake[]> => {
-      await Promise.resolve();
-      return wakes.filter((wake) => wake.agentId === agentId);
     },
     makeAgentWake: async (
       agentId: string,
@@ -417,12 +413,10 @@ const gmail: CatalogApp = {
 
 /** What the page's route read. */
 interface Shown {
-  agents: Agent[];
+  agents: AgentDetails[];
   instructions: Record<string, InstructionFileText | null | undefined>;
   unsaved: Record<string, UnsavedInstructions | undefined>;
   apps: Record<string, AgentApp[]>;
-  settings: Record<string, AgentSettings>;
-  wakes: Record<string, AgentWake[]>;
   documents: Record<string, AgentDocument[]>;
 }
 
@@ -510,11 +504,11 @@ const Page = ({
       firstAccess={agent.id === data.agents.at(0)?.id ? firstAccess : undefined}
       models={models}
       people={people}
-      settings={data.settings[agent.id]}
+      settings={agent.settings ?? undefined}
       tab={tab}
       teams={teams}
       userId="user-admin"
-      wakes={data.wakes[agent.id] ?? []}
+      wakes={agent.wakes}
     />
   );
 };
@@ -538,22 +532,6 @@ const shown = async (
   };
   const load = async (): Promise<Shown> => {
     const agents = await connections.agents();
-    const read = await Promise.all(
-      agents
-        .slice(1)
-        // A person's own agent has no settings to read.
-        .filter(({ ownerId }) => ownerId === null)
-        .map(async ({ id }): Promise<[string, AgentSettings]> => [
-          id,
-          await connections.agentSettings(id),
-        ])
-    );
-    const woken = await Promise.all(
-      agents.map(async ({ id }): Promise<[string, AgentWake[]]> => [
-        id,
-        await connections.agentWakes(id),
-      ])
-    );
     const kept = await Promise.all(
       agents.map(async ({ id }): Promise<[string, AgentDocument[]]> => [
         id,
@@ -561,13 +539,16 @@ const shown = async (
       ])
     );
     // Each agent's file and what its New agent page couldn't save, read
-    // as the route reads them.
+    // as the route reads them; none for someone who may not change it, as
+    // core refuses its file to them.
     const told = await Promise.all(
       agents.map(
         async ({ id }) =>
           [
             id,
-            await agentInstructionsFor({ instructions }, id, editable),
+            editable
+              ? await agentInstructionsFor({ instructions }, id)
+              : { instructions: undefined, unsaved: undefined },
           ] as const
       )
     );
@@ -586,8 +567,6 @@ const shown = async (
         told.map(([id, { unsaved }]) => [id, unsaved])
       ),
       apps: Object.fromEntries(given),
-      settings: Object.fromEntries(read),
-      wakes: Object.fromEntries(woken),
       documents: Object.fromEntries(kept),
     };
   };
@@ -739,9 +718,9 @@ const field = (label: string): HTMLInputElement | HTMLTextAreaElement => {
       : document.querySelector(`#${CSS.escape(named.htmlFor)}`);
   };
   const found = byLabel();
-  if (
-    !(found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement)
-  ) {
+  if (!(
+    found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
+  )) {
     throw new TypeError(`No field ${label}`);
   }
   return found;
@@ -795,9 +774,9 @@ const answerBox = (): HTMLInputElement | HTMLTextAreaElement => {
   const found = document.querySelector(
     "[data-slot='questionnaire-item']:not([hidden]) input:not([type='radio']), [data-slot='questionnaire-item']:not([hidden]) textarea"
   );
-  if (
-    !(found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement)
-  ) {
+  if (!(
+    found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
+  )) {
     throw new TypeError("No answer box");
   }
   return found;

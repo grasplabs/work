@@ -20,6 +20,7 @@ import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { eventServer } from "./connectors.ts";
+import { declaredTypeSeparator, typesDeclaredBy } from "./declared-types.ts";
 import { SourceError } from "./event-kinds.ts";
 import type {
   PollAnswer,
@@ -52,11 +53,13 @@ import { McpError } from "./mcp.ts";
 //   it delivers it. A connector made from a URL, kept in connect's own
 //   tables, declares nothing connect listens for: only the release's do.
 // - A poll reaching past the action: the egress lets through only the
-//   action's routes, with its resource's path segment bound to the
-//   permission's resource, which is also the poll's one argument: an
-//   event requires no other (`connectorManifestSchema`). The connection's
-//   credential goes only where a call of the action's would
-//   (`credentialHosts`).
+//   action's routes (and a sync's own), with its resource's path segment
+//   bound to the permission's resource where a route names it (where none
+//   of the action's does, the connector's code holds both to it, as the
+//   runtime's `ownRouteProblem` says). That resource is also the poll's
+//   one argument: an event requires no other (`connectorManifestSchema`).
+//   The connection's credential goes only where a call of the action's
+//   would (`credentialHosts`).
 // - A hostile or broken answer: it is read as the shared shape strictly
 //   (`eventPollResultSchema`: at most 100 events of 16 KiB, IDs of at most
 //   512 characters, a cursor of at most 4 KiB, no `reason`), read up to
@@ -92,7 +95,10 @@ import { McpError } from "./mcp.ts";
 //   to an hour, and counts as a failure, as connect's own types' 429s do;
 //   its refusal of the connection's access is a failure, read daily only
 //   after `failedLimit` in a row, as connect's own types' are; any other
-//   failure backs off.
+//   failure backs off. A sync's are held otherwise (events.ts
+//   `failSyncRead`): its rate limit counts no failure, and it is told
+//   failing and read only daily after `syncFailedLimit` failures in a
+//   row, refusals among them.
 
 /** A connector's declared event, as connect listens for it. */
 export interface DeclaredEvent {
@@ -103,12 +109,6 @@ export interface DeclaredEvent {
   /** Its read action, as the manifest declares it. */
   action: ActionManifest;
 }
-
-/**
- * What separates a declared event's connector from its name in its type:
- * no type of connect's own has it.
- */
-export const declaredTypeSeparator = "/";
 
 /**
  * The event or sync `type` names, as `sync` says, if this release's
@@ -181,11 +181,10 @@ export const reportsDeclared = (
  * The types of the events the release's connector `name` declares, if it
  * has one: none of its syncs (`declaredEventOf`).
  */
-export const declaredTypesOf = (name: string): string[] =>
-  Object.entries(nativeConnector(name)?.manifest.events ?? {}).flatMap(
-    ([event, { sync }]) =>
-      sync === true ? [] : [`${name}${declaredTypeSeparator}${event}`]
-  );
+export const declaredTypesOf = (name: string): string[] => {
+  const connector = nativeConnector(name);
+  return connector === undefined ? [] : typesDeclaredBy(connector.manifest);
+};
 
 /**
  * How long a poll's call of its isolate may take, the isolate's requests
@@ -218,7 +217,7 @@ const maxAnswerBytes = 2 * 1024 * 1024;
 const requestsPerPoll = 2;
 
 /** The vendor's rate limit's wait, in seconds: at least a minute, at most an hour. */
-const rateLimitWait = (data: unknown): number => {
+export const rateLimitWait = (data: unknown): number => {
   const asked =
     isRecord(data) && typeof data.retryAfterSeconds === "number"
       ? data.retryAfterSeconds
@@ -276,9 +275,11 @@ const pollFailure = (error: unknown): unknown => {
       status: 503,
     });
   }
-  // A service not switched on for Grasp: the connector's `service_off`.
+  // A service not switched on for Grasp: the connector's `service_off`;
+  // one the company's own settings switched off: its `org_blocked`.
   return new SourceError(`The poll failed (${code})`, {
     serviceOff: named === "service_off",
+    orgBlocked: named === "org_blocked",
   });
 };
 

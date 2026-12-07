@@ -5,6 +5,8 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+
 import { buildConnectors, connectorEntries } from "../../connect/build.ts";
 import { runNode } from "./run-node.ts";
 import { testRun } from "./test-run.ts";
@@ -20,15 +22,17 @@ const wrangler = path.join(connect, "node_modules/wrangler/bin/wrangler.js");
 export const connectBundle = path.join(testRun, "connect");
 
 /**
- * The native connectors core's tests bundle: the release's, and four of
+ * The native connectors core's tests bundle: the release's, and six of
  * connect's sample connectors (its test/fixtures): the one that syncs,
  * whose items name what they are part of, as a mailbox's attachments do
  * (brain-sync.test.ts); an app that signs in with an API key, written on
  * `@grasp-os/sdk/connector`, which an App calls
  * (resource-connectors-sdk.test.ts); Pipedrive, generated from its
  * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts);
- * and a CRM that declares events, which workflows' triggers start on
- * (declared-event-triggers.test.ts).
+ * a CRM that declares events, which workflows' triggers start on
+ * (declared-event-triggers.test.ts); and two apps that sign in with a
+ * login, one the catalog lists and one on a host set per connection,
+ * which it leaves out (login-apps.test.ts).
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
@@ -36,21 +40,36 @@ export const testConnectorEntries = (): string[] => [
   path.join(connect, "test/fixtures/sample-key/connector.ts"),
   path.join(connect, "test/fixtures/pipedrive/connector.ts"),
   path.join(connect, "test/fixtures/sample-deals/connector.ts"),
+  path.join(connect, "test/fixtures/sample-login-connector.ts"),
+  path.join(connect, "test/fixtures/sample-login-host-connector.ts"),
 ];
 
-/** Their bundle, beside connect's, never over connect's own build output. */
-const testConnectors = path.join(testRun, "connectors.js");
+/**
+ * Builds the native connectors core's tests bundle (`testConnectorEntries`)
+ * into `out`, for `bundleConnect`, never over connect's own build output,
+ * and returns their manifests: the test kit's catalog is made of them, so
+ * each connector is built and read once.
+ */
+export const buildTestConnectors = async (
+  out: string
+): Promise<ConnectorManifest[]> =>
+  await buildConnectors(testConnectorEntries(), out);
 
 /**
- * Bundles the connect Worker, its connectors in it, into `out`: its
- * index.js and the modules Wrangler writes beside it (its Durable
- * Objects' migrations, as text), as its release does.
+ * Bundles the connect Worker into `out`, with the `connectors`
+ * `buildTestConnectors` built: its index.js and the modules Wrangler
+ * writes beside it (its Durable Objects' migrations, as text), as its
+ * release does. Not the README Wrangler writes there, which says when it
+ * was written: the bundle is the same bytes each time it is built.
  */
-export const bundleConnect = async (out: string): Promise<void> => {
-  await buildConnectors(testConnectorEntries(), testConnectors);
+export const bundleConnect = async (
+  out: string,
+  connectors: string
+): Promise<void> => {
   rmSync(out, { recursive: true, force: true });
   // Its output is only shown if bundling fails, in the error. Not
-  // blocking: the global setup builds the App compiler meanwhile.
+  // blocking: the builder builds the App compiler meanwhile
+  // (scripts/build-core-test-prebuilt.ts).
   await runNode(
     [
       wrangler,
@@ -59,7 +78,7 @@ export const bundleConnect = async (out: string): Promise<void> => {
       "--outdir",
       out,
       "--alias",
-      `#connectors:${testConnectors}`,
+      `#connectors:${connectors}`,
     ],
     { cwd: connect, output: "quiet" }
   );
@@ -69,11 +88,11 @@ export const bundleConnect = async (out: string): Promise<void> => {
       "Wrangler exited without writing connect's bundle. Its launcher reports a CLI killed by a signal as success, so check for a crash."
     );
   }
+  rmSync(path.join(out, "README.md"), { force: true });
 };
 
 /** What Wrangler's dry run writes beside the modules, none of them. */
-const notModules = (file: string): boolean =>
-  file === "README.md" || file.endsWith(".map");
+const notModules = (file: string): boolean => file.endsWith(".map");
 
 /**
  * Connect's bundle in `dir` as Miniflare's modules, index.js first: given

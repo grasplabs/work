@@ -31,9 +31,9 @@ import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { ListeningRefusal, TurnContext } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
 
@@ -108,8 +108,13 @@ const passPurpose = "grasp-os onboarding voice session";
 /** How a conversation stands at ElevenLabs once it is over: only then is what it ran known. */
 const overStatuses = new Set(["done", "failed"]);
 
-/** How a conversation stands at ElevenLabs while it still runs: a link has one at a time. */
-const liveStatuses = new Set(["initiated", "in-progress"]);
+/**
+ * How a conversation stands at ElevenLabs once it hung up, before it is
+ * over: it holds none of the deployment's conversations any more, though
+ * what it ran is known only once it is over. Any status but these and
+ * `overStatuses` (running, or one ElevenLabs adds) keeps it live.
+ */
+const hungUpStatuses = new Set(["processing"]);
 
 /**
  * The least a conversation is charged once it is settled, however short
@@ -405,16 +410,19 @@ const settle = async (
           ? { over: [hold], unjoined: [] }
           : { over: [], unjoined: [hold] };
       }
-      if (overStatuses.has(read.status) && read.agent === agent.id) {
-        await onboardingStore(env).settleListening(
-          who,
-          hold,
-          Math.max(read.seconds, chargedAtLeast)
-        );
+      if (!overStatuses.has(read.status) && !hungUpStatuses.has(read.status)) {
+        return { over: [], unjoined: [] };
       }
-      return liveStatuses.has(read.status)
-        ? { over: [], unjoined: [] }
-        : { over: [hold], unjoined: [] };
+      // Hung up and `processing`, or over for another agent: over for the
+      // deployment's slots now, settled for the day once it is done.
+      await (overStatuses.has(read.status) && read.agent === agent.id
+        ? onboardingStore(env).settleListening(
+            who,
+            hold,
+            Math.max(read.seconds, chargedAtLeast)
+          )
+        : onboardingStore(env).conversationEnded(who, hold));
+      return { over: [hold], unjoined: [] };
     })
   );
   return {
@@ -555,9 +563,11 @@ export const interviewVoiceResponse = async (
     );
   }
   // Who asks, before anything they sent is read (interview-caller.ts).
-  const caller = await interviewCaller(env, request.headers);
-  if (typeof caller === "string") {
-    return noCallerRefusal(caller, requestId);
+  const asking = await interviewCaller(env, request.headers, {
+    allowLinkOpen: true,
+  });
+  if (isNoCaller(asking)) {
+    return noCallerRefusal(asking, requestId);
   }
   const length = Number(request.headers.get("content-length") ?? 0);
   const raw =
@@ -572,6 +582,7 @@ export const interviewVoiceResponse = async (
   }
   const asked = parsed.data;
   const secretMark = await sha256Hex(asked.secret);
+  const caller = linkHolder(asking, secretMark);
   // A close is taken on its pass alone, signed for this link and this
   // account: also once they withdrew or the interviews were paused. The
   // page ended the conversation at ElevenLabs itself; what it didn't use

@@ -65,7 +65,7 @@ import {
 } from "../erased-people.ts";
 import { identityChanged } from "../identity-changes.ts";
 import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
-import { onboardingStore } from "../onboarding/store.ts";
+import { onboardingStore } from "../onboarding/store-stub.ts";
 import { keepSignInAddress } from "../source-readers.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { namedOnListUnmade } from "../staff-list-teams.ts";
@@ -1733,12 +1733,13 @@ const createAuth = (
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Better Auth instances by env, one per set of providers on offer: the
- * staff provider comes and goes with its window, everything else stays the
- * same for as long as the env does. Each is kept only once its setup
- * settled (`$context`, which every call of it awaits), so no request ever
- * awaits a promise another request made: a request cancelled during the
- * setup leaves nothing behind, and the next one makes its own.
+ * Better Auth instances by env, one per origin, callback/dev-IdP origin,
+ * and set of providers on offer: the staff provider comes and goes with its
+ * window, and tests that mutate `SIGN_IN` on the shared `env` never leak a
+ * stale origin across test files. Each is kept only once its setup settled
+ * (`$context`, which every call of it awaits), so no request ever awaits a
+ * promise another request made: a request cancelled during the setup leaves
+ * nothing behind, and the next one makes its own.
  */
 const auths = new WeakMap<Env, Map<string, Auth>>();
 
@@ -1754,9 +1755,12 @@ export const authFor = async (
   if (!(config && env.BETTER_AUTH_SECRET)) {
     return undefined;
   }
-  const key = signInProviders(env, config)
-    .map(({ providerId }) => providerId)
-    .join(" ");
+  const key = [
+    config.origin,
+    config.callbackOrigin ?? "",
+    devIdpOrigin(env, config) ?? "",
+    ...signInProviders(env, config).map(({ providerId }) => providerId),
+  ].join("\0");
   const byProviders = auths.get(env) ?? new Map<string, Auth>();
   auths.set(env, byProviders);
   const kept = byProviders.get(key);

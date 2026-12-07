@@ -635,8 +635,8 @@ const statuses = (): (string | null)[] =>
 
 /** Where each call acts, as its mark is named. */
 const marks = (): (string | null)[] =>
-  [...document.querySelectorAll("[data-slot=item-media] [role=img]")].map(
-    (each) => each.getAttribute("aria-label")
+  [...document.querySelectorAll("[role=img][aria-label]")].map((each) =>
+    each.getAttribute("aria-label")
   );
 
 /** A time a day from now, ISO 8601. */
@@ -646,6 +646,28 @@ const tomorrow = (): string =>
 /** The exact input Details shows, as its block draws it. */
 const exactShown = (): string | undefined =>
   document.querySelector("pre")?.textContent ?? undefined;
+
+const neutral = (): boolean =>
+  pageText().includes(
+    "The App changes waiting for you can't be shown right now."
+  );
+
+/** Whether each of the email's answers can be pressed. */
+const emailAnswersUsable = () =>
+  [/^Decline: Send an email/u, /^Send: Send an email/u].map((name) => {
+    const each = button(name);
+    return each.getAttribute("aria-disabled") !== "true" && !each.disabled;
+  });
+
+const reasonsShown = (): boolean[] =>
+  ["The App couldn't make that change.", "This step has ended."].map((reason) =>
+    pageText().includes(reason)
+  );
+
+const contentShown = (): boolean[] => [
+  marks().includes("Notes"),
+  pageText().includes("Invoice sent"),
+];
 
 describe("a step's held calls", () => {
   beforeEach(() => {
@@ -669,9 +691,7 @@ describe("a step's held calls", () => {
 
     const before = { text: pageText(), exact: exactShown() };
     // The mark is all of the row that says where it acts: named by it.
-    const where = document
-      .querySelector("[data-slot=item-media] [role=img]")
-      ?.getAttribute("aria-label");
+    const [where] = marks();
     const details = button("Details: Create issue, 2 more");
     const closed = details.getAttribute("aria-expanded");
     await press("Details: Create issue, 2 more");
@@ -699,7 +719,7 @@ describe("a step's held calls", () => {
       exactBefore: undefined,
       closed: "false",
       open: "true",
-      control: "2 more",
+      control: "Details · 2 more",
       exact: JSON.stringify(JSON.parse(issue.input), null, 2),
       values: false,
       answers: ["Decline", "Approve"],
@@ -715,15 +735,14 @@ describe("a step's held calls", () => {
     };
     await shown([visits]);
     // Each address the whole words of an element of its own, straight in
-    // the row's quiet words, under nothing that keeps it to one line or
-    // ends it in an ellipsis; the expiry's line is, which shows the check
-    // sees such a line.
+    // the call's quiet words, under nothing that keeps it to one line or
+    // ends it in an ellipsis; nor is the expiry's line.
     const lines = [...document.querySelectorAll("span")].filter((each) =>
       visits.visits.includes(each.textContent ?? "")
     );
     const placed = lines.map((each) => ({
       address: each.textContent,
-      inWords: each.parentElement?.dataset.slot === "item-description",
+      inWords: each.parentElement?.dataset.slot === "text",
       cut: isCut(each),
     }));
     const expiry = document.querySelector("time");
@@ -743,7 +762,7 @@ describe("a step's held calls", () => {
         inWords: true,
         cut: false,
       })),
-      expiryCut: true,
+      expiryCut: false,
       // On the row, and in the exact input: not again as a value.
       address: 2,
       exact: JSON.stringify(JSON.parse(visit.input), null, 2),
@@ -1054,6 +1073,220 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ unknown: 1, privately: false });
   });
 
+  it("show a write to an App with every part across the card, its quiet line wrapped and never cut, and Decline, Details and Approve in that order on a row of their own after all of it", async () => {
+    await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
+    await press("Details: Make a change in this App");
+    const value = [...document.querySelectorAll("span")].find(
+      (each) => each.textContent === "Invoice sent"
+    );
+    const expiry = document.querySelector("time");
+    // In reading order: the exact input, then each control that answers it.
+    const order = [...document.querySelectorAll("pre, button")].map((each) =>
+      each.tagName === "PRE" ? "exact" : each.getAttribute("aria-label")
+    );
+
+    expect({
+      cut: [value, expiry].map((each) =>
+        each instanceof HTMLElement ? isCut(each) : undefined
+      ),
+      order: order.slice(order.indexOf("exact")),
+    }).toStrictEqual({
+      cut: [false, false],
+      order: [
+        "exact",
+        "Decline: Make a change in this App",
+        "Details: Make a change in this App",
+        "Approve: Make a change in this App",
+      ],
+    });
+  });
+
+  it("show a write with a very long title to an App with a very long name whole, cutting none of its words", async () => {
+    const title =
+      `Chase invoice INV-2026-00417 with Kestrel Logistics Noordkade Holding B.V. about the late delivery of the November pallets ${"and the pallets after them ".repeat(4)}`.trim();
+    const appName =
+      `Accounts receivable follow-up for the Noordkade logistics group ${"and its subsidiaries ".repeat(4)}`.trim();
+    await shown([], {
+      apps: [
+        {
+          ...note,
+          appName,
+          request: JSON.stringify({ args: { title } }),
+          expiresAt: tomorrow(),
+        },
+      ],
+    });
+    await press("Details: Make a change in this App");
+    const words = [
+      ...document.querySelectorAll<HTMLElement>("[data-slot=text], dd, time"),
+    ];
+
+    expect({
+      title: [...document.querySelectorAll("dd")].some(
+        (each) => each.textContent === title
+      ),
+      named: marks().includes(appName),
+      cut: words.filter((each) => isCut(each)).length,
+    }).toStrictEqual({ title: true, named: true, cut: 0 });
+  });
+
+  it("keep a call's Details as its person left them while the card gains a second call and loses it again, the new one closed", async () => {
+    const first = { ...note, expiresAt: tomorrow() };
+    const second: HeldAppCall = {
+      ...first,
+      id: "held-2",
+      appId: "app-2",
+      appName: "Tasks",
+      request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
+    };
+    const { holdApps, changed } = await shown([], { apps: [first] });
+    await press("Details: Make a change in this App");
+    holdApps([first, second]);
+    await changed();
+    const both = [
+      button("Details: Make a change in this App, 1 of 2"),
+      button("Details: Make a change in this App, 2 of 2"),
+    ].map((each) => each.getAttribute("aria-expanded"));
+    // An erasure withdrew the second.
+    holdApps([first]);
+    await changed();
+
+    expect({
+      both,
+      alone: button("Details: Make a change in this App").getAttribute(
+        "aria-expanded"
+      ),
+    }).toStrictEqual({ both: ["true", "false"], alone: "true" });
+  });
+
+  it("open Details closed for a call that comes under the ID of one withdrawn, whether others stayed or none did", async () => {
+    const live = { ...note, expiresAt: tomorrow() };
+    const tasks: HeldAppCall = {
+      ...live,
+      id: "held-2",
+      appId: "app-2",
+      appName: "Tasks",
+      request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
+    };
+    // A new write core holds under the first one's ID once it went.
+    const again: HeldAppCall = {
+      ...live,
+      request: JSON.stringify({ args: { title: "Invoice paid" } }),
+      requestHash: "c".repeat(64),
+    };
+    const withOthers = await shown([], { apps: [live, tasks] });
+    await press("Details: Make a change in this App, 1 of 2");
+    withOthers.holdApps([tasks]);
+    await withOthers.changed();
+    withOthers.holdApps([tasks, again]);
+    await withOthers.changed();
+    const reusedBeside = button(
+      "Details: Make a change in this App, 2 of 2"
+    ).getAttribute("aria-expanded");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const alone = await shown([], { apps: [live] });
+    await press("Details: Make a change in this App");
+    alone.holdApps([tasks]);
+    await alone.changed();
+    alone.holdApps([again]);
+    await alone.changed();
+
+    expect({
+      reusedBeside,
+      reusedAlone: button("Details: Make a change in this App").getAttribute(
+        "aria-expanded"
+      ),
+    }).toStrictEqual({ reusedBeside: "false", reusedAlone: "false" });
+  });
+
+  it("open an email's and a workflow start's Details closed, as a row's", async () => {
+    await shown([email]);
+    const mail = {
+      expanded: button(/^Details: Send an email/u).getAttribute(
+        "aria-expanded"
+      ),
+      exact: exactShown(),
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown([], {
+      starts: [
+        {
+          id: "start-held-1",
+          workflow: "workflow-1",
+          workflowName: "Month-end close",
+          args: { month: "November" },
+          argsHash: "a".repeat(64),
+          chatId: "chat-1",
+          requestedAt: "2026-11-15T10:00:00.000Z",
+          expiresAt: tomorrow(),
+        },
+      ],
+    });
+
+    expect({
+      mail,
+      start: {
+        expanded: button(/^Details: Start Month-end close/u).getAttribute(
+          "aria-expanded"
+        ),
+        exact: exactShown(),
+      },
+    }).toStrictEqual({
+      mail: { expanded: "false", exact: undefined },
+      start: { expanded: "false", exact: undefined },
+    });
+  });
+
+  it("keep focus on Details as it opens them, and name on it the part it opened", async () => {
+    await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
+    const details = button("Details: Make a change in this App");
+    details.focus();
+    await press("Details: Make a change in this App");
+    const controls = details.getAttribute("aria-controls") ?? "";
+
+    expect({
+      focused: focused(),
+      opened:
+        document
+          .querySelector(`#${CSS.escape(controls)}`)
+          ?.contains(document.querySelector("pre")) ?? false,
+    }).toStrictEqual({
+      focused: "Details: Make a change in this App",
+      opened: true,
+    });
+  });
+
+  it("hold an email's Decline and Send a moment when it first comes, as a row's answers", async () => {
+    const page = await shown([email], { later: true });
+    page.begin();
+    await later(pauseMs);
+    await page.changed();
+    const arrived = emailAnswersUsable();
+    await later(pauseMs);
+
+    expect({ arrived, after: emailAnswersUsable() }).toStrictEqual({
+      arrived: [false, false],
+      after: [true, true],
+    });
+  });
+
+  it("say why a write to an App waits: the chat read private information or what other people wrote", async () => {
+    await shown([], { apps: [note] });
+
+    expect({
+      why: pageText().includes(
+        "This chat has read private information or something other people wrote. Check every value before you approve it."
+      ),
+      sharing: pageText().includes("this could share it with others"),
+    }).toStrictEqual({ why: true, sharing: false });
+  });
+
   it("approve every waiting call with one decision, each for the input it was shown", async () => {
     const { decides } = await shown([issue, visit, email]);
     await press("Approve all");
@@ -1356,13 +1589,9 @@ describe("a step's held calls", () => {
     await press("Approve: Create issue");
     await page.changed();
     await page.run(false);
-    const reasons = (): boolean[] =>
-      ["The App couldn't make that change.", "This step has ended."].map(
-        (reason) => pageText().includes(reason)
-      );
 
     const turnOver = {
-      reasons: reasons(),
+      reasons: reasonsShown(),
       answers: answersOf(),
       where: [...document.querySelectorAll("[role=img]")].map((each) =>
         each.getAttribute("aria-label")
@@ -1371,22 +1600,24 @@ describe("a step's held calls", () => {
     };
     // Nothing of the step's call can be answered: only dismissed.
     await press("Dismiss");
-    const dismissed = reasons();
+    const dismissed = reasonsShown();
     await page.run(true);
     await page.run(false);
 
-    expect({ turnOver, dismissed, nextTurnOver: reasons() }).toStrictEqual({
-      turnOver: {
-        reasons: [true, true],
-        answers: [],
-        // Neither listed any more: the App's name goes with the rest of
-        // what it held, the connection is the chat's.
-        where: ["Linear", "An App"],
-        carriedOn: [],
-      },
-      dismissed: [true, false],
-      nextTurnOver: [false, false],
-    });
+    expect({ turnOver, dismissed, nextTurnOver: reasonsShown() }).toStrictEqual(
+      {
+        turnOver: {
+          reasons: [true, true],
+          answers: [],
+          // Neither listed any more: the App's name goes with the rest of
+          // what it held, the connection is the chat's.
+          where: ["Linear", "An App"],
+          carriedOn: [],
+        },
+        dismissed: [true, false],
+        nextTurnOver: [false, false],
+      }
+    );
   });
 
   it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which goes on by itself", async () => {
@@ -1562,19 +1793,11 @@ describe("a step's held calls", () => {
     const { refuse, changed } = await shown([], {
       apps: [{ ...note, expiresAt: tomorrow() }],
     });
-    const content = (): boolean[] => [
-      marks().includes("Notes"),
-      pageText().includes("Invoice sent"),
-    ];
-    const neutral = (): boolean =>
-      pageText().includes(
-        "The App changes waiting for you can't be shown right now."
-      );
-    const before = content();
+    const before = contentShown();
     refuse("apps", "This chat can't be checked against an erasure right now.");
     await changed();
     const refused = {
-      content: content(),
+      content: contentShown(),
       neutral: neutral(),
       answers: answersOf(),
       // Core reads them again by itself: nothing to press.
@@ -1587,7 +1810,7 @@ describe("a step's held calls", () => {
     expect({
       before,
       refused,
-      after: { content: content(), neutral: neutral() },
+      after: { content: contentShown(), neutral: neutral() },
     }).toStrictEqual({
       before: [true, true],
       refused: {

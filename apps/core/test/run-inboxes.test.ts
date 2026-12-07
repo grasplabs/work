@@ -310,6 +310,9 @@ const tokenIn = (address: unknown): string => {
   return token;
 };
 
+const repliesOf = (inbox: unknown) =>
+  tokenIn(z.object({ replies: z.string() }).parse(inbox).replies);
+
 describe("a run's inboxes", { timeout: 120_000 }, () => {
   let sealed: InboxWorkflow;
 
@@ -357,9 +360,6 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
     const first = await inboxRead(runId);
     const replayed = await inboxRead(runId);
     const other = await inboxRead(otherRun);
-
-    const repliesOf = (inbox: unknown) =>
-      tokenIn(z.object({ replies: z.string() }).parse(inbox).replies);
 
     expect({
       replayed,

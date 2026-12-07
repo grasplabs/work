@@ -810,17 +810,18 @@ export const heldFor = async (
 
 /**
  * Takes the held action out of waiting, with its event, in one batch: only
- * while it is there, so it is taken at most once. Refused as not found
- * when a concurrent decision took it first.
+ * while it is there, so it is taken at most once. Whether it was: one a
+ * concurrent decision took first is left as that decision left it, and
+ * nothing is recorded of this one.
  */
-export const take = async (
+const decide = async (
   env: Env,
   person: ConnectionPerson,
   row: HeldAction,
   decision: Decision,
   via?: ChatPlatform
-): Promise<void> => {
-  const taken = await deleteWith(
+): Promise<boolean> =>
+  await deleteWith(
     env,
     row,
     decisionEvent(
@@ -834,6 +835,19 @@ export const take = async (
     ),
     decision === "decline" ? "declined" : undefined
   );
+
+/**
+ * A person's decision on the held action (`decide`): refused as not found,
+ * and recorded as refused, when a concurrent decision took it first.
+ */
+export const take = async (
+  env: Env,
+  person: ConnectionPerson,
+  row: HeldAction,
+  decision: Decision,
+  via?: ChatPlatform
+): Promise<void> => {
+  const taken = await decide(env, person, row, decision, via);
   if (!taken) {
     await auditRefusedDecision(
       env,
@@ -846,6 +860,51 @@ export const take = async (
     );
     throw connectErrors.create("connect.pending_not_found");
   }
+};
+
+/**
+ * Declines the held action `id` of `person`'s that nothing of core's
+ * waits on any more, as the person declines one (`decide`): whether this
+ * declined it. Core's `declineHeld` asks it for a step that was stopped,
+ * a hold core couldn't keep, and a press on a chat's card for a call no
+ * step holds (asked before an update: core refuses that press itself,
+ * `agent.held_asked_before_update`, and asks this with the ID the press
+ * named, approve or decline). One gone already was decided, with its
+ * event (its person pressed its card, its day ended, its connection was
+ * disconnected, an earlier try of this declined it): this records nothing
+ * of it. Another person's is refused and recorded under `person`, as
+ * `heldFor` refuses it. Core tells nobody what this answered, so a press
+ * learns nothing of whether an ID is held.
+ */
+export const declineUnwaited = async (
+  env: Env,
+  request: unknown
+): Promise<boolean> => {
+  const parsed = heldRequestSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const { person, id } = parsed.data;
+  const row = await drizzle(env.DB)
+    .select()
+    .from(pendingActions)
+    .where(eq(pendingActions.id, id))
+    .get();
+  if (row === undefined) {
+    return false;
+  }
+  if (row.onBehalfOf !== person.userId) {
+    await auditRefusedDecision(
+      env,
+      person,
+      "decline",
+      id,
+      "connect.pending_not_found",
+      row
+    );
+    throw connectErrors.create("connect.pending_not_found");
+  }
+  return await decide(env, person, row, "decline");
 };
 
 /** Whether the held action `row` has ended unconfirmed by `now`. */
@@ -1071,10 +1130,13 @@ const declineChunk = 100;
 
 /**
  * Declines every held action of one chat waiting for the person, as the
- * person declines one (`take`, each with its event): a chunk at a time,
+ * person declines one (`decide`, each with its event): a chunk at a time,
  * until none is left, so however many there are, none is missed and no
- * read is unbounded. One decided meanwhile is gone already, which is what
- * this wants. How many it declined.
+ * read is unbounded. One decided or dropped meanwhile (its person pressed
+ * its card, its day ended, its connection was disconnected, another sweep
+ * declined it) is gone already, which is what this wants: nobody was
+ * refused, so this records nothing of it, and doesn't count it.
+ * How many it declined.
  */
 export const declineChatActions = async (
   env: Env,
@@ -1104,14 +1166,9 @@ export const declineChatActions = async (
       return declined;
     }
     for (const row of rows) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
-        await take(env, person, row, "decline");
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
+      if (await decide(env, person, row, "decline")) {
         declined += 1;
-      } catch (error) {
-        if (connectErrors.codeOf(error) !== "connect.pending_not_found") {
-          throw error;
-        }
       }
     }
   }

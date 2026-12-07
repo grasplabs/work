@@ -2,7 +2,7 @@ import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App } from "@grasp-os/shared/apps";
 import type { Draft, DraftProblem, DraftRead } from "@grasp-os/shared/drafts";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
   Alert,
@@ -34,7 +34,6 @@ import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
-  CircleCheckIcon,
   DatabaseIcon,
   Icon,
   KeyIcon,
@@ -50,6 +49,7 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { AppLinkDialog, linkAddress } from "../apps/app-own-link.tsx";
 import { planLines } from "../apps/data-model-changes.tsx";
@@ -117,7 +117,7 @@ interface Review {
  */
 const readReview = async (
   session: Session,
-  subject: Subject
+  subject: ChatSubject
 ): Promise<Review> => {
   const [check, changes] = await Promise.all([
     session.drafts.check(subject),
@@ -157,7 +157,7 @@ type ReviewRead =
  * revision than it was read at.
  */
 const useReview = (
-  subject: Subject,
+  subject: ChatSubject,
   revision: number,
   reading: boolean
 ): { read: ReviewRead | undefined; again: () => void } => {
@@ -427,7 +427,7 @@ const versionToPublish = (
 
 /** What is shared: the subject, its name, owner and live version. */
 interface Shared {
-  subject: Subject;
+  subject: ChatSubject;
   name: string;
   /** Its owner, who has it always: never offered. */
   owner: string;
@@ -513,7 +513,7 @@ const usePublishing = (
  * it publishes it (publish.ts).
  */
 const usePublishable = (
-  subject: Subject,
+  subject: ChatSubject,
   draft: Draft | undefined,
   running: boolean,
   looking: boolean
@@ -586,7 +586,11 @@ const StateLine = ({
   );
 };
 
-/** How the changes' check stands, in words, and whether it is still going. */
+/**
+ * How the changes' check stands, in words, and whether it is still going;
+ * none with nothing new to check, which says no more than the dialog's
+ * status, or while why the read failed stands under the facts.
+ */
 const useCheckState = ({
   publishable,
   running,
@@ -612,11 +616,9 @@ const useCheckState = ({
     // What stops it stands under the facts, with Fix with Grasp.
     return { words: t`Something to fix first`, working: false };
   }
-  return {
-    words:
-      publishable.changing || asIs ? t`Checks pass` : t`Nothing new to publish`,
-    working: false,
-  };
+  return publishable.changing || asIs
+    ? { words: t`Checks pass`, working: false }
+    : undefined;
 };
 
 /**
@@ -675,7 +677,6 @@ const PublishDialog = ({
     {
       id: "status",
       label: t({ message: "Status", context: "where an App stands" }),
-      icon: UploadIcon,
       value: (
         <StateLine
           changing={publishable.changing}
@@ -691,7 +692,6 @@ const PublishDialog = ({
           {
             id: "address",
             label: t`Address`,
-            icon: LinkIcon,
             value: (
               <span {...stylex.props(styles.value)}>
                 {app.link === null ? t`None yet` : linkAddress(app.link)}
@@ -705,7 +705,6 @@ const PublishDialog = ({
     {
       id: "who",
       label: t`Who can open it`,
-      icon: UsersIcon,
       value: (
         <span {...stylex.props(styles.value)}>
           {who.length === 0 ? (
@@ -731,7 +730,6 @@ const PublishDialog = ({
           {
             id: "checks",
             label: t`Checks`,
-            icon: CircleCheckIcon,
             value: check.working ? (
               <span {...stylex.props(styles.value)}>
                 <Spinner />
@@ -1024,21 +1022,27 @@ export const showsUnpublishedChanges = (
 /**
  * Under the bar, once it is shared and has changes only its builders
  * see: how many and of what (of a workflow's, one file, that it has
- * some), that the page shows them, and Undo, which discards them once the
+ * some), that the page shows them, the way to what the team sees where
+ * the page gives one (`teamView`), and Undo, which discards them once the
  * person confirms. Publishing them is the bar's (`ShareWithTeam`).
  */
 export const UnpublishedChanges = ({
+  subject,
   draft,
   running,
   onChanged,
+  teamView,
 }: {
+  /** The App or workflow whose draft it is. */
+  subject: ChatSubject;
   draft: Draft;
   running: boolean;
   /** Told once the changes were shared or undone. */
   onChanged: () => void;
+  /** The way to what the team sees instead, first of the line's actions. */
+  teamView?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { subject } = draft;
   // Read while the line shows, as it says what the check found.
   const publishable = usePublishable(subject, draft, running, true);
   const [asked, setAsked] = useState<Asked>();
@@ -1078,6 +1082,7 @@ export const UnpublishedChanges = ({
           )}
         </AlertDescription>
         <AlertAction>
+          {teamView}
           {problems.length > 0 ? (
             <Button
               onClick={() => {

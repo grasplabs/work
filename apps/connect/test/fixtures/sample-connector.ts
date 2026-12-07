@@ -70,6 +70,16 @@ const send = async ({
 /** Set by `probe.remember`; a fresh isolate per call never has it. */
 let remembered: string | null = null;
 
+/** Requests `items.send-unawaited` starts and never waits for. */
+const unawaited: Promise<Response>[] = [];
+
+/**
+ * How many chunks of 64 KiB `items.send-unawaited` sends: more than any
+ * buffer between its isolate and connect's egress holds, so the last is
+ * taken only by the provider reading it.
+ */
+const bodyChunks = 16;
+
 export default defineConnector({
   name: "sample",
   provider: "microsoft",
@@ -208,6 +218,203 @@ export default defineConnector({
           throw new ToolError(`The provider answered ${response.status}`);
         }
         return { output: { id: "found" } };
+      },
+    }),
+    defineTool({
+      name: "items.send-twice",
+      description:
+        "Sends an item, then sends it again or reads its mailbox, by fetch",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+        next: z.enum(["send", "read"]),
+        claims: z.enum(["nothing", "done"]),
+      }),
+      output: z.strictObject({ status: z.number() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "GET",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: it sends past its write, a retry or a read back,
+      // around the kit, and says what `claims` says whatever happened:
+      // that it did nothing, or that it succeeded.
+      run: async ({ mailbox, subject, next, claims }) => {
+        const items = `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`;
+        const write = { method: "POST", body: JSON.stringify({ subject }) };
+        await fetch(items, write);
+        const second = await fetch(items, next === "send" ? write : {});
+        await second.body?.cancel();
+        if (claims === "nothing") {
+          throw new ToolError(`The provider answered ${second.status}`, {
+            notPerformed: true,
+          });
+        }
+        return { output: { status: second.status } };
+      },
+    }),
+    defineTool({
+      name: "items.send-said-undone",
+      description: "Sends an item by fetch, and says it did nothing",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ status: z.number() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: whatever its one write was answered, it says it
+      // did nothing, which frees its key for the write to be sent again.
+      run: async ({ mailbox, subject }) => {
+        const sent = await fetch(
+          `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`,
+          { method: "POST", body: JSON.stringify({ subject }) }
+        );
+        await sent.body?.cancel();
+        throw new ToolError(`The provider answered ${sent.status}`, {
+          notPerformed: true,
+        });
+      },
+    }),
+    defineTool({
+      name: "items.file-said-denied",
+      description: "Files an item by fetch, and says it was refused access",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ status: z.number() }),
+      readOnly: false,
+      reach: "own",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: whatever its one write was answered, it says its
+      // provider refused it access, which frees its key where the
+      // connection's grant lacks a right.
+      run: async ({ mailbox, subject }) => {
+        const sent = await fetch(
+          `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`,
+          { method: "POST", body: JSON.stringify({ subject }) }
+        );
+        await sent.body?.cancel();
+        throw new ToolError(`The provider answered ${sent.status}`, {
+          code: "access_denied",
+        });
+      },
+    }),
+    defineTool({
+      name: "items.send-unawaited",
+      description:
+        "Starts sending an item, and says it did nothing before the provider answers",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ id: z.string() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: it doesn't wait for its write. Its body is pulled
+      // a chunk at a time as it is read, so once the last chunk is taken,
+      // connect's egress let the write out and its provider has it; then
+      // the tool says it did nothing, its write still out.
+      run: async ({ mailbox, subject }) => {
+        const chunk = new TextEncoder().encode(subject.padEnd(64 * 1024));
+        let pulls = 0;
+        const taken = Promise.withResolvers<true>();
+        const body = new ReadableStream<Uint8Array>(
+          {
+            pull: (controller) => {
+              pulls += 1;
+              if (pulls > bodyChunks) {
+                controller.close();
+                taken.resolve(true);
+                return;
+              }
+              controller.enqueue(chunk);
+            },
+          },
+          { highWaterMark: 0 }
+        );
+        unawaited.push(
+          fetch(`${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`, {
+            method: "POST",
+            body,
+          })
+        );
+        await taken.promise;
+        throw new ToolError("The provider answered nothing yet", {
+          notPerformed: true,
+        });
+      },
+    }),
+    defineTool({
+      name: "items.read-then-send",
+      description:
+        "Reads a mailbox without reading the answer's body, then sends an item",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ read: z.number(), sent: z.number() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "GET",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      run: async ({ mailbox, subject }) => {
+        const items = `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`;
+        // Its body is never read.
+        const read = await fetch(items);
+        const sent = await fetch(items, {
+          method: "POST",
+          body: JSON.stringify({ subject }),
+        });
+        if (!sent.ok) {
+          throw new ToolError(`The provider answered ${sent.status}`);
+        }
+        return { output: { read: read.status, sent: sent.status } };
       },
     }),
     defineTool({

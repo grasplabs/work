@@ -1,32 +1,14 @@
 import { typeCheckerName } from "@grasp-os/compiler";
 import type { LiveVersion } from "@grasp-os/shared/drafts";
-import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
+import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
+import { env as testEnv } from "cloudflare:workers";
 
 import type { Acting } from "../src/auth/identity.ts";
+import { memberOf } from "../src/auth/identity.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { workflowKind, workflowVersion } from "../src/workflow-resources.ts";
-
-/**
- * Publishes `definition` as workflow `id`'s next version over `/rpc`, as
- * a person does in Grasp: saved as the workflow's draft over the revision
- * read (`workflowResources.edit`), then the draft published
- * (`drafts.publish`).
- */
-export const publishOverRpc = async (
-  api: Pick<SessionApi, "drafts" | "workflowResources">,
-  id: string,
-  definition: string
-): Promise<LiveVersion> => {
-  const subject = { kind: "workflow", id } as const;
-  const { revision } = await api.drafts.get(subject);
-  const written = await api.workflowResources.edit(id, {
-    revision,
-    source: definition,
-  });
-  return await api.drafts.publish(subject, written.revision);
-};
 
 /**
  * Publishes `definition` as workflow `id`'s next version for `by`, as a
@@ -51,6 +33,23 @@ export const publishDefinition = async (
   await editWorkflowDraft(env, person, id, { revision, source: definition });
   const live = await publish(env, workflowKind, person, id, revision + 1);
   return await workflowVersion(env, person, id, live.version);
+};
+
+/**
+ * Publishes `definition` as workflow `id`'s next version for the member
+ * `userId` names, as `publishDefinition` does: for a person signed in in
+ * a test, with their role and teams as core reads them.
+ */
+export const publishAs = async (
+  { userId }: { userId: string },
+  id: string,
+  definition: string
+): Promise<WorkflowResourceVersion> => {
+  const by = await memberOf(testEnv, userId);
+  if (by === undefined) {
+    throw new Error(`Expected ${userId} to be a member`);
+  }
+  return await publishDefinition(testEnv, by, id, definition);
 };
 
 /**

@@ -26,7 +26,10 @@ import type {
   OffboardResult,
   PlaceResult,
   ProvisioningProgress,
+  TakeBackResult,
 } from "./hosting.ts";
+import { monitoringPeriods } from "./monitoring.ts";
+import type { MonitoringRead } from "./monitoring.ts";
 import {
   provisionInputSchema,
   sealedSecretInputSchema,
@@ -124,6 +127,8 @@ export const readQuerySchemas = {
   trail: organizationSchema,
   /** Its mail: its daily limit, whether it is stopped, and today's count. */
   mail: organizationSchema,
+  /** Its resources on Cloudflare over a period, from Cloudflare's analytics. */
+  monitoring: organizationSchema.extend({ period: z.enum(monitoringPeriods) }),
   /** Any id as staff typed it: its answer says what's wrong with it. */
   clientIdAvailable: z.object({ clientId: z.string().max(100) }),
 } as const;
@@ -148,6 +153,8 @@ export interface ReadAnswers {
   setup: ClientSetup | null;
   /** Null for no such client. */
   mail: MailLimits | null;
+  /** Null for no such client, or one with nothing deployed. */
+  monitoring: MonitoringRead | null;
   hosting: ClientHostingView | null;
   provisioning: ProvisioningProgress | null;
   offboarded: OffboardedClient[];
@@ -196,8 +203,10 @@ export const actCommandSchemas = {
   placeAndProvision: organizationSchema,
   /** Resumes its provisioning at once, its automatic retries counting again. */
   retryProvisioning: organizationSchema,
-  /** Unroutes a placed organization at once, deleting nothing. */
+  /** Stops a placed organization and unroutes it at once, deleting nothing. */
   offboard: organizationSchema,
+  /** Takes an offboarded organization back, while its retention runs: its release runs again. */
+  takeBack: organizationSchema,
   /** Deletes an offboarded organization's resources, once its retention is over. */
   deleteResources: organizationSchema.extend({ exportConfirmed: z.boolean() }),
   /** Discards an organization that was never placed and has nothing anywhere: its id is free. */
@@ -240,6 +249,7 @@ export interface ActAnswers {
   placeAndProvision: PlaceResult;
   retryProvisioning: PlaceResult;
   offboard: OffboardResult;
+  takeBack: TakeBackResult;
   deleteResources: OffboardResult;
   discard: DiscardResult;
   applySettings: SettingsChange;

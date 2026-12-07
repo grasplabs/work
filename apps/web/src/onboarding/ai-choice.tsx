@@ -301,11 +301,11 @@ export const AiChoice = ({
           setRefusal(null);
           onConnecting(true);
           // The block says a refusal in the provider's words: thrown on, once Continue is free again.
-          const failed = await connect(choice).then(
-            () => null,
-            (error: unknown) =>
+          const failed = await connect(choice)
+            .then(() => null)
+            .catch((error: unknown) =>
               error instanceof Error ? error : new Error(String(error))
-          );
+            );
           if (failed === null) {
             await router.invalidate({ sync: true });
           }

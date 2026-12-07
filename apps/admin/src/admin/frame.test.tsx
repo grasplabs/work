@@ -160,7 +160,7 @@ describe("the admin's frame in the browser", () => {
 
     expect({
       failed,
-      shown: main().includes("No client is offboarded"),
+      shown: main().includes("No organization is offboarded"),
       stillFailed: main().includes("This page didn’t load"),
       frameReadAgain:
         callsOf(calls, "fetchClientGrid") > before.grid ||

@@ -13,9 +13,10 @@ import { deletePictures } from "./app-pictures.ts";
 import { appFor } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
+  appAddresses,
+  appFrameCodes,
   appIntegrations,
   appMembers,
-  projectItems,
   appResourceBindings,
   appWebhookDeliveries,
   appWorkflowBindings,
@@ -97,7 +98,7 @@ const removedSql = (app: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.removedAt} IS NOT NULL)`;
 
 /**
- * The statements that end App `appId`'s grants, bindings, members and
+ * The statements that end App `appId`'s grants, bindings, members, addresses and
  * hand-added integrations, each only once the batch's first statement
  * removed it (`removedSql`), for the remover `revoker` names.
  */
@@ -149,16 +150,10 @@ const endedWith = (
         )
       ),
     db.delete(appMembers).where(and(eq(appMembers.appId, appId), gone)),
-    // Out of every project too: a removed App takes no project's room.
-    db
-      .delete(projectItems)
-      .where(
-        and(
-          eq(projectItems.itemType, "app"),
-          eq(projectItems.itemId, appId),
-          gone
-        )
-      ),
+    // Its addresses answer nothing from now on (app-hosts.ts).
+    db.delete(appAddresses).where(and(eq(appAddresses.appId, appId), gone)),
+    // Nor do the codes handed out to open or enter them.
+    db.delete(appFrameCodes).where(and(eq(appFrameCodes.appId, appId), gone)),
     db
       .delete(appIntegrations)
       .where(and(eq(appIntegrations.appId, appId), gone)),

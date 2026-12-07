@@ -16,7 +16,7 @@ import {
   eraseOwedKickoffs,
   settleOnboardingBrain,
 } from "../src/onboarding/new-brain.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { allEvents } from "./audit-events.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";

@@ -3,7 +3,6 @@ import {
   syncContentSchema,
   syncCursorSchema,
   syncItemKindSchema,
-  syncItemLimits,
   syncItemSchema,
   syncPageSchema,
   syncPlacesSchema,
@@ -18,22 +17,18 @@ import type {
   SyncPlaces,
   SyncReader,
 } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
-import { maxContentBytes } from "./content.ts";
+import { syncPageLimits } from "./event.ts";
 import {
-  connectorIsolateRequests,
   syncManifestSchema,
   syncNameSchema,
   syncParamsSchema,
   syncPlacesParamsSchema,
 } from "./manifest.ts";
 import type { Route, SyncManifest } from "./manifest.ts";
-import {
-  egressTooLargeMessage,
-  providerReason,
-  providerReasonIn,
-} from "./protocol.ts";
+import { placeName, providerReason, providerReasonIn } from "./protocol.ts";
 import { ToolError } from "./server.ts";
 
 // How a native connector reads a source for native sync (GRA-1758): one
@@ -49,36 +44,23 @@ import { ToolError } from "./server.ts";
  * provider's own reason where it named one, for core's log of it:
  * `inactive` when the provider refused the connection's access, which
  * connecting again may fix; `service_off` when it refused the whole
- * service to the app Grasp connects with, which it can't.
+ * service to the app Grasp connects with, which it can't; `org_blocked`
+ * when the company's own settings at the provider refused Grasp the
+ * service, which it can't either.
  */
 export const syncFailureSchema = z.strictObject({
-  code: z.enum(["restart", "throttled", "inactive", "service_off", "failed"]),
+  code: z.enum([
+    "restart",
+    "throttled",
+    "inactive",
+    "service_off",
+    "org_blocked",
+    "failed",
+  ]),
   retryAfterSeconds: z.number().int().nonnegative().optional(),
   reason: z.string().regex(providerReason).optional(),
 });
 export type SyncFailure = z.infer<typeof syncFailureSchema>;
-
-/**
- * What one page may take, so it fits what connect gives a connector's
- * isolate and reads of its answer:
- *
- * - `requests`: every request a connector's isolate may send
- *   (`connectorIsolateRequests`, which connect's isolate is loaded with).
- *   Nothing else in a sync's isolate sends any.
- * - `contentBytes`: its items' content together, as JSON, the same bound a
- *   tool's file read has (`maxContentBytes`, half of the 16 MiB connect
- *   reads, for the rest of the page). A file larger than a tool reads
- *   (`maxReadBytes`) comes without content.
- * - `millis`: how long after it started a page stops taking more, half of
- *   the 30 s connect waits for a connector's answer (`callTimeoutMs`), the
- *   rest for loading the isolate and answering. A request still under way
- *   then is given up, so a page always answers in time with what it has.
- */
-export const syncPageLimits = {
-  requests: connectorIsolateRequests,
-  contentBytes: maxContentBytes,
-  millis: 15_000,
-} as const;
 
 /** A connector's answer to `syncMethod`: a page, or why there is none. */
 export const syncResultSchema = z.union([
@@ -195,7 +177,7 @@ const failureOf = (error: unknown): SyncFailure => {
       ? { code: "throttled", ...reason }
       : { code: "throttled", retryAfterSeconds, ...reason };
   }
-  if (code === "service_off") {
+  if (code === "service_off" || code === "org_blocked") {
     return { code, ...reason };
   }
   return {
@@ -307,23 +289,7 @@ const answeredPageSchema = z.object({
   more: z.boolean(),
 });
 
-/**
- * Control and format characters, bidirectional overrides among them: what
- * could make a planted name show as something else.
- */
-const invisible = /[\p{Cc}\p{Cf}]/gu;
-const spaces = /\s+/gu;
-
-/**
- * A place's name as an admin is shown it: anyone who can name a shared
- * drive, a site or a library can name it anything, so it is only data, on
- * one line, without control or format characters. It is never cut: it is
- * only shown, and connect reads a connector's answer up to its bound.
- */
-const cleanName = (name: string): string =>
-  name.replaceAll(spaces, " ").replaceAll(invisible, "").trim();
-
-/** Places to pick from as a sync answered them, each name cleaned (`cleanName`). */
+/** Places to pick from as a sync answered them, each name cleaned (`placeName`). */
 const withCleanNames = (answered: unknown): unknown => {
   const choices = fieldOf(answered, "choices");
   if (!Array.isArray(choices)) {
@@ -337,8 +303,8 @@ const withCleanNames = (answered: unknown): unknown => {
         (typeof within === "string" || within === null)
         ? {
             place: fieldOf(choice, "place"),
-            title: cleanName(title),
-            within: within === null ? null : cleanName(within),
+            title: placeName(title),
+            within: within === null ? null : placeName(within),
           }
         : choice;
     }),
@@ -632,14 +598,6 @@ export const fillPage = async <Entry>({
   }
   return { items, at: { after: last, late: null }, done: true };
 };
-
-/**
- * Whether a read failed because its answer is larger than connect's egress
- * reads of one (`egressTooLargeMessage`), and nothing else: a connection
- * dropped while it came is another failure, to try again.
- */
-export const isTooLarge = (error: unknown): boolean =>
-  error instanceof Error && error.message === egressTooLargeMessage;
 
 /**
  * Sends one GET and reads its whole answer before `deadline` (ms since the

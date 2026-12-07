@@ -12,7 +12,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { triggerFed } from "./outside-fed.ts";
-import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
 import { person as directPerson } from "./workflow-calls.ts";
@@ -27,20 +27,33 @@ import { person as directPerson } from "./workflow-calls.ts";
 
 const idp = mockIdp();
 
+/**
+ * Numbers in turn: what each ID and binding name the tests here make
+ * themselves ends in, so no two are ever the same. A random suffix isn't
+ * enough: one App here holds hundreds of grants, each binding name unique
+ * to its App (`permissions_live_binding_idx`), and `unique()`'s eight hex
+ * digits drew one twice now and then.
+ */
+let made = 0;
+const own = (): number => {
+  made += 1;
+  return made;
+};
+
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 const personApi = async (role: Role): Promise<Person> =>
   await signedInApi(idp, role);
 
 const newApp = async (owner: Person): Promise<string> => {
-  const { id } = await owner.api.apps.create({ name: `Desk ${unique()}` });
+  const { id } = await owner.api.apps.create({ name: `Desk ${own()}` });
   await published(id);
   return id;
 };
 
 /** A personal connection of `owner`'s, such as their mailbox. */
 const mailboxOf = async (owner: Person): Promise<string> => {
-  const id = `connection-mailbox-${unique()}`;
+  const id = `connection-mailbox-${own()}`;
   const now = Date.now();
   await connectDb()
     .prepare(
@@ -58,7 +71,7 @@ const grantConnection = async (
   connectionId: string
 ): Promise<string> =>
   await requestGranted(idp, owner, {
-    ...outlook(app, `MAIL_${unique().toUpperCase()}`),
+    ...outlook(app, `MAIL_${own()}`),
     object: { type: "connection", connectionId },
   });
 
@@ -160,14 +173,14 @@ describe("sharing an App", () => {
     ]);
     const app = await newApp(owner);
     const mailbox = await mailboxOf(owner);
-    const gone = `connection-gone-${unique()}`;
+    const gone = `connection-gone-${own()}`;
     // More shared ones than connect answers for at once, which everyone
     // may read (an admin opened each to everyone), then the mailbox and
     // one connect never had.
     const now = Date.now();
     const shared = Array.from(
       { length: connectionOwnersMax + 1 },
-      () => `connection-shared-${unique()}`
+      () => `connection-shared-${own()}`
     );
     await connectDb().batch(
       shared.map((id) =>
@@ -282,7 +295,7 @@ describe("sharing an App", () => {
     const shared = await grantConnection(owner, app, mail.id);
     // An agent's permission names the App too, as its exports'.
     const { id: agents } = await admin.api.permissions.request({
-      subject: { type: "agent", agentId: `agent-${unique()}` },
+      subject: { type: "agent", agentId: `agent-${own()}` },
       object: { type: "app", appId: app },
       actions: ["read"],
       binding: "REPORT",
@@ -390,7 +403,7 @@ const grantStatement = (
     objectType,
     object,
     JSON.stringify(actions),
-    `GRANT_${unique().toUpperCase().replaceAll("-", "_")}`
+    `GRANT_${own()}`
   );
 
 /**
@@ -414,7 +427,7 @@ const grantRow = async (
  * Answers the workflow's ID.
  */
 const linked = async (a: string, b: string): Promise<string> => {
-  const workflow = `workflow_${unique().replaceAll("-", "")}`;
+  const workflow = `workflow_${own()}`;
   await env.DB.batch([
     grantStatement("app", a, "workflow", workflow, ["start"]),
     grantStatement("app", b, "workflow", workflow, ["start"]),
@@ -471,7 +484,7 @@ describe("sharing an App that reaches other Apps sealed", () => {
       personApi("builder"),
     ]);
     const app = await newApp(owner);
-    const ghost = `app_${unique().replaceAll("-", "")}`;
+    const ghost = `app_${own()}`;
     await linked(app, ghost);
 
     await expect(
@@ -498,7 +511,7 @@ const dangling = [
   [
     "a workflow it shares with an App that doesn't exist",
     async (app: string) => {
-      const ghost = `app_${unique().replaceAll("-", "")}`;
+      const ghost = `app_${own()}`;
       await linked(app, ghost);
       return `app:${ghost}`;
     },
@@ -689,10 +702,12 @@ describe("how far sharing follows Apps reaching each other", () => {
       }
     }
     const opened = async () =>
-      await owner.api.apps.get(chain[0] ?? "").then(
-        () => "opened",
-        (error: unknown) => z.object({ code: z.string() }).parse(error).code
-      );
+      await owner.api.apps
+        .get(chain[0] ?? "")
+        .then(() => "opened")
+        .catch(
+          (error: unknown) => z.object({ code: z.string() }).parse(error).code
+        );
     // No grant names teams: the owner opens their App, however deep.
     const before = await opened();
     // A grant at the far end names a team, the owner's own: what the walk
@@ -731,7 +746,7 @@ describe("sharing an App granted an independent workflow", () => {
       role: "user",
     });
     const mailbox = await mailboxOf(anna);
-    const workflow = `workflow_${unique().replaceAll("-", "")}`;
+    const workflow = `workflow_${own()}`;
     await grantRow("workflow", workflow, "connection", mailbox);
     await grantRow("app", starter, "workflow", workflow, ["start"]);
     await grantRow("app", follower, "workflow", workflow, ["read"]);
@@ -768,7 +783,7 @@ describe("sharing an App a trigger's workflow feeds", () => {
     // A connector trigger on Anna's mailbox starts a workflow that calls
     // `heard`: only the trigger holds a grant on the mailbox.
     const mailbox = await mailboxOf(anna);
-    const onMail = `workflow_${unique().replaceAll("-", "")}`;
+    const onMail = `workflow_${own()}`;
     const hearing = await storedTrigger("connector");
     await storedGrant(
       { type: "trigger", id: hearing },
@@ -849,7 +864,7 @@ describe("deciding many Apps at once past the walk's cap", () => {
       await linked(app, wide);
       const workflows = Array.from(
         { length: workflowsEach },
-        () => `workflow_${unique().replaceAll("-", "")}`
+        () => `workflow_${own()}`
       );
       // oxlint-disable-next-line no-await-in-loop -- one App at a time
       await env.DB.batch(
@@ -931,13 +946,7 @@ describe("deciding many Apps that reach one wide graph", () => {
     );
     await env.DB.batch(
       Array.from({ length: hubWorkflows }, () =>
-        grantStatement(
-          "app",
-          hub,
-          "workflow",
-          `workflow_${unique().replaceAll("-", "")}`,
-          ["read"]
-        )
+        grantStatement("app", hub, "workflow", `workflow_${own()}`, ["read"])
       )
     );
     // `medium` calls an App following fewer: it passes on its own, once
@@ -945,13 +954,7 @@ describe("deciding many Apps that reach one wide graph", () => {
     await linked(medium, wide);
     await env.DB.batch(
       Array.from({ length: workflowsEach }, () =>
-        grantStatement(
-          "app",
-          wide,
-          "workflow",
-          `workflow_${unique().replaceAll("-", "")}`,
-          ["read"]
-        )
+        grantStatement("app", wide, "workflow", `workflow_${own()}`, ["read"])
       )
     );
     const asked = [medium, small, ...bound].map((id) => appIdSchema.parse(id));

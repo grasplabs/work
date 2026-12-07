@@ -80,6 +80,56 @@ const workOf = (files: readonly ShardFile[]): number =>
   files.reduce((total, file) => total + costOf(file), 0);
 
 /**
+ * A project's files in a shard, as `shardSeconds` counts them: their work
+ * added up in the order they came, their longest, how many, and whether
+ * the first runs its files one after another.
+ */
+interface ProjectTally {
+  readonly work: number;
+  readonly longest: number;
+  readonly files: number;
+  readonly serial: boolean;
+}
+
+/** A shard's projects, in the order their first files came. */
+type Tallies = ReadonlyMap<string, ProjectTally>;
+
+/**
+ * `tallies` with `files` added, in their order: the same sums, to the last
+ * bit, as counting the shard's files and then `files` from the start.
+ */
+const tallyWith = (tallies: Tallies, files: readonly ShardFile[]): Tallies => {
+  const next = new Map(tallies);
+  for (const file of files) {
+    const cost = costOf(file);
+    const tally = next.get(file.project);
+    next.set(
+      file.project,
+      tally === undefined
+        ? { work: cost, longest: cost, files: 1, serial: file.serial }
+        : {
+            work: tally.work + cost,
+            longest: Math.max(tally.longest, cost),
+            files: tally.files + 1,
+            serial: tally.serial,
+          }
+    );
+  }
+  return next;
+};
+
+/** How long a shard of these projects takes (`shardSeconds`). */
+const secondsOfTallies = (tallies: Tallies): number => {
+  let total = 0;
+  for (const [name, { work, longest, serial }] of tallies) {
+    total +=
+      startOf(name) +
+      (serial ? work : Math.max(work / concurrentFiles, longest));
+  }
+  return total;
+};
+
+/**
  * How long a shard with `files` takes, roughly: its projects one after
  * another, each its start and then as long as its files run at once
  * (their work spread over the files a runner works through together, or
@@ -92,19 +142,8 @@ const workOf = (files: readonly ShardFile[]): number =>
  * two at once starve each other, such as the compiler's builds, each of
  * which starts Node, TypeScript and three bundles across the runner's CPUs.
  */
-export const shardSeconds = (files: readonly ShardFile[]): number => {
-  let total = 0;
-  for (const [name, own] of Map.groupBy(files, ({ project }) => project)) {
-    const work = workOf(own);
-    const longest = Math.max(...own.map(costOf));
-    total +=
-      startOf(name) +
-      (own[0]?.serial === true
-        ? work
-        : Math.max(work / concurrentFiles, longest));
-  }
-  return total;
-};
+export const shardSeconds = (files: readonly ShardFile[]): number =>
+  secondsOfTallies(tallyWith(new Map(), files));
 
 /**
  * A project whose files, run at once, take no longer than this goes to
@@ -112,19 +151,6 @@ export const shardSeconds = (files: readonly ShardFile[]): number => {
  * pools on each of them for a few seconds of tests.
  */
 export const wholeProjectSeconds = 2 * projectStartSeconds;
-
-/**
- * A file that takes at least this long runs on a shard of its own. Its
- * time is what it took beside a shard's other files, sharing the runner's
- * CPUs with them, and alone it takes a fraction of that: the new Brain's
- * leak test took 224 to 376 s beside 174 other files of core's, and 72 s
- * on a laptop alone, 159 s on a shard alone (November 2026). Counted as
- * running at that time beside others, it set the time every shard of its
- * group was filled up to, so they all slowed to it again, and one ran
- * past its step's timeout. At 100 s, 18 files of 42 shards ran alone, a
- * minute or more of each shard unused.
- */
-export const aloneSeconds = 120;
 
 /**
  * At most how many of a project's files share a shard, by project: memory,
@@ -163,52 +189,36 @@ const leastShardsOf = (files: readonly ShardFile[]): number =>
  * Whether `shard` can take `unit` without a project in it passing its cap
  * (`filesPerShard`).
  */
-const hasRoomFor = (
-  shard: readonly ShardFile[],
-  unit: readonly ShardFile[]
-): boolean =>
+const hasRoomFor = (shard: Tallies, unit: readonly ShardFile[]): boolean =>
   unit.every(({ project }) => {
     const cap = filesPerShard.get(project);
-    const of = (files: readonly ShardFile[]): number =>
-      files.filter((each) => each.project === project).length;
-    return cap === undefined || of(shard) + of(unit) <= cap;
+    return (
+      cap === undefined ||
+      (shard.get(project)?.files ?? 0) +
+        unit.filter((each) => each.project === project).length <=
+        cap
+    );
   });
 
-/** Whether `shard` is one file that takes `aloneSeconds` or longer, alone. */
-const isAlone = (shard: readonly ShardFile[]): boolean =>
-  shard.length === 1 && (shard[0]?.seconds ?? 0) >= aloneSeconds;
+/** How long the longest of `shards` takes: what more shards can shorten. */
+const slowestOf = (shards: readonly ShardFile[][]): number =>
+  Math.max(0, ...shards.map(shardSeconds));
 
 /**
- * How long the longest of `shards` takes, of those not a file alone
- * (`aloneSeconds`): what more shards can shorten.
- */
-const sharedSecondsOf = (shards: readonly ShardFile[][]): number =>
-  Math.max(0, ...shards.filter((shard) => !isAlone(shard)).map(shardSeconds));
-
-/**
- * `files` in the units the split places: a file of `aloneSeconds` or more
- * on its own, so it can run alone, then of the rest a small project's
- * files together (`wholeProjectSeconds`) and every other file on its own.
- * Grouped first, a small project's long file went with its short ones. A
- * project with a cap (`filesPerShard`) is never whole: its files place one
- * by one, so no shard takes more of them than the cap.
+ * `files` in the units the split places: a small project's files together
+ * (`wholeProjectSeconds`) and every other file on its own. A project with
+ * a cap (`filesPerShard`) is never whole: its files place one by one, so
+ * no shard takes more of them than the cap.
  */
 const unitsOf = (files: readonly ShardFile[]): ShardFile[][] => {
-  const long = files.filter(({ seconds }) => seconds >= aloneSeconds);
-  const projects = Map.groupBy(
-    files.filter(({ seconds }) => seconds < aloneSeconds),
-    ({ project }) => project
+  const projects = Map.groupBy(files, ({ project }) => project);
+  return [...projects].flatMap(([project, own]) =>
+    !filesPerShard.has(project) &&
+    workOf(own) / (own[0]?.serial === true ? 1 : concurrentFiles) <=
+      wholeProjectSeconds
+      ? [own]
+      : own.map((file) => [file])
   );
-  return [
-    ...long.map((file) => [file]),
-    ...[...projects].flatMap(([project, own]) =>
-      !filesPerShard.has(project) &&
-      workOf(own) / (own[0]?.serial === true ? 1 : concurrentFiles) <=
-        wholeProjectSeconds
-        ? [own]
-        : own.map((file) => [file])
-    ),
-  ];
 };
 
 /**
@@ -260,8 +270,6 @@ export const spreadOver = (
 ): ShardFile[][] => {
   const shards: ShardFile[][] = Array.from({ length: count }, () => []);
   const units = unitsOf(byFileKey(files));
-  // The shards the capped projects' files need, kept from long files alone.
-  const shared = leastShardsOf(files);
   const pinned = (unit: readonly ShardFile[]): boolean =>
     unit.some(runsInFirstShard);
   // Into the first shard whatever its cap (`hasRoomFor` not asked): no
@@ -274,30 +282,23 @@ export const spreadOver = (
     .toSorted(
       (a, b) => workOf(b) - workOf(a) || byKey(keyOfUnit(a), keyOfUnit(b))
     );
-  // Each long file to a shard of its own while enough are left for the
-  // rest (`aloneSeconds`), longest first.
-  const alone = new Set<number>();
-  const others = longestFirst.filter((unit) => {
-    const free = shards.findIndex((shard) => shard.length === 0);
-    const lone = isAlone(unit) && free !== -1 && alone.size + shared < count;
-    if (lone) {
-      shards[free]?.push(...unit);
-      alone.add(free);
-    }
-    return !lone;
-  });
-  for (const unit of others) {
+  // Each shard's projects and work so far, kept as files go in rather than
+  // counted again from all its files for every unit and shard: the same
+  // numbers, added in the same order.
+  const tallies = shards.map((shard) => tallyWith(new Map(), shard));
+  const works = shards.map(workOf);
+  for (const unit of longestFirst) {
     let best = -1;
     let bestSeconds = Number.POSITIVE_INFINITY;
     let bestWork = Number.POSITIVE_INFINITY;
-    for (const [index, shard] of shards.entries()) {
-      // A shard a long file was given alone, not one a long file happens
-      // to be the first in.
-      if (alone.has(index) || !hasRoomFor(shard, unit)) {
+    let bestTallies: Tallies = new Map();
+    for (const [index, shard] of tallies.entries()) {
+      if (!hasRoomFor(shard, unit)) {
         continue;
       }
-      const seconds = shardSeconds([...shard, ...unit]);
-      const work = workOf(shard);
+      const withUnit = tallyWith(shard, unit);
+      const seconds = secondsOfTallies(withUnit);
+      const work = works[index] ?? 0;
       if (
         seconds < bestSeconds ||
         (seconds === bestSeconds && work < bestWork)
@@ -305,16 +306,19 @@ export const spreadOver = (
         best = index;
         bestSeconds = seconds;
         bestWork = work;
+        bestTallies = withUnit;
       }
     }
-    // Never so with `count` at least `leastShardsOf(files)`: long files
-    // alone leave the capped projects that many shards, room for all.
+    // Never so with `count` at least `leastShardsOf(files)`: room for all
+    // of the capped projects' files.
     if (best === -1) {
       throw new Error(
         `${count} shards can't hold ${keyOfUnit(unit)} within its project's cap of files per shard.`
       );
     }
     shards[best]?.push(...unit);
+    tallies[best] = bestTallies;
+    works[best] = unit.reduce((total, file) => total + costOf(file), bestWork);
   }
   return shards;
 };
@@ -374,19 +378,16 @@ export const splitIntoShards = (
   );
   /**
    * The soonest a group's shards can end, however many: its longest
-   * unit's, of those that don't run alone.
+   * unit's.
    */
   const floorOf = new Map(
-    order.map((group) => [
-      group,
-      sharedSecondsOf(unitsOf(groups.get(group) ?? [])),
-    ])
+    order.map((group) => [group, slowestOf(unitsOf(groups.get(group) ?? []))])
   );
   for (let left = count - least; left > 0; left -= 1) {
     let slowest: number | undefined;
     let slowestSeconds = Number.NEGATIVE_INFINITY;
     for (const group of order) {
-      const seconds = sharedSecondsOf(shardsOf.get(group) ?? []);
+      const seconds = slowestOf(shardsOf.get(group) ?? []);
       const shortens = seconds > (floorOf.get(group) ?? 0);
       if (shortens && seconds > slowestSeconds) {
         slowest = group;

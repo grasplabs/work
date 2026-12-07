@@ -22,14 +22,6 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import {
-  addProjectMember,
-  createProject,
-  fileItem,
-  removeProject,
-  removeProjectMember,
-  unfileItem,
-} from "../src/projects.ts";
-import {
   createTriggerResource,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
@@ -565,63 +557,6 @@ describe("authority changing under a start", () => {
       deleted: "workflow.start_denied",
     });
   });
-
-  it("refuses a start decided through a project once its person, the workflow or the project is taken away", async () => {
-    const ada = await person("builder");
-    const [bob, cy, dee] = await Promise.all([
-      person("user"),
-      person("user"),
-      person("user"),
-    ]);
-    const workflow = await workflowOf(ada);
-    /** A project of Ada's, with `who` in it, the workflow shared with it. */
-    const sharedThrough = async (who: Person): Promise<string> => {
-      const { id } = await createProject(env, ada, { name: `P ${unique()}` });
-      await addProjectMember(env, ada, id, {
-        type: "person",
-        id: who.userId,
-        role: "user",
-      });
-      await fileItem(env, ada, id, {
-        item: { type: "workflow", id: workflow.id },
-        share: true,
-      });
-      return id;
-    };
-    const [takenOut, unfiled, deleted] = await Promise.all([
-      sharedThrough(bob),
-      sharedThrough(cy),
-      sharedThrough(dee),
-    ]);
-    // Each decided just before its own change: one change moves the
-    // workflow's generation for every start decided before it.
-    const bobs = await decide(personOf(bob), workflow.id, 1);
-    await removeProjectMember(env, ada, takenOut, {
-      type: "person",
-      id: bob.userId,
-    });
-    const afterTakenOut = await outcome(admitWorkflowStart(env, bobs));
-    const cys = await decide(personOf(cy), workflow.id, 1);
-    await unfileItem(env, ada, unfiled, { type: "workflow", id: workflow.id });
-    const afterUnfiled = await outcome(admitWorkflowStart(env, cys));
-    const dees = await decide(personOf(dee), workflow.id, 1);
-    await removeProject(env, ada, deleted);
-    const afterDeleted = await outcome(admitWorkflowStart(env, dees));
-
-    expect({
-      takenOut: afterTakenOut,
-      unfiled: afterUnfiled,
-      deleted: afterDeleted,
-      startsAgain: await outcome(
-        decideWorkflowStart(env, personOf(bob), workflow.id, request())
-      ),
-    }).toStrictEqual({
-      takenOut: "workflow.start_denied",
-      unfiled: "workflow.start_denied",
-      deleted: "workflow.start_denied",
-      startsAgain: "workflow.resource_unavailable",
-    });
-  });
 });
 
 describe("an agent starting a workflow", () => {
@@ -879,10 +814,11 @@ describe("a trigger starting a workflow", () => {
       workflow.id,
       greetingOf(undefined, "Version 3")
     );
-    const decidedBefore = await admitWorkflowStart(env, beforePublish).then(
-      () => "ok",
-      (error: unknown) => (isStaleRefusal(error) ? "stale" : String(error))
-    );
+    const decidedBefore = await admitWorkflowStart(env, beforePublish)
+      .then(() => "ok")
+      .catch((error: unknown) =>
+        isStaleRefusal(error) ? "stale" : String(error)
+      );
     const published = {
       decidedBefore,
       old: await outcome(startWorkflow(env, invoker, workflow.id, request(2))),
@@ -1251,6 +1187,9 @@ describe("a trigger starting a workflow", () => {
   });
 });
 
+const askPermission = async (by: Person, permission: PermissionRequest) =>
+  await outcome(requestPermission(env, by, permission, rolesOf(by)));
+
 describe("permissions of independent resources", () => {
   it("are asked for only by a subject's builders, and only for what it can use", async () => {
     const ada = await person("builder");
@@ -1262,31 +1201,29 @@ describe("permissions of independent resources", () => {
       config: await webhookConfig(),
     });
     const subject = { type: "workflow", workflowId: workflow.id } as const;
-    const ask = async (by: Person, permission: PermissionRequest) =>
-      await outcome(requestPermission(env, by, permission, rolesOf(by)));
     expect({
       // Bob builds neither: as if neither existed.
-      notBuilder: await ask(bob, startsOn(subject, workflow.id)),
-      notInWorkflow: await ask(
+      notBuilder: await askPermission(bob, startsOn(subject, workflow.id)),
+      notInWorkflow: await askPermission(
         bob,
         startsOn(
           { type: "agent", agentId: agentIdSchema.parse("agent-x") },
           workflow.id
         )
       ),
-      triggerReads: await ask(ada, {
+      triggerReads: await askPermission(ada, {
         subject: { type: "trigger", triggerId: trigger.id },
         object: { type: "workflow", workflowId: workflow.id },
         actions: ["read"],
         binding: "READS",
       }),
-      triggerConnects: await ask(ada, {
+      triggerConnects: await askPermission(ada, {
         subject: { type: "trigger", triggerId: trigger.id },
         object: { type: "connection", connectionId: "connection-mail" },
         actions: ["mail.send"],
         binding: "MAIL",
       }),
-      workflowPlatform: await ask(ada, {
+      workflowPlatform: await askPermission(ada, {
         subject,
         object: { type: "platform" },
         actions: ["statistics"],
@@ -1458,8 +1395,6 @@ describe("what code and triggers may learn and name", () => {
       workflowId: theirs.id,
       config: await webhookConfig(),
     });
-    const ask = async (by: Person, permission: PermissionRequest) =>
-      await outcome(requestPermission(env, by, permission, rolesOf(by)));
     // A trigger reaches nothing but a start, and a connector trigger its
     // own connection: said as such, not as what else it named.
     const triggerWrites: unknown = await refusal(
@@ -1478,7 +1413,7 @@ describe("what code and triggers may learn and name", () => {
     );
     expect({
       // Bob has a role in the object, none in the subject.
-      subjectNotBuilt: await ask(
+      subjectNotBuilt: await askPermission(
         bob,
         startsOn({ type: "workflow", workflowId: theirs.id }, shared.id)
       ),
@@ -1494,12 +1429,12 @@ describe("what code and triggers may learn and name", () => {
           rolesOf(ada)
         )
       ),
-      triggerElsewhere: await ask(
+      triggerElsewhere: await askPermission(
         ada,
         startsOn({ type: "trigger", triggerId: trigger.id }, shared.id)
       ),
       // Not a connector trigger: it hears no connection.
-      systemHears: await ask(ada, {
+      systemHears: await askPermission(ada, {
         subject: { type: "trigger", triggerId: trigger.id },
         object: {
           type: "connection",

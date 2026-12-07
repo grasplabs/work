@@ -1,11 +1,6 @@
 import { chatAskLimits, chatMakeLimits } from "@grasp-os/shared/chat";
-import type {
-  ChatMake,
-  ChatMessage,
-  ChatPlan,
-  ChatUpdate,
-} from "@grasp-os/shared/chat";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatMessage, ChatPlan, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -29,7 +24,7 @@ import { fakeProviderFor } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { startedChat, startedThrough } from "./started-chats.ts";
+import { startedChat } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
 
 // Making something new, in any chat (its threat model): the person says
@@ -41,9 +36,8 @@ import { connectDb } from "./test-env.ts";
 // started, by asking many at once or turn after turn; a plan out of
 // bounds kept as one; a part promised that needs a connection the person
 // hasn't got, built without it; Build it making more or less than the
-// plan lists, elsewhere than the chat's project, from another blueprint,
-// twice for one plan, from a plan the chat doesn't hold, or for someone
-// who doesn't build. The model provider is the one outside system, faked.
+// plan lists, from another blueprint, twice for one plan, from a plan the
+// chat doesn't hold, or for someone who doesn't build. The model provider is the one outside system, faked.
 
 const idp = mockIdp();
 
@@ -171,25 +165,14 @@ const madeBy = async (person: Person) => {
   };
 };
 
-/**
- * A chat of `builder`'s, "Make something" started with `make` when given,
- * whose agent proposed `plan`, then builds when asked.
- */
-const plannedChat = async (
-  builder: Person,
-  plan: ChatPlan,
-  started?: ChatMake
-) => {
+/** A chat of `builder`'s whose agent proposed `plan`, then builds when asked. */
+const plannedChat = async (builder: Person, plan: ChatPlan) => {
   const chats = await personalChatsOf(
     builder.userId,
     planStep(plan),
     says("It's ready to try.")
   );
-  const chat = await startedChat(
-    builder,
-    "Something new",
-    started === undefined ? {} : { make: started }
-  );
+  const chat = await startedChat(builder, "Something new");
   await make(builder, chat.id, "Keep track of the month-end close.");
   const messages = await messagesOf(chats.stub, chat.id, builder.userId);
   const planned = messages.findLast(
@@ -437,7 +420,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     const built = await builder.api.workflowResources.get(
       made.workflow?.id ?? ""
     );
-    const chatOf = async (subject: Subject) => {
+    const chatOf = async (subject: ChatSubject) => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };
@@ -540,48 +523,6 @@ describe("Make something", { timeout: 120_000 }, () => {
       others: false,
       madeBoth: true,
       inMade: false,
-    });
-  });
-
-  it("builds in the project the chat was started with, shared with everyone in it, and starts no such chat for someone who only uses the project", async () => {
-    const owner = await signedInApi(idp, "builder");
-    const other = await signedInApi(idp, "builder");
-    const { id: project } = await owner.api.projects.create({
-      name: `Close ${unique()}`,
-      description: "The month-end close",
-      icon: "coins",
-    });
-    // Someone who builds, but only uses the project.
-    await owner.api.projects.addMember(project, {
-      type: "person",
-      id: other.userId,
-      role: "user",
-    });
-    const started = { kind: "app", project } as const;
-    const { chat, callId } = await plannedChat(owner, pagePlan, started);
-    const refused = await outcome(
-      startedThrough(other.api.chats, "Something new", { make: started })
-    );
-
-    const made = await owner.api.chats.build(chat.id, {
-      plan: callId,
-      text: "Build it",
-      model,
-    });
-    await idle(owner, chat.id);
-    const { items } = await owner.api.projects.get(project);
-    const listed = await owner.api.chats.list();
-    const summary = await owner.api.chats.summary(chat.id);
-
-    expect({
-      items: items.map(({ type, id, sharedAs }) => ({ type, id, sharedAs })),
-      refused,
-      // Kept with the chat, as its list and its summary say.
-      kept: [listed.find(({ id }) => id === chat.id)?.make, summary.make],
-    }).toStrictEqual({
-      items: [{ type: "app", id: made.app?.id, sharedAs: "user" }],
-      refused: "role.forbidden",
-      kept: [started, started],
     });
   });
 
@@ -788,7 +729,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       Reflect.set(env, "CHAT_SESSIONS", sessions);
     }
     await idle(builder, chat.id);
-    const chatOf = async (subject: Subject) => {
+    const chatOf = async (subject: ChatSubject) => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };
@@ -808,15 +749,9 @@ describe("Make something", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keeps a workflow it made whose filing in the project fails, the chat the App's and the workflow's, and never makes either twice", async () => {
+  it("keeps the App it made when making the workflow then fails, the chat the App's, and never makes it twice", async () => {
     const owner = await signedInApi(idp, "builder");
-    const { id: project } = await owner.api.projects.create({
-      name: `Close ${unique()}`,
-      description: "The month-end close",
-      icon: "coins",
-    });
-    const started = { kind: "app", project } as const;
-    const { chat, callId, stub } = await plannedChat(owner, closePlan, started);
+    const { chat, callId, stub } = await plannedChat(owner, closePlan);
     const before = await madeBy(owner);
     const build = async () =>
       await owner.api.chats.build(chat.id, {
@@ -825,11 +760,10 @@ describe("Make something", { timeout: 120_000 }, () => {
         model,
       });
 
-    // The database refuses filing the workflow in the project, as a
-    // project removed or no longer theirs midway would, after the App.
-    const refusing = `refuse_filing_${unique().replaceAll("-", "_")}`;
+    // The database refuses the workflow, after the App was made.
+    const refusing = `refuse_workflow_${unique().replaceAll("-", "_")}`;
     await env.DB.prepare(
-      `CREATE TRIGGER ${refusing} BEFORE INSERT ON project_items WHEN NEW.project_id = '${project}' AND NEW.item_type = 'workflow' BEGIN SELECT RAISE(ABORT, 'refused'); END`
+      `CREATE TRIGGER ${refusing} BEFORE INSERT ON workflow_resources WHEN NEW.owner_id = '${owner.userId}' BEGIN SELECT RAISE(ABORT, 'refused'); END`
     ).run();
     let made: Awaited<ReturnType<typeof build>>;
     try {
@@ -840,28 +774,22 @@ describe("Make something", { timeout: 120_000 }, () => {
     const again = await outcome(build());
     const after = await madeBy(owner);
     const messages = await messagesOf(stub, chat.id, owner.userId);
-    const chatOf = async (subject: Subject) => {
-      const found = await owner.api.chats.forSubject(subject);
-      return found?.id;
-    };
+    const appChat = await owner.api.chats.forSubject({
+      kind: "app",
+      id: made.app?.id ?? "",
+    });
 
     expect({
       apps: after.apps.filter((id) => !before.apps.includes(id)),
       workflows: after.workflows.filter((id) => !before.workflows.includes(id)),
       said: messages.findLast(({ role }) => role === "user"),
-      chats: [
-        await chatOf({ kind: "app", id: made.app?.id ?? "" }),
-        await chatOf({ kind: "workflow", id: made.workflow?.id ?? "" }),
-      ],
+      chat: appChat?.id,
       again,
     }).toMatchObject({
       apps: [made.app?.id],
-      workflows: [made.workflow?.id],
-      said: {
-        text: "Build it",
-        built: { plan: callId, app: made.app, workflow: made.workflow },
-      },
-      chats: [chat.id, chat.id],
+      workflows: [],
+      said: { text: "Build it", built: { plan: callId, app: made.app } },
+      chat: chat.id,
       again: "agent.plan_not_found",
     });
   });

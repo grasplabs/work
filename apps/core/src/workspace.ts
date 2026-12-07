@@ -9,7 +9,6 @@ import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
-  ChatSearchOptions,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -26,7 +25,7 @@ import {
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
   and,
   asc,
@@ -36,8 +35,6 @@ import {
   gt,
   inArray,
   lte,
-  ne,
-  or,
   isNotNull,
   isNull,
   sql,
@@ -115,14 +112,9 @@ const newChatIdSchema = z
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({
-  makeKind,
-  makeProject,
-}: Pick<Chat, "makeKind" | "makeProject">): ChatMake | null => {
+const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): ChatMake | null => {
   const kind = chatPlanKinds.find((each) => each === makeKind);
-  return kind === undefined
-    ? null
-    : { kind, ...(makeProject === null ? {} : { project: makeProject }) };
+  return kind === undefined ? null : { kind };
 };
 
 /** What a chat's row in its person's list is read from (`#summaryOf`). */
@@ -132,7 +124,6 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
-  makeProject: chats.makeProject,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
   lastAnswerId: chats.lastAnswerId,
@@ -249,26 +240,6 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
 
-/**
- * Which of a person's chats a read narrows to: those archived, or with
- * `false` the rest (both when left out); those filed in `project`; those
- * not filed in `notInProject`, which the person could add to it.
- */
-const narrowedTo = ({
-  archived,
-  project,
-  notInProject,
-}: ChatSearchOptions & Pick<ChatListOptions, "project">) => {
-  const shelved = archived === true ? isNotNull(chats.archivedAt) : undefined;
-  return and(
-    archived === false ? isNull(chats.archivedAt) : shelved,
-    project === undefined ? undefined : eq(chats.projectId, project),
-    notInProject === undefined
-      ? undefined
-      : or(isNull(chats.projectId), ne(chats.projectId, notInProject))
-  );
-};
-
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
@@ -384,14 +355,8 @@ export class Workspace extends CoreObject {
    * one only in a title. One found only with what was said carries where
    * it was said, as the chat's own object reads it (`#saidAround`).
    * Refused (`agent.search_unavailable`) where the index can't be made.
-   * Only among those `options` names (`narrowedTo`), before the most is
-   * taken.
    */
-  async searchChats(
-    personId: string,
-    query: string,
-    options: ChatSearchOptions = {}
-  ): Promise<ChatSearchHit[]> {
+  async searchChats(personId: string, query: string): Promise<ChatSearchHit[]> {
     const words = searchWordsOf(query);
     if (words.length === 0) {
       return [];
@@ -402,7 +367,7 @@ export class Workspace extends CoreObject {
     const rows = this.#db
       .select(summaryColumns)
       .from(chats)
-      .where(and(shownInGrasp(personId), narrowedTo(options)))
+      .where(shownInGrasp(personId))
       .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));
@@ -466,8 +431,8 @@ export class Workspace extends CoreObject {
    * from the start, audited so, when the run's App is. All in the same
    * transaction: no turn can read the report before the chat carries it.
    *
-   * Started by "Make something" (`make`), it keeps what it came to make,
-   * and the project Build it makes it in. A conversation in a chat app is
+   * Started by "Make something" (`make`), it keeps what it came to make.
+   * A conversation in a chat app is
    * no chat (channel-conversation.ts), so every chat here came through
    * Grasp's own app.
    *
@@ -533,7 +498,6 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
-          makeProject: make?.project ?? null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
@@ -664,8 +628,6 @@ export class Workspace extends CoreObject {
       | "chat.renamed"
       | "chat.archived"
       | "chat.unarchived"
-      | "chat.filed"
-      | "chat.unfiled"
       | "chat.answer_rated"
       | "chat.deleted"
       | "chat.moved"
@@ -1181,16 +1143,14 @@ export class Workspace extends CoreObject {
    * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
    * order (`listOrder`): at most `chatListPage`, from the start or after
    * `before`. Those they archived only with `archived`, and then only
-   * those; with `project`, only those they filed in it; with
-   * `notInProject`, only those not filed in it. Read by the
-   * index on the list's order, so a page costs its rows, however many
+   * those. Read by the index on the list's order, so a page costs its rows, however many
    * chats there are: SQLite plans the page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
    * the index's order, with no sort.
    */
   chats(
     personId: string,
-    { archived = false, before, ...filed }: ChatListOptions = {}
+    { archived = false, before }: ChatListOptions = {}
   ): ChatSummary[] {
     return this.#db
       .select(summaryColumns)
@@ -1198,7 +1158,7 @@ export class Workspace extends CoreObject {
       .where(
         and(
           shownInGrasp(personId),
-          narrowedTo({ archived, ...filed }),
+          archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
           before === undefined
             ? undefined
             : sql`(${chats.lastAt}, ${chats.id}) < (${Date.parse(before.lastAt)}, ${before.id})`
@@ -1567,7 +1527,7 @@ export class Workspace extends CoreObject {
    */
   subjectChat(
     personId: string,
-    subject: Subject,
+    subject: ChatSubject,
     drafted: readonly string[]
   ): ChatSummary | null {
     const chat = this.#db
@@ -1606,43 +1566,6 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Files `personId`'s own chat in project `project`, or takes it out of
-   * the one it is in (`null`), audited as `by`'s; nothing, and no event,
-   * where it is so already. A chat moved from one project straight to
-   * another records the one it came `from` too. Whether they may put it
-   * in that project is the caller's to check (`ChatsRpc.setProject`).
-   */
-  setChatProject(
-    chatId: unknown,
-    personId: string,
-    project: string | null,
-    by: AuditActor
-  ): void {
-    const chat = this.#graspChat(chatId, personId);
-    if (chat.projectId === project) {
-      return;
-    }
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .update(chats)
-        .set({ projectId: project })
-        .where(eq(chats.id, chat.id))
-        .run();
-      if (project === null) {
-        this.#outboxed(by, "chat.unfiled", chat.id, {
-          project: chat.projectId,
-        });
-      } else {
-        this.#outboxed(by, "chat.filed", chat.id, {
-          project,
-          ...(chat.projectId === null ? {} : { from: chat.projectId }),
-        });
-      }
-    });
-    this.#deliverAudit();
-  }
-
-  /**
    * Archives `personId`'s own chat, out of their list, or brings it back
    * (`archived` false), audited as `by`'s; nothing, and no event, where it
    * is so already. Nothing else about the chat changes: it opens and takes
@@ -1664,13 +1587,10 @@ export class Workspace extends CoreObject {
         .set({ archivedAt: archived ? new Date() : null })
         .where(eq(chats.id, chat.id))
         .run();
-      // With the project it is filed in then, null for none: the record
-      // shows it after the chat is moved or taken out.
       this.#outboxed(
         by,
         archived ? "chat.archived" : "chat.unarchived",
-        chat.id,
-        { project: chat.projectId }
+        chat.id
       );
     });
     this.#deliverAudit();

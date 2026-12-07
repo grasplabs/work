@@ -9,15 +9,17 @@
  *   Access application, one expired (a token replayed past its life), one
  *   naming no person, or none at all, answered anyway, or reading an
  *   account before it is refused;
- * - an act for such a token done anyway, or one done as someone else
+ * - an act for such a token done anyway, or for a token of the admin's
+ *   MCP application, which Access forwards for an outside MCP client's
+ *   sign-in and which only reads the grid, or one done as someone else
  *   than the token names, whatever the command says;
  * - a query or command of no kind, or a smuggled one (`__proto__`),
  *   reaching a reader or actor;
  * - the token-free directory changing something, or telling more than who
  *   the organizations are; the token-free notice doing anything but tell
  *   pages a topic;
- * - a page's socket opened without a token that verifies, or anything
- *   else asked of its `fetch`.
+ * - a page's socket opened without a token of the admin's pages that
+ *   verifies, or anything else asked of its `fetch`.
  *
  * Nothing but the admin can call it at all: it has no route and no
  * workers.dev address, and only the admin's wrangler.jsonc binds it
@@ -88,6 +90,20 @@ const eventCount = async (): Promise<number> => {
   return events.length;
 };
 
+/** What the deployer's `fetch` answers `path` with `token`, as an upgrade unless `upgrade` is false. */
+const ask = async (path: string, token: string, upgrade = true) => {
+  const headers = new Headers({ "cf-access-jwt-assertion": token });
+  if (upgrade) {
+    headers.set("upgrade", "websocket");
+  }
+  const response = await deployer.fetch(
+    new Request(`https://deployer.internal${path}`, { headers })
+  );
+  response.webSocket?.accept();
+  response.webSocket?.close();
+  return response.status;
+};
+
 describe("the deployer's interface", () => {
   useStoreSecrets({ deployer: deployerToken });
   beforeEach(async () => {
@@ -106,6 +122,38 @@ describe("the deployer's interface", () => {
     });
 
     expect(read).toMatchObject({ answer: { state: "in_sync" } });
+  });
+
+  it("reads the grid alone for a token of the admin's MCP, from an outside MCP client's sign-in, refusing every other read before reading anything", async () => {
+    const acme = await liveClient();
+    const token = await accessJwt(email, { application: "mcp" });
+    const askedBefore = cloudflare.coreRequests().length;
+
+    const grid = await deployer.read(token, {
+      kind: "grid",
+      clientId: acme.clientId,
+    });
+    const others = await Promise.all(
+      [
+        { kind: "drift", clientId: acme.clientId },
+        { kind: "setup", clientId: acme.clientId },
+        { kind: "mail", clientId: acme.clientId },
+        { kind: "teamsPackage", clientId: acme.clientId },
+        { kind: "offboarded" },
+        // A query of no shape is refused for the token first, as any.
+        { kind: "nope" },
+      ].map(async (query) => await deployer.read(token, sent(query)))
+    );
+
+    expect({
+      grid,
+      others,
+      asked: cloudflare.coreRequests().length - askedBefore,
+    }).toMatchObject({
+      grid: { answer: [{ id: acme.clientId }] },
+      others: others.map(() => ({ refused: "unverified_token" })),
+      asked: 0,
+    });
   });
 
   it("refuses a read for a token another team signed, for another application, expired, naming no person, or none, reading nothing first", async () => {
@@ -165,11 +213,12 @@ describe("the deployer's interface", () => {
     });
   });
 
-  it("refuses an act for a token another team signed, for another application, expired, naming no person, or none, changing nothing", async () => {
+  it("refuses an act for a token another team signed, for another application or the admin's MCP's, expired, naming no person, or none, changing nothing", async () => {
     const added = await addedClient();
     const tokens = [
       await accessJwt(email, { stranger: true }),
       await accessJwt(email, { claims: { aud: ["another-access-app"] } }),
+      await accessJwt(email, { application: "mcp" }),
       await accessJwt(email, { expiresIn: -60 }),
       await accessJwt(email, { claims: { email: "" } }),
       "",
@@ -281,21 +330,8 @@ describe("the deployer's interface", () => {
     });
   });
 
-  it("opens a page's socket only for a WebSocket upgrade to /live whose token verifies, and refuses anything else asked of it", async () => {
+  it("opens a page's socket only for a WebSocket upgrade to /live whose token of the admin's pages verifies, and refuses anything else asked of it", async () => {
     const valid = await accessJwt(email);
-    /** What the deployer's `fetch` answers `path` with `token`, as an upgrade unless `upgrade` is false. */
-    const ask = async (path: string, token: string, upgrade = true) => {
-      const headers = new Headers({ "cf-access-jwt-assertion": token });
-      if (upgrade) {
-        headers.set("upgrade", "websocket");
-      }
-      const response = await deployer.fetch(
-        new Request(`https://deployer.internal${path}`, { headers })
-      );
-      response.webSocket?.accept();
-      response.webSocket?.close();
-      return response.status;
-    };
 
     const statuses = {
       verified: await ask("/live", valid),
@@ -303,6 +339,10 @@ describe("the deployer's interface", () => {
       anotherApplication: await ask(
         "/live",
         await accessJwt(email, { claims: { aud: ["another-access-app"] } })
+      ),
+      mcpApplication: await ask(
+        "/live",
+        await accessJwt(email, { application: "mcp" })
       ),
       expired: await ask("/live", await accessJwt(email, { expiresIn: -60 })),
       none: await ask("/live", ""),
@@ -314,6 +354,7 @@ describe("the deployer's interface", () => {
       verified: 101,
       forged: 403,
       anotherApplication: 403,
+      mcpApplication: 403,
       expired: 403,
       none: 403,
       notAnUpgrade: 403,

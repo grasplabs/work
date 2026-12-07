@@ -4,6 +4,7 @@ import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
+import { sharedDriveItems } from "./drive-items.ts";
 import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
@@ -98,6 +99,9 @@ const googleAuth = auth.oauth2({
     },
   },
   grant: "account",
+  // Its Brain items name the account by the address its verified sign-in
+  // gives, as core names people in the reader lists it copies.
+  ownReader: "address",
   tenant: "domain",
   params: { access_type: "offline", prompt: "consent", hd: "{tenant}" },
   idToken: {
@@ -163,6 +167,45 @@ const googleAuth = auth.oauth2({
       ],
     },
   },
+  // Each with an OAuth client of its own: Google revokes the whole grant of
+  // an account and client whichever of its tokens is revoked, so
+  // disconnecting either never disconnects the same admin's Gmail.
+  extraGrants: {
+    // The directory's (GRA-369), through the Admin SDK, which only a
+    // Workspace admin's account reads: its users, and nothing of Gmail or
+    // Drive. For any organization it signs in any account, held to the
+    // Workspace its hosted domain (`hd`, never a personal account's) names;
+    // the suite's own sign-in, and the documents', stay held to the domain
+    // the flow names.
+    directory: {
+      scopes: {
+        openid: "Sign in",
+        email: "Your address",
+        profile: "Your name",
+        [googleScope("admin.directory.user.readonly")]:
+          "Read who works in your organization",
+      },
+      requires: [googleScope("admin.directory.user.readonly")],
+      anyTenant: {
+        at: "",
+        claim: "hd",
+        params: { access_type: "offline", prompt: "select_account consent" },
+      },
+    },
+    // The documents' (GRA-370): Drive's files, read only, and nothing of
+    // Gmail or the calendar. Google's Picker, which grants only the files
+    // picked (`drive.file`), would need the token in the browser, and
+    // tokens stay in connect; so connect lists the folders, read only.
+    documents: {
+      scopes: {
+        openid: "Sign in",
+        email: "Your address",
+        profile: "Your name",
+        [googleScope("drive.readonly")]: "Read the files you can open",
+      },
+      requires: [googleScope("drive.readonly")],
+    },
+  },
 });
 
 /**
@@ -209,6 +252,9 @@ export default withNativeSyncs(
       ...sheetsTools,
       ...draftTools,
     },
+    // The picked shared drives on the declared sync, beside their native
+    // sync until GRA-2311's cutover (drive-items.ts).
+    events: { "shared-drives-declared": sharedDriveItems },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]
 );

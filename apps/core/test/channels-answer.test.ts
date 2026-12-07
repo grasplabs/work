@@ -11,6 +11,7 @@ import { DeliveryMarks } from "../src/delivery-marks.ts";
 import { keptAnswersOf, pausedReply, readApiStep, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { unique } from "./sign-in.ts";
 import {
@@ -27,6 +28,7 @@ import {
   refusedIn,
   retriedUntil,
   teamsConversationOf,
+  throttles,
   turnOverIn,
   watched,
 } from "./teams-door.ts";
@@ -67,6 +69,38 @@ const answersIn = async (conversation: string): Promise<string[]> => {
   );
 };
 
+/** A conversation's delivery mark (delivery-marks.ts), as far as the tests here read it. */
+const markSchema = z.looseObject({ at: z.number() });
+
+/**
+ * Sets the time `object`'s retry of a refused post waits for an hour
+ * ahead, a wait the test holds rather than core's own short pause: set
+ * again after its alarm ran out the delivery under way, should a try
+ * Teams refused meanwhile have set a time of its own.
+ */
+const retryAhead = async (
+  object: Awaited<ReturnType<typeof teamsConversationOf>>["object"]
+): Promise<void> => {
+  for (let round = 1; round <= 50; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one round after another
+    const held = await runInDurableObject(object, async (instance, state) => {
+      const at = Date.now() + 60 * 60_000;
+      const mark = markSchema.parse(state.storage.kv.get("delivery:posts"));
+      state.storage.kv.put("delivery:posts", { ...mark, at });
+      // The delivery under way, if any, goes first.
+      await instance.alarm();
+      const now = markSchema.parse(state.storage.kv.get("delivery:posts"));
+      return now.at === at;
+    });
+    if (held) {
+      return;
+    }
+  }
+  throw new Error(
+    "Expected delivery to try Teams no more before the time its retry waits for"
+  );
+};
+
 /** A paragraph of `words`, a third of what one Teams message takes. */
 const part = (words: string): string => `${words}. `.repeat(300).trim();
 
@@ -88,6 +122,16 @@ const turnOver = async (
     expect(kept.flat().join("\n")).toContain(said);
   });
   return object;
+};
+
+// Each answer, by its words: not the thumbs that follow a streamed one.
+const answersSaid = async (conversation: string) => {
+  const answers = await answersIn(conversation);
+  return answers.flatMap((answer) =>
+    ["Hi, Ann.", "Hi, Bo.", "Still here."].filter((text) =>
+      answer.includes(text)
+    )
+  );
 };
 
 describe("a member's question", setUpTime, () => {
@@ -134,20 +178,11 @@ describe("a member's question", setUpTime, () => {
     expect(annChats).toHaveLength(1);
     expect(boChats).toHaveLength(1);
     expect(annChats[0]?.id).not.toBe(boChats[0]?.id);
-    // Each answer, by its words: not the thumbs that follow a streamed one.
-    const said = async (conversation: string) => {
-      const answers = await answersIn(conversation);
-      return answers.flatMap((answer) =>
-        ["Hi, Ann.", "Hi, Bo.", "Still here."].filter((text) =>
-          answer.includes(text)
-        )
-      );
-    };
-    await expect(said(ann.teams.conversation)).resolves.toStrictEqual([
+    await expect(answersSaid(ann.teams.conversation)).resolves.toStrictEqual([
       "Hi, Ann.",
       "Still here.",
     ]);
-    await expect(said(bo.teams.conversation)).resolves.toStrictEqual([
+    await expect(answersSaid(bo.teams.conversation)).resolves.toStrictEqual([
       "Hi, Bo.",
     ]);
   });
@@ -378,6 +413,11 @@ const cardTextsIn = async (conversation: string): Promise<string[]> => {
 /** Where a card's text would still read as an inline link or a definition. */
 const linkForm = /\]\(|\]:/u;
 
+const readAnswers = async (conversation: string) => {
+  const texts = await cardTextsIn(conversation);
+  return texts.filter((text) => text.startsWith("Read"));
+};
+
 describe("a member's answer with links the model wrote", setUpTime, () => {
   it("is only ever a card showing them as written, every link form broken, in a private chat and a group chat, and kept as written", async () => {
     const ann = await member(idp, says(attacks), says(attacks));
@@ -387,13 +427,9 @@ describe("a member's answer with links the model wrote", setUpTime, () => {
     await post(messageFrom(ann.teams, { text: "How does leave work?" }));
     await post(mentionIn(ann.teams, group, "How does leave work?"));
 
-    const answers = async (conversation: string) => {
-      const texts = await cardTextsIn(conversation);
-      return texts.filter((text) => text.startsWith("Read"));
-    };
     const [inPrivate, inGroup] = [
-      await answers(ann.teams.conversation),
-      await answers(group),
+      await readAnswers(ann.teams.conversation),
+      await readAnswers(group),
     ];
     const activities = [
       ...(await activitiesIn(ann.teams.conversation)),
@@ -484,65 +520,15 @@ describe("a post Teams or Slack refuses", () => {
 });
 
 describe("a member's answer Teams throttles", setUpTime, () => {
-  it("waits out Teams' retryAfter, a message in between posting nothing early, then posts both answers once, in order", async () => {
-    const first = `First answer ${unique()}.`;
-    const second = `Second answer ${unique()}.`;
-    const person = await member(idp, says(first), says(second));
-    const { conversation } = person.teams;
-    await failsOnce(conversation, first, 429);
-
-    const asked = await handOver(
-      messageFrom(person.teams, { text: "What is the first thing?" })
-    );
-    await vi.waitFor(
-      async () => {
-        const { refused } = await reached(conversation);
-        expect(refused).toContain(first);
-      },
-      { timeout: 20_000, interval: 50 }
-    );
-    const later = await handOver(
-      messageFrom(person.teams, { text: "And the second thing?" })
-    );
-    // Its own turn answered it meanwhile.
-    await vi.waitFor(
-      () => {
-        expect(person.provider.requests.length).toBeGreaterThanOrEqual(2);
-      },
-      { timeout: 20_000, interval: 50 }
-    );
-    const before = await answersIn(conversation);
-    const early = before.filter(
-      (answer) => answer.includes(first) || answer.includes(second)
-    );
-    const { object } = await teamsConversationOf(
-      person.userId,
-      { kind: "direct" },
-      conversation
-    );
-    await retriedUntil(object, async () => {
-      const shown = await answersIn(conversation);
-      expect(shown.some((answer) => answer.includes(second))).toBeTruthy();
-    });
-    await Promise.all([asked.settled(), later.settled()]);
-
-    const after = await answersIn(conversation);
-    const shown = after.join("\n");
-    expect({
-      early,
-      first: shown.split(first).length - 1,
-      second: shown.split(second).length - 1,
-      inOrder: shown.indexOf(first) < shown.indexOf(second),
-    }).toStrictEqual({ early: [], first: 1, second: 1, inOrder: true });
-  });
-
   it("posts an answer given while a retry was under way, asked for after one asked for while it waited", async () => {
     const first = `First answer ${unique()}.`;
     const second = `Second answer ${unique()}.`;
     const third = `Third answer ${unique()}.`;
     const person = await member(idp, says(first), says(second), says(third));
     const { conversation } = person.teams;
-    await failsOnce(conversation, first, 429);
+    // Teams throttles the first answer until let go: however often core
+    // tries it again meanwhile, nothing is posted before the retry below.
+    const teams = await throttles(conversation, first);
     // Each ask for delivery, counted; told by flags, the object runs in
     // its own context.
     const flags = { asks: 0, armed: false, held: false, released: false };
@@ -590,7 +576,10 @@ describe("a member's answer Teams throttles", setUpTime, () => {
       { kind: "direct" },
       conversation
     );
-    // Answered while the refused post waits: asked for, nothing posted.
+    await retryAhead(object);
+    const { refused: refusedBefore } = await reached(conversation);
+    // Answered while the refused post waits: asked for, and Teams not
+    // tried before the time its retry waits for.
     const before = flags.asks;
     const next = await handOver(
       messageFrom(person.teams, { text: "And the second thing?" })
@@ -599,17 +588,37 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     await vi.waitFor(() => {
       expect(flags.asks).toBeGreaterThan(before);
     });
-    // The retry's time come, without waiting it out.
+    // Its turn settled, with delivery asked for as it did
+    // (`AgentConversation`'s `show`); then every delivery asked for by
+    // then goes before its alarm's own (`#delivering`), and Teams has
+    // refused all they tried.
+    await vi.waitFor(async () => {
+      const settled = await runInDurableObject(object, (instance: object) => {
+        const { shown } = z
+          .object({ shown: z.object({ running: z.boolean().optional() }) })
+          .parse(Reflect.get(objectIn(instance), "conversation"));
+        return shown.running === false;
+      });
+      expect(settled).toBeTruthy();
+    });
+    await runInDurableObject(object, async (instance) => {
+      await instance.alarm();
+    });
+    const { refused: refusedAfter } = await reached(conversation);
+    const triedEarly = refusedAfter.length - refusedBefore.length;
+    // Only a try Teams takes reads how far the transcript went: armed
+    // first, the next try Teams takes waits there.
+    flags.armed = true;
+    await teams.letGo();
+    // The retry's time come, without waiting it out: nothing tried
+    // since the count, the next try is this one.
     await runInDurableObject(
       object,
       (_: unknown, state: DurableObjectState) => {
-        const mark = z
-          .record(z.string(), z.unknown())
-          .parse(state.storage.kv.get("delivery:posts"));
+        const mark = markSchema.parse(state.storage.kv.get("delivery:posts"));
         state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
       }
     );
-    flags.armed = true;
     const woken = runDurableObjectAlarm(object);
     await vi.waitFor(() => {
       expect(flags.held).toBeTruthy();
@@ -637,13 +646,20 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     const answers = await answersIn(conversation);
     const shown = answers.join("\n");
     expect({
+      triedEarly,
       first: shown.split(first).length - 1,
       second: shown.split(second).length - 1,
       third: shown.split(third).length - 1,
       inOrder:
         shown.indexOf(first) < shown.indexOf(second) &&
         shown.indexOf(second) < shown.indexOf(third),
-    }).toStrictEqual({ first: 1, second: 1, third: 1, inOrder: true });
+    }).toStrictEqual({
+      triedEarly: 0,
+      first: 1,
+      second: 1,
+      third: 1,
+      inOrder: true,
+    });
   });
 
   it("posts an answer given while the rest of a long one waited out Teams, after that rest", async () => {

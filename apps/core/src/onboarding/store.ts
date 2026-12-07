@@ -201,7 +201,7 @@ import {
   voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
-import { CoreObject, objectNamed, withOwnObject } from "../durable-objects.ts";
+import { CoreObject, withOwnObject } from "../durable-objects.ts";
 import {
   emailHashOf,
   erasedEmailsAmong,
@@ -212,6 +212,7 @@ import {
   deliverMail,
   dropMailAbout,
   mailAbout,
+  mailsByAbout,
   mailState,
   mailWaitsForLimit,
   releaseHeld,
@@ -252,6 +253,12 @@ import type { CompanyTeam } from "./company-teams.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
+import {
+  isLinkAccount,
+  linkAccountPrefix,
+  linkCallerFor,
+  linkOpenEnabled,
+} from "./interview-caller.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -279,7 +286,7 @@ import type { InterviewState, TeamCount } from "./rules.ts";
 import { SourcesFallError } from "./sources-fall.ts";
 import type { FallingSource, SourceRemover } from "./sources-fall.ts";
 import { interviewBrief, setupView } from "./stephen-setup.ts";
-import { onboardingStoreName } from "./store-name.ts";
+import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
@@ -306,7 +313,15 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 // - A link opening what isn't its own (GRA-287, GRA-1790, links.ts): the
 //   store is given only the hash of a link's secret and the account signed
 //   in, and opens one person's interview for the one account it belongs
-//   to: the first whose verified address it was sent to (`#heldAt`).
+//   to: the first whose verified address it was sent to (`#heldAt`). On a
+//   staging test company only, where a link's secret alone opens it
+//   (interview-caller.ts `linkOpenEnabled`), the link's own account opens
+//   it too (`#openByLink`), once opened by its secret, and every other check
+//   below holds as ever. That account is nobody's: it never takes a link
+//   from a person's account, opens nothing once the store's own env no
+//   longer lets it, leaves the link for its person to take by their
+//   verified address, puts nothing in a personal Brain, and is erased
+//   with the entry (`isLinkAccount`).
 //   What each person does on their link is in the onboarding's own log,
 //   which only staff read, never in the audit log, which the company's
 //   admin reads: what someone does with what they said is theirs. A
@@ -523,15 +538,6 @@ const rosterErasurePrefix = "roster_erasure_owed:";
  */
 const kickoffErasurePrefix = "kickoff_erasure_owed:";
 
-/**
- * The onboarding's object: within its own work (its hooks,
- * `OnboardingHooks`), the object itself, in process (durable-objects.ts
- * `objectNamed`).
- */
-export const onboardingStore = (
-  env: Pick<Env, "ONBOARDING" | "DURABLE_OBJECT_JURISDICTION">
-) => objectNamed(env, env.ONBOARDING, storeName);
-
 /** What the audit log names as acted on. */
 const target = { type: "onboarding", id: storeName } as const;
 
@@ -739,6 +745,33 @@ const gonePrefix = "gone:";
 /** How long after a purge of the brain failed it is tried again. */
 const purgeRetryMs = 60 * 1000;
 
+/**
+ * Someone's latest mail, when it failed for good, for staff: which, why
+ * and when, from their mails, the newest first. A mail sent or still
+ * queued since means it isn't, unless it is their link that failed: the
+ * company's admin is told of that (`#linkMailFailed`) until it goes, so
+ * staff see it too, to send it again, though a reminder reached them since.
+ */
+const failedMailIn = (mails: readonly MailState[]): FailedMail | null => {
+  const [latest] = mails;
+  const link = mails.find(({ key }) => key.startsWith("link/"));
+  let failed: MailState | undefined;
+  if (latest?.state === "failed") {
+    failed = latest;
+  } else if (link?.state === "failed") {
+    failed = link;
+  }
+  if (failed === undefined) {
+    return null;
+  }
+  const [kind] = failed.key.split("/");
+  return {
+    kind: kind === "reminder" ? "reminder" : "link",
+    reason: failed.reason,
+    at: failed.settledAt ?? failed.queuedAt,
+  };
+};
+
 /** What the reminder rule (`owesReminder`) reads of one person. */
 interface ReminderFacts {
   /** Their team isn't off and they aren't away (`takingPart`). */
@@ -853,6 +886,20 @@ const drawRetryMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
  */
 const mapRetryLaterMs = 6 * 60 * 60_000;
 const mapRetriesLater = 8;
+/** How long a team's intake is claimed (`#intakeDue`): past the 15 minutes an alarm may run. */
+const intakeClaimMs = 20 * 60_000;
+/**
+ * How long a team's intake waits after its `tries`-th try failed, as a
+ * map does (`drawNext`): soon at first, then every few hours for two
+ * days; none once they are used, and it is given up until the team agrees
+ * to something new. An outage of the provider longer than half an hour
+ * dropped every team's intake.
+ */
+const intakeRetryMs = (tries: number): number | undefined =>
+  drawRetryMs[tries - 1] ??
+  (tries <= drawRetryMs.length + mapRetriesLater ? mapRetryLaterMs : undefined);
+/** Most tries a team's intake gets (`intakeRetryMs`), cut off or failed. */
+const intakeTriesMax = drawRetryMs.length + mapRetriesLater + 1;
 /** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
 const proposeClaimMs = 5 * 60_000;
 /** When a proposal given up is due: never. */
@@ -1150,6 +1197,16 @@ const interviewDueSql = `CASE WHEN l.user_id IS NULL OR l.erased_at IS NOT NULL 
   || '|' || coalesce((SELECT p.withdrawn_at FROM participations p WHERE p.person = l.person), '-')
   || '|' || (SELECT count(*) || ':' || coalesce(max(a.at), '') FROM approvals a WHERE a.person = l.person)
   END`;
+
+/**
+ * A link no person's account holds: none, or only its own (a link's
+ * secret alone, `isLinkAccount`). Mail sent with it still says where it
+ * went, so its person can take it by that address.
+ */
+const unownedLink = or(
+  isNull(links.account),
+  like(links.account, `${linkAccountPrefix}%`)
+);
 
 /** A drawing as the store keeps it; null when there is none. */
 const drawingOf = (stored: string | null): DrawnWork | null =>
@@ -1857,7 +1914,7 @@ export class Onboarding extends CoreObject {
         return null;
       }
       const before = this.#roster();
-      const { removed, erased } = this.#writeRoster(roster, fresh, {
+      const { removed, erased, forgetting } = this.#writeRoster(roster, fresh, {
         late: false,
         minted,
         hashes,
@@ -1879,7 +1936,7 @@ export class Onboarding extends CoreObject {
         confirmed,
       });
       this.#arrangeOwed();
-      return erased;
+      return { erased, forgetting };
     });
     if (said === null) {
       return await this.#saveRosterOnce(roster, by, { confirmed, minted });
@@ -1888,8 +1945,8 @@ export class Onboarding extends CoreObject {
     this.ctx.waitUntil(this.#armLinks());
     // Arranging the Brain's teams waits for the alarm (`arrangeNext`).
     await this.#armDrawing();
-    if (said.length > 0) {
-      await this.#afterForget();
+    if (said.erased.length > 0) {
+      await this.#afterForget(said.forgetting);
     }
     return this.view();
   }
@@ -2038,7 +2095,7 @@ export class Onboarding extends CoreObject {
       hashes: ReadonlyMap<string, string>;
     },
     now: string = new Date().toISOString()
-  ): { removed: number; erased: string[] } {
+  ): { removed: number; erased: string[]; forgetting: string[] } {
     const kept = new Set(roster.people.map((person) => person.id));
     const before = this.#roster();
     const gone = this.#db
@@ -2092,7 +2149,7 @@ export class Onboarding extends CoreObject {
         })
         .run();
     }
-    const closedNow = this.#writePeople(roster.people, hashes, now);
+    const written = this.#writePeople(roster.people, hashes, now);
     // Checked again here: someone erased since their code was made
     // (`#freshCodes` waits) gets none.
     const closed = this.#erasedPeople();
@@ -2129,14 +2186,15 @@ export class Onboarding extends CoreObject {
         this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
       }
     }
-    const erased: string[] = [...closedNow];
+    const erased: string[] = [...written.closed];
+    const forgetting: string[] = [...written.forgetting];
     for (const person of new Set([...gone, ...stale])) {
       this.#keepLeftAddresses(
         person,
         before?.people.find(({ id }) => id === person)?.email,
         hashes
       );
-      this.#erase(person);
+      forgetting.push(...this.#erase(person));
       erased.push(person);
       // Off the list, they take part in nothing: no mark of theirs stays,
       // their withdrawal's neither.
@@ -2158,7 +2216,7 @@ export class Onboarding extends CoreObject {
     // told its work: those are out of use in the Brain before this
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
-    return { removed: gone.length, erased };
+    return { removed: gone.length, erased, forgetting };
   }
 
   /**
@@ -2166,13 +2224,14 @@ export class Onboarding extends CoreObject {
    * without an address kept out (`#keptOff`), and, given one, closed as
    * their erasure closes an entry (`#eraseEntry`), so nothing of it goes
    * to anyone, a model included, unless another account opened its link
-   * (GRA-1790). Whose interviews that took, for `#afterForget`.
+   * (GRA-1790). Whose interviews that took, and the voice's lines it
+   * queued to go, for `#afterForget`.
    */
   #writePeople(
     listed: Roster["people"],
     hashes: ReadonlyMap<string, string>,
     now: string
-  ): string[] {
+  ): { closed: string[]; forgetting: string[] } {
     const keptOff = this.#keptOff(listed, hashes);
     const closedBefore = this.#erasedPeople();
     for (const [position, person] of listed.entries()) {
@@ -2185,16 +2244,18 @@ export class Onboarding extends CoreObject {
         })
         .run();
     }
-    const closedNow: string[] = [];
+    const closed: string[] = [];
+    const forgetting: string[] = [];
     for (const id of keptOff) {
-      if (
-        !closedBefore.has(id) &&
-        this.#eraseEntry(id, null, now) === "closed"
-      ) {
-        closedNow.push(id);
+      if (!closedBefore.has(id)) {
+        const entry = this.#eraseEntry(id, null, now);
+        forgetting.push(...entry.forgetting);
+        if (entry.erased === "closed") {
+          closed.push(id);
+        }
       }
     }
-    return closedNow;
+    return { closed, forgetting };
   }
 
   /**
@@ -2478,7 +2539,7 @@ export class Onboarding extends CoreObject {
    * Noor in a team on the list, a plan running from today, the agreements
    * in, the interviews not paused, and her link sent. None anywhere else.
    * All of it sits behind the build-time `import.meta.env.DEV`, so a
-   * release holds none of it (dev-shortcuts.bundle.test.ts).
+   * release holds none of it (dev-shortcuts.bundle.node.test.ts).
    */
   async devLinkFor(
     address: string,
@@ -2603,58 +2664,13 @@ export class Onboarding extends CoreObject {
       if (!opened.ok) {
         return opened;
       }
-      const { person, link, roster } = opened.value;
-      // On a local stack, the account that opened it last (`#heldAt`).
-      const local =
-        import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
-      const takenOver = local && link.account !== caller.account;
-      if (link.account === null || link.openedAt === null || takenOver) {
-        // An account has one interview. One it still holds under someone
-        // the list no longer has (a list made again gave them a new entry)
-        // is let go: that link opens nothing any more. One under someone
-        // still listed stays theirs, and this link opens nothing for it;
-        // on a local stack, the newest opening takes it.
-        const elsewhere = this.#db
-          .select({ person: links.person })
-          .from(links)
-          .where(
-            and(eq(links.account, caller.account), ne(links.person, person.id))
-          )
-          .all();
-        for (const other of elsewhere) {
-          if (!local && roster.people.some(({ id }) => id === other.person)) {
-            return refused("interview.link_invalid");
-          }
-        }
-        if (elsewhere.length > 0) {
-          this.#db
-            .update(links)
-            .set({ account: null })
-            .where(
-              inArray(
-                links.person,
-                elsewhere.map((other) => other.person)
-              )
-            )
-            .run();
-        }
-        // Theirs from this moment, in the same transaction that found the
-        // address theirs (`#holds`).
-        this.#db
-          .update(links)
-          .set({
-            openedAt: link.openedAt ?? now,
-            account: caller.account,
-            // The address it was opened under stays its address.
-            sentTo: link.sentTo ?? foldedAddress(caller.address ?? ""),
-          })
-          .where(eq(links.person, person.id))
-          .run();
-        if (link.openedAt === null) {
-          this.#noted(person.id, "interview.opened", now);
-        }
-      }
-      return opened;
+      const taken = this.#takeLink(
+        opened.value,
+        caller,
+        this.#openByLink(secretMark, caller),
+        now
+      );
+      return taken ?? opened;
     });
     if (!found.ok) {
       return found;
@@ -2685,6 +2701,115 @@ export class Onboarding extends CoreObject {
       // yet): the page says so until it lands.
       removing: this.owedErasures({ person: person.id }).length > 0,
     });
+  }
+
+  /**
+   * For `openLink`, in its transaction: makes `link` the caller's when
+   * this opening is what takes it, and notes its first opening; on a
+   * local stack, the account that opened it last (`#heldAt`); by its
+   * secret alone (`byLink`), the link's own account, never over a
+   * person's. A refusal when the caller's account holds the interview of
+   * someone still listed; null otherwise.
+   */
+  #takeLink(
+    {
+      person,
+      link,
+      roster,
+    }: {
+      person: Roster["people"][number];
+      link: typeof links.$inferSelect;
+      roster: Roster;
+    },
+    caller: LinkCaller,
+    byLink: boolean,
+    now: string
+  ): LinkAnswer<never> | null {
+    const local =
+      import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
+    // A link's own account (`isLinkAccount`) holds it for nobody: its
+    // person takes it by their verified address as one no account has.
+    const unowned = link.account === null || isLinkAccount(link.account);
+    const takenOver = local && link.account !== caller.account;
+    if (
+      !(unowned && link.account !== caller.account) &&
+      link.openedAt !== null &&
+      !takenOver
+    ) {
+      return null;
+    }
+    if (
+      !this.#letGoElsewhere(person.id, caller.account, roster, local || byLink)
+    ) {
+      return refused("interview.link_invalid");
+    }
+    // Theirs from this moment, in the same transaction that found the
+    // address theirs (`#holds`). The address it was opened under stays
+    // its address: by its secret alone, the list's, as no sign-in
+    // verified one, and none where the list has none. By its secret
+    // alone, a link a person's account holds stays theirs.
+    const openedUnder = foldedAddress(
+      byLink ? person.email : (caller.address ?? "")
+    );
+    this.#db
+      .update(links)
+      .set({
+        openedAt: link.openedAt ?? now,
+        account: byLink && !unowned ? link.account : caller.account,
+        sentTo:
+          link.sentTo ?? (byLink && openedUnder === "" ? null : openedUnder),
+      })
+      .where(eq(links.person, person.id))
+      .run();
+    if (link.openedAt === null) {
+      this.#noted(person.id, "interview.opened", now);
+    }
+    return null;
+  }
+
+  /**
+   * For `#takeLink`, in its transaction: lets go of any other interview
+   * `account` holds, so it holds `person`'s alone; false, letting go of
+   * nothing, when one of them is still listed, unless it is taken
+   * `anyway` (on a local stack, or by a link's secret alone).
+   */
+  #letGoElsewhere(
+    person: string,
+    account: string,
+    roster: Roster,
+    anyway: boolean
+  ): boolean {
+    // An account has one interview. One it still holds under someone
+    // the list no longer has (a list made again gave them a new entry)
+    // is let go: that link opens nothing any more. One under someone
+    // still listed stays theirs, and this link opens nothing for it;
+    // on a local stack, the newest opening takes it.
+    const elsewhere = this.#db
+      .select({ person: links.person })
+      .from(links)
+      .where(and(eq(links.account, account), ne(links.person, person)))
+      .all();
+    if (
+      !anyway &&
+      elsewhere.some((other) =>
+        roster.people.some(({ id }) => id === other.person)
+      )
+    ) {
+      return false;
+    }
+    if (elsewhere.length > 0) {
+      this.#db
+        .update(links)
+        .set({ account: null })
+        .where(
+          inArray(
+            links.person,
+            elsewhere.map((other) => other.person)
+          )
+        )
+        .run();
+    }
+    return true;
   }
 
   /** Whose interviews are kept. */
@@ -2810,7 +2935,7 @@ export class Onboarding extends CoreObject {
     const after = this.#admittedKeys(person.id, keeping, revisions);
     const lost = before.some((key) => !after.includes(key));
     const changed = admissionKey(before) !== admissionKey(after);
-    this.ctx.storage.transactionSync(() => {
+    const forgetting = this.ctx.storage.transactionSync(() => {
       this.#db
         .update(links)
         .set({
@@ -2849,15 +2974,18 @@ export class Onboarding extends CoreObject {
       if (changed) {
         this.#admissionChanged(person, after.length > 0, lost, now);
       }
-      this.#keepErased(person.id, erasing, now);
+      return this.#keepErased(person.id, erasing, now);
     });
-    // What it queued goes from the cache now; whatever the cache doesn't
-    // take waits for the alarm.
-    await this.forgetLinesNow();
+    // The lines it queued go from the cache before it answers, so the
+    // voice serves none of what they erased once they see it gone; what
+    // the cache doesn't take waits for the alarm. Only its own: after a
+    // staff-list save or an erasure thousands of lines may wait, and every
+    // save waited on their R2 calls, whoever they were said for.
+    await this.forgetLinesNow(forgetting);
     if (lost) {
       // What rested on a revision that no longer counts leaves the brain
       // now, or from the alarm until it does.
-      this.ctx.waitUntil(this.#afterForget());
+      this.ctx.waitUntil(this.#afterForget([]));
     } else if (changed) {
       this.ctx.waitUntil(this.#alarmBy(Date.parse(now) + drawAfterMs));
     }
@@ -3154,8 +3282,8 @@ export class Onboarding extends CoreObject {
     if (held.withdrawnAt !== null) {
       return acted(work, answered({ withdrawn: true, at: held.withdrawnAt }));
     }
-    this.ctx.storage.transactionSync(() => {
-      this.#queueSpokenOf(person.id);
+    const forgetting = this.ctx.storage.transactionSync(() => {
+      const queued = this.#queueSpokenOf(person.id);
       this.#db
         .update(participations)
         .set({ withdrawnAt: now })
@@ -3165,11 +3293,12 @@ export class Onboarding extends CoreObject {
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
       this.#forgetDeck();
+      return queued;
     });
     // Final, with no undo (GRA-329): every output it was in is erased, the
     // brain's records now or from the alarm until they are, and everything
     // the interviewer's voice said in it.
-    await this.#afterForget();
+    await this.#afterForget(forgetting);
     return acted(work, answered({ withdrawn: true, at: now }));
   }
 
@@ -3580,9 +3709,10 @@ export class Onboarding extends CoreObject {
   /**
    * Gives the brain what the next team waiting for it learned (GRA-367):
    * one whose drawings are all done, so what its people agreed to goes in
-   * together. What fails is tried again after a minute, five and thirty;
-   * then it's given up and logged until something new is agreed. Returns
-   * what it gave (`brain:<team>`), or null.
+   * together. What fails, or is cut off with the alarm, is tried again
+   * after a minute, five and thirty, then every six hours for two days
+   * (`intakeRetryMs`); then it's given up and logged until something new
+   * is agreed. Returns what it gave (`brain:<team>`), or null.
    */
   async intakeNext(now: number = Date.now()): Promise<string | null> {
     return await this.#withBrain(async () => await this.#intakeDue(now));
@@ -3863,17 +3993,51 @@ export class Onboarding extends CoreObject {
       return null;
     }
     const item = `brain:${due.team}`;
+    // Read again after the call, as an intake may take minutes: `now` is
+    // a test's to move.
+    const started = Date.now();
+    const clock = (): number => now + Date.now() - started;
+    const tries = due.tries + 1;
+    const wait = intakeRetryMs(tries);
+    if (due.tries >= intakeTriesMax) {
+      // Every try used, the last ones cut off with the alarm (15 minutes)
+      // before any could fail: given up as a failed one is, never asked again.
+      log.error("onboarding.brain_failed", {
+        item,
+        tries: due.tries,
+        error: "cut_off",
+      });
+      this.ctx.storage.transactionSync(() => {
+        this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
+        this.#brainSettled(due.team, due.dueAt);
+      });
+      return item;
+    }
+    // Claimed before the model is asked, and counted as a try: an alarm
+    // cut off mid-intake leaves its claim, so the team is tried again once
+    // it runs out, on the same back-off and within the same tries, rather
+    // than at the head of the queue at once, ahead of every other team,
+    // for ever.
+    const claimed = new Date(
+      now + Math.max(intakeClaimMs, wait ?? 0)
+    ).toISOString();
+    this.#db
+      .insert(drawFailures)
+      .values({ item, tries, after: claimed })
+      .onConflictDoUpdate({
+        target: drawFailures.item,
+        set: { tries, after: claimed },
+      })
+      .run();
     try {
       await this.#intakeTeam(due.team, due.dueAt, new Date(now).toISOString());
       this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
     } catch (error) {
-      const tries = due.tries + 1;
       log.error("onboarding.brain_failed", {
         item,
         tries,
         error: error instanceof Error ? error.name : "unknown",
       });
-      const wait = drawRetryMs[tries - 1];
       this.ctx.storage.transactionSync(() => {
         if (wait === undefined) {
           this.#db
@@ -3883,7 +4047,7 @@ export class Onboarding extends CoreObject {
           this.#brainSettled(due.team, due.dueAt);
           return;
         }
-        const after = new Date(now + wait).toISOString();
+        const after = new Date(clock() + wait).toISOString();
         this.#db
           .insert(drawFailures)
           .values({ item, tries, after })
@@ -4488,15 +4652,21 @@ export class Onboarding extends CoreObject {
     }
     const { person, link } = found.value;
     const work = this.#linkWork(person.id);
-    this.ctx.storage.transactionSync(() => {
-      this.#forget(person.id, now, "interview.deleted", interviewee);
+    const forgetting = this.ctx.storage.transactionSync(() => {
+      const queued = this.#forget(
+        person.id,
+        now,
+        "interview.deleted",
+        interviewee
+      );
       this.#db
         .update(links)
         .set({ deletedAt: now, version: link.version + 1 })
         .where(eq(links.person, person.id))
         .run();
+      return queued;
     });
-    await this.#afterForget();
+    await this.#afterForget(forgetting);
     return acted(work, answered({ deleted: true }));
   }
 
@@ -4525,8 +4695,13 @@ export class Onboarding extends CoreObject {
       return false;
     }
     const now = new Date().toISOString();
-    this.ctx.storage.transactionSync(() => {
-      this.#forget(person, now, "interview.new_start", whoIs(by));
+    const forgetting = this.ctx.storage.transactionSync(() => {
+      const queued = this.#forget(
+        person,
+        now,
+        "interview.new_start",
+        whoIs(by)
+      );
       this.#db
         .update(links)
         .set({
@@ -4538,12 +4713,13 @@ export class Onboarding extends CoreObject {
         .where(eq(links.person, person))
         .run();
       this.#changed(by, "onboarding.interview.restarted", {});
+      return queued;
     });
     this.#deliverAudit();
     // The new start is made: failing it now would have the same command,
     // given again, start anew a second time and take what was said since.
     try {
-      await this.#afterForget();
+      await this.#afterForget(forgetting);
     } catch (error) {
       log.error("onboarding.after_forget_failed", {
         error: error instanceof Error ? error.name : "unknown",
@@ -5175,10 +5351,15 @@ export class Onboarding extends CoreObject {
    * day) and go with the kickoff's deletion.
    */
   async forgetSpokenForAdmin(user: string): Promise<void> {
-    this.ctx.storage.transactionSync(() => {
-      this.#queueSpokenBy(eq(spokenKeys.who, `${adminWho}${user}`));
-    });
-    await this.forgetLinesNow();
+    const forgetting = this.ctx.storage.transactionSync(() =>
+      this.#queueSpokenBy(eq(spokenKeys.who, `${adminWho}${user}`))
+    );
+    // Armed first, as `#afterForget` is: the alarm takes whatever this
+    // call doesn't, though the object goes before it is done.
+    if (forgetting.length > 0) {
+      await this.#armDrawing();
+    }
+    await this.forgetLinesNow(forgetting);
   }
 
   /** Seconds of voice said for `who` today. */
@@ -5445,7 +5626,7 @@ export class Onboarding extends CoreObject {
         .from(voiceConversations)
         .where(gt(voiceConversations.at, mayRun))
         .all()
-        .filter((row) => !over.includes(row.hold));
+        .filter((row) => row.endedAt === null && !over.includes(row.hold));
       if (
         live.some(
           (row) =>
@@ -5524,6 +5705,33 @@ export class Onboarding extends CoreObject {
         this.meter({ ...conversationTook, seconds: held.seconds }, now);
       }
     });
+  }
+
+  /**
+   * The conversation `hold` is no longer live at ElevenLabs: ended there,
+   * `processing` or over. From now on it holds none of the deployment's
+   * conversations (`reserveListening`), though what it held of the day
+   * stays held until ElevenLabs reports how long it ran
+   * (`settleListening`). Right after a hang-up ElevenLabs reports
+   * `processing` for a while: counted as live, every finished interview
+   * kept its slot for up to `maxConversationSeconds`.
+   */
+  conversationEnded(
+    who: string,
+    hold: string,
+    now: string = new Date().toISOString()
+  ): void {
+    this.#db
+      .update(voiceConversations)
+      .set({ endedAt: now })
+      .where(
+        and(
+          eq(voiceConversations.hold, hold),
+          eq(voiceConversations.who, who),
+          isNull(voiceConversations.endedAt)
+        )
+      )
+      .run();
   }
 
   /**
@@ -6727,7 +6935,7 @@ export class Onboarding extends CoreObject {
     if (row === undefined) {
       return false;
     }
-    this.ctx.storage.transactionSync(() => {
+    const forgetting = this.ctx.storage.transactionSync(() => {
       this.ctx.storage.kv.put(
         `${kickoffErasurePrefix}${this.kickoffBrainId()}`,
         true
@@ -6737,12 +6945,13 @@ export class Onboarding extends CoreObject {
       // What the voice said on the admins' onboarding may have quoted it
       // (the sponsor, what the company does): all of it goes from the
       // cache, said anew when asked.
-      this.#queueSpokenBy(like(spokenKeys.who, `${adminWho}%`));
+      const queued = this.#queueSpokenBy(like(spokenKeys.who, `${adminWho}%`));
       this.#changed(by, "onboarding.kickoff.deleted", {});
+      return queued;
     });
     this.#deliverAudit();
     // Whatever the cache doesn't take now waits for the alarm.
-    await this.forgetLinesNow();
+    await this.forgetLinesNow(forgetting);
     return true;
   }
 
@@ -6821,41 +7030,14 @@ export class Onboarding extends CoreObject {
    */
   failedMails(): Map<string, FailedMail> {
     const failed = new Map<string, FailedMail>();
+    const mails = mailsByAbout(this.ctx.storage.sql);
     for (const { id } of this.#roster()?.people ?? []) {
-      const mail = this.#failedMail(id);
+      const mail = failedMailIn(mails.get(id) ?? []);
       if (mail !== null) {
         failed.set(id, mail);
       }
     }
     return failed;
-  }
-
-  /**
-   * Someone's latest mail, when it failed for good, for staff: which, why
-   * and when. A mail sent or still queued since means it isn't, unless it
-   * is their link that failed: the company's admin is told of that
-   * (`#linkMailFailed`) until it goes, so staff see it too, to send it
-   * again, though a reminder reached them since.
-   */
-  #failedMail(person: string): FailedMail | null {
-    const mails = mailAbout(this.ctx.storage.sql, person);
-    const [latest] = mails;
-    const link = mails.find(({ key }) => key.startsWith("link/"));
-    let failed: MailState | undefined;
-    if (latest?.state === "failed") {
-      failed = latest;
-    } else if (link?.state === "failed") {
-      failed = link;
-    }
-    if (failed === undefined) {
-      return null;
-    }
-    const [kind] = failed.key.split("/");
-    return {
-      kind: kind === "reminder" ? "reminder" : "link",
-      reason: failed.reason,
-      at: failed.settledAt ?? failed.queuedAt,
-    };
   }
 
   /**
@@ -7135,6 +7317,7 @@ export class Onboarding extends CoreObject {
       };
       let found = 0;
       let closed = 0;
+      const forgetting: string[] = [];
       for (const { id, email } of listed) {
         if (id === owned || theirs(email)) {
           found += 1;
@@ -7147,18 +7330,32 @@ export class Onboarding extends CoreObject {
             .set({ name: "", title: "" })
             .where(eq(people.id, id))
             .run();
-          closed += this.#eraseEntry(id, account, now) === "closed" ? 1 : 0;
+          const entry = this.#eraseEntry(id, account, now);
+          closed += entry.erased === "closed" ? 1 : 0;
+          forgetting.push(...entry.forgetting);
         }
       }
       this.#forgetAddresses(theirs);
-      return { found, closed };
+      if (found > 0 && hash !== null) {
+        this.#db
+          .update(erasedAddresses)
+          .set({ matched: true })
+          .where(
+            and(
+              eq(erasedAddresses.hash, hash),
+              eq(erasedAddresses.userId, account)
+            )
+          )
+          .run();
+      }
+      return { found, closed, forgetting };
     });
     if (done === null) {
       return await this.#eraseEntriesOnce(account, hash);
     }
     if (done.closed > 0) {
       this.#deliverAudit();
-      await this.#afterForget();
+      await this.#afterForget(done.forgetting);
     }
     return done.found;
   }
@@ -7178,7 +7375,7 @@ export class Onboarding extends CoreObject {
     person: string,
     account: string | null,
     now: string
-  ): "address" | "closed" {
+  ): { erased: "address" | "closed"; forgetting: string[] } {
     const [link] = this.#db
       .select()
       .from(links)
@@ -7191,14 +7388,18 @@ export class Onboarding extends CoreObject {
       .run();
     // A link someone else's account opened is theirs (GRA-1790), and so is
     // its interview: only the address that was the erased person's goes.
+    // A link's own account (`isLinkAccount`) is nobody's: its entry's
+    // erasure takes all of it.
     if (
       link !== undefined &&
       link.account !== null &&
+      !isLinkAccount(link.account) &&
       link.account !== account
     ) {
-      return "address";
+      return { erased: "address", forgetting: [] };
     }
     let erased: "address" | "closed" = "address";
+    let forgetting: string[] = [];
     if (link === undefined) {
       // No link went out to them: one closed for good, as an erased link
       // is (deleted and erased), so no link, reminder or mail goes.
@@ -7212,13 +7413,13 @@ export class Onboarding extends CoreObject {
         .set({ account: null, sentTo: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
-      this.#deleteRows(person, { type: "system" }, now);
+      forgetting = this.#deleteRows(person, { type: "system" }, now);
       erased = "closed";
     }
     this.#db.delete(linkCodes).where(eq(linkCodes.person, person)).run();
     this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
     this.#db.delete(mailOutbox).where(eq(mailOutbox.about, person)).run();
-    return erased;
+    return { erased, forgetting };
   }
 
   /**
@@ -7256,7 +7457,8 @@ export class Onboarding extends CoreObject {
    * (`email`, as the list had it) and the one its link went to. Leaving
    * deletes the link, the one tie between them and the account, so an
    * erasure of the account later still finds them (`eraseEntries`). None
-   * for a link no account opened: nothing shows whose address it was.
+   * for a link no account opened, nor one only its own account did
+   * (`isLinkAccount`): nothing shows whose address it was.
    */
   #keepLeftAddresses(
     person: string,
@@ -7268,7 +7470,11 @@ export class Onboarding extends CoreObject {
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null) {
+    if (
+      link === undefined ||
+      link.account === null ||
+      isLinkAccount(link.account)
+    ) {
       return;
     }
     for (const address of [email, link.sentTo]) {
@@ -7316,13 +7522,36 @@ export class Onboarding extends CoreObject {
           .values({ hash, userId, released: false })
           .onConflictDoUpdate({
             target: erasedAddresses.hash,
-            set: { userId, released: false },
+            // Kept out for someone else now: whether an entry was found by
+            // it was the one before's (`matchedBefore`).
+            set: { userId, released: false, matched: false },
           })
           .run();
       }
       erasing.add(hash);
     }
     return erasing;
+  }
+
+  /**
+   * Whether an erasure of `userId` found an entry on the list by the
+   * address that hashes to `hash` (`eraseEntries`): once it did, a later
+   * attempt finds none, as that one closed it.
+   */
+  matchedBefore(hash: string, userId: string): boolean {
+    return (
+      this.#db
+        .select({ hash: erasedAddresses.hash })
+        .from(erasedAddresses)
+        .where(
+          and(
+            eq(erasedAddresses.hash, hash),
+            eq(erasedAddresses.userId, userId),
+            eq(erasedAddresses.matched, true)
+          )
+        )
+        .all().length > 0
+    );
   }
 
   /**
@@ -7486,11 +7715,11 @@ export class Onboarding extends CoreObject {
     if (link === undefined) {
       return false;
     }
-    this.ctx.storage.transactionSync(() => {
-      this.#deleteRows(person, by, now);
-    });
+    const forgetting = this.ctx.storage.transactionSync(() =>
+      this.#deleteRows(person, by, now)
+    );
     this.#deliverAudit();
-    await this.#afterForget();
+    await this.#afterForget(forgetting);
     return true;
   }
 
@@ -7501,14 +7730,20 @@ export class Onboarding extends CoreObject {
    * version moves on), and the audit log has that it was done, not for
    * whom.
    */
-  #deleteRows(person: string, by: AuditActor, now: string): void {
-    this.#forget(person, now, "interview.deleted", whoIs(by));
+  #deleteRows(person: string, by: AuditActor, now: string): string[] {
+    const forgetting = this.#forget(
+      person,
+      now,
+      "interview.deleted",
+      whoIs(by)
+    );
     this.#db
       .update(links)
       .set({ deletedAt: now, version: sql`${links.version} + 1` })
       .where(eq(links.person, person))
       .run();
     this.#changed(by, "onboarding.interview.deleted", {});
+    return forgetting;
   }
 
   /**
@@ -7627,11 +7862,35 @@ export class Onboarding extends CoreObject {
    * the next.
    */
   override async alarm(): Promise<void> {
+    /** What failed first: thrown once every step ran, so the alarm is retried as Cloudflare retries one. */
+    let failed: unknown;
+    /**
+     * Runs one step of the alarm on its own: one that throws is logged and
+     * the rest still run, so a row that always fails can't hold up mail,
+     * reminders or anyone's intake for good.
+     */
+    const step = async (name: string, run: () => unknown): Promise<void> => {
+      try {
+        await run();
+      } catch (error) {
+        failed ??= error;
+        log.error("onboarding.alarm_step_failed", {
+          step: name,
+          error: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    };
     try {
       // Erasure first (GRA-329): nothing else that fails holds it up.
-      this.#decideInterviews();
-      this.#forgetFallen();
-      await this.forgetLinesNow();
+      await step("decide", () => {
+        this.#decideInterviews();
+      });
+      await step("forget_fallen", () => {
+        this.#forgetFallen();
+      });
+      await step("forget_lines", async () => {
+        await this.forgetLinesNow();
+      });
       try {
         await this.eraseTakenOutAfterClose();
       } catch (error) {
@@ -7640,29 +7899,51 @@ export class Onboarding extends CoreObject {
         });
         await this.#alarmBy(Date.now() + purgeRetryMs);
       }
-      await this.#drainAudit();
-      await this.releaseDue();
-      // A team's map opens its links.
-      if ((await this.drawNext()) !== null) {
+      await step("audit", async () => {
+        await this.#drainAudit();
+      });
+      await step("release", async () => {
         await this.releaseDue();
-      }
-      await this.remindDue();
-      await this.remindAsked();
-      await this.sendUpdate();
-      await this.deliverMail();
+      });
+      // A team's map opens its links.
+      await step("draw", async () => {
+        if ((await this.drawNext()) !== null) {
+          await this.releaseDue();
+        }
+      });
+      await step("remind", async () => {
+        await this.remindDue();
+      });
+      await step("remind_asked", async () => {
+        await this.remindAsked();
+      });
+      await step("update", async () => {
+        await this.sendUpdate();
+      });
+      await step("mail", async () => {
+        await this.deliverMail();
+      });
       // The Brain's teams into regions after a save of the staff list
       // (GRA-1993): one model call, before the intake's many.
-      await this.arrangeNext();
+      await step("arrange", async () => {
+        await this.arrangeNext();
+      });
       // Last: a team's intake makes the most model calls of anything here,
       // and an alarm that runs out of time (15 minutes of wall time for an
       // alarm handler) is cut off where it is. Reminders, the update and
       // mail never wait behind it, and read nothing it writes. The
       // company's opinions follow it: one team's step or the merge a run.
-      await this.intakeNext();
+      await step("intake", async () => {
+        await this.intakeNext();
+      });
       // What Grasp proposes for each routine standing with none yet
       // (GRA-1750): after the intake that notes it, never in a request.
-      await this.proposeNext();
-      await this.opinionsNext();
+      await step("propose", async () => {
+        await this.proposeNext();
+      });
+      await step("opinions", async () => {
+        await this.opinionsNext();
+      });
     } finally {
       // Set again whatever failed above, so what is left is tried again.
       await this.#armLinks();
@@ -7672,7 +7953,14 @@ export class Onboarding extends CoreObject {
     // The deck staff asked for from the admin (#2930's map and every
     // drawing): a dozen model calls, which may outrun the alarm, so only
     // once everything people wait on is done and the alarm is set again.
-    await this.deckNext();
+    await step("deck", async () => {
+      await this.deckNext();
+    });
+    if (failed !== undefined) {
+      throw failed instanceof Error
+        ? failed
+        : new Error("An onboarding alarm step failed.");
+    }
   }
 
   /**
@@ -7896,7 +8184,8 @@ export class Onboarding extends CoreObject {
    * Thursday after the interviews started and until they close, once a
    * day: the numbers they see themselves (`view()`), nothing more. False
    * when none goes, or it went already, and where the deployment sends no
-   * mail (`mailSends`): they read the same numbers on the campaign page.
+   * mail (`mailSends`): they read the same numbers under Settings ›
+   * Interviews.
    */
   async sendUpdate(now: string = new Date().toISOString()): Promise<boolean> {
     const { replyTo: to, ...said } = await this.#mailContext();
@@ -8150,7 +8439,7 @@ export class Onboarding extends CoreObject {
     this.#db
       .update(links)
       .set({ sentTo: null })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .where(and(eq(links.person, person), unownedLink))
       .run();
   }
 
@@ -8841,6 +9130,18 @@ export class Onboarding extends CoreObject {
 
   /** Notes that something new of a team waits to be given to the brain. */
   #brainDue(team: string, at: string): void {
+    // A team whose every try was used, the last cut off with its claim
+    // still standing, starts afresh with what is new: never given up for
+    // the tries of before (`#intakeDue`).
+    this.#db
+      .delete(drawFailures)
+      .where(
+        and(
+          eq(drawFailures.item, `brain:${team}`),
+          gte(drawFailures.tries, intakeTriesMax)
+        )
+      )
+      .run();
     this.#db
       .insert(brainTeams)
       .values({ team, dueAt: at })
@@ -9324,7 +9625,7 @@ export class Onboarding extends CoreObject {
     this.#db
       .update(links)
       .set({ sentTo: address })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .where(and(eq(links.person, person), unownedLink))
       .run();
   }
 
@@ -9389,7 +9690,10 @@ export class Onboarding extends CoreObject {
    * they approved, readable by the account it belongs to, and its mark,
    * which names exactly that: the account and each approved fact at its
    * revision (`#admittedKeys`, a hash of what was read back and kept).
-   * Null for nothing (no account, erased, withdrawn, or nothing approved).
+   * Null for nothing (no account, erased, withdrawn, or nothing approved),
+   * and for a link only its own account opened (`isLinkAccount`): that
+   * account is nobody's, so no personal Brain of anyone's gets it. What the
+   * team's claims take of it is read by person, not account, as ever.
    */
   #interviewWanted(
     person: string
@@ -9399,7 +9703,12 @@ export class Onboarding extends CoreObject {
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null || link.erasedAt !== null) {
+    if (
+      link === undefined ||
+      link.account === null ||
+      isLinkAccount(link.account) ||
+      link.erasedAt !== null
+    ) {
       return null;
     }
     const text = this.#admitted(person)
@@ -11887,7 +12196,13 @@ export class Onboarding extends CoreObject {
     if (
       link === undefined ||
       link.erasedAt !== null ||
-      this.#heldAt(link, person.email, caller, use === "open") === null
+      this.#heldAt(
+        link,
+        person.email,
+        caller,
+        use === "open",
+        this.#openByLink(secretMark, caller)
+      ) === null
     ) {
       return refused("interview.link_invalid");
     }
@@ -11938,29 +12253,59 @@ export class Onboarding extends CoreObject {
    * that belongs to no account yet, an account whose verified address is
    * the one the link was last sent to (`listed`, the list's address, for a
    * link no mail carried), that no other link went to, and that holds no
-   * other interview. A link with no address at all is held by nobody.
+   * other interview. A link with no address at all is held by nobody,
+   * but by its own account where its secret alone opens it (`byLink`):
+   * opened by it first, as by anyone. That account (`isLinkAccount`)
+   * holds nothing otherwise, whatever the link says, so nothing opens by a
+   * secret alone once the store's own env no longer lets it; a link it
+   * holds counts as one no account has.
    */
   #heldAt(
     link: typeof links.$inferSelect,
     listed: string,
     caller: { account: string; address?: string },
-    open: boolean
+    open: boolean,
+    byLink: boolean
   ): string | null {
     if (caller.account === "") {
       return null;
     }
     // On a local stack only (`vp run dev`): whoever is signed in holds
     // every link, so whoever works on the interview opens it under any
-    // account (`devLinkFor`). Never set anywhere else.
+    // account (`devLinkFor`). Never set anywhere else. On a staging test
+    // company where its secret alone opens it, its own account holds it.
     if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
       return link.sentTo ?? foldedAddress(listed);
     }
-    if (link.account !== null) {
+    if (byLink) {
+      return open || link.openedAt !== null
+        ? (link.sentTo ?? foldedAddress(listed))
+        : null;
+    }
+    if (isLinkAccount(caller.account)) {
+      return null;
+    }
+    if (link.account !== null && !isLinkAccount(link.account)) {
       return link.account === caller.account ? (link.sentTo ?? "") : null;
     }
+    return open ? this.#heldByAddress(link, listed, caller) : null;
+  }
+
+  /**
+   * For `#heldAt`, to open a link no person's account holds: the address
+   * under which `caller` takes it, the one it was last sent to (`listed`,
+   * the list's, for a link no mail carried), when the company's sign-in
+   * verified it as theirs, no other link went to it, and their account
+   * holds no other interview; null otherwise.
+   */
+  #heldByAddress(
+    link: typeof links.$inferSelect,
+    listed: string,
+    caller: { account: string; address?: string }
+  ): string | null {
     const address = foldedAddress(caller.address ?? "");
     const to = link.sentTo ?? foldedAddress(listed);
-    if (!open || to === "" || address !== to) {
+    if (to === "" || address !== to) {
       return null;
     }
     const others = this.#db
@@ -11977,6 +12322,19 @@ export class Onboarding extends CoreObject {
       ({ id, email }) => id !== link.person && foldedAddress(email) === address
     );
     return others.length === 0 && !listedElsewhere ? address : null;
+  }
+
+  /**
+   * Whether `caller` holds the link whose secret's hash is `secretMark` by
+   * the secret alone: only where that opens it here (`linkOpenEnabled`,
+   * asked again of the store's own env), and only as the link's own
+   * account, which no session's account ever is.
+   */
+  #openByLink(secretMark: string, caller: { account: string }): boolean {
+    return (
+      linkOpenEnabled(this.env) &&
+      caller.account === linkCallerFor(secretMark).account
+    );
   }
 
   /** Counts a call on someone's link; false past `linkCallsPerMinute`. */
@@ -12219,8 +12577,8 @@ export class Onboarding extends CoreObject {
    * Removes what someone said, where their interview stood and every
    * drawing it was in (`#erase`), and notes why.
    */
-  #forget(person: string, now: string, what: string, by: string): void {
-    this.#erase(person);
+  #forget(person: string, now: string, what: string, by: string): string[] {
+    const forgetting = this.#erase(person);
     // A claim or drawing resting on them, or a team it left with nobody
     // who told its work, is out of use in the Brain before this transaction
     // commits (`#recountStanding`). A roster save, which erases everyone it
@@ -12228,6 +12586,7 @@ export class Onboarding extends CoreObject {
     // own transaction (`#writeRoster`).
     this.#recountStanding([this.#teamOfPerson(person)]);
     this.#noted(person, what, now, by);
+    return forgetting;
   }
 
   /**
@@ -12238,10 +12597,10 @@ export class Onboarding extends CoreObject {
    * `#toForget`). Everything the voice
    * was asked to say in it goes from the cache (`#queueSpokenOf`).
    */
-  #erase(person: string): void {
+  #erase(person: string): string[] {
     // The deck may hold what they told: put together again without them.
     this.#forgetDeck();
-    this.#queueSpokenOf(person);
+    const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#forgetDrawings(person);
     this.#forgetOpinionsOf(person);
@@ -12268,6 +12627,7 @@ export class Onboarding extends CoreObject {
     // goes with it. A referral names nobody else: whom it names is worked
     // out from the roster only as it is made (`#referOne`).
     this.#db.delete(referrals).where(eq(referrals.person, person)).run();
+    return forgetting;
   }
 
   /** `person`'s interview as stored, or null when there is none or it doesn't parse. */
@@ -12359,6 +12719,7 @@ export class Onboarding extends CoreObject {
       return 0;
     }
     let erased = 0;
+    const forgetting: string[] = [];
     for (const person of this.#interviewPeople()) {
       // Read and written in one transaction: nothing lands between.
       erased += this.ctx.storage.transactionSync(() => {
@@ -12385,12 +12746,14 @@ export class Onboarding extends CoreObject {
           .set({ version: sql`${links.version} + 1` })
           .where(eq(links.person, person))
           .run();
-        this.#keepErased(person, { lines: 0, dropped }, now);
+        forgetting.push(
+          ...this.#keepErased(person, { lines: 0, dropped }, now)
+        );
         return 1;
       });
     }
     if (erased > 0) {
-      await this.forgetLinesNow();
+      await this.forgetLinesNow(forgetting);
     }
     return erased;
   }
@@ -12410,7 +12773,7 @@ export class Onboarding extends CoreObject {
     person: string,
     erasing: { lines: number; dropped: string[] },
     now: string
-  ): void {
+  ): string[] {
     if (erasing.dropped.length > 0) {
       this.#db
         .delete(approvals)
@@ -12424,12 +12787,14 @@ export class Onboarding extends CoreObject {
       // A deck may hold what was drawn from them while they counted.
       this.#forgetDeck();
     }
-    if (erasing.lines > 0 || erasing.dropped.length > 0) {
-      this.#queueSpokenOf(person);
-    }
+    const forgetting =
+      erasing.lines > 0 || erasing.dropped.length > 0
+        ? this.#queueSpokenOf(person)
+        : [];
     if (erasing.lines > 0) {
       this.#noted(person, "interview.line_removed", now);
     }
+    return forgetting;
   }
 
   /**
@@ -12588,15 +12953,15 @@ export class Onboarding extends CoreObject {
    * an interview takes all of its speech out: a cache, said again when
    * asked.
    */
-  #queueSpokenOf(person: string): number {
+  #queueSpokenOf(person: string): string[] {
     return this.#queueSpokenBy(eq(spokenKeys.who, `${linkWho}${person}`));
   }
 
   /**
    * Queues the keys noted (`#noteSpoken`) for whoever `who` matches, and
-   * forgets them, in the transaction it is called in. Returns how many.
+   * forgets them, in the transaction it is called in. Returns the keys.
    */
-  #queueSpokenBy(who: SQL): number {
+  #queueSpokenBy(who: SQL): string[] {
     const keys = this.#db
       .delete(spokenKeys)
       .where(who)
@@ -12604,7 +12969,7 @@ export class Onboarding extends CoreObject {
       .all()
       .map(({ key }) => key);
     this.#queueLines(keys);
-    return keys.length;
+    return keys;
   }
 
   /** Keeps the voice's lines `keys` waiting to go, in the transaction it is called in. */
@@ -12628,19 +12993,21 @@ export class Onboarding extends CoreObject {
    * What follows someone's interview going, once it's gone here: what is
    * left of the work it was in is drawn again, whom the claims and
    * drawings it was behind rested on is forgotten (`#forgetFallen`), and so
-   * are the lines said in it that were kept. The lines are tried again by
-   * the alarm until done (`#armDrawing`): they wait by their stored keys,
-   * hashes, never what was said (`linesToForget`, GRA-329), queued by the
-   * erasing transaction itself (`#erase`); one the voice says as it goes
-   * is taken out once kept (speech.ts `keepUnlessErased`).
+   * are the lines said in it that were kept: `forgetting`, the keys the
+   * erasing transaction queued (`#erase`), go before the caller answers,
+   * never behind lines queued for anyone else (`forgetLinesNow`). What the
+   * cache doesn't take is tried again by the alarm until done
+   * (`#armDrawing`): the lines wait by their stored keys, hashes, never
+   * what was said (`linesToForget`, GRA-329); one the voice says as it
+   * goes is taken out once kept (speech.ts `keepUnlessErased`).
    */
-  async #afterForget(): Promise<void> {
+  async #afterForget(forgetting: readonly string[]): Promise<void> {
     await this.#armDrawing();
     // What the new Brain holds of their interview is decided again: an
     // erasure owed, before anything else (`owedErasures`).
     this.#decideInterviews();
     this.#forgetFallen();
-    await this.forgetLinesNow();
+    await this.forgetLinesNow(forgetting);
   }
 
   /**
@@ -12652,8 +13019,28 @@ export class Onboarding extends CoreObject {
     this.ctx.storage.transactionSync(() => {
       this.#queueLines(stored);
     });
-    await this.forgetLinesNow();
+    await this.forgetLinesNow(stored);
     await this.#armDrawing();
+  }
+
+  /**
+   * Whether any of the voice's lines waits to go from its cache
+   * (`linesToForget`), whoever it was said for: a line queued to go names
+   * no one. A person's formal erasure is done only once none does
+   * (person-erasure.ts). While one does, the alarm is set for it: one
+   * lost with an object that went mid-erasure is set again.
+   */
+  async linesWaiting(): Promise<boolean> {
+    const waiting =
+      this.#db
+        .select({ key: linesToForget.key })
+        .from(linesToForget)
+        .limit(1)
+        .all().length > 0;
+    if (waiting) {
+      await this.#alarmBy(Date.now() + purgeRetryMs);
+    }
+    return waiting;
   }
 
   /**
@@ -12668,19 +13055,37 @@ export class Onboarding extends CoreObject {
   /**
    * Takes the voice's lines still waiting (`linesToForget`) out of the
    * cache, a page at a time, each forgotten here once the cache confirms
-   * it. What fails, or is left past this call's tries, waits for the
-   * alarm. Returns how many went.
+   * it. An erasure passes the keys it queued (`only`), so its own go
+   * before it answers whatever waits for anyone else; the alarm passes
+   * none, and takes whatever waits. What fails, or is left past this
+   * call's tries, waits for the alarm. Returns how many went.
    */
-  async forgetLinesNow(): Promise<number> {
+  async forgetLinesNow(only?: readonly string[]): Promise<number> {
+    if (only?.length === 0) {
+      return 0;
+    }
+    // No more than this call's tries take: the rest waits for the alarm.
+    const asked = only === undefined ? [] : [...new Set(only)].toSorted();
+    const mine =
+      only === undefined
+        ? undefined
+        : asked.slice(0, Onboarding.#linesPerTry * Onboarding.#triesPerCall);
+    const more = mine !== undefined && asked.length > mine.length;
     let gone = 0;
     for (let tries = 0; tries < Onboarding.#triesPerCall; tries += 1) {
       const page = this.#db
         .select({ key: linesToForget.key, queued: linesToForget.queued })
         .from(linesToForget)
+        .where(mine === undefined ? undefined : inList(linesToForget.key, mine))
         .orderBy(asc(linesToForget.key))
         .limit(Onboarding.#linesPerTry)
         .all();
       if (page.length === 0) {
+        if (more) {
+          // Those past this call's tries wait for the alarm.
+          // oxlint-disable-next-line no-await-in-loop -- once, as it stops
+          await this.#alarmBy(Date.now() + purgeRetryMs);
+        }
         return gone;
       }
       try {

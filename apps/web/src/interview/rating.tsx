@@ -25,6 +25,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { reportError } from "../error-reports.ts";
 import { useInterviewer } from "./kept.ts";
 import { FACE_CELLS, ditherFaces } from "./rating-faces.ts";
 import type { FaceMood } from "./rating-faces.ts";
@@ -386,6 +387,24 @@ const Face = ({
 };
 
 /**
+ * Whether the rating is done with: thanked for and folded away, or their
+ * words kept while they weren't writing here (sent before they went to
+ * add something and agreed again, answered only now), as when they were
+ * sent before this screen came.
+ */
+const nothingToAsk = ({
+  stage,
+  feedback,
+  writing,
+}: {
+  stage: "asking" | "thanked" | "leaving" | "gone";
+  feedback: string | undefined;
+  writing: boolean;
+}): boolean =>
+  stage === "gone" ||
+  (stage === "asking" && feedback !== undefined && !writing);
+
+/**
  * How it was to talk to him: five faces to press, and once one is
  * pressed, a card under it to say why. A face is kept at once; their words
  * when they send them (Enter, or the button).
@@ -433,8 +452,26 @@ export const Rating = ({
     feedback === undefined ? "asking" : "gone"
   );
   const leaving = stage === "leaving";
+  // While their words are on their way, the button says so and takes no
+  // second press, nor Enter: read and set at once, unlike `sending`, which
+  // a press in the same tick still reads as before.
+  const [sending, setSending] = useState(false);
+  const busy = useRef(false);
   const send = async (): Promise<void> => {
-    if (!(await onFeedback(draft))) {
+    if (busy.current) {
+      return;
+    }
+    busy.current = true;
+    setSending(true);
+    // One that throws keeps nothing: the card stays open with their words,
+    // ready to send again, and the fault is reported.
+    const kept = await onFeedback(draft).catch((error: unknown) => {
+      void reportError("uncaught", error);
+      return false;
+    });
+    busy.current = false;
+    setSending(false);
+    if (!kept) {
       return;
     }
     setWriting(false);
@@ -488,7 +525,7 @@ export const Rating = ({
       </DialogContent>
     </Dialog>
   );
-  if (stage === "gone") {
+  if (nothingToAsk({ stage, feedback, writing })) {
     return null;
   }
   return (
@@ -585,12 +622,19 @@ export const Rating = ({
                   }}
                   placeholder={asks}
                   ref={field}
+                  // Held as sent while they go: nothing typed meanwhile is lost.
+                  readOnly={sending}
                   rows={3}
                   submitShortcut="enter"
                   value={draft}
                 />
               </span>
-              <Button size="sm" style={styles.send} type="submit">
+              <Button
+                size="sm"
+                status={sending ? "loading" : "idle"}
+                style={styles.send}
+                type="submit"
+              >
                 {t`Send`}
               </Button>
             </form>

@@ -19,6 +19,7 @@ import {
   BrainIcon,
   BuildingIcon,
   CableIcon,
+  ChartLineIcon,
   ClipboardListIcon,
   ClockIcon,
   CoinsIcon,
@@ -38,6 +39,7 @@ export const orgSections = [
   "interviews",
   "workflows",
   "setup",
+  "monitoring",
   "integrations",
   "usage",
   "value",
@@ -57,7 +59,7 @@ export const sectionGroups = [
   {
     id: "platform",
     label: "Platform",
-    sections: ["setup", "integrations", "usage", "value"],
+    sections: ["setup", "monitoring", "integrations", "usage", "value"],
   },
   { id: "records", label: "Records", sections: ["brain", "log"] },
 ] as const satisfies readonly {
@@ -77,6 +79,7 @@ export const sectionTo = {
   interviews: "/organizations/$clientId/interviews",
   workflows: "/organizations/$clientId/workflows",
   setup: "/organizations/$clientId/setup",
+  monitoring: "/organizations/$clientId/monitoring",
   integrations: "/organizations/$clientId/connectors",
   usage: "/organizations/$clientId/ai-use",
   value: "/organizations/$clientId/hours",
@@ -117,6 +120,12 @@ export const sectionWords: Record<
     about:
       "The company’s own Grasp: what is in place for it, from the contract to its platform.",
     icon: ServerIcon,
+  },
+  monitoring: {
+    title: "Monitoring",
+    about:
+      "How its own Grasp runs on Cloudflare: its requests and errors, how fast it answers, what it stores, and what that costs.",
+    icon: ChartLineIcon,
   },
   integrations: {
     title: "Connectors",
@@ -194,7 +203,13 @@ export const needWhere = (
 });
 
 /** A system a section's figures come from. */
-export type OrgSource = "core" | "admin" | "attio" | "stripe" | "composio";
+export type OrgSource =
+  | "core"
+  | "admin"
+  | "attio"
+  | "stripe"
+  | "composio"
+  | "cloudflare";
 
 /** Each source by name, as a section's line says it. */
 export const sourceNames: Record<OrgSource, string> = {
@@ -203,6 +218,7 @@ export const sourceNames: Record<OrgSource, string> = {
   attio: "Attio",
   stripe: "Stripe",
   composio: "Composio",
+  cloudflare: "Cloudflare",
 };
 
 /** One part of a section, where it comes from, and whether that is read now. */
@@ -259,6 +275,7 @@ export const originsOf = (
       },
     ],
     setup: [{ source: "admin", read: true }],
+    monitoring: [{ source: "cloudflare", read: true }],
     integrations: [
       {
         source: "core",

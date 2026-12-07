@@ -2,7 +2,11 @@ import { MissingStoreSecretError } from "@grasp-os/shared/deployer/secrets-store
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deploySecrets, usualHostsOf } from "../src/deploy/context.ts";
+import {
+  deploySecrets,
+  interviewLinkOpenOf,
+  usualHostsOf,
+} from "../src/deploy/context.ts";
 import {
   emptyStoreSecret,
   setStoreSecret,
@@ -31,7 +35,6 @@ const aiKeys = [
   "ANTHROPIC_API_KEY",
   "MISTRAL_API_KEY",
   "OPENROUTER_API_KEY",
-  "KUGELAUDIO_API_KEY",
   "ELEVENLABS_API_KEY",
 ] as const;
 
@@ -39,11 +42,16 @@ const aiKeys = [
 const aiKeysIn = (secrets: Readonly<Record<string, string>> = {}): string[] =>
   Object.keys(secrets).filter((name) => aiKeys.some((key) => key === name));
 
-/** Which of the directory apps' secrets `secrets` holds, by name. */
-const directoryIn = (
+/**
+ * Which of the onboarding's own apps' secrets (the directory's and the
+ * documents') `secrets` holds, by name.
+ */
+const onboardingAppsIn = (
   secrets: Readonly<Record<string, string>> = {}
 ): string[] =>
-  Object.keys(secrets).filter((name) => name.includes("_DIRECTORY_"));
+  Object.keys(secrets).filter(
+    (name) => name.includes("_DIRECTORY_") || name.includes("_DOCUMENTS_")
+  );
 
 describe("a deploy's shared secrets", () => {
   useStoreSecrets({ deployer: "deployer-token" });
@@ -78,7 +86,7 @@ describe("a deploy's shared secrets", () => {
     expect(shared.connect).toMatchObject({ APP_OAUTH_CLIENTS: "{}" });
   });
 
-  it("give connect the directory's own apps once the store has them, and go on without them", async () => {
+  it("give connect the directory's and the documents' own apps once the store has them, core none, and go on without them", async () => {
     const without = await deploySecrets(env);
     await setStoreSecret(
       env.GOOGLE_DIRECTORY_CLIENT_ID,
@@ -90,16 +98,40 @@ describe("a deploy's shared secrets", () => {
       "GOOGLE_DIRECTORY_CLIENT_SECRET",
       "directory-app-secret"
     );
+    await setStoreSecret(
+      env.GOOGLE_DOCUMENTS_CLIENT_ID,
+      "GOOGLE_DOCUMENTS_CLIENT_ID",
+      "documents-app.apps.googleusercontent.com"
+    );
+    await setStoreSecret(
+      env.GOOGLE_DOCUMENTS_CLIENT_SECRET,
+      "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+      "google-documents-app-secret"
+    );
+    await setStoreSecret(
+      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
+      "MICROSOFT_DOCUMENTS_CLIENT_ID",
+      "microsoft-documents-app"
+    );
+    await setStoreSecret(
+      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET,
+      "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+      "microsoft-documents-app-secret"
+    );
     const given = await deploySecrets(env);
     expect({
-      without: directoryIn(without.shared.connect),
+      without: onboardingAppsIn(without.shared.connect),
       connect: given.shared.connect,
-      core: directoryIn(given.shared.core),
+      core: onboardingAppsIn(given.shared.core),
     }).toMatchObject({
       without: [],
       connect: {
         GOOGLE_DIRECTORY_CLIENT_ID: "directory-app.apps.googleusercontent.com",
         GOOGLE_DIRECTORY_CLIENT_SECRET: "directory-app-secret",
+        GOOGLE_DOCUMENTS_CLIENT_ID: "documents-app.apps.googleusercontent.com",
+        GOOGLE_DOCUMENTS_CLIENT_SECRET: "google-documents-app-secret",
+        MICROSOFT_DOCUMENTS_CLIENT_ID: "microsoft-documents-app",
+        MICROSOFT_DOCUMENTS_CLIENT_SECRET: "microsoft-documents-app-secret",
       },
       core: [],
     });
@@ -126,17 +158,10 @@ describe("a deploy's shared secrets", () => {
         ANTHROPIC_API_KEY: "grasp-ANTHROPIC_API_KEY",
         MISTRAL_API_KEY: "grasp-MISTRAL_API_KEY",
         OPENROUTER_API_KEY: "grasp-OPENROUTER_API_KEY",
-        KUGELAUDIO_API_KEY: "grasp-KUGELAUDIO_API_KEY",
-        // Still delivered, for a client on a release that reads it.
         ELEVENLABS_API_KEY: "grasp-ELEVENLABS_API_KEY",
       },
       core: [],
-      some: [
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "KUGELAUDIO_API_KEY",
-        "ELEVENLABS_API_KEY",
-      ],
+      some: ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY"],
     });
   });
 });
@@ -162,6 +187,35 @@ describe("the providers a deploy sends to their usual host", () => {
       undefined,
       undefined,
       undefined,
+    ]);
+  });
+});
+
+// Opening an interview link by its secret alone is for testing on staging.
+// These start from the way it can fail: production's admin giving it to a
+// client, or a var that isn't exactly "true" giving it anywhere.
+describe("whether a deploy opens interview links by their secret alone", () => {
+  it('is staging\'s alone, at exactly "true": production gives it to none, whatever its vars say', () => {
+    expect([
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ STAGE: "production", INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ STAGE: "Staging", INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "1" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "TRUE" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "false" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "" }),
+      interviewLinkOpenOf({ STAGE: "staging" }),
+    ]).toStrictEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
     ]);
   });
 });

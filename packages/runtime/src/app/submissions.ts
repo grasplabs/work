@@ -58,9 +58,11 @@ export class Submissions {
   readonly #layers: OptimisticLayers;
   /**
    * The last mutation sent with an optimistic update, settled either way:
-   * the next one is sent once it has answered, so they commit in the
-   * order the page made them, as their layers show them. Their wait is
-   * hidden behind those layers; a mutation without one goes at once.
+   * the next one is sent once it has settled, its layer gone, so they
+   * commit in the order the page made them, as their layers show them,
+   * and only one is ever in flight (client-optimistic.ts `settled`).
+   * Their wait is hidden behind those layers; a mutation without one goes
+   * at once.
    */
   #ordered: Promise<void> = Promise.resolve();
 
@@ -182,7 +184,7 @@ export class Submissions {
     // hears it was never sent.
     const cancelled = (): void => {
       if (!sent && layer !== undefined) {
-        this.#layers.failed(layer);
+        this.#layers.settled(layer);
       }
     };
     if (!sent) {
@@ -216,14 +218,6 @@ export class Submissions {
         });
         if (verdict.next === "settle") {
           this.#uncertainKeys.delete(uncertainScope(reference, key));
-          if (layer !== undefined) {
-            // Held until core's results include the commit; a mutation
-            // answered without generations changed no table.
-            this.#layers.answered(
-              layer,
-              (settled.kind === "value" ? settled.generations : undefined) ?? {}
-            );
-          }
           return verdict.value;
         }
         if (verdict.next === "fail") {
@@ -242,26 +236,27 @@ export class Submissions {
       }
     };
     const running = run();
-    if (layer !== undefined) {
-      this.#ordered = settledOf(running);
-    }
-    let submission: Submission | undefined = undefined;
+    // Set just below, before `done` can settle: it settles only after an
+    // await.
+    let submission: Submission | null = null;
     const done = (async () => {
       try {
         return await running;
-      } catch (error) {
-        // Failed, refused or left unknown: the page shows core's results
-        // again before its caller hears why.
-        if (layer !== undefined) {
-          this.#layers.failed(layer);
-        }
-        throw error;
       } finally {
+        // Settled: core answers a commit once the page shows it
+        // (client-optimistic.ts); failed, refused or left unknown, the
+        // page shows core's results again. Either before its caller hears.
+        if (layer !== undefined) {
+          this.#layers.settled(layer);
+        }
         if (this.#submissions.get(held.scoped) === submission) {
           this.#submissions.delete(held.scoped);
         }
       }
     })();
+    if (layer !== undefined) {
+      this.#ordered = settledOf(done);
+    }
     submission = { input: held.input, done, sent: () => sent };
     this.#submissions.set(held.scoped, submission);
     return submission;

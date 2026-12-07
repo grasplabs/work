@@ -23,8 +23,12 @@ import { auditLog } from "../src/audit-log.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { AuditRpc } from "../src/audit-rpc.ts";
 import { identify } from "../src/auth/identity.ts";
-import { appPreview, draftWatch } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import {
+  appPreview,
+  connectorDraft,
+  draftWatch,
+} from "../src/durable-objects.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 
 /** The log's events after position `after`, oldest first, with positions. */
 const entriesAfter = async (
@@ -68,11 +72,14 @@ const drained = async (drafts: readonly Subject[] = []): Promise<void> => {
     drainAuditOutboxes(env),
     ...[
       onboardingStore(env),
-      ...drafts.map((draft) =>
-        draft.kind === "app"
-          ? appPreview(env, appIdSchema.parse(draft.id))
-          : draftWatch(env, draft)
-      ),
+      ...drafts.map((draft) => {
+        if (draft.kind === "app") {
+          return appPreview(env, appIdSchema.parse(draft.id));
+        }
+        return draft.kind === "workflow"
+          ? draftWatch(env, draft.id)
+          : connectorDraft(env, draft.id);
+      }),
     ].map(
       async (object) =>
         await runInDurableObject(

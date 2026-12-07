@@ -11,7 +11,6 @@ import type {
 } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
-import type { GateView } from "@grasp-os/shared/onboarding-gate";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useRouter } from "@tanstack/react-router";
@@ -38,7 +37,6 @@ export interface SetupData {
   /** Everyone's own link to send, once it is out. */
   links: LinkToSend[];
   documents: OnboardingDocument[];
-  gate: GateView;
   /** The directory connected for the onboarding; null before one is. */
   directory: OnboardingDirectory | null;
   /** Every account's directory connected for the roster, the company's own first; none before one is. */
@@ -104,4 +102,21 @@ export const useRefresh = (): (() => Promise<void>) => {
   return async () => {
     await router.invalidate({ sync: true });
   };
+};
+
+/**
+ * Reads core again (`refresh`) with `busy` on for as long as it takes, and
+ * off again however the read ends: a read that fails leaves no button busy
+ * for good.
+ */
+export const refreshWhileBusy = async (
+  refresh: () => Promise<void>,
+  busy: (on: boolean) => void
+): Promise<void> => {
+  busy(true);
+  try {
+    await refresh();
+  } finally {
+    busy(false);
+  }
 };

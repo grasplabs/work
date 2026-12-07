@@ -286,7 +286,7 @@ const connectionItems = async (
       const entry = entries.get(`${connection.source}:${connection.provider}`);
       const waits =
         connection.status === "needs_reauth" &&
-        canSignInAgain(connection, entry?.offered ?? false, person);
+        canSignInAgain(connection, entry, person);
       return waits
         ? [
             {

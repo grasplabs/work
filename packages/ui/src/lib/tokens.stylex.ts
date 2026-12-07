@@ -187,6 +187,7 @@ export const colors = stylex.defineConsts({
   chartTick: "var(--damsko-chart-tick)",
   chartMuted: "var(--damsko-chart-muted)",
   chartMutedBg: "var(--damsko-chart-muted-bg)",
+  chartPeer: "var(--damsko-chart-peer)",
   chart2: "var(--damsko-chart-2)",
   chart3: "var(--damsko-chart-3)",
   chart4: "var(--damsko-chart-4)",
@@ -409,6 +410,7 @@ export const duration = stylex.defineConsts({
   // Motion: curves and times.
   ease: "var(--damsko-ease)",
   easeInOut: "var(--damsko-ease-in-out)",
+  easeDrawer: "var(--damsko-ease-drawer)",
   hover: "var(--damsko-duration-hover)",
   press: "var(--damsko-duration-press)",
   mark: "var(--damsko-duration-mark)",
@@ -467,6 +469,8 @@ export const duration = stylex.defineConsts({
   promptInputBeam: "var(--damsko-prompt-input-beam)",
   promptInputBeamFast: "var(--damsko-prompt-input-beam-fast)",
   promptInputBeamSlow: "var(--damsko-prompt-input-beam-slow)",
+  // Sidebar: sidebar.
+  sidebarFold: "var(--damsko-sidebar-fold)",
   // Confirmation: confirmation.
   confirmationSettle: "var(--damsko-confirmation-settle)",
   // Stepper: stepper.

@@ -3,6 +3,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, chatKeyOf } from "@grasp-os/shared/ids";
 import type { AppId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import type { Subject } from "@grasp-os/shared/subject";
 import { DurableObject } from "cloudflare:workers";
 
@@ -200,28 +201,44 @@ export const appPreview = (
 ) => inJurisdiction(env, env.APP_PREVIEWS).getByName(app);
 
 /**
- * A workflow's draft object (draft-watch.ts), named by its subject: its
- * draft and the pages that follow it. One named for an App holds neither.
+ * Workflow `id`'s draft object (draft-watch.ts), named by its subject:
+ * its draft and the pages that follow it.
  */
 export const draftWatch = (
   env: Pick<Env, "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION">,
-  { kind, id }: Subject
-) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`${kind}:${id}`);
+  id: string
+) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`workflow:${id}`);
+
+/**
+ * A client connector's draft object (connector-draft.ts), named by its
+ * subject, as a workflow's is: its draft and the pages that follow it.
+ */
+export const connectorDraft = (
+  env: Pick<Env, "CONNECTOR_DRAFTS" | "DURABLE_OBJECT_JURISDICTION">,
+  id: string
+) => inJurisdiction(env, env.CONNECTOR_DRAFTS).getByName(`connector:${id}`);
 
 /**
  * The object whose pages follow `subject`'s draft (draft-followers.ts):
- * an App's own (`appPreview`), a workflow's draft object.
+ * an App's own (`appPreview`), a workflow's or a connector's draft object.
  */
 export const draftFollowed = (
   env: Pick<
     Env,
-    "APP_PREVIEWS" | "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION"
+    | "APP_PREVIEWS"
+    | "DRAFT_WATCHES"
+    | "CONNECTOR_DRAFTS"
+    | "DURABLE_OBJECT_JURISDICTION"
   >,
   subject: Subject
-): { fetch: (url: string, init: RequestInit) => Promise<Response> } =>
-  subject.kind === "app"
-    ? appPreview(env, appIdSchema.parse(subject.id))
-    : draftWatch(env, subject);
+): { fetch: (url: string, init: RequestInit) => Promise<Response> } => {
+  if (subject.kind === "app") {
+    return appPreview(env, appIdSchema.parse(subject.id));
+  }
+  return subject.kind === "workflow"
+    ? draftWatch(env, subject.id)
+    : connectorDraft(env, subject.id);
+};
 
 /** A stub of a chat's own object, as `chatSession` answers it. */
 type ChatSessionStub = ReturnType<Env["CHAT_SESSIONS"]["getByName"]>;
@@ -339,13 +356,17 @@ const brokeOnTheWay = (error: unknown): boolean => {
  * (`brokeOnTheWay`), after a short wait that doubles, at most
  * `callAttempts` times in all. `call` makes a stub of its own each
  * attempt: one to an object that restarted stays broken. Only for a call
- * that is safe to make twice: one that broke may have run.
+ * that is safe to make twice: one that broke may have run. Its answer
+ * comes back as data, the call released (`releasedAnswer`), so an object
+ * may return it on from a method of its own without holding that
+ * method's call, and its caller's, open: only for a call answered with
+ * data.
  */
 export const callObject = async <T>(call: () => Promise<T>): Promise<T> => {
   for (let attempt = 1; ; attempt += 1) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- again only once it broke
-      return await call();
+      return releasedAnswer(await call());
     } catch (error) {
       if (attempt >= callAttempts || !brokeOnTheWay(error)) {
         throw error;

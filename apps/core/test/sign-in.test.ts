@@ -249,15 +249,49 @@ describe("signing in", () => {
     }
   });
 
-  it("gives a connection without a session nothing but the public calls", async () => {
-    const { core } = await openRpc();
-    await expect(core.ping()).resolves.toBe("pong");
-    const refusal = await core
-      .authenticate()
-      .whoami()
-      .catch((error: unknown) => error);
-    expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
-    core[Symbol.dispose]();
+  it("gives a connection without a session nothing but the public calls, whatever cookie it carries", async () => {
+    const cookies = [undefined, "", "   ", "theme=dark"];
+    const answered = await Promise.all(
+      cookies.map(async (cookie) => {
+        const { core } = await openRpc(cookie);
+        const ping = await core.ping();
+        const refusal = await core
+          .authenticate()
+          .whoami()
+          .catch((error: unknown) => error);
+        core[Symbol.dispose]();
+        return { ping, refused: authErrors.codeOf(refusal) };
+      })
+    );
+
+    expect(answered).toStrictEqual(
+      cookies.map(() => ({ ping: "pong", refused: "auth.unauthenticated" }))
+    );
+  });
+
+  it("reads no session for a connection without a cookie, or with a blank one", async () => {
+    // Reading a session takes sign-in's secret first (auth/auth.ts
+    // `authFor`): a connection that never asks for it read none.
+    const asked = { secret: 0 };
+    const counted = Object.defineProperty({ ...env }, "BETTER_AUTH_SECRET", {
+      get: () => {
+        asked.secret += 1;
+        return env.BETTER_AUTH_SECRET;
+      },
+    });
+    const opened = await Promise.all(
+      [undefined, "", "   "].map(async (cookie) => {
+        const { core } = await openRpc(cookie, { coreEnv: counted });
+        const ping = await core.ping();
+        core[Symbol.dispose]();
+        return ping;
+      })
+    );
+
+    expect({ opened, asked }).toStrictEqual({
+      opened: ["pong", "pong", "pong"],
+      asked: { secret: 0 },
+    });
   });
 });
 

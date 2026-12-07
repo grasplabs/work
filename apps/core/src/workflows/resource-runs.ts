@@ -63,7 +63,11 @@ import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
 import { writeJson } from "./bounded-json.ts";
-import { markResourceRunStopped, runEngine } from "./engine.ts";
+import {
+  markResourceRunStopped,
+  runEngine,
+  tellRunFollowersOf,
+} from "./engine.ts";
 import type { PinnedResourceRun } from "./engine.ts";
 import {
   countedStep,
@@ -621,6 +625,7 @@ const startAbandoned = async (
     await settleCancels(env, ended);
   }
   await tellQueryFollowers(env, row.id);
+  await tellRunFollowersOf(env, row.id);
 };
 
 /**
@@ -731,6 +736,8 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
         )
       );
     await tellQueryFollowers(env, row.id);
+    // Its object wrote the run before core took it as running.
+    await tellRunFollowersOf(env, row.id);
     return;
   }
   // Started by an App archived since, or for someone who may no longer
@@ -1539,16 +1546,17 @@ export const listResourceRuns = async (
 };
 
 /**
- * Run `runId` of workflow `id`, for `by`, who must have a role in it. What
- * it returned or why it failed only for the person it acts for and the
- * organization's admins: it can hold what the run read for them.
+ * Run `runId` of workflow `id`'s record, for `by`, who may read it: the
+ * person it acts for, while they have a role in the workflow, or one of
+ * its builders. Anyone else, and a run of another workflow, is refused as
+ * one that doesn't exist (`workflow.run_unavailable`).
  */
-export const resourceRunFor = async (
+export const readableRun = async (
   env: Env,
   by: Acting,
   id: unknown,
   runId: unknown
-): Promise<WorkflowResourceRun> => {
+): Promise<RunRow> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const row = typeof runId === "string" ? await runOf(env, runId) : undefined;
   if (row?.workflowResourceId !== workflow.id) {
@@ -1556,16 +1564,24 @@ export const resourceRunFor = async (
   }
   // Someone else's run, only to its workflow's builders (admins among
   // them): a user sees their own, and learns nothing of others'.
-  if (row.principalId !== by.userId) {
-    try {
-      await requireWorkflowRole(env, by, workflow.id, "builder");
-    } catch (error) {
-      if (!isExpectedError(error)) {
-        throw error;
-      }
-      throw workflowResourceErrors.create("workflow.run_unavailable");
-    }
+  if (row.principalId !== by.userId && workflow.role !== "builder") {
+    throw workflowResourceErrors.create("workflow.run_unavailable");
   }
+  return row;
+};
+
+/**
+ * Run `runId` of workflow `id`, for `by`, who may read it (`readableRun`).
+ * What it returned or why it failed only for the person it acts for and
+ * the organization's admins: it can hold what the run read for them.
+ */
+export const resourceRunFor = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  runId: unknown
+): Promise<WorkflowResourceRun> => {
+  const row = await readableRun(env, by, id, runId);
   // A running run may wait for its AI provider (ai-waits.ts).
   const waits = await aiWaitsOf(
     drizzle(env.DB),
@@ -1649,6 +1665,7 @@ const cancelStarting = async (
       await settleCancels(env, ended);
     }
     await tellQueryFollowers(env, row.id);
+    await tellRunFollowersOf(env, row.id);
   }
   return cancelled.length > 0;
 };

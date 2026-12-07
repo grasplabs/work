@@ -26,7 +26,6 @@ appTest(schema, {
     );
     const created = snapshot.items.find((note) => note._id === createdId);
     // The module an App's tests import as `vitest`, by its own path here.
-    // oxlint-disable-next-line vitest/prefer-importing-vitest-globals -- see above
     expect(created).toMatchObject({ title: "First note" });
     await live.close();
   },

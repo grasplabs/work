@@ -568,10 +568,9 @@ const outcomeOf = async (
     loginFields(app === "sample-cookie"),
     app === "sample-cookie" ? cookiePlan : loginPlan,
     answers
-  ).then(
-    () => `${where}: kept`,
-    (error: unknown) => `${where}: ${String(error)}`
-  );
+  )
+    .then(() => `${where}: kept`)
+    .catch((error: unknown) => `${where}: ${String(error)}`);
 
 describe("recording a connector that signs in with a login", () => {
   it("FX7: keeps neither the password nor a session, where headers repeat it and a cookie rotates it", async () => {

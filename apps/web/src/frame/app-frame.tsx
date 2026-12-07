@@ -1,3 +1,4 @@
+import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   AppShellCard,
@@ -21,10 +22,11 @@ import type { ReactNode } from "react";
 
 import type { ChatPanels } from "../chat/chat-panel.tsx";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
-import { useShownPresence } from "../chat/global-chat.tsx";
+import { useChatToggles, useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import type { Loaded } from "../load-from-core.tsx";
+import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
-import type { FailingProvider } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import { InFrame } from "./in-frame.ts";
 import { PageWithPanel } from "./page-panel.tsx";
@@ -32,12 +34,6 @@ import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
-
-/**
- * Where the person's sidebar choices are kept in this browser: whether it
- * is folded, and which of its groups (SidebarCollapsible) are.
- */
-export const sidebarKey = "grasp.sidebar";
 
 const styles = stylex.create({
   // The dock fades out under a panel gone full screen, as the card's page
@@ -125,34 +121,36 @@ const styles = stylex.create({
 });
 
 /**
- * Says where the page's column stands in the window, on the document, as
- * the sidebar folds, a panel opens beside it and the window resizes: its
- * start, end and foot, for the dock, which so stands in the middle of the
- * page and not of its panel.
+ * Says where the page's column stands in the window, as the sidebar folds,
+ * a panel opens beside it and the window resizes: its start, end and foot,
+ * for the dock, which so stands in the middle of the page and not of its
+ * panel. Said on the dock's layer, the one place that reads them, and only
+ * while there is a dock: on the document's root, each change restyled the
+ * whole page, every frame of the sidebar's fold.
  */
-const usePublishedPage = () => {
+const usePublishedPage = (docked: boolean) => {
   const page = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = page.current;
-    if (element === null) {
+    const target = layer.current;
+    if (!docked || element === null || target === null) {
       return () => {
         // Nothing was watched.
       };
     }
     const root = document.documentElement;
     const publish = () => {
+      // Every read before any write: a write between them would make the
+      // next read lay the page out again.
       const box = element.getBoundingClientRect();
-      root.style.setProperty("--app-shell-main-left", `${box.left}px`);
-      root.style.setProperty(
-        "--app-shell-main-right",
-        `${root.clientWidth - box.right}px`
-      );
+      const right = root.clientWidth - box.right;
       // On the document, as the dock is placed: the same wherever the
       // document stands scrolled when it is measured.
-      root.style.setProperty(
-        "--app-shell-main-bottom",
-        `${root.clientHeight - (box.bottom + window.scrollY)}px`
-      );
+      const bottom = root.clientHeight - (box.bottom + window.scrollY);
+      target.style.setProperty("--app-shell-main-left", `${box.left}px`);
+      target.style.setProperty("--app-shell-main-right", `${right}px`);
+      target.style.setProperty("--app-shell-main-bottom", `${bottom}px`);
     };
     publish();
     const observer = new ResizeObserver(publish);
@@ -160,12 +158,9 @@ const usePublishedPage = () => {
     observer.observe(root);
     return () => {
       observer.disconnect();
-      for (const edge of ["left", "right", "bottom"]) {
-        root.style.removeProperty(`--app-shell-main-${edge}`);
-      }
     };
-  }, []);
-  return page;
+  }, [docked]);
+  return { page, layer };
 };
 
 /**
@@ -212,7 +207,7 @@ const useDockHeight = (on: boolean): number | null => {
 export const AppFrame = ({
   core,
   identity,
-  failing,
+  providersRead,
   dock,
   dockRoom = false,
   panels,
@@ -221,8 +216,11 @@ export const AppFrame = ({
 }: {
   core: CoreConnection;
   identity: Identity;
-  /** The AI providers that fail, read before the page showed (`failingUpFront`). */
-  failing?: FailingProvider[];
+  /**
+   * The AI providers' listing, the banner's first read, as the shell
+   * started it on being entered (the banner's `entered`).
+   */
+  providersRead?: Promise<Loaded<AiProvidersListing>>;
   /** Over the page, centred at its foot: the chat's idle bar. */
   dock?: ReactNode;
   /** The page fills the card and the dock stands over its foot: the page keeps room for it. */
@@ -231,21 +229,24 @@ export const AppFrame = ({
   panels?: ChatPanels;
   children: ReactNode;
 }) => {
-  const page = usePublishedPage();
+  const { page, layer } = usePublishedPage(dock !== undefined);
   const dockHeight = useDockHeight(dockRoom);
   const cover = useChatCover(panels);
   const { covered, phone } = cover.place;
   // Room at the page bar's end for the chat's button wherever the chat
-  // stands beside the page, docked about its subject too, as #2503's bar
-  // keeps it (app-shell's `data-shell-panels`).
+  // stands beside the page, as #2503's bar keeps it (app-shell's
+  // `data-shell-panels`): only while the button is there, never for a
+  // chat kept open about the page's subject, which has none.
   const { placements } = useShownPresence();
+  const toggles = useChatToggles();
   const chatBeside =
-    placements.includes("floating") || placements.includes("docked");
+    toggles &&
+    (placements.includes("floating") || placements.includes("docked"));
   const card = (
     <AppShellCard
       banner={
         <AiKeyBanner
-          failing={failing}
+          entered={providersRead}
           identity={identity}
           providers={providersOf(core)}
         />
@@ -276,7 +277,7 @@ export const AppFrame = ({
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
     <>
-      <SidebarProvider storageKey={sidebarKey}>
+      <SidebarProvider {...frameSidebar}>
         <AppSidebar core={core} identity={identity} />
         {panels === undefined ? (
           card
@@ -284,7 +285,7 @@ export const AppFrame = ({
           <ChatPanelsBeside card={card} cover={cover} panels={panels} />
         )}
         {dock === undefined ? null : (
-          <div {...stylex.props(styles.dockLayer)}>
+          <div ref={layer} {...stylex.props(styles.dockLayer)}>
             <div
               data-slot="app-shell-dock"
               inert={panels?.covered === true}

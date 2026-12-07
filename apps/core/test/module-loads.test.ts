@@ -133,12 +133,13 @@ describe("loading modules in core's test runtime", () => {
   it("evaluates a module once for two objects that import it at the same time, both asking for it", async () => {
     const url = `./fixtures/counted-module.ts?load=${crypto.randomUUID()}`;
     const before = evaluations();
+    const imported = async () =>
+      await runInDurableObject(anObject(), async () => {
+        const module: unknown = await import(url);
+        return String(Reflect.get(module ?? {}, "evaluation"));
+      });
+
     await holdingQuestions(url, async (hold) => {
-      const imported = async () =>
-        await runInDurableObject(anObject(), async () => {
-          const module: unknown = await import(url);
-          return String(Reflect.get(module ?? {}, "evaluation"));
-        });
       const both = Promise.all([imported(), imported()]);
       // Each asked for itself, neither answered yet.
       await expect(until(() => hold.asked >= 2, 10_000)).resolves.toBeTruthy();

@@ -106,6 +106,7 @@ import type {
   VersionChangePart,
 } from "@grasp-os/brain-next/contract";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import type {
@@ -130,7 +131,7 @@ import type {
 } from "@grasp-os/shared/brain-report";
 import { brainSourceErrors, firstLineOf } from "@grasp-os/shared/brain-sources";
 import { brainConnectionIdSchema } from "@grasp-os/shared/connect";
-import { withinTime } from "@grasp-os/shared/deadline";
+import { deadline, withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
@@ -1495,11 +1496,19 @@ const meaningOf = async (
   }
   const embedded = await questionVectorOf(env, question);
   if (embedded.kind === "vector" && isUsableVector(embedded.vector)) {
-    return { meaning: { model: embedded.model, vector: embedded.vector } };
+    // With the floor measured for the model core ships, the one that
+    // embeds its questions and passages.
+    return {
+      meaning: {
+        model: embedded.model,
+        vector: embedded.vector,
+        floor: shippedModel.meaningFloor,
+      },
+    };
   }
   if (embedded.kind === "files_missing") {
     // Every recall goes so until the files are there: the clock says that
-    // once per isolate (`warmQuestionEmbedder`), and a deployment without
+    // at each start (`warmQuestionEmbedder`), and a deployment without
     // them fails its probe, so a warning per recall would say nothing new.
     // Staff still count each one.
     return { withoutMeaning: "failed" };
@@ -4172,12 +4181,16 @@ const waitOf = (error: unknown): ModelReply => {
  * request: when the provider limits calls or the way to a model fails, the
  * gateway doesn't wait and retry; the whole queue pauses instead (`busy`).
  * The gateway's refusal of the call as it is fails the item (`refused`):
- * no provider's or gateway's words reach the Brain.
+ * no provider's or gateway's words reach the Brain. Its time ends with the
+ * call however it ends, as the gateway's own does (`deadline`): a timer
+ * left running holds open the invocation that asked (core's clock's alarm,
+ * a store's own) until it fires.
  */
 const askModel =
   (env: Env): AskModel =>
   async ({ purpose, role, system, input, timeoutMs }) => {
-    const signal = AbortSignal.timeout(timeoutMs);
+    const limit = deadline(timeoutMs);
+    const { signal } = limit;
     try {
       const { text, model } = await models(env).call({
         model: defaultModelOf(await modelSettings(env)),
@@ -4203,6 +4216,8 @@ const askModel =
         return { kind: "refused" };
       }
       return waitOf(error);
+    } finally {
+      limit.clear();
     }
   };
 
@@ -5337,11 +5352,10 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type AnyAttribute = {
   [K in EntityKind]: keyof (typeof entityAttributes)[K];
 }[EntityKind];
-const listsAgree: [
+const _listsAgree: [
   Same<EntityKind, BrainEntityKind>,
   Same<AnyAttribute, BrainMemoryAttribute>,
 ] = [true, true];
-void listsAgree;
 
 /** `store` as `reader` reaches it. */
 const storeNamed = (

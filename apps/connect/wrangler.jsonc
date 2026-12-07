@@ -48,6 +48,12 @@
   // own keys at the AI providers for platform features
   // (src/ai-providers.ts): a provider whose key is unset isn't offered for
   // them. Their types are in src/env.d.ts.
+  //
+  // So is the runtime profile, `RUNTIME_PROFILE`: only `cloudflare` lets a
+  // client's own connectors be kept and approved (src/client-connectors.ts).
+  // Not a var here, which local dev and tests read too: the deployer sets it
+  // on every client deploy (apps/deployer/src/hosting/operation.ts). Plain workerd
+  // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
   "secrets": { "required": ["CAPABILITY_SIGNING_KEY", "TOKEN_ENCRYPTION_KEY"] },
   // Vars the admin set through the API survive a deploy (keep_vars).
   "keep_vars": true,
@@ -69,16 +75,21 @@
   // flows nobody finished, deletes at Composio what earlier tries couldn't,
   // and seals what a rotated key sealed again. And each sync source's index
   // (src/sync-index.ts): the ids and hashes of what core has of it, and
-  // where its streams read on from.
+  // where its streams read on from. And the writes of each run of a native
+  // connector's code that can write, one object per run
+  // (src/call-writes.ts), so its egress lets out at most one write per
+  // call, as its last request.
   "durable_objects": {
     "bindings": [
       { "name": "CLOCK", "class_name": "Clock" },
       { "name": "SYNC_INDEX", "class_name": "SyncIndex" },
+      { "name": "CALL_WRITES", "class_name": "CallWrites" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Clock"] },
     { "tag": "v2", "new_sqlite_classes": ["SyncIndex"] },
+    { "tag": "v3", "new_sqlite_classes": ["CallWrites"] },
   ],
   // The running version's ID, which connect names to core (`version`): how
   // the admin reads which version a connect in a Workers for Platforms

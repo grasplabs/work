@@ -17,6 +17,7 @@ import type {
   NewMemory,
   Reader,
 } from "@grasp-os/brain-next/contract";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { DurableObject, env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -35,6 +36,9 @@ import {
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
+
+/** The floor of the model core ships, which its recalls by meaning carry. */
+const floor = shippedModel.meaningFloor;
 
 /** A store, as its namespace gives it. */
 type Store = DurableObjectStub<BrainStore>;
@@ -1039,7 +1043,7 @@ describe("a person's own store", () => {
         {
           question,
           budget,
-          meaning: { model: splitModel, vector: vectorOf(question) },
+          meaning: { model: splitModel, vector: vectorOf(question), floor },
         },
         { question, budget, asOf: between },
       ])
@@ -1508,6 +1512,7 @@ const byMeaningOf = (model: { name: string; build: string }, who = person) => ({
     vector: Array.from({ length: splitDimensions }, (_, at) =>
       at === 0 ? 1 : 0
     ),
+    floor,
   },
 });
 
@@ -2092,7 +2097,7 @@ describe("recall by meaning across stores", () => {
     const asking = {
       question: "elephant",
       budget: whole,
-      meaning: { model: splitModel, vector },
+      meaning: { model: splitModel, vector, floor },
     };
     const single = await called(shared().recall({ ...asking, reader: one }));
     const split = packAcross(asking.question, asking.budget.tokens, [
@@ -2218,11 +2223,11 @@ describe("a group in a person's own store", () => {
               text: "Dingo back without its group",
               access: theirs(),
             })
-          ).then(
-            () => "added",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error)
           )
+            .then(() => "added")
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : String(error)
+            )
       )
     );
 
@@ -2259,11 +2264,11 @@ describe("a group in a person's own store", () => {
               text: "Quoll back",
               access: theirs(),
             })
-          ).then(
-            () => "added",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error)
           )
+            .then(() => "added")
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : String(error)
+            )
       )
     );
     expect({
@@ -2329,11 +2334,11 @@ describe("a group in a person's own store", () => {
           text: "Pademelon",
           access: theirs(),
         })
-      ).then(
-        () => "added",
-        (error: unknown) =>
+      )
+        .then(() => "added")
+        .catch((error: unknown) =>
           error instanceof Error ? error.message : String(error)
-      );
+        );
     const live = {
       state: await own().keyState(`${group}/1`),
       add: await refusedOf(),
@@ -2409,7 +2414,8 @@ describe("a group in a person's own store", () => {
       const read = async () =>
         await own()
           .readVersion({ ...kept, reader: me() })
-          .then((version) => version?.text, String);
+          .then((version) => version?.text)
+          .catch(String);
       const first = await read();
       const afterFirst = reads;
       const second = await read();
@@ -2467,24 +2473,52 @@ describe("a group in a person's own store", () => {
     );
   });
 
-  // Threat 6: a turn's add under way as its chat is deleted: the store
-  // takes one write at a time, so it lands first and goes with the group.
-  it("erases an add that was writing its file as its group was erased", async () => {
+  // Threat 6: a turn's add under way as its chat is deleted. One rule, as
+  // the shared store's (core's brain-next-erasure.test.ts): the erasure
+  // never waits for it; the add, back from its file write, is refused as
+  // erased, writing nothing (sources.ts `record`), and its file, noted
+  // before it was written and held by no version, goes to the sweep.
+  it("refuses an add that was writing its file as its group was erased, and sweeps its file", async () => {
     const group = newGroup();
     await addIn(group, "1", "Wombat earlier");
+    const text = "Wombat in flight";
     const { reached, release } = await holdFileWrites(own());
-    const adding = called(addIn(group, "2", "Wombat in flight"));
+    const adding = Promise.allSettled([called(addIn(group, "2", text))]);
     await reached;
+    const store = own();
 
     const erasing = called(
-      own().eraseSource({ source: group, reason: "deleted" })
+      store.eraseSource({ source: group, reason: "deleted" })
     );
+    // Calls on one stub reach the store in the order they were made: once
+    // this read answers, the erasure is in the store, the add still
+    // writing its file.
+    await store.recall({ question: "Wombat", reader: me(), budget: whole });
+    // Done at once, counting what was stored: it waits for no add.
+    const erased = await erasing;
     release();
+    const [added] = await adding;
+    // Past the grace an add has to write its file, the alarm's sweep.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + fileGraceMs + 1 });
+    try {
+      await runDurableObjectAlarm(own());
+    } finally {
+      vi.useRealTimers();
+    }
 
-    await expect(adding).resolves.toMatchObject({ version: 1 });
-    // Both turns, the one in flight among them, counted as it erased them.
-    await expect(erasing).resolves.toMatchObject({ sources: 2 });
-    await expect(foundFor("Wombat")).resolves.toStrictEqual([]);
+    expect({
+      erased,
+      added: added?.status === "rejected" ? String(added.reason) : "added",
+      found: await foundFor("Wombat"),
+      file: await keysUnder(
+        `${await ownPrefix()}sources/${await sha256(text)}`
+      ),
+    }).toStrictEqual({
+      erased: { sources: 1 },
+      added: "Error: The Brain refused it: what this adds was erased",
+      found: [],
+      file: [],
+    });
   });
 
   // Threat 5: a turn can't join another chat's group, or leave its own.
@@ -2694,48 +2728,48 @@ const drawnFrom = ({
   quote: "Bilby",
 });
 
+/**
+ * A memory of this test's person's about `name`, resting on `basis`, as
+ * a host pins it when it is handed over (`ErasedMemory`).
+ */
+const memoryOn = async (
+  name: string,
+  basis: NewMemory["basis"]
+): Promise<ErasedMemory> => {
+  const {
+    memories: [memory = ""],
+    entities: { c: entity = "" },
+  } = await own().addMemories({
+    change: crypto.randomUUID(),
+    access: theirs(),
+    entities: [{ key: "c", kind: "customer", names: [name] }],
+    memories: [
+      {
+        about: "c",
+        type: "fact",
+        statement: `${name} is a customer`,
+        speaker: { kind: "internal", person },
+        basis,
+      },
+    ],
+  });
+  const { memories } = await own().readMemories({ entity, reader: me() });
+  const held = memories.find(({ id }) => id === memory);
+  return {
+    memory,
+    source: held?.source?.source ?? null,
+    writer: held?.writer ?? null,
+    learnedAt: held?.learnedAt.getTime() ?? 0,
+    speaker: held?.speaker ?? { kind: "system" },
+    about: entity,
+    object: null,
+  };
+};
+
 describe("what an erasure took for good, asked of a person's own store", () => {
   beforeEach(() => {
     person = `person-${crypto.randomUUID()}`;
   });
-
-  /**
-   * A memory of this test's person's about `name`, resting on `basis`, as
-   * a host pins it when it is handed over (`ErasedMemory`).
-   */
-  const memoryOn = async (
-    name: string,
-    basis: NewMemory["basis"]
-  ): Promise<ErasedMemory> => {
-    const {
-      memories: [memory = ""],
-      entities: { c: entity = "" },
-    } = await own().addMemories({
-      change: crypto.randomUUID(),
-      access: theirs(),
-      entities: [{ key: "c", kind: "customer", names: [name] }],
-      memories: [
-        {
-          about: "c",
-          type: "fact",
-          statement: `${name} is a customer`,
-          speaker: { kind: "internal", person },
-          basis,
-        },
-      ],
-    });
-    const { memories } = await own().readMemories({ entity, reader: me() });
-    const held = memories.find(({ id }) => id === memory);
-    return {
-      memory,
-      source: held?.source?.source ?? null,
-      writer: held?.writer ?? null,
-      learnedAt: held?.learnedAt.getTime() ?? 0,
-      speaker: held?.speaker ?? { kind: "system" },
-      about: entity,
-      object: null,
-    };
-  };
 
   // GRA-1807: the host replaces what a chat showed of what an erasure
   // took, as the ledger says it, and never of what is only kept from

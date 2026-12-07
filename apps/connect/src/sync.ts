@@ -1,12 +1,18 @@
 import {
   connectorIsolateRequests,
+  eventErrorCodes,
+  placesMethod,
   syncMethod,
   syncPlacesMethod,
   syncFailureSchema,
   syncPlacesResultSchema,
   syncResultSchema,
 } from "@grasp-os/runtime/connector";
-import type { SyncFailure, SyncManifest } from "@grasp-os/runtime/connector";
+import type {
+  Route,
+  SyncFailure,
+  SyncManifest,
+} from "@grasp-os/runtime/connector";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import {
   connectErrors,
@@ -14,16 +20,19 @@ import {
   connectionOwnersMax,
 } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import {
   ownPlace,
   pickSyncPlacesSchema,
   syncErrors,
+  syncChoicesSchema,
   syncPageRequestSchema,
   syncPlaceChoicesRequestSchema,
   syncPlaceSchema,
   syncPlacesRequestSchema,
+  syncPlacesSchema,
   syncSourcesRequestSchema,
 } from "@grasp-os/shared/sync";
 import type {
@@ -39,10 +48,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { nativeConnector } from "./bundled-connectors.ts";
+import type { NativeConnector } from "./bundled-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
-import { syncServer } from "./connectors.ts";
+import { placesServer, syncServer } from "./connectors.ts";
 import { auditOutbox, connections, syncPicks } from "./db/schema.ts";
+import { rateLimitWait } from "./declared-events.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { McpError } from "./mcp.ts";
 import { pausedWait, pauseFor } from "./tokens.ts";
@@ -87,6 +98,23 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 //   that fails is refused whole, never half passed on.
 // - A sync called as a tool: it is a method of its own on the connector's
 //   server, reached only by this read; `connect.call` reaches tools alone.
+//
+// A sync a release's connector declares (runtime/connector's event.ts
+// `sync`) that says how its places are found (`places` in its manifest)
+// has its places listed, offered and picked here exactly as a native
+// sync's, by its name, its picks kept in `sync_picks` alike; its pages
+// are read where a listener names them (declared-syncs.ts), never through
+// `readSyncPage` or `listSyncSources`, which are the native syncs'. Its
+// listing runs in a fresh isolate whose egress lets through only the
+// listing's own declared routes, each parameter unbound and one segment;
+// the connector's manifest refuses a listing route that could match a
+// declared request of the sync or its action (`routesOverlap`). That
+// keeps a listing off the sync's own reads, not off every read inside a
+// place: what else a listing route and its query reach is held by review
+// of the connectors shipped with Grasp, the only ones that list places;
+// its answer is checked by the connector's own server and again here
+// (`syncPlacesSchema`, `syncChoicesSchema`), refused whole if one place
+// isn't one; a JSON-RPC failure is taken by its code alone.
 
 /**
  * The connection `connectionId`, if a native one a sync may read: not
@@ -126,14 +154,14 @@ const connectionOf = async (
  */
 const mayRead = (
   connection: Connection,
-  sync: SyncManifest,
+  places: SyncManifest["places"],
   place: string,
   picked: boolean
 ): boolean => {
   if (connection.scope !== "personal") {
-    return sync.places === "picked" && picked;
+    return places === "picked" && picked;
   }
-  switch (sync.places) {
+  switch (places) {
     case "own": {
       return place === ownPlace;
     }
@@ -144,7 +172,7 @@ const mayRead = (
       return false;
     }
     default: {
-      return sync.places satisfies never;
+      return places satisfies never;
     }
   }
 };
@@ -176,6 +204,9 @@ const failureError = ({
     }
     case "service_off": {
       return syncErrors.create("sync.service_off", named);
+    }
+    case "org_blocked": {
+      return syncErrors.create("sync.org_blocked", named);
     }
     case "failed": {
       return syncErrors.create("sync.provider_failed", named);
@@ -223,6 +254,39 @@ const choicesOf = (result: unknown): SyncChoices => {
 };
 
 /**
+ * A connector's sync `feed`, as connect lists its places: a native one
+ * (runtime/connector's sync.ts), whose `routes` are its own; or a declared
+ * one that says how its places are found, whose `routes` are its
+ * listing's alone (`declared`).
+ */
+interface FeedSync {
+  places: SyncManifest["places"];
+  routes: Route[];
+  declared: boolean;
+}
+
+/** The sync `feed` of `connector`'s manifest, native or declared with places. */
+const feedSyncOf = (
+  manifest: NativeConnector["manifest"],
+  feed: string
+): FeedSync | undefined => {
+  const syncs = manifest.syncs ?? {};
+  const native = Object.hasOwn(syncs, feed) ? syncs[feed] : undefined;
+  if (native !== undefined) {
+    return { places: native.places, routes: native.routes, declared: false };
+  }
+  const events = manifest.events ?? {};
+  const declared = Object.hasOwn(events, feed) ? events[feed] : undefined;
+  return declared?.sync === true && declared.places !== undefined
+    ? {
+        places: declared.places.kind,
+        routes: declared.places.routes,
+        declared: true,
+      }
+    : undefined;
+};
+
+/**
  * The connection `connectionId` and its connector's sync `feed`, if it may
  * be read: a native connection, not disconnected, of the connector's own
  * provider; with whether `place` is picked on it.
@@ -244,15 +308,40 @@ const syncOf = async (
   }
   const connector = nativeConnector(connection.server);
   // Its token must never go to another provider's hosts.
-  const syncs =
+  const sync =
     connector?.manifest.provider === connection.provider
-      ? (connector.manifest.syncs ?? {})
-      : {};
-  const sync = Object.hasOwn(syncs, feed) ? syncs[feed] : undefined;
+      ? feedSyncOf(connector.manifest, feed)
+      : undefined;
   if (connector === undefined || sync === undefined) {
     throw syncErrors.create("sync.not_found");
   }
   return { connection, connector, sync, picked: found?.picked === true };
+};
+
+/** A connection's sync whose places connect lists (`syncOf`). */
+type FoundSync = Awaited<ReturnType<typeof syncOf>>;
+
+/**
+ * What a send to a connection's connector that failed fails with: a
+ * grant that ran out, or a renewal granted other access, is for its
+ * person to reconnect; a paused connection waits; a renewal the provider
+ * didn't answer, or a connector that didn't answer, a failure.
+ */
+const sendFailure = (error: unknown): unknown => {
+  if (connectErrors.codeOf(error) === "connect.connection_inactive") {
+    return syncErrors.create("sync.inactive");
+  }
+  const paused = pausedWait(error);
+  if (paused !== undefined) {
+    return syncErrors.create("sync.throttled", paused);
+  }
+  if (
+    connectionErrors.codeOf(error) !== undefined ||
+    error instanceof McpError
+  ) {
+    return syncErrors.create("sync.provider_failed");
+  }
+  return error;
 };
 
 /**
@@ -261,7 +350,7 @@ const syncOf = async (
  */
 const sendToSync = async (
   env: Env,
-  { connection, connector, sync }: Awaited<ReturnType<typeof syncOf>>,
+  { connection, connector, sync }: FoundSync,
   place: string,
   method: string,
   params: Record<string, Json>
@@ -296,25 +385,103 @@ const sendToSync = async (
     }
     return result;
   } catch (error) {
-    // A grant that ran out, or a renewal granted other access, is for its
-    // person to reconnect; a renewal the provider didn't answer, or a
-    // connector that didn't answer, a failure.
-    if (connectErrors.codeOf(error) === "connect.connection_inactive") {
-      throw syncErrors.create("sync.inactive");
-    }
-    const paused = pausedWait(error);
-    if (paused !== undefined) {
-      throw syncErrors.create("sync.throttled", paused);
-    }
-    if (
-      connectionErrors.codeOf(error) !== undefined ||
-      error instanceof McpError
-    ) {
-      throw syncErrors.create("sync.provider_failed");
-    }
-    throw error;
+    throw sendFailure(error);
   }
 };
+
+/**
+ * The failure a declared sync's listing was refused with, by its JSON-RPC
+ * code and the code in its `data` alone, nothing else the isolate says:
+ * the vendor's rate limit (SEP-3415's ResourceExhausted) as throttled,
+ * with its wait if it names one, held to an hour; its refusal of the
+ * connection's access (Forbidden) as inactive; a cursor the vendor no
+ * longer knows (`restart`); a service not switched on for Grasp or
+ * switched off by the company (`service_off`, `org_blocked`); a host
+ * unavailable for a while as throttled, as a declared poll takes it,
+ * each waiting as long as asked, held to a minute to an hour
+ * (declared-events.ts `rateLimitWait`); anything else as failed. Nothing here pauses the
+ * connection: connect's egress does, for a host its credential goes to
+ * (pause.ts), as for a declared event's poll.
+ */
+const declaredFailureOf = ({
+  code,
+  data,
+}: {
+  code: number;
+  data: unknown;
+}): SyncFailure => {
+  if (code === eventErrorCodes.resourceExhausted) {
+    return { code: "throttled", retryAfterSeconds: rateLimitWait(data) };
+  }
+  if (code === eventErrorCodes.forbidden) {
+    return { code: "inactive" };
+  }
+  const named = isRecord(data) ? data.code : undefined;
+  if (
+    named === "restart" ||
+    named === "service_off" ||
+    named === "org_blocked"
+  ) {
+    return { code: named };
+  }
+  return named === "unavailable" &&
+    isRecord(data) &&
+    typeof data.retryAfterSeconds === "number"
+    ? { code: "throttled", retryAfterSeconds: rateLimitWait(data) }
+    : { code: "failed" };
+};
+
+/** What a declared sync's listing may answer, as connect takes it. */
+const declaredPlacesSchema = z.union([syncPlacesSchema, syncChoicesSchema]);
+
+/**
+ * One read of a declared sync's places from `cursor`, in a fresh isolate
+ * whose egress lets through only its listing's routes (`placesServer`):
+ * its answer, checked (`declaredPlacesSchema`), or the error its failure
+ * stands for (`declaredFailureOf`).
+ */
+const sendToListing = async (
+  env: Env,
+  { connection, connector, sync }: FoundSync,
+  feed: string,
+  cursor: string | null
+): Promise<unknown> => {
+  if (connection.status !== "active") {
+    throw syncErrors.create("sync.inactive");
+  }
+  let result: unknown;
+  try {
+    const server = await placesServer(env, connection, connector, sync.routes);
+    result = await server.send(placesMethod, { name: feed, cursor });
+  } catch (error) {
+    if (error instanceof McpError && error.refusal !== undefined) {
+      throw failureError(declaredFailureOf(error.refusal));
+    }
+    throw sendFailure(error);
+  }
+  const parsed = declaredPlacesSchema.safeParse(result);
+  if (!parsed.success) {
+    throw syncErrors.create("sync.provider_failed");
+  }
+  return parsed.data;
+};
+
+/**
+ * One read of the places of `found`'s sync `feed` from `cursor`, or of the
+ * places to pick for it, unchecked: its connector's answer.
+ */
+const placesRead = async (
+  env: Env,
+  found: FoundSync,
+  feed: string,
+  cursor: string | null
+): Promise<unknown> =>
+  found.sync.declared
+    ? await sendToListing(env, found, feed, cursor)
+    : await sendToSync(env, found, ownPlace, syncPlacesMethod, {
+        name: feed,
+        cursor,
+      });
 
 /** One page of a source's changes, from the request's cursor on. */
 export const readSyncPage = async (
@@ -331,7 +498,12 @@ export const readSyncPage = async (
     throw syncErrors.create("sync.invalid");
   }
   const found = await syncOf(env, connectionId, feed, place);
-  if (!mayRead(found.connection, found.sync, place, found.picked)) {
+  // A declared sync's pages are read where a listener names them
+  // (declared-syncs.ts), never here.
+  if (found.sync.declared) {
+    throw syncErrors.create("sync.not_found");
+  }
+  if (!mayRead(found.connection, found.sync.places, place, found.picked)) {
     throw syncErrors.create("sync.place_refused");
   }
   return pageOf(
@@ -367,16 +539,11 @@ const picksOf = async (
  */
 const choicesRead = async (
   env: Env,
-  found: Awaited<ReturnType<typeof syncOf>>,
+  found: FoundSync,
   feed: string,
   cursor: string | null
 ): Promise<SyncChoices> =>
-  choicesOf(
-    await sendToSync(env, found, ownPlace, syncPlacesMethod, {
-      name: feed,
-      cursor,
-    })
-  );
+  choicesOf(await placesRead(env, found, feed, cursor));
 
 /**
  * The places of a connection's sync, each a source of its own: `own` for
@@ -405,12 +572,7 @@ export const listSyncPlaces = async (
     return { places: [ownPlace], cursor: null };
   }
   if (found.sync.places === "listed") {
-    return placesOf(
-      await sendToSync(env, found, ownPlace, syncPlacesMethod, {
-        name: feed,
-        cursor,
-      })
-    );
+    return placesOf(await placesRead(env, found, feed, cursor));
   }
   const listed = await choicesRead(env, found, feed, cursor);
   const picks = await picksOf(env, connectionId, feed);
@@ -471,9 +633,10 @@ const pickedFeedOf = async (
   if (manifest?.provider !== connection.provider) {
     return null;
   }
-  const [feed] = Object.entries(manifest.syncs ?? {}).flatMap(([name, sync]) =>
-    sync.places === "picked" ? [name] : []
-  );
+  const feed = [
+    ...Object.keys(manifest.syncs ?? {}),
+    ...Object.keys(manifest.events ?? {}),
+  ].find((name) => feedSyncOf(manifest, name)?.places === "picked");
   return feed ?? null;
 };
 

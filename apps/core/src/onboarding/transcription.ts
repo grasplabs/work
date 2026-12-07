@@ -32,8 +32,8 @@ import {
   liveTranscriptionModel,
   platformTranscription,
 } from "../transcription.ts";
-import { interviewCaller } from "./interview-caller.ts";
-import { onboardingStore } from "./store.ts";
+import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says
@@ -247,8 +247,11 @@ const linkStill = async (
   secretMark: string,
   account: string
 ): Promise<CodedError | undefined> => {
-  const caller = await interviewCaller(env, headers);
-  if (typeof caller === "string" || caller.account !== account) {
+  const asking = await interviewCaller(env, headers, { allowLinkOpen: true });
+  if (
+    isNoCaller(asking) ||
+    linkHolder(asking, secretMark).account !== account
+  ) {
     return interviewErrors.create("interview.sign_in");
   }
   const found = await onboardingStore(env).transcriptionStill(
@@ -282,14 +285,14 @@ const onLink = async (
 ): Promise<Hearer | CodedError> => {
   // The session the upgrade carried names whose interview it may be
   // (interview-caller.ts).
-  const caller = await interviewCaller(env, headers);
-  if (typeof caller === "string") {
-    return caller === "sign_in"
+  const asking = await interviewCaller(env, headers, { allowLinkOpen: true });
+  if (isNoCaller(asking)) {
+    return asking === "sign_in"
       ? interviewErrors.create("interview.sign_in")
       : requestErrors.create("request.forbidden");
   }
-  const { account } = caller;
   const secretMark = await sha256Hex(link.secret);
+  const { account } = linkHolder(asking, secretMark);
   const found = await onboardingStore(env).transcriptionOnLink(
     secretMark,
     account
@@ -614,7 +617,7 @@ class Relay {
       this.#end("expired", transcriptionErrors.create("transcription.expired"));
       return;
     }
-    let why: CodedError | undefined = undefined;
+    let why: CodedError | undefined;
     try {
       why = await hearer.still();
     } catch {

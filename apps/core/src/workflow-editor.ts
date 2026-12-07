@@ -1,6 +1,6 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
   uncheckedProblemCode,
   workflowDraftEditSchema,
@@ -17,7 +17,7 @@ import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
 import { draftWatch } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
-import type { Drafted } from "./object-drafts.ts";
+import type { Drafted, Publishable } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import { workflowDiagram } from "./workflow-diagram.ts";
@@ -111,12 +111,12 @@ export const liveOf = (workflow: {
 });
 
 /** Workflow `id`'s draft object, with `live` read of it. */
-export const draftedAt = (env: Env, id: string, live: Live): Drafted => {
+export const draftedAt = (env: Env, id: string, live: Live): Publishable => {
   const subject = { kind: "workflow" as const, id };
   return {
     subject,
     live,
-    object: () => draftWatch(env, subject),
+    object: () => draftWatch(env, subject.id),
     madeLive: (version, revision, by, made) =>
       madeLiveOf(env, id, version, revision, by, made),
   };
@@ -132,7 +132,7 @@ export const workflowDrafted = async (
   env: Env,
   by: Acting,
   input: unknown
-): Promise<Drafted> => {
+): Promise<Publishable> => {
   const workflow = await requireWorkflowRole(env, by, input, "builder");
   return draftedAt(env, workflow.id, liveOf(workflow));
 };
@@ -232,12 +232,11 @@ export const workflowDraft = async (
 
 /**
  * How an edit is written: by a chat's agent (`chat`, which names the turn
- * and code step for the workflow it writes), admitted, or a canvas step.
+ * and code step for the workflow it writes), and admitted.
  */
 interface Edit {
-  chat?: (subject: Subject) => Promise<ChatWriter>;
+  chat?: (subject: ChatSubject) => Promise<ChatWriter>;
   admit?: () => Promise<void>;
-  step?: { kind: "change" | "insert"; pointer: string };
 }
 
 /**
@@ -254,7 +253,7 @@ const saveText = async (
   by: Acting,
   input: unknown,
   { revision, source: given }: { revision: number; source: string },
-  { chat, admit, step }: Edit
+  { chat, admit }: Edit
 ): Promise<WorkflowDraft> => {
   if (typeof input !== "string") {
     throw workflowResourceErrors.create("workflow.resource_unavailable");
@@ -265,14 +264,12 @@ const saveText = async (
   const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check before the write.
-  const writer = await chat?.(drafted.subject);
+  const writer = await chat?.({ kind: "workflow", id: drafted.subject.id });
   await admit?.();
-  const detail: Record<string, string> =
-    step === undefined ? {} : { step: step.kind, stepPointer: step.pointer };
   const draft = await writeToObject(drafted, by, {
     revision,
     changes: { [workflowFile]: source },
-    ...(writer === undefined ? { detail } : { chat: writer }),
+    ...(writer === undefined ? {} : { chat: writer }),
   });
   return await shown(env, by, input, draft.revision, source, permitted);
 };
@@ -288,7 +285,7 @@ export const editWorkflowDraft = async (
   by: Acting,
   workflowInput: unknown,
   input: unknown,
-  edit: Omit<Edit, "step"> = {}
+  edit: Edit = {}
 ): Promise<WorkflowDraft> => {
   const edited = workflowResourceErrors.parse(
     "workflow.resource_invalid",
@@ -302,15 +299,15 @@ export const editWorkflowDraft = async (
  * Inserts or changes one step of workflow `id`'s draft for `by`, who may
  * write it (`workflowStepEditSchema`, workflow-steps.ts): applied to the
  * draft as it is at the revision they read, and saved exactly as
- * `editWorkflowDraft` saves an edit. The canvas and a chat's agent both
- * edit a step through this.
+ * `editWorkflowDraft` saves an edit. A chat's agent edits a step through
+ * this.
  */
 export const editWorkflowStep = async (
   env: Env,
   by: Acting,
   workflowInput: unknown,
   input: unknown,
-  edit: Omit<Edit, "step"> = {}
+  edit: Edit = {}
 ): Promise<WorkflowDraft> => {
   const drafted = await workflowDrafted(env, by, workflowInput);
   const { revision, edit: step } = workflowResourceErrors.parse(
@@ -327,15 +324,6 @@ export const editWorkflowStep = async (
     by,
     drafted.subject.id,
     { revision, source: applyStepEdit(read.source, step) },
-    {
-      ...edit,
-      step: {
-        kind: step.kind,
-        pointer:
-          step.kind === "change"
-            ? step.pointer
-            : `${step.list}/${String(step.index)}`,
-      },
-    }
+    edit
   );
 };

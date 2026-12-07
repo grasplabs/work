@@ -30,7 +30,6 @@ import { orgSettingsErrors } from "@grasp-os/shared/org-settings";
 import { organizationErrors } from "@grasp-os/shared/organization";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { projectErrors } from "@grasp-os/shared/projects";
 import { roleErrors } from "@grasp-os/shared/roles";
 import {
   serviceOutputMaxUnits,
@@ -127,9 +126,15 @@ const areaCodes: [string, string][] = [
     "connection.connector_exists": true,
     "connection.company_network_unavailable": true,
     "connection.connector_built_in": true,
+    // Only core's calls of a client connector's versions get these, and
+    // no page shows those yet (GRA-1378's later issues give them words).
+    "connection.connector_version_exists": false,
+    "connection.connector_version_stale": false,
+    "connection.client_connectors_unavailable": false,
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,
+    "connect.mailbox_not_address": false,
     "connect.connection_not_found": true,
     "connect.connection_inactive": true,
     "connect.not_owner": false,
@@ -177,6 +182,7 @@ const areaCodes: [string, string][] = [
     "sync.not_found": true,
     "sync.inactive": true,
     "sync.service_off": true,
+    "sync.org_blocked": true,
     "sync.place_refused": true,
     "sync.picks_changed": true,
     "sync.unacknowledged": true,
@@ -483,12 +489,6 @@ const settingsCodes: [string, string][] = [
     "hear.busy": true,
     "hear.unavailable": true,
     "hear.failed": true,
-  }),
-  ...personCodes(projectErrors, {
-    "project.invalid": false,
-    "project.not_found": true,
-    "project.member_invalid": true,
-    "project.item_not_found": true,
   }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];

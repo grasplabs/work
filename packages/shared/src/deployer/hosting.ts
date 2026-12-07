@@ -41,6 +41,29 @@ export type NotStarted = "on_prem" | "no_destination" | "no_release";
  */
 export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
 
+/**
+ * What a client's status and its one operation mean together, worked out
+ * once (apps/deployer/src/hosting/operation.ts, `operationStateOf`): every
+ * view of it reads this, and none works it out again.
+ */
+export interface OperationState {
+  /** Whether it's active: its people use it. */
+  live: boolean;
+  /**
+   * While it's provisioned: a first setup, or one taken back after it was
+   * live (`hasBeenLive`); null otherwise.
+   */
+  setup: "first" | "returning" | null;
+  /**
+   * Its last change: done, going, or failed, and the last step it
+   * finished (null before the first). Null before it has one.
+   */
+  last: {
+    state: "running" | "done" | "failed";
+    step: string | null;
+  } | null;
+}
+
 /** A client's hosting, as its page shows it. */
 export interface ClientHostingView {
   clientId: string;
@@ -56,8 +79,12 @@ export interface ClientHostingView {
    * (`stageDestinationId`); null on a deployer whose STAGE names no stage.
    */
   destinationId: string | null;
-  /** Whether it's live: its later releases and rollbacks run the operation again. */
-  active: boolean;
+  /**
+   * What its status and its operation mean together: whether it's live
+   * (its later releases and rollbacks run the operation again), being set
+   * up or taken back, and how its last change stands.
+   */
+  state: OperationState;
   /** When staff offboarded it; null while they haven't (apps/deployer/src/hosting/offboarding.ts). */
   offboardedAt: Date | null;
   /** Its provisioning operation (`client_provisions`), if it has one. */
@@ -65,9 +92,6 @@ export interface ClientHostingView {
     releaseId: string;
     /** What it ran before its latest release or rollback started; null before its first. */
     previousReleaseId: string | null;
-    status: "running" | "failed" | "done";
-    /** The last step that finished; null before the first. */
-    step: string | null;
     /** The code it stopped with. */
     error: string | null;
     startedBy: string;
@@ -156,6 +180,11 @@ export interface ProvisioningProgress {
   hosting: "grasp_cloud" | "on_prem";
   /** `<id>.<domain>`; null while the admin has no domain. */
   hostname: string | null;
+  /**
+   * Whether it's provisioned again after it was live (taken back;
+   * apps/deployer/src/hosting/operation.ts, `hasBeenLive`), not set up.
+   */
+  returning: boolean;
   lines: ProgressLine[];
   /** Where it all stands: still going, live, or waiting on someone. */
   state: "working" | "ready" | "needs_attention" | "waiting";
@@ -176,18 +205,30 @@ export interface EmptyingBucket {
   emptyBy: Date;
 }
 
+/**
+ * How many days an offboarded client is kept, stopped, before its
+ * resources may be deleted, and until when it may be taken back
+ * (apps/deployer/src/hosting/offboarding.ts): what both the deployer
+ * counts and the admin says.
+ */
+export const retentionDays = 90;
+
 /** An offboarded placed client, as Platform's Offboarded page lists it. */
 export interface OffboardedClient {
   clientId: string;
   name: string;
   destinationId: string;
   offboardedAt: Date;
-  /** When its resources may be deleted: `retentionMs` after it was offboarded. */
+  /** When its resources may be deleted, and it can no longer be taken back: `retentionDays` after it was offboarded. */
   deletableFrom: Date;
   /** Whether that time has come, as of the read. */
   deletable: boolean;
   /** Its resources still in its destination, as its inventory records them. */
   remaining: number;
+  /** Its resources deleted from its destination: more than none once deleting it began. */
+  deleted: number;
+  /** Whether it was live before it was offboarded: only then is there anything to take back. */
+  wasLive: boolean;
   /**
    * Its buckets a deletion found holding objects and emptied, still
    * recorded in its destination: read from what was audited
@@ -217,6 +258,10 @@ export const offboardingErrorCodes = [
   "routing_unconfigured",
   /** The router's map gives its hostname another client: left as it is. */
   "hostname_not_ours",
+  /** Taking back a client that was never live: there's nothing to take back. */
+  "nothing_deployed",
+  /** Taking back a client whose retention is over: its resources may be deleted. */
+  "retention_over",
 ] as const;
 
 export type OffboardingErrorCode = (typeof offboardingErrorCodes)[number];
@@ -297,6 +342,8 @@ export interface ProvisioningView {
     /** The release promotions leave it on, if it's pinned (apps/deployer/src/rollout/channels.ts). */
     pinnedReleaseId: string | null;
   };
+  /** What its status and its operation mean together. */
+  state: OperationState;
   /**
    * Why its operation stopped: the last step it finished and the error's
    * code; for an attempt that ended without recording why, `run_<how it
@@ -356,6 +403,14 @@ export interface Deletion {
   /** Buckets that held objects: each now expires them, and a later run deletes it. */
   emptying: string[];
 }
+
+/** Why taking a client back was refused: as provisioning, or as offboarding. */
+export type TakeBackRefusal = PlaceRefusal | OffboardingErrorCode;
+
+/** What taking a client back answers: the provisioning attempt it started, or why it was refused. */
+export type TakeBackResult =
+  | { runId: string; refused: null }
+  | { runId: null; refused: TakeBackRefusal };
 
 /** What offboarding or deleting answers: what it did, or why it was refused. */
 export type OffboardResult =

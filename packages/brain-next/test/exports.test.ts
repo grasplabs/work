@@ -641,6 +641,27 @@ const rewriteParts = async (
   await env.BRAIN_OBJECTS.put(key, JSON.stringify({ ...manifest, parts }));
 };
 
+/** A value of the store's own, read in it. */
+const inStore = async <T>(read: (sql: SqlStorage) => T): Promise<T> =>
+  await runInDurableObject(shared(), (_instance, state) =>
+    read(state.storage.sql)
+  );
+
+const latestStamp = async (): Promise<number> =>
+  await inStore(
+    (sql) =>
+      sql
+        .exec<{ latest: number }>(
+          "SELECT coalesce(max(latest), 0) AS latest FROM memory_stamps"
+        )
+        .one().latest
+  );
+
+const exportFilesLeft = async (id: string): Promise<boolean> => {
+  const keys = await keysUnder(`exports/${id}/`);
+  return keys.length > 0;
+};
+
 describe("exports and restores", () => {
   /** The shared store as it was before any test added to it: empty. */
   let emptyShared: Copy = [];
@@ -1967,10 +1988,11 @@ describe("exports and restores", () => {
         }
         const stopped = await shared().restoreStatus(id);
         const kept = await keysUnder(`exports/${id}/`);
-        const again = await called(shared().startRestore(id, "test")).then(
-          ({ state }) => state,
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
+        const again = await called(shared().startRestore(id, "test"))
+          .then(({ state }) => state)
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : ""
+          );
         const done = await restoreSettled(id);
         const { memories } = await shared().readMemories({
           entity: made.entities.c ?? "",
@@ -2120,10 +2142,11 @@ describe("exports and restores", () => {
         });
       }
       const left = await keysUnder(`exports/${id}/`);
-      const again = await called(shared().startRestore(id, "test")).then(
-        ({ state }) => state,
-        (error: unknown) => (error instanceof Error ? error.message : "")
-      );
+      const again = await called(shared().startRestore(id, "test"))
+        .then(({ state }) => state)
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : ""
+        );
       const done = await restoreSettled(id);
       const sources = await Promise.all(
         [erased, kept].map(
@@ -2399,10 +2422,11 @@ describe("exports and restores", () => {
         }
         const still = await shared().restoreStatus(id);
         const kept = await keysUnder(`exports/${id}/`);
-        const again = await called(shared().startRestore(id, "test")).then(
-          ({ state }) => state,
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
+        const again = await called(shared().startRestore(id, "test"))
+          .then(({ state }) => state)
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : ""
+          );
         const done = await restoreSettled(id);
         await tick(shared());
         const after = await shared().exportStatus({ id });
@@ -2520,45 +2544,29 @@ describe("exports and restores", () => {
     });
   });
 
+  /** Exports the shared store, loses its storage, and restores the export: done. */
+  const exportedAndRestored = async (
+    between: () => Promise<void> = async () => {
+      await Promise.resolve();
+    }
+  ): Promise<string> => {
+    const { id } = await shared().startExport("test");
+    await expect(settled(shared(), id)).resolves.toMatchObject({
+      state: "done",
+    });
+    await putBack(shared(), emptyShared);
+    await between();
+    await shared().startRestore(id, "test");
+    await expect(restoreSettled(id)).resolves.toMatchObject({
+      state: "done",
+    });
+    return id;
+  };
+
   // GRA-1840: memories, entities, names, confirmations, extraction marks,
   // change keys and the write stamp in an export, and back. The threat
   // model is on GRA-1840; each test names the threats it holds.
   describe("memories in a company's export", () => {
-    /** Exports the shared store, loses its storage, and restores the export: done. */
-    const exportedAndRestored = async (
-      between: () => Promise<void> = async () => {
-        await Promise.resolve();
-      }
-    ): Promise<string> => {
-      const { id } = await shared().startExport("test");
-      await expect(settled(shared(), id)).resolves.toMatchObject({
-        state: "done",
-      });
-      await putBack(shared(), emptyShared);
-      await between();
-      await shared().startRestore(id, "test");
-      await expect(restoreSettled(id)).resolves.toMatchObject({
-        state: "done",
-      });
-      return id;
-    };
-
-    /** A value of the store's own, read in it. */
-    const inStore = async <T>(read: (sql: SqlStorage) => T): Promise<T> =>
-      await runInDurableObject(shared(), (_instance, state) =>
-        read(state.storage.sql)
-      );
-
-    const latestStamp = async (): Promise<number> =>
-      await inStore(
-        (sql) =>
-          sql
-            .exec<{ latest: number }>(
-              "SELECT coalesce(max(latest), 0) AS latest FROM memory_stamps"
-            )
-            .one().latest
-      );
-
     // GRA-1807: what a chat showed of a memory is replaced only for what
     // the ledger erased, which outlives a lost storage; never because the
     // storage lacks it until the restore puts it back.
@@ -2594,15 +2602,7 @@ describe("exports and restores", () => {
         sources: [kept, erased],
         memories: [onKept, onErased, byKept, byErased].flatMap((id) =>
           memories.flatMap(
-            ({
-              id: held,
-              source,
-              writer,
-              learnedAt,
-              speaker,
-              about,
-              object,
-            }) =>
+            ({ id: held, source, writer, learnedAt, speaker, about, object }) =>
               held === id
                 ? [
                     {
@@ -2639,10 +2639,11 @@ describe("exports and restores", () => {
       await putBack(shared(), emptyShared);
       const lost = await shared().erasedOf(asked);
       const started = await shared().startRestore(id, "test");
-      const restoring = await called(shared().erasedOf(asked)).then(
-        () => "answered",
-        (error: unknown) => (error instanceof Error ? error.message : "")
-      );
+      const restoring = await called(shared().erasedOf(asked))
+        .then(() => "answered")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : ""
+        );
       await expect(restoreSettled(id)).resolves.toMatchObject({
         state: "done",
       });
@@ -3328,16 +3329,12 @@ describe("exports and restores", () => {
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
         await tick(shared());
       }
-      const left = async (id: string): Promise<boolean> => {
-        const keys = await keysUnder(`exports/${id}/`);
-        return keys.length > 0;
-      };
 
       expect({
-        current: await left(kept),
-        older: await left(older),
-        newer: await left(newer),
-        holding: await left(holding),
+        current: await exportFilesLeft(kept),
+        older: await exportFilesLeft(older),
+        newer: await exportFilesLeft(newer),
+        holding: await exportFilesLeft(holding),
       }).toStrictEqual({
         current: true,
         older: true,

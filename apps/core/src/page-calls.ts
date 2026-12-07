@@ -36,7 +36,11 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
-import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
+import type {
+  Commit,
+  FunctionAnswer,
+  FunctionRequest,
+} from "./app-functions.ts";
 import { requireNotRevoked } from "./app-releases.ts";
 import { currentVersionOf } from "./apps.ts";
 import { readSession, sessionPerson } from "./auth/identity.ts";
@@ -140,6 +144,10 @@ import { routeMember } from "./staff-audit.ts";
 //   still the person's, their role in the App and the build's delivery;
 //   checked on a timer, frames or not, so a silent action is checked too;
 //   a refusal ends the relay with it and cancels the invocation at once.
+// - Progress reaches someone the run itself closes the App to: a guest
+//   once it gains a source, code core didn't serve once what it reads
+//   makes the App's data sensitive again. Their frames are each checked
+//   before they go (`relay`).
 // - Access narrowed since the stream started reaches what it computed:
 //   the relay refuses once the person's role or teams differ from those
 //   it started under (`function.access_changed`), and so does the
@@ -328,10 +336,9 @@ const admitMember = async (
   const ahead =
     refusal === undefined
       ? await Promise.all([
-          boundedBody(request).then(
-            (body) => ({ body }),
-            (error: unknown) => ({ unread: error })
-          ),
+          boundedBody(request)
+            .then((body) => ({ body }))
+            .catch((error: unknown) => ({ unread: error })),
           named.success && !read.interview && admittedHere.has(named.data)
             ? appHost(env, named.data).admitRequest(read.userId)
             : undefined,
@@ -538,6 +545,29 @@ interface KeyedAnswer {
   readonly manifestHash: null;
 }
 
+/** A page's call's answer, as the page gets it: never a commit's details. */
+type PageAnswer = Omit<FunctionAnswer, "commit"> | KeyedAnswer;
+
+/**
+ * Waits until the frame that called shows what a commit moved
+ * (query-subscriptions.ts `settled`).
+ */
+type Settled = (commit: Commit) => Promise<void>;
+
+/**
+ * `answer`, once the frame shows what its commit moved, if it committed
+ * anything: the commit's details stay in core.
+ */
+const shownAnswer = async (
+  { commit, ...answer }: FunctionAnswer,
+  settled: Settled
+): Promise<PageAnswer> => {
+  if (commit !== undefined) {
+    await settled(commit);
+  }
+  return answer;
+};
+
 /**
  * The answer to the plain action `call`, under `key`, for `admittedCall`:
  * from the invocation its key names (action-invocation.ts), which starts
@@ -655,8 +685,9 @@ const keyedAnswer = async (
 const admittedPageCall = async (
   env: Env,
   admittedCall: PageCall,
-  request: string
-): Promise<unknown> => {
+  request: string,
+  settled: Settled
+): Promise<PageAnswer> => {
   const {
     person,
     app: { id },
@@ -669,14 +700,20 @@ const admittedPageCall = async (
   }
   const deadline = Date.now() + pageCallMs;
   if (lease?.kind === "draft") {
-    return withinFrame(
-      await callDraftOn(env, person, id, request, {
-        deadline,
-        origin: "page",
-        admitted: admittedCall.roles,
-      })
+    return await shownAnswer(
+      withinFrame(
+        await callDraftOn(env, person, id, request, {
+          deadline,
+          origin: "page",
+          admitted: admittedCall.roles,
+        })
+      ),
+      settled
     );
   }
+  // The wait for the frame to show the commit is part of the call, so the
+  // build's delivery read after it decides whether the answer goes out: a
+  // release revoked while the page took its lists keeps the answer here.
   const answer = await delivering(
     env,
     person,
@@ -684,11 +721,14 @@ const admittedPageCall = async (
     buildOf(lease),
     "call",
     async () =>
-      withinFrame(
-        await callPageFunction(env, person, admittedCall, request, deadline, {
-          // A page's keyed mutation commits its form with its writes.
-          tellsForm: true,
-        })
+      await shownAnswer(
+        withinFrame(
+          await callPageFunction(env, person, admittedCall, request, deadline, {
+            // A page's keyed mutation commits its form with its writes.
+            tellsForm: true,
+          })
+        ),
+        settled
       ),
     admittedCall.standing
   );
@@ -720,14 +760,17 @@ export const pageCall = async (
     lease,
     request,
     current,
+    settled,
   }: {
     readonly by: Identity;
     readonly rows: CallRows;
     readonly lease: PageLease | undefined;
     readonly request: string;
     readonly current: () => Promise<Identity | undefined>;
+    /** Waits until the frame shows what a mutation's commit moved. */
+    readonly settled: Settled;
   }
-): Promise<unknown> => {
+): Promise<PageAnswer> => {
   const person = callerNow(by, rows);
   if (person === undefined) {
     throw authErrors.create("auth.unauthenticated");
@@ -740,7 +783,8 @@ export const pageCall = async (
       lease,
       current,
     },
-    request
+    request,
+    settled
   );
 };
 
@@ -785,6 +829,17 @@ const relay = (
   const still = async (stage: "push" | "delivery"): Promise<void> => {
     await stillTheirs(env, call, { access, versions }, "stream", stage);
   };
+  // Whether what the run does itself can close its output to this caller,
+  // so each frame is checked before it goes: a guest's, once the App gains
+  // a source as it runs (GRA-2235, app-access.ts); code core didn't serve
+  // (no lease), once what the run reads makes the App's data sensitive
+  // again (data-policy.ts `reachWidened`). A page core leased gets the
+  // App's data whatever its classification, and what closes it to a
+  // member (their session, their role, a release revoked) no run does:
+  // the timer and the result's own check hold it, with no reads of the
+  // database for each frame of a chatty stream.
+  const checkedEachFrame =
+    call.person.guest === true || call.lease === undefined;
   const finish = async (): Promise<void> => {
     done = true;
     clearTimeout(timer);
@@ -877,10 +932,7 @@ const relay = (
         }
         const frame = frameOf(line);
         if (frame.type !== "result") {
-          // A guest's progress goes out only while they still have the
-          // App, read again before each frame: one that gained a source
-          // meanwhile closes to them at once (GRA-2235, app-access.ts).
-          if (call.person.guest === true) {
+          if (checkedEachFrame) {
             try {
               await still("push");
             } catch (error) {

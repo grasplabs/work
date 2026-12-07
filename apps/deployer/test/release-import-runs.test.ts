@@ -9,17 +9,23 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { adminDatabase } from "../src/db/act.ts";
+import { act, adminDatabase } from "../src/db/act.ts";
 import {
   auditEvents,
+  clientProvisions,
+  clients,
   leases,
   releaseImportFailures,
   releaseImportProgress,
   releases,
+  rollouts,
 } from "../src/db/schema.ts";
+import { needsAttentionAction } from "../src/hosting/attention.ts";
 import worker from "../src/index.ts";
+import { releaseToEdge } from "./edge.ts";
 import { mockGitHub } from "./github.ts";
-import { nextReleaseId, publishRelease } from "./releases.ts";
+import { release as builtRelease, staff } from "./hosting.ts";
+import { nextReleaseId, publishRelease, recordImported } from "./releases.ts";
 
 // What starts an import, as the deployer runs it (src/index.ts): its cron
 // every minute, the rest of its tick every fifth, and R2's word of a new
@@ -30,39 +36,86 @@ mockGitHub();
 const db = adminDatabase(env.DB);
 
 /**
- * `env` with its database keeping the SQL of each statement prepared on
- * it: what tells which of the tick's jobs ran.
+ * A release imported and taken to Edge, as an import leaves it, that no
+ * organization follows: its rollout runs until a rollout pass counts it,
+ * which finds it done.
  */
-const recording = () => {
-  const statements: string[] = [];
-  const DB = new Proxy(env.DB, {
-    get: (target, property) => {
-      if (property === "prepare") {
-        return (query: string) => {
-          statements.push(query);
-          return target.prepare(query);
-        };
-      }
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function"
-        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-        : value;
-    },
-  });
-  return { env: { ...env, DB }, statements };
+const onEdge = async (): Promise<string> => {
+  const manifest = await builtRelease();
+  await recordImported(manifest);
+  await releaseToEdge(env, [manifest.releaseId]);
+  return manifest.releaseId;
 };
 
-/** Which of the tick's jobs `statements` show ran, by the first thing each reads. */
-const jobsIn = (statements: readonly string[]) => ({
-  // The rollout pass: reads the channels' releases once it holds its lease.
-  pass: statements.filter(
-    (query) => query === 'select "id", "release_id" from "channels"'
-  ).length,
-  // Reads the clients still being provisioned.
-  provisioning: statements.some(
-    (query) =>
-      query === 'select "id" from "clients" where "clients"."status" = ?'
-  ),
+/** How the rollout of `releaseId` stands: done once a rollout pass ran. */
+const rolloutOf = async (releaseId: string) => {
+  const rollout = await db
+    .select({ status: rollouts.status })
+    .from(rollouts)
+    .where(eq(rollouts.releaseId, releaseId))
+    .get();
+  return rollout?.status;
+};
+
+/**
+ * A client being provisioned whose operation stopped for something a
+ * person must look at first: provisioning's job, when it runs, records
+ * that it needs a look (src/hosting/reconcile.ts).
+ */
+const stoppedForAPerson = async (): Promise<string> => {
+  const releaseId = await onEdge();
+  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date();
+  await act(
+    db,
+    staff,
+    [
+      db.insert(clients).values({
+        id: clientId,
+        name: `Acme ${clientId}`,
+        status: "provisioning",
+        createdBy: staff.email,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ],
+    { action: "client.create", clientId }
+  );
+  await db.insert(clientProvisions).values({
+    id: crypto.randomUUID(),
+    clientId,
+    releaseId,
+    status: "failed",
+    step: "resources",
+    error: "foreign_resource",
+    startedBy: staff.email,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return clientId;
+};
+
+/** Whether client `clientId` was recorded as needing a person's look. */
+const needsALook = async (clientId: string): Promise<boolean> => {
+  const events = await db
+    .select({ id: auditEvents.id })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.action, needsAttentionAction),
+        eq(auditEvents.clientId, clientId)
+      )
+    );
+  return events.length > 0;
+};
+
+/**
+ * Which of the tick's jobs ran, by what each did: the rollout pass counted
+ * `releaseId`'s rollout, and provisioning's job looked at `clientId`.
+ */
+const jobsRan = async (releaseId: string, clientId: string) => ({
+  pass: (await rolloutOf(releaseId)) === "done",
+  provisioning: await needsALook(clientId),
 });
 
 /** The admin's every-minute cron, at minute `minute` of an hour: every fifth its tick. */
@@ -134,42 +187,45 @@ const quietly = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+const holdUntil = async (expiresAt: Date) => {
+  await db
+    .insert(leases)
+    .values({ id: "releases", holder: "another run", expiresAt })
+    .onConflictDoUpdate({ target: leases.id, set: { expiresAt } });
+};
+
 describe("what starts an import", () => {
   it("runs the rollout pass every minute, and provisioning on the fifth minute only", async () => {
-    const between = recording();
+    const clientId = await stoppedForAPerson();
+    const first = await onEdge();
     await quietly(async () => {
-      await worker.scheduled(cronAt(1), between.env);
+      await worker.scheduled(cronAt(1), env);
     });
-    const onTick = recording();
+    const between = await jobsRan(first, clientId);
+    const second = await onEdge();
     await quietly(async () => {
-      await worker.scheduled(cronAt(5), onTick.env);
+      await worker.scheduled(cronAt(5), env);
     });
+    const onTick = await jobsRan(second, clientId);
 
-    expect({
-      between: jobsIn(between.statements),
-      onTick: jobsIn(onTick.statements),
-    }).toStrictEqual({
-      between: { pass: 1, provisioning: false },
-      onTick: { pass: 1, provisioning: true },
+    expect({ between, onTick }).toStrictEqual({
+      between: { pass: true, provisioning: false },
+      onTick: { pass: true, provisioning: true },
     });
   });
 
   it("imports nothing while another run holds the import, and takes over a hold that expired", async () => {
     const release = await publishRelease({ notes: "feat(core): held" });
-    const holdUntil = async (expiresAt: Date) => {
-      await db
-        .insert(leases)
-        .values({ id: "releases", holder: "another run", expiresAt })
-        .onConflictDoUpdate({ target: leases.id, set: { expiresAt } });
-    };
 
     await holdUntil(new Date(Date.now() + 60_000));
-    const held = recording();
+    const clientId = await stoppedForAPerson();
+    const onEdgeAlready = await onEdge();
     await quietly(async () => {
-      await worker.scheduled(cronAt(5), held.env);
-      await worker.queue(written(manifestKey(release.id)), held.env);
+      await worker.scheduled(cronAt(5), env);
+      await worker.queue(written(manifestKey(release.id)), env);
     });
     const whileHeld = await traceOf(release.id);
+    const jobs = await jobsRan(onEdgeAlready, clientId);
     // A run that died holding it, its hold expired.
     await holdUntil(new Date(Date.now() - 1000));
     await quietly(async () => {
@@ -179,32 +235,32 @@ describe("what starts an import", () => {
 
     expect({
       whileHeld: whileHeld.saved,
-      jobs: jobsIn(held.statements),
+      jobs,
       afterExpiry: afterExpiry.saved,
     }).toStrictEqual({
       whileHeld: 0,
       // The rest of the tick runs all the same.
-      jobs: { pass: 1, provisioning: true },
+      jobs: { pass: true, provisioning: true },
       afterExpiry: 1,
     });
   });
 
   it("imports, promotes and deploys a release once when R2's word and two cron runs come at once", async () => {
     const release = await publishRelease({ notes: "feat(core): at once" });
-    const { env: recorded, statements } = recording();
 
     await quietly(async () => {
       await Promise.all([
-        worker.queue(written(manifestKey(release.id)), recorded),
-        worker.scheduled(cronAt(1), recorded),
-        worker.scheduled(cronAt(1), recorded),
+        worker.queue(written(manifestKey(release.id)), env),
+        worker.scheduled(cronAt(1), env),
+        worker.scheduled(cronAt(1), env),
       ]);
     });
 
     expect({
       ...(await traceOf(release.id)),
-      // However many of them got the pass's lease, one at a time.
-      passed: jobsIn(statements).pass > 0,
+      // However many of them got the pass's lease, one at a time: Edge's
+      // rollout of it, which no organization follows, counted done.
+      passed: (await rolloutOf(release.id)) === "done",
     }).toStrictEqual({
       saved: 1,
       imports: 1,

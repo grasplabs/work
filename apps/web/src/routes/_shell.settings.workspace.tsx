@@ -14,6 +14,7 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { AppsAddressRow } from "../settings/apps-address.tsx";
 import { OrgCard, OrgCardLoading } from "../settings/org-card.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 import { SignInRow } from "../settings/sign-in-settings.tsx";
@@ -25,7 +26,9 @@ import { TimeZoneField } from "../settings/time-zone-field.tsx";
 // the time zone it works in, which its admins change. Everyone sees them; core refuses a change from
 // anyone but the organization's own admins, and everyone else sees the
 // values read-only; for admins, how people sign in, as one of its rows
-// (settings/sign-in-settings.tsx). Then, for admins, Grasp's staff access
+// (settings/sign-in-settings.tsx), and on an install on its own premises
+// where its Apps open, with a check of it (settings/apps-address.tsx).
+// Then, for admins, Grasp's staff access
 // (settings/staff-access.tsx), which only the company's own admins change.
 
 const WorkspaceSettings = ({
@@ -46,6 +49,7 @@ const WorkspaceSettings = ({
             timeZone={organization.timeZone}
           />
           <SignInRow />
+          <AppsAddressRow />
         </FieldGroup>
       </SettingsGroup>
     </>

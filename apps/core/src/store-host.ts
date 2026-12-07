@@ -523,9 +523,6 @@ const deletedBase = (
   schemaHash: "",
 });
 
-/** Whose writes moved each table told of, by its name (`onTablesMoved`). */
-export type TableWriters = ReadonlyMap<string, ReadonlySet<string>>;
-
 /**
  * A committed receipt's outcome, which `commit` wrote from a `Committed`:
  * one kept by a release before in another form (pre-launch, no
@@ -1160,16 +1157,11 @@ export class StoreHost {
    * Told, by name, the tables whose generation moved on and the
    * generation each is at now, once the write that moved them is over
    * (data-store.ts tells its live queries): a commit's, a migration
-   * change's alike, with the people whose writes moved each, by name
-   * (none for a migration's). Unset, nobody is told.
+   * change's alike. Unset, nobody is told.
    */
-  onTablesMoved:
-    | ((tables: Record<string, number>, writers: TableWriters) => void)
-    | undefined;
+  onTablesMoved: ((tables: Record<string, number>) => void) | undefined;
   /** Tables moved since `onTablesMoved` was last told, by ID. */
   readonly #movedIds = new Set<string>();
-  /** Whose writes moved each of them, by ID. */
-  readonly #movedBy = new Map<string, Set<string>>();
   /**
    * The names tables renamed since then had before, by ID: told too, so a
    * live query that read a table under its old name hears it moved.
@@ -2334,13 +2326,10 @@ export class StoreHost {
    * a watch is told only of a generation past the one it read
    * (store-watches.ts), so telling of one tells nobody.
    */
-  #moved(tableIds: Iterable<string>, writer?: string): void {
+  #moved(tableIds: Iterable<string>): void {
     const wasEmpty = this.#movedIds.size === 0;
     for (const id of tableIds) {
       this.#movedIds.add(id);
-      if (writer !== undefined) {
-        this.#movedBy.set(id, (this.#movedBy.get(id) ?? new Set()).add(writer));
-      }
     }
     if (wasEmpty && this.#movedIds.size > 0) {
       queueMicrotask(() => {
@@ -2352,15 +2341,12 @@ export class StoreHost {
   #tellMoved(): void {
     const ids = [...this.#movedIds];
     this.#movedIds.clear();
-    const writtenBy = new Map(this.#movedBy);
-    this.#movedBy.clear();
     const renamedFrom = new Map(this.#renamedFrom);
     this.#renamedFrom.clear();
     if (ids.length === 0) {
       return;
     }
     const moved: Record<string, number> = {};
-    const writers = new Map<string, ReadonlySet<string>>();
     for (const { tableId, name, generation } of this.#db
       .select({
         tableId: tables.tableId,
@@ -2375,27 +2361,20 @@ export class StoreHost {
       for (const named of [name, renamedFrom.get(tableId)]) {
         if (named !== undefined) {
           moved[named] = Math.max(moved[named] ?? 0, generation);
-          writers.set(named, writtenBy.get(tableId) ?? new Set());
         }
       }
     }
-    this.#tell(moved, writers);
+    this.#tell(moved);
   }
 
-  /**
-   * Tells the store's watches that the tables `moved` names moved on, by
-   * `writers`' writes.
-   */
-  #tell(
-    moved: Record<string, number>,
-    writers: TableWriters = new Map()
-  ): void {
+  /** Tells the store's watches that the tables `moved` names moved on. */
+  #tell(moved: Record<string, number>): void {
     const listener = this.onTablesMoved;
     if (listener === undefined || Object.keys(moved).length === 0) {
       return;
     }
     try {
-      listener(moved, writers);
+      listener(moved);
     } catch (error) {
       log.error("store.tell_failed", errorFields(error));
     }
@@ -4486,7 +4465,7 @@ export class StoreHost {
       .where(inArray(tables.tableId, [...changed]))
       .returning({ name: tables.name, generation: tables.generation })
       .all();
-    this.#moved(changed, ownerId);
+    this.#moved(changed);
     return Object.fromEntries(
       moved.map(({ name, generation }) => [name, generation])
     );

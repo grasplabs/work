@@ -83,12 +83,13 @@ export type Pages = Opened["pages"];
  * What the page does with a call the frame sends (apps/web's
  * page-host.ts): sends it over the frame's way to its App on the page's
  * connection, opened with the page's lease, answers core's answer, and
- * rejects a refusal with its code; and follows a query over that
- * connection (`watchQuery`), the callback's disposal telling the client
- * core let go of it. A call whose connection broke under it rejects with
- * no code, as an answer lost; given `connectAgain`, the next call goes
- * over the connection it makes, as the page connects again with the
- * browser's cookie (apps/web core-connection.ts).
+ * rejects a refusal with its code; and follows a query over that same
+ * frame (`watchQuery`), as the page's frame does, the callback's disposal
+ * telling the client core let go of it. A call whose connection broke
+ * under it rejects with no code, as an answer lost; given `connectAgain`,
+ * the next call goes over the connection it makes, as the page connects
+ * again with the browser's cookie (apps/web core-connection.ts), and so
+ * does every query followed from then on.
  */
 export const pageTransport = (
   { app, lease }: Pick<Opened, "app" | "lease">,
@@ -101,15 +102,14 @@ export const pageTransport = (
   let frame: ReturnType<Pages["frame"]> | undefined;
   return {
     watch: async (request, onSnapshot, onLost) => {
+      // What the page answers core with: a test's network may answer
+      // only once it delivered the push (`slowNetwork`), as a frame does.
       const callback = Object.assign(
-        (push: unknown): void => {
-          onSnapshot(push);
-        },
+        (push: unknown): unknown => onSnapshot(push),
         { [Symbol.dispose]: onLost }
       );
-      const subscription = await pages
-        .frame(app, lease)
-        .watchQuery(request, callback);
+      frame ??= connection.frame(app, lease);
+      const subscription = await frame.watchQuery(request, callback);
       return {
         release: () => {
           // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
@@ -137,6 +137,113 @@ export const pageTransport = (
         broken ||= typeof code !== "string";
         throw error;
       }
+    },
+  };
+};
+
+/**
+ * The page's network, which holds core's pushes or answers while asked
+ * to, and delivers them when told; and lets go of a subscription as a
+ * lost connection does. A held push is taken, as core hears, only once
+ * it is delivered, as the frame takes it.
+ */
+export const slowNetwork = (transport: ClientTransport) => {
+  const pushes: { deliver: () => void; lose: () => void }[] = [];
+  const answers: (() => void)[] = [];
+  const requests: (() => void)[] = [];
+  const losses: (() => void)[] = [];
+  const holding = { pushes: false, answers: false, requests: false };
+  let calls = 0;
+  return {
+    transport: {
+      call: async (request: string) => {
+        calls += 1;
+        if (holding.requests) {
+          const { promise, resolve } = Promise.withResolvers<null>();
+          requests.push(() => {
+            resolve(null);
+          });
+          await promise;
+        }
+        const answer = await transport.call(request);
+        if (holding.answers) {
+          const { promise, resolve } = Promise.withResolvers<null>();
+          answers.push(() => {
+            resolve(null);
+          });
+          await promise;
+        }
+        return answer;
+      },
+      watch: async (request, onSnapshot, onLost) => {
+        const handle = await transport.watch(
+          request,
+          async (push) => {
+            if (!holding.pushes) {
+              onSnapshot(push);
+              return;
+            }
+            const taken = Promise.withResolvers<null>();
+            pushes.push({
+              deliver: () => {
+                onSnapshot(push);
+                taken.resolve(null);
+              },
+              lose: () => {
+                taken.reject(new Error("The connection was reset."));
+              },
+            });
+            await taken.promise;
+          },
+          onLost
+        );
+        losses.push(onLost);
+        return handle;
+      },
+    } satisfies ClientTransport,
+    holdPushes: () => {
+      holding.pushes = true;
+    },
+    heldPushes: () => pushes.length,
+    releasePushes: () => {
+      holding.pushes = false;
+      for (const { deliver } of pushes.splice(0)) {
+        deliver();
+      }
+    },
+    /** Delivers the oldest push held, and goes on holding the rest. */
+    releaseOldestPush: () => {
+      pushes.shift()?.deliver();
+    },
+    /** Drops what it holds and lets go of every subscription. */
+    loseConnection: () => {
+      holding.pushes = false;
+      for (const { lose } of pushes.splice(0)) {
+        lose();
+      }
+      for (const lost of losses.splice(0)) {
+        lost();
+      }
+    },
+    holdAnswers: () => {
+      holding.answers = true;
+    },
+    /** Holds each call on its way to core, until let go. */
+    holdRequests: () => {
+      holding.requests = true;
+    },
+    heldRequests: () => requests.length,
+    /** How many calls the page made. */
+    calls: () => calls,
+    /** Lets the newest held call go on to core. */
+    releaseNewestRequest: () => {
+      requests.pop()?.();
+    },
+    heldAnswers: () => answers.length,
+    /** Delivers the held answer at `index`, in the order they came. */
+    releaseAnswer: (index: number) => {
+      const [deliver] = answers.splice(index, 1);
+      deliver?.();
     },
   };
 };
@@ -258,6 +365,7 @@ export const until = async (done: () => boolean): Promise<void> => {
  */
 export const countingTransport = (transport: ClientTransport) => {
   let follows = 0;
+  let losses = 0;
   let gate: Promise<unknown> | undefined;
   return {
     transport: {
@@ -266,12 +374,21 @@ export const countingTransport = (transport: ClientTransport) => {
         await gate;
         return answer;
       },
-      watch: async (...args: Parameters<ClientTransport["watch"]>) => {
+      watch: async (
+        request: Parameters<ClientTransport["watch"]>[0],
+        onSnapshot: Parameters<ClientTransport["watch"]>[1],
+        onLost: Parameters<ClientTransport["watch"]>[2]
+      ) => {
         follows += 1;
-        return await transport.watch(...args);
+        return await transport.watch(request, onSnapshot, () => {
+          losses += 1;
+          onLost();
+        });
       },
     } satisfies ClientTransport,
     follows: () => follows,
+    /** How often a follow was lost: as the page heard it. */
+    losses: () => losses,
     /** Holds every answer until the function it answers is called. */
     hold: () => {
       const { promise, resolve } = Promise.withResolvers<null>();

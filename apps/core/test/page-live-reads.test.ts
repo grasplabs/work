@@ -57,7 +57,12 @@ const connectionOf = async (
   const reading = { who: who ?? (await opened.builder.api.whoami()) };
   const check = async (): Promise<Identity> =>
     await Promise.resolve(reading.who);
-  const pages = new PagesRpc({ ...env, DB: db }, check, () => check);
+  const pages = new PagesRpc(
+    { ...env, DB: db },
+    check,
+    () => check,
+    "no-session"
+  );
   const followed: { release: () => Promise<void> }[] = [];
   const follow = async (pageSize: number, as = lease) => {
     const pushes: Push[] = [];
@@ -65,7 +70,6 @@ const connectionOf = async (
     const subscription = await frame.watchQuery(
       requestOf(apiOf(opened.release).list, { pagination: { pageSize } }),
       // The page's callback as core holds it: a stub.
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
       new RpcStub((push: QuerySnapshotPush) => {
         pushes.push(pushSchema.parse(push));
       })

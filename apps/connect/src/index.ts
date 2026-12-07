@@ -29,6 +29,7 @@ import type {
   NativeOperation,
   ConnectApi,
   ConnectCall,
+  ProposedConnectorVersion,
   ConnectionOwner,
   ConnectorToolView,
   ConnectionToolChoice,
@@ -117,6 +118,11 @@ import { keptChange } from "./changes.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
 import { requireClassRights } from "./class-rights.ts";
+import {
+  approveConnectorVersion,
+  proposeConnectorVersion,
+  withdrawConnectorVersion,
+} from "./client-connectors.ts";
 import { clock } from "./clock.ts";
 import {
   finishToolkitFlow,
@@ -134,6 +140,8 @@ import {
   nativeOperation,
 } from "./contracts.ts";
 import { requireDecision } from "./decisions.ts";
+import { readSyncContent } from "./declared-syncs.ts";
+import type { SyncContents } from "./declared-syncs.ts";
 import {
   readDirectoryGroup,
   searchDirectoryGroups,
@@ -199,6 +207,7 @@ import {
   dropStaleBinding,
   heldFor,
   declineChatActions,
+  declineUnwaited,
   heldCall,
   listPendingActions,
   pendingActionFor,
@@ -233,6 +242,8 @@ import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
 export { ConnectorEgress } from "./egress.ts";
+// The writes of each run of a connector that can write (src/call-writes.ts).
+export { CallWrites } from "./call-writes.ts";
 
 /**
  * The keys a capability may be made with: the current, then the previous.
@@ -647,6 +658,24 @@ export default class Connect
     return await addConnector(this.env, request);
   }
 
+  // A client's connectors (src/client-connectors.ts, GRA-2455): versions
+  // core proposes from a draft, numbered here, each live only once an
+  // admin approves it. Nothing runs them yet.
+
+  async proposeConnectorVersion(
+    request: unknown
+  ): Promise<ProposedConnectorVersion> {
+    return await proposeConnectorVersion(this.env, request);
+  }
+
+  async approveConnectorVersion(request: unknown): Promise<void> {
+    await approveConnectorVersion(this.env, request);
+  }
+
+  async withdrawConnectorVersion(request: unknown): Promise<void> {
+    await withdrawConnectorVersion(this.env, request);
+  }
+
   async webhookPost(post: unknown): Promise<WebhookOutcome> {
     return await webhookPost(this.env, post);
   }
@@ -777,6 +806,10 @@ export default class Connect
 
   // Native sync (src/sync.ts): one page of a source's changes, for core's
   // sync run, which applies it to the Brain and keeps the cursor.
+
+  async readSyncContent(request: unknown): Promise<SyncContents> {
+    return await readSyncContent(this.env, request);
+  }
 
   async readSyncPage(request: unknown): Promise<SyncPage> {
     return await readSyncPage(this.env, request);
@@ -980,6 +1013,10 @@ export default class Connect
     return await declineChatActions(this.env, request);
   }
 
+  async declineUnwaited(request: unknown): Promise<boolean> {
+    return await declineUnwaited(this.env, request);
+  }
+
   async declineAction(request: unknown): Promise<void> {
     const parsed = declineActionSchema.safeParse(request);
     if (!parsed.success) {
@@ -1131,6 +1168,7 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
+        mailbox: progress.mailbox,
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1154,6 +1192,7 @@ export default class Connect
       provenance: done.result.provenance,
       provider: progress.provider,
       pendingActionId: done.pending?.id ?? held?.id,
+      mailbox: progress.mailbox,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);

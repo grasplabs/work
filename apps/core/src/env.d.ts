@@ -8,6 +8,18 @@ interface __BaseEnv_Env {
   /** Sign-in (src/auth/config.ts): JSON, parsed with `deploymentConfig`. */
   SIGN_IN?: unknown;
   /**
+   * For testing only, on staging: "true" lets an interview link's secret
+   * alone open its interview, with no sign-in
+   * (src/onboarding/interview-caller.ts `linkOpenEnabled`). Given to every
+   * staging client's core by the deployer from its own staging var
+   * (apps/deployer, `interviewLinkOpenOf`), as `PLATFORM_AI_USUAL_HOSTS`
+   * is, and never to a production client; or set by hand in local dev.
+   * Locked too to the deployment's own origin (`SIGN_IN.origin`): one
+   * client of staging, or this machine. Set anywhere else, or to anything
+   * but "true", it opens nothing.
+   */
+  INTERVIEW_LINK_OPEN?: string;
+  /**
    * On-prem, the secret of the install's own Entra app (src/auth/
    * config.ts). A Grasp-hosted core signs in through the router's broker
    * and never reads it, nor `GOOGLE_CLIENT_SECRET`.
@@ -82,6 +94,14 @@ interface __BaseEnv_Env {
    * (src/models.ts, `streamCeilingMs`).
    */
   MODEL_STREAM_CEILING_MS?: string;
+  /**
+   * Where the Apps' addresses are (src/app-addresses.ts): the origin every
+   * App's is made from, `*` standing for its label
+   * (@grasp-os/shared/app-addresses), such as
+   * `https://*-acme.graspusercontent.com`, as the admin deploys it, or an
+   * install's own `https://*.apps.example.com`. Unset, no App opens.
+   */
+  APPS_ORIGIN?: string;
   /**
    * `cloudflare` where core runs on Cloudflare's runtime, which enforces
    * Code Mode's CPU limit; anything else, unset included, is taken as a
@@ -231,7 +251,7 @@ interface __BaseEnv_Env {
  * Vite and in `vp run dev` (`--define` in package.json's `dev:start`),
  * `false` in wrangler.jsonc's `define`, which every release bundles with.
  * Code behind it is gone from a release (esbuild drops the dead branch;
- * apps/core/dev-shortcuts.bundle.test.ts checks it), so a local stack's
+ * apps/core/dev-shortcuts.bundle.node.test.ts checks it), so a local stack's
  * shortcuts can't be switched on in a deployment by setting a variable.
  */
 interface ImportMetaEnv {

@@ -4,6 +4,7 @@ import type {
   ConnectorToolView,
   ListedConnection,
   OfferedCatalog,
+  RevocationToDo,
   ToolChoice,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -123,31 +124,30 @@ const toolAsks: {
   unreachable: false,
 };
 
+const blockedNow = (tool: string, before: boolean): boolean =>
+  toolAsks.blocks.findLast((block) => block.tool === tool)?.blocked ?? before;
+
 /** Linear's tools as connect lists them, blocked as last asked: one no list holds now, blocked already. */
-const linearTools = (): ConnectorToolView[] => {
-  const blocked = (tool: string, before: boolean): boolean =>
-    toolAsks.blocks.findLast((block) => block.tool === tool)?.blocked ?? before;
-  return [
-    {
-      name: "create_issue",
-      description: "Creates an issue in a team.",
-      class: "change-company",
-      blocked: blocked("create_issue", false),
-    },
-    {
-      name: "list_issues",
-      description: "Lists the issues of a team.",
-      class: "read-company",
-      blocked: blocked("list_issues", false),
-    },
-    {
-      name: "delete_team",
-      description: null,
-      class: null,
-      blocked: blocked("delete_team", true),
-    },
-  ];
-};
+const linearTools = (): ConnectorToolView[] => [
+  {
+    name: "create_issue",
+    description: "Creates an issue in a team.",
+    class: "change-company",
+    blocked: blockedNow("create_issue", false),
+  },
+  {
+    name: "list_issues",
+    description: "Lists the issues of a team.",
+    class: "read-company",
+    blocked: blockedNow("list_issues", false),
+  },
+  {
+    name: "delete_team",
+    description: null,
+    class: null,
+    blocked: blockedNow("delete_team", true),
+  },
+];
 
 /** The tools the catalog lists for Linear, in its order; none unless a test sets it. */
 const catalogOrder: { linear?: string[] } = {};
@@ -355,6 +355,27 @@ const coreOf = (
   const known = {
     connections: {
       catalog,
+      // One revoke the provider still refuses, for the admins to remove by hand.
+      revocationsByHand: async (): Promise<RevocationToDo[]> =>
+        await Promise.resolve([
+          {
+            id: "r1",
+            connectionId: "c-old",
+            provider: "google",
+            scope: "shared",
+            state: "stuck",
+            owedFor: "disconnected",
+            since: "2026-11-20T08:00:00.000Z",
+            attempts: 9,
+            givenUpAt: null,
+            reason: "expired",
+            accountName: "mailbox@acme.test",
+            ownerUserId: null,
+            ownerName: null,
+            ownerIsMember: false,
+            revokeByHand: "https://myaccount.google.com/connections",
+          },
+        ]),
       list: async (): Promise<ListedConnection[]> =>
         await Promise.resolve(connections),
       catalogTools: async (_source: string, id: string) =>
@@ -547,6 +568,13 @@ const shown = async (
   return disconnected;
 };
 
+/** The part of the page that lists the access to remove by hand, if it shows. */
+const byHand = (): Element | undefined =>
+  document.querySelector('[aria-label="Access to remove by hand"]') ??
+  [...document.querySelectorAll("section")].find((each) =>
+    each.textContent.startsWith("Access to remove by hand")
+  );
+
 const press = async (element: Element | null | undefined): Promise<void> => {
   if (!(element instanceof HTMLElement)) {
     throw new TypeError("Nothing to press");
@@ -726,6 +754,14 @@ const sharedLinear = linearConnection({
   ownerUserId: null,
   accountName: "acme",
 });
+
+const issuesChoiceShown = () =>
+  control("What Grasp may do: Issues") === null
+    ? "no choice shown"
+    : wordsOf(control("What Grasp may do: Issues") ?? document.body);
+
+const issuesWords = () =>
+  wordsOf(control("What Grasp may do: Issues") ?? document.body);
 
 describe("the Connectors pages, back from a sign-in", () => {
   // The router's plugin splits each page's code from its route: loaded
@@ -919,6 +955,31 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("shows the company's admins the access to remove by hand on the list of connectors, and nobody else, asking core for it only for an admin", async () => {
+    await shown("/connectors", []);
+    const admin = {
+      shown: byHand()?.textContent.includes("Still trying · 9 tries") ?? false,
+      asked: coreAsks.sent.some(
+        ({ asked }) => asked === "connections.revocationsByHand"
+      ),
+    };
+    unmounted();
+    await shown("/connectors", [], person({ role: "user" }));
+
+    expect({
+      admin,
+      member: {
+        shown: document.body.textContent.includes("Access to remove by hand"),
+        asked: coreAsks.sent.some(
+          ({ asked }) => asked === "connections.revocationsByHand"
+        ),
+      },
+    }).toStrictEqual({
+      admin: { shown: true, asked: true },
+      member: { shown: false, asked: false },
+    });
+  });
+
   it("disconnects nothing from a crafted link naming a connection, with or without the old again", async () => {
     const named = await shown(
       "/connectors/composio:hubspot?connection=c-new&again=1",
@@ -1094,17 +1155,15 @@ describe("the Connectors pages, back from a sign-in", () => {
     choiceAsks.saving = save.promise;
     choiceAsks.held = read.promise;
     const sent = () => choiceAsks.sets.map(({ choices }) => choices);
-    const issues = () =>
-      wordsOf(control("What Grasp may do: Issues") ?? document.body);
     await pick("What Grasp may do: List issues", "Read");
     await pick("What Grasp may do: Create issue", "Write");
-    const saving = { sent: sent(), issues: issues() };
+    const saving = { sent: sent(), issues: issuesWords() };
     await act(async () => {
       save.resolve(null);
       await save.promise;
     });
     await settled();
-    const reading = { sent: sent(), issues: issues() };
+    const reading = { sent: sent(), issues: issuesWords() };
     await act(async () => {
       read.resolve(null);
       await read.promise;
@@ -1114,7 +1173,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       saving,
       reading,
-      after: { sent: sent(), issues: issues() },
+      after: { sent: sent(), issues: issuesWords() },
     }).toStrictEqual({
       // The second waits for the first to be made and read again.
       saving: { sent: [], issues: "Never" },
@@ -1139,13 +1198,9 @@ describe("the Connectors pages, back from a sign-in", () => {
     ]);
     const save = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    const issues = () =>
-      control("What Grasp may do: Issues") === null
-        ? "no choice shown"
-        : wordsOf(control("What Grasp may do: Issues") ?? document.body);
     await pick("What Grasp may do: Issues", "Write");
     await pick("Connection shown", "acme · For the company");
-    const picked = issues();
+    const picked = issuesChoiceShown();
     await act(async () => {
       save.resolve(null);
       await save.promise;
@@ -1155,7 +1210,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       picked,
       // The first connection's read, after its change, lands now.
-      after: issues(),
+      after: issuesChoiceShown(),
       sets: choiceAsks.sets.map(({ connectionId }) => connectionId),
     }).toStrictEqual({
       picked: "Never",
@@ -1172,8 +1227,6 @@ describe("the Connectors pages, back from a sign-in", () => {
     const save = Promise.withResolvers<null>();
     const early = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    const issues = () =>
-      wordsOf(control("What Grasp may do: Issues") ?? document.body);
     await pick("What Grasp may do: Issues", "Write");
     await pick("Connection shown", "acme · For the company");
     // Back to the first while its change saves: a read of it asked now
@@ -1192,7 +1245,10 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
     await settled();
 
-    expect({ issues: issues(), sets: choiceAsks.sets.length }).toStrictEqual({
+    expect({
+      issues: issuesWords(),
+      sets: choiceAsks.sets.length,
+    }).toStrictEqual({
       issues: "Write",
       sets: 1,
     });
@@ -1202,8 +1258,6 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown(`/connectors/connector:${linear.id}`, [ownLinear]);
     const save = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    const issues = () =>
-      wordsOf(control("What Grasp may do: Issues") ?? document.body);
     await pick("What Grasp may do: Issues", "Write");
     await goTo?.("/connectors/");
     await goTo?.(`/connectors/connector:${linear.id}`);
@@ -1216,7 +1270,7 @@ describe("the Connectors pages, back from a sign-in", () => {
 
     expect({
       back,
-      issues: issues(),
+      issues: issuesWords(),
       sets: choiceAsks.sets.length,
     }).toStrictEqual({ back: "card", issues: "Write", sets: 1 });
   });

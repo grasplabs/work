@@ -1,4 +1,5 @@
 import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -24,7 +25,7 @@ export type Loaded<T> =
 
 /**
  * What a page can name that core may not have (any more): an App, a
- * workflow, a decision, a page, a chat. Not
+ * workflow, a decision, a page, a chat, an agent. Not
  * `request.not_found`, an endpoint this core doesn't know (an older one),
  * nor what a page reads along the way, such as a member: those stay
  * refusals, with their reference.
@@ -35,8 +36,8 @@ const notFoundCodes = new Set([
   "brain.work_not_found",
   "decision.not_found",
   "page.not_found",
-  "project.not_found",
   "agent.chat_not_found",
+  "agent.unknown",
 ]);
 
 // Read off the error itself: a family's codes are only known to
@@ -153,6 +154,26 @@ export const orNull = async <T,>(read: () => Promise<T>): Promise<T | null> => {
     return await read();
   } catch {
     return null;
+  }
+};
+
+/**
+ * What `read` answers, or null where core refuses it to the reader's role
+ * (`role.forbidden`): a read a page sends without knowing whether the
+ * reader may have it. Called inside the session's call, so the refusal
+ * never reaches the connection, which would take it for the person's role
+ * changed under the page and ask core who they are again.
+ */
+export const nullIfRefused = async <T,>(
+  read: Promise<T>
+): Promise<T | null> => {
+  try {
+    return await read;
+  } catch (error) {
+    if (roleErrors.codeOf(error) === "role.forbidden") {
+      return null;
+    }
+    throw error;
   }
 };
 

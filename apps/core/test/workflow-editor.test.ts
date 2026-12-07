@@ -6,6 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { memberOf } from "../src/auth/identity.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
 import { publish } from "../src/publish.ts";
@@ -90,15 +91,12 @@ const storedCheckpoints = async (
   id: string,
   table: "checkpoints" | "blobs" = "checkpoints"
 ): Promise<number> =>
-  await runInDurableObject(
-    draftWatch(env, { kind: "workflow", id }),
-    (_object, state) => {
-      const [row] = state.storage.sql
-        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
-        .toArray();
-      return row?.n ?? 0;
-    }
-  );
+  await runInDurableObject(draftWatch(env, id), (_object, state) => {
+    const [row] = state.storage.sql
+      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+      .toArray();
+    return row?.n ?? 0;
+  });
 
 /** Publishes workflow `id`'s draft at `revision`, as its builder `by` does. */
 const publishAt = async (by: Identity, id: string, revision: number) =>
@@ -504,17 +502,50 @@ describe("a workflow's draft", () => {
     });
   });
 
-  it("is written through its editor alone, never as files through `drafts.write`", async () => {
-    const ada = await signedInApi(idp, "builder");
+  it("is written whole over `/rpc` only by its builders, over the revision read, never as files through `drafts.write`", async () => {
+    const [ada, user] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "user"),
+    ]);
     const { id } = await ada.api.workflowResources.create(`files-${unique()}`);
     const subject = { kind: "workflow", id } as const;
-    const refused = await outcome(
+    await ada.api.workflowResources.members.add(id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const asFiles = await outcome(
       ada.api.drafts.write(subject, 0, { "workflow.json": definitionOf() })
     );
-    const draft = await ada.api.drafts.get(subject);
-    expect({ refused, revision: draft.revision }).toStrictEqual({
-      refused: "draft.invalid",
+    const byUser = await outcome(
+      user.api.workflowResources.edit(id, {
+        revision: 0,
+        source: definitionOf(),
+      })
+    );
+    const saved = await ada.api.workflowResources.edit(id, {
       revision: 0,
+      source: definitionOf(),
+    });
+    const stale = await outcome(
+      ada.api.workflowResources.edit(id, {
+        revision: 0,
+        source: definitionOf({ status: "late" }),
+      })
+    );
+    const draft = await ada.api.drafts.get(subject);
+    expect({
+      asFiles,
+      byUser,
+      saved: [saved.revision, saved.problems],
+      stale,
+      revision: draft.revision,
+    }).toStrictEqual({
+      asFiles: "draft.invalid",
+      byUser: "role.forbidden",
+      saved: [1, []],
+      stale: "draft.conflict",
+      revision: 1,
     });
   });
 
@@ -616,6 +647,10 @@ const counted = async <T>(
 describe("a draft whose check can't run", () => {
   it("saves a person's edit and opens it as not checked yet, never tests or publishes it, and checks it at the next read", async () => {
     const ada = await signedInApi(idp, "builder");
+    const by = await memberOf(env, ada.userId);
+    if (by === undefined) {
+      throw new Error("Expected Ada to be a member");
+    }
     const { id } = await ada.api.workflowResources.create(`down-${unique()}`);
     const subject = { kind: "workflow", id } as const;
     const source = unmetDefinition();
@@ -623,7 +658,7 @@ describe("a draft whose check can't run", () => {
     env.LOADER = checkerDown(loader);
     let down: Record<string, unknown>;
     try {
-      const saved = await ada.api.workflowResources.edit(id, {
+      const saved = await editWorkflowDraft(env, by, id, {
         revision: 0,
         source,
       });
@@ -720,11 +755,11 @@ describe("a draft whose check can't run", () => {
   });
 
   it("checks each save once, and still answers what it finds without refusing the save", async () => {
-    const ada = await signedInApi(idp, "builder");
-    const { id } = await ada.api.workflowResources.create(`once-${unique()}`);
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
     const passing = await counted(
       async () =>
-        await ada.api.workflowResources.edit(id, {
+        await editWorkflowDraft(env, ada, id, {
           revision: 0,
           source: unmetDefinition(),
         })
@@ -745,12 +780,12 @@ describe("a draft whose check can't run", () => {
     });
     const failing = await counted(
       async () =>
-        await ada.api.workflowResources.edit(id, {
+        await editWorkflowDraft(env, ada, id, {
           revision: 1,
           source: mistyped,
         })
     );
-    const read = await ada.api.workflowResources.draft(id);
+    const read = await workflowDraft(env, ada, id);
     expect({
       checks: [passing.checks, failing.checks],
       passing: passing.answer.problems,
@@ -768,14 +803,14 @@ describe("a draft whose check can't run", () => {
   });
 });
 
-// One step edited on the canvas or by the agent (workflow-steps.ts,
+// One step edited by a chat's agent (workflow-steps.ts,
 // `editWorkflowStep`): saved as the draft's next revision and checked like
 // any edit, from the draft before any edit too; only a step, or a list of
 // steps, as the diagram names them, never anything else of the definition
 // or a prototype, and never a step's ID; a revision someone replaced
 // refused.
-describe("a step edited on the canvas", () => {
-  it("inserts and changes a step as the draft's next revision, nested ones too, keeping its ID, and audits which", async () => {
+describe("a step edited by the agent", () => {
+  it("inserts and changes a step as the draft's next revision, nested ones too, keeping its ID", async () => {
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
     await publishDefinition(
@@ -827,15 +862,6 @@ describe("a step edited on the canvas", () => {
       },
     });
     const source: unknown = JSON.parse(changed.source);
-    const events = await allEvents({ kind: "workflow", id: workflow.id });
-    const audited = events
-      .filter(
-        ({ action, target, detail }) =>
-          action === "draft.saved" &&
-          target?.id === workflow.id &&
-          "step" in detail
-      )
-      .map(({ detail }) => detail);
 
     expect({
       inserted: {
@@ -855,7 +881,6 @@ describe("a step edited on the canvas", () => {
         typeof source === "object" && source !== null && "steps" in source
           ? source.steps
           : undefined,
-      audited,
     }).toStrictEqual({
       inserted: {
         revision: start + 1,
@@ -877,23 +902,6 @@ describe("a step edited on the canvas", () => {
           else: [{ id: "elsewhere", type: "wait", for: "3 seconds" }],
         },
         { id: "finish", type: "wait", for: "1 second" },
-      ],
-      audited: [
-        {
-          revision: start + 1,
-          step: "insert",
-          stepPointer: "/steps/0",
-        },
-        {
-          revision: start + 2,
-          step: "insert",
-          stepPointer: "/steps/1/else/0",
-        },
-        {
-          revision: start + 3,
-          step: "change",
-          stepPointer: "/steps/1/then/0",
-        },
       ],
     });
   });

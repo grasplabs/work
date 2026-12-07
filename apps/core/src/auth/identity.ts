@@ -3,7 +3,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
@@ -48,7 +48,9 @@ export const memberReads = (
           eq(teams.organizationId, organizationId)
         )
       )
-      .orderBy(teams.name),
+      // By name, then id: two teams of one name keep their order from one
+      // reading to the next.
+      .orderBy(asc(teams.name), asc(teams.id)),
   ] as const;
 
 /**
@@ -162,7 +164,7 @@ export const memberOf = async (
 
 /**
  * `userId` as someone a thing may name to do or own something later (a
- * decision's decider, whom a workflow, App or project is shared with, whom
+ * decision's decider, whom a workflow or App is shared with, whom
  * a wake-up works for): an active member's role; `"staff"` for one of
  * Grasp's staff, who have no presence of their own in the company and so
  * may be named for nothing, however they act now; `undefined` for anyone

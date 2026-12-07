@@ -88,6 +88,53 @@ describe("the access to remove by hand", () => {
     );
   });
 
+  it("says of each whether Grasp still tries it, and how often, or gave it up, and since what; a shared one by its account", async () => {
+    const text = await shown({
+      state: "ready",
+      data: [
+        toDo({
+          state: "stuck",
+          givenUpAt: null,
+          attempts: 9,
+          owedFor: "disconnected",
+        }),
+        toDo({
+          id: "r2",
+          scope: "shared",
+          ownerUserId: null,
+          ownerName: null,
+          accountName: "mailbox@acme.test",
+          owedFor: "needs_reauth",
+        }),
+      ],
+    });
+
+    expect({
+      stuck: text.includes("Still trying · 9 tries"),
+      disconnected: text.includes("Disconnected on"),
+      givenUp: text.includes("Given up"),
+      reauth: text.includes("Asked to connect again on"),
+      shared: [
+        "Google Workspace, shared: mailbox@acme.test",
+        "signed in as mailbox@acme.test.",
+      ].every((words) => text.includes(words)),
+      // Where it goes, as the app's sign-in declares it.
+      links: [...document.querySelectorAll("a")].map((link) =>
+        link.getAttribute("href")
+      ),
+    }).toStrictEqual({
+      stuck: true,
+      disconnected: true,
+      givenUp: true,
+      reauth: true,
+      shared: true,
+      links: [
+        "https://myaccount.google.com/connections",
+        "https://myaccount.google.com/connections",
+      ],
+    });
+  });
+
   it("sends them where the app's sign-in says its access is removed, and else to the app's settings", async () => {
     // None declared, or a connect from before it was sent: the same.
     const { revokeByHand: _declared, ...undeclared } = toDo({ id: "r2" });

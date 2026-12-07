@@ -46,6 +46,7 @@ import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
+  appFrameCodes,
   appWebhookDeliveries,
   brainUploads,
   erasedSubjects,
@@ -99,7 +100,7 @@ import {
 import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/new-brain.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
@@ -496,6 +497,52 @@ const runs: ErasureStep = {
 };
 
 /**
+ * Whether `area` of `userId`'s erasure, still waiting on something that
+ * normally finishes by itself, has waited past the Brain's bound for its
+ * own erasure (`stillDeletingTooLong`, counted from when the erasure was
+ * asked for) and wasn't counted as failed since it grew stuck: so it is
+ * counted and logged once (`runErasure`), to stand out from one that
+ * waits as expected. A failure of another kind counted after the bound
+ * also ends it: that one was logged too.
+ */
+const pastItsBound = async (
+  db: ReturnType<typeof drizzle>,
+  userId: string,
+  area: ErasureAreaName
+): Promise<boolean> => {
+  const [state] = await db
+    .select({
+      requestedAt: personErasures.requestedAt,
+      changedAt: personErasureAreas.updatedAt,
+    })
+    .from(personErasures)
+    .innerJoin(
+      personErasureAreas,
+      and(
+        eq(personErasureAreas.userId, personErasures.userId),
+        eq(personErasureAreas.area, area)
+      )
+    )
+    .where(eq(personErasures.userId, userId));
+  return (
+    state !== undefined &&
+    stillDeletingTooLong(state.requestedAt) &&
+    !stillDeletingTooLong(state.requestedAt, state.changedAt)
+  );
+};
+
+/**
+ * The interview area waits for the voice's lines to leave its cache
+ * (`linesWaiting`): no failure, the store's alarm takes them out.
+ */
+class VoiceLinesWaitingError extends Error {
+  constructor() {
+    super("The voice's lines said for them are still in its cache.");
+    this.name = "VoiceLinesWaitingError";
+  }
+}
+
+/**
  * Their interview (GRA-1187), deleted as the onboarding deletes one on
  * its person's own request (`deleteOnRequest`): what they said and agreed
  * to, every drawing it was in, the Brain's records resting on it, and
@@ -530,6 +577,10 @@ const interview: ErasureStep = {
     await store.forgetSpokenForAdmin(userId);
     const hash =
       erasure.keyVersion === emailKeyVersion ? erasure.emailHash : null;
+    // An attempt before this one found and closed their entry, so this
+    // one finds none.
+    const matchedBefore =
+      hash !== null && (await store.matchedBefore(hash, userId));
     const found = await store.eraseEntries(userId, hash);
     // Whatever the Brain holds under their account, from any link, also
     // one it no longer holds (a new start gave it to someone else), goes
@@ -537,6 +588,21 @@ const interview: ErasureStep = {
     // next holder keeps theirs. Until it has, this throws and the erasure
     // is tried again.
     await eraseOnboardingAccount(env, userId);
+    // What the voice said for them, as an admin and in their interview, is
+    // out of its cache before this area is done: the take-outs above stop
+    // at a failure of the cache or at their tries, and the store's alarm
+    // takes the rest. Until none waits, this throws and the erasure is
+    // tried again; a line waiting to go names no one, so any holds it.
+    if (await store.linesWaiting()) {
+      // Past the bound the Brain's own erasure has, they are stuck: counted
+      // as a failed attempt and logged, once (`pastItsBound`).
+      if (await pastItsBound(db, userId, "interview")) {
+        throw new Error(
+          "The voice's lines said for them are still in its cache, past the time they may take"
+        );
+      }
+      throw new VoiceLinesWaitingError();
+    }
     // Their address released, or hashed under an older key: they can't be
     // found on the list by it, and whatever entry has it is left.
     // Recorded as skipped, never as done.
@@ -544,7 +610,7 @@ const interview: ErasureStep = {
       await marked(db, userId, "interview", "skipped");
       return;
     }
-    if (found === 0) {
+    if (found === 0 && !matchedBefore) {
       // Not on the list by their account or the address they signed in
       // with. IDs only.
       log.warn("member.erasure_interview_unmatched", { userId });
@@ -695,7 +761,7 @@ const connect: ErasureStep = {
 
 /**
  * Their workspace (GRA-1181): the object that holds their chats, their
- * messages, drafts and attachments, their projects and email settings,
+ * messages, drafts and attachments, their email settings,
  * with what the Brain captured of their chats, any connection granted in
  * them, and the stores their drafts' previews wrote to. It is
  * theirs alone (`personalWorkspaceId`), and empties itself
@@ -741,7 +807,8 @@ const workspaceArea: ErasureStep = {
  * there ever was is listed; one never set up holds nothing. So are the
  * stores of every App's preview, its test data, shared by its builders
  * (app-preview.ts): its records the App's, kept as an App's store keeps
- * them, the values of their changes theirs, gone.
+ * them, the values of their changes theirs, gone. So do the codes their
+ * Apps' frames were opening with, which no open of theirs takes now.
  */
 const apps: ErasureStep = {
   area: "apps",
@@ -770,6 +837,10 @@ const apps: ErasureStep = {
       db
         .delete(appWebhookDeliveries)
         .where(eq(appWebhookDeliveries.personId, userId)),
+      // The codes, keys and seals their Apps' frames were opening with
+      // (frame-codes.ts): each a grant of theirs for a minute at most,
+      // gone now rather than then.
+      db.delete(appFrameCodes).where(eq(appFrameCodes.userId, userId)),
       completed(db, userId, "apps"),
     ]);
   },
@@ -828,25 +899,7 @@ const brainSources: ErasureStep = {
     // counted, `runErasure`) before the erasure grew stuck, whatever failed
     // earlier; that attempt changes it, after. A failure of another kind
     // counted after the bound also ends it: that one was logged too.
-    const [state] = await db
-      .select({
-        requestedAt: personErasures.requestedAt,
-        changedAt: personErasureAreas.updatedAt,
-      })
-      .from(personErasures)
-      .innerJoin(
-        personErasureAreas,
-        and(
-          eq(personErasureAreas.userId, personErasures.userId),
-          eq(personErasureAreas.area, "brain_sources")
-        )
-      )
-      .where(eq(personErasures.userId, userId));
-    const stuck =
-      state !== undefined &&
-      stillDeletingTooLong(state.requestedAt) &&
-      !stillDeletingTooLong(state.requestedAt, state.changedAt);
-    if (stuck) {
+    if (await pastItsBound(db, userId, "brain_sources")) {
       throw new Error(
         "Their own store has been still deleting for longer than its graces allow"
       );
@@ -1028,6 +1081,12 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
       // (brain-next.ts `erasePersonShared`), and the clock asks again.
       if (isBrainRestoring(error)) {
         log.info("member.erasure_waiting", { area, until: "brain_restored" });
+        continue;
+      }
+      // The voice's cache still holds lines to take out: the store's alarm
+      // takes them, and the clock asks again.
+      if (error instanceof VoiceLinesWaitingError) {
+        log.info("member.erasure_waiting", { area, until: "voice_lines_gone" });
         continue;
       }
       log.error("member.erasure_failed", { area, ...errorFields(error) });

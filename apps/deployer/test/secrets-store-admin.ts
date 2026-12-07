@@ -59,23 +59,26 @@ export const adminSecrets = (tokens: {
   [env.CLIENT_KEY, "test-client-key"],
   [env.ADMIN_KEY, "test-admin-key"],
   [env.ENTRA_CLIENT_SECRET, "entra-secret"],
-  [env.MICROSOFT_CLIENT_SECRET, "microsoft-secret"],
   [env.GOOGLE_CLIENT_SECRET, "google-secret"],
   [env.COMPOSIO_API_KEY, "composio-key"],
   [env.APP_OAUTH_CLIENTS, "{}"],
-  // Grasp's OpenAI and KugelAudio keys, which the platform AI's defaults
-  // use; the other providers' empty, as a store nobody put them in reads.
+  // Grasp's OpenAI key, which the platform AI's transcription uses; the
+  // other providers' empty, as a store nobody put them in reads.
   [env.OPENAI_API_KEY, "grasp-openai-key"],
-  [env.KUGELAUDIO_API_KEY, "grasp-kugelaudio-key"],
   [env.ELEVENLABS_API_KEY, ""],
   [env.ANTHROPIC_API_KEY, ""],
   [env.MISTRAL_API_KEY, ""],
   [env.OPENROUTER_API_KEY, ""],
-  // The directory's own OAuth apps likewise (test/deploy-context.test.ts).
+  // The directory's and the documents' own OAuth apps likewise
+  // (test/deploy-context.test.ts).
   [env.GOOGLE_DIRECTORY_CLIENT_ID, ""],
   [env.GOOGLE_DIRECTORY_CLIENT_SECRET, ""],
   [env.MICROSOFT_DIRECTORY_CLIENT_ID, ""],
   [env.MICROSOFT_DIRECTORY_CLIENT_SECRET, ""],
+  [env.GOOGLE_DOCUMENTS_CLIENT_ID, ""],
+  [env.GOOGLE_DOCUMENTS_CLIENT_SECRET, ""],
+  [env.MICROSOFT_DOCUMENTS_CLIENT_ID, ""],
+  [env.MICROSOFT_DOCUMENTS_CLIENT_SECRET, ""],
   // Empty, as a store nobody put it in reads: a test of the alerts'
   // Discord webhook sets it (apps/admin/test/alerts.test.ts).
   [env.DISCORD_ALERTS_WEBHOOK, ""],

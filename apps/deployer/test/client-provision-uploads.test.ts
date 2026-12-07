@@ -102,6 +102,25 @@ const observabilityOf = async (
   );
 };
 
+/** `INTERVIEW_LINK_OPEN` as a placed client's core and connect were last uploaded with, in `stage`'s namespace. */
+const linkOpenOf = async (
+  { account, clientId }: { account: AccountState; clientId: string },
+  stage: Stage
+): Promise<unknown[]> => {
+  const { core, connect } = await scriptsOf(clientId);
+  return [core, connect].map((script) =>
+    z
+      .array(z.object({ name: z.string() }).loose())
+      .parse(
+        account.namespaces
+          .get(clientsNamespace(stage))
+          ?.get(script)
+          ?.versions.at(-1)?.metadata.bindings ?? []
+      )
+      .find(({ name }) => name === "INTERVIEW_LINK_OPEN")
+  );
+};
+
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
 
@@ -409,10 +428,9 @@ describe("provisioning a placed client", () => {
       // they're gone.
       cloudflare.coreOf(clientId).answeringVersion = before.core ?? "none";
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      stopped = await runClientProvision(namespaced, rerun).then(
-        () => null,
-        (error: unknown) => error
-      );
+      stopped = await runClientProvision(namespaced, rerun)
+        .then(() => null)
+        .catch((error: unknown) => error);
       errors.mockRestore();
       const meanwhile = await recordedOf();
       whileOld = meanwhile.core ?? null;
@@ -488,10 +506,9 @@ describe("provisioning a placed client", () => {
       .spyOn(env.ROUTER_HOSTS, "put")
       .mockRejectedValueOnce(new Error("the router's map is down"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const failed = await runClientProvision(namespaced, rerun).then(
-      () => null,
-      (error: unknown) => error
-    );
+    const failed = await runClientProvision(namespaced, rerun)
+      .then(() => null)
+      .catch((error: unknown) => error);
     errors.mockRestore();
     put.mockRestore();
     const afterFailure = await recordedConnect();
@@ -673,10 +690,9 @@ describe("provisioning a placed client", () => {
         },
       },
       held
-    ).then(
-      () => "done",
-      (error: unknown) => (error instanceof Error ? error.message : "")
-    );
+    )
+      .then(() => "done")
+      .catch((error: unknown) => (error instanceof Error ? error.message : ""));
 
     expect({
       outcome: outcome === "done" ? outcome : "stopped",
@@ -707,10 +723,9 @@ describe("provisioning a placed client", () => {
             router: { ...context.router, namespace: clientsNamespace(stage) },
           },
           held
-        ).then(
-          () => null,
-          (error: unknown) => error
-        );
+        )
+          .then(() => null)
+          .catch((error: unknown) => error);
       } finally {
         errors.mockRestore();
       }
@@ -921,6 +936,12 @@ describe("provisioning a placed client", () => {
         ({ type, name }) => type === "send_email" || name === "EMAIL"
       ),
       routed: await routed(clientId),
+      // Both run on Cloudflare, which enforces their isolates' limits:
+      // connect runs a client's connectors only where it says so.
+      profile: {
+        core: liveBindings(account, core).RUNTIME_PROFILE,
+        connect: liveBindings(account, connect).RUNTIME_PROFILE,
+      },
     }).toMatchObject({
       operation: { status: "done" },
       ai: [],
@@ -937,6 +958,10 @@ describe("provisioning a placed client", () => {
         },
       ],
       routed: true,
+      profile: {
+        core: { type: "json", json: "cloudflare" },
+        connect: { type: "json", json: "cloudflare" },
+      },
     });
   });
 
@@ -1150,10 +1175,11 @@ describe("provisioning a placed client", () => {
       outcome = await runClientProvision(
         { ...context, sendTimeoutMs: 50 },
         held
-      ).then(
-        () => "done",
-        (error: unknown) => (error instanceof Error ? error.name : "thrown")
-      );
+      )
+        .then(() => "done")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.name : "thrown"
+        );
     } finally {
       errors.mockRestore();
       answered.resolve(true);
@@ -1204,10 +1230,11 @@ describe("provisioning a placed client", () => {
       outcome = await runClientProvision(
         { ...context, assetsTimeoutMs: 50 },
         held
-      ).then(
-        () => "done",
-        (error: unknown) => (error instanceof Error ? error.name : "thrown")
-      );
+      )
+        .then(() => "done")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.name : "thrown"
+        );
     } finally {
       errors.mockRestore();
       answered.resolve(true);
@@ -1512,6 +1539,40 @@ describe("provisioning a placed client", () => {
     }).toStrictEqual({
       production: [inProduction, inProduction],
       staging: [inStaging, inStaging],
+    });
+  });
+
+  it("opens interview links by their secret alone on a staging client's core only, never its connect nor a production client, and never unless given", async () => {
+    const manifest = await importRelease();
+    const production = await setUp(manifest);
+    const staging = await setUp(manifest, clientsNamespace("staging"));
+    const stagingUnset = await setUp(manifest, clientsNamespace("staging"));
+    const opening = { ...unbound, interviewLinkOpen: true };
+    const inStaging = {
+      ...unbound.router,
+      namespace: clientsNamespace("staging"),
+    };
+    await expect(failing(production.held, opening)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    await expect(
+      failing(staging.held, { ...opening, router: inStaging })
+    ).resolves.toMatchObject({ code: "probe_unqualified" });
+    await expect(
+      failing(stagingUnset.held, { ...unbound, router: inStaging })
+    ).resolves.toMatchObject({ code: "probe_unqualified" });
+
+    expect({
+      staging: await linkOpenOf(staging, "staging"),
+      production: await linkOpenOf(production, "production"),
+      stagingUnset: await linkOpenOf(stagingUnset, "staging"),
+    }).toStrictEqual({
+      staging: [
+        { type: "json", name: "INTERVIEW_LINK_OPEN", json: "true" },
+        undefined,
+      ],
+      production: [undefined, undefined],
+      stagingUnset: [undefined, undefined],
     });
   });
 

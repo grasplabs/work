@@ -1,11 +1,17 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 import { connectStandInScript } from "./test/connect-stand-in.ts";
 
 export default defineProject({
-  // Fails the suite when it isn't running in workerd.
-  test: { setupFiles: ["../../scripts/assert-workerd.ts"] },
+  test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
+    // Fails the suite when it isn't running in workerd.
+    setupFiles: ["../../scripts/assert-workerd.ts"],
+    // Pure logic runs in Node (the root config's `scripts`).
+    exclude: [...defaultExclude, "**/*.node.test.ts"],
+  },
   plugins: [
     cloudflareTest({
       // No dispatch namespace runs locally: the tests give the gateway a

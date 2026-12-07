@@ -1,7 +1,7 @@
 import type { AccessFence } from "./access-fence.ts";
 import { readRejection } from "./call-answers.ts";
 import type { GraspError } from "./client-error.ts";
-import { confirm, readPush, show } from "./client-query-entry.ts";
+import { readPush, show } from "./client-query-entry.ts";
 import type { Live, QueryEntry } from "./client-query-entry.ts";
 import { waitAfter } from "./client-retry.ts";
 import { endsFollowing, followDelay, steadyMs } from "./client-shared.ts";
@@ -144,18 +144,11 @@ export class QueryFollower {
     }
     live.revision = read.revision;
     const { settled } = read;
-    if (settled === undefined) {
-      // Read again, the same: nothing for its readers to show again.
-      if (read.generations !== undefined) {
-        confirm(entry, read.generations);
-      }
-      return;
-    }
     // Every read sent before this push is older than it: one answered
     // later, once nobody follows the query, never replaces it.
     entry.shown = entry.sent;
     if (settled.kind === "value") {
-      show(entry, { value: settled.value, error: undefined }, read.generations);
+      show(entry, { value: settled.value, error: undefined });
       return;
     }
     if (settled.kind === "failed") {

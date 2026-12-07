@@ -60,8 +60,13 @@ const googleWorkspaceSchema = z.object({
  * (`relayedClientOf`, in the relay refine below), so it can't parse a
  * `SIGN_IN` the deployer now writes: such a release is refused before
  * upload, as any release at an older shape is.
+ *
+ * 4: every client's core is given `APPS_ORIGIN`, where its Apps open
+ * (apps/deployer's core-config.ts). A core of this shape opens no App
+ * without it, and an admin before it writes none: such an admin never
+ * rolls a release of this shape out.
  */
-export const coreConfigShape = 3;
+export const coreConfigShape = 4;
 
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. Its shape is

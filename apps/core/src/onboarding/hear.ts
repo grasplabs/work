@@ -17,9 +17,9 @@ import { models } from "../models.ts";
 import type { Listening } from "../models.ts";
 import { boundedBytes } from "../request-body.ts";
 import { transcriptionModel } from "../transcription.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import { heardBudgets } from "./transcription.ts";
 
 // `POST /api/interview/hear` (`@grasp-os/shared/interview-hear`): a
@@ -180,7 +180,7 @@ const writtenDown = async (
     log.warn("hear.failed", { requestId });
     return undefined;
   }
-  let body: unknown = undefined;
+  let body: unknown;
   try {
     body = answer.ok ? await answer.json() : undefined;
   } catch {
@@ -244,18 +244,21 @@ export const hearResponse = async (
     );
   }
   // Who asks, before anything they sent is read (interview-caller.ts).
-  const caller = await interviewCaller(env, request.headers);
-  if (typeof caller === "string") {
-    return noCallerRefusal(caller, requestId);
+  const asking = await interviewCaller(env, request.headers, {
+    allowLinkOpen: true,
+  });
+  if (isNoCaller(asking)) {
+    return noCallerRefusal(asking, requestId);
   }
   const asked = await formOf(request);
   if (asked === null) {
     return refused(400, hearErrors.create("hear.invalid"), requestId);
   }
   const store = onboardingStore(env);
+  const secretMark = await sha256Hex(asked.secret);
   const found = await store.transcriptionOnLink(
-    await sha256Hex(asked.secret),
-    caller.account
+    secretMark,
+    linkHolder(asking, secretMark).account
   );
   if (!found.ok) {
     if (found.code === "interview.link_invalid") {

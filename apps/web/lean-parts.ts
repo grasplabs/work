@@ -29,13 +29,19 @@ import type { LeanPage } from "./src/lean-pages.ts";
 //   messages whose ids those modules hold. It is filled in as its chunk is
 //   written, before the chunk's name is hashed, so the name changes with
 //   what it holds.
-// - The page's copy of the stylesheet drops the rules made for class names
-//   no such module holds: StyleX's atomic rules and Tailwind's utilities,
-//   never a rule written by hand. Its rules keep their order, so with the
-//   whole stylesheet loaded after it every rule still wins as in the whole
-//   alone. index.html links no stylesheet: it names each in a meta tag,
-//   for the app to load the one the page needs (src/page-parts.ts) and the
-//   preload script to fetch it early (locale-preload.ts).
+// - The stylesheet comes in two parts. What every page paints first: the
+//   rules written by hand (Damsko's base, tokens, themes and fonts, the
+//   app's own: src/styles.css), which index.html links, so
+//   the browser paints with them before any script has come. Then the
+//   rules generated for class names (StyleX's atomic rules, Tailwind's
+//   utilities): a lean page's copy keeps those for the class names such a
+//   module holds, the whole every one. Each part keeps the whole's order,
+//   and every generated rule follows every rule written by hand in it, so
+//   the parts loaded in that order (the whole after a lean copy too) win
+//   as the whole stylesheet alone. index.html names each page's part in a
+//   meta tag, for the app to load the one the page needs
+//   (src/page-parts.ts) and the preload script to fetch it early
+//   (locale-preload.ts).
 //
 // Out of a build (the dev server, tests) a lean catalog is the whole
 // catalog and the stylesheet stays whole: everything is there to look up.
@@ -52,8 +58,12 @@ const leanCatalogEnd = ".lean";
  */
 const tokenBreak = /[\s"'`]+/u;
 
-/** StyleX's atomic class names: `x` and a hash, as `x1rhsv17`. */
-const stylexClass = /^x[a-z\d]{4,10}$/u;
+/**
+ * StyleX's class names: its atomic ones, `x` and a hash, as `x1rhsv17`,
+ * and its default marker's, which a rule for a part that follows its
+ * marked ancestor names beside its own.
+ */
+const stylexClass = /^x[a-z\d]{4,10}$|^x-default-marker$/u;
 
 /** Every class name a selector (or anything) holds, at any depth. */
 const classNames = (value: unknown, found: string[] = []): string[] => {
@@ -112,42 +122,98 @@ const utilityClasses = (css: Buffer): Set<string> => {
   return found;
 };
 
+/** The rules that hold other rules, kept whole while any rule in them is. */
+const holders: ReadonlySet<string> = new Set([
+  "media",
+  "supports",
+  "container",
+  "layer-block",
+  "scope",
+  "starting-style",
+]);
+
+/** What a part of the stylesheet holds (`stylesheetPart`). */
+export interface Part {
+  /** Every rule written by hand: what every page paints first. */
+  hand?: boolean;
+  /**
+   * The generated rules for these class names: a rule is kept when one of
+   * its selectors names classes among them alone (a rule for a state or a
+   * place none of them is in goes). Every generated rule without it; none
+   * with an empty set.
+   */
+  used?: ReadonlySet<string>;
+  /**
+   * Keyframes and registered properties (StyleX's), which only generated
+   * rules use. By default with the generated rules and not with the hand
+   * part alone; false where nothing that is drawn moves.
+   */
+  animations?: boolean;
+}
+
 /**
- * The lean copy of the stylesheet `css`, for the class names in `used`: a
- * rule goes when it names classes, none of which is used, and all of which
- * were generated, by Tailwind's `utilities` layer or by StyleX. A rule only
- * goes: one changed would be written back from Lightning CSS's own tree,
- * which doesn't read back every rule it writes.
+ * A part of the stylesheet `css` (above), in one pass. A rule is generated
+ * when it names classes, all of them made by Tailwind's `utilities` layer
+ * or by StyleX; anything else that isn't a rule for a selector (a font, a
+ * layer's order) goes with the hand-written rules. A rule only goes: one
+ * changed would be written back from Lightning CSS's own tree, which
+ * doesn't read back every rule it writes. A rule written by hand after a
+ * generated one fails: the parts would no longer keep the whole's order.
  */
-export const leanStylesheet = (
+export const stylesheetPart = (
   css: string,
-  used: ReadonlySet<string>
+  { hand = false, used, animations = !hand }: Part
 ): string => {
   const code = Buffer.from(css);
   const utilities = utilityClasses(code);
-  return transform({
-    filename: "lean.css",
-    code,
+  const isGenerated = (names: readonly string[]): boolean =>
+    names.length > 0 &&
+    names.every((name) => stylexClass.test(name) || utilities.has(name));
+  let generatedSeen = false;
+  const keeps = (rule: Rule): boolean => {
+    if (holders.has(rule.type)) {
+      return true;
+    }
+    if (rule.type === "keyframes" || rule.type === "property") {
+      return animations;
+    }
+    if (rule.type !== "style") {
+      return hand;
+    }
+    const generated = isGenerated(classNames(rule.value.selectors));
+    if (!generated && generatedSeen) {
+      throw new Error(
+        `lean-parts: a rule written by hand follows a generated one, at line ${rule.value.loc.line}`
+      );
+    }
+    generatedSeen ||= generated;
+    if (!generated) {
+      return hand;
+    }
+    if (used === undefined) {
+      return true;
+    }
+    return rule.value.selectors.some((selector) => {
+      const names = classNames(selector);
+      return names.length > 0 && names.every((name) => used.has(name));
+    });
+  };
+  // Written for the same browsers already: nothing to lower again, and
+  // Damsko's `light-dark()` stays as it is (vite.config.ts).
+  const options = {
+    filename: "part.css",
     minify: true,
-    // Written for the same browsers already: nothing to lower again, and
-    // Damsko's `light-dark()` stays as it is (vite.config.ts).
     exclude: Features.LightDark,
+  };
+  const kept = transform({
+    ...options,
+    code,
     visitor: {
-      Rule: {
-        style: (rule) => {
-          const names = classNames(rule.value.selectors);
-          const generated =
-            names.length > 0 &&
-            names.every(
-              (name) => stylexClass.test(name) || utilities.has(name)
-            );
-          return generated && !names.some((name) => used.has(name))
-            ? []
-            : undefined;
-        },
-      },
+      Rule: (rule) => (keeps(rule) ? undefined : []),
     },
-  }).code.toString();
+  }).code;
+  // Once more, which drops what holds nothing any more (`@media …{}`).
+  return transform({ ...options, code: kept }).code.toString();
 };
 
 /** The build's module graph, as far as a page's modules need. */
@@ -177,12 +243,16 @@ export const leanModules = (
   const { route, routes } = leanPages[page];
   const ownRoute = path.join(srcDir, "routes", route);
   const ownRoutes = path.join(srcDir, routes);
-  const routeTrees = new Set(
-    Object.values(leanPages).map((each) => path.join(srcDir, each.routes))
-  );
+  // Every route tree main.tsx may load (boot-path.ts): the app's, which is
+  // an entry of the build too (vite.config.ts) that only the pages it
+  // serves run, and each lean page's.
+  const routeTrees = new Set([
+    path.join(srcDir, "app-routes.tsx"),
+    ...Object.values(leanPages).map((each) => path.join(srcDir, each.routes)),
+  ]);
   const roots = [...graph.ids()].filter(
     (id) =>
-      graph.info(id)?.isEntry === true ||
+      (graph.info(id)?.isEntry === true && !routeTrees.has(id)) ||
       id === ownRoutes ||
       (isRouteSplit(id) && withoutQuery(id) === ownRoute)
   );
@@ -257,8 +327,15 @@ const usedTokens = (
 
 export const leanParts = ({
   linguiConfig,
+  firstPaintClasses,
 }: {
   linguiConfig: LinguiConfigNormalized;
+  /**
+   * The class names of what index.html draws before the app runs (the
+   * outline, outline-prerender.ts), whose generated rules the first part
+   * holds too.
+   */
+  firstPaintClasses: () => ReadonlySet<string>;
 }): Plugin[] => {
   let building = false;
   let base = "/";
@@ -417,25 +494,40 @@ export const leanParts = ({
         ) {
           throw new Error("lean-parts: the build has no one stylesheet");
         }
+        const emit = (name: string, source: string): string =>
+          `${base}${this.getFileName(this.emitFile({ type: "asset", name, source }))}`;
+        // In place of the stylesheet Vite wrote, its two parts (above).
+        Reflect.deleteProperty(bundle, whole.fileName);
+        // What the page paints first, right after the head's own script
+        // (src/theme.js), which so never waits for it: as early as the
+        // browser can ask for it, before the app's modules.
+        // With the generated rules what index.html draws before the app
+        // (the outline) names, which come again in the app's part, in the
+        // same order: the hand-written ones first.
+        const firstPaintCss = stylesheetPart(whole.source, {
+          hand: true,
+          used: firstPaintClasses(),
+          animations: false,
+        });
+        const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", firstPaintCss)}">`;
         const metas = [
-          `<meta name="${stylesMeta("whole")}" content="${base}${whole.fileName}">`,
+          `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,
         ];
         for (const page of Object.keys(leanPages).filter(isLeanPage)) {
-          const file = this.getFileName(
-            this.emitFile({
-              type: "asset",
-              name: `${page}.css`,
-              source: leanStylesheet(whole.source, usedBy(this, page)),
-            })
-          );
+          const pageUses = usedBy(this, page);
           metas.push(
-            `<meta name="${stylesMeta(page)}" content="${base}${file}">`
+            `<meta name="${stylesMeta(page)}" content="${emit(`${page}.css`, stylesheetPart(whole.source, { used: pageUses }))}">`
           );
         }
-        html.source = html.source.replace(
-          "</head>",
-          `  ${metas.join("\n    ")}\n  </head>`
-        );
+        const headScript = /<script src="[^"]+"><\/script>/u.exec(
+          html.source
+        )?.[0];
+        if (headScript === undefined) {
+          throw new Error("lean-parts: index.html has no head script");
+        }
+        html.source = html.source
+          .replace(headScript, `${headScript}\n    ${firstPaint}`)
+          .replace("</head>", `  ${metas.join("\n    ")}\n  </head>`);
       },
     },
   };

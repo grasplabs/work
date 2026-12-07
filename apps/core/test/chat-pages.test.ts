@@ -259,6 +259,41 @@ const turnsSaid = (from: number, to: number): string[] =>
     `Answer ${from + index}`,
   ]).flat();
 
+/** The rows of pi's log a chat of `turns` turns reads to open, its object asleep. */
+const toOpen = async (turns: number) => {
+  const ann = await person();
+  const chat = await startedChat(ann, "Long");
+  const ids = await kept(ann, chat.id, turns);
+  const object = chatSession(env, {
+    workspaceId: personalWorkspaceId(ann.userId),
+    chatId: chatIdSchema.parse(chat.id),
+  });
+  // As its turns would have left it: its list and search told of
+  // every message, which a page following it tells.
+  const told = await follow(ann.api.chats, chat.id);
+  await vi.waitFor(
+    async () => {
+      await expect(
+        runInDurableObject(object, (_instance, state) =>
+          state.storage.kv.get("listedThrough")
+        )
+      ).resolves.toBe(ids.at(-1));
+    },
+    { timeout: 20_000 }
+  );
+  told.stop();
+  await asleep(object);
+  return await piRowsOf(object, async (instance) => {
+    const opened = await instance.fetch(
+      new Request(`https://chat/watch?person=${ann.userId}&after=&seen=`, {
+        headers: { Upgrade: "websocket" },
+      })
+    );
+    opened.webSocket?.accept();
+    opened.webSocket?.close(1000, "Done");
+  });
+};
+
 describe("a long chat read newest page first", () => {
   it("opens on its newest page, from a question, and reads back a page at a time to its first message, none skipped or twice", async () => {
     const ann = await person();
@@ -527,41 +562,6 @@ describe("a long chat read newest page first", () => {
   });
 
   it("opens a chat that slept reading no more rows of pi's log for a long chat than for a shorter one", async () => {
-    /** The rows of pi's log a chat of `turns` turns reads to open, its object asleep. */
-    const toOpen = async (turns: number) => {
-      const ann = await person();
-      const chat = await startedChat(ann, "Long");
-      const ids = await kept(ann, chat.id, turns);
-      const object = chatSession(env, {
-        workspaceId: personalWorkspaceId(ann.userId),
-        chatId: chatIdSchema.parse(chat.id),
-      });
-      // As its turns would have left it: its list and search told of
-      // every message, which a page following it tells.
-      const told = await follow(ann.api.chats, chat.id);
-      await vi.waitFor(
-        async () => {
-          await expect(
-            runInDurableObject(object, (_instance, state) =>
-              state.storage.kv.get("listedThrough")
-            )
-          ).resolves.toBe(ids.at(-1));
-        },
-        { timeout: 20_000 }
-      );
-      told.stop();
-      await asleep(object);
-      return await piRowsOf(object, async (instance) => {
-        const opened = await instance.fetch(
-          new Request(`https://chat/watch?person=${ann.userId}&after=&seen=`, {
-            headers: { Upgrade: "websocket" },
-          })
-        );
-        opened.webSocket?.accept();
-        opened.webSocket?.close(1000, "Done");
-      });
-    };
-
     const [short, page, long] = [
       await toOpen(10),
       await toOpen(80),

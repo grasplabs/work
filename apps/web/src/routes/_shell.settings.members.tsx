@@ -22,6 +22,8 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { DataTable } from "@grasp-os/ui/components/data-table";
 import type { DataTableColumn } from "@grasp-os/ui/components/data-table";
+import { DataTableSkeleton } from "@grasp-os/ui/components/data-table-skeleton";
+import type { DataTableSkeletonColumn } from "@grasp-os/ui/components/data-table-skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,6 +87,7 @@ import {
   InvitationActions,
   InviteButton,
 } from "../settings/invitations.tsx";
+import { InviteTrigger } from "../settings/invite-trigger.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
@@ -530,6 +533,26 @@ const stateOf = (row: PersonRow, words: PeopleWords): string => {
     : words.erased;
 };
 
+/**
+ * The people's columns as the table names them, which its loading state
+ * draws too: who, since when, and their role with what can be done.
+ */
+const peopleHeads = (words: PeopleWords) =>
+  ({
+    // While the people are read, a person's box: their circle, name and email.
+    name: { id: "name", header: words.name, skeleton: "person" },
+    since: { id: "since", header: words.since },
+    role: { id: "role", header: words.role, align: "end" },
+    actions: { id: "actions", header: "", align: "end" },
+  }) as const satisfies Record<string, DataTableSkeletonColumn>;
+
+/** Below the phone's width, Since steps aside so Name and Role fit. */
+const shownAt = <Column extends { id: string }>(
+  columns: readonly Column[],
+  narrow: boolean
+): Column[] =>
+  narrow ? columns.filter((column) => column.id !== "since") : [...columns];
+
 /** The people's columns: who, since when, and their role with what can be done. */
 const peopleColumns = ({
   words,
@@ -544,12 +567,10 @@ const peopleColumns = ({
   /** Once a member is removed, and their row with what had the focus in it. */
   onRemoved: () => void;
 }): DataTableColumn<PersonRow>[] => {
+  const heads = peopleHeads(words);
   const columns: DataTableColumn<PersonRow>[] = [
     {
-      id: "name",
-      header: words.name,
-      // While the people are read, a person's box: their circle, name and email.
-      skeleton: "person",
+      ...heads.name,
       value: (row) => `${row.name} ${row.email} ${stateOf(row, words)}`,
       cell: (row) => {
         const date = formatDate(row.at);
@@ -582,8 +603,7 @@ const peopleColumns = ({
       },
     },
     {
-      id: "since",
-      header: words.since,
+      ...heads.since,
       value: (row) => row.at,
       cell: (row) => {
         const date = formatDate(row.at);
@@ -610,9 +630,7 @@ const peopleColumns = ({
       },
     },
     {
-      id: "role",
-      header: words.role,
-      align: "end",
+      ...heads.role,
       control: true,
       value: (row) => (row.kind === "guest" ? words.guest : roleOf(row)),
       cell: (row) => {
@@ -659,9 +677,7 @@ const peopleColumns = ({
       },
     },
     {
-      id: "actions",
-      header: "",
-      align: "end",
+      ...heads.actions,
       control: true,
       value: () => "",
       cell: (row) => {
@@ -687,7 +703,7 @@ const peopleColumns = ({
       },
     },
   ];
-  return narrow ? columns.filter((column) => column.id !== "since") : columns;
+  return shownAt(columns, narrow);
 };
 
 /**
@@ -862,10 +878,12 @@ const MembersPage = () => {
 
 /**
  * The people's card while they are read: the card as the loaded one
- * stands (its title waiting, its head's actions in place), the table
- * waiting in its own `loading` with the
- * columns, label and page size it will have (the name's column a
- * person's placeholder), so its head and rows stand where they will.
+ * stands (its title waiting, its head's actions in place), and the table
+ * as it waits for its rows (DataTableSkeleton, DataTable's own loading
+ * state), with the columns, label and page size it will have, so its head
+ * and rows stand where they will. Not DataTable itself: what stands in for
+ * a page comes with the app (apps/web/vite.config.ts), and DataTable, with
+ * the table library under it, is the page's own.
  */
 const MembersPending = () => {
   const { t } = useLingui();
@@ -874,34 +892,25 @@ const MembersPending = () => {
   return (
     <SettingsGroup
       actions={
-        // Roles and Invite need no data, so they stand as they will; the
-        // search waits as its field's empty frame, in the search's box.
+        // Roles stands as it will. Invite stands as its button, off until
+        // the page is in, with its dialog. The search waits as its field's
+        // empty frame.
         <>
           <RolesButton />
           <div aria-hidden="true" {...stylex.props(styles.searchWait)}>
             <Icon icon={SearchIcon} />
           </div>
-          <InviteButton />
+          <InviteTrigger disabled />
         </>
       }
       flush
       loading
       title=""
     >
-      <DataTable<PersonRow>
+      <DataTableSkeleton
         aria-label={t`Members`}
-        columns={peopleColumns({
-          words,
-          me: "",
-          narrow,
-          onRemoved: () => {
-            // Nobody is removed while the people are read.
-          },
-        })}
-        getRowId={(row) => row.key}
-        loading
+        columns={shownAt(Object.values(peopleHeads(words)), narrow)}
         pageSize={pageSize}
-        rows={[]}
         unit={{ one: t`person`, other: t`people` }}
       />
     </SettingsGroup>

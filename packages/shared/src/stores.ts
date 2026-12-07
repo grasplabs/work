@@ -422,9 +422,9 @@ export const committedSchema = z.strictObject({
   result: fieldValueSchema,
   /**
    * The generation each table the commit changed moved to, by name: a
-   * live query read at or past it includes the commit, which is how a
-   * page knows when its optimistic update can go (client-optimistic.ts).
-   * Empty when it changed nothing.
+   * live query read at or past it includes the commit, which is when core
+   * answers a page's mutation (query-subscriptions.ts `settled`). Empty
+   * when it changed nothing.
    */
   generations: z.record(z.string(), z.int().nonnegative()),
   /**

@@ -1,15 +1,31 @@
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import type { RpcTarget } from "capnweb";
-import { RpcStub } from "capnweb";
+import { RpcPromise, RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { Acting } from "../src/auth/identity.ts";
+import { connectionSession } from "../src/guest-access.ts";
 import { CoreRpcTarget } from "../src/rpc-target.ts";
 import { browserApi } from "../src/rpc.ts";
 import type { CoreRpc } from "../src/rpc.ts";
+import {
+  sessionAreaNames,
+  sessionAreas,
+  SessionRpc,
+} from "../src/session-rpc.ts";
+import type { SessionArea, SessionAreaName } from "../src/session-rpc.ts";
+import { workflowDraft } from "../src/workflow-editor.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
+import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { objectSchema } from "./json-workflow-apps.ts";
+import { endedCandidateRun, endedRun } from "./run-follows.ts";
+import { signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
 
 // Every object a browser can call over core's connection, held to the
 // bounds every argument of a call gets (rpc-target.ts). How that could
@@ -25,14 +41,20 @@ import { startedThrough } from "./started-chats.ts";
 //   function: each is as callable by the browser as a target is.
 // - A target only a call hands out (`chats.watch`, `pages.frame`)
 //   is never looked at, because nothing gets to it without arguments.
+// - A getter hands out a promise of a target (a session's area, which
+//   loads at its first call): what it resolves to is never looked at,
+//   or an area is added that no getter hands out.
 //
 // So the objects are built as rpc.ts builds them for a connection
 // (`browserApi`), signed out and signed in, and walked: every getter of
-// every target reached, read; every method that may answer something
-// callable, called (`calls`, which the type check makes list each one);
-// whatever comes back, looked through. Everything callable it finds must
-// be a CoreRpcTarget. A getter or method added later is walked without a
-// change here, or the type check asks for its call.
+// every target reached, read; each area of the session, built from the one
+// list of them its getters build from (`sessionAreas`), the check through
+// its class from there; every method that may answer something callable,
+// called (`calls`, which the type check makes list each one); whatever
+// comes back, looked through. Everything callable it finds must be a
+// CoreRpcTarget, and every promise one the walk resolved. A getter or
+// method added later is walked without a change here, or the type check
+// asks for its call.
 
 const idp = mockIdp();
 
@@ -95,6 +117,23 @@ type HoldsCallable<T, Depth extends unknown[] = []> =
 /** What a browser calls on a target: its members but Cap'n Web's brand. */
 type Member<T> = Exclude<keyof T, keyof RpcTarget> & string;
 
+/**
+ * What `T`'s member `K` hands out, as the check follows it: a session's
+ * area as its class, as the one list of them builds it (`sessionAreas`),
+ * whose getter hands out Cap'n Web's promise of it; anything else as it is
+ * declared: the getter's own declared type must be Cap'n Web's promise of
+ * its area, or it stays as it is declared. A getter of a promise no area
+ * is named after stays a promise, which the check can't look into
+ * ({@link Unfollowable}).
+ */
+type Handed<T, K extends keyof T> = T extends SessionRpc
+  ? K extends SessionAreaName
+    ? [T[K]] extends [RpcPromise<SessionArea<K>>]
+      ? SessionArea<K>
+      : T[K]
+    : T[K]
+  : T[K];
+
 /** A bounded target, as its type says: what the type check looks into. */
 type Bounded = InstanceType<typeof CoreRpcTarget>;
 
@@ -153,18 +192,18 @@ type CallableAnswers<
 > = Depth["length"] extends Deep["length"]
   ? never
   : {
-      [K in Member<T>]: T[K] extends (...args: never) => infer Answer
+      [K in Member<T>]: Handed<T, K> extends (...args: never) => infer Answer
         ? true extends HoldsCallable<Awaited<Answer>>
           ? `${Prefix}${K}` | Past<Awaited<Answer>, `${Prefix}${K}`, Depth>
           : never
-        : Past<T[K], `${Prefix}${K}`, Depth>;
+        : Past<Handed<T, K>, `${Prefix}${K}`, Depth>;
     }[Member<T>];
 
 /** What `T`'s member `K` hands out that is followed: its bounded targets. */
 type Next<T, K extends string> = K extends keyof T
-  ? T[K] extends (...args: never) => infer Answer
+  ? Handed<T, K> extends (...args: never) => infer Answer
     ? BoundedIn<Awaited<Answer>>
-    : BoundedIn<T[K]>
+    : BoundedIn<Handed<T, K>>
   : never;
 
 /** The target `Path`'s last method is called on. */
@@ -176,10 +215,21 @@ type Owner<T, Path extends string> = Path extends `${infer Head}.${infer Rest}`
 interface Fixture {
   /** An App with the approval workflow, if the person built it. */
   app: string;
+  /**
+   * A workflow the person built, with a run of it and a test run of its
+   * draft, if they did.
+   */
+  workflow: { id: string; run: string; candidateRun: string };
   /** The person signed in, if anyone is. */
   userId: string;
   /** What a call handed out that holds something, to let go of after. */
   held: Disposable[];
+  /**
+   * The session's areas, if anyone is signed in: built from the one list
+   * of them its getters build from (`sessionAreas`), as rpc.ts builds the
+   * session, for the person the connection reads.
+   */
+  areas: Readonly<Record<string, () => Promise<unknown>>> | undefined;
 }
 
 /**
@@ -232,6 +282,35 @@ const calls = {
       held,
       await drafts.watch({ kind: "app", id: app }, page.stub)
     );
+  },
+  "authenticate.workflowResources.watchRun": async (
+    workflowResources,
+    { workflow, held }
+  ) => {
+    const page = pageStub();
+    const subscription = holding(
+      held,
+      await workflowResources.watchRun(workflow.id, workflow.run, page.stub)
+    );
+    // Told at once as it follows: let go of after that.
+    await page.pushed;
+    return subscription;
+  },
+  "authenticate.workflowResources.watchCandidateRun": async (
+    workflowResources,
+    { workflow, held }
+  ) => {
+    const page = pageStub();
+    const subscription = holding(
+      held,
+      await workflowResources.watchCandidateRun(
+        workflow.id,
+        workflow.candidateRun,
+        page.stub
+      )
+    );
+    await page.pushed;
+    return subscription;
   },
   "authenticate.pages.watchVersion": async (pages, { app, held }) => {
     const page = pageStub();
@@ -299,7 +378,11 @@ interface Walked {
   called: string[];
   /** The methods of `calls` that refused, by path. */
   refused: string[];
-  /** Everything callable it found that isn't a CoreRpcTarget. */
+  /**
+   * Everything callable it found that isn't a CoreRpcTarget, and anything
+   * it can't look into: a promise it didn't resolve, an area no getter
+   * hands out.
+   */
   unbounded: string[];
 }
 
@@ -316,6 +399,8 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     unbounded: [],
   };
   const seen = new WeakSet<object>();
+  /** The areas of `fixture.areas` a getter of the session handed out. */
+  const reached = new Set<string>();
 
   const visit = async (path: string, value: unknown): Promise<void> => {
     if (
@@ -335,6 +420,10 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     }
     // A stub's properties are its remote's: only what can't reach it is
     // read from here on (`typeof`, its tag, its prototype).
+    if (value instanceof RpcPromise) {
+      walked.unbounded.push(`${path}: a promise the walk didn't resolve`);
+      return;
+    }
     if (typeof value === "function") {
       walked.unbounded.push(`${path}: a function`);
       return;
@@ -356,6 +445,40 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     );
   };
 
+  /**
+   * The area a getter of the session named `name` hands out Cap'n Web's
+   * promise of, as the one list of them builds it (`sessionAreas`); none
+   * for a promise no area is named after, or another target's.
+   */
+  const area = async (
+    at: string,
+    target: object,
+    name: string
+  ): Promise<unknown> => {
+    const { areas } = fixture;
+    const load =
+      target instanceof SessionRpc &&
+      areas !== undefined &&
+      Object.hasOwn(areas, name)
+        ? areas[name]
+        : undefined;
+    if (load === undefined) {
+      walked.unbounded.push(
+        `${at}: a promise no area of sessionAreas (session-rpc.ts) is named after`
+      );
+      return undefined;
+    }
+    reached.add(name);
+    const loaded: unknown = await load();
+    if (!(loaded instanceof CoreRpcTarget)) {
+      walked.unbounded.push(
+        `${at}: its area loads ${Object.prototype.toString.call(loaded)}, not a CoreRpcTarget`
+      );
+      return undefined;
+    }
+    return loaded;
+  };
+
   /** What one member of a target hands out: a getter's value, a call's answer. */
   const member = async (
     at: string,
@@ -363,7 +486,18 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     [name, property]: [string, PropertyDescriptor]
   ): Promise<void> => {
     if (property.get !== undefined) {
-      await visit(at, Reflect.get(target, name));
+      // A session's area isn't read through its getter, which is made from
+      // the one list of them and hands out nothing else (session-rpc.ts):
+      // reading it would start loading the area for nothing. Any other
+      // getter is read, and a promise it hands out is one the walk can't
+      // look into.
+      const isArea =
+        target instanceof SessionRpc &&
+        sessionAreaNames.some((listed) => listed === name);
+      await visit(
+        at,
+        isArea ? await area(at, target, name) : Reflect.get(target, name)
+      );
       return;
     }
     if (typeof property.value !== "function") {
@@ -420,8 +554,59 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
   };
 
   await visit("", root);
+  for (const name of Object.keys(fixture.areas ?? {})) {
+    if (!reached.has(name)) {
+      walked.unbounded.push(
+        `${name}: an area of sessionAreas (session-rpc.ts) no getter of the session hands out`
+      );
+    }
+  }
   return walked;
 };
+
+/** A definition that ends as it starts. */
+const walkedDefinition = JSON.stringify({
+  $schema: workflowSchemaUrl,
+  args: objectSchema({}),
+  returns: objectSchema({}),
+  result: {},
+  steps: [],
+});
+
+/**
+ * A workflow of `by`'s, live, with a run of it and a test run of its
+ * draft, each followed to its end over `api`, `by`'s session: nothing of
+ * them goes on past the test.
+ */
+const walkedWorkflow = async (
+  by: Acting,
+  api: Parameters<typeof endedRun>[0]
+): Promise<Fixture["workflow"]> => {
+  const workflow = await createWorkflowResource(env, by, `walked-${unique()}`);
+  await publishDefinition(env, by, workflow.id, walkedDefinition);
+  const { runId: run } = await startWorkflow(
+    env,
+    { type: "person", person: by },
+    workflow.id,
+    { expected: 1, args: {}, key: unique() }
+  );
+  if (run === null) {
+    throw new Error("The start made a run");
+  }
+  const { revision } = await workflowDraft(env, by, workflow.id);
+  const { runId: candidateRun } = await startCandidateRun(
+    env,
+    by,
+    workflow.id,
+    { revision, args: {}, fixtures: {} }
+  );
+  await endedRun(api, workflow.id, run);
+  await endedCandidateRun(api, workflow.id, candidateRun);
+  return { id: workflow.id, run, candidateRun };
+};
+
+/** No workflow, for someone who built none. */
+const noWorkflow: Fixture["workflow"] = { id: "", run: "", candidateRun: "" };
 
 /**
  * Builds what a browser's connection reaches with `cookie`, as rpc.ts
@@ -430,16 +615,34 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
 const walkConnection = async (
   cookie?: string,
   app = "",
-  userId = ""
+  userId = "",
+  workflow = noWorkflow
 ): Promise<Walked> => {
   const { 0: client, 1: server } = new WebSocketPair();
   client.accept();
   server.accept();
-  const fixture: Fixture = { app, userId, held: [] };
+  const closed = new AbortController();
+  const headers = new Headers(cookie === undefined ? {} : { cookie });
+  const signedIn = await connectionSession(env, headers);
+  const fixture: Fixture = {
+    app,
+    workflow,
+    userId,
+    held: [],
+    areas:
+      signedIn === undefined
+        ? undefined
+        : sessionAreas(
+            env,
+            async () => await Promise.resolve(signedIn.person),
+            signedIn.sessionId,
+            closed.signal
+          ).areas,
+  };
   try {
-    const headers = new Headers(cookie === undefined ? {} : { cookie });
     return await walk(await browserApi(env, headers, server), fixture);
   } finally {
+    closed.abort();
     for (const held of fixture.held) {
       held[Symbol.dispose]();
     }
@@ -461,8 +664,17 @@ describe("what a browser reaches over core's connection", () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Walked" });
     await release(builder, app, { "AGENTS.md": "# Walked\n" });
+    const workflow = await walkedWorkflow(
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      builder.api
+    );
 
-    const walked = await walkConnection(builder.session, app, builder.userId);
+    const walked = await walkConnection(
+      builder.session,
+      app,
+      builder.userId,
+      workflow
+    );
 
     expect(walked.unbounded).toStrictEqual([]);
     expect(walked.refused).toStrictEqual([]);
@@ -480,6 +692,8 @@ describe("what a browser reaches over core's connection", () => {
         "authenticate.pages.frame: PageFrameRpc",
         "authenticate.pages.frame.watchQuery: Subscription",
         "authenticate.pages.watchVersion: Subscription",
+        "authenticate.workflowResources.watchRun: Subscription",
+        "authenticate.workflowResources.watchCandidateRun: Subscription",
       ])
     );
   });

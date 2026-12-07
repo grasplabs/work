@@ -73,7 +73,7 @@ import {
   formatMonth,
   formatPercent,
   plural,
-  tokens,
+  shortCount,
   whole,
 } from "./words.ts";
 
@@ -693,12 +693,12 @@ const ModelSpend = ({ report }: { report: BrainReport }) => {
                 </TableCell>
                 <TableCell align="end">
                   <span {...stylex.props(styles.figure)}>
-                    {tokens(used.inputTokens)}
+                    {shortCount(used.inputTokens)}
                   </span>
                 </TableCell>
                 <TableCell align="end">
                   <span {...stylex.props(styles.figure)}>
-                    {tokens(used.outputTokens)}
+                    {shortCount(used.outputTokens)}
                   </span>
                 </TableCell>
                 <TableCell align="end">

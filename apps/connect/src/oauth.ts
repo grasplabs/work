@@ -83,6 +83,7 @@ import {
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
+import { signedInSources } from "./events.ts";
 import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
@@ -234,10 +235,8 @@ const renewsInPlace = (
  * and have no personal presence in the company: a connection of theirs
  * would bring their own accounts in, and nobody would ever take it away.
  */
-const mayManage = (
-  person: ConnectionPerson,
-  scope: ConnectionScope
-): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
+const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
+  scope === "personal" ? !person.staff : isAdmin(person.role);
 
 interface Ready {
   provider: OAuthProviderConfig;
@@ -768,6 +767,8 @@ const reconnect = async (
         .where(
           sql`${connectionTools.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillWaiting})`
         ),
+      // Signing in again gives failing sources a fresh start.
+      signedInSources(db, held.id, stillWaiting),
       db
         .update(connections)
         .set({
@@ -835,6 +836,8 @@ const renewInPlace = async (
         .where(
           sql`${connectionTools.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
         ),
+      // Signing in again gives failing sources a fresh start.
+      signedInSources(db, held.id, stillActive),
       db
         .update(connections)
         .set({
@@ -1380,7 +1383,10 @@ const finishFlow = async (
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
-    { outcome = "refused", connectionId } = {}
+    {
+      outcome = "refused",
+      connectionId,
+    }: NonNullable<Parameters<Refuse>[1]> = {}
   ) => {
     await auditRefusal(
       env,
@@ -1572,6 +1578,8 @@ const replaceKey = async (
         .where(
           sql`${connectionTools.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
         ),
+      // Signing in again gives failing sources a fresh start.
+      signedInSources(db, held.id, stillActive),
       db
         .update(connections)
         .set({
@@ -1789,7 +1797,10 @@ export const connectWithKey = async (
   }
   const refuse: Refuse = async (
     reason,
-    { outcome = "refused", connectionId } = {}
+    {
+      outcome = "refused",
+      connectionId,
+    }: NonNullable<Parameters<Refuse>[1]> = {}
   ) => {
     await auditRefusal(
       env,

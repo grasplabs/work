@@ -22,8 +22,8 @@ import {
 } from "vite-plus/test";
 
 import { formatSince } from "../format.ts";
-import { AiKeyBanner, failingUpFront } from "./ai-key-banner.tsx";
-import type { FailingProvider } from "./ai-key-banner.tsx";
+import type { Loaded } from "../load-from-core.tsx";
+import { AiKeyBanner } from "./ai-key-banner.tsx";
 
 // The banner over every page while one of the organization's AI provider
 // providers fails its calls, from what core's listing says of each one:
@@ -130,8 +130,16 @@ const showTab = (
   }
 };
 
-/** What the shell handed the banner, read as it was entered. */
-const Handed = createContext<FailingProvider[] | undefined>(undefined);
+/** What the shell handed the banner: the read it started as it was entered. */
+const Handed = createContext<Promise<Loaded<AiProvidersListing>> | undefined>(
+  undefined
+);
+
+/** `listing`, as core read it. */
+const read = async (
+  listing: AiProvidersListing
+): Promise<Loaded<AiProvidersListing>> =>
+  await Promise.resolve({ state: "ready", data: listing });
 
 /** Someone of the organization with `role`, signed in. */
 const personWith = (role: Identity["role"]): Identity => ({
@@ -144,10 +152,6 @@ const personWith = (role: Identity["role"]): Identity => ({
   staff: false,
 });
 
-/** Core not answering a read in time. */
-const unreachable = async (): Promise<AiProvidersListing> =>
-  await Promise.reject(new Error("Grasp can't be reached right now."));
-
 /** What the banner says for `identity`, core listing `listing`. */
 const bannerFor = async (
   listing: AiProvidersListing,
@@ -159,7 +163,7 @@ const bannerFor = async (
   const rootRoute = createRootRoute({
     component: () => (
       <AiKeyBanner
-        providers={async () => await Promise.resolve(listing)}
+        providers={async () => await read(listing)}
         identity={{
           userId: "user-1",
           email: "admin@example.com",
@@ -260,53 +264,60 @@ describe("the AI key banner", () => {
     expect(replaced).toStrictEqual({ said: "", links: [] });
   });
 
-  it("comes with the page when read before it showed, and keeps it when the page is loaded again without a read", async () => {
+  it("shows the read the shell started as it was entered once it comes, with nothing before it, reading nothing of its own, and keeps it when the page is loaded again without a read", async () => {
     const asAdmin = personWith("admin");
     let reads = 0;
     const host = document.createElement("div");
     document.body.append(host);
     const Banner = () => (
       <AiKeyBanner
-        failing={use(Handed)}
+        entered={use(Handed)}
         identity={asAdmin}
-        // Core never answers the banner's own read: what shows is what was
-        // read before the page showed.
+        // Core never answers the banner's own read: what shows is what the
+        // shell read as it was entered.
         providers={async () => {
           reads += 1;
           return await Promise.withResolvers<never>().promise;
         }}
       />
     );
-    // In a router, as the shell has it, handed what the shell read.
+    // In a router, as the shell has it, handed the read the shell started.
     const router = createRouter({
       routeTree: createRootRoute({ component: Banner }),
       history: createMemoryHistory(),
     });
-    const pageWith = (failing?: FailingProvider[]) => (
+    const pageWith = (entered?: Promise<Loaded<AiProvidersListing>>) => (
       <I18nProvider i18n={i18n}>
-        <Handed value={failing}>
+        <Handed value={entered}>
           <RouterProvider router={router} />
         </Handed>
       </I18nProvider>
     );
-    // Read as the shell was entered.
-    const entered = await failingUpFront(
-      asAdmin,
-      async () => await Promise.resolve(listingWith(refused))
-    );
+    // Started as the shell was entered, not answered yet as the page shows.
+    const entered = Promise.withResolvers<Loaded<AiProvidersListing>>();
     await act(async () => {
       root = createRoot(host);
-      root.render(pageWith(entered));
+      root.render(pageWith(entered.promise));
       await router.load();
     });
-    const asEntered = host.textContent;
+    const asShown = host.textContent;
+    await act(async () => {
+      entered.resolve(await read(listingWith(refused)));
+    });
+    const asAnswered = host.textContent;
     // Loaded again (`invalidate`): the shell reads nothing then.
     act(() => {
       root?.render(pageWith());
     });
 
-    expect({ asEntered, reloaded: host.textContent, reads }).toStrictEqual({
-      asEntered: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+    expect({
+      asShown,
+      asAnswered,
+      reloaded: host.textContent,
+      reads,
+    }).toStrictEqual({
+      asShown: "",
+      asAnswered: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
       reloaded: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
       reads: 0,
     });
@@ -328,7 +339,7 @@ describe("the AI key banner", () => {
             identity={personWith("admin")}
             providers={async () => {
               reads += 1;
-              return await Promise.resolve(listingWith(refused));
+              return await read(listingWith(refused));
             }}
           />
         ),
@@ -375,15 +386,6 @@ describe("the AI key banner", () => {
     await after(minute);
 
     expect(counted).toStrictEqual([2, 2, 3, 4, 4, 5, 6]);
-  });
-
-  it("is read before the page only for the organization's admins, and otherwise left to the banner, as when core doesn't answer", async () => {
-    const listing = async () => await Promise.resolve(listingWith(refused));
-
-    expect({
-      member: await failingUpFront(personWith("user"), listing),
-      adminOffline: await failingUpFront(personWith("admin"), unreachable),
-    }).toStrictEqual({ member: undefined, adminOffline: undefined });
   });
 
   it("says nothing of the organization's own key while its AI runs on Grasp's AI", async () => {

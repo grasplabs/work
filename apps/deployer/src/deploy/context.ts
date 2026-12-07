@@ -45,37 +45,38 @@ const platformKeySecrets = [
   "ANTHROPIC_API_KEY",
   "MISTRAL_API_KEY",
   "OPENROUTER_API_KEY",
-  "KUGELAUDIO_API_KEY",
-  // ElevenLabs's, which said Grasp's lines before KugelAudio: a client on
-  // a release from before then, pinned or rolled back to it, still reads
-  // it, and every upload carries the shared secrets as they are now. To
-  // go once no client can be on such a release.
+  // ElevenLabs's: the onboarding interview's voice agent and Grasp's
+  // timed speech (core's src/platform-ai.ts).
   "ELEVENLABS_API_KEY",
 ] as const;
 type PlatformKeySecret = (typeof platformKeySecrets)[number];
 
 /**
- * The directory's own OAuth apps at Google and Microsoft, for the
- * onboarding's staff import (connect's src/providers.ts): their ids too,
- * so both halves of an app come from one place. Connect goes without
- * them, refusing only that import, so a deploy never waits on one.
+ * The onboarding's own OAuth apps at Google and Microsoft, the directory's
+ * for its staff import and the documents' for picking files in Drive and
+ * SharePoint (connect's src/providers.ts): their ids too, so both halves
+ * of an app come from one place. Connect goes without each, refusing only
+ * the connection that needs it, so a deploy never waits on one.
  */
-const directoryAppSecrets = [
+const onboardingAppSecrets = [
   "GOOGLE_DIRECTORY_CLIENT_ID",
   "GOOGLE_DIRECTORY_CLIENT_SECRET",
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+  "GOOGLE_DOCUMENTS_CLIENT_ID",
+  "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+  "MICROSOFT_DOCUMENTS_CLIENT_ID",
+  "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
 ] as const;
-type DirectoryAppSecret = (typeof directoryAppSecrets)[number];
+type OnboardingAppSecret = (typeof onboardingAppSecrets)[number];
 
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
   | "ENTRA_CLIENT_SECRET"
-  | "MICROSOFT_CLIENT_SECRET"
   | "GOOGLE_CLIENT_SECRET"
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
-  | DirectoryAppSecret
+  | OnboardingAppSecret
   | PlatformKeySecret;
 
 /**
@@ -90,11 +91,6 @@ type SharedSecret =
  * app is an entry in the store, never a change here or in connect
  * (connect's src/providers.ts).
  *
- * `MICROSOFT_CLIENT_SECRET` is Microsoft 365's secret as connect read it
- * before its connector declared its sign-in: a client on a release from
- * before then, pinned or rolled back to it, still reads it. To go once no
- * client can be on such a release.
- *
  * Grasp's AI provider keys go to connect alone, which makes every
  * provider call (connect's src/ai-providers.ts): never to core, which
  * holds no key, and never into the deployer's database. And only ever to
@@ -106,10 +102,9 @@ type SharedSecret =
 const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   core: ["ENTRA_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET"],
   connect: [
-    "MICROSOFT_CLIENT_SECRET",
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
-    ...directoryAppSecrets,
+    ...onboardingAppSecrets,
     ...platformKeySecrets,
   ],
 };
@@ -173,8 +168,8 @@ const optionalStoreSecret = async (
 const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
   platformKeySecrets.some((each) => each === name);
 
-const isDirectoryApp = (name: SharedSecret): name is DirectoryAppSecret =>
-  directoryAppSecrets.some((each) => each === name);
+const isOnboardingApp = (name: SharedSecret): name is OnboardingAppSecret =>
+  onboardingAppSecrets.some((each) => each === name);
 
 /**
  * A shared secret's value, its stand-in while the store has none, or
@@ -188,7 +183,7 @@ const sharedSecret = async (
   env: Env,
   name: SharedSecret
 ): Promise<string | undefined> => {
-  if (isPlatformKey(name) || isDirectoryApp(name)) {
+  if (isPlatformKey(name) || isOnboardingApp(name)) {
     return await optionalStoreSecret(env, name);
   }
   const standIn = optionalSharedSecrets[name];
@@ -261,6 +256,18 @@ export const usualHostsOf = (env: {
 };
 
 /**
+ * Whether every client the deployer deploys has its core open an interview
+ * link by its secret alone, with no sign-in (core's `INTERVIEW_LINK_OPEN`):
+ * for testing the interviews on a staging test company. From the
+ * deployer's var of the same name, at exactly "true", and only on staging:
+ * production's admin gives it to no client, whatever its vars say.
+ */
+export const interviewLinkOpenOf = (env: {
+  STAGE?: string;
+  INTERVIEW_LINK_OPEN?: string;
+}): boolean => env.STAGE === "staging" && env.INTERVIEW_LINK_OPEN === "true";
+
+/**
  * Grasp's OAuth apps' client ids, from the deployer's vars (wrangler.jsonc):
  * not secrets, their secrets are shared secrets above.
  */
@@ -294,6 +301,12 @@ export interface DeployContext {
    * never on production.
    */
   usualHosts?: string;
+  /**
+   * Whether the clients the deployer deploys open an interview link by its
+   * secret alone (`interviewLinkOpenOf`): never unless given, and never on
+   * production.
+   */
+  interviewLinkOpen?: boolean;
   /** The time now: `new Date()` unless a test sets it. */
   now?: () => Date;
   router: {
@@ -354,6 +367,7 @@ export const deployContext = async (env: Env): Promise<DeployContext> => {
     secrets: await deploySecrets(env),
     signInApps: signInApps(env),
     ...(usualHosts === undefined ? {} : { usualHosts }),
+    ...(interviewLinkOpenOf(env) ? { interviewLinkOpen: true } : {}),
     router: {
       hosts: env.ROUTER_HOSTS,
       domain,

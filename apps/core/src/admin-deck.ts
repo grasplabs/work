@@ -17,7 +17,7 @@ import { organizationId } from "./auth/auth.ts";
 import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import { staffAccessOn } from "./staff-access.ts";
 
 // The opportunity deck asked for from Grasp's admin

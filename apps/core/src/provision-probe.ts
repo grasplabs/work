@@ -13,7 +13,7 @@ import type {
   ProvisionProbe,
 } from "@grasp-os/shared/provision-probe";
 
-import { clock } from "./clock.ts";
+import { clock } from "./clock-start.ts";
 import { deployerSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";
@@ -171,6 +171,7 @@ const objectNamespaces = (
   APPS: env.APPS,
   APP_PREVIEWS: env.APP_PREVIEWS,
   DRAFT_WATCHES: env.DRAFT_WATCHES,
+  CONNECTOR_DRAFTS: env.CONNECTOR_DRAFTS,
   AUDIT_LOG: env.AUDIT_LOG,
   BUILTINS: env.BUILTINS,
   CLOCK: env.CLOCK,

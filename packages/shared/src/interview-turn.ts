@@ -86,7 +86,14 @@ export interface StephenTurn {
   tone: VoiceTag | null;
   phase: InterviewPhase;
   /** What he wrote down from what was just said. */
-  facts: { tag: FactTag; text: string; record: string; quote: string }[];
+  facts: {
+    tag: FactTag;
+    text: string;
+    record: string;
+    quote: string;
+    /** The area of their work it belongs to, when he named one. */
+    area?: string;
+  }[];
   /** Facts from before that what was just said puts right: a new text, or none to take it out. */
   changes: { id: string; text: string | null; record: string | null }[];
   wants: InterviewWants;
@@ -104,6 +111,9 @@ const phaseOf = (value: unknown): InterviewPhase | undefined =>
 
 const wantsOf = (value: unknown): InterviewWants | undefined =>
   interviewWants.find((wants) => wants === value);
+
+/** The most characters of the name of an area of their work, as Stephen notes it with a fact. */
+export const areaMax = 80;
 
 const textOf = (value: unknown, most: number): string =>
   typeof value === "string" ? value.trim().slice(0, most) : "";
@@ -183,7 +193,7 @@ const joined = new RegExp(
  */
 export const asStephenSays = (line: string): string => {
   const kept: string[] = [];
-  for (const sentence of sentencesOf(line.replace(spaces, " "))) {
+  for (const sentence of sentencesOf(line.replaceAll(spaces, " "))) {
     if (banned.some((phrase) => phrase.test(sentence))) {
       continue;
     }
@@ -220,6 +230,8 @@ export const notesSchema = z.object({
       text: z.string(),
       record: z.string(),
       quote: z.string(),
+      // An agent may send none as null: the fact stands without an area.
+      area: z.string().nullish(),
     })
   ),
   changes: z.array(
@@ -235,10 +247,10 @@ const ends = /^[\s.,;:!?"'…-]+|[\s.,;:!?"'…-]+$/gu;
 const plainWords = (said: string): string =>
   said
     .toLowerCase()
-    .replace(quoteMarks, "'")
-    .replace(doubleMarks, '"')
-    .replace(spaces, " ")
-    .replace(ends, "");
+    .replaceAll(quoteMarks, "'")
+    .replaceAll(doubleMarks, '"')
+    .replaceAll(spaces, " ")
+    .replaceAll(ends, "");
 
 /** Whether the words a fact is said to come from stand in the answer. Two letters are no words to stand on. */
 const saidIn = (answer: string, quote: string): boolean => {
@@ -263,10 +275,10 @@ const notLetters = /(?<!\p{N})[.,]|[.,](?!\p{N})|[^\p{L}\p{N}.,]+/gu;
  * rule waits for a count of how many notes are still left out.
  */
 const heardIn = (answer: string, quote: string): boolean => {
-  const wanted = plainWords(quote).replace(notLetters, "");
+  const wanted = plainWords(quote).replaceAll(notLetters, "");
   return (
     wanted.length >= 3 &&
-    plainWords(answer).replace(notLetters, "").includes(wanted)
+    plainWords(answer).replaceAll(notLetters, "").includes(wanted)
   );
 };
 
@@ -396,6 +408,7 @@ export const checkedTurn = (
     const tag = factTags.find((known_) => known_ === fact.tag);
     const text = textOf(fact.text, interviewLimits.fact);
     const quote = textOf(fact.quote, interviewLimits.fact);
+    const area = textOf(fact.area, areaMax);
     const shared = tag === "case" && answer.trim() === "";
     if (tag === undefined) {
       dropped.unknownTag += 1;
@@ -408,6 +421,7 @@ export const checkedTurn = (
         record: textOf(fact.record, interviewLimits.fact) || text,
         // Marked in the last answer only where it stands letter for letter.
         quote: spanOf(answer, quote) === null ? "" : quote,
+        ...(area === "" ? {} : { area }),
       });
     } else {
       dropped.notSaid += 1;
@@ -461,6 +475,6 @@ export const fileCalled = (name: string): string => {
     dot > 0 && ending.test(trimmed.slice(dot + 1))
       ? trimmed.slice(0, dot)
       : trimmed;
-  const spoken = stem.replace(wordMarks, " ").replace(spaces, " ").trim();
+  const spoken = stem.replaceAll(wordMarks, " ").replaceAll(spaces, " ").trim();
   return spoken === "" ? trimmed : spoken;
 };

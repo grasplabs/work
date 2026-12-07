@@ -26,7 +26,7 @@ import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -462,6 +462,9 @@ export class AgentConversation {
 
   /** Set as `erase` begins: the object takes nothing from then on. */
   erasing = false;
+
+  /** The erase under way (`erase`), which another ask of it waits for. */
+  #erasure: Promise<void> | undefined;
 
   /** The chat's turn this object takes now, while its asker waits on it (`#turn`). */
   live: LiveTurn | undefined;
@@ -1229,7 +1232,7 @@ export class AgentConversation {
   async codeRunOf(
     personId: string,
     runId: string,
-    subject: Subject
+    subject: ChatSubject
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
@@ -1250,7 +1253,7 @@ export class AgentConversation {
    */
   async keepMade(
     personId: string,
-    subject: Subject,
+    subject: ChatSubject,
     callId: string
   ): Promise<void> {
     await this.ownedBy(personId);
@@ -1266,7 +1269,7 @@ export class AgentConversation {
   }
 
   /** What the chat's turn `turnId` worked on (agent-builds.ts `turnCheck`). */
-  async turnWorked(personId: string, turnId: string): Promise<Subject[]> {
+  async turnWorked(personId: string, turnId: string): Promise<ChatSubject[]> {
     await this.ownedBy(personId);
     return this.#worked.ofTurn(turnId);
   }
@@ -1794,6 +1797,19 @@ export class AgentConversation {
   async isPrivateRead(): Promise<boolean | undefined> {
     const facts = await this.factsOrNone();
     return facts?.privateRead;
+  }
+
+  /**
+   * Whether the chat handed over something only its person may read, or
+   * what a run of it read from outside (`ChatCodeRuns.readOutside`): what
+   * its agent then writes where others read waits for its person
+   * (private-reads.ts `mustConfirmForOthers`).
+   */
+  async mustConfirmForOthers(): Promise<boolean | undefined> {
+    const facts = await this.factsOrNone();
+    return facts === undefined
+      ? undefined
+      : facts.privateRead || this.runs.readOutside();
   }
 
   /**
@@ -3101,9 +3117,24 @@ export class AgentConversation {
   /**
    * Deletes everything the chat's agent kept: the chat is being deleted,
    * or its person erased. Kept erased (`erasedKey`), so no call after
-   * opens pi again. Asking again erases again.
+   * opens pi again. Asked while it runs, it waits for that erase and
+   * answers as it does: it is marked erased only as it ends, so two at
+   * once would both get through, each telling its surface (`erasing`).
+   * Asking again after it failed erases again.
    */
   async erase(): Promise<void> {
+    this.#erasure ??= (async () => {
+      try {
+        await this.#eraseOnce();
+      } finally {
+        this.#erasure = undefined;
+      }
+    })();
+    await this.#erasure;
+  }
+
+  /** One erase (`erase`). */
+  async #eraseOnce(): Promise<void> {
     // Erased already: its tables went with it, and nothing is left to do.
     if (this.#ctx.storage.kv.get(erasedKey) === true) {
       return;
@@ -3196,7 +3227,7 @@ export class AgentConversation {
   async draftWritten(
     personId: string,
     runId: string,
-    subject: Subject
+    subject: ChatSubject
   ): Promise<void> {
     await this.ownedBy(personId);
     if (this.runs.admit(runId).call === "open") {

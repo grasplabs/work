@@ -1,3 +1,4 @@
+import { clientOfAppLabel } from "@grasp-os/shared/app-addresses";
 import { channelsApiPath } from "@grasp-os/shared/channels";
 import { requestErrors } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
@@ -20,11 +21,13 @@ import {
   mailRejectedStatus,
 } from "@grasp-os/shared/mail-ingress";
 import {
+  appsDomain,
   authRelayHost,
   clientDomain,
   inboundMailDomain,
   stageNamed,
   stageOfHost,
+  stages,
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import {
@@ -103,23 +106,82 @@ const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
 };
 
 /**
- * The route of `host`, or null for none. A host of the other stage is
- * never this router's, whatever its map holds: staging's clients are
- * below production's domain (@grasp-os/shared/names, `stageOfHost`). A
+ * The host whose map entry routes `host`: itself, or for an App's address
+ * (`<key>-<client id>.<apps domain>`, @grasp-os/shared/app-addresses) its
+ * client's own host, `<client id>.<client domain>`, so an App's address
+ * reaches exactly its client's core, and goes with the client's entry
+ * when the client is offboarded. Undefined, and never looked up, for the
+ * Apps' domain itself, a host below it that is no App's, or one naming a
+ * reserved client (`reservedClientIds`).
+ */
+const mappedHostOf = (host: string, stage: Stage): string | undefined => {
+  const domain = appsDomain(stage);
+  if (host === domain) {
+    return undefined;
+  }
+  const apps = `.${domain}`;
+  if (!host.endsWith(apps)) {
+    return host;
+  }
+  const client = clientOfAppLabel(host.slice(0, -apps.length));
+  return client === undefined || reservedClientIds.has(client)
+    ? undefined
+    : `${client}.${clientDomain(stage)}`;
+};
+
+/** Whether `host` is on or under either stage's Apps' domain. */
+const isAppsHost = (host: string): boolean =>
+  stages.some((stage) => {
+    const domain = appsDomain(stage);
+    return host === domain || host.endsWith(`.${domain}`);
+  });
+
+/**
+ * What the router itself answers `status` with at `host`, saying `text`.
+ * On or under the Apps' domain, inert, as core answers there (core's
+ * app-hosts.ts `atAppAddress`): should an App's frame be sent to it, a
+ * document of an origin of none that runs nothing, which no page frames
+ * and nothing sniffs into a script, and which tells no other site where
+ * it was.
+ */
+const answerAt = (host: string, status: number, text: string): Response =>
+  new Response(text, {
+    status,
+    headers: isAppsHost(host)
+      ? {
+          "content-security-policy":
+            "sandbox; default-src 'none'; frame-ancestors 'none'",
+          "x-content-type-options": "nosniff",
+          "cross-origin-resource-policy": "same-origin",
+          "referrer-policy": "no-referrer",
+          "cache-control": "no-store",
+        }
+      : {},
+  });
+
+/**
+ * The route of `host`, or null for none: its own entry in the map, or
+ * for an App's address its client's (`mappedHostOf`). A host of the other
+ * stage is never this router's, whatever its map holds: staging's clients
+ * are below production's domain (@grasp-os/shared/names, `stageOfHost`). A
  * router whose STAGE names neither stage routes nothing: it never takes
  * itself for production's.
  */
 const routeFor = async (host: string, env: Env): Promise<Route | null> => {
   const stage = stageNamed(env.STAGE);
-  if (stage === undefined || stageOfHost(host) !== stage) {
+  const mapped =
+    stage === undefined || stageOfHost(host) !== stage
+      ? undefined
+      : mappedHostOf(host, stage);
+  if (mapped === undefined) {
     return null;
   }
-  const cached = routes.get(host, Date.now());
+  const cached = routes.get(mapped, Date.now());
   if (cached !== undefined) {
     return cached.value;
   }
-  const route = await loadRoute(host, env);
-  routes.set(host, route, Date.now());
+  const route = await loadRoute(mapped, env);
+  routes.set(mapped, route, Date.now());
   return route;
 };
 
@@ -471,9 +533,10 @@ const oauthRelay = async (
 };
 
 /**
- * Forwards each request on a client's hostname to that client's core (its
- * user Worker through the dispatch namespace: `toCore`), with the router
- * secret so a core is reached through the router alone.
+ * Forwards each request on a client's hostname, or on the address of one
+ * of its Apps, to that client's core (its user Worker through the dispatch
+ * namespace: `toCore`), with the router secret so a core is reached
+ * through the router alone.
  * Pass-through only: the method, path, query, headers and body go as they
  * came (but for Host, the router secret and the client-IP header),
  * WebSocket upgrades included, and core's response comes back as it
@@ -491,7 +554,7 @@ export default {
     }
     // No client is `auth` (reservedClientIds): a map entry for such a
     // host, at any domain, is never forwarded to.
-    if (host.startsWith("auth.")) {
+    if (host.startsWith("auth.") && !isAppsHost(host)) {
       if (stage === undefined) {
         log.error("router.relay_stage_unset", { host });
       }
@@ -503,21 +566,25 @@ export default {
       route = await routeFor(host, env);
     } catch (error) {
       log.error("router.route_failed", { host, ...errorFields(error) });
-      return new Response("Service unavailable", { status: 503 });
+      return answerAt(host, 503, "Service unavailable");
     }
     if (route === null) {
-      return new Response("Not found", { status: 404 });
+      return answerAt(host, 404, "Not found");
     }
 
-    const { pathname } = url;
-    // Mail reaches core only through `email` below, signed: never from
-    // the public, whatever it sends.
-    if (pathname === mailIngressPath) {
-      return new Response("Not found", { status: 404 });
-    }
-    const limited = await limitRefusal(env, request, url, host);
-    if (limited !== undefined) {
-      return limited;
+    // An App's address has none of Grasp's own paths, and no endpoint the
+    // router limits: core answers there whatever it is asked
+    // (app-hosts.ts), and nothing of Grasp's.
+    if (!isAppsHost(host)) {
+      // Mail reaches core only through `email` below, signed: never from
+      // the public, whatever it sends.
+      if (url.pathname === mailIngressPath) {
+        return new Response("Not found", { status: 404 });
+      }
+      const limited = await limitRefusal(env, request, url, host);
+      if (limited !== undefined) {
+        return limited;
+      }
     }
 
     // Any copy the caller sent is replaced (threat model RT3): the secret
@@ -555,7 +622,7 @@ export default {
         host,
         errorName: error instanceof Error ? error.name : typeof error,
       });
-      return new Response("Bad gateway", { status: 502 });
+      return answerAt(host, 502, "Bad gateway");
     }
   },
 

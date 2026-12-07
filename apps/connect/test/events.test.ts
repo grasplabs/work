@@ -245,6 +245,9 @@ const eventIdsOf = (taken: { event: string }[]): string[] =>
     ({ event }) => z.object({ id: z.string() }).parse(JSON.parse(event)).id
   );
 
+const primes = () =>
+  graphPaths().filter((path) => path.includes("token=latest")).length;
+
 describe("connector events", () => {
   beforeEach(async () => {
     graph = graphEventsFake();
@@ -788,8 +791,6 @@ describe("connector events", () => {
     });
     const gate = Promise.withResolvers<null>();
     primeGate = gate.promise;
-    const primes = () =>
-      graphPaths().filter((path) => path.includes("token=latest")).length;
     const first = sync([files]);
     await vi.waitFor(() => {
       expect(primes()).toBe(1);
@@ -1354,7 +1355,7 @@ describe("connector events", () => {
       ids.map((id, at) =>
         env.DB.prepare(
           "INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at) VALUES (?, ?, 'connection', '{}', 0, 0, 0)"
-        ).bind(id, `settle-${at}`)
+        ).bind(id, JSON.stringify(["source", `settle-${at}`]))
       )
     );
     const done = ids.slice(0, 40);

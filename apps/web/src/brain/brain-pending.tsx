@@ -12,9 +12,9 @@ import {
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useMatchRoute } from "@tanstack/react-router";
 
 import { useChatBarShown } from "../chat/global-chat.tsx";
+import { useOpenedAt } from "../current-page.ts";
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { brainSections } from "./brain-sections.ts";
@@ -97,13 +97,13 @@ type BrainPage =
   | "note";
 
 /**
- * Which of the Brain's pages the address names: the address being gone
- * to (`pending`), as the page shown is still the last one until the brain
- * is read.
+ * Which of the Brain's pages the address names: the page being opened,
+ * whose skeleton this is, as the page shown is still the last one until
+ * the brain is read.
  */
 const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
-  const matchRoute = useMatchRoute();
-  const at = (to: string) => matchRoute({ to, pending: true }) !== false;
+  const opened = useOpenedAt();
+  const at = (to: string) => opened({ to }) !== false;
   if (at("/brain/activity")) {
     return { page: "activity", section: undefined };
   }
@@ -117,10 +117,7 @@ const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
   if (at("/brain/sources")) {
     return { page: "sources", section: undefined };
   }
-  const section = matchRoute({
-    to: "/brain/sections/$sectionId",
-    pending: true,
-  });
+  const section = opened({ to: "/brain/sections/$sectionId" });
   if (section !== false) {
     return { page: "section", section: section.sectionId };
   }

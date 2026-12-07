@@ -257,6 +257,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // One App's preview of its draft (core's src/app-preview.ts).
   "APP_PREVIEWS",
   "APPS",
+  // Where the Apps' addresses are (core's src/app-addresses.ts).
+  "APPS_ORIGIN",
   "ASSETS",
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",
@@ -264,6 +266,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // What the admin's calls are signed from (core's src/console-signed.ts).
   "ADMIN_CALL_SECRET",
   "ADMIN_CALL_SECRET_PREVIOUS",
+  // The writes of each run of a connector that can write (connect's
+  // src/call-writes.ts).
+  "CALL_WRITES",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
@@ -286,6 +291,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "COMPANY_NETWORK",
   "COMPOSIO_API_KEY",
   "CONNECT",
+  // A client connector's draft and the pages that follow it (core's
+  // src/connector-draft.ts).
+  "CONNECTOR_DRAFTS",
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
@@ -314,8 +322,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // src/mail.ts).
   "MAIL_FROM",
   "MAIL_INBOX",
-  "MICROSOFT_CLIENT_ID",
-  "MICROSOFT_CLIENT_SECRET",
   // The directory's Entra app (connect's providers.ts).
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",
@@ -332,7 +338,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "RELEASE_READ_MS",
   "ROUTER_SECRET",
   "ROUTER_SECRET_PREVIOUS",
-  // Whether Code Mode's CPU limit is enforced (core's src/code-mode.ts).
+  // The runtime a Worker runs on: whether Code Mode's CPU limit is
+  // enforced (core's src/code-mode.ts), and whether a client's own
+  // connectors may be kept and approved (connect's src/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",

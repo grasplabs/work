@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { browserApi } from "../src/rpc.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -35,7 +36,7 @@ import {
   until,
 } from "./page-client.ts";
 import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
-import { openRpc, outcome } from "./sign-in.ts";
+import { countingSessionReads, openRpc, outcome } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
@@ -390,7 +391,6 @@ describe("live queries", { timeout: 120_000 }, () => {
     await opened.pages.frame(opened.app, opened.lease).watchQuery(
       requestOf(api.list, { pagination: { pageSize: 50 } }),
       // Core waits for what a page's callback answers: that is the point.
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
       callback
     );
     await eventually(() => {
@@ -1404,3 +1404,87 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     }
   });
 });
+
+describe(
+  "live queries on a connection that ended",
+  { timeout: 120_000 },
+  () => {
+    it("pushes a change to a query its ended connection still follows while the session holds, and ends the query once a reading finds the session revoked", async () => {
+      const opened = await openedApp();
+      const api = apiOf(opened.release);
+      const member = await personApi("builder");
+      await opened.builder.api.apps.members.add(opened.app, {
+        type: "person",
+        id: member.userId,
+        role: "builder",
+      });
+      // A connection built as rpc.ts builds one for a browser, over a socket
+      // the page closes, its readings of the session counted: more than
+      // these few readings could only be a gate passed again without end.
+      const reads = { sessions: 0 };
+      const { 0: page, 1: socket } = new WebSocketPair();
+      socket.accept();
+      page.accept();
+      const closed = Promise.withResolvers<true>();
+      socket.addEventListener("close", () => {
+        closed.resolve(true);
+      });
+      const connection = await browserApi(
+        { ...env, DB: countingSessionReads(env.DB, reads, 50) },
+        new Headers({ cookie: member.session }),
+        socket
+      );
+      const session = connection.authenticate();
+      const { lease } = await session.pages.open(opened.app);
+      const frame = await session.pages.frame(opened.app, lease);
+      onTestFinished(async () => {
+        await frame.close();
+      });
+      const follower = pageFollower();
+      await frame.watchQuery(
+        requestOf(api.list, { pagination: {} }),
+        follower.callback
+      );
+      await eventually(() => {
+        expect(follower.received).toHaveLength(1);
+      });
+      page.close(1000, "Gone");
+      await closed.promise;
+      // The list shows each person their own notes; a write to them,
+      // anyone's, has the query read again.
+      const own = await member.api.pages.open(opened.app);
+      const theirs = clientFor(
+        {
+          ...opened,
+          lease: own.lease,
+          cookie: member.session,
+          userId: member.userId,
+        },
+        member.api.pages
+      ).client;
+      const owner = clientFor(opened).client;
+
+      // Every reading of the session is made afresh once the connection
+      // ended; one that finds it as it was lets the push through.
+      await theirs.mutation(api.create, { title: "Kept" });
+      await eventually(() => {
+        expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Kept"]);
+      });
+      // Revoked after the end: the next push's reading finds it gone, and
+      // the query ends with the refusal, nothing of the write shown.
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+        .bind(member.userId)
+        .run();
+      await owner.mutation(api.create, { title: "After the revocation" });
+      await eventually(() => {
+        expect(follower.state.released).toBeTruthy();
+      });
+
+      expect(follower.received.map((push) => titlesOf(push))).toStrictEqual([
+        [],
+        ["Kept"],
+        "auth.unauthenticated",
+      ]);
+    });
+  }
+);

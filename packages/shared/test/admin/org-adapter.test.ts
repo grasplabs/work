@@ -487,27 +487,28 @@ describe("a real organization as the admin reads it", () => {
     }).toStrictEqual({ said: 1, known: true });
   });
 
+  /** The hours of handling tickets when Lisa's count is `volumeOf`'s. */
+  const hoursWhen = (volumeOf: "me" | "team") => {
+    const { lisa } = drawn.told;
+    const counted = orgOfSnapshot({
+      ...snapshot,
+      works: snapshot.works.map((work) => ({
+        ...work,
+        drawn:
+          lisa === undefined
+            ? drawn
+            : { ...drawn, told: { lisa: { ...lisa, volumeOf } } },
+      })),
+    });
+    const seen = adminViewOf(counted, counted.seed, "2026-10-06");
+    return (
+      valueOf(seen, "2026-10-06").works.find(
+        (each) => each.evidence.work.id === "w-tickets"
+      )?.hours ?? null
+    );
+  };
+
   it("shares a count given for the whole team among everyone who does the work", () => {
-    /** The hours of handling tickets when Lisa's count is `volumeOf`'s. */
-    const hoursWhen = (volumeOf: "me" | "team") => {
-      const { lisa } = drawn.told;
-      const counted = orgOfSnapshot({
-        ...snapshot,
-        works: snapshot.works.map((work) => ({
-          ...work,
-          drawn:
-            lisa === undefined
-              ? drawn
-              : { ...drawn, told: { lisa: { ...lisa, volumeOf } } },
-        })),
-      });
-      const seen = adminViewOf(counted, counted.seed, "2026-10-06");
-      return (
-        valueOf(seen, "2026-10-06").works.find(
-          (each) => each.evidence.work.id === "w-tickets"
-        )?.hours ?? null
-      );
-    };
     const own = hoursWhen("me") ?? 0;
     const team = hoursWhen("team") ?? 0;
 

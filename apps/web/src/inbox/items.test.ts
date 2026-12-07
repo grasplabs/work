@@ -14,6 +14,7 @@ import type {
   BindingApprovalItem,
   SignInAgainItem,
 } from "@grasp-os/shared/waiting";
+import { i18n } from "@lingui/core";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -24,6 +25,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import { inboxItems, unread } from "./items.ts";
 import type { Target } from "./items.ts";
 import { TargetLink } from "./target-link.tsx";
@@ -297,6 +299,63 @@ const waiting = (ranOut = true) =>
 const admin = { role: "admin", name: "Ada Admin" } as const;
 const member = { role: "user", name: "Max Member" } as const;
 
+/** A stopped source's item for `reason`: what it says, and where it leads. */
+const stoppedFor = (
+  reason: "failed" | "service_off" | "org_blocked" | "source_failed"
+) => {
+  const all = waiting();
+  const { data } = all.notifications;
+  const stopped = {
+    id: "deaf-2",
+    type: "events_stopped",
+    connection: "connection-1",
+    event: "m365.mail.received",
+    resource: null,
+    reason,
+    at: "2026-10-12T10:00:00.000Z",
+    read: false,
+  } as const;
+  const one = {
+    ...all,
+    notifications: {
+      ...all.notifications,
+      data: { ...data, page: { ...data.page, notifications: [stopped] } },
+    },
+  } satisfies Waiting;
+  const item = inboxItems(one, member, readAt).find(
+    ({ id }) => id === "stoppedEvents:deaf-2"
+  );
+  return { body: item?.body, about: item?.about };
+};
+
+const triggerAsks = (
+  id: string,
+  object: Permission["object"],
+  actions: string[],
+  trigger?: Permission["trigger"]
+): Permission => ({
+  ...request,
+  id: permissionIdSchema.parse(id),
+  subject: { type: "trigger", triggerId: triggerIdSchema.parse(id) },
+  object,
+  actions,
+  ...(trigger === undefined ? {} : { trigger }),
+});
+
+const listing = (id: string, cursor: string, onBehalfOf: string) => ({
+  effectKeyHash: `hash-${id}`,
+  id,
+  onBehalfOf,
+  subject: { type: "app" as const, appId: app },
+  connectionId: connectionIdSchema.parse("connection-1"),
+  connectionName: "Slack (ops)",
+  action: "post_message",
+  title: "Post a message",
+  resource: null,
+  sentAt: "2026-10-13T08:00:00.000Z",
+  cursor,
+});
+
 describe(inboxItems, () => {
   it("makes an item of everything that waits, each kind from what core lists", () => {
     const ids = inboxItems(waiting(), admin, readAt).map(({ id }) => id);
@@ -360,6 +419,43 @@ describe(inboxItems, () => {
     });
   });
 
+  it("tells what to do of a stopped source for why it stopped, leading to the connection only where something there can help", () => {
+    expect({
+      failed: stoppedFor("failed"),
+      serviceOff: stoppedFor("service_off"),
+      orgBlocked: stoppedFor("org_blocked"),
+      sourceFailed: stoppedFor("source_failed"),
+    }).toStrictEqual({
+      failed: {
+        body: [
+          "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.",
+        ],
+        about: { kind: "integration", integration: "native:microsoft" },
+      },
+      // Nothing on the connection helps these: no way there.
+      // Connecting again can't switch it on: the sync card's words.
+      serviceOff: {
+        body: [
+          "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
+        ],
+        about: undefined,
+      },
+      // Only the company lifts its own block: the sync card's words.
+      orgBlocked: {
+        body: [
+          "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.",
+        ],
+        about: undefined,
+      },
+      sourceFailed: {
+        body: [
+          "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support.",
+        ],
+        about: undefined,
+      },
+    });
+  });
+
   it("tells of a source whose events connect began leaving out as urgent, by its account, with the event in the connector's words, its type when the person has none, and a way to the connection", () => {
     const items = inboxItems(waiting(), member, readAt);
     const dropped = items.find(({ id }) => id === "droppedEvents:dropped-1");
@@ -384,20 +480,35 @@ describe(inboxItems, () => {
     });
   });
 
+  it("names one of Grasp's own events whose records were left out in the page's language", () => {
+    const given: Waiting = waiting();
+    if (given.notifications.state === "ready") {
+      const { page } = given.notifications.data;
+      page.notifications = page.notifications.map((each) =>
+        each.id === "dropped-1" && each.type === "events_dropped"
+          ? {
+              ...each,
+              event: "m365.mail.received",
+              description: "New mail arrives in a mailbox",
+            }
+          : each
+      );
+    }
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const dropped = inboxItems(given, member, readAt).find(
+      ({ id }) => id === "droppedEvents:dropped-1"
+    );
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(dropped?.facts.slice(0, 1)).toStrictEqual([
+      {
+        label: "Gebeurtenis",
+        value: "Er komt nieuwe e-mail binnen in een postvak",
+      },
+    ]);
+  });
+
   it("names a trigger asking for a permission by its kind and what starts it", () => {
-    const triggerAsks = (
-      id: string,
-      object: Permission["object"],
-      actions: string[],
-      trigger?: Permission["trigger"]
-    ): Permission => ({
-      ...request,
-      id: permissionIdSchema.parse(id),
-      subject: { type: "trigger", triggerId: triggerIdSchema.parse(id) },
-      object,
-      actions,
-      ...(trigger === undefined ? {} : { trigger }),
-    });
     const workflow = {
       type: "workflow",
       workflowId: workflowResourceIdSchema.parse("workflow-1"),
@@ -506,19 +617,6 @@ describe(inboxItems, () => {
   });
 
   it("lists everyone's open changes of unknown outcome for the organization's admin to follow up, by whose they are", () => {
-    const listing = (id: string, cursor: string, onBehalfOf: string) => ({
-      effectKeyHash: `hash-${id}`,
-      id,
-      onBehalfOf,
-      subject: { type: "app" as const, appId: app },
-      connectionId: connectionIdSchema.parse("connection-1"),
-      connectionName: "Slack (ops)",
-      action: "post_message",
-      title: "Post a message",
-      resource: null,
-      sentAt: "2026-10-13T08:00:00.000Z",
-      cursor,
-    });
     const read = {
       ...waiting(),
       everyonesOutcomes: {

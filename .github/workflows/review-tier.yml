@@ -35,11 +35,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Node.js and node_modules: it never builds the compiler, so no oxc.wasm
-      # or tsrs.wasm.
+      # Node.js and node_modules for the classifier (zod), from the registry
+      # with no install script run and not from main's cache: the job can
+      # write the pull request's labels.
       - uses: ./.github/actions/setup
         with:
-          wasm: false
+          secrets: true
       - name: Label the pull request
         # pipefail: a failed listing fails the step, never labels a PR Low.
         shell: bash

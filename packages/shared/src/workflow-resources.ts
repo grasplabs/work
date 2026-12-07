@@ -7,6 +7,7 @@ import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
+import type { SubscriptionApi } from "./pages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
 import { isEventType } from "./sealed-builds.ts";
@@ -196,9 +197,9 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.paused":
     "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.",
   "workflow.step_not_found":
-    "This step no longer exists. Reload the page, then try again.",
+    "This step doesn't exist in this draft. Read the draft again, then try again.",
   "workflow.draft_not_json":
-    "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.",
+    "This workflow has errors in its text, so one step can't be changed on its own. Fix the whole workflow first.",
   "workflow.candidate_unfixtured":
     "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.",
   "workflow.test_unfixtured":
@@ -919,8 +920,8 @@ const stepPointerSchema = z.string().startsWith("/").max(4096);
 const stepFieldsSchema = z.record(z.string(), z.json());
 
 /**
- * One step of a draft edited on the canvas (`define`) or by the agent,
- * as the next revision over `revision`, the one read: `change` replaces the
+ * One step of a draft edited by a chat's agent, as the next revision over
+ * `revision`, the one read: `change` replaces the
  * fields of the step at `pointer`, keeping its ID (a rename is a new
  * `title`); `insert` puts step `id` with `step`'s fields at `index` of the
  * list of steps at `list`. The draft is saved checked, as any edit,
@@ -1116,6 +1117,16 @@ export interface WorkflowDraft {
   diagram: WorkflowDiagram | null;
 }
 
+/**
+ * The drawing of a workflow's live version, for anyone it is shared
+ * with: its steps as the diagram has them, never its definition, which
+ * can hold a sensitive default.
+ */
+export interface WorkflowPublishedDiagram {
+  version: number;
+  diagram: WorkflowDiagram;
+}
+
 /** A refused publication's diagnostics, as the profile reports them. */
 export interface WorkflowDefinitionProblem {
   code: string;
@@ -1178,18 +1189,19 @@ export type WorkflowActivity =
       change: "started" | "ended";
     };
 
+/**
+ * What a page that follows a run is told (`WorkflowResourcesApi.watchRun`):
+ * that it changed, and nothing of it. The page reads it again, as its
+ * person.
+ */
+export type WorkflowRunTold = Record<string, never>;
+
 export interface WorkflowResourcesApi {
   /**
-   * Creates a workflow the caller owns, named `name`; for builders. With
-   * `project`, it is made in that project, shared with everyone in it:
-   * only for a builder of the project, checked before anything is made.
+   * Creates a workflow the caller owns, named `name`; for builders.
    * `title` (`workflowTitleSchema`) is the name people see, if given.
    */
-  create: (
-    name: string,
-    project?: string,
-    title?: string
-  ) => Promise<WorkflowResource>;
+  create: (name: string, title?: string) => Promise<WorkflowResource>;
   /**
    * The workflows the caller has a role in, by name, each with its enabled
    * triggers where the caller manages them (`ListedWorkflowResource`).
@@ -1210,17 +1222,21 @@ export interface WorkflowResourcesApi {
   /** Its draft, for its builders (`WorkflowDraft`). */
   draft: (id: string) => Promise<WorkflowDraft>;
   /**
+   * Its live version drawn, for anyone with a role in it; null while
+   * nothing is published (`WorkflowPublishedDiagram`).
+   */
+  published: (id: string) => Promise<WorkflowPublishedDiagram | null>;
+  /**
    * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
-   * read. For builders.
+   * read. For builders. Nothing in the product calls it: people don't
+   * write a workflow by hand, Grasp's chat writes it in core
+   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed.ts`)
+   * and the browser journeys that set a workflow up (`e2e/`), as
+   * `drafts.write` and `apps.define` are for Apps.
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
-  /**
-   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
-   * saved as `edit` saves it. Publishing it is `drafts.publish`.
-   */
-  define: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**
    * One version's portable source: its definition and the code generated
    * from it, read back from what was sealed; for builders.
@@ -1262,6 +1278,17 @@ export interface WorkflowResourcesApi {
   /** One of its runs, for anyone with a role (`WorkflowResourceRun`). */
   run: (id: string, runId: string) => Promise<WorkflowResourceRun>;
   /**
+   * Follows one of its runs as it goes, for whoever may read it (`run`):
+   * `onTold` hears each time it changed (`WorkflowRunTold`), and once as
+   * it follows, until the hold is released or the person may read it no
+   * more. The page reads it again then.
+   */
+  watchRun: (
+    id: string,
+    runId: string,
+    onTold: (told: WorkflowRunTold) => void
+  ) => Promise<SubscriptionApi>;
+  /**
    * Its runs, newest first, the latest page: every run for its builders,
    * a user's own for a user; never what one returned or why it failed.
    */
@@ -1297,6 +1324,12 @@ export interface WorkflowResourcesApi {
   startCandidateRun: (id: string, input: unknown) => Promise<{ runId: string }>;
   /** One of its test runs, for builders. */
   candidateRun: (id: string, runId: string) => Promise<WorkflowCandidateRun>;
+  /** Follows one of its test runs as it goes, as `watchRun` a run; for builders. */
+  watchCandidateRun: (
+    id: string,
+    runId: string,
+    onTold: (told: WorkflowRunTold) => void
+  ) => Promise<SubscriptionApi>;
   /** Stops one of its test runs that hasn't ended; for builders. */
   terminateCandidateRun: (
     id: string,

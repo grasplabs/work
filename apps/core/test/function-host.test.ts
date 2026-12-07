@@ -729,6 +729,13 @@ describe("the Notes functions", () => {
   });
 });
 
+// Time passes between the handler's staged read and the commit.
+const runAfterWait: Runner = async (path, args, channel) => {
+  const answer = await runFunction(notesApp, path, args, channel);
+  await scheduler.wait(20);
+  return answer;
+};
+
 describe("a mutation's commit", () => {
   it("stamps the records it changes with the time it staged them, as its staged reads saw", async () => {
     const fixture = await notes();
@@ -738,12 +745,6 @@ describe("a mutation's commit", () => {
         await call(fixture, owner, "mutation", "notes.create", { title: "a" })
       )
     );
-    // Time passes between the handler's staged read and the commit.
-    const run: Runner = async (path, args, channel) => {
-      const answer = await runFunction(notesApp, path, args, channel);
-      await scheduler.wait(20);
-      return answer;
-    };
     const returned = valueOf(
       await call(
         fixture,
@@ -751,7 +752,7 @@ describe("a mutation's commit", () => {
         "mutation",
         "notes.update",
         { id, title: "b", body: "" },
-        { run }
+        { run: runAfterWait }
       )
     );
     expect(returned).toStrictEqual(
@@ -908,6 +909,19 @@ describe("paths", () => {
   });
 });
 
+const runReturningText: Runner = async (path, args, channel) => {
+  await runFunction(notesApp, path, args, channel);
+  return "not-an-id";
+};
+
+// The note as stored, with a title the contract would trim.
+const runReturningUntrimmed: Runner = async (path, args, channel) => {
+  const note = await runFunction(notesApp, path, args, channel);
+  return typeof note === "object" && note !== null
+    ? { ...note, title: " a " }
+    : note;
+};
+
 describe("contracts", () => {
   it("refuse input past 128 KiB before validating it, and input that doesn't fit", async () => {
     const fixture = await notes();
@@ -938,10 +952,6 @@ describe("contracts", () => {
   it("refuse a return the contract doesn't allow, and commit nothing", async () => {
     const fixture = await notes();
     const { owner } = fixture;
-    const run: Runner = async (path, args, channel) => {
-      await runFunction(notesApp, path, args, channel);
-      return "not-an-id";
-    };
     expect(
       codeOf(
         await call(
@@ -950,7 +960,7 @@ describe("contracts", () => {
           "mutation",
           "notes.create",
           { title: "a" },
-          { run }
+          { run: runReturningText }
         )
       )
     ).toBe("contract.invalid_return");
@@ -968,15 +978,17 @@ describe("contracts", () => {
         await call(fixture, owner, "mutation", "notes.create", { title: "a" })
       )
     );
-    // The note as stored, with a title the contract would trim.
-    const run: Runner = async (path, args, channel) => {
-      const note = await runFunction(notesApp, path, args, channel);
-      return typeof note === "object" && note !== null
-        ? { ...note, title: " a " }
-        : note;
-    };
     expect(
-      codeOf(await call(fixture, owner, "query", "notes.get", { id }, { run }))
+      codeOf(
+        await call(
+          fixture,
+          owner,
+          "query",
+          "notes.get",
+          { id },
+          { run: runReturningUntrimmed }
+        )
+      )
     ).toBe("contract.invalid_return");
   });
 
@@ -1334,6 +1346,50 @@ describe("bounds on one mutation", () => {
   });
 });
 
+// A write that isn't JSON (NaN), caught, then a valid one.
+const caughtNaN: Runner = async (path, args, channel) => {
+  if (path !== "notes.floatingBadWrite") {
+    return await runFunction(notesApp, path, args, channel);
+  }
+  try {
+    await channel.write({
+      kind: "insert",
+      table: "notes",
+      fields: { title: "bad", body: Number.NaN },
+    });
+  } catch {
+    await channel.write({
+      kind: "insert",
+      table: "notes",
+      fields: { title: "good" },
+    });
+  }
+  return "done";
+};
+
+const caughtOthers: Runner = async (path, args, channel) => {
+  if (path !== "notes.floatingBadWrite") {
+    return await runFunction(notesApp, path, args, channel);
+  }
+  const refused: unknown[] = [];
+  try {
+    await channel.permission("mail", "call", ["send", {}]);
+  } catch (error) {
+    refused.push(error);
+  }
+  try {
+    await channel.call("query", "notes.missing", {});
+  } catch (error) {
+    refused.push(error);
+  }
+  await channel.write({
+    kind: "insert",
+    table: "notes",
+    fields: { title: "kept" },
+  });
+  return `${refused.length}`;
+};
+
 describe("App code misusing its channel", () => {
   it("can't write from a query, nor reach a resource from a mutation", async () => {
     const fixture = await notes();
@@ -1660,26 +1716,6 @@ describe("App code misusing its channel", () => {
   it("fails a mutation whose write was refused at the channel, before staging", async () => {
     const fixture = await notes();
     const { owner } = fixture;
-    // A write that isn't JSON (NaN), caught, then a valid one.
-    const caughtNaN: Runner = async (path, args, channel) => {
-      if (path !== "notes.floatingBadWrite") {
-        return await runFunction(notesApp, path, args, channel);
-      }
-      try {
-        await channel.write({
-          kind: "insert",
-          table: "notes",
-          fields: { title: "bad", body: Number.NaN },
-        });
-      } catch {
-        await channel.write({
-          kind: "insert",
-          table: "notes",
-          fields: { title: "good" },
-        });
-      }
-      return "done";
-    };
     const result = await call(
       fixture,
       owner,
@@ -1700,28 +1736,6 @@ describe("App code misusing its channel", () => {
   it("lets a mutation catch a refused nested call or resource request and still commit", async () => {
     const fixture = await notes();
     const { owner } = fixture;
-    const caughtOthers: Runner = async (path, args, channel) => {
-      if (path !== "notes.floatingBadWrite") {
-        return await runFunction(notesApp, path, args, channel);
-      }
-      const refused: unknown[] = [];
-      try {
-        await channel.permission("mail", "call", ["send", {}]);
-      } catch (error) {
-        refused.push(error);
-      }
-      try {
-        await channel.call("query", "notes.missing", {});
-      } catch (error) {
-        refused.push(error);
-      }
-      await channel.write({
-        kind: "insert",
-        table: "notes",
-        fields: { title: "kept" },
-      });
-      return `${refused.length}`;
-    };
     const result = await call(
       fixture,
       owner,

@@ -5,7 +5,8 @@
  * the client's one inbound address (`organizationInbox`), and
  * `RUNTIME_PROFILE`, `cloudflare`: every client runs on Cloudflare, which
  * enforces Code Mode's CPU limit, so its run records say so (core's
- * src/code-mode.ts). Derived on every deploy, so each one keeps them. And
+ * src/code-mode.ts), and `APPS_ORIGIN`, where its Apps' addresses are
+ * (`appsOriginOf`). Derived on every deploy, so each one keeps them. And
  * the check every deploy makes of the config it is about to set before it
  * changes anything (`checkDeployedConfig`).
  */
@@ -20,6 +21,7 @@ import {
 } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import {
+  appsDomain,
   clientDomain,
   organizationInbox,
   platformMailSender,
@@ -30,9 +32,11 @@ import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { DeployError } from "./errors.ts";
 
 /**
- * The runtime every client's core runs on: Cloudflare, where the isolates
- * Code Mode loads have their CPU limit enforced. Not a setting: a client
- * can't make its run records claim otherwise.
+ * The runtime every client's core and connect run on: Cloudflare, where
+ * the isolates Code Mode and a client's connectors load have their CPU
+ * limit enforced. Not a setting: a client can't make its run records
+ * claim otherwise, nor have its connect run client connectors without it
+ * (connect's src/client-connectors.ts).
  */
 export const clientRuntimeProfile = "cloudflare";
 
@@ -84,7 +88,7 @@ const signInOf = (
   }
   const incomplete = (why: string): DeployError =>
     new DeployError("sign_in_incomplete", `${clientId}'s sign-in: ${why}`);
-  let parsed: unknown = undefined;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(signIn);
   } catch {
@@ -218,6 +222,15 @@ export const missingSignInApp = (
   return null;
 };
 
+/**
+ * Where client `clientId`'s Apps' addresses are in `stage`
+ * (@grasp-os/shared/app-addresses): one label each below the stage's Apps'
+ * domain, ending in the client's id, which the router finds the client's
+ * core by (apps/router).
+ */
+export const appsOriginOf = (clientId: string, stage: Stage): string =>
+  `https://*-${clientId}.${appsDomain(stage)}`;
+
 /** What a client's derived core config is made from. */
 export interface CoreConfigInputs {
   clientId: string;
@@ -255,7 +268,8 @@ export interface CoreConfigInputs {
 /**
  * The deployment config vars a deploy derives for a client's core:
  * `RUNTIME_PROFILE`, `CLIENT_ID`, `CLIENT_NAME`, `MAIL_FROM`
- * (`platformMailSender`) and `MAIL_INBOX` (`organizationInbox`) always,
+ * (`platformMailSender`), `MAIL_INBOX` (`organizationInbox`) and
+ * `APPS_ORIGIN` (`appsOriginOf`) always,
  * `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
  * its record names the onboarding it starts with (core reads it once, as
  * its onboarding is first kept), `ONBOARDING_CLOSED_FROM` when it was
@@ -280,6 +294,7 @@ export const derivedCoreConfig = ({
     CLIENT_NAME: name,
     MAIL_FROM: platformMailSender(stage),
     MAIL_INBOX: organizationInbox(clientId, stage),
+    APPS_ORIGIN: appsOriginOf(clientId, stage),
     ...(config === undefined ? {} : { SIGN_IN: config }),
     ...(startingFlow === null ? {} : { ONBOARDING_START: startingFlow }),
     ...(closedFrom === null

@@ -42,7 +42,7 @@ const tell = async (
   subject: ReturnType<typeof newSubject>,
   revision: number
 ): Promise<void> => {
-  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+  await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
     new DraftFollowers(state).tell(revision);
   });
 };
@@ -60,7 +60,7 @@ const follow = async (
   let after = 0;
   return await followObject({
     open: async () =>
-      await draftWatch(env, subject).fetch(
+      await draftWatch(env, subject.id).fetch(
         `https://draft-followers/?${new URLSearchParams({ person, after: String(after) }).toString()}`,
         { headers: { Upgrade: "websocket" } }
       ),
@@ -80,7 +80,7 @@ const sendRaw = async (
   subject: ReturnType<typeof newSubject>,
   text: string
 ): Promise<void> => {
-  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+  await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
     for (const socket of state.getWebSockets()) {
       socket.send(text);
     }
@@ -92,7 +92,7 @@ const socketsOf = async (
   subject: ReturnType<typeof newSubject>
 ): Promise<number> =>
   await runInDurableObject(
-    draftWatch(env, subject),
+    draftWatch(env, subject.id),
     (_instance, state) => state.getWebSockets().length
   );
 
@@ -101,7 +101,7 @@ const closeAll = async (
   subject: ReturnType<typeof newSubject>,
   code: number
 ): Promise<void> => {
-  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+  await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
     for (const socket of state.getWebSockets()) {
       socket.close(code, "By the test");
     }
@@ -123,7 +123,7 @@ describe("a page's watch of an object", () => {
     const subject = newSubject();
     const taken: number[] = [];
     let refuseNext = true;
-    using watch = await follow(subject, "person", async ({ revision }) => {
+    using _watch = await follow(subject, "person", async ({ revision }) => {
       if (refuseNext) {
         refuseNext = false;
         throw new Error("The session couldn't be read just now.");
@@ -131,7 +131,6 @@ describe("a page's watch of an object", () => {
       taken.push(revision);
       await Promise.resolve();
     });
-    void watch;
 
     await tell(subject, 4);
     await vi.waitFor(() => {
@@ -147,12 +146,11 @@ describe("a page's watch of an object", () => {
   it("hears the object after it slept, and after it reset, each telling once", async () => {
     const subject = newSubject();
     const taken: number[] = [];
-    using watch = await follow(subject, "person", async ({ revision }) => {
+    using _watch = await follow(subject, "person", async ({ revision }) => {
       taken.push(revision);
       await Promise.resolve();
     });
-    void watch;
-    const object = draftWatch(env, subject);
+    const object = draftWatch(env, subject.id);
     await tell(subject, 1);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1]);
@@ -228,12 +226,11 @@ describe("a page's watch of an object", () => {
   it("ends a watch that is sent a frame it doesn't carry, or one larger than it takes, telling why, and opens it no more", async () => {
     const endings: number[] = [];
     const bad = newSubject();
-    using badWatch = await follow(bad, "person", quiet, (code) => {
+    using _badWatch = await follow(bad, "person", quiet, (code) => {
       endings.push(code);
     });
-    void badWatch;
     const large = newSubject();
-    using largeWatch = await follow(
+    using _largeWatch = await follow(
       large,
       "person",
       quiet,
@@ -242,7 +239,6 @@ describe("a page's watch of an object", () => {
       },
       1024
     );
-    void largeWatch;
 
     await sendRaw(bad, "not json");
     await sendRaw(
@@ -267,7 +263,7 @@ describe("a page's watch of an object", () => {
     const taken: number[] = [];
     const slow = Promise.withResolvers<true>();
     let first = true;
-    using watch = await follow(
+    using _watch = await follow(
       subject,
       "person",
       async ({ revision }) => {
@@ -280,7 +276,6 @@ describe("a page's watch of an object", () => {
       undefined,
       256
     );
-    void watch;
     await tell(subject, 1);
     // Many more than the bound holds while the page takes the first.
     for (let revision = 2; revision <= 40; revision += 1) {
@@ -301,7 +296,7 @@ describe("a page's watch of an object", () => {
     const subject = newSubject();
     const endings: number[] = [];
     const taken: number[] = [];
-    using watch = await follow(
+    using _watch = await follow(
       subject,
       "person",
       async ({ revision }) => {
@@ -312,7 +307,6 @@ describe("a page's watch of an object", () => {
         endings.push(code);
       }
     );
-    void watch;
 
     await closeAll(subject, 1011);
     await tell(subject, 1);
@@ -329,17 +323,19 @@ describe("a page's watch of an object", () => {
   it("closes a socket whose state its object can't read, which the Worker opens again", async () => {
     const subject = newSubject();
     const taken: number[] = [];
-    using watch = await follow(subject, "person", async ({ revision }) => {
+    using _watch = await follow(subject, "person", async ({ revision }) => {
       taken.push(revision);
       await Promise.resolve();
     });
-    void watch;
     // As another version's code would have left it.
-    await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
-      for (const socket of state.getWebSockets()) {
-        socket.serializeAttachment({ v: 0, shape: "older" });
+    await runInDurableObject(
+      draftWatch(env, subject.id),
+      (_instance, state) => {
+        for (const socket of state.getWebSockets()) {
+          socket.serializeAttachment({ v: 0, shape: "older" });
+        }
       }
-    });
+    );
 
     await tell(subject, 1);
 
@@ -353,12 +349,12 @@ describe("a page's watch of an object", () => {
     const endings: number[] = [];
     const answers: number[] = [503];
     let opens = 0;
-    using watch = await followObject({
+    using _watch = await followObject({
       open: async () => {
         opens += 1;
         const answer = opens === 1 ? undefined : (answers.shift() ?? 404);
         return answer === undefined
-          ? await draftWatch(env, subject).fetch(
+          ? await draftWatch(env, subject.id).fetch(
               `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
               { headers: { Upgrade: "websocket" } }
             )
@@ -372,7 +368,6 @@ describe("a page's watch of an object", () => {
       },
       logged: {},
     });
-    void watch;
 
     await closeAll(subject, 1011);
 
@@ -389,12 +384,12 @@ describe("a page's watch of an object", () => {
     const endings: number[] = [];
     const answers: number[] = [503, 429];
     let opens = 0;
-    using watch = await followObject({
+    using _watch = await followObject({
       open: async () => {
         opens += 1;
         const answer = opens === 1 ? undefined : answers.shift();
         return answer === undefined
-          ? await draftWatch(env, subject).fetch(
+          ? await draftWatch(env, subject.id).fetch(
               `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
               { headers: { Upgrade: "websocket" } }
             )
@@ -408,7 +403,6 @@ describe("a page's watch of an object", () => {
       },
       logged: {},
     });
-    void watch;
 
     await closeAll(subject, 1011);
 
@@ -427,13 +421,13 @@ describe("a page's watch of an object", () => {
     const subject = newSubject();
     const taken: number[] = [];
     let opens = 0;
-    using watch = await followObject({
+    using _watch = await followObject({
       open: async () => {
         opens += 1;
         if (opens <= 2) {
           throw new Error("The object is out of reach.");
         }
-        return await draftWatch(env, subject).fetch(
+        return await draftWatch(env, subject.id).fetch(
           `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
           { headers: { Upgrade: "websocket" } }
         );
@@ -449,7 +443,6 @@ describe("a page's watch of an object", () => {
       },
       logged: {},
     });
-    void watch;
     await vi.waitFor(async () => {
       await expect(socketsOf(subject)).resolves.toBe(1);
     }, carried);
@@ -464,11 +457,10 @@ describe("a page's watch of an object", () => {
   it("holds no frame past what the isolate's connections may hold together: the page catches up once there is room", async () => {
     const subject = newSubject();
     const taken: number[] = [];
-    using watch = await follow(subject, "person", async ({ revision }) => {
+    using _watch = await follow(subject, "person", async ({ revision }) => {
       taken.push(revision);
       await Promise.resolve();
     });
-    void watch;
     // Half of each pause, so the catching up waits while the isolate is
     // full rather than trying again and again within the test's look.
     reopenJitter.draw = () => 0.5;

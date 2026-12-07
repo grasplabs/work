@@ -164,12 +164,15 @@ export interface PollContext {
 /**
  * One event a read found: the provider's ID of the item, and its payload;
  * for a message, the stamp it carries (`stampHeader`) if it carries one,
- * which core checks against its own record before it believes it.
+ * which core checks against its own record before it believes it. Its
+ * key in the outbox is its ID, but for a sync page's part, keyed by the
+ * page its index staged (`key`, declared-syncs.ts `pageDigest`).
  */
 export interface ReadEvent {
   id: string;
   payload: Json;
   stamp?: string;
+  key?: string;
 }
 
 /**
@@ -251,12 +254,21 @@ export class SourceError extends Error {
    */
   readonly serviceOff: boolean;
   /**
-   * The source failed outright, not once more in a row: the audit log
-   * says it is failing at once, as after `failedLimit` failures
-   * (events.ts), unless it said so already. A sync's second `restart`
-   * before it read changes since its first (declared-syncs.ts).
+   * The source failed outright, not once more in a row: a sync's source,
+   * the only kind that fails so, is told failing and read only daily at
+   * once, as after `syncFailedLimit` failures (events.ts `failSyncRead`).
+   * A sync's second `restart` before it read changes since its first, and
+   * each after it, or a listing that comes back to a checkpoint it
+   * already reached (declared-syncs.ts).
    */
   readonly failsSource: boolean;
+  /**
+   * The provider refused the service because the company's own settings
+   * there switched it off for Grasp (its connector's `isOrgBlocked`): no
+   * connection fixes that either, so the source is held as a service not
+   * switched on is (`serviceOff`), and only the words differ.
+   */
+  readonly orgBlocked: boolean;
 
   constructor(
     message: string,
@@ -269,6 +281,7 @@ export class SourceError extends Error {
       spent?: boolean;
       serviceOff?: boolean;
       failsSource?: boolean;
+      orgBlocked?: boolean;
     } = {}
   ) {
     super(message);
@@ -281,6 +294,17 @@ export class SourceError extends Error {
     this.spent = options.spent ?? false;
     this.serviceOff = options.serviceOff ?? false;
     this.failsSource = options.failsSource ?? false;
+    this.orgBlocked = options.orgBlocked ?? false;
+  }
+
+  /**
+   * Whether no connection fixes the failure: a service not switched on for
+   * Grasp (`serviceOff`), or one the company's own settings switched off
+   * (`orgBlocked`). Such a source is never refused, and waits an hour at
+   * least between tries (events.ts).
+   */
+  get noConnectionFixes(): boolean {
+    return this.serviceOff || this.orgBlocked;
   }
 }
 
@@ -416,12 +440,15 @@ interface ProviderSpec {
    * takes an answer as the connector's own calls do: the code an answer's
    * JSON names, whether that answer is a rate limit (`isThrottled`), and
    * whether a 403 refuses the service itself, one not switched on for the
-   * deployment's OAuth client in its Cloud project (`isServiceOff`).
+   * deployment's OAuth client in its Cloud project (`isServiceOff`), and
+   * whether it refuses a service the company's own settings at the
+   * provider switched off for Grasp (`isOrgBlocked`).
    */
   errors?: {
     code: (body: unknown) => string | undefined;
     isThrottled?: (status: number, code: string | undefined) => boolean;
     isServiceOff?: (status: number, code: string | undefined) => boolean;
+    isOrgBlocked?: (status: number, code: string | undefined) => boolean;
   };
 }
 
@@ -457,7 +484,8 @@ const errorJsonOf = async (response: Response): Promise<unknown> => {
  * 429 or 503, or what the connector's `isThrottled` names a rate limit)
  * says how long to wait, and one that asks every caller to wait pauses
  * the connection (`pausedFor`); a 403 that refuses the service itself
- * says so (`isServiceOff`). Also one part of a batch answer, with its own
+ * says so (`isServiceOff`), as does one the company's own settings refuse
+ * it with (`isOrgBlocked`). Also one part of a batch answer, with its own
  * status and body (Gmail's: google-events.ts), read by the same rule.
  */
 export const errorFailureOf = async (
@@ -473,6 +501,10 @@ export const errorFailureOf = async (
   // wait keeps its hour between tries (events.ts `failedWait`).
   const serviceOff =
     status === 403 && errors?.isServiceOff?.(status, code) === true;
+  const orgBlocked =
+    status === 403 &&
+    !serviceOff &&
+    errors?.isOrgBlocked?.(status, code) === true;
   const paused =
     (await pausedFor(name, access, response, rateLimited)) !== undefined;
   if (status === 429 || status === 503 || rateLimited || paused) {
@@ -486,14 +518,16 @@ export const errorFailureOf = async (
       status,
       throttled: true,
       serviceOff,
+      orgBlocked,
     });
   }
-  return new SourceError(
-    serviceOff
-      ? `The service isn't switched on for Grasp at ${name}`
-      : `${name} answered ${status}`,
-    { status, serviceOff }
-  );
+  let message = `${name} answered ${status}`;
+  if (serviceOff) {
+    message = `The service isn't switched on for Grasp at ${name}`;
+  } else if (orgBlocked) {
+    message = `The company's settings at ${name} switched the service off for Grasp`;
+  }
+  return new SourceError(message, { status, serviceOff, orgBlocked });
 };
 
 /**

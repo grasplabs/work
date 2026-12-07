@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   adminCommands,
   adminSnapshot,
@@ -60,13 +60,25 @@ const flowChanges = (events: AuditEvent[]) =>
     .map(({ action, actor }) => ({ action, actor }));
 
 describe("a company's onboarding flow", { timeout: 60_000 }, () => {
-  it("is all of it until staff set one, is kept as they set it and taken back, as the staff member", async () => {
+  it("is all of it until staff set one, is kept as they set it, its steps in the order moved, and taken back, as the staff member", async () => {
     const commands = adminCommands();
     const before = await flowNow();
-    // A short one: no story, no documents, no interviews, no kickoff.
+    // A short one: no story, no documents, no interviews, no kickoff; and
+    // the AI step moved by hand below who's who.
+    const off = new Set<FlowStep>(["about", "documents", "interviews"]);
+    const moved: FlowStep[] = [
+      "welcome",
+      "company",
+      "ai",
+      "sources",
+      "documents",
+      "leads",
+      "interviews",
+      "about",
+    ];
     const short: OnboardingFlow = {
       on: true,
-      steps: stepsOf(["about", "documents", "interviews"]),
+      steps: moved.map((id) => ({ id, on: !off.has(id) })),
       grasp: {
         kickoff: false,
         agreements: { processing: true, assessment: false, council: false },
@@ -76,7 +88,7 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
       await commands.setFlow(short);
     });
     const set = await flowNow();
-    const off = await outcome(commands.setFlow({ ...defaultFlow, on: false }));
+    const none = await outcome(commands.setFlow({ ...defaultFlow, on: false }));
     const switchedOff = await flowNow();
     const back = await auditedDuring(async () => {
       await commands.setFlow(null);
@@ -84,14 +96,16 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
     expect({
       before,
       set,
-      off,
+      order: set?.flow.steps.map(({ id }) => id),
+      none,
       switchedOff: switchedOff?.flow.on,
       after: await flowNow(),
       events: flowChanges([...events, ...back]),
     }).toStrictEqual({
       before: { flow: defaultFlow, changed: false },
       set: { flow: short, changed: true },
-      off: "ok",
+      order: moved,
+      none: "ok",
       switchedOff: false,
       after: { flow: defaultFlow, changed: false },
       events: [

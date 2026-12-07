@@ -85,31 +85,34 @@ describe("a sealed run's catches, raises, retries and sleeps on the run host", (
   // workflow under way are bounded.
   afterEach(endLiveResourceRuns);
 
+  const runRaising = async (body: string) =>
+    await ranAs(await waitingRun(sealed), moduleOf(body));
+
   it("fails a run with a raise only as its build seals it, whatever its code says", async () => {
-    const run = async (body: string) =>
-      await ranAs(await waitingRun(sealed), moduleOf(body));
     expect({
-      sealedCode: await run(
+      sealedCode: await runRaising(
         'throw new AppError("test.stop", "In the code\'s own words.");'
       ),
-      unsealedCode: await run(
+      unsealedCode: await runRaising(
         'throw new AppError("test.other", "Not a raise of the build.");'
       ),
       // Its own catch takes it in its code: no step failed.
-      caughtInCode: await run(
+      caughtInCode: await runRaising(
         'try { throw new AppError("test.stop", "Stopped."); } catch (thrown) { return thrown.code; }'
       ),
       // A raise has no step of its own.
-      asStep: await run(`return ${taskStep("stop", "{ output: null }")};`),
+      asStep: await runRaising(
+        `return ${taskStep("stop", "{ output: null }")};`
+      ),
       // What the isolate claims of its own failure, a platform's code, a
       // timeout or a code of no shape, its words quoting what it read.
-      platformCode: await run(
+      platformCode: await runRaising(
         'throw Object.assign(new Error("The secret is 42."), { code: "connect.forbidden" });'
       ),
-      timedOut: await run(
+      timedOut: await runRaising(
         'const error = new Error("The secret is 42."); error.name = "TimeoutError"; throw error;'
       ),
-      noCode: await run(
+      noCode: await runRaising(
         'throw Object.assign(new Error("The secret is 42."), { code: "x" });'
       ),
     }).toStrictEqual({
@@ -131,29 +134,30 @@ describe("a sealed run's catches, raises, retries and sleeps on the run host", (
     });
   });
 
+  const runCatching = async (body: string) =>
+    await ranAs(await waitingRun(sealed), moduleOf(body));
+
   it("lets its code go on past a failure only where a try around the failed step may take it", async () => {
-    const run = async (body: string) =>
-      await ranAs(await waitingRun(sealed), moduleOf(body));
     expect({
       // `send` is in no try.
-      noTry: await run(
+      noTry: await runCatching(
         `try { ${failingStep("send")}; } catch {} ${finishSleep}; return "on";`
       ),
-      noTryEnded: await run(
+      noTryEnded: await runCatching(
         `try { ${failingStep("send")}; } catch {} return "done";`
       ),
       // `fetch`'s try takes any failure.
-      takenByTry: await run(
+      takenByTry: await runCatching(
         `try { ${failingStep("fetch")}; } catch {} ${finishSleep}; return "on";`
       ),
       // `ping`'s tries take only `internal.unexpected`: not this one.
-      otherCode: await run(
+      otherCode: await runCatching(
         `try { ${failingStep("ping")}; } catch {} ${finishSleep}; return "on";`
       ),
-      ofItsCode: await run(
+      ofItsCode: await runCatching(
         `try { ${failingStep("ping", retryWhen(false), false)}; } catch {} ${finishSleep}; return "on";`
       ),
-      asCatchStep: await run(
+      asCatchStep: await runCatching(
         `return await step.do("guarded", { key: "catch", description: "Its catch" }, async () => true);`
       ),
     }).toStrictEqual({

@@ -6,7 +6,10 @@ import { defineConfig, devices } from "@playwright/test";
 import type { Project } from "@playwright/test";
 import { z } from "zod";
 
-import { localSignIn } from "./apps/core/test/sign-in-config.ts";
+import {
+  localAppsOrigin,
+  localSignIn,
+} from "./apps/core/test/sign-in-config.ts";
 import {
   testAdminCallSecret,
   testAuthSecret,
@@ -35,11 +38,11 @@ import {
 
 /**
  * What the browser's own sandbox and policy hold, run in every browser
- * engine: a page's attacks on its frame, and the product page's refusal
- * of page modules.
+ * engine: a page's attacks on its frame, and how browsers keep an App's
+ * own address apart from Grasp's and every other App's.
  */
 const browserPolicyTests =
-  /(?:page-attacks|product-page-scripts|card-pictures)\.e2e\.ts$/u;
+  /(?:page-attacks|card-pictures|app-address)\.e2e\.ts$/u;
 // The origin's certificate (e2e/stack.ts): made as the run starts, in
 // Playwright's own process, which loads this file first and passes it on
 // to every process it starts, the stack's servers and its workers among
@@ -70,7 +73,7 @@ export const brainMeaningTests = /brain-meaning\.e2e\.ts$/u;
  * answered nothing else, not even the rest of an answer it had begun: an
  * App's page beside it, which has 10 s to load its modules
  * (`pageLimits.stageMs`), didn't start, and its test failed. So it runs in
- * a project of its own, one test at a time, on a stack of its own in CI.
+ * a project of its own, one test at a time, with no other test beside it.
  * That hides a real fault rather than mending it: on a runtime with one
  * thread, as on-prem's plain workerd, a build with packages freezes
  * everyone else's requests for as long. It only keeps that fault from
@@ -88,10 +91,9 @@ export const onboardingTests = /onboarding\.e2e\.ts$/u;
  * it (e2e/onboarding-flow.e2e.ts): each closes the deployment, changes
  * its flow or replaces its roster, which signs out, turns away or changes
  * what everyone else on the stack sees, so they run in a project of their
- * own, one test at a time. They need nothing of Grasp's go's other
- * tests, so CI runs them on a stack of their own beside those; locally
- * they run before them, as they turn the interviews off, which holds only
- * while nobody on the team is told yet.
+ * own, one test at a time. They run before Grasp's go's other tests, as
+ * they turn the interviews off, which holds only while nobody on the team
+ * is told yet.
  */
 export const onboardingFlowTests = /onboarding-flow\.e2e\.ts$/u;
 /**
@@ -200,31 +202,28 @@ const parallelProjects: Project[] = [
 ];
 
 /**
- * The projects that run one after another, after `before` on the same
+ * The projects that run one after another, in this order, on the same
  * stack: an App built with packages and the Brain found by meaning, each
  * alone, then a company's own flow, Grasp's go, the interviews and the
  * journeys, each changing what every test after it sees.
  */
-const serialProjects = (before: string[]): Project[] => [
+const serialProjects: Project[] = [
   {
     name: "package-builds",
     use: { ...devices["Desktop Chrome"] },
     testMatch: packageBuildTests,
-    dependencies: before,
     workers: 1,
   },
   {
     name: "brain-meaning",
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
     testMatch: brainMeaningTests,
-    dependencies: ["package-builds"],
     workers: 1,
   },
   {
     name: "onboarding-flow",
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
     testMatch: onboardingFlowTests,
-    dependencies: ["brain-meaning"],
     workers: 1,
   },
   {
@@ -232,7 +231,6 @@ const serialProjects = (before: string[]): Project[] => [
     // Never tried again (below), so a trace is kept of the run that failed.
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
     testMatch: onboardingTests,
-    dependencies: ["onboarding-flow"],
     workers: 1,
     // Not tried again: once a link is out the team is told, and nothing
     // undoes that (the agreements stay as they were), so a second try
@@ -243,7 +241,6 @@ const serialProjects = (before: string[]): Project[] => [
     name: "interview",
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
     testMatch: interviewTests,
-    dependencies: ["onboarding"],
     workers: 1,
   },
   {
@@ -252,11 +249,29 @@ const serialProjects = (before: string[]): Project[] => [
     // of the run that failed.
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
     testMatch: journeyTests,
-    dependencies: ["interview"],
     workers: 1,
     retries: 0,
   },
 ];
+
+/**
+ * The serial projects CI runs each on a stack of its own, each about a
+ * minute of tests: the Brain found by meaning, the only stack with the
+ * model, the interviews, and the three journeys in turn. The others,
+ * about 55 s of tests together, share one stack (`serial`). On a stack
+ * each (the journeys a file a stack), each of six cost a runner and about
+ * 45 s of setting it up and starting its stack for 10 to 30 s of tests;
+ * all six on one stack would make it the run's last e2e part (December
+ * 2026).
+ */
+const ownStack = new Set(["brain-meaning", "interview", "journeys"]);
+
+/** `projects` one after another, the first after `before`. */
+const inTurn = (projects: readonly Project[], before: string[]): Project[] =>
+  projects.map((project, index) => ({
+    ...project,
+    dependencies: index === 0 ? before : [projects[index - 1]?.name ?? ""],
+  }));
 
 /**
  * Which part of the suite runs (`GRASP_E2E_PART`): all of it, on one
@@ -264,37 +279,40 @@ const serialProjects = (before: string[]): Project[] => [
  * full on every shard, so `--shard` alone can't split a suite whose
  * serial tail depends on everything before it. CI runs the parallel part
  * in parts (`parallel`, with a test list of each, scripts/e2e-parts.ts:
- * Chromium's tests in seven, Firefox's and WebKit's a part each), and
- * each serial project on a stack of its own (`package-builds`,
- * `brain-meaning`, `onboarding-flow`, `onboarding`, `interview`,
- * `journeys`, the journeys a file a stack with `--shard`): they run one
+ * Chromium's tests in five, Firefox's and WebKit's a part each), each of
+ * `brain-meaning`, `interview` and `journeys` on a stack of its own, and
+ * the other serial projects in turn on one more (`serial`): they run one
  * after another locally only so that what one does can't change what the
  * next sees, or so that nothing runs beside them, and a stack of its own
- * sees nothing before it. One stack held Grasp's go, the interviews and
- * the journeys, 18 tests one at a time, about 7 minutes (October 2026,
- * GRA-1094). `serial` runs them in turn on one stack. Locally all of it
- * runs on one stack, the serial projects last.
+ * sees nothing before it. Locally all of it runs on one stack, the serial
+ * projects last.
  */
 const e2eProjects = (): Project[] => {
   const part = process.env.GRASP_E2E_PART;
   if (part === undefined || part === "") {
     return [
       ...parallelProjects,
-      ...serialProjects(parallelProjects.map(({ name }) => name ?? "")),
+      ...inTurn(
+        serialProjects,
+        parallelProjects.map(({ name }) => name ?? "")
+      ),
     ];
   }
   if (part === "parallel") {
     return parallelProjects;
   }
   if (part === "serial") {
-    return serialProjects([]);
+    return inTurn(
+      serialProjects.filter(({ name }) => !ownStack.has(name ?? "")),
+      []
+    );
   }
-  const alone = serialProjects([]).find(({ name }) => name === part);
-  if (alone !== undefined) {
-    return [{ ...alone, dependencies: [] }];
+  const alone = serialProjects.find(({ name }) => name === part);
+  if (alone !== undefined && ownStack.has(part)) {
+    return [alone];
   }
   throw new Error(
-    `GRASP_E2E_PART is "${part}": leave it unset, or set "parallel", "serial", "package-builds", "brain-meaning", "onboarding-flow", "onboarding", "interview" or "journeys".`
+    `GRASP_E2E_PART is "${part}": leave it unset, or set "parallel", "serial", "brain-meaning", "interview" or "journeys".`
   );
 };
 
@@ -380,6 +398,9 @@ export default defineConfig({
             typeof value === "string" ? value : JSON.stringify(value)
           )
         ),
+        // Each App's address: its own origin below `localhost`, which the
+        // router's stand-in answers as it does the origin, at its port.
+        devVar("APPS_ORIGIN", localAppsOrigin(origin)),
         // A run waits on its person (a held change, or a call whose answer
         // was lost) checking every 2 s at first, not every minute, so a
         // test sees it go on once they decided.
