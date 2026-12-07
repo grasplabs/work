@@ -139,8 +139,9 @@ const notFound = (failure: unknown): boolean =>
 
 /**
  * How long the chat waits before it asks connect again after a held call
- * that is being sent, or one it couldn't ask after: connect tells it once
- * the call ended, so this only stands in for a word of it lost.
+ * that is being sent, one it couldn't ask after, or one still waiting past
+ * its end by the chat's clock: connect tells it once the call ended, so
+ * this only stands in for a word of it lost, or a clock behind.
  */
 export const heldAskAgainMs = 60_000;
 
@@ -153,7 +154,10 @@ export type HeldHeard =
   | { answer: HeldAnswer; kept?: HeldKept }
   | { waits: { until?: number } };
 
-/** Asked again later (`heldAskAgainMs`): being sent, or out of reach. */
+/**
+ * Asked again later (`heldAskAgainMs`): being sent, out of reach, or past
+ * its end by the chat's clock only.
+ */
 const askAgain = (now: number): HeldHeard => ({
   waits: { until: now + heldAskAgainMs },
 });
@@ -236,8 +240,9 @@ export const heldStateOf = async (
  * connect's one record of it says at `now`, `told` what connect told the
  * chat of it, if anything (`HeldHeard`):
  * - still waiting for its person: it waits, until its day ends, if it
- *   does; past that, it ended unconfirmed (`expired`), as connect then
- *   confirms it no more, whether its clock dropped it yet or not;
+ *   does; past that, by the chat's clock while connect's lags, asked
+ *   again later: only connect says it ended unconfirmed (`expired`), once
+ *   it expired it;
  * - being sent: asked again later;
  * - ended: its answer, read by its key (`heldReadOf`), with what to keep
  *   of it for one that ran; one whose answer can't be read now as
@@ -260,17 +265,16 @@ export const connectionAnswer = async (
       ? { answer: unknownAnswer(id, "") }
       : unreadAnswer(id, "", toldState(told), told, now);
   }
-  // Expired needs nothing read: connect says so once its day ended, as
-  // the chat does should connect's clock lag its own.
-  if (
-    held.state === "expired" ||
-    (held.state === "waiting" &&
-      held.endsAt !== undefined &&
-      held.endsAt <= now)
-  ) {
+  // Expired needs nothing read: connect says so once it expired it, and
+  // only then, as a Confirm may take it to send up to its very end.
+  if (held.state === "expired") {
     return { answer: expired(id, held.action) };
   }
   if (held.state === "waiting") {
+    // Past its end by the chat's clock, not yet by connect's: asked again.
+    if (held.endsAt !== undefined && held.endsAt <= now) {
+      return askAgain(now);
+    }
     return { waits: held.endsAt === undefined ? {} : { until: held.endsAt } };
   }
   if (held.state === "sending") {

@@ -1,6 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
@@ -25,6 +25,7 @@ import {
   linearPressOrigin,
   linearVersionsUrl,
 } from "./linear-service.ts";
+import { objectIn } from "./loaded-object.ts";
 import { agentMayUse, mailConnection } from "./mail-connection.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import {
@@ -206,6 +207,15 @@ const dayEnded = async (id: string | undefined): Promise<void> => {
     .prepare("UPDATE pending_actions SET ends_at = ? WHERE id = ?")
     .bind(Date.now() - 1, id ?? "")
     .run();
+};
+
+/** A conversation's object's env, as the test reaches into it. */
+const envIn = (instance: object): object => {
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
+  if (typeof objectEnv !== "object" || objectEnv === null) {
+    throw new TypeError("The conversation's object has no env");
+  }
+  return objectEnv;
 };
 
 /** `line` as a card's JSON holds it. */
@@ -543,6 +553,87 @@ describe("a press that mustn't run anything", setUpTime, () => {
           action: "MAIL_SEND",
           notRun:
             "it waited past the end of the company's day, so it ended: ask for it afresh, with today's values, if it is still wanted",
+        },
+      ],
+    });
+  });
+
+  it("a write whose day ended by its conversation's clock while connect, its clock behind, still holds it: its turn hears nothing of it yet, asks again, and goes on with what the card's press sent", async () => {
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write?.context.type !== "chat" || write.endsAt === undefined) {
+      throw new Error("Expected a write held in a conversation, with an end");
+    }
+    const { workspaceId, chatId } = write.context;
+    const stub = channelConversation(env, { workspaceId, chatId });
+    // How connect says the write stands as the conversation asks after it,
+    // its clock past the write's end and connect's not: set in the object,
+    // read here (plain memory, no I/O). The conversation's clock is right
+    // again once connect answered, so whatever its run goes on to do runs
+    // as it would.
+    const asked: { heard?: string } = {};
+    const connect: unknown = await runInDurableObject(stub, (instance) => {
+      const objectEnv = envIn(instance);
+      const was: unknown = Reflect.get(objectEnv, "CONNECT");
+      if (typeof was !== "object" || was === null) {
+        throw new TypeError("The object has no connect");
+      }
+      Reflect.set(
+        objectEnv,
+        "CONNECT",
+        new Proxy(was, {
+          get: (target, key): unknown =>
+            key === "heldCall"
+              ? async (request: unknown): Promise<unknown> => {
+                  const heldCall: unknown = Reflect.get(target, key);
+                  if (typeof heldCall !== "function") {
+                    throw new TypeError("Connect has no heldCall");
+                  }
+                  const held: unknown = await Reflect.apply(heldCall, target, [
+                    request,
+                  ]);
+                  vi.useRealTimers();
+                  asked.heard = z
+                    .object({ state: z.string() })
+                    .parse(held).state;
+                  return held;
+                }
+              : Reflect.get(target, key),
+        })
+      );
+      return was;
+    });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(write.endsAt) + 1 });
+    try {
+      await stub.askAfterHeld(turn.person.userId);
+      // The run parked on it asks connect as it wakes.
+      await vi.waitFor(
+        () => {
+          expect(asked.heard).toBeDefined();
+        },
+        { timeout: 20_000, interval: 10 }
+      );
+    } finally {
+      vi.useRealTimers();
+      await runInDurableObject(stub, (instance) => {
+        Reflect.set(envIn(instance), "CONNECT", connect);
+      });
+    }
+    await post(pressOn(turn.person.teams, turn));
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+
+    expect({
+      heard: asked.heard,
+      mail: await mailOf(turn.mail),
+      heardAfter: decidedHeld(turn.person.provider),
+    }).toStrictEqual({
+      heard: "waiting",
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      heardAfter: [
+        {
+          id: write.id,
+          action: "MAIL_SEND",
+          output: { messageId: "message-1" },
         },
       ],
     });
