@@ -17,6 +17,7 @@ import { withheldResult } from "../src/agent.ts";
 import { turnStopError } from "../src/chat-turn.ts";
 import { memberOf } from "../src/connections.ts";
 import {
+  askIn,
   chatObjectOf,
   chatOf,
   codeResults,
@@ -2281,6 +2282,70 @@ describe(
         answer: "Answered.",
         sent: 0,
       });
+    });
+
+    it("is left out of its person's Inbox once a permission its script read with was revoked, and declined as the Inbox is read: a change another chat of theirs holds is still listed with its input, and nothing is sent", async () => {
+      const { person, admin, chat, mail, readA } = await readThenSend(
+        codeStep(`return (await ${send("Two")}).pending?.id ?? null;`),
+        says("Answered.")
+      );
+      await chat.ask("Send Ben the mail.");
+      const held = await waitingOne(person, chat.chat.id);
+      // Another chat of theirs, whose script read nothing.
+      const other = await chat.stub.createChat("Questions", person.userId);
+      await askIn(chat.stub, other.id, { text: "Send Ben another.", model });
+      const otherHeld = await waitingOne(person, other.id);
+      await revokedAs(admin, readA);
+
+      const listed = await inboxHeld(person);
+      const inConnect = await connectDb()
+        .prepare("SELECT id FROM pending_actions WHERE id = ?")
+        .bind(held.id)
+        .first();
+
+      expect({
+        listed: listed.map(({ id, input }) => ({ id, input })),
+        inConnect,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        listed: [{ id: otherHeld.id, input: otherHeld.input }],
+        inConnect: null,
+        sent: 0,
+      });
+      await settledUnheld(chat);
+      await endedAs(person, { ...chat, chat: other }, otherHeld, "decline");
+    });
+
+    it("is left out of its person's Inbox while what its script read can't be checked, and listed again with its input once it can: nothing is declined or sent meanwhile", async () => {
+      const { person, chat, mail } = await readThenSend(says("Answered."));
+      await chat.ask("Send Ben the mail.");
+      const held = await waitingOne(person, chat.chat.id);
+      // Connect can't say whose the connection the script read is.
+      const restore = await setObjectEnv(
+        chatObjectOf(chat.stub, chat.chat.id),
+        {
+          CONNECT: connectFailing("connectionOwners", Number.POSITIVE_INFINITY)
+            .CONNECT,
+        }
+      );
+      let away: PendingAction[];
+      try {
+        away = await inboxHeld(person);
+      } finally {
+        await restore();
+      }
+      const listed = await inboxHeld(person);
+
+      expect({
+        away: away.map(({ id }) => id),
+        listed: listed.map(({ id, input }) => ({ id, input })),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        away: [],
+        listed: [{ id: held.id, input: held.input }],
+        sent: 0,
+      });
+      await endedAs(person, chat, held, "decline");
     });
   }
 );

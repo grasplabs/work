@@ -390,7 +390,8 @@ const warningFor = async (
  * `waiting`, each with the warning its context calls for (`warningFor`),
  * so the person is warned before confirming what would now go out from
  * there. Each context (and the App or agent in it) is looked up once,
- * however many actions it holds.
+ * however many actions it holds. A chat's is left out once its chat
+ * declined it, or can't check it (`heldChecked`).
  */
 const withWarnings = async (
   env: Env,
@@ -425,12 +426,20 @@ const withWarnings = async (
     }
     return await lookup;
   };
-  return await Promise.all(
+  const shown = await Promise.all(
     waiting.map(async (held) => {
+      // A chat's never shows what the run that held it may no longer
+      // read: declined then, and left out while that can't be checked.
+      try {
+        await heldChecked(env, held, userId);
+      } catch {
+        return [];
+      }
       const warning = await warningNow(held);
-      return warning === undefined ? held : { ...held, warning };
+      return [warning === undefined ? held : { ...held, warning }];
     })
   );
+  return shown.flat();
 };
 
 /**
