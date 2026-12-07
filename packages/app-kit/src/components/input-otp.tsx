@@ -18,6 +18,7 @@ function InputOTP({
         containerClassName
       )}
       spellCheck={false}
+      pushPasswordManagerStrategy="none"
       className={cn("disabled:cursor-not-allowed", className)}
       {...props}
     />
