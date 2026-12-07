@@ -514,3 +514,108 @@ describe("going from page to page", () => {
     expect(asked).toStrictEqual(["apps.overview"]);
   });
 });
+
+/**
+ * The browser's view transitions, as a browser that has them and their
+ * types starts them: each one's types noted, its change made at once.
+ * Reduced motion is on while `reduced()` says so.
+ */
+const browserTransitions = (
+  reduced: () => boolean
+): (readonly string[] | undefined)[] => {
+  const started: (readonly string[] | undefined)[] = [];
+  vi.spyOn(CSS, "supports").mockImplementation(
+    (condition: string) =>
+      condition === "selector(:active-view-transition-type(a))"
+  );
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      // SAFETY: only `matches` is read of a media query list here.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      ({
+        matches: reduced() && query === "(prefers-reduced-motion: reduce)",
+      }) as MediaQueryList
+  );
+  Reflect.set(
+    document,
+    "startViewTransition",
+    (options: { update: () => Promise<void>; types?: string[] }) => {
+      started.push(options.types);
+      const done = options.update();
+      return { updateCallbackDone: done, ready: done, finished: done };
+    }
+  );
+  return started;
+};
+
+/** A chat's start and the Apps page with a search of its own, under the app's router settings. */
+const twoPages = async () => {
+  const top = createRootRoute({ component: Outlet });
+  const router = createRouter({
+    routeTree: top.addChildren([
+      createRoute({
+        getParentRoute: () => top,
+        path: "/",
+        component: () => <p>Chat</p>,
+      }),
+      createRoute({
+        getParentRoute: () => top,
+        path: "/apps",
+        validateSearch: (search: Record<string, unknown>) => ({
+          tab: typeof search.tab === "string" ? search.tab : undefined,
+        }),
+        component: () => <p>Apps</p>,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    ...navigation,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(<RouterProvider router={router} />);
+    await router.load();
+  });
+  await settled();
+  return router;
+};
+
+describe("a page arriving", () => {
+  afterEach(() => {
+    unmounted();
+    Reflect.deleteProperty(document, "startViewTransition");
+    vi.restoreAllMocks();
+  });
+
+  it("fades the first page in on the frame, then each page it goes to, back too, but not a change of search alone, nor anything under reduced motion", async () => {
+    let reduced = false;
+    const started = browserTransitions(() => reduced);
+    const router = await twoPages();
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/apps", search: { tab: "shared" } });
+    });
+    // Back to the Apps page without its search, then back to the chat's start.
+    act(() => {
+      router.history.back();
+    });
+    await settled();
+    act(() => {
+      router.history.back();
+    });
+    await settled();
+    expect(document.body.textContent).toBe("Chat");
+    expect(started).toStrictEqual([["arrive"], [], []]);
+
+    reduced = true;
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await settled();
+    expect(document.body.textContent).toBe("Apps");
+    expect(started).toHaveLength(3);
+  });
+});

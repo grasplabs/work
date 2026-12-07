@@ -1,5 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { AnyRouter } from "@tanstack/react-router";
+import type { AnyRouter, NavigateOptions } from "@tanstack/react-router";
 
 import { hasNotLoaded } from "./load-from-core.tsx";
 
@@ -26,10 +26,35 @@ import { hasNotLoaded } from "./load-from-core.tsx";
 //   router's own 1 s held the last page with no sign the click was seen.
 //   Once shown, the skeleton stays at least 150 ms, so it never flashes,
 //   and holds a page that came just after it no longer than that.
+// - A page arrives softly: each change of page is a view transition
+//   (`defaultViewTransition`), the browser's own cross-fade, on the
+//   motion styles.css gives it. The sidebar and the frame stand alike on
+//   both sides, so only the page is seen to change. The first page, which
+//   replaces the empty frame index.html drew, is of type `arrive`: what
+//   the frame had not drawn (the sidebar's rows, the page) fades in on
+//   it. A change of search or hash alone is no change of page and starts
+//   none; under reduced motion none starts at all. A browser without view
+//   transitions just shows the page.
+const pageTransition: Exclude<
+  NavigateOptions<AnyRouter>["viewTransition"],
+  boolean | undefined
+> = {
+  types: ({ fromLocation, pathChanged }) => {
+    if (
+      !pathChanged ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return false;
+    }
+    return fromLocation === undefined ? ["arrive"] : [];
+  },
+};
+
 export const navigation = {
   defaultPreload: false,
   defaultPendingMs: 250,
   defaultPendingMinMs: 150,
+  defaultViewTransition: pageTransition,
 } as const;
 
 /**
