@@ -503,6 +503,9 @@ export const operationNamesSchema = z.strictObject({
   operations: z.record(z.string(), z.string().nullable()),
 });
 
+const key = (method: string, path: string): string =>
+  `${method} ${shapeOf(path)}`;
+
 /**
  * Holds a connector's tools to the mirror rule, and to the vendor's spec
  * where the connector declares one, or else to the vendor's `names` for
@@ -514,8 +517,6 @@ export const checkMirror = (
   spec?: Spec,
   names?: OperationNames
 ): MirrorProblem[] => {
-  const key = (method: string, path: string): string =>
-    `${method} ${shapeOf(path)}`;
   const byShape = new Map(
     (spec?.operations ?? []).map((operation) => [
       key(operation.method, operation.path),
@@ -523,13 +524,10 @@ export const checkMirror = (
     ])
   );
   const skipped = new Map(
-    (spec?.skipped ?? []).map(({ operation, reason }) => {
-      const space = operation.indexOf(" ");
-      return [
-        key(operation.slice(0, space), operation.slice(space + 1)),
-        reason,
-      ];
-    })
+    (spec?.skipped ?? []).map(({ method, path, reason }) => [
+      key(method, path),
+      reason,
+    ])
   );
   /** Why a route of a tool held to the spec is none of its operations. */
   const missing = (route: DeclaredRoute): string => {

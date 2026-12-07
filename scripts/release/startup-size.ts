@@ -7,8 +7,14 @@
  * https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time);
  * a module behind an `await import()` waits for the request that needs it
  * (apps/core/bundle.ts). Unlike a time, a size measures the same on every
- * machine: a change that pulls more into core's startup fails its pull
- * request here, and says by how much. startup-time.ts times the whole.
+ * machine: a change that pulls more into core's startup fails in the
+ * merge queue here (release-checks in ci.yml), and says by how much.
+ * startup-time.ts times the whole.
+ *
+ * And the JavaScript core imports to answer a request for one of the
+ * frontend's files, checked against `staticFileSizeBudget` the same way:
+ * a first load asks a new copy of core for the page and a hundred-odd
+ * files, each waiting for what it imports.
  *
  * And the JavaScript the app's page loads as it starts, checked against
  * `pageStartupSizeBudget` the same way: every page waits for it, on every
@@ -21,7 +27,7 @@ import { parseArgs } from "node:util";
 import { runInNewContext } from "node:vm";
 
 import { assetKey, moduleKey } from "@grasp-os/shared/release";
-import { parseSync } from "oxc-parser";
+import { parseSync, Visitor } from "oxc-parser";
 import { z } from "zod";
 
 import { verifyRelease } from "./manifest-lib.ts";
@@ -40,15 +46,51 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
 export const startupSizeBudget = 6000;
 
 /**
- * The most JavaScript the app's page may load as it starts, in bytes: it
- * loaded 2,416,159 once the Members page's loading state stopped bringing
- * the data table, with the table library under it (125 KB), into it
- * (December 2026). About 69 KB above that: room for what ordinary changes
- * add to the route tree, yet under 125 KB, so a slip the size of the table
- * library still fails, for the same reason as core's budget above. Change
- * it here, saying why in the pull request.
+ * The most JavaScript core may import to answer a request for one of the
+ * frontend's files, its page or a file its build named, in bytes: what it
+ * imports as it starts, and what its fetch handler imports
+ * (`staticFileModules`). Core answers those without its routes
+ * (apps/core/src/entry.ts, frontend.ts), so a new copy of core answers the
+ * hundred-odd files of a first load without first loading the code of
+ * every route: 633,852 bytes (December 2026), against 5.2 MB when every
+ * request imported the routes. About 65 KB above that: room for what
+ * ordinary changes add to the settings and words it reads, while an
+ * import of any of the routes' modules, which bring hundreds of kilobytes
+ * with them, fails. Change it here, saying why in the pull request.
  */
-export const pageStartupSizeBudget = 2_485_000;
+export const staticFileSizeBudget = 700_000;
+
+/**
+ * The most JavaScript core may import to open a browser's connection
+ * (`/rpc`) before anyone is signed in on it, in bytes (`connectionModules`):
+ * what the sign-in page waits for on every first load, and every new
+ * connection before its first answer. 1,707,988 bytes (December 2026),
+ * against 5,209,086 when a connection loaded every route and every area
+ * of a session with it. About 90 KB above that: room for ordinary changes
+ * to the session check and the starters, while importing a session's
+ * area or a route, each hundreds of kilobytes, fails. Change it here,
+ * saying why in the pull request.
+ */
+export const connectionSizeBudget = 1_800_000;
+
+/**
+ * The most JavaScript the app's page may load as it starts, in bytes: it
+ * loaded 2,154,819 once its start came in a few files rather than a
+ * hundred, each with its own imports and exports (December 2026). About
+ * 70 KB above that: room for what ordinary changes add to the route tree,
+ * yet under 125 KB, so a slip the size of the table library under the
+ * data table still fails, for the same reason as core's budget above.
+ * Change it here, saying why in the pull request.
+ */
+export const pageStartupSizeBudget = 2_225_000;
+
+/**
+ * The most files the app's page may load as it starts: 5 (December 2026),
+ * as the build groups them (apps/web/vite.config.ts), against 116 when
+ * Rolldown gave each set of pages that shares a module a file of its own.
+ * Each is a request through the router and core before anything shows.
+ */
+export const pageStartupFilesBudget = 8;
 
 /** The script index.html runs to preload the page's files (apps/web/boot-preload.ts). */
 const bootPreload = /^\/assets\/boot-preload-[\w-]+\.js$/u;
@@ -131,22 +173,73 @@ const staticImportsOf = (name: string, source: string): string[] => {
 };
 
 /**
- * The JavaScript modules `worker` of `release` imports as it starts, each
- * with its size: its main module's static imports, followed through. An
- * import of a module the release doesn't ship fails: Cloudflare would
- * refuse the upload.
+ * The modules the main module's fetch handler imports (`await import()`
+ * in the value of a `fetch` property of an object it makes: its default
+ * export's), by name. Throws when it finds none: a handler written another
+ * way would otherwise leave the budget counting the startup alone.
  */
-export const startupModules = (
+const fetchImportsOf = (name: string, source: string): string[] => {
+  const { program, module, errors } = parseSync(name, source);
+  const [error] = errors;
+  if (error !== undefined) {
+    throw new Error(`${name} doesn't parse: ${error.message}`);
+  }
+  const handlers: { start: number; end: number }[] = [];
+  new Visitor({
+    Property: ({ key, value }) => {
+      if (key.type === "Identifier" && key.name === "fetch") {
+        handlers.push(value);
+      }
+    },
+  }).visit(program);
+  const imported = module.dynamicImports
+    .filter(({ start }) =>
+      handlers.some((handler) => start >= handler.start && start < handler.end)
+    )
+    .map(({ moduleRequest }) =>
+      z
+        .string()
+        .parse(JSON.parse(source.slice(moduleRequest.start, moduleRequest.end)))
+    )
+    .filter((request) => request.startsWith("./"));
+  if (imported.length === 0) {
+    throw new Error(
+      `${name}'s fetch handler imports no module of its own by name, as an \`await import("./…")\` in a \`fetch\` property of the object it exports: what core imports to answer a request can't be followed (scripts/release/startup-size.ts)`
+    );
+  }
+  return imported;
+};
+
+/**
+ * The JavaScript modules of `worker` of `release` that `starts` import
+ * statically, followed through, each with its size. An import of a
+ * module the release doesn't ship fails: Cloudflare would refuse the
+ * upload.
+ */
+const modulesReached = (
   { manifest, blobs }: VerifiedRelease,
-  worker: string
+  worker: string,
+  starts: (main: string, source: (name: string) => string) => string[]
 ): { name: string; size: number }[] => {
   const entry = manifest.workers[worker];
   if (entry === undefined) {
     throw new Error(`the release has no ${worker}`);
   }
   const modules = new Map(entry.modules.map((module) => [module.name, module]));
+  const source = (name: string): string => {
+    const module = modules.get(name);
+    const bytes =
+      module === undefined ? undefined : blobs.get(moduleKey(module.sha256));
+    if (bytes === undefined) {
+      throw new Error(`the release lacks ${worker}'s ${name}`);
+    }
+    return bytes.toString("utf-8");
+  };
   const reached = new Map<string, number>();
-  const pending = [{ name: entry.mainModule, from: "the release's manifest" }];
+  const pending = starts(entry.mainModule, source).map((name) => ({
+    name: path.posix.normalize(name),
+    from: "the release's manifest",
+  }));
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { name, from } = next;
     const module = modules.get(name);
@@ -157,18 +250,105 @@ export const startupModules = (
       continue;
     }
     reached.set(name, module.size);
-    const bytes = blobs.get(moduleKey(module.sha256));
-    if (bytes === undefined) {
-      throw new Error(`the release lacks ${worker}'s ${name}`);
-    }
-    for (const request of staticImportsOf(name, bytes.toString("utf-8"))) {
+    for (const request of staticImportsOf(name, source(name))) {
       pending.push({ name: path.posix.normalize(request), from: name });
     }
   }
   return [...reached].map(([name, size]) => ({ name, size }));
 };
 
+/**
+ * The JavaScript modules `worker` of `release` imports as it starts, each
+ * with its size: its main module's static imports, followed through.
+ */
+export const startupModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main) => [main]);
+
 const sourceMapSchema = z.object({ sources: z.array(z.string()) });
+
+/**
+ * The modules of `worker` holding each of `sources` (paths from the
+ * repository's root), by their source maps: every one that does. Throws
+ * for a source no module holds: the check would follow nothing.
+ */
+const modulesHolding = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string,
+  sources: readonly string[]
+): string[] => {
+  const maps = (manifest.workers[worker]?.modules ?? []).flatMap(
+    ({ name, type, sha256 }) => {
+      const bytes =
+        type === "sourcemap" ? blobs.get(moduleKey(sha256)) : undefined;
+      const parsed =
+        bytes === undefined
+          ? undefined
+          : sourceMapSchema.safeParse(JSON.parse(bytes.toString("utf-8")));
+      return parsed?.success === true
+        ? [{ module: name.replace(/\.map$/u, ""), held: parsed.data.sources }]
+        : [];
+    }
+  );
+  return sources.flatMap((wanted) => {
+    const holding = maps
+      .filter(({ held }) =>
+        held.some(
+          (source) => source === wanted || source.endsWith(`/${wanted}`)
+        )
+      )
+      .map(({ module }) => module);
+    if (holding.length === 0) {
+      throw new Error(`no module of ${worker}'s holds ${wanted}`);
+    }
+    return holding;
+  });
+};
+
+/**
+ * What a browser's connection (`/rpc`) runs before it opens, past the
+ * fetch handler: its own code, and what each copy of core starts with its
+ * first request past the frontend's files (apps/core/src/entry.ts).
+ */
+const connectionSources = [
+  "apps/core/src/rpc.ts",
+  "apps/core/src/isolate-start.ts",
+];
+
+/**
+ * The JavaScript modules `worker` of `release` imports to open a browser's
+ * connection, each with its size: what it imports to answer one of the
+ * frontend's files, and the modules holding `connectionSources`, with what
+ * those import statically, followed through; never what a signed-in
+ * session reaches, which loads only for one (apps/core/src/rpc.ts).
+ */
+export const connectionModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main, source) => [
+    main,
+    ...fetchImportsOf(main, source(main)),
+    ...modulesHolding(release, worker, connectionSources),
+  ]);
+
+/**
+ * The JavaScript modules `worker` of `release` imports to answer a request
+ * for one of the frontend's files, each with its size: what it imports as
+ * it starts, and the modules its fetch handler imports, with what those
+ * import statically, followed through; never what they import only when
+ * a request needs it (core's routes, apps/core/src/entry.ts).
+ */
+export const staticFileModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main, source) => [
+    main,
+    ...fetchImportsOf(main, source(main)),
+  ]);
 
 /** The package or source folder of a source map's `source`. */
 const placeOf = (source: string): string => {
@@ -236,10 +416,26 @@ if (import.meta.main) {
   console.info(
     `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, in ${atStartup.length} modules, of ${all.toLocaleString("en")} it ships (budget ${startupSizeBudget.toLocaleString("en")}).`
   );
+  const staticFile = staticFileModules(release, "core");
+  const staticFileSize = staticFile.reduce(
+    (sum, module) => sum + module.size,
+    0
+  );
+  console.info(
+    `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, in ${staticFile.length} modules (budget ${staticFileSizeBudget.toLocaleString("en")}).`
+  );
+  const connection = connectionModules(release, "core");
+  const connectionSize = connection.reduce(
+    (sum, module) => sum + module.size,
+    0
+  );
+  console.info(
+    `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, in ${connection.length} modules (budget ${connectionSizeBudget.toLocaleString("en")}).`
+  );
   const page = pageStartupFiles(release, "core");
   const pageSize = page.reduce((sum, file) => sum + file.size, 0);
   console.info(
-    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budget ${pageStartupSizeBudget.toLocaleString("en")}).`
+    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budgets ${pageStartupSizeBudget.toLocaleString("en")} bytes, ${pageStartupFilesBudget} files).`
   );
   const failures: string[] = [];
   if (size > startupSizeBudget) {
@@ -255,6 +451,47 @@ if (import.meta.main) {
       "The largest modules it imports as it starts:",
       ...largest,
       "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it."
+    );
+  }
+  if (staticFileSize > staticFileSizeBudget) {
+    const largest = staticFile
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+      );
+    failures.push(
+      `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, over its budget of ${staticFileSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports for one:",
+      ...largest,
+      "What answers every request (apps/core/src/entry.ts, frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it."
+    );
+  }
+  if (connectionSize > connectionSizeBudget) {
+    const largest = connection
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+      );
+    failures.push(
+      `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, over its budget of ${connectionSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports for one:",
+      ...largest,
+      "A connection's own code (apps/core/src/rpc.ts) and what each copy starts (isolate-start.ts) reach the objects they start and the session check alone: import what a signed-in session uses in session-rpc.ts, which loads only for one."
+    );
+  }
+  if (page.length > pageStartupFilesBudget) {
+    failures.push(
+      `The app's page loads ${page.length} files of JavaScript as it starts, over its budget of ${pageStartupFilesBudget} (scripts/release/startup-size.ts).`,
+      "The files it loads as it starts:",
+      ...page.map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes`
+      ),
+      "Its start comes in the files apps/web/vite.config.ts groups it into (`startChunks`): a module the start runs that no group takes gets a file of its own."
     );
   }
   if (pageSize > pageStartupSizeBudget) {

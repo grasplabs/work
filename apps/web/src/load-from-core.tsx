@@ -1,4 +1,5 @@
 import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -153,6 +154,26 @@ export const orNull = async <T,>(read: () => Promise<T>): Promise<T | null> => {
     return await read();
   } catch {
     return null;
+  }
+};
+
+/**
+ * What `read` answers, or null where core refuses it to the reader's role
+ * (`role.forbidden`): a read a page sends without knowing whether the
+ * reader may have it. Called inside the session's call, so the refusal
+ * never reaches the connection, which would take it for the person's role
+ * changed under the page and ask core who they are again.
+ */
+export const nullIfRefused = async <T,>(
+  read: Promise<T>
+): Promise<T | null> => {
+  try {
+    return await read;
+  } catch (error) {
+    if (roleErrors.codeOf(error) === "role.forbidden") {
+      return null;
+    }
+    throw error;
   }
 };
 

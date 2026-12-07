@@ -2,6 +2,7 @@ import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
 import { provenanceMetaKey } from "@grasp-os/runtime/connector";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,7 +13,6 @@ import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
 } from "../src/audit-drains.ts";
-import { brainOwnExportPath } from "../src/brain-next-exports.ts";
 import {
   addSource,
   erasePerson,
@@ -40,7 +40,7 @@ import {
   mailWithSearch,
   suiteToolsChosen,
 } from "./mail-connection.ts";
-import { acmeTenant, signInConfig } from "./sign-in-config.ts";
+import { acmeTenant, clientOrigin, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -851,7 +851,9 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         change: crypto.randomUUID(),
         text: `Captured ${marker}`,
         readers,
-      }).then(() => "added", String);
+      })
+        .then(() => "added")
+        .catch(String);
 
     await expect(
       Promise.all([
@@ -1081,7 +1083,11 @@ const ownExportOf = async (cookie: string) => {
 const ownExported = async (person: Person): Promise<string> => {
   const started = await routed(brainOwnExportPath, {
     method: "POST",
-    headers: { cookie: person.session, "sec-fetch-site": "same-origin" },
+    headers: {
+      cookie: person.session,
+      origin: clientOrigin,
+      "sec-fetch-site": "same-origin",
+    },
   });
   const { id } = z.object({ id: z.uuid() }).parse(await started.json());
   const store = inJurisdiction(env, env.BRAIN_STORE).getByName(

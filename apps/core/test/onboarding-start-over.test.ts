@@ -4,7 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import worker from "../src/index.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { routed } from "./sign-in.ts";
 
 // The onboarding started over on a local stack (src/onboarding/dev-reset.ts),

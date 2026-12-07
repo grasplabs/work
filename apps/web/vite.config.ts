@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { usualHostProviders } from "@grasp-os/shared/ai-providers";
+import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import {
   frontendDirectives,
   interviewDirectives,
@@ -15,7 +16,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
-import type { Plugin } from "vite-plus";
+import type { Plugin, Rolldown } from "vite-plus";
 
 import { bootPreload } from "./boot-preload.ts";
 import { leanParts } from "./lean-parts.ts";
@@ -73,10 +74,17 @@ const preamble = createHash("sha256")
  */
 const usualHosts = usualHostProviders(process.env.PLATFORM_AI_USUAL_HOSTS);
 
+/**
+ * The Apps' addresses core gives the frames it opens behind this dev
+ * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
+ * `apps.localhost`, at core's own port.
+ */
+const devApps = appsFrameSource("http://*.apps.localhost:8787");
+
 const devPolicy = (origin: string, pathname: string): string => {
   const production = isInterviewPagePath(pathname)
     ? interviewDirectives(origin, usualHosts)
-    : frontendDirectives(origin);
+    : frontendDirectives(origin, devApps);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({
     ...production,
@@ -106,6 +114,89 @@ const devServerPolicy: Plugin = {
       next();
     });
   },
+};
+
+const appFile = (name: string): string =>
+  fileURLToPath(new URL(name, import.meta.url));
+
+/** Every module `roots` import statically, however deep. */
+const importedFrom = (
+  roots: readonly string[],
+  context: Rolldown.ChunkingContext
+): Set<string> => {
+  const seen = new Set<string>();
+  const next = [...roots];
+  for (let id = next.pop(); id !== undefined; id = next.pop()) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      next.push(...(context.getModuleInfo(id)?.importedIds ?? []));
+    }
+  }
+  return seen;
+};
+
+/**
+ * Code we install rather than write: npm's packages, Damsko's source and
+ * the helpers Vite adds (its preload of a dynamic import's files, which
+ * Damsko's lazy parts use too).
+ */
+const installed = /^\0vite\/|[\\/](?:node_modules|packages[\\/]ui)[\\/]/u;
+
+/** What a page outside the app may run, worked out once per chunking. */
+const outsideApp = new WeakMap<Rolldown.ChunkingContext, Set<string>>();
+
+const runsOutsideApp = (
+  id: string,
+  context: Rolldown.ChunkingContext
+): boolean => {
+  let reached = outsideApp.get(context);
+  if (reached === undefined) {
+    reached = importedFrom(
+      [appFile("index.html"), appFile("src/interview-routes.tsx")],
+      context
+    );
+    outsideApp.set(context, reached);
+  }
+  return reached.has(id);
+};
+
+/**
+ * The files a page runs as it starts, as few as the build can make them.
+ * Left to itself, Rolldown gives every set of entries that share a module
+ * a file of its own, and each route's page is such an entry: the app's
+ * start came in 116 files, most a few kilobytes, each a request through
+ * the router and core. Yet everything the app's route tree imports runs
+ * before any page does, so it may as well come together.
+ *
+ * Rolldown tags `$initial` the modules an entry of the build runs, as it
+ * tree-shakes (not what a package's index re-exports that nothing uses),
+ * so the app's route tree is an entry too (`rolldownOptions.input`).
+ * One group sorts those modules into four files, by the name it gives
+ * each: what a page outside the app may run too
+ * (main.tsx's and the interview's), and what only the app's start runs,
+ * each split into what we install and what we write. The installed files
+ * change only when a package does, so a release leaves them in the
+ * browser's cache. Every module no start runs (a page, an editor, the
+ * chat's markdown) stays where Rolldown puts it, loaded when it's needed.
+ *
+ * "Outside the app" follows imports, not use: what the interview can reach
+ * through the UI library's index counts, so the interview loads a few of
+ * the app's components it doesn't run, never the reverse, and the app's
+ * start holds just what it runs. Each module goes to the one file that
+ * takes it (`includeDependenciesRecursively: false`): Rolldown's default
+ * would add every module it imports, through those same indexes.
+ */
+const startChunks: Rolldown.CodeSplittingOptions = {
+  includeDependenciesRecursively: false,
+  groups: [
+    {
+      tags: ["$initial"],
+      name: (id, context) => {
+        const scope = runsOutsideApp(id, context) ? "start" : "app";
+        return installed.test(id) ? `${scope}-installed` : scope;
+      },
+    },
+  ],
 };
 
 export default defineConfig(({ command }) => ({
@@ -191,6 +282,13 @@ export default defineConfig(({ command }) => ({
       file.includes("/@elevenlabs/client/worklets/")
         ? false
         : undefined,
+    rolldownOptions: {
+      input: {
+        index: appFile("index.html"),
+        "app-routes": appFile("src/app-routes.tsx"),
+      },
+      output: { codeSplitting: startChunks },
+    },
   },
   test: {
     setupFiles: ["./src/test-setup.ts"],
@@ -202,10 +300,6 @@ export default defineConfig(({ command }) => ({
       // (/api/transcription) is one, and without `ws` it never opens here.
       "/api": { target: "http://localhost:8787", ws: true },
       "/rpc": { target: "ws://localhost:8787", ws: true },
-      // The document pages run in, with its own policy, and the modules
-      // it runs (core's page-frame.ts).
-      "/page-frame": "http://localhost:8787",
-      "/page-modules": "http://localhost:8787",
       // The SDK docs, which core's build adds to its static files.
       "/docs": "http://localhost:8787",
     },

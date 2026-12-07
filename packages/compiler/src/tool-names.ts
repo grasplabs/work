@@ -6,6 +6,8 @@ import {
 import type { DeclaredMail, RuledRoute } from "@grasp-os/runtime/connector";
 import { isImplicitAction } from "@grasp-os/runtime/host";
 
+import { shortened } from "./shortened.ts";
+
 // How a connector's tool is named: from its route, never by choice (the
 // mirror rule, GRA-2319). A tool is one route of the vendor's API, and its
 // name follows from that route, so two connectors for one API, written
@@ -266,12 +268,12 @@ export const routeName = (
   );
   const rest = route.segments;
   if (family.length === 0) {
-    return { problem: `${route.path} names no collection.` };
+    return { problem: `${shortened(route.path)} names no collection.` };
   }
   const unnamed = family.find((part) => !isNamePart(part));
   if (unnamed !== undefined) {
     return {
-      problem: `The segment ${JSON.stringify(unnamed)} of ${route.path} can't be part of a tool's name.`,
+      problem: `The segment ${JSON.stringify(shortened(unnamed))} of ${shortened(route.path)} can't be part of a tool's name.`,
     };
   }
   const last = rest.at(-1);

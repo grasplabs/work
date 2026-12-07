@@ -325,6 +325,7 @@ describe("the platform's programs on the sandbox host", () => {
     ["type checker", "type-checker", "/checker.js"],
     ["Ultracite's lint", "ultracite", "/ultracite.js"],
     ["package builder", "package-builder", "/package-builder.js"],
+    ["spec reader", "spec-reader", "/spec-reader.js"],
   ] as const)(
     "run the %s with no bindings and no network",
     async (_case, program, path) => {

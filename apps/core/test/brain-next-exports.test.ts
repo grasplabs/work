@@ -1,14 +1,15 @@
-import { brainExportErrors } from "@grasp-os/shared/brain-exports";
-import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
-
 import {
+  brainExportErrors,
   brainExportsPath,
   brainOwnExportPath,
   brainRestorePath,
-} from "../src/brain-next-exports.ts";
+} from "@grasp-os/shared/brain-exports";
+import { errorPayloadSchema } from "@grasp-os/shared/errors";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { z } from "zod";
+
 import {
   chatSource,
   chatTurnSource,
@@ -17,15 +18,17 @@ import {
 import {
   addSource,
   erasePerson,
+  eraseSource,
   readSourceVersionAs,
   workBrain,
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
-import { ownAlarmRun } from "./brain-worked.ts";
+import { brainWorkedNow, ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
   routed,
@@ -41,23 +44,42 @@ import {
 
 const idp = mockIdp();
 
-/** A request of core's own page, signed in on `cookie`. */
+/**
+ * A request of core's own page, signed in on `cookie`; `site` and
+ * `origin` as another browser or page sends them, null for none.
+ */
 const request = async (
   cookie: string,
   path: string,
-  init: { method?: string; body?: unknown; site?: string } = {}
-): Promise<Response> =>
-  await routed(path, {
+  init: {
+    method?: string;
+    body?: unknown;
+    site?: string | null;
+    origin?: string | null;
+  } = {}
+): Promise<Response> => {
+  const site = init.site === undefined ? "same-origin" : init.site;
+  const origin = init.origin === undefined ? clientOrigin : init.origin;
+  return await routed(path, {
     method: init.method ?? "GET",
     headers: {
       cookie,
-      "sec-fetch-site": init.site ?? "same-origin",
+      ...(site === null ? {} : { "sec-fetch-site": site }),
+      ...(origin === null ? {} : { origin }),
       ...(init.body === undefined
         ? {}
         : { "content-type": "application/json" }),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
+};
+
+/**
+ * Another client's site under the same domain: the same site to a
+ * browser, which sends it the session cookie and may send no
+ * `Sec-Fetch-Site`.
+ */
+const siblingOrigin = "https://other-client.grasp.test";
 
 /** The R2 calls the Brain's store makes, passed through. */
 const r2Calls = ["get", "head", "put", "delete", "list"] as const;
@@ -132,6 +154,20 @@ const queryOf = (id: string, file?: string): string =>
     ...(file === undefined ? {} : { file }),
   }).toString()}`;
 
+/** What a download's headers say of how the browser takes it. */
+const downloadHeaders = (response: Response) => ({
+  attachment:
+    response.headers.get("content-disposition")?.startsWith("attachment;") ??
+    false,
+  resourcePolicy: response.headers.get("cross-origin-resource-policy"),
+});
+
+/**
+ * A file saved, never shown, that no page of another site reads, as every
+ * file core sends (security-headers.ts).
+ */
+const asDownloaded = { attachment: true, resourcePolicy: "same-origin" };
+
 /**
  * Ticks the shared store until export `id` is written, then reads every
  * file of it on `cookie`.
@@ -145,13 +181,27 @@ const writtenFiles = async (cookie: string, id: string): Promise<string[]> => {
   for (const file of status.files) {
     // oxlint-disable-next-line no-await-in-loop -- one file at a time
     const downloaded = await request(cookie, queryOf(id, file));
-    expect(downloaded.headers.get("content-disposition")).toMatch(
-      /^attachment;/u
-    );
+    expect(downloadHeaders(downloaded)).toStrictEqual(asDownloaded);
     // oxlint-disable-next-line no-await-in-loop -- one file at a time
     bodies.push(await downloaded.text());
   }
   return bodies;
+};
+
+/**
+ * Adds `text` to the shared store, for a team, until the test ends: then
+ * erased, and the erasure carried through, so the shared store holds
+ * nothing of it for the next test (a restore goes only into a store that
+ * holds nothing but Grasp's own skills).
+ */
+const sharedSourceUntilDone = async (text: string): Promise<void> => {
+  const source = { producer: "upload", id: crypto.randomUUID() } as const;
+  const readers = { kind: "team", teamId: crypto.randomUUID() } as const;
+  await addSource(env, { source, change: "1", text, readers });
+  onTestFinished(async () => {
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    await brainWorkedNow();
+  });
 };
 
 describe(
@@ -176,6 +226,17 @@ describe(
           ...startCompany,
           site: "cross-site",
         }),
+        // A browser that marks no request's site: by its `Origin` alone.
+        request(admin.session, brainExportsPath, {
+          ...startCompany,
+          site: null,
+          origin: siblingOrigin,
+        }),
+        request(admin.session, brainRestorePath, {
+          ...restore,
+          site: null,
+          origin: null,
+        }),
         request(member.session, brainRestorePath, restore),
         // Staff's restore of an export no one made, as the admin's below.
         request(staff, brainRestorePath, restore),
@@ -189,12 +250,55 @@ describe(
       ]);
 
       expect(statuses.map(({ status }) => status)).toStrictEqual([
-        403, 401, 403, 403, 409, 403, 409,
+        403, 401, 403, 403, 403, 403, 409, 403, 409,
       ]);
     });
 
-    // Run before anything is added to the shared store: a restore goes
-    // only into one that holds nothing but Grasp's own skills.
+    it("refuses a restore's body larger than a restore sends, reading no further", async () => {
+      const admin = await signedInWithRole(idp, "admin");
+      // A body far larger than a restore's, a piece at a time as core
+      // reads, and how much of it core read.
+      const piece = new TextEncoder().encode(" ".repeat(1024));
+      const read = { bytes: 0 };
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull: (controller) => {
+            if (read.bytes >= 4096 * piece.byteLength) {
+              controller.close();
+              return;
+            }
+            read.bytes += piece.byteLength;
+            controller.enqueue(piece);
+          },
+        },
+        { highWaterMark: 0 }
+      );
+      const response = await routed(brainRestorePath, {
+        method: "POST",
+        headers: {
+          cookie: admin.session,
+          origin: clientOrigin,
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
+        body,
+      });
+      const payload = errorPayloadSchema.parse(await response.json());
+      // A restore's body is at most 1 KiB: core reads that and one piece
+      // more, to know it is larger, and no further.
+      expect({
+        status: response.status,
+        code: payload.code,
+        readPastLimit: read.bytes > 1024 + piece.byteLength,
+      }).toStrictEqual({
+        status: 413,
+        code: "request.too_large",
+        readPastLimit: false,
+      });
+    });
+
+    // A restore goes only into a store that holds nothing but Grasp's own
+    // skills: every other test erases what it adds to the shared store.
     it("starts no restore when Grasp's own skills could not be installed first, on record as failed, and starts it once they can be (threat 9)", async () => {
       const admin = await signedInWithRole(idp, "admin");
       const id = await start(admin.session);
@@ -259,12 +363,7 @@ describe(
       const member = await signedInWithRole(idp, "user");
       const shared = `shared${crypto.randomUUID().replaceAll("-", "")}`;
       const theirs = `theirs${crypto.randomUUID().replaceAll("-", "")}`;
-      await addSource(env, {
-        source: { producer: "upload", id: crypto.randomUUID() },
-        change: "1",
-        text: `The company's ${shared}`,
-        readers: { kind: "team", teamId: crypto.randomUUID() },
-      });
+      await sharedSourceUntilDone(`The company's ${shared}`);
       await addSource(env, {
         source: { producer: "upload", id: crypto.randomUUID() },
         change: "1",
@@ -465,12 +564,7 @@ describe(
         text: `My own ${marker}`,
         readers: { kind: "owner", personId: member.userId },
       });
-      await addSource(env, {
-        source: { producer: "upload", id: crypto.randomUUID() },
-        change: "1",
-        text: `The company's ${company}`,
-        readers: { kind: "team", teamId: crypto.randomUUID() },
-      });
+      await sharedSourceUntilDone(`The company's ${company}`);
 
       let id = "";
       let bodies: string[] = [];
@@ -481,9 +575,7 @@ describe(
         for (const file of status?.files ?? []) {
           // oxlint-disable-next-line no-await-in-loop -- one file at a time
           const downloaded = await request(member.session, ownFileOf(id, file));
-          expect(downloaded.headers.get("content-disposition")).toMatch(
-            /^attachment;/u
-          );
+          expect(downloadHeaders(downloaded)).toStrictEqual(asDownloaded);
           // oxlint-disable-next-line no-await-in-loop -- one file at a time
           bodies.push(await downloaded.text());
         }
@@ -508,6 +600,11 @@ describe(
           method: "POST",
           site: "cross-site",
         }),
+        request(member.session, brainOwnExportPath, {
+          method: "POST",
+          site: null,
+          origin: siblingOrigin,
+        }),
       ]);
 
       expect({
@@ -526,7 +623,7 @@ describe(
         company: false,
         adminSees: null,
         // Staff as an admin: their own export (none), and not found.
-        others: [404, 404, 404, 200, 404, 401, 403, 403],
+        others: [404, 404, 404, 200, 404, 401, 403, 403, 403],
         actions: [
           "brain.export.asked",
           "brain.export.answered",

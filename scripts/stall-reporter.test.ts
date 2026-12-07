@@ -311,7 +311,9 @@ describe("a test past its timeout", () => {
     const { reporter, written, state } = ending();
     const builds = file("package-builds");
     const done = test(builds, "builds", { timeout: 20 });
+
     test(builds, "spins forever", { timeout: 20 });
+
     reporter.onTestRunStart();
     reporter.onTestModuleCollected(builds);
     reporter.onTestCaseReady(done);
@@ -358,7 +360,9 @@ describe("a test past its timeout", () => {
     const { reporter, written, state } = ending(0.2);
     const builds = file("package-builds");
     const done = test(builds, "builds", { timeout: 20 });
+
     test(builds, "resolves", { timeout: 20 });
+
     reporter.onTestRunStart();
     reporter.onTestModuleCollected(builds);
     reporter.onTestCaseReady(done);

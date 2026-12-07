@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 
 // The onboarding's own log, as its store keeps it: what happened, who did
 // it (`staff:<email>`, `person:<id>`, `interviewee`, or Grasp itself),

@@ -72,6 +72,9 @@ interface AnchorValue {
 }
 const AnchorContext = createContext<AnchorValue | null>(null);
 
+/** Whether a part stands in a popover's panel, which is a surface already: a Command draws none. */
+export const InPopoverContext = createContext(false);
+
 // Every prop is documented once, where it is first declared; the props on the docs page are read
 // from the types below, so they cannot drift from what the code accepts.
 
@@ -323,8 +326,16 @@ const styles = stylex.create({
     alignContent: "start",
     rowGap: ROW,
     minHeight: 0,
-    padding: space.popoverPadding,
-    scrollPaddingBlock: space.popoverPadding,
+    // A Command fills the panel edge to edge, its search row's line across it, as shadcn's
+    // combobox (a Popover with no padding round a Command).
+    padding: {
+      default: space.popoverPadding,
+      ':has(> [data-slot="command"])': 0,
+    },
+    scrollPaddingBlock: {
+      default: space.popoverPadding,
+      ':has(> [data-slot="command"])': 0,
+    },
     overflowX: "hidden",
     overflowY: "auto",
     overscrollBehavior: "contain",
@@ -479,7 +490,7 @@ export const PopoverContent = ({
         aria-labelledby={scrolls ? title : undefined}
         {...stylex.props(styles.body, scrollbarHidden)}
       >
-        {children}
+        <InPopoverContext value>{children}</InPopoverContext>
       </div>
     </ContentPrimitive>
   );

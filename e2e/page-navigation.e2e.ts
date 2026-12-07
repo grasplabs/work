@@ -142,6 +142,50 @@ test("a new version made current switches a clean page at once, and asks an edit
   ).toHaveCount(0);
 });
 
+test("Reload asks first, as leaving does, while the page holds unsaved edits: staying keeps them, leaving starts it afresh, and a clean page reloads at once", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("pageNavigation");
+  const app = await newApp(navigationFiles());
+  // The team's version in its builder's workspace: the App's own page,
+  // guarded as anyone's who uses it, whose Reload goes through the same
+  // frame as the live App's bar (app-page.tsx).
+  const page = await pageOf(builder);
+  await page.goto(`/apps/${app}?env=live`);
+  const team = page.getByRole("region", { name: /, as your team sees it$/u });
+  const frame = team.frameLocator('iframe[title="App"]');
+  const controls = page.getByRole("group", { name: "Preview" });
+  await controls.getByRole("button", { name: /^Page: /u }).click();
+  await page
+    .getByRole("combobox", { name: "Find a page or type its address" })
+    .fill("/notes/n42");
+  await page.getByRole("option", { name: /^Go to /u }).click();
+  await frame.getByLabel("Title").fill("Groceries", { timeout: 20_000 });
+  const ask = page.getByRole("alertdialog", { name: "Leave this page?" });
+  const reload = controls.getByRole("button", { name: "Reload" });
+
+  // Asked; staying keeps the frame and what it holds.
+  await reload.click();
+  await expect(ask).toBeVisible();
+  await ask.getByRole("button", { name: "Stay" }).click();
+  await expect(ask).toBeHidden();
+  await expect(frame.getByLabel("Title")).toHaveValue("Groceries");
+
+  // Asked again; leaving starts it afresh, where it was, with nothing kept.
+  await reload.click();
+  await ask.getByRole("button", { name: "Leave" }).click();
+  await expect(frame.getByLabel("Title")).toHaveValue("", { timeout: 20_000 });
+
+  // Nothing unsaved: Reload starts it afresh at once, asking nothing.
+  const address = async (): Promise<string | null> =>
+    await team.locator('iframe[title="App"]').getAttribute("src");
+  const before = await address();
+  await reload.click();
+  await expect.poll(address, { timeout: 20_000 }).not.toBe(before);
+  await expect(ask).toHaveCount(0);
+  await expect(frame.getByLabel("Title")).toBeVisible({ timeout: 20_000 });
+});
+
 test("pages that navigate as they mount, with no act of the person's, add nothing to the history: back leaves the App", async ({
   pageOf,
 }) => {

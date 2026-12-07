@@ -77,6 +77,14 @@ interface __BaseEnv_Env {
    */
   MODEL_STREAM_CEILING_MS?: string;
   /**
+   * Where the Apps' addresses are (src/app-addresses.ts): the origin every
+   * App's is made from, `*` standing for its label
+   * (@grasp-os/shared/app-addresses), such as
+   * `https://*-acme.graspusercontent.com`, as the admin deploys it, or an
+   * install's own `https://*.apps.example.com`. Unset, no App opens.
+   */
+  APPS_ORIGIN?: string;
+  /**
    * `cloudflare` where core runs on Cloudflare's runtime, which enforces
    * Code Mode's CPU limit; anything else, unset included, is taken as a
    * runtime that doesn't (src/code-mode.ts). Tests, local development and
@@ -225,7 +233,7 @@ interface __BaseEnv_Env {
  * Vite and in `vp run dev` (`--define` in package.json's `dev:start`),
  * `false` in wrangler.jsonc's `define`, which every release bundles with.
  * Code behind it is gone from a release (esbuild drops the dead branch;
- * apps/core/dev-shortcuts.bundle.test.ts checks it), so a local stack's
+ * apps/core/dev-shortcuts.bundle.node.test.ts checks it), so a local stack's
  * shortcuts can't be switched on in a deployment by setting a variable.
  */
 interface ImportMetaEnv {

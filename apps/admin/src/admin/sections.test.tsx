@@ -45,6 +45,7 @@ const sectionAnswers: Answers = {
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
+  fetchMonitoring: null,
   fetchOrganizationTrail: [],
   fetchBrainReport: null,
 };
@@ -126,8 +127,13 @@ const unread = (
   error,
 });
 
-/** Every section but the Setup, the admin's own record, read whatever its core does. */
-const coreSections = orgSections.filter((each) => each !== "setup");
+/**
+ * Every section but the Setup, the admin's own record, and Monitoring,
+ * Cloudflare's: both read whatever its core does.
+ */
+const coreSections = orgSections.filter(
+  (each) => each !== "setup" && each !== "monitoring"
+);
 
 const downRow = gridRow({ id: "down", name: "Down" });
 const downAdmin = unread(downRow, "timeout");
@@ -446,6 +452,12 @@ describe("an organization's sections without its core", () => {
       expect(main()).toContain(says);
     }
   );
+
+  it("opens the Monitoring of an organization whose core didn't answer: Cloudflare's figures, read whatever its core does", async () => {
+    const { main } = await openAt(downRow, downAdmin, "/monitoring");
+
+    expect(main()).toContain("Cloudflare’s own figures");
+  });
 
   /** Back, being taken back, as the deployer's grid has it: no release, no rollout. */
   const returning = gridRow({

@@ -12,7 +12,12 @@ import {
   verifyRelease,
   writeRelease,
 } from "./manifest-lib.ts";
-import { pageStartupFiles, startupModules } from "./startup-size.ts";
+import {
+  connectionModules,
+  pageStartupFiles,
+  startupModules,
+  staticFileModules,
+} from "./startup-size.ts";
 
 describe("what core imports as it starts", () => {
   let dir = "";
@@ -79,6 +84,219 @@ describe("what core imports as it starts", () => {
       ["chunk-A.js", "chunk-C.js", "chunk-D.js", "chunk-E.js", "index.js"].map(
         (name) => ({ name, size: sizes.get(name) })
       )
+    );
+  });
+
+  it("to answer one of the frontend's files, is that and what its fetch handler imports, followed through, never what an object's or another handler's code imports, nor what the handler's code imports only when a request needs it", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    const sizes = new Map<string, number>();
+    const write = (name: string, source: string): void => {
+      writeFileSync(path.join(bundle, name), source);
+      sizes.set(name, Buffer.byteLength(source));
+    };
+    write(
+      "index.js",
+      [
+        'import { a } from "./chunk-A.js";',
+        'export class Object { async fetch() { return (await import("./chunk-O.js")).o; } }',
+        "const handlers = {",
+        '  fetch: async (request) => (await import("./chunk-F.js")).answer(request, a),',
+        '  email: async () => (await import("./chunk-M.js")).m,',
+        "};",
+        "export { handlers as default };",
+        "",
+      ].join("\n")
+    );
+    write("chunk-A.js", "export const a = 1;\n");
+    write(
+      "chunk-F.js",
+      [
+        'import { g } from "./chunk-G.js";',
+        'export const answer = async (request, a) => request.url === "/" ? g + a : (await import("./chunk-R.js")).r;',
+        "",
+      ].join("\n")
+    );
+    write("chunk-G.js", "export const g = 2;\n");
+    write("chunk-R.js", `export const r = "${"r".repeat(1000)}";\n`);
+    write("chunk-O.js", `export const o = "${"o".repeat(1000)}";\n`);
+    write("chunk-M.js", `export const m = "${"m".repeat(1000)}";\n`);
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    expect(
+      staticFileModules(await verifyRelease(out), "core").toSorted((x, y) =>
+        x.name.localeCompare(y.name)
+      )
+    ).toStrictEqual(
+      ["chunk-A.js", "chunk-F.js", "chunk-G.js", "index.js"].map((name) => ({
+        name,
+        size: sizes.get(name),
+      }))
+    );
+  });
+
+  it("to open a connection, is what a frontend's file needs and the modules holding the connection's code and what each copy starts, followed through, never what a signed-in session or a route needs", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    const sizes = new Map<string, number>();
+    const write = (name: string, source: string): void => {
+      writeFileSync(path.join(bundle, name), source);
+      sizes.set(name, Buffer.byteLength(source));
+    };
+    const map = (name: string, source: string): void => {
+      writeFileSync(
+        path.join(bundle, `${name}.map`),
+        JSON.stringify({
+          version: 3,
+          sources: [source],
+          sourcesContent: [""],
+          mappings: "",
+        })
+      );
+    };
+    write(
+      "index.js",
+      'export default { fetch: async (request) => (await import("./chunk-E.js")).handle(request) };\n'
+    );
+    write(
+      "chunk-E.js",
+      [
+        "export const handle = async (request) =>",
+        '  request.url.endsWith("/rpc")',
+        '    ? (await import("./chunk-R.js")).open(await import("./chunk-I.js"))',
+        '    : (await import("./chunk-T.js")).route(request);',
+        "",
+      ].join("\n")
+    );
+    write(
+      "chunk-R.js",
+      'import { c } from "./chunk-C.js";\nexport const open = async () => (await import("./chunk-S.js")).s + c;\n'
+    );
+    map("chunk-R.js", "../../apps/core/src/rpc.ts");
+    // A second module holding some of the same source: followed too.
+    write("chunk-Q.js", "export const q = 3;\n");
+    map("chunk-Q.js", "../../apps/core/src/rpc.ts");
+    write("chunk-C.js", "export const c = 1;\n");
+    write("chunk-I.js", "export const i = 2;\n");
+    map("chunk-I.js", "../../apps/core/src/isolate-start.ts");
+    write("chunk-S.js", `export const s = "${"s".repeat(1000)}";\n`);
+    write("chunk-T.js", `export const route = () => "${"t".repeat(1000)}";\n`);
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    expect(
+      connectionModules(await verifyRelease(out), "core").toSorted((x, y) =>
+        x.name.localeCompare(y.name)
+      )
+    ).toStrictEqual(
+      [
+        "chunk-C.js",
+        "chunk-E.js",
+        "chunk-I.js",
+        "chunk-Q.js",
+        "chunk-R.js",
+        "index.js",
+      ].map((name) => ({ name, size: sizes.get(name) }))
+    );
+  });
+
+  it("fails when no module holds the connection's code, rather than count less", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      'export default { fetch: async () => (await import("./chunk-E.js")).e };\n'
+    );
+    writeFileSync(path.join(bundle, "chunk-E.js"), "export const e = 1;\n");
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => connectionModules(release, "core")).toThrow(
+      "no module of core's holds apps/core/src/rpc.ts"
+    );
+  });
+
+  it("fails when the fetch handler imports nothing it can follow, rather than count the startup alone", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      [
+        'import { a } from "./chunk-A.js";',
+        'const fetch = async (request) => (await import("./chunk-F.js")).answer(request, a);',
+        "export default { fetch };",
+        "",
+      ].join("\n")
+    );
+    writeFileSync(path.join(bundle, "chunk-A.js"), "export const a = 1;\n");
+    writeFileSync(
+      path.join(bundle, "chunk-F.js"),
+      "export const answer = () => new Response();\n"
+    );
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => staticFileModules(release, "core")).toThrow(
+      "index.js's fetch handler imports no module of its own by name"
     );
   });
 

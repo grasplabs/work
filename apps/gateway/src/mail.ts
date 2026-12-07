@@ -3,6 +3,7 @@ import { mailError, mailOf } from "@grasp-os/mail/sender";
 import { clientIdPattern } from "@grasp-os/shared/client-secrets";
 import { log } from "@grasp-os/shared/log";
 import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { quotaOf } from "./mail-quota.ts";
@@ -107,7 +108,9 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
         organization,
         messageId: sent.messageId,
       });
-      return sent;
+      // As data: with Email Sending's disposer on it, it would hold this
+      // call open until core let go of it.
+      return releasedAnswer(sent);
     } catch (error) {
       // Answered in one shape whatever threw it: a fresh error with the
       // code as its own property, which crosses the binding back to core.

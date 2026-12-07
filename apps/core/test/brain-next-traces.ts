@@ -77,7 +77,7 @@ export const objectsHolding = async (
   marks: readonly string[]
 ): Promise<string[]> => {
   const holding: string[] = [];
-  let cursor: string | undefined = undefined;
+  let cursor: string | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- one page after another
     const listed: R2Objects = await env.BRAIN_OBJECTS.list(
@@ -199,7 +199,7 @@ export const hashOf = async (text: string): Promise<string> =>
 export const ledgerOf = async (id: string): Promise<string[]> => {
   const subject = await hashOf(id);
   const keys: string[] = [];
-  let cursor: string | undefined = undefined;
+  let cursor: string | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- one page after another
     const listed: R2Objects = await env.BRAIN_OBJECTS.list({

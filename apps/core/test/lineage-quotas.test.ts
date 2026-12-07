@@ -79,13 +79,12 @@ const limitSchema = z.object({
 
 /** What `promise` was refused with, at a lineage's limit; or "ok". */
 const limitOf = async (promise: Promise<unknown>) =>
-  await promise.then(
-    () => "ok",
-    (error: unknown) => {
+  await promise
+    .then(() => "ok")
+    .catch((error: unknown) => {
       const { code, details } = limitSchema.parse(error);
       return { code, ...details };
-    }
-  );
+    });
 
 const receiptSchema = z.object({
   key: z.string(),
@@ -121,6 +120,18 @@ const parentAt = (root: string, depth: number) =>
   depth === 0
     ? { id: root, rootRunId: null, depth }
     : { id: crypto.randomUUID(), rootRunId: root, depth };
+
+/** Attempt `number` of a step, `failedAttempts` of those before it failed, as the engine tells it. */
+const attempt = (key: string, number: number, failedAttempts: number) => ({
+  ...attemptOf(key),
+  number,
+  failedAttempts,
+});
+
+const step = (ordinal: number) => ({
+  ...attemptOf(`step-${ordinal}`),
+  ordinal,
+});
 
 describe("run lineage quotas", { timeout: 90_000 }, () => {
   it("nest a lineage no deeper than its levels, and start no more runs under its root than it may, however many start at once", async () => {
@@ -201,12 +212,6 @@ describe("run lineage quotas", { timeout: 90_000 }, () => {
 
   it("try a step no more often than its failed attempts allow as the limit is then, an attempt cut off not counted", async () => {
     const { owner, end } = await liveLineage(await signedIn("builder"));
-    /** Attempt `number` of a step, `failedAttempts` of those before it failed, as the engine tells it. */
-    const attempt = (key: string, number: number, failedAttempts: number) => ({
-      ...attemptOf(key),
-      number,
-      failedAttempts,
-    });
     /** That attempt, admitted and settled as having run. */
     const ran = async (key: string, number: number, failedAttempts: number) => {
       const admission = await admitAttempt(
@@ -254,10 +259,6 @@ describe("run lineage quotas", { timeout: 90_000 }, () => {
 
   it("count only a run's own steps against the allowance as it is then", async () => {
     const { owner, end } = await liveLineage(await signedIn("builder"));
-    const step = (ordinal: number) => ({
-      ...attemptOf(`step-${ordinal}`),
-      ordinal,
-    });
 
     const result = await withQuotas({ workflowSteps: 1 }, async () => ({
       first: await outcome(admitAttempt(env, owner, step(1))),
@@ -307,10 +308,9 @@ describe("run lineage quotas", { timeout: 90_000 }, () => {
             await outcome(admitAttempt(env, owner, attemptOf(`k${index}`)))
         )
       );
-      const busy = await admitAttempt(env, owner, attemptOf("late")).then(
-        () => null,
-        (error: unknown) => refusalSchema.parse(error)
-      );
+      const busy = await admitAttempt(env, owner, attemptOf("late"))
+        .then(() => null)
+        .catch((error: unknown) => refusalSchema.parse(error));
       // The first attempt admitted again: it holds once, so it is in.
       const admitted = racing.indexOf("ok");
       const again = await outcome(
@@ -388,10 +388,9 @@ describe("run lineage quotas", { timeout: 90_000 }, () => {
       )
         .bind(owner.run)
         .run();
-      const refusal = await admitAttempt(env, owner, attemptOf("waiting")).then(
-        () => null,
-        (error: unknown) => refusalSchema.parse(error)
-      );
+      const refusal = await admitAttempt(env, owner, attemptOf("waiting"))
+        .then(() => null)
+        .catch((error: unknown) => refusalSchema.parse(error));
       return refusal?.details.retryAfterSeconds ?? 0;
     });
     await end();

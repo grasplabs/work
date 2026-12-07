@@ -133,7 +133,7 @@ const hostCallingLater = (afterMs: number): Fetcher => {
       }
       const { 0: client, 1: server } = new WebSocketPair();
       server.accept();
-      void new RpcSession(new WebSocketTransport(server), main);
+      const _session = new RpcSession(new WebSocketTransport(server), main);
       return new Response(null, {
         status: 101,
         webSocket: client,
@@ -237,7 +237,7 @@ const hostFailing = (said: Said) => {
       }
       const { 0: client, 1: server } = new WebSocketPair();
       server.accept();
-      void new RpcSession(new WebSocketTransport(server), main);
+      const _session = new RpcSession(new WebSocketTransport(server), main);
       return new Response(null, {
         status: 101,
         webSocket: client,

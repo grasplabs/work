@@ -62,7 +62,7 @@ describe("a recording that carries the credential", () => {
   it("is refused when base64 carries it at the end of a part-filled group", () => {
     // 20 bytes: the last group holds two, unpadded.
     const answer = JSON.stringify({
-      token: btoa(`x${credential}`).replace(/=+$/u, ""),
+      token: btoa(`x${credential}`).replace(/[=]+$/u, ""),
     });
     expect(() =>
       recordedFixtures(

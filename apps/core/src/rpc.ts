@@ -32,7 +32,7 @@ import {
   sessionRecheckMs,
 } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { SessionRpc } from "./session-rpc.ts";
+import type { SessionRpc } from "./session-rpc.ts";
 import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
@@ -85,8 +85,19 @@ export const toClientError = (
 ): Error | undefined =>
   isExpectedError(error) ? undefined : toOpaqueError(error, { requestId });
 
-/** The close code a connection gets when its session ends. */
+/**
+ * The close code a connection gets when its session ends before its time:
+ * signed out, here or elsewhere, revoked, removed.
+ */
 export const sessionEndedCloseCode = 4401;
+
+/**
+ * The close code a connection gets when its session ran its fixed length
+ * (auth/auth.ts `sessionLifetimeMs`): the page keeps what the person typed
+ * and didn't send, for them to find once they sign in again (the web's
+ * core-connection.ts). A session ended before then never gets it.
+ */
+export const sessionExpiredCloseCode = 4410;
 
 /**
  * The close code a connection gets when its session couldn't be read as a
@@ -194,10 +205,14 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * - A telling forged, late or twice: it only makes the connection read;
  *   its own session decides.
  */
-const sessionApi = (
+const sessionApi = async (
   { env, headers, connectedAs, sessionId, expiresAt }: ConnectionSession,
   server: WebSocket
-): SessionRpc => {
+): Promise<SessionRpc> => {
+  // What a session reaches loads only for a connection signed in, not for
+  // the sign-in page's; first, so that what follows sets up at once, before
+  // the socket can close or the session end.
+  const { SessionRpc } = await import("./session-rpc.ts");
   /**
    * Whether the connection is open and belongs to the request running
    * now. A timer runs in the request that set it, but a clock something
@@ -212,8 +227,19 @@ const sessionApi = (
       return false;
     }
   };
+  /**
+   * Closes the connection as its session ended: as run out once its time
+   * has come, whichever way it was found (the timer below, or a reading
+   * that finds it gone), and as ended before its time otherwise. Its time
+   * is core's own clock against the session's own end, so no skew.
+   */
   const close = (): void => {
-    if (openHere()) {
+    if (!openHere()) {
+      return;
+    }
+    if (Date.now() >= expiresAt.getTime()) {
+      server.close(sessionExpiredCloseCode, "Session expired");
+    } else {
       server.close(sessionEndedCloseCode, "Session ended");
     }
   };
@@ -376,9 +402,13 @@ const browserConnection = async (
   headers: Headers,
   server: WebSocket
 ): Promise<{ api: CoreRpc; signedIn: boolean }> => {
-  const signedIn = await connectionSession(env, headers);
+  // No cookie, no session to read: the sign-in page's connection reads
+  // none, nor loads what reading one takes (auth/auth.ts, its SSO plugin).
+  const signedIn = headers.has("cookie")
+    ? await connectionSession(env, headers)
+    : undefined;
   const session = signedIn
-    ? sessionApi(
+    ? await sessionApi(
         {
           env,
           headers,
@@ -465,7 +495,7 @@ export const serveRpc = (
   );
   // The session runs itself from its read loop; the socket and the
   // transport keep it reachable for as long as the connection is open.
-  const connection = new RpcSession(transport, api, {
+  const _connection = new RpcSession(transport, api, {
     limits: {
       maxDepth: pageLimits.rpc.maxDepth,
       maxBigIntDigits: pageLimits.rpc.maxBigIntDigits,
@@ -493,7 +523,6 @@ export const serveRpc = (
       return sent;
     },
   });
-  void connection;
 };
 
 /**
@@ -532,8 +561,12 @@ export const rpcResponse = async (
     );
   }
 
+  // Only the upgrade's cookie, and none if it is blank: a connection with
+  // no cookie reads no session (`browserConnection`).
   const cookie = request.headers.get("Cookie");
-  const headers = new Headers(cookie === null ? {} : { cookie });
+  const headers = new Headers(
+    cookie === null || cookie.trim() === "" ? {} : { cookie }
+  );
   const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   // A connection that isn't signed in holds little; every connection of the

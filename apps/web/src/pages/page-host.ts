@@ -8,7 +8,7 @@ import { decisionErrors } from "@grasp-os/shared/decisions";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { authErrors, errorPayloadSchema } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
-import { pageErrors, pageLimits } from "@grasp-os/shared/pages";
+import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
 import type {
   PageBundle,
   PreviewStart,
@@ -23,7 +23,7 @@ import { wait as pauseFor, reconnectDelay } from "../core.ts";
 import { answerInWords, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
-import { inTime, StageTimeoutError } from "./frame-stages.ts";
+import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
@@ -106,6 +106,9 @@ import type { FrameLink } from "./tab-link.ts";
 // contract is the same in the version current now, never on another
 // (core's app-functions.ts, `pinnedReference`).
 
+/** How long a rendered frame has to answer whether it is still the document its start loaded. */
+const stillThereMs = 2000;
+
 /** What the page shows about a page besides the page itself. */
 export type PageState =
   | { status: "loading" }
@@ -165,6 +168,10 @@ export type FailureReason =
   | "outdated"
   /** The browser doesn't enforce what keeps a page in its frame. */
   | "unsupported"
+  /** The browser keeps no cookie of the App's own address. */
+  | "no-cookie"
+  /** The deployment has no address for its Apps set up. */
+  | "no-address"
   | "unknown";
 
 /**
@@ -186,6 +193,7 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.build_slow": "timed-out",
   "page.unreviewed": "unreviewed",
   "page.revoked": "revoked",
+  "page.no_address": "no-address",
   "auth.principal_changed": "principal-changed",
   // A sealed version's page, refused as it is opened (`sealedPages`).
   "version.artifact_corrupt": "corrupt",
@@ -1051,13 +1059,10 @@ export const previewTarget = (
 
 /**
  * Which build a frame runs, of which App, the App's name to show around
- * it, and core's lease for it, if it has one (a version of a draft opened
- * read-only has none).
+ * it, where it opens it, and core's lease for it, if it has one (a version
+ * of a draft opened read-only has none).
  */
-type FrameCode = Pick<
-  PageBundle,
-  "app" | "name" | "artifact" | "frameToken"
-> & {
+type FrameCode = Pick<PageBundle, "app" | "name" | "artifact" | "frame"> & {
   lease?: string | undefined;
 };
 
@@ -1170,6 +1175,9 @@ const runFrame = <Bundle extends FrameCode>(
     }
     tell(state.status === "failed" ? state.reason : state.status);
     stop();
+    // Unloaded, not only left without an address: a document whose
+    // frame merely lost its `src` runs on.
+    frame.contentWindow?.location.replace("about:blank");
     frame.removeAttribute("src");
     onState(state);
   };
@@ -1179,9 +1187,9 @@ const runFrame = <Bundle extends FrameCode>(
   // frame or its bridge, for whoever uses the browser next.
   const joined = tabLink(source.core, (why) => {
     fail(
-      why === "signed-out"
-        ? { status: "signed-out" }
-        : { status: "failed", reason: "principal-changed" }
+      why === "principal-changed"
+        ? { status: "failed", reason: "principal-changed" }
+        : { status: "signed-out" }
     );
   });
   const { link } = joined;
@@ -1204,19 +1212,49 @@ const runFrame = <Bundle extends FrameCode>(
   };
 
   // The frame loads one document: its own, which `ready` answers for. A
-  // load after that is the page sending its frame to another address,
-  // which the sandbox allows (the page's policy keeps it to this origin,
-  // core's security-headers.ts); what loaded there is not ours, whatever
-  // it says. A browser doesn't say where a frame went, and may say
-  // nothing when that address fails to load: the page is gone all the
-  // same then, and only this message is missing.
-  let loads = 0;
+  // `load` once it said so is its document's own (WebKit may fire that
+  // before the page hears `ready`, or after), a link to a part of it
+  // (WebKit fires one), or the page sending its frame to another address,
+  // which the sandbox allows (Grasp's policy keeps it to the Apps'
+  // addresses, core's security-headers.ts), where nothing of ours runs,
+  // whatever it says. A browser doesn't say which, so the page asks the
+  // frame at each: only the document it started answers (core's
+  // page-frame.ts), and a frame that doesn't in a stage's time is
+  // stopped. A `load` before `ready` (an empty frame's own) is none of
+  // its document's.
+  let listening: { origin: string; load: string } | undefined;
+  // Once the page rendered, the frame answers at once: one that doesn't
+  // in `stillThereMs` left, and is stopped and offered again promptly.
+  // Until then the start's own time holds, as its first render may keep
+  // it busy.
+  let rendered = false;
+  /** Asks the frame whether it is still the document `load` started, and stops it unless it answers. */
+  const stillThere = async ({
+    origin,
+    load,
+  }: {
+    origin: string;
+    load: string;
+  }): Promise<void> => {
+    const answered = stage(
+      "mounted",
+      (message) => isPong(message, () => frame.contentWindow, origin, load),
+      window,
+      stopped.signal,
+      rendered ? stillThereMs : undefined
+    );
+    frame.contentWindow?.postMessage({ type: pageFramePing, load }, origin);
+    try {
+      await answered;
+    } catch {
+      fail({ status: "failed", reason: "left" });
+    }
+  };
   frame.addEventListener(
     "load",
     () => {
-      loads += 1;
-      if (loads > 1) {
-        fail({ status: "failed", reason: "left" });
+      if (listening !== undefined) {
+        void stillThere(listening);
       }
     },
     { signal: stopped.signal }
@@ -1251,9 +1289,10 @@ const runFrame = <Bundle extends FrameCode>(
       hold.ask();
     }
     let running: Connected["running"];
-    const started = await startFrame(frame, bundle, stopped.signal, {
-      ready: () => {
+    const framed = await startFrame(frame, bundle, stopped.signal, {
+      ready: (load) => {
         took.readyMs = since();
+        listening = { origin: bundle.frame.address, load };
       },
       ports: () => {
         // The person's acts in the frame over a port of their own, which
@@ -1308,14 +1347,21 @@ const runFrame = <Bundle extends FrameCode>(
         onOpened(bundle.name);
       },
     });
-    if (started === "unsupported") {
-      fail({ status: "failed", reason: "unsupported" });
+    if (framed === "unsupported" || framed === "no-cookie") {
+      fail({ status: "failed", reason: framed });
       return;
     }
-    if (started === "stopped") {
+    // Not let in (a key past its minute, an open refused): stopped at
+    // once, for the person to try again, which opens anew.
+    if (framed === "not-entered") {
+      fail({ status: "failed", reason: "unknown" });
+      return;
+    }
+    if (framed === "stopped") {
       return;
     }
     took.mountedMs = since();
+    rendered = true;
     tell("running");
     onState({ status: "running" });
     // A check that ends the page stops its frame too, as any failure
@@ -1566,7 +1612,6 @@ export const previewPage = (
             },
           },
           {
-            token: bundle.moduleToken,
             fallback: bundle.fallback === true,
             behind: bundle.behind === true,
           }

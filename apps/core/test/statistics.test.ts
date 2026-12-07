@@ -467,6 +467,30 @@ describe("the platform's functions", { timeout: 60_000 }, () => {
   });
 });
 
+const answerOf = (answer: unknown) => {
+  const parsed = z
+    .object({
+      ok: answerSchema.shape.ok.extend({
+        unavailable: z.array(z.string()),
+      }),
+    })
+    .parse(answer).ok;
+  return {
+    groups: parsed.groups.map(({ dimensions, count }) => ({
+      ...dimensions,
+      count,
+    })),
+    unavailable: parsed.unavailable,
+  };
+};
+
+const counts = (answer: unknown) =>
+  answerSchema
+    .parse(answer)
+    .ok.groups.map(({ dimensions, count }) => ({ ...dimensions, count }));
+
+const days = (count: number) => new Date(Date.now() + count * dayMs);
+
 describe("the platform's statistics", { timeout: 60_000 }, () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -740,22 +764,6 @@ describe("the platform's statistics", { timeout: 60_000 }, () => {
       apps: [watched, gone, theirs],
       groupBy: ["app", "workflow"],
     };
-    const answerOf = (answer: unknown) => {
-      const parsed = z
-        .object({
-          ok: answerSchema.shape.ok.extend({
-            unavailable: z.array(z.string()),
-          }),
-        })
-        .parse(answer).ok;
-      return {
-        groups: parsed.groups.map(({ dimensions, count }) => ({
-          ...dimensions,
-          count,
-        })),
-        unavailable: parsed.unavailable,
-      };
-    };
     let byAdmin: unknown;
     const events = await auditedDuring(async () => {
       byAdmin = await platformRead(reader, admin.userId, all);
@@ -847,10 +855,6 @@ describe("the platform's statistics", { timeout: 60_000 }, () => {
     ]);
     // Every filter a read takes, with every App it takes.
     const query = { days: 7, apps, groupBy: ["app"] };
-    const counts = (answer: unknown) =>
-      answerSchema
-        .parse(answer)
-        .ok.groups.map(({ dimensions, count }) => ({ ...dimensions, count }));
     let runs: unknown;
     let signals: unknown;
     const recorded = await recordedQueries(async () => {
@@ -1102,7 +1106,6 @@ describe("the platform's statistics", { timeout: 60_000 }, () => {
     await grantPlatform(admin, reader);
     const watched = await countedApp(admin);
     const held = holdClock();
-    const days = (count: number) => new Date(Date.now() + count * dayMs);
     // The production computation: today's, finished before the snapshot.
     await refreshDailySignals(env, days(0));
     const until = new Date(held).toISOString();

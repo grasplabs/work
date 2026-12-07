@@ -17,7 +17,7 @@ import {
   requestsApp,
 } from "./json-workflow-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition, publishOverRpc } from "./workflow-publishing.ts";
+import { publishDefinition, publishAs } from "./workflow-publishing.ts";
 
 // Which workflows an App binds, and how an App and the workflows it binds
 // change without either waiting on the other (app-workflow-bindings.ts).
@@ -38,11 +38,7 @@ const setUp = async () => {
   const builder = await signedInApi(idp, "builder");
   const { id: app } = await builder.api.apps.create({ name: "Ledger" });
   const flow = await builder.api.workflowResources.create(`bound-${unique()}`);
-  await publishOverRpc(
-    builder.api,
-    flow.id,
-    greetingOf(undefined, "Version 1")
-  );
+  await publishAs(builder, flow.id, greetingOf(undefined, "Version 1"));
   return { builder, app, flow };
 };
 
@@ -167,62 +163,62 @@ const saying = (
         says: refused.message.includes(said),
       };
 
-describe("an App and the workflow it binds, changing", () => {
-  /** An admin, a builder, the events contract and an empty workflow of theirs. */
-  const contractSetUp = async () => {
-    const { signedIn: signedInPerson } = jsonWorkflowAppsOf(idp);
-    const [admin, builder] = await Promise.all([
-      signedInApi(idp, "admin"),
-      signedInPerson("builder"),
-    ]);
-    const events = await jobEventsContract(admin);
-    const api = builder.api.workflowResources;
-    const flow = await api.create(`bound-${unique()}`);
-    const { id: app } = await builder.api.apps.create({ name: "Requests" });
-    const publish = async (definition: string) =>
-      await refusedOf(publishOverRpc(builder.api, flow.id, definition));
-    /**
-     * Binds the workflow again in the App's draft, declaring what `chosen`
-     * names of its live version (all of it without), and publishes it.
-     */
-    const rebound = async (chosen: Record<string, string[]> = {}) => {
-      const subject = { kind: "app", id: app } as const;
-      const { revision } = await builder.api.drafts.get(subject);
-      const changed = await builder.api.apps.define(app, revision, {
-        op: "bindWorkflow",
-        alias: "review",
-        workflow: flow.id,
-        ...chosen,
-      });
-      if (!changed.ok) {
-        return changed.problem;
-      }
-      return await refusedOf(builder.api.drafts.publish(subject, revision + 1));
-    };
-    /** The workflows the App binds now. */
-    const bound = async () => {
-      const listed = await api.appBindings(app);
-      return listed.map(({ workflowId }) => workflowId);
-    };
-    /** Whether the App's live version's config declares `name`. */
-    const declares = async (name: string) => {
-      const files = await builder.api.drafts.files({ kind: "app", id: app });
-      return files["grasp.config.ts"]?.includes(name) === true;
-    };
-    return {
-      admin,
-      builder,
-      events,
-      api,
-      flow,
-      app,
-      publish,
-      rebound,
-      bound,
-      declares,
-    };
+/** An admin, a builder, the events contract and an empty workflow of theirs. */
+const contractSetUp = async () => {
+  const { signedIn: signedInPerson } = jsonWorkflowAppsOf(idp);
+  const [admin, builder] = await Promise.all([
+    signedInApi(idp, "admin"),
+    signedInPerson("builder"),
+  ]);
+  const events = await jobEventsContract(admin);
+  const api = builder.api.workflowResources;
+  const flow = await api.create(`bound-${unique()}`);
+  const { id: app } = await builder.api.apps.create({ name: "Requests" });
+  const publish = async (definition: string) =>
+    await refusedOf(publishAs(builder, flow.id, definition));
+  /**
+   * Binds the workflow again in the App's draft, declaring what `chosen`
+   * names of its live version (all of it without), and publishes it.
+   */
+  const rebound = async (chosen: Record<string, string[]> = {}) => {
+    const subject = { kind: "app", id: app } as const;
+    const { revision } = await builder.api.drafts.get(subject);
+    const changed = await builder.api.apps.define(app, revision, {
+      op: "bindWorkflow",
+      alias: "review",
+      workflow: flow.id,
+      ...chosen,
+    });
+    if (!changed.ok) {
+      return changed.problem;
+    }
+    return await refusedOf(builder.api.drafts.publish(subject, revision + 1));
   };
+  /** The workflows the App binds now. */
+  const bound = async () => {
+    const listed = await api.appBindings(app);
+    return listed.map(({ workflowId }) => workflowId);
+  };
+  /** Whether the App's live version's config declares `name`. */
+  const declares = async (name: string) => {
+    const files = await builder.api.drafts.files({ kind: "app", id: app });
+    return files["grasp.config.ts"]?.includes(name) === true;
+  };
+  return {
+    admin,
+    builder,
+    events,
+    api,
+    flow,
+    app,
+    publish,
+    rebound,
+    bound,
+    declares,
+  };
+};
 
+describe("an App and the workflow it binds, changing", () => {
   it("lets a workflow add events at once, which the App declares once bound again", async () => {
     const { builder, events, flow, app, publish, rebound, bound, declares } =
       await contractSetUp();
@@ -493,8 +489,8 @@ describe("an App and the workflow it binds, changing", () => {
         {
           ...env,
           DB: racingDb(async () => {
-            await publishOverRpc(
-              builder.api,
+            await publishAs(
+              builder,
               flow.id,
               jobWaitingOf(events, { label: "Version 2" })
             );

@@ -80,6 +80,13 @@ const companyHost = "192.0.2.9";
 const smokeHostname = "acme.grasp.test";
 
 /**
+ * Where the install's Apps open (`APPS_ORIGIN`), its one wildcard name,
+ * which its own DNS and certificate authority serve: every App one label
+ * below it.
+ */
+export const smokeAppsOrigin = "https://*.apps.acme.test";
+
+/**
  * The one address the install receives mail at (`MAIL_INBOX`), on a
  * domain of its own, as an install on its own premises sets it: its mail
  * server hands core what comes for it, signed, at core's raw-mail ingress.
@@ -185,6 +192,7 @@ const core :Workerd.Worker = (
     (name = "RUNTIME_PROFILE", text = "workerd"),
     (name = "SIGN_IN", text = ${JSON.stringify(JSON.stringify(signIn))}),
     (name = "MAIL_INBOX", text = "${smokeInbox}"),
+    (name = "APPS_ORIGIN", text = "${smokeAppsOrigin}"),
     (name = "SANDBOX_HOST", service = "sandbox"),
     (name = "CONNECT", service = "connect"),
     ${assetsBinding(assets.binding)},

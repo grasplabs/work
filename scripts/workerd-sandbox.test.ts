@@ -688,6 +688,7 @@ describe("the sandbox supervisor", () => {
             statusOf(pid, status, flags);
           }
         }
+
         await test(supervisor, events);
       }
     );

@@ -8,6 +8,8 @@ import { vi } from "vite-plus/test";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
+  listVersionsAs,
+  readSourceVersionAs,
   recallAs,
   recallOwnedAs,
   workBrain,
@@ -700,3 +702,150 @@ export const textsFor = async (
     found === "meaning" ? [] : [text]
   );
 };
+
+/**
+ * `read` of what an erasure covers (`true`) against `read` of what no one
+ * added (`false`): "as if never added" when they answer alike, else what
+ * the first answered.
+ */
+const asIfNeverAdded = async (
+  read: (erased: boolean) => Promise<unknown>
+): Promise<string> => {
+  const erased = await answerOf(async () => await read(true));
+  const missing = await answerOf(async () => await read(false));
+  return erased === missing ? "as if never added" : erased;
+};
+
+/** A team's source with memories drawn from two of its versions, as `teamSourceToErase` and `teamUploadToRemove` make it. */
+export interface TeamSource {
+  group: string;
+  sharedWord: string;
+  markers: Readonly<Record<string, string>>;
+  source: SourceRef;
+  key: string;
+  customer: string;
+  entity: string;
+}
+
+/**
+ * What `personId` gets of `team`'s source's versions, history,
+ * passages, memories and customer, through core and the store, each
+ * against what they get of what no one added.
+ */
+export const readsOfTeamSource = async (team: TeamSource, personId: string) => {
+  const { group, sharedWord, markers, source, key, customer, entity } = team;
+  const missing = newSource();
+  const unknownEntity = crypto.randomUUID();
+  const unknownWord = markerWord();
+  const reader = { person: personId, groups: [group, "company"] };
+  const pack = await recallAs(env, personId, {
+    personal: true,
+    question: `${sharedWord} ${Object.values(markers).join(" ")}`,
+    budget: { tokens: recallBudgetMax },
+  });
+  return {
+    versions: await Promise.all(
+      [1, 2].map(
+        async (version) =>
+          await asIfNeverAdded(
+            async (erased) =>
+              await readSourceVersionAs(env, personId, {
+                source: erased ? source : missing,
+                version,
+              })
+          )
+      )
+    ),
+    history: await asIfNeverAdded(
+      async (erased) =>
+        await listVersionsAs(env, personId, {
+          source: erased ? source : missing,
+        })
+    ),
+    // What it found: its "not found" holds the question's words.
+    recalled: markersIn([pack.items, pack.memories, pack.contested], markers),
+    memories: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().readMemories({
+          entity: erased ? entity : unknownEntity,
+          reader,
+          history: true,
+        })
+    ),
+    names: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().readEntityNames({
+          entity: erased ? entity : unknownEntity,
+          reader,
+        })
+    ),
+    customer: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().readEntity({
+          entity: erased ? entity : unknownEntity,
+          reader,
+        })
+    ),
+    byName: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().findEntities({
+          reader,
+          name: `${sharedWord} ${erased ? customer : unknownWord}`,
+        })
+    ),
+    byReference: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().findEntities({
+          reader,
+          identifier: {
+            type: "ref",
+            value: `ref:${erased ? customer : unknownWord}`,
+          },
+        })
+    ),
+    // Drawing from a version, as extraction does: refused alike.
+    drawing: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group },
+          entities: [{ key: "c", kind: "customer", names: ["Plain"] }],
+          memories: [
+            {
+              about: "c",
+              type: "fact",
+              statement: "Plain",
+              speaker: { kind: "system" },
+              basis: {
+                kind: "source",
+                source: erased ? key : `upload:${missing.id}`,
+                version: 1,
+                quote: sharedWord,
+              },
+            },
+          ],
+        })
+    ),
+  };
+};
+
+/** What a source answers to its readers once nothing of it may be read: as if no one added it. */
+export const unreadable = {
+  versions: ["as if never added", "as if never added"],
+  history: "as if never added",
+  recalled: [],
+  memories: "as if never added",
+  names: "as if never added",
+  customer: "as if never added",
+  byName: "as if never added",
+  byReference: "as if never added",
+  drawing: "as if never added",
+};
+
+/** The reads of `read` that answered as unreadable (`unreadable`). */
+export const asUnreadable = (
+  read: Readonly<Record<string, unknown>>
+): string[] =>
+  Object.entries(unreadable)
+    .filter(([name, got]) => textOf(read[name]) === textOf(got))
+    .map(([name]) => name);

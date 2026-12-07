@@ -31,9 +31,12 @@ export const sampleSyncControlUrl = "https://sample-sync-control.test/feed";
  * or IDs, `ignores: true` (a names-only listing answers its change feed
  * from the position asked, items by ID its first page), or, for one that
  * answers only some of the IDs asked, `itemsMax`; a folder in `failing` answers 500, and so
- * does the `files` feed while `failing` names `files`. Every
+ * does the `files` feed while `failing` names `files`. `placesThrottle`
+ * answers the folder list with a 429 asking to wait that many seconds,
+ * or naming no wait (`unnamed`), until it is set to null. Every
  * items request is kept, by folder: GET the control URL with `subject`
- * and `folder` for them.
+ * and `folder` for them; with `subject` and `lists`, how many times the
+ * folder list was asked for.
  *
  * Self-contained, with nothing from outside the function: core's tests
  * run it inside the Worker that stands in for the internet behind connect
@@ -42,6 +45,7 @@ export const sampleSyncControlUrl = "https://sample-sync-control.test/feed";
 export const sampleSyncFake = () => {
   const worlds = new Map<string, Record<string, unknown>>();
   const fetched = new Map<string, string[][]>();
+  const lists = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   const folderPattern =
     /^\/v1\/me\/folders\/(?<folder>[^/]+)\/(?<what>changes|names|items)$/u;
@@ -95,6 +99,30 @@ export const sampleSyncFake = () => {
       more: false,
     });
   };
+  /** The folder list's answer, each one counted for `subject`. */
+  const folderListAnswer = (
+    world: Record<string, unknown>,
+    subject: string,
+    url: URL
+  ): Response => {
+    lists.set(subject, (lists.get(subject) ?? 0) + 1);
+    const throttle = field(world, "placesThrottle");
+    if (typeof throttle === "number" || throttle === "unnamed") {
+      return new Response(null, {
+        status: 429,
+        headers:
+          throttle === "unnamed" ? {} : { "retry-after": String(throttle) },
+      });
+    }
+    const placePages = field(world, "placePages");
+    if (placePages !== undefined) {
+      return pageOr410(field(placePages, url.searchParams.get("from") ?? ""));
+    }
+    const places = field(world, "places");
+    return Array.isArray(places)
+      ? Response.json({ folders: places })
+      : new Response(null, { status: 500 });
+  };
   /** The `sites` sync's answer: the sites to pick, or a site's feed's page. */
   const siteAnswer = (
     world: Record<string, unknown>,
@@ -125,6 +153,11 @@ export const sampleSyncFake = () => {
     control: async (request: Request): Promise<Response> => {
       if (request.method === "GET") {
         const url = new URL(request.url);
+        if (url.searchParams.has("lists")) {
+          return Response.json(
+            lists.get(url.searchParams.get("subject") ?? "") ?? 0
+          );
+        }
         const key = `${url.searchParams.get("subject") ?? ""} ${url.searchParams.get("folder") ?? ""}`;
         return Response.json(fetched.get(key) ?? []);
       }
@@ -142,6 +175,7 @@ export const sampleSyncFake = () => {
         "sites",
         "siteFeeds",
         "failing",
+        "placesThrottle",
       ]) {
         const value = field(posted, part);
         if (value !== undefined) {
@@ -172,16 +206,7 @@ export const sampleSyncFake = () => {
         );
       }
       if (url.pathname === "/v1/me/folders") {
-        const placePages = field(world, "placePages");
-        if (placePages !== undefined) {
-          return pageOr410(
-            field(placePages, url.searchParams.get("from") ?? "")
-          );
-        }
-        const places = field(world, "places");
-        return Array.isArray(places)
-          ? Response.json({ folders: places })
-          : new Response(null, { status: 500 });
+        return folderListAnswer(world, subject, url);
       }
       const sites = siteAnswer(world, url);
       if (sites !== undefined) {

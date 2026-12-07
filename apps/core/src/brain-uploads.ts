@@ -26,18 +26,7 @@ import {
   uploadNameSchema,
   uploadTypes,
 } from "@grasp-os/shared/uploads";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  exists,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -75,7 +64,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import { hasText, signatures } from "./files/upload-checks.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // Files a person uploads straight into the Brain, on Brain › Sources
 // (GRA-1824; its threat model is on the issue). The uploader chooses who
@@ -1121,7 +1110,6 @@ export const sharedUploadsFor = async (
           afterInput
         );
   const db = drizzle(env.DB);
-  const at = after === undefined ? undefined : new Date(after.uploadedAt);
   const rows = await db
     .select({
       upload: brainUploads,
@@ -1134,13 +1122,13 @@ export const sharedUploadsFor = async (
     .leftJoin(teams, eq(teams.id, brainUploads.teamId))
     .where(
       and(
-        ne(brainUploads.readers, "me"),
-        at === undefined || after === undefined
+        // Written out, not bound, so it is the condition of
+        // `brain_uploads_shared_idx`, and the page after `after` one row
+        // value, so the index seeks to it: each page reads its own rows.
+        sql`${brainUploads.readers} <> 'me'`,
+        after === undefined
           ? undefined
-          : or(
-              lt(brainUploads.createdAt, at),
-              and(eq(brainUploads.createdAt, at), lt(brainUploads.id, after.id))
-            )
+          : sql`(${brainUploads.createdAt}, ${brainUploads.id}) < (${new Date(after.uploadedAt).getTime()}, ${after.id})`
       )
     )
     .orderBy(desc(brainUploads.createdAt), desc(brainUploads.id))

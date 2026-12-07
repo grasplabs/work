@@ -109,6 +109,7 @@ import { iconVars, motionVars } from "../lib/vars.stylex";
 import { Button } from "./button";
 import { commandMarker, commandRowMarker } from "./command.stylex";
 import { Dialog, DialogTrigger, dialogStyles } from "./dialog";
+import { InPopoverContext } from "./popover";
 
 /** One of a command's further actions, in its More menu. */
 export interface CommandItemAction {
@@ -1258,7 +1259,13 @@ interface RootProps extends CommandProps {
   placeholder?: string;
 }
 
-/** The command list, on a surface of its own, or bare in CommandDialog's panel. */
+/** A failed action: its errorText shown on the command, and heard by a screen reader, each time. */
+const failAloud = (words: string): never => {
+  announce(words);
+  throw new CommandError(words);
+};
+
+/** The command list, on a surface of its own, or bare in a panel that is one (CommandDialog's, a Popover's). */
 const CommandRoot = ({
   children,
   items,
@@ -1271,10 +1278,12 @@ const CommandRoot = ({
   loading = false,
   onItemAction,
   style,
-  bare = false,
+  bare: inDialog = false,
   dialogLabel,
   placeholder,
 }: RootProps) => {
+  // Bare in a panel that is a surface already: CommandDialog's, or a Popover's.
+  const bare = inDialog || use(InPopoverContext);
   const catalog = useI18n();
   const errorText = errorGiven ?? catalog.command.error;
   const byValue = commandsByValue(items ?? NO_ITEMS);
@@ -1291,15 +1300,10 @@ const CommandRoot = ({
     };
   };
   const { root, rows, handleFieldKeys, opened } = useRowActions(find);
-  // A failed action shows its errorText on the command, and a screen reader hears it, each time.
-  const fail = (words: string): never => {
-    announce(words);
-    throw new CommandError(words);
-  };
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
-      () => fail(find(value)?.errorText ?? errorText)
+      () => failAloud(find(value)?.errorText ?? errorText)
     );
   const scope: Scope = {
     dialogLabel,
@@ -1310,7 +1314,7 @@ const CommandRoot = ({
     rows,
     byValue,
     register,
-    fail,
+    fail: failAloud,
   };
   return (
     <CommandPrimitive
@@ -1331,6 +1335,7 @@ const CommandRoot = ({
       loop
       onAction={run}
       pendingAnnouncement={catalog.action.loading}
+      data-slot="command"
       {...stylex.props(commandMarker, styles.root, bare && styles.bare, style)}
     >
       {/* A function, so UI SDK does not look for its own CommandList among the children: not finding
@@ -1350,7 +1355,7 @@ const CommandRoot = ({
   );
 };
 
-/** A search field over a list of actions, on a surface of its own. */
+/** A search field over a list of actions, on a surface of its own, or in a Popover's. */
 export const Command = (props: CommandProps) => <CommandRoot {...props} />;
 
 /** Every prop a CommandHighlight takes. */

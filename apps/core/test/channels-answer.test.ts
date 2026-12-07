@@ -124,6 +124,16 @@ const turnOver = async (
   return object;
 };
 
+// Each answer, by its words: not the thumbs that follow a streamed one.
+const answersSaid = async (conversation: string) => {
+  const answers = await answersIn(conversation);
+  return answers.flatMap((answer) =>
+    ["Hi, Ann.", "Hi, Bo.", "Still here."].filter((text) =>
+      answer.includes(text)
+    )
+  );
+};
+
 describe("a member's question", setUpTime, () => {
   it("is answered in their own Teams chat, labelled as made by AI", async () => {
     const { userId, teams } = await member(
@@ -168,20 +178,11 @@ describe("a member's question", setUpTime, () => {
     expect(annChats).toHaveLength(1);
     expect(boChats).toHaveLength(1);
     expect(annChats[0]?.id).not.toBe(boChats[0]?.id);
-    // Each answer, by its words: not the thumbs that follow a streamed one.
-    const said = async (conversation: string) => {
-      const answers = await answersIn(conversation);
-      return answers.flatMap((answer) =>
-        ["Hi, Ann.", "Hi, Bo.", "Still here."].filter((text) =>
-          answer.includes(text)
-        )
-      );
-    };
-    await expect(said(ann.teams.conversation)).resolves.toStrictEqual([
+    await expect(answersSaid(ann.teams.conversation)).resolves.toStrictEqual([
       "Hi, Ann.",
       "Still here.",
     ]);
-    await expect(said(bo.teams.conversation)).resolves.toStrictEqual([
+    await expect(answersSaid(bo.teams.conversation)).resolves.toStrictEqual([
       "Hi, Bo.",
     ]);
   });
@@ -412,6 +413,11 @@ const cardTextsIn = async (conversation: string): Promise<string[]> => {
 /** Where a card's text would still read as an inline link or a definition. */
 const linkForm = /\]\(|\]:/u;
 
+const readAnswers = async (conversation: string) => {
+  const texts = await cardTextsIn(conversation);
+  return texts.filter((text) => text.startsWith("Read"));
+};
+
 describe("a member's answer with links the model wrote", setUpTime, () => {
   it("is only ever a card showing them as written, every link form broken, in a private chat and a group chat, and kept as written", async () => {
     const ann = await member(idp, says(attacks), says(attacks));
@@ -421,13 +427,9 @@ describe("a member's answer with links the model wrote", setUpTime, () => {
     await post(messageFrom(ann.teams, { text: "How does leave work?" }));
     await post(mentionIn(ann.teams, group, "How does leave work?"));
 
-    const answers = async (conversation: string) => {
-      const texts = await cardTextsIn(conversation);
-      return texts.filter((text) => text.startsWith("Read"));
-    };
     const [inPrivate, inGroup] = [
-      await answers(ann.teams.conversation),
-      await answers(group),
+      await readAnswers(ann.teams.conversation),
+      await readAnswers(group),
     ];
     const activities = [
       ...(await activitiesIn(ann.teams.conversation)),

@@ -18,7 +18,7 @@ import type {
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appsReadableBy } from "../src/app-access.ts";
@@ -164,14 +164,13 @@ const versionKey = (id: string, version: number): string =>
   `${id.slice(0, 8)} v${version}`;
 
 /**
- * The versions everyone in the company may read now, of every test in this
- * file, by their source's id: each `forEveryone` and upload for everyone
- * adds, until core adds
+ * The versions everyone in the company may read now, by their source's id:
+ * each `forEveryone` and upload for everyone the test adds, until the test
+ * ends (`companysUntilDone`) or core adds
  * the source again for other readers (narrowed: no version of it is the
  * company's then) or erases it (`addSourceNoLongerEveryones`,
- * `eraseSourceNoLongerEveryones` below). What
- * code's recall as the company may find by meaning, whichever test added
- * it, and nothing else.
+ * `eraseSourceNoLongerEveryones` below). What code's recall as the company
+ * may find by meaning, and nothing else.
  */
 const everyonesVersions = new Map<string, string>();
 
@@ -219,14 +218,31 @@ const added = async (
 };
 
 /**
+ * `source`, which everyone in the company may read, erased once the test
+ * ends unless the test narrowed or erased it itself: what one test makes
+ * the whole company's, no later test reads, by words or by meaning.
+ */
+const companysUntilDone = (source: SourceRef, readers: SourceReaders): void => {
+  onTestFinished(async () => {
+    if (everyonesVersions.has(source.id)) {
+      await eraseSourceNoLongerEveryones(env, {
+        source,
+        readers,
+        reason: "deleted",
+      });
+    }
+  });
+};
+
+/**
  * A source everyone in the company may read, added to the shared store
- * as an upload shared with everyone is (brain-uploads.ts). Code's recall
- * finds these by words and every such source of earlier tests by meaning
- * too.
+ * as an upload shared with everyone is (brain-uploads.ts), until the test
+ * ends (`companysUntilDone`).
  */
 const forEveryone = async (text: string): Promise<SourceRef> => {
   const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
   everyonesVersions.set(source.id, versionKey(source.id, 1));
+  companysUntilDone(source, { kind: "everyone" });
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
     source: `upload:${source.id}`,
     change: crypto.randomUUID(),
@@ -238,10 +254,20 @@ const forEveryone = async (text: string): Promise<SourceRef> => {
 
 /**
  * A team's claim from the onboarding's interviews, as core hands one over
- * (onboarding/new-brain.ts): for every member reading as themselves.
+ * (onboarding/new-brain.ts): for every member reading as themselves, until
+ * the test ends.
  */
-const claimed = async (text: string): Promise<SourceRef> =>
-  await added(text, { kind: "members" }, "claim");
+const claimed = async (text: string): Promise<SourceRef> => {
+  const source = await added(text, { kind: "members" }, "claim");
+  onTestFinished(async () => {
+    await eraseSourceNoLongerEveryones(env, {
+      source,
+      readers: { kind: "members" },
+      reason: "deleted",
+    });
+  });
+  return source;
+};
 
 /** A WebVTT file saying `text`, as a person uploads one. */
 const vttFile = (text: string) => ({
@@ -282,11 +308,11 @@ const teamOf = async (...members: Member[]): Promise<string> => {
  */
 /** "read" when `read` answers, else the code it was refused with. */
 const readOutcome = async (read: Promise<unknown>) =>
-  await read.then(
-    () => "read",
-    (error: unknown) =>
+  await read
+    .then(() => "read")
+    .catch((error: unknown) =>
       error instanceof Error && "code" in error ? error.code : "thrown"
-  );
+    );
 
 const company = async () => {
   const word = `leave${unique().replaceAll(/\W/gu, "")}`;
@@ -719,6 +745,10 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     ];
     // Uploaded as the Sources page uploads, through the producer itself.
     everyonesVersions.set(everyoneUpload, versionKey(everyoneUpload, 1));
+    companysUntilDone(
+      { producer: "upload", id: everyoneUpload },
+      { kind: "everyone" }
+    );
     await uploadToBrain(
       env,
       ada,
@@ -1197,10 +1227,9 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
         actor: { type: "system" },
       },
       requestOf(word)
-    ).then(
-      (pack) => ({ answered: pack.items.length }),
-      () => "refused"
-    );
+    )
+      .then((pack) => ({ answered: pack.items.length }))
+      .catch(() => "refused");
     logged.mockRestore();
     expect(answered).toBe("refused");
   });
@@ -1406,9 +1435,9 @@ const joinedTexts =
  * words or an exact part (which one depends on whether the random word
  * holds two digits), and those found by meaning that everyone may not
  * read: none, for code's recall as the company. That anything comes back
- * by meaning isn't asserted: a test run alone holds no other note for
- * everyone, and its own is found by its word, so by meaning there is
- * nothing it may get; run whole, the file's earlier notes come back.
+ * by meaning isn't asserted: a test holds no other test's note for
+ * everyone (each is erased as its test ends, `companysUntilDone`), and its
+ * own is found by its word, so by meaning there is nothing it may get.
  */
 const passedOn = (joined: unknown) => {
   const items = (typeof joined === "string" ? joined.split(" | ") : []).map(
@@ -2432,9 +2461,6 @@ describe("an App whose grant names teams", setUpTime, () => {
   });
 });
 
-// Last in this file: it embeds every chunk of the shared store, so the
-// search by meaning of any test after it would also find what earlier
-// tests added for everyone.
 describe("code's recall beside team claims", setUpTime, () => {
   it("answers an App, a workflow and a chat's code exactly as before any team claim, however many match and however small the budget, while the member reads them", async () => {
     const { word, admin, ada } = await company();

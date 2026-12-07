@@ -3,7 +3,7 @@ import type { FileDiff, ReviewChange, TableRowRules } from "./apps.ts";
 import type { PreviewAt, PreviewBundle } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
 import type { AppId } from "./ids.ts";
-import type { PageProblem, PreviewStart } from "./pages.ts";
+import type { PageFrameOpen, PageProblem, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 
 // What is App-only about an App's draft (core's app-preview-rpc.ts and
@@ -110,7 +110,7 @@ export interface PreviewCapture {
   app: AppId;
   version: number;
   artifact: string;
-  frameToken: string;
+  frame: PageFrameOpen;
 }
 
 /**

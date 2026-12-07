@@ -344,46 +344,46 @@ describe("a memory's lineage", () => {
   });
 });
 
-describe("contested facts", () => {
-  /** Two sources, readable by `left` and `right`, that disagree on Acme's renewal date. */
-  const disagree = async (left: string, right: string) => {
-    const one = await addSource("Renews 1 March", audience(left));
-    const other = await addSource("Renews 1 May", audience(right));
-    const { entities, memories } = await remember(
-      audience(left),
-      [customer({ identifiers: [{ type: "ref", value: `crm:${left}` }] })],
-      [
-        fact(
-          { kind: "source", ...one, quote: "Renews 1 March" },
-          { attribute: "renewal_date", value: "1 March" }
-        ),
-      ]
-    );
-    const entity = entities.c ?? "";
-    const right_ = await remember(
-      audience(right),
-      [customer({ id: entity })],
-      [
-        fact(
-          { kind: "source", ...other, quote: "Renews 1 May" },
-          {
-            attribute: "renewal_date",
-            value: "1 May",
-            statement: "Acme renews on 1 May",
-          }
-        ),
-      ],
-      shared(),
-      crypto.randomUUID(),
-      readerOf(unique("adder"), left, right)
-    );
-    return {
-      entity,
-      march: memories[0] ?? "",
-      may: right_.memories[0] ?? "",
-    };
+/** Two sources, readable by `left` and `right`, that disagree on Acme's renewal date. */
+const disagree = async (left: string, right: string) => {
+  const one = await addSource("Renews 1 March", audience(left));
+  const other = await addSource("Renews 1 May", audience(right));
+  const { entities, memories } = await remember(
+    audience(left),
+    [customer({ identifiers: [{ type: "ref", value: `crm:${left}` }] })],
+    [
+      fact(
+        { kind: "source", ...one, quote: "Renews 1 March" },
+        { attribute: "renewal_date", value: "1 March" }
+      ),
+    ]
+  );
+  const entity = entities.c ?? "";
+  const right_ = await remember(
+    audience(right),
+    [customer({ id: entity })],
+    [
+      fact(
+        { kind: "source", ...other, quote: "Renews 1 May" },
+        {
+          attribute: "renewal_date",
+          value: "1 May",
+          statement: "Acme renews on 1 May",
+        }
+      ),
+    ],
+    shared(),
+    crypto.randomUUID(),
+    readerOf(unique("adder"), left, right)
+  );
+  return {
+    entity,
+    march: memories[0] ?? "",
+    may: right_.memories[0] ?? "",
   };
+};
 
+describe("contested facts", () => {
   it("returns both sides with their sources, and confirming one reads it first", async () => {
     const group = unique("group");
     const { entity } = await disagree(group, group);
@@ -455,6 +455,21 @@ describe("contested facts", () => {
     ).resolves.toBe("nothing");
   });
 });
+
+const versionStatus = (
+  version: { source: string; version: number },
+  value: string
+) =>
+  fact(
+    { kind: "source", ...version, quote: "Acme" },
+    { attribute: "status", value, statement: `Acme is ${value}` }
+  );
+
+const writerStatus = (writer: string, value: string) =>
+  fact(
+    { kind: "writer", writer },
+    { attribute: "status", value, statement: `Acme is ${value}` }
+  );
 
 describe("who may read a memory", () => {
   // Threat 1 and 2: a memory never reads wider than the version it rests on.
@@ -565,23 +580,15 @@ describe("who may read a memory", () => {
     const reader = readerOf(unique("reader"), group);
     const first = await addSource("Acme is active", audience(group));
     const rival = await addSource("Acme is paused", audience(group));
-    const status = (
-      version: { source: string; version: number },
-      value: string
-    ) =>
-      fact(
-        { kind: "source", ...version, quote: "Acme" },
-        { attribute: "status", value, statement: `Acme is ${value}` }
-      );
     const { entities } = await remember(
       audience(group),
       [customer({ names: [unique("Acme")] })],
-      [status(first, "Active")]
+      [versionStatus(first, "Active")]
     );
     await remember(
       audience(group),
       [customer({ id: entities.c ?? "" })],
-      [status(rival, "Paused")]
+      [versionStatus(rival, "Paused")]
     );
 
     const card = await shared().readCard({
@@ -878,21 +885,16 @@ describe("who may read a memory", () => {
     const [first, second] = [unique("w"), unique("w")];
     const both = readerOf(unique("confirmer"), mine, theirs);
     const reader = readerOf(unique("reader"), mine);
-    const status = (writer: string, value: string) =>
-      fact(
-        { kind: "writer", writer },
-        { attribute: "status", value, statement: `Acme is ${value}` }
-      );
     const right = await remember(
       audience(mine),
       [customer({ names: [unique("Acme")] })],
-      [status(first, "Active")]
+      [writerStatus(first, "Active")]
     );
     const entity = right.entities.c ?? "";
     const rival = await remember(
       audience(theirs),
       [customer({ id: entity })],
-      [status(second, "Paused")],
+      [writerStatus(second, "Paused")],
       shared(),
       crypto.randomUUID(),
       both
@@ -1141,10 +1143,9 @@ describe("what the store refuses", () => {
             ...memory,
           },
         ]
-      ).then(
-        () => "added",
-        () => "refused"
-      );
+      )
+        .then(() => "added")
+        .catch(() => "refused");
     const person = unique("anna");
     const theirOwn = { kind: "writer", writer: person } as const;
     const herself = { kind: "internal", person } as const;
@@ -1576,7 +1577,9 @@ describe("what hidden memories never decide, and when a fact ends", () => {
         audience(unique("seen")),
         [customer({ id })],
         [byWriter("w")]
-      ).then(() => "added", String);
+      )
+        .then(() => "added")
+        .catch(String);
 
     const [hiddenAnswer, unknownAnswer] = [
       await named(hidden.entities.c ?? ""),
@@ -2104,10 +2107,9 @@ describe("an instruction, a retire's repeat, and an extraction mark's readers", 
         ],
         // What only one person may read goes to their own store.
         access.kind === "owner" ? own(access.person) : shared()
-      ).then(
-        () => "added",
-        () => "refused"
-      );
+      )
+        .then(() => "added")
+        .catch(() => "refused");
     const alone: Access = { kind: "owner", person };
 
     await expect(
@@ -2510,10 +2512,8 @@ describe("pages, attributes, and a retired newer memory", () => {
     const read = async (attribute: string, reader: Reader) =>
       await shared()
         .readMemories({ entity, reader, attribute })
-        .then(
-          ({ memories }) => memories.length,
-          () => "refused"
-        );
+        .then(({ memories }) => memories.length)
+        .catch(() => "refused");
 
     expect([
       await read("renewl_date", readerOf(unique("r"), group)),
@@ -3296,6 +3296,12 @@ const damageReaders = async (group: string, key: string): Promise<void> => {
   });
 };
 
+const addOutcome = async (adding: Parameters<BrainStore["addMemories"]>[0]) =>
+  await shared()
+    .addMemories(adding)
+    .then(() => "added")
+    .catch(() => "refused");
+
 describe("what the shared store keeps, when a version's readers are damaged", () => {
   // The shared store never takes what one person alone may read
   // (personal.test.ts); a row damaged into one person's alone still gives
@@ -3307,22 +3313,15 @@ describe("what the shared store keeps, when a version's readers are damaged", ()
       group,
       readerSetKeyOf({ kind: "owner", person: unique("p") })
     );
-    const outcome = async (adding: Parameters<BrainStore["addMemories"]>[0]) =>
-      await shared()
-        .addMemories(adding)
-        .then(
-          () => "added",
-          () => "refused"
-        );
 
     expect([
-      await outcome({
+      await addOutcome({
         change: crypto.randomUUID(),
         access: audience(unique("g")),
         entities: [customer()],
         memories: [fact({ kind: "source", ...version, quote: "Mine alone" })],
       }),
-      await outcome({
+      await addOutcome({
         change: crypto.randomUUID(),
         access: audience(unique("g")),
         entities: [],
@@ -3346,7 +3345,8 @@ describe("what the shared store keeps, when a version's readers are damaged", ()
           fact({ kind: "source", ...version, quote: "Unreadable readers" }),
         ],
       })
-      .then(() => "added", String);
+      .then(() => "added")
+      .catch(String);
 
     expect(outcome).toContain(
       "The Brain refused it: who may read what it is drawn from can't be read"
@@ -3597,10 +3597,9 @@ describe("names that grow when folded", () => {
       audience(group),
       [customer({ names: ["ﬃ".repeat(200)] })],
       [fact({ kind: "writer", writer: unique("w") }, { statement: "Too long" })]
-    ).then(
-      () => "added",
-      () => "refused"
-    );
+    )
+      .then(() => "added")
+      .catch(() => "refused");
 
     expect({
       first: first.names.map(({ value }) => value),

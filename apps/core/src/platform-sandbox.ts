@@ -4,8 +4,10 @@ import {
   packageBuilderCode,
   platformCodeReadMs,
   appCompilerCode,
+  specReaderCode,
   startPackageBuilder,
   startAppCompiler,
+  startSpecReader,
   loadTypeChecker,
   startTypeChecker,
   startUltracite,
@@ -97,7 +99,7 @@ import {
 // - One owner's build reaches another's, or an App's code. A program is
 //   kept loaded between calls only as hosted keeps it warm (`programKey`):
 //   the compiler, the type checker and Ultracite once per release, the
-//   builder never. Its process serves its program's
+//   builder and the spec reader never. Its process serves its program's
 //   calls alone, one at a time, never another program's or App code, and
 //   goes after a stop, after its most calls, past its memory once a call
 //   ended, or when idle (scripts/workerd-sandbox.ts). What it keeps
@@ -284,7 +286,8 @@ export type PlatformProgram =
   | "compiler"
   | "type-checker"
   | "ultracite"
-  | "package-builder";
+  | "package-builder"
+  | "spec-reader";
 
 /**
  * The wall-clock time a call of each program may take on the sandbox host,
@@ -292,13 +295,15 @@ export type PlatformProgram =
  * each), which bounds the work. The compiler's, the type checker's and
  * Ultracite's are past the build wait too (pages.ts), so a late build
  * still lands in the cache; the builder's takes in the reads of its
- * tarballs and the writes of its artifact.
+ * tarballs and the writes of its artifact, the spec reader's the reads of
+ * its spec.
  */
 const programWallMs: Record<PlatformProgram, number> = {
   compiler: 75_000,
   "type-checker": 75_000,
   ultracite: 75_000,
   "package-builder": 90_000,
+  "spec-reader": 90_000,
 };
 
 /** What a runner reads from core's env. */
@@ -362,9 +367,16 @@ interface WarmProgram {
   readonly load: (loader: WorkerLoader, assets: Fetcher) => Promise<unknown>;
 }
 
+/** The programs loaded fresh for each run, never kept warm. */
+type FreshProgram = "package-builder" | "spec-reader";
+
+/** Whether `program` is loaded fresh for each run (`FreshProgram`). */
+const isFresh = (program: PlatformProgram): program is FreshProgram =>
+  program === "package-builder" || program === "spec-reader";
+
 /** The programs that run warm in core's own Loader, by name. */
 const warmPrograms: Record<
-  Exclude<PlatformProgram, "package-builder">,
+  Exclude<PlatformProgram, FreshProgram>,
   WarmProgram
 > = {
   compiler: { start: startAppCompiler, load: loadAppCompiler },
@@ -401,7 +413,7 @@ const warmThenFresh = async (
 
 /** How many calls one of `program`'s may make: two for a program kept warm (`warmThenFresh`). */
 const callsOf = (program: PlatformProgram): number =>
-  program === "package-builder" ? 1 : 2;
+  isFresh(program) ? 1 : 2;
 
 /**
  * The runner in core's own Loader. On Cloudflare the compiler runs warm in
@@ -421,7 +433,8 @@ const callsOf = (program: PlatformProgram): number =>
  * answered: a build is never kept as failed for what another did. The
  * builder runs in a fresh isolate per runner, so nothing one App's
  * packages leave in memory is there for the next, and its stops are its
- * own already.
+ * own already. The spec reader runs in a fresh isolate per call: a spec is
+ * hostile input, and nothing one leaves is there for the next.
  */
 const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
   let builder: ReturnType<typeof startPackageBuilder> | undefined;
@@ -452,6 +465,13 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
     );
   return {
     run: async (program, method, args, options) => {
+      if (program === "spec-reader") {
+        return await loaderCall(
+          await startSpecReader(quietLoader(env.LOADER), env.ASSETS),
+          method,
+          args
+        );
+      }
       if (program !== "package-builder") {
         return await shared(
           warmPrograms[program],
@@ -466,13 +486,13 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
     // No wall-clock bound in core: the runtime bounds each call's CPU.
     // A warm program's call is tried again at most once (`callsOf`). The
     // compiler's, the type checker's and Ultracite's are bound by their CPU
-    // time alone, as they compute and wait on nothing; the builder's as
-    // long as one may take on the sandbox host, as it waits on reads of
-    // its tarballs.
+    // time alone, as they compute and wait on nothing; the builder's and
+    // the spec reader's as long as one may take on the sandbox host, as
+    // they wait on reads of their tarballs and spec.
     callMs: (program) =>
       callsOf(program) *
       (platformCodeReadMs +
-        (program === "package-builder"
+        (isFresh(program)
           ? sessionCallMs(programWallMs[program])
           : platformLimits.compilerTaskCpuMs)),
   };
@@ -487,6 +507,7 @@ const programCode: Record<
   "type-checker": typeCheckerCode,
   ultracite: ultraciteCode,
   "package-builder": packageBuilderCode,
+  "spec-reader": specReaderCode,
 };
 
 /** `args` as a session carries them: values, and functions as capabilities. */
@@ -606,6 +627,7 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
  * | Type checker | warm, one isolate per release, every App's checks, several at once (`startTypeChecker`) | one process per release, one call at a time |
  * | Ultracite | warm, one isolate per release, several at once (`startUltracite`) | one process per release, one call at a time |
  * | Package builder | fresh per runner (`startPackageBuilder`) | fresh per call: none kept |
+ * | Spec reader | fresh per call (`startSpecReader`) | fresh per call: none kept |
  *
  * Hosted keeps a compiler per App so that one App's builds never share
  * another's CPU and memory limits; on-prem a process serves one call at a
@@ -631,9 +653,7 @@ const programKey = async (
   program: PlatformProgram,
   code: PlatformCode
 ): Promise<string | undefined> =>
-  program === "package-builder"
-    ? undefined
-    : `${program}:${await hashOfCode(code)}`;
+  isFresh(program) ? undefined : `${program}:${await hashOfCode(code)}`;
 
 /**
  * The runner on the sandbox host: a session for each call, as

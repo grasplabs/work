@@ -5,7 +5,7 @@ import {
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
@@ -13,7 +13,8 @@ import { recallAs, recallPassagesAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { companyMayHaveOpinions } from "../src/onboarding/company-opinions.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
 import { mockIdp } from "./idp.ts";
@@ -21,7 +22,7 @@ import {
   accountOf,
   answeringWith,
   approveAgreed,
-  aloneInTheStore,
+  eachAloneInTheStore,
   noRegionsOwed,
   onLink,
   openLinkAs,
@@ -318,7 +319,7 @@ const formOpinions = async (
 /** The queue's clock across this file: only forward, as core's clock goes. */
 const clock = { at: Date.now() };
 
-/** Hands over what the onboarding noted, as core does (brain-next-interviews.test.ts). */
+/** Hands over what the onboarding noted, as core does (brain-next-interviews-harness.ts). */
 const handOverNow = async (): Promise<void> => {
   await runInDurableObject(onboardingStore(env), async (_, state) => {
     await drainObjectOutbox(env, state.storage.sql, 0);
@@ -611,11 +612,88 @@ const threeTeamsTold = async (invoiceBackers = 5) => {
   };
 };
 
+const tellsInvoices = async (person: string) =>
+  await agree(person, [said("v1", "meeting"), said("v2", "invoice")], 1);
+
+/**
+ * The model calls of one run, from a fresh company of `sizes`: the
+ * first team's people each say `lines` lines about invoices'
+ * screens and one about re-typing them, everyone else one line.
+ */
+const callsOfARun = async (sizes: readonly number[], lines: number) => {
+  const ids = await company(sizes);
+  const [first = [], ...rest] = ids;
+  for (const person of first) {
+    const many = Array.from({ length: lines - 1 }, (_, at) =>
+      anonymous(
+        fact(`v${at}`, "wish", `The invoice screen point ${at} is clunky.`)
+      )
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one interview at a time
+    await agree(person, [...many, said(`v${lines}`, "invoice")]);
+  }
+  for (const [index, person] of rest.flat().entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- one interview at a time
+    await agree(person, [said("v1", index < 2 ? "invoice" : "meeting")]);
+  }
+  const { requests } = await formOpinions(
+    opinionsModel({
+      views: [
+        { when: "invoice", view: invoiceView },
+        { when: "meeting", view: meetingView },
+      ],
+      opinions: [invoices],
+      // Only the line about re-typing says it: the screen's don't.
+      says: (item, line) =>
+        item === invoiceView ? line.includes("waste") : true,
+    })
+  );
+  return { calls: requests.length, page: await pageOpinions() };
+};
+
+/** The staff list with the team of `person` switched off by the admin. */
+const offWith = (person: string): Roster => {
+  const { roster } = listed;
+  if (roster === null) {
+    throw new Error("No staff list was saved.");
+  }
+  const team = roster.people.find(({ id }) => id === person)?.team;
+  return {
+    ...roster,
+    teams: roster.teams.map((each) =>
+      each.id === team ? { ...each, off: true } : each
+    ),
+  };
+};
+
+/**
+ * Ten people: Finance's four and one of Sales tell of invoices, and
+ * two of IT too: seven backers, five once IT is switched off.
+ */
+const tenTold = async () => {
+  const ids = await company([4, 3, 3]);
+  const [finance = [], sales = [], it3 = []] = ids;
+  const backing = new Set([...finance, sales[0], it3[0], it3[1]]);
+  for (const person of ids.flat()) {
+    // oxlint-disable-next-line no-await-in-loop -- one interview at a time
+    await agree(person, [
+      said("v1", backing.has(person) ? "invoice" : "meeting"),
+    ]);
+  }
+  return { ids, it3 };
+};
+
+const opinionRowsKept = async () => ({
+  candidates: await rowCount("SELECT id FROM opinion_candidates"),
+  inputs: await rowCount("SELECT key FROM opinion_inputs"),
+  people: await rowCount("SELECT person FROM opinion_people"),
+});
+
 describe(
   "the company's opinions from the interviews",
   { timeout: 120_000 },
   () => {
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("stand at five backers across three teams of three, for every member reading as themselves and on the Brain page, naming no team and counting nobody", async () => {
       const { everyone } = await threeTeamsTold();
@@ -826,8 +904,6 @@ describe(
       await formOpinions(invoicesModel);
       const reader = await accountOfPerson(everyone.at(-1) ?? "");
       const meeting = everyone.filter((person) => !backers.includes(person));
-      const tellsInvoices = async (person: string) =>
-        await agree(person, [said("v1", "meeting"), said("v2", "invoice")], 1);
       for (const person of meeting.slice(0, 4)) {
         // oxlint-disable-next-line no-await-in-loop -- one interview at a time
         await tellsInvoices(person);
@@ -1266,42 +1342,6 @@ describe(
       }).toStrictEqual({ asked: true, invoiceInPrompt: false, page: [] });
     });
 
-    /**
-     * The model calls of one run, from a fresh company of `sizes`: the
-     * first team's people each say `lines` lines about invoices'
-     * screens and one about re-typing them, everyone else one line.
-     */
-    const callsOfARun = async (sizes: readonly number[], lines: number) => {
-      const ids = await company(sizes);
-      const [first = [], ...rest] = ids;
-      for (const person of first) {
-        const many = Array.from({ length: lines - 1 }, (_, at) =>
-          anonymous(
-            fact(`v${at}`, "wish", `The invoice screen point ${at} is clunky.`)
-          )
-        );
-        // oxlint-disable-next-line no-await-in-loop -- one interview at a time
-        await agree(person, [...many, said(`v${lines}`, "invoice")]);
-      }
-      for (const [index, person] of rest.flat().entries()) {
-        // oxlint-disable-next-line no-await-in-loop -- one interview at a time
-        await agree(person, [said("v1", index < 2 ? "invoice" : "meeting")]);
-      }
-      const { requests } = await formOpinions(
-        opinionsModel({
-          views: [
-            { when: "invoice", view: invoiceView },
-            { when: "meeting", view: meetingView },
-          ],
-          opinions: [invoices],
-          // Only the line about re-typing says it: the screen's don't.
-          says: (item, line) =>
-            item === invoiceView ? line.includes("waste") : true,
-        })
-      );
-      return { calls: requests.length, page: await pageOpinions() };
-    };
-
     it("cost the same model calls however many lines people say until the input passes the window, and two more a team: two a changed team, three for the merge", async () => {
       const seven = await callsOfARun([3, 3, 3], 7);
       const seventy = await callsOfARun([3, 3, 3], 70);
@@ -1435,21 +1475,6 @@ describe(
       });
     });
 
-    /** The staff list with the team of `person` switched off by the admin. */
-    const offWith = (person: string): Roster => {
-      const { roster } = listed;
-      if (roster === null) {
-        throw new Error("No staff list was saved.");
-      }
-      const team = roster.people.find(({ id }) => id === person)?.team;
-      return {
-        ...roster,
-        teams: roster.teams.map((each) =>
-          each.id === team ? { ...each, off: true } : each
-        ),
-      };
-    };
-
     it("count nobody of a team switched off: the company left under seven, the opinion is out as the save commits", async () => {
       const { ids, everyone } = await threeTeamsTold();
       await formOpinions(invoicesModel);
@@ -1467,17 +1492,12 @@ describe(
     it("keep nothing taken from anyone's lines while fewer than seven could back an opinion", async () => {
       const { ids } = await threeTeamsTold();
       await formOpinions(invoicesModel);
-      const kept = async () => ({
-        candidates: await rowCount("SELECT id FROM opinion_candidates"),
-        inputs: await rowCount("SELECT key FROM opinion_inputs"),
-        people: await rowCount("SELECT person FROM opinion_people"),
-      });
-      const before = await kept();
+      const before = await opinionRowsKept();
       await onboardingStore(env).saveRoster(offWith(ids[1]?.[0] ?? ""), by);
       await onboardingStore(env).opinionsNext(tomorrow());
       expect({
         before: Object.values(before).map((count) => count > 0),
-        after: await kept(),
+        after: await opinionRowsKept(),
       }).toStrictEqual({
         before: [true, true, true],
         after: { candidates: 0, inputs: 0, people: 0 },
@@ -1633,23 +1653,6 @@ describe(
       );
       await expect(pageOpinions()).resolves.toStrictEqual([]);
     });
-
-    /**
-     * Ten people: Finance's four and one of Sales tell of invoices, and
-     * two of IT too: seven backers, five once IT is switched off.
-     */
-    const tenTold = async () => {
-      const ids = await company([4, 3, 3]);
-      const [finance = [], sales = [], it3 = []] = ids;
-      const backing = new Set([...finance, sales[0], it3[0], it3[1]]);
-      for (const person of ids.flat()) {
-        // oxlint-disable-next-line no-await-in-loop -- one interview at a time
-        await agree(person, [
-          said("v1", backing.has(person) ? "invoice" : "meeting"),
-        ]);
-      }
-      return { ids, it3 };
-    };
 
     it("forget everything of a team switched off as the save commits, though the opinion stands on others", async () => {
       const { it3 } = await tenTold();

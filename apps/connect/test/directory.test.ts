@@ -733,6 +733,34 @@ describe("the directory's connection", () => {
   });
 });
 
+const renewedWith = async (granted: string | null) => {
+  const connectionId = await connectDirectory(
+    someone("admin"),
+    "google-directory"
+  );
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connectionId));
+  providers.state.refreshGranted = granted;
+  const people = await codeOf(read(connectionId));
+  providers.state.refreshGranted = undefined;
+  const [row] = await drizzle(env.DB)
+    .select({ status: connections.status })
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  return { people, status: row?.status };
+};
+
+const refusing = async (connectionId: string, status: number) => {
+  directories.answer = answeredWith(status);
+  try {
+    return await codeOf(read(connectionId));
+  } finally {
+    delete directories.answer;
+  }
+};
+
 describe("a directory read", () => {
   it("of a connection renewed with the read it asked for, and nothing to write, goes on", async () => {
     const connectionId = await connectDirectory(someone("admin"));
@@ -747,24 +775,6 @@ describe("a directory read", () => {
   });
 
   it("of a Google directory is kept on renewal only as granted before: one that gains a scope, loses its read, or says nothing of it needs an admin to connect it again; one that leaves out the sign-in scopes is fine", async () => {
-    const renewedWith = async (granted: string | null) => {
-      const connectionId = await connectDirectory(
-        someone("admin"),
-        "google-directory"
-      );
-      await drizzle(env.DB)
-        .update(connectionTokens)
-        .set({ accessExpiresAt: new Date(0) })
-        .where(eq(connectionTokens.connectionId, connectionId));
-      providers.state.refreshGranted = granted;
-      const people = await codeOf(read(connectionId));
-      providers.state.refreshGranted = undefined;
-      const [row] = await drizzle(env.DB)
-        .select({ status: connections.status })
-        .from(connections)
-        .where(eq(connections.id, connectionId));
-      return { people, status: row?.status };
-    };
     const asked = asAsked["google-directory"];
     const refused = { people: "directory.inactive", status: "needs_reauth" };
     expect({
@@ -956,14 +966,6 @@ describe("a directory read", () => {
   it("of Google's directory says an admin must connect it when Google refuses a member's token, and Entra's as before", async () => {
     const google = await connectDirectory(someone("admin"), "google-directory");
     const microsoft = await connectDirectory(someone("admin"));
-    const refusing = async (connectionId: string, status: number) => {
-      directories.answer = answeredWith(status);
-      try {
-        return await codeOf(read(connectionId));
-      } finally {
-        delete directories.answer;
-      }
-    };
 
     expect({
       googleForbidden: await refusing(google, 403),

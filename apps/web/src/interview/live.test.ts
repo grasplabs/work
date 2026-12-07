@@ -2,16 +2,20 @@
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
+import { agentSockets } from "./agent-socket.ts";
 import {
   asksToType,
   joinAgent,
+  joinLive,
   noteFunction,
   notThemFunction,
   stopFunction,
@@ -33,7 +37,12 @@ import type {
 // Without sound, the conversation is started as text only, what they type
 // goes to him marked as typed, and nothing is muted or hushed. What the
 // agent writes down with its `note` tool goes to the loop as it sent it,
-// and its answer back to the agent.
+// and its answer back to the agent. Joined through core (`joinLive`) with
+// ElevenLabs's own SDK, typed, over a WebSocket that answers as
+// ElevenLabs's conversation protocol opens: the page going (a reload, a
+// closed tab) ends the conversation and tells core, kept alive so it
+// outlives the page; one the page ended itself leaves nothing for the
+// page's going.
 
 type Options = Parameters<StartAgent>[0];
 
@@ -73,11 +82,8 @@ const faked = () => {
   return { started, start };
 };
 
-/**
- * Joins a faked conversation, without sound when `textOnly`, opened with
- * `opening`: what the page was told, and the conversation's callbacks.
- */
-const joined = async (textOnly = false, opening?: AgentOpening) => {
+/** What the page is told of a conversation, and the callbacks it is told through. */
+const handlers = () => {
   const segments: LiveSegment[] = [];
   const ends: string[] = [];
   const poses: string[] = [];
@@ -115,6 +121,15 @@ const joined = async (textOnly = false, opening?: AgentOpening) => {
       ends.push("failed");
     },
   };
+  return { on, segments, ends, poses, notes };
+};
+
+/**
+ * Joins a faked conversation, without sound when `textOnly`, opened with
+ * `opening`: what the page was told, and the conversation's callbacks.
+ */
+const joined = async (textOnly = false, opening?: AgentOpening) => {
+  const { on, segments, ends, poses, notes } = handlers();
   const { started, start } = faked();
   const live = await joinAgent(
     {
@@ -162,12 +177,19 @@ const wayOf = ({ options }: { options: object }) =>
 /** A summary of his, as he says it: long, well into the conversation, asking whether it is right. */
 const summaryLine = `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`;
 describe("the live interview with the ElevenLabs agent", () => {
+  // ElevenLabs's SDK, loaded before any test's clock starts: the page
+  // loads it as a conversation opens.
+  beforeAll(async () => {
+    await import("@elevenlabs/client");
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("sends no overrides, only his first line as the one dynamic variable, and tells the agent who it talks with and where it stands, once, as it starts", async () => {
@@ -492,5 +514,155 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(poses.filter((pose) => pose === "listening")).toStrictEqual([
       "listening",
     ]);
+  });
+
+  it("ends the conversation and tells core, kept alive, as the page goes; one the page ended itself leaves nothing to do then", async () => {
+    vi.useRealTimers();
+    const posted: { action: string; keepalive: boolean }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) => {
+        const { action } = z
+          .looseObject({ action: z.string() })
+          .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+        posted.push({ action, keepalive: init?.keepalive === true });
+        return await Promise.resolve(
+          action === "open"
+            ? Response.json({
+                signedUrl:
+                  "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+                location: "eu-residency",
+                context: "You are talking with Tim.",
+                pass: "pass",
+              })
+            : new Response(null, { status: 204 })
+        );
+      })
+    );
+    const sockets = agentSockets();
+    const join = async () => {
+      const { on } = handlers();
+      const live = await joinLive(
+        {
+          action: "open",
+          event: "start",
+          secret: "s".repeat(43),
+          locale: "en",
+          facts: [],
+          phase: "open",
+          minutes: 0,
+          adding: false,
+          before: [],
+        },
+        on,
+        true
+      );
+      if (live === null || "refused" in live) {
+        throw new Error("not joined");
+      }
+      return live;
+    };
+    /** What the page did as it went: its sockets' closes, and what it told core. */
+    const asItGoes = async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      await vi.waitFor(() => {
+        if (!posted.some(({ action }) => action === "close")) {
+          throw new Error("core not told yet");
+        }
+      });
+      const did = {
+        closed: sockets.map(({ closed }) => closed > 0),
+        posted: [...posted],
+      };
+      sockets.length = 0;
+      posted.length = 0;
+      return did;
+    };
+    await join();
+    const gone = await asItGoes();
+    const ownEnd = await join();
+    await ownEnd.close();
+    const own = {
+      closed: sockets.map(({ closed }) => closed > 0),
+      posted: [...posted],
+    };
+    posted.length = 0;
+    // The page's clock held from here: whatever its going starts runs out
+    // before it is read, timers and promises alike.
+    vi.useFakeTimers();
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.runAllTimersAsync();
+    expect({
+      gone,
+      own,
+      afterOwn: { posted, closes: sockets.map(({ closed }) => closed) },
+    }).toStrictEqual({
+      gone: {
+        closed: [true],
+        posted: [
+          { action: "open", keepalive: false },
+          { action: "close", keepalive: true },
+        ],
+      },
+      own: {
+        closed: [true],
+        posted: [
+          { action: "open", keepalive: false },
+          { action: "close", keepalive: true },
+        ],
+      },
+      // Its going adds nothing to an end of the page's own.
+      afterOwn: { posted: [], closes: [1] },
+    });
+  });
+
+  it("tells the loop the conversation ended as the page goes, so its clock holds and a page brought back by Back opens it again", async () => {
+    vi.useRealTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) => {
+        const { action } = z
+          .looseObject({ action: z.string() })
+          .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+        return await Promise.resolve(
+          action === "open"
+            ? Response.json({
+                signedUrl:
+                  "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+                location: "eu-residency",
+                context: "You are talking with Tim.",
+                pass: "pass",
+              })
+            : new Response(null, { status: 204 })
+        );
+      })
+    );
+    agentSockets();
+    const { on, ends } = handlers();
+    const live = await joinLive(
+      {
+        action: "open",
+        event: "start",
+        secret: "s".repeat(43),
+        locale: "en",
+        facts: [],
+        phase: "open",
+        minutes: 0,
+        adding: false,
+        before: [],
+      },
+      on,
+      true
+    );
+    if (live === null || "refused" in live) {
+      throw new Error("not joined");
+    }
+    const before = [...ends];
+    // Back: the page goes, kept in the back/forward cache.
+    window.dispatchEvent(new Event("pagehide"));
+    expect({ before, after: ends }).toStrictEqual({
+      before: [],
+      after: ["ended"],
+    });
   });
 });

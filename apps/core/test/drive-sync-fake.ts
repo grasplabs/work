@@ -2,7 +2,8 @@
  * Where tests set a person's Google Drive for native sync
  * (brain-sync.test.ts): POST `{ subject, drive }`, the Google account's
  * subject (its token is `access.<subject>`, test/connect-providers.ts) and
- * what its Drive holds (`DriveWorld`).
+ * what its Drive holds (`DriveWorld`). GET it with `subject` for how many
+ * requests that Drive was sent (`{ reads }`).
  */
 export const driveSyncControlUrl = "https://drive-control.test/drive";
 
@@ -19,8 +20,13 @@ export interface DriveWorld {
   changes: Record<string, Record<string, unknown>>;
   /** Each file's content, by ID: exported text or its own bytes. */
   contents: Record<string, string>;
-  /** Seconds a 429 asks to wait for every read, when set. */
-  throttle?: number;
+  /**
+   * Seconds a 429 asks to wait for every read, when set; `unnamed`, a
+   * 429 that names no wait.
+   */
+  throttle?: number | "unnamed";
+  /** Every read answered 500, when true. */
+  failing?: boolean;
   /** The body Google refuses every read with, as a 403, when set. */
   refused?: unknown;
 }
@@ -40,6 +46,8 @@ export interface DriveWorld {
 export const driveSyncFake = () => {
   /** Each Drive as a test posted it: a `DriveWorld`, read field by field. */
   const worlds = new Map<string, object>();
+  /** The requests each Drive was sent, by subject. */
+  const reads = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const notFound = () =>
@@ -94,8 +102,34 @@ export const driveSyncFake = () => {
     }
     return Response.json({ version: versionNow(world, id) });
   };
+  /** The error every read of `world` is answered with, if it sets one. */
+  const failureOf = (world: object): Response | undefined => {
+    const refused = field(world, "refused");
+    if (refused !== undefined) {
+      return Response.json(refused, { status: 403 });
+    }
+    const throttle = field(world, "throttle");
+    if (typeof throttle === "number" || throttle === "unnamed") {
+      return Response.json(
+        { error: { code: 429, errors: [{ reason: "rateLimitExceeded" }] } },
+        {
+          status: 429,
+          headers:
+            throttle === "unnamed" ? {} : { "retry-after": String(throttle) },
+        }
+      );
+    }
+    if (field(world, "failing") === true) {
+      return Response.json({ error: { code: 500 } }, { status: 500 });
+    }
+    return undefined;
+  };
   return {
     control: async (request: Request): Promise<Response> => {
+      if (request.method === "GET") {
+        const subject = new URL(request.url).searchParams.get("subject") ?? "";
+        return Response.json({ reads: reads.get(subject) ?? 0 });
+      }
       const posted: unknown = await request.json();
       const subject = field(posted, "subject");
       const drive = field(posted, "drive");
@@ -123,16 +157,10 @@ export const driveSyncFake = () => {
       if (world === undefined) {
         return undefined;
       }
-      const refused = field(world, "refused");
-      if (refused !== undefined) {
-        return Response.json(refused, { status: 403 });
-      }
-      const throttle = field(world, "throttle");
-      if (typeof throttle === "number") {
-        return Response.json(
-          { error: { code: 429, errors: [{ reason: "rateLimitExceeded" }] } },
-          { status: 429, headers: { "retry-after": String(throttle) } }
-        );
+      reads.set(subject, (reads.get(subject) ?? 0) + 1);
+      const failure = failureOf(world);
+      if (failure !== undefined) {
+        return failure;
       }
       const path = url.pathname;
       if (path === "/drive/v3/changes/startPageToken") {

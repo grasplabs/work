@@ -9,6 +9,24 @@ import { acmeTenant } from "../../connect/test/provider-config.ts";
 export const clientOrigin = "https://acme.grasp.test";
 
 /**
+ * Where the tests' Apps' addresses are, their `APPS_ORIGIN`
+ * (@grasp-os/shared/app-addresses), in the shape the deployer gives a
+ * hosted client's: one label per App, ending in the client's id, on a
+ * site of their own apart from Grasp's, as `graspusercontent.com` is.
+ */
+export const testAppsOrigin = "https://*-acme.graspusercontent.test";
+
+/**
+ * The Apps' addresses of a local stack whose core is reached at `core`
+ * (`http://localhost:8787`): one label each below `apps.localhost`, which
+ * every browser and Node resolve to this machine by themselves, at core's
+ * own port. As in production, every App's address is of one site, and
+ * Grasp's (`localhost`) of another.
+ */
+export const localAppsOrigin = (core: string): string =>
+  core.replace("//localhost", "//*.apps.localhost");
+
+/**
  * The one address the tests' organization receives mail at, its
  * `MAIL_INBOX` (src/mail.ts): mail for an email trigger or a run's reply
  * adds `+` and a tag (@grasp-os/shared/inbound-mail).
@@ -40,6 +58,7 @@ export const testSignIn = {
   SIGN_IN: signInConfig,
   ENTRA_CLIENT_SECRET: entraClient.secret,
   GOOGLE_CLIENT_SECRET: googleClient.secret,
+  APPS_ORIGIN: testAppsOrigin,
 };
 
 /** Where the fake IdP runs for `vp run dev`; e2e/stack.ts picks the e2e one. */

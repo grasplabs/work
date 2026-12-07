@@ -115,12 +115,13 @@ describe("what a run's lost call sent, once the run may no longer read what it r
     const runId = await started(ada, workflow.id, serving);
     await ended(ada, workflow.id, runId);
     await hasRead(runId, grant, { source });
+    const ours = (key: { subject: { type: string } } & object) =>
+      JSON.stringify(key).includes(workflow.id);
+
     /** What the lists show of the run's lost call. */
     const shown = async () => {
       const listed = await signedIn.api.unknownOutcomes.list();
       const feed = await signedIn.api.waiting.list();
-      const ours = (key: { subject: { type: string } } & object) =>
-        JSON.stringify(key).includes(workflow.id);
       const outcome = listed.find(({ key }) => ours(key));
       const item = feed.items.find(
         (each) => each.kind === "unknownOutcome" && ours(each.outcome.key)

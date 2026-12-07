@@ -59,6 +59,7 @@ import { serverSdkImports } from "./src/app-code.ts";
 import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
+import { sdkEntries as connectorSdkEntries } from "./src/connector-imports.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
 import {
   compilerAssets,
@@ -76,6 +77,7 @@ import {
   pageRuntime,
   pageSdk,
   sdkRoot,
+  compilerLock,
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
@@ -1800,18 +1802,19 @@ const packageNameOf = (specifier: string): string =>
     .slice(0, specifier.startsWith("@") ? 2 : 1)
     .join("/");
 
+const typedDeclaration = (name: string): string | undefined => {
+  const found = resolver.sync(root, name).path;
+  return found !== undefined && declaration.test(found)
+    ? kitPathOf(realPath(found))
+    : undefined;
+};
+
 const resolveType = (specifier: string): string | undefined => {
-  const typed = (name: string): string | undefined => {
-    const found = resolver.sync(root, name).path;
-    return found !== undefined && declaration.test(found)
-      ? kitPathOf(realPath(found))
-      : undefined;
-  };
   const scoped = specifier.startsWith("@") ? 2 : 1;
   const [scope = "", ...rest] = specifier.split("/");
   const packageName = packageNameOf(specifier);
   const definitelyTyped = `@types/${scoped === 2 ? `${scope.slice(1)}__${rest[0] ?? ""}` : packageName}${specifier.slice(packageName.length)}`;
-  return typed(specifier) ?? typed(definitelyTyped);
+  return typedDeclaration(specifier) ?? typedDeclaration(definitelyTyped);
 };
 
 /**
@@ -2222,6 +2225,14 @@ const buildCompiler = async (): Promise<string> =>
     isolateBuild("src/worker.ts", [routeGeneratorStandIn]),
     "The compiler"
   );
+
+/**
+ * The spec reader's module (src/spec-reader.ts), which core runs in a
+ * fresh isolate of its own for each read of a vendor's OpenAPI spec. It
+ * runs without Node.js compatibility.
+ */
+const buildSpecReader = async (): Promise<string> =>
+  await oneModule(isolateBuild("src/spec-reader.ts", []), "The spec reader");
 
 /**
  * Ultracite's lint and format (src/ultracite-worker.ts), a module of its
@@ -2643,6 +2654,9 @@ const buildAppCompiler = async (
     // `expect`, which they import as `vitest` (app-code.ts).
     "@grasp-os/sdk/testing",
     "@grasp-os/runtime/vitest",
+    // A connector's source, against the SDK's connector entries alone
+    // (type-check.ts `connectorTarget`).
+    ...connectorSdkEntries,
   ];
   const typeSources = collectTypes(typed);
   const kit: Kit = {
@@ -2686,6 +2700,7 @@ const buildAppCompiler = async (
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
+  const specReader = await buildSpecReader();
   const checker = await buildChecker();
   // The WebAssembly the builder's esbuild runs, as the package ships it.
   const esbuild = esbuildWasm();
@@ -2719,6 +2734,7 @@ const buildAppCompiler = async (
     .update(ultracite)
     .update(oxc)
     .update(packageBuilder)
+    .update(specReader)
     .update(esbuild)
     .update(checker)
     .update(typesBlob)
@@ -2740,6 +2756,7 @@ const buildAppCompiler = async (
     [compilerAssets.callRuntime]: callRuntime,
     [compilerAssets.hardening]: hardening,
     [compilerAssets.packageBuilder]: packageBuilder,
+    [compilerAssets.specReader]: specReader,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
     [compilerAssets.types]: typesBlob,
@@ -2778,7 +2795,7 @@ const buildAppCompiler = async (
 const assets = posixPath(process.argv[2] ?? path.join(dist, "assets"));
 const versionModule = posixPath(process.argv[3] ?? releaseVersionModule);
 const testCatalog = process.argv.at(4);
-await withBuildLock(assets, async () => {
+await withBuildLock(compilerLock(assets), "the App compiler", async () => {
   const replaced =
     testCatalog === undefined
       ? {}

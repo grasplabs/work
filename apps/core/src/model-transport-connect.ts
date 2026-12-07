@@ -194,8 +194,7 @@ const cutOffBy = (
     return answered;
   }
   const reader: ReadableStreamDefaultReader<Uint8Array> = body.getReader();
-  let reading: ReadableStreamDefaultController<Uint8Array> | undefined =
-    undefined;
+  let reading: ReadableStreamDefaultController<Uint8Array> | undefined;
   const stop = (): void => {
     try {
       reading?.error(signal.reason);

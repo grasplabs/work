@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { maxSessionSeconds } from "../src/onboarding/transcription.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
@@ -858,6 +858,79 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       overOne: { day: at(0).slice(0, 10) },
       later: { day: at(0).slice(0, 10) },
     });
+  });
+
+  it("frees the deployment's slot of a conversation ElevenLabs reports no longer live, while what it held of the day stays held until it is done", async () => {
+    const store = onboardingStore(env);
+    const held = { seconds: longest, budget: room };
+    const share = agent.deploymentConversations;
+    const whoFirst = `link:ended-0-${unique()}:heard`;
+    await store.reserveListening(whoFirst, { ...held, hold: "ended-0" }, at(0));
+    await Promise.all(
+      Array.from(
+        { length: share - 1 },
+        async (_, open) =>
+          await store.reserveListening(
+            `link:ended-${open + 1}-${unique()}:heard`,
+            { ...held, hold: `ended-${open + 1}` },
+            at(0)
+          )
+      )
+    );
+    const full = await store.reserveListening(
+      `link:ended-more-${unique()}:heard`,
+      { ...held, hold: "ended-more" },
+      at(1)
+    );
+    // Hung up, and still `processing` at ElevenLabs: no longer one of the slots.
+    await store.conversationEnded(whoFirst, "ended-0", at(1));
+    const freed = await store.reserveListening(
+      `link:ended-freed-${unique()}:heard`,
+      { ...held, hold: "ended-freed" },
+      at(2)
+    );
+    expect({
+      full,
+      freed,
+      stillHeld: await store.voiceSaid(whoFirst, at(2)),
+    }).toStrictEqual({
+      full: { refused: "busy" },
+      freed: { day: at(0).slice(0, 10) },
+      stillHeld: longest,
+    });
+  });
+
+  it("frees the slot on the page's close once ElevenLabs reports the conversation processing, never on a status it doesn't know, and settles it when done", async () => {
+    const { link, person } = await openedFor();
+    const store = onboardingStore(env);
+    const who = `link:${person}:heard`;
+    /** How many of the conversations held are ended, freeing their slot. */
+    const ended = async () =>
+      await runInDurableObject(
+        store,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ ended: number }>(
+              "SELECT count(*) AS ended FROM voice_conversations WHERE ended_at IS NOT NULL"
+            )
+            .one().ended
+      );
+    await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
+    const { pass } = await join(link);
+    // A status ElevenLabs may add: it may still be running, so it holds.
+    await plan(platformElevenLabsKey, [conversationAt("queued_review", 60)]);
+    await close(link, pass);
+    const unknown = await ended();
+    await plan(platformElevenLabsKey, [conversationAt("processing", 120)]);
+    await close(link, pass);
+    const processing = await ended();
+    await plan(platformElevenLabsKey, [conversationAt("done", 120)]);
+    await close(link, pass);
+    expect({
+      unknown,
+      processing,
+      settled: await store.voiceSaid(who),
+    }).toStrictEqual({ unknown: 0, processing: 1, settled: 120 });
   });
 
   it("tells the page too many interviews run at once, as one it may try again", async () => {

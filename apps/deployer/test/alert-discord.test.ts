@@ -98,6 +98,19 @@ const weight = (card: DiscordEmbed) =>
 const links = (posts: ReturnType<typeof discordPostsOf>) =>
   posts.map(({ embeds }) => embeds.map(({ url }) => url));
 
+const whyOf = (code: string) =>
+  read(embed(factsOf({ ...deployFailed, code }))).description.split("\n\n")[0];
+
+const recovered = (releaseId: string, minutes: number) =>
+  factsOf(
+    {
+      kind: "imported",
+      releaseId,
+      failedAt: recoveredAt.getTime() - minutes * 60_000,
+    },
+    { at: recoveredAt, link: null }
+  );
+
 describe("the Discord alert card", () => {
   it("says a release the import refused for its manifest's size in plain words, its code beside it, and that trying again won't help", () => {
     const card = embed(
@@ -239,15 +252,6 @@ describe("the Discord alert card", () => {
   });
 
   it("puts releases of one kind on one card, a line each, with what they share", () => {
-    const recovered = (releaseId: string, minutes: number) =>
-      factsOf(
-        {
-          kind: "imported",
-          releaseId,
-          failedAt: recoveredAt.getTime() - minutes * 60_000,
-        },
-        { at: recoveredAt, link: null }
-      );
     const card = embedOf(
       cardOf([recovered("26.11.952", 110), recovered("26.11.953", 55)])
     );
@@ -576,11 +580,6 @@ describe("the Discord alert card", () => {
   });
 
   it("says why in the Setup page's words, never what a deploy stopped with word for word", () => {
-    const whyOf = (code: string) =>
-      read(embed(factsOf({ ...deployFailed, code }))).description.split(
-        "\n\n"
-      )[0];
-
     expect([
       whyOf("store_secret_missing: CLIENT_KEY"),
       whyOf("The manifest at r2://x is broken"),

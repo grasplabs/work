@@ -129,14 +129,14 @@ describe(act, () => {
   });
 });
 
-describe(actIfChanged, () => {
-  /** Moves `client` to `channel` only while it still follows Stable. */
-  const promote = (clientId: string, channel: Channel) =>
-    db
-      .update(clients)
-      .set({ channel })
-      .where(and(eq(clients.id, clientId), eq(clients.channel, "stable")));
+/** Moves `client` to `channel` only while it still follows Stable. */
+const promote = (clientId: string, channel: Channel) =>
+  db
+    .update(clients)
+    .set({ channel })
+    .where(and(eq(clients.id, clientId), eq(clients.channel, "stable")));
 
+describe(actIfChanged, () => {
   it("records a conditional change that happened", async () => {
     const client = newClient();
     await db.insert(clients).values(client);

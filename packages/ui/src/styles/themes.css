@@ -232,6 +232,7 @@
   --damsko-chart-tick: var(--damsko-muted-foreground);
   --damsko-chart-muted: var(--damsko-muted-foreground);
   --damsko-chart-muted-bg: color-mix(in oklch, var(--damsko-muted-foreground) 32%, transparent);
+  --damsko-chart-peer: light-dark(oklch(0.52 0.15 300), oklch(0.76 0.12 300));
   --damsko-chart-2: light-dark(oklch(0.43 0.078 175), oklch(0.74 0.09 175));
   --damsko-chart-3: light-dark(oklch(0.493 0.064 172), oklch(0.683 0.078 172));
   --damsko-chart-4: light-dark(oklch(0.556 0.05 170), oklch(0.627 0.066 170));
@@ -519,6 +520,7 @@
   --damsko-chart-tick: var(--damsko-muted-foreground);
   --damsko-chart-muted: var(--damsko-muted-foreground);
   --damsko-chart-muted-bg: color-mix(in oklch, var(--damsko-muted-foreground) 32%, transparent);
+  --damsko-chart-peer: light-dark(oklch(0.52 0.15 300), oklch(0.76 0.12 300));
   --damsko-chart-2: light-dark(oklch(0.43 0.078 175), oklch(0.74 0.09 175));
   --damsko-chart-3: light-dark(oklch(0.493 0.128 178), oklch(0.683 0.078 172));
   --damsko-chart-4: light-dark(oklch(0.556 0.1 178), oklch(0.627 0.132 178));
@@ -806,6 +808,7 @@
   --damsko-chart-tick: var(--damsko-muted-foreground);
   --damsko-chart-muted: var(--damsko-muted-foreground);
   --damsko-chart-muted-bg: color-mix(in oklch, var(--damsko-muted-foreground) 32%, transparent);
+  --damsko-chart-peer: light-dark(oklch(0.52 0.15 300), oklch(0.76 0.12 300));
   --damsko-chart-2: light-dark(oklch(0.43 0.078 175), oklch(0.74 0.09 175));
   --damsko-chart-3: light-dark(oklch(0.493 0.014 75), oklch(0.683 0.078 172));
   --damsko-chart-4: light-dark(oklch(0.556 0.011 75), oklch(0.627 0.015 75));
