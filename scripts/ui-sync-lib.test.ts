@@ -32,6 +32,7 @@ import {
   movedNotice,
   noticeDifference,
   overdue,
+  ownShell,
   parseRegistry,
   pinSchema,
   proposal,
@@ -1415,5 +1416,36 @@ describe("the notice that src/ stays under Damsko's licence", () => {
         pin.commit
       )
     ).toBeUndefined();
+  });
+});
+
+describe("Damsko's install, run from this repository's scripts", () => {
+  it("drops what made the parent's pnpm the one to use, and keeps the person's own settings", () => {
+    const kept = {
+      PATH: "/usr/bin",
+      HOME: "/home/someone",
+      NPM_TOKEN: "token",
+      npm_config_registry: "https://registry.example.test/",
+      npm_config_cafile: "/etc/ca.pem",
+      npm_config_https_proxy: "http://proxy.example.test:3128",
+      npm_config_userconfig: "/home/someone/.npmrc",
+      PNPM_HOME: "/home/someone/.pnpm",
+      PNPM_STORE_DIR: "/home/someone/.pnpm-store",
+    };
+    const started = {
+      COREPACK_ROOT: "/corepack",
+      npm_execpath: "/corepack/pnpm.cjs",
+      npm_node_execpath: "/usr/bin/node",
+      npm_command: "exec",
+      npm_config_user_agent: "pnpm/11.29.0 npm/? node/v24 darwin arm64",
+      npm_lifecycle_event: "ui:update",
+      npm_lifecycle_script: "node scripts/ui-sync.ts update",
+      npm_package_name: "grasp-os",
+      npm_package_version: "0.0.0",
+      PNPM_PACKAGE_NAME: "grasp-os",
+      pnpm_config_verify_deps_before_run: "false",
+      pnpm_config_manage_package_manager_versions: "false",
+    };
+    expect(ownShell({ ...kept, ...started })).toStrictEqual(kept);
   });
 });

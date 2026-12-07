@@ -198,6 +198,7 @@
   --damsko-prompt-input-halo: 0 0 10px 2px color-mix(in oklch, currentColor 45%, transparent), 0 3px 18px 3px color-mix(in oklch, currentColor 25%, transparent);
   --damsko-prompt-input-glass: color-mix(in oklch, var(--damsko-card) 86%, transparent);
   --damsko-message-text: var(--damsko-text-sm);
+  --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.962 0.006 165.08), oklch(0.173 0.028 169.36));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
   --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
@@ -486,6 +487,7 @@
   --damsko-prompt-input-halo: 0 0 10px 2px color-mix(in oklch, currentColor 45%, transparent), 0 3px 18px 3px color-mix(in oklch, currentColor 25%, transparent);
   --damsko-prompt-input-glass: color-mix(in oklch, var(--damsko-card) 86%, transparent);
   --damsko-message-text: var(--damsko-text-sm);
+  --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.942 0.018 172), oklch(0.215 0.058 178));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
   --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
@@ -774,6 +776,7 @@
   --damsko-prompt-input-halo: 0 0 10px 2px color-mix(in oklch, currentColor 45%, transparent), 0 3px 18px 3px color-mix(in oklch, currentColor 25%, transparent);
   --damsko-prompt-input-glass: color-mix(in oklch, var(--damsko-card) 86%, transparent);
   --damsko-message-text: var(--damsko-text-sm);
+  --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.952 0.011 85), oklch(0.205 0.006 75));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
   --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
