@@ -35,8 +35,9 @@ fakeProviders();
 const app: {
   folders: Record<string, unknown>;
   sites: Record<string, unknown>;
+  teams: string[];
   next: Response | undefined;
-} = { folders: {}, sites: {}, next: undefined };
+} = { folders: {}, sites: {}, teams: [], next: undefined };
 
 /**
  * The account a key signs in to: each connection another, with the
@@ -66,6 +67,13 @@ const internet = fakeInternet((_request, url) => {
   }
   if (url.pathname === "/v1/sites") {
     return Response.json(app.sites[from] ?? { sites: [], next: null });
+  }
+  if (url.pathname === "/v1/teams") {
+    return Response.json({ teams: app.teams });
+  }
+  const team = /^\/v1\/teams\/(?<team>[^/]+)\/boards$/u.exec(url.pathname);
+  if (team?.groups?.team !== undefined) {
+    return Response.json({ boards: [`${team.groups.team}-board`] });
   }
   return Response.json({ items: [] });
 });
@@ -133,11 +141,40 @@ describe("a declared sync's own places", () => {
     });
   });
 
+  it("lists more places than one read has room for over several reads, each within what one call may send", async () => {
+    // A request a team: 60 teams and their list are more than one call's 50.
+    app.teams = Array.from({ length: 60 }, (_, index) => `team-${index + 1}`);
+    const connectionId = await connected(someone(), "personal");
+    const reads: { places: number; cursor: string | null; sent: number }[] = [];
+    const listed: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const before = internet.sent.length;
+      // oxlint-disable-next-line no-await-in-loop -- each read goes on from the last
+      const read = await places({ connectionId, feed: "boards", cursor });
+      reads.push({
+        places: read.places.length,
+        cursor: read.cursor,
+        sent: sentToApp(before).length,
+      });
+      listed.push(...read.places);
+      ({ cursor } = read);
+    } while (cursor !== null);
+    expect({ reads, listed }).toStrictEqual({
+      reads: [
+        { places: 49, cursor: "49", sent: 50 },
+        { places: 11, cursor: null, sent: 12 },
+      ],
+      listed: app.teams.map((team) => `${team}-board`),
+    });
+  });
+
   it("lets a listing reach nothing inside a place, whatever its code sends", async () => {
     const connectionId = await connected(someone(), "personal");
     const before = internet.sent.length;
-    // Its code fetches a folder's own items, past the SDK's `api`: the
-    // egress holds the listing to its own route.
+    // Its code fetches a folder, then the folder's own items, past the
+    // SDK's `api`: the egress holds the listing to its own routes, whose
+    // parameter takes one segment, never more.
     const probed = await places({
       connectionId,
       feed: "folders",
@@ -145,7 +182,7 @@ describe("a declared sync's own places", () => {
     });
     expect({ probed, sent: sentToApp(before) }).toStrictEqual({
       probed: { places: [], cursor: null },
-      sent: [],
+      sent: ["/v1/folders/inbox"],
     });
   });
 
@@ -169,27 +206,34 @@ describe("a declared sync's own places", () => {
     ]);
   });
 
-  it("passes the app's rate limit on with its wait", async () => {
-    const connectionId = await connected(someone(), "personal");
-    app.next = new Response(null, {
-      status: 429,
-      headers: { "retry-after": "120" },
-    });
-    const refusal = await places({
-      connectionId,
-      feed: "folders",
-      cursor: null,
-    }).catch((error: unknown) => error);
-    expect({
-      code: syncErrors.codeOf(refusal),
-      details:
-        refusal instanceof Error && "details" in refusal
-          ? refusal.details
-          : undefined,
-    }).toStrictEqual({
-      code: "sync.throttled",
-      details: { retryAfterMs: 120_000 },
-    });
+  it("passes the app's rate limit on with its wait, a minute at least", async () => {
+    const refusals: unknown[] = [];
+    for (const wait of ["120", "0"]) {
+      // A connection each: the egress pauses one its app rate limits.
+      // oxlint-disable-next-line no-await-in-loop -- one rate limit at a time
+      const connectionId = await connected(someone(), "personal");
+      app.next = new Response(null, {
+        status: 429,
+        headers: { "retry-after": wait },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one rate limit at a time
+      const refusal = await places({
+        connectionId,
+        feed: "folders",
+        cursor: null,
+      }).catch((error: unknown) => error);
+      refusals.push({
+        code: syncErrors.codeOf(refusal),
+        details:
+          refusal instanceof Error && "details" in refusal
+            ? refusal.details
+            : undefined,
+      });
+    }
+    expect(refusals).toStrictEqual([
+      { code: "sync.throttled", details: { retryAfterMs: 120_000 } },
+      { code: "sync.throttled", details: { retryAfterMs: 60_000 } },
+    ]);
   });
 
   it("lists no place of a shared connection's own account, nor reads a page through the native syncs' read", async () => {

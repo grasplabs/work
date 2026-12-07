@@ -103,7 +103,6 @@ export type {
   ToolResult,
 } from "./server.ts";
 export {
-  connectorIsolateRequests,
   connectorManifestSchema,
   connectorNameSchema,
   eventManifestSchema,
@@ -157,6 +156,7 @@ export {
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
+  connectorIsolateRequests,
   egressHeader,
   eventActionMetaKey,
   eventErrorCodes,

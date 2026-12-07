@@ -22,7 +22,6 @@ import { z } from "zod";
 
 import { maxContentBytes } from "./content.ts";
 import {
-  connectorIsolateRequests,
   syncManifestSchema,
   syncNameSchema,
   syncParamsSchema,
@@ -30,10 +29,12 @@ import {
 } from "./manifest.ts";
 import type { Route, SyncManifest } from "./manifest.ts";
 import {
+  connectorIsolateRequests,
   egressTooLargeMessage,
   placeName,
   providerReason,
   providerReasonIn,
+  syncReadMillis,
 } from "./protocol.ts";
 import { ToolError } from "./server.ts";
 
@@ -87,7 +88,7 @@ export type SyncFailure = z.infer<typeof syncFailureSchema>;
 export const syncPageLimits = {
   requests: connectorIsolateRequests,
   contentBytes: maxContentBytes,
-  millis: 15_000,
+  millis: syncReadMillis,
 } as const;
 
 /** A connector's answer to `syncMethod`: a page, or why there is none. */

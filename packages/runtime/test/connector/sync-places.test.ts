@@ -31,8 +31,9 @@ import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 // itself from the connection's own account (`places`), or offered to an
 // admin to pick on a shared connection (`choices`), each place then read
 // as a source of its own. The ways it can go wrong first: a listing that
-// reads inside a place (its action's or its own routes, whose place
-// nothing would bind), writes or delivers; a place that steps out of a
+// reads inside a place (a route that could match a request of its
+// action's or the sync's own, through a parameter nothing would bind),
+// writes or delivers; a place that steps out of a
 // path segment, names the whole account, or that the sync's own `place`
 // doesn't take; a listing that never ends; a planted name shown as
 // something else; and a manifest that says any of it, however it was
@@ -174,7 +175,7 @@ const pickableShelves: PlaceListing<PlaceChoices> = {
 
 /** A sync of a shelf's items, its places as `listing` says. */
 const shelfSync = (
-  listing: Pick<Parameters<typeof sync>[0], "places" | "choices">
+  listing: Pick<Parameters<typeof sync>[0], "places" | "choices" | "routes">
 ) =>
   sync({
     description: "A shelf's items",
@@ -319,7 +320,7 @@ describe("a sync's places", () => {
     });
   });
 
-  it("reads only through its listing's own routes, never inside a place, whose parameter nothing binds", async () => {
+  it("reads only through its listing's own routes, never its action's", async () => {
     const reaching = shelves({
       items: shelfSync({
         places: {
@@ -338,6 +339,58 @@ describe("a sync's places", () => {
       code: -32_603,
       asked: [],
     });
+  });
+
+  it("reads through a route that names a parameter, which takes any one segment", async () => {
+    vendor.shelves = [shelf("front")];
+    const detailed = shelves({
+      items: shelfSync({
+        places: {
+          routes: ["GET /shelves", "GET /shelves/{shelf}"],
+          list: async ({ cursor }, api) => {
+            const page = await shelvesFrom(api, cursor);
+            const places = page.shelves.map(({ id }) => id);
+            for (const id of places) {
+              // oxlint-disable-next-line no-await-in-loop -- one shelf after another
+              await api.get("/shelves/{shelf}", { path: { shelf: id } });
+            }
+            return { places, cursor: page.next };
+          },
+        },
+      }),
+    });
+    const listed = await placesOf(detailed);
+    expect({ listed, asked: vendor.asked }).toStrictEqual({
+      listed: { result: { places: ["front"], cursor: null } },
+      asked: [
+        `GET https://${host}/shelves`,
+        `GET https://${host}/shelves/front`,
+      ],
+    });
+  });
+
+  it("gives each read the room of one call: no request after its deadline, and at most the requests one call may send", async () => {
+    const handed: unknown[] = [];
+    const recording = shelves({
+      items: shelfSync({
+        places: {
+          routes: ["GET /shelves"],
+          list: async (request) => {
+            handed.push(request);
+            return await Promise.resolve({ places: [], cursor: null });
+          },
+        },
+      }),
+    });
+    vi.useFakeTimers({ now: 1_000_000, toFake: ["Date"] });
+    try {
+      await placesOf(recording, "2");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(handed).toStrictEqual([
+      { cursor: "2", deadline: 1_015_000, requests: 50 },
+    ]);
   });
 
   it("passes the vendor's rate limit on, and restart only where a listing can start over", async () => {
@@ -428,7 +481,7 @@ describe("a sync's places, as declared", () => {
     });
   });
 
-  it("are refused where they'd read inside a place, write or deliver, or where a sync has no place or says both", () => {
+  it("are refused where they'd reach a request the sync reads a place with, write or deliver, or where a sync has no place or says both", () => {
     const listing = (
       routes: PlaceListing<ListedPlaces>["routes"]
     ): PlaceListing<ListedPlaces> => ({ ...listedShelves, routes });
@@ -454,9 +507,29 @@ describe("a sync's places, as declared", () => {
           }),
         })
       ),
-      parameter: refusalOf(() =>
+      actionRoute: refusalOf(() =>
         shelves({
           items: shelfSync({ places: listing(["GET /shelves/{shelf}/items"]) }),
+        })
+      ),
+      oneOfThem: refusalOf(() =>
+        shelves({
+          items: shelfSync({ places: listing(["GET /shelves/back/items"]) }),
+        })
+      ),
+      ownRoute: refusalOf(() =>
+        shelves({
+          items: shelfSync({
+            routes: ["GET /shelves/{shelf}/changes"],
+            places: listing(["GET /shelves/{id}/changes"]),
+          }),
+        })
+      ),
+      oneSegment: refusalOf(() =>
+        shelves({
+          items: shelfSync({
+            places: listing(["GET /shelves", "GET /shelves/{shelf}"]),
+          }),
         })
       ),
       delivering: refusalOf(() =>
@@ -471,8 +544,13 @@ describe("a sync's places, as declared", () => {
       both: "items: a sync lists its own places or places to pick, not both",
       placeless:
         "items: a sync lists places only where it takes one, as its place",
-      parameter:
-        "items: a listing of places reads no place, so its routes name no path parameter, as GET /shelves/{shelf}/items does",
+      actionRoute:
+        "items: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as GET /shelves/{shelf}/items reaches GET /shelves/{shelf}/items",
+      oneOfThem:
+        "items: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as GET /shelves/back/items reaches GET /shelves/{shelf}/items",
+      ownRoute:
+        "items: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as GET /shelves/{id}/changes reaches GET /shelves/{shelf}/changes",
+      oneSegment: "built",
       delivering:
         "items: a sync runs on its own, so its listing's routes may not deliver to people, as GET /chat.postMessage does",
       none: "items: a listing of places reads through its routes",
@@ -491,7 +569,21 @@ describe("a sync's places, as declared", () => {
     const cases: [Record<string, unknown>, string][] = [
       [
         withPlaces(listedOn("/shelves/{shelf}/items")),
-        "A listing of places reads no place yet, so its routes name no path parameter",
+        "A listing of places reads no place: none of its routes reaches a request its sync reads with, its read action's or its own",
+      ],
+      [
+        {
+          events: {
+            items: {
+              ...items,
+              routes: [
+                { method: "GET", host, path: "/shelves/{shelf}/changes" },
+              ],
+              places: listedOn("/shelves/{id}/changes"),
+            },
+          },
+        },
+        "A listing of places reads no place: none of its routes reaches a request its sync reads with, its read action's or its own",
       ],
       [
         withPlaces(listedOn("/shelves", "POST")),
@@ -554,6 +646,9 @@ describe("a sync's places, as declared", () => {
     expect(
       cases.map(([change, refusal]) => refusalsOf(change).includes(refusal))
     ).toStrictEqual(cases.map(() => true));
-    expect(refusalsOf({})).toStrictEqual([]);
+    expect({
+      unchanged: refusalsOf({}),
+      oneSegment: refusalsOf(withPlaces(listedOn("/shelves/{shelf}"))),
+    }).toStrictEqual({ unchanged: [], oneSegment: [] });
   });
 });

@@ -23,6 +23,7 @@ import {
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
+  connectorIsolateRequests,
   isPlacesCursor,
   isSyncPlace,
   maxEventCursorBytes,
@@ -32,9 +33,11 @@ import {
   maxRetryAfterSeconds,
   pathParameters,
   placeName,
+  routesOverlap,
   syncEventMetaKey,
   syncModeMetaKey,
   syncModes,
+  syncReadMillis,
   utf8Bytes,
 } from "./protocol.ts";
 import {
@@ -828,18 +831,25 @@ export interface PlaceChoices {
 export interface PlaceListing<Answer> {
   /**
    * The only requests a listing sends, `"GET /path"` on the connector's
-   * hosts: GETs and HEADs that name no path parameter, as a listing reads
-   * no place, and never one that delivers to people. Not the action's
-   * routes, nor the sync's own.
+   * hosts: GETs and HEADs, never one that delivers to people. A path
+   * parameter takes any one segment, as nothing binds it, so no route may
+   * match a request the action's routes or the sync's own could: a
+   * listing reads no place.
    */
   routes: readonly (`GET ${string}` | `HEAD ${string}`)[];
   /**
-   * One read, from `cursor` on (null: from the start). A list longer than
-   * one read answers a cursor to go on from, never the one it read from.
-   * A cursor the vendor no longer knows throws a `ToolError` with code
-   * `restart`: the listing starts again from null.
+   * One read, from `cursor` on (null: from the start), within its room:
+   * it starts no request after `deadline` (ms since the epoch) and sends
+   * at most `requests`, connect's limit for one call, past which a
+   * request fails. A list longer than one read's room answers what it
+   * has and a cursor to go on from, never the one it read from. A cursor
+   * the vendor no longer knows throws a `ToolError` with code `restart`:
+   * the listing starts again from null.
    */
-  list: (request: { cursor: string | null }, api: Api) => Promise<Answer>;
+  list: (
+    request: { cursor: string | null; deadline: number; requests: number },
+    api: Api
+  ) => Promise<Answer>;
 }
 
 /**
@@ -1020,9 +1030,10 @@ interface Listing {
 
 /**
  * How `declaration`'s places are found, if it says (`places` or
- * `choices`): its listing's own routes, checked as a sync's are but naming
- * no path parameter, and one read of them, with an API held to those
- * routes alone, its answer checked (`listedOf`, `choicesOf`).
+ * `choices`): its listing's own routes, reads none of which can match a
+ * request of `reads` (the sync's read action's routes and its own), and
+ * one read of them, with an API held to those routes alone, its answer
+ * checked (`listedOf`, `choicesOf`).
  */
 const listingOf = <
   Item extends AnySchema,
@@ -1030,7 +1041,8 @@ const listingOf = <
 >(
   connector: EventConnector,
   name: string,
-  declaration: SyncDeclaration<Item, Place>
+  declaration: SyncDeclaration<Item, Place>,
+  reads: readonly Route[]
 ): Listing | undefined => {
   const { place, places, choices } = declaration;
   if (places !== undefined && choices !== undefined) {
@@ -1060,11 +1072,13 @@ const listingOf = <
         `${name}: a sync runs on its own, so its listing's routes may not deliver to people, as ${text} does`
       );
     }
-    // Connect's egress binds a path parameter only to a place, and a
-    // listing reads none: any parameter would take anything.
-    if (pathParameters(path).length > 0) {
+    // Nothing binds a listing's path parameters, so connect's egress lets
+    // each take any one segment: a route that could match a request the
+    // sync reads a place with would read inside any place.
+    const read = reads.find((each) => routesOverlap(route, each));
+    if (read !== undefined) {
       throw new Error(
-        `${name}: a listing of places reads no place, so its routes name no path parameter, as ${text} does`
+        `${name}: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as ${text} reaches ${read.method} ${read.path}`
       );
     }
     return route;
@@ -1085,7 +1099,14 @@ const listingOf = <
       const { api } = apiFor(connector, routes, "sync");
       let answer: unknown;
       try {
-        answer = await listing.list({ cursor }, api);
+        answer = await listing.list(
+          {
+            cursor,
+            deadline: Date.now() + syncReadMillis,
+            requests: connectorIsolateRequests,
+          },
+          api
+        );
       } catch (error) {
         // A listing from its start has nowhere further back to restart.
         return pollFailure(error, cursor !== null);
@@ -1166,7 +1187,12 @@ const builtSync = <
   const shape: ValueShape =
     resource === undefined || place === undefined ? {} : { [resource]: place };
   const args = v.object(shape);
-  const listing = listingOf(connector, name, declaration);
+  const listing = listingOf(connector, name, declaration, [
+    ...connector.read.routes.map((text) =>
+      routeOf(text, connector.hosts, connector.base)
+    ),
+    ...own,
+  ]);
   return builtDeclared(connector, name, {
     kind: "sync",
     answers: "record",

@@ -230,6 +230,33 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
 
+/**
+ * Whether two routes can both match one request: the same method and
+ * host, and paths of as many segments, each pair the same text or either
+ * one naming a parameter, which takes any one segment (`pathMatches`).
+ */
+export const routesOverlap = (
+  one: Readonly<{ method: string; host: string; path: string }>,
+  other: Readonly<{ method: string; host: string; path: string }>
+): boolean => {
+  if (one.method !== other.method || one.host !== other.host) {
+    return false;
+  }
+  const these = one.path.split("/");
+  const those = other.path.split("/");
+  return (
+    these.length === those.length &&
+    these.every((segment, index) => {
+      const that = those[index] ?? "";
+      return (
+        segment === that ||
+        parameterSegment.test(segment) ||
+        parameterSegment.test(that)
+      );
+    })
+  );
+};
+
 /** The names of a path template's parameters (`parameterSegment`), in order. */
 export const pathParameters = (template: string): string[] =>
   template
@@ -249,6 +276,21 @@ export const syncMethod = "grasp-os/sync";
  * which GRA-2311 removes.
  */
 export const syncPlacesMethod = "grasp-os/sync-places";
+
+/**
+ * Requests a connector's isolate may send per call, every one through
+ * connect's egress: the limit connect loads each isolate with
+ * (connect's connector-isolate.ts).
+ */
+export const connectorIsolateRequests = 50;
+
+/**
+ * How long after it starts a sync's read (a page, or a read of its
+ * places) stops taking more, in ms: half of the 30 s connect waits for a
+ * connector's answer (`callTimeoutMs`), the rest for loading the isolate
+ * and answering, so a read always answers in time with what it has.
+ */
+export const syncReadMillis = 15_000;
 
 /**
  * The JSON-RPC method connect asks a connector by for one read of a

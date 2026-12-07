@@ -2,11 +2,16 @@
  * An app whose syncs say how their places are found, written on
  * `@grasp-os/sdk/connector` as a release's connector is, for connect's
  * tests of a declared sync's places (test/declared-sync-places.test.ts):
- * `folders`, of the connection's own account, which it lists itself; and
- * `sites`, which an admin picks from those it offers, with their names.
+ * `folders`, of the connection's own account, which it lists itself;
+ * `sites`, which an admin picks from those it offers, with their names;
+ * and `boards`, listed a request a team, more than one read's room, as
+ * SharePoint's libraries are a request a site, so a read stops when its
+ * room is spent and answers where the next goes on.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
- * listing fetches a folder's own items past the SDK's `api`, as code that
- * skips it could, so the tests show what connect's egress refuses.
+ * listing fetches a folder, which its route `GET /folders/{folder}`
+ * allows, and then the folder's own items, past the SDK's `api`, as code
+ * that skips it could, so the tests show what connect's egress lets
+ * through and what it refuses.
  */
 import {
   auth,
@@ -30,6 +35,9 @@ const Folders = v.object({
   folders: v.array(v.string()),
   next: v.string().nullable(),
 });
+
+const Teams = v.object({ teams: v.array(v.string()) });
+const Boards = v.object({ boards: v.array(v.string()) });
 
 const Sites = v.object({
   sites: v.array(
@@ -72,6 +80,22 @@ export default defineConnector({
         return { items, next: null };
       },
     }),
+    "boards.items.list": tool({
+      description: "Lists a board's items",
+      readOnly: true,
+      reach: "own",
+      resource: "board",
+      routes: ["GET /boards/{board}/items"],
+      args: { board: v.string().segment() },
+      returns: page(Item),
+      handler: async ({ board }, api) => {
+        const { items } = await api.get("/boards/{board}/items", {
+          path: { board },
+          returns: Items,
+        });
+        return { items, next: null };
+      },
+    }),
     "sites.items.list": tool({
       description: "Lists a site's items",
       readOnly: true,
@@ -95,13 +119,17 @@ export default defineConnector({
       action: "folders.items.list",
       place: v.string().segment(),
       places: {
-        routes: ["GET /folders"],
+        routes: ["GET /folders", "GET /folders/{folder}"],
         list: async ({ cursor }, api) => {
           if (cursor === "probe") {
-            const probed = await fetch(
-              `https://${samplePlacesHost}/v1/folders/inbox/items`
-            );
-            await probed.body?.cancel();
+            for (const path of ["inbox", "inbox/items"]) {
+              // oxlint-disable-next-line no-await-in-loop -- one after another
+              const probed = await fetch(
+                `https://${samplePlacesHost}/v1/folders/${path}`
+              );
+              // oxlint-disable-next-line no-await-in-loop -- one after another
+              await probed.body?.cancel();
+            }
             return { places: [], cursor: null };
           }
           const { folders, next } = await api.get("/folders", {
@@ -109,6 +137,35 @@ export default defineConnector({
             returns: Folders,
           });
           return { places: folders, cursor: next };
+        },
+      },
+      record: Item,
+      read: nothing,
+    }),
+    boards: sync({
+      description: "The items of each board of each of the account's teams",
+      action: "boards.items.list",
+      place: v.string().segment(),
+      places: {
+        routes: ["GET /teams", "GET /teams/{team}/boards"],
+        // The cursor is the index of the team the read starts at.
+        list: async ({ cursor, deadline, requests }, api) => {
+          const { teams } = await api.get("/teams", { returns: Teams });
+          let sent = 1;
+          const places: string[] = [];
+          for (let at = Number(cursor ?? "0"); at < teams.length; at += 1) {
+            if (sent === requests || Date.now() >= deadline) {
+              return { places, cursor: String(at) };
+            }
+            // oxlint-disable-next-line no-await-in-loop -- one team after another
+            const { boards } = await api.get("/teams/{team}/boards", {
+              path: { team: teams[at] ?? "" },
+              returns: Boards,
+            });
+            sent += 1;
+            places.push(...boards);
+          }
+          return { places, cursor: null };
         },
       },
       record: Item,

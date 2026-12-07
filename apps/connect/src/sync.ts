@@ -1,7 +1,6 @@
 import {
   connectorIsolateRequests,
   eventErrorCodes,
-  maxRetryAfterSeconds,
   placesMethod,
   syncMethod,
   syncPlacesMethod,
@@ -54,6 +53,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
 import { placesServer, syncServer } from "./connectors.ts";
 import { auditOutbox, connections, syncPicks } from "./db/schema.ts";
+import { rateLimitWait } from "./declared-events.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { McpError } from "./mcp.ts";
 import { pausedWait, pauseFor } from "./tokens.ts";
@@ -106,8 +106,9 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 // are read where a listener names them (declared-syncs.ts), never through
 // `readSyncPage` or `listSyncSources`, which are the native syncs'. Its
 // listing runs in a fresh isolate whose egress lets through only the
-// listing's own routes, reads that name no path parameter, so it reaches
-// nothing inside a place, the action's reads and the sync's own included;
+// listing's own routes, unbound, each parameter one segment, and none of
+// them can match a request the sync reads a place with (the connector's
+// manifest refuses one that could), so it reaches nothing inside a place;
 // its answer is checked by the connector's own server and again here
 // (`syncPlacesSchema`, `syncChoicesSchema`), refused whole if one place
 // isn't one; a JSON-RPC failure is taken by its code alone.
@@ -393,8 +394,9 @@ const sendToSync = async (
  * connection's access (Forbidden) as inactive; a cursor the vendor no
  * longer knows (`restart`); a service not switched on for Grasp or
  * switched off by the company (`service_off`, `org_blocked`); a host
- * unavailable for a while as throttled, as a declared poll takes it
- * (declared-events.ts); anything else as failed. Nothing here pauses the
+ * unavailable for a while as throttled, as a declared poll takes it,
+ * each waiting as long as asked, held to a minute to an hour
+ * (declared-events.ts `rateLimitWait`); anything else as failed. Nothing here pauses the
  * connection: connect's egress does, for a host its credential goes to
  * (pause.ts), as for a declared event's poll.
  */
@@ -405,18 +407,13 @@ const declaredFailureOf = ({
   code: number;
   data: unknown;
 }): SyncFailure => {
-  const named = isRecord(data) ? data.code : undefined;
-  const asked = isRecord(data) ? data.retryAfterSeconds : undefined;
-  const wait =
-    typeof asked === "number" && Number.isFinite(asked) && asked >= 0
-      ? { retryAfterSeconds: Math.min(Math.ceil(asked), maxRetryAfterSeconds) }
-      : {};
   if (code === eventErrorCodes.resourceExhausted) {
-    return { code: "throttled", ...wait };
+    return { code: "throttled", retryAfterSeconds: rateLimitWait(data) };
   }
   if (code === eventErrorCodes.forbidden) {
     return { code: "inactive" };
   }
+  const named = isRecord(data) ? data.code : undefined;
   if (
     named === "restart" ||
     named === "service_off" ||
@@ -424,8 +421,10 @@ const declaredFailureOf = ({
   ) {
     return { code: named };
   }
-  return named === "unavailable" && "retryAfterSeconds" in wait
-    ? { code: "throttled", ...wait }
+  return named === "unavailable" &&
+    isRecord(data) &&
+    typeof data.retryAfterSeconds === "number"
+    ? { code: "throttled", retryAfterSeconds: rateLimitWait(data) }
     : { code: "failed" };
 };
 

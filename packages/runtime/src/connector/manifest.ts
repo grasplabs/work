@@ -20,6 +20,7 @@ import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   droppedEventsMetaKey,
+  connectorIsolateRequests,
   droppedIdsMetaKey,
   httpMethods,
   isEventTimestamp,
@@ -31,6 +32,7 @@ import {
   parameterSegment,
   pathParameters,
   readAs,
+  routesOverlap,
   utf8Bytes,
 } from "./protocol.ts";
 import type { syncModes } from "./protocol.ts";
@@ -350,13 +352,6 @@ export const syncManifestSchema = z.strictObject({
 });
 export type SyncManifest = z.infer<typeof syncManifestSchema>;
 
-/**
- * Requests a connector's isolate may send per call, every one through
- * connect's egress: the limit connect loads each isolate with
- * (connect's connector-isolate.ts).
- */
-export const connectorIsolateRequests = 50;
-
 /** What connect asks a connector for a native sync's places. GRA-2311 removes it. */
 export const syncPlacesParamsSchema = z.strictObject({
   name: syncNameSchema,
@@ -422,8 +417,9 @@ const requiresText = (
  * folders); `picked`, places of a shared connection an admin picks from
  * those it offers (shared drives, document libraries). Its `routes` are
  * the only requests a listing sends: reads, GETs and HEADs following no
- * redirect, never one that delivers to people, naming no path parameter,
- * as a listing reads no place yet and nothing would hold one.
+ * redirect, never one that delivers to people. Nothing binds their path
+ * parameters, so each takes any one segment; the connector's own checks
+ * keep them off every request its sync reads a place with.
  */
 export const placesManifestSchema = z
   .strictObject({
@@ -441,13 +437,6 @@ export const placesManifestSchema = z
   .refine(
     ({ routes }) => !routes.some(({ path }) => isDeliveringPath(path)),
     "A sync runs on its own, so its listing's routes may not deliver to people"
-  )
-  .refine(
-    ({ routes }) =>
-      routes.every(({ path }) => pathParameters(path).length === 0),
-    // Connect's egress binds a parameter only to a place, and a listing
-    // has none: a parameter there would take anything.
-    "A listing of places reads no place yet, so its routes name no path parameter"
   );
 export type PlacesManifest = z.infer<typeof placesManifestSchema>;
 
@@ -1001,6 +990,19 @@ export const connectorManifestSchema = z
     // Each place is read as the action's resource, bound by connect's
     // egress: a sync without one has a single source, the whole of it.
     "A sync lists places only where it takes one, its read action's resource"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], places }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (places?.routes ?? []).every(
+          (listed) => !reads.some((read) => routesOverlap(listed, read))
+        );
+      }),
+    // Nothing binds a listing's path parameters, so connect's egress lets
+    // each take any one segment: one that could match a request the sync
+    // reads a place with would read inside any place.
+    "A listing of places reads no place: none of its routes reaches a request its sync reads with, its read action's or its own"
   )
   .refine(
     ({ syncs = {}, events = {} }) =>
