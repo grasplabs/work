@@ -17,7 +17,7 @@ import { grantReviewed, release } from "./apps.ts";
 import type { Idp } from "./idp.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Independent JSON workflows as run tests drive them, through the public
 // paths people and Apps take, each over a real session's RPC: a workflow
@@ -130,8 +130,8 @@ export const publishedWorkflow = async (
   tasks: unknown[] | ((name: string) => string)
 ): Promise<{ id: string; name: string }> => {
   const workflow = await by.api.workflowResources.create(`flow-${unique()}`);
-  await publishOverRpc(
-    by.api,
+  await publishAs(
+    by,
     workflow.id,
     typeof tasks === "function" ? tasks(workflow.name) : definitionOf(tasks)
   );

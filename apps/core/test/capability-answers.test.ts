@@ -33,7 +33,7 @@ import { liveNotes } from "./notes-app.ts";
 import { named, plain, publish } from "./npm.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
-import { publishDefinition, publishOverRpc } from "./workflow-publishing.ts";
+import { publishDefinition, publishAs } from "./workflow-publishing.ts";
 
 // Every answer a capability gives is what its `returns` declares: pi's
 // code mode holds each tool's structured output to its schema, and core
@@ -314,7 +314,7 @@ describe("what the agent's capabilities answer", setUpTime, () => {
     const { id: flow } = await builder.api.workflowResources.create(
       `answers-${unique()}`
     );
-    await publishOverRpc(builder.api, flow, flowSource);
+    await publishAs(builder, flow, flowSource);
     await builder.api.workflowResources.start(flow, {
       expected: 1,
       args: { who: "Ada" },
