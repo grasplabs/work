@@ -23845,3 +23845,537 @@ msgstr "Ajustar al tamaño"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zúrich"
+
+msgid "{0, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
+msgstr "{0, plural, one {{readers} lee lo que devuelve: si lo eliminas, ese paso quedará roto hasta que se cambie.} other {{readers} leen lo que devuelve: si lo eliminas, quedarán rotos hasta que se cambien.}}"
+
+msgid "{conversations, plural, one {# conversation} other {# conversations}}"
+msgstr "{conversations, plural, one {# conversación} other {# conversaciones}}"
+
+msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
+msgstr "{count, plural, one {# empleado entrevistado} other {# empleados entrevistados}}"
+
+msgid "{count, plural, one {# step} other {# steps}}"
+msgstr "{count, plural, one {# paso} other {# pasos}}"
+
+msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
+msgstr "{count, plural, one {Sumando las horas de # flujo de trabajo} other {Sumando las horas de # flujos de trabajo}}"
+
+msgid "{count, plural, one {Once more} other {Up to # more times}}"
+msgstr "{count, plural, one {Una vez más} other {Hasta # veces más}}"
+
+msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
+msgstr "{count, plural, one {Leyendo # flujo de trabajo} other {Leyendo # flujos de trabajo}}"
+
+msgid "{documents, plural, one {# document} other {# documents}}"
+msgstr "{documents, plural, one {# documento} other {# documentos}}"
+
+msgid "{gaps, plural, one {# gap} other {# gaps}}"
+msgstr "{gaps, plural, one {# laguna} other {# lagunas}}"
+
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# objetivo} other {# objetivos}}"
+
+msgctxt "an action a connected app can take, after the app's name"
+msgid "{holder}: {member}"
+msgstr "{holder}: {member}"
+
+msgid "{name} is invited but not interviewed yet."
+msgstr "{name} está invitado, pero aún no entrevistado."
+
+msgid "{name} is named, but not seen in use yet."
+msgstr "{name} se nombra, pero aún no se ha visto en uso."
+
+msgid "{open, plural, one {# open question} other {# open questions}}"
+msgstr "{open, plural, one {# pregunta abierta} other {# preguntas abiertas}}"
+
+msgid "{open} still open"
+msgstr "{open} aún abiertas"
+
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# equipo} other {# equipos}}"
+
+msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
+msgstr "{teams, plural, one {# equipo} other {# equipos}}, {statements, plural, one {# afirmación} other {# afirmaciones}}, {candidates, plural, one {# flujo de trabajo} other {# flujos de trabajo}}"
+
+msgid "{uninterviewed} of {total} not interviewed yet"
+msgstr "{uninterviewed} de {total} aún sin entrevistar"
+
+msgid "{unnamed} of {total} seen in use, never named"
+msgstr "{unnamed} de {total} vistas en uso, nunca nombradas"
+
+msgid "{unseen} of {total} named, not seen in use"
+msgstr "{unseen} de {total} nombradas, sin verse en uso"
+
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# trabajo} other {# trabajos}}"
+
+msgid "A little longer each time"
+msgstr "Un poco más cada vez"
+
+msgid "A short error label, like invoice.rejected. Leave it empty to catch any failure."
+msgstr "Una etiqueta de error corta, como invoice.rejected. Déjala vacía para capturar cualquier fallo."
+
+msgid "Add a step after {after}"
+msgstr "Añadir un paso después de {after}"
+
+msgid "Add a step after {name}"
+msgstr "Añadir un paso después de {name}"
+
+msgid "Add a step before {name}"
+msgstr "Añadir un paso antes de {name}"
+
+msgid "Add a step to {way}"
+msgstr "Añadir un paso a {way}"
+
+msgid "Add a way to {name}"
+msgstr "Añadir una rama a {name}"
+
+msgid "Add branch"
+msgstr "Añadir rama"
+
+msgid "Add step"
+msgstr "Añadir paso"
+
+msgid "Add the first step"
+msgstr "Añadir el primer paso"
+
+msgid "Advanced"
+msgstr "Avanzado"
+
+msgid "AI and logic"
+msgstr "IA y lógica"
+
+msgid "An expression for the list: the steps inside run once for each item."
+msgstr "Una expresión para la lista: los pasos de dentro se ejecutan una vez por cada elemento."
+
+msgid "An expression for the moment it goes on."
+msgstr "Una expresión para el momento en que continúa."
+
+msgid "An expression for the people who decide."
+msgstr "Una expresión para las personas que deciden."
+
+msgid "An expression: the step runs only when it holds. Leave it empty to always run."
+msgstr "Una expresión: el paso solo se ejecuta cuando se cumple. Déjala vacía para ejecutarlo siempre."
+
+msgid "An expression: the Yes way runs when it holds, the No way when it doesn't."
+msgstr "Una expresión: la vía Sí se ejecuta cuando se cumple y la vía No cuando no."
+
+msgctxt "a kind of value"
+msgid "Any value"
+msgstr "Cualquier valor"
+
+msgid "As JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "En JSON: un valor calculado a partir de la ejecución es {\"$expr\": \"…\"}."
+
+msgid "Ask Grasp in the chat to give back a result."
+msgstr "Pide a Grasp en el chat que devuelva un resultado."
+
+msgid "Ask Grasp in the chat to give this workflow AI first."
+msgstr "Pide primero a Grasp en el chat que dé IA a este flujo."
+
+msgid "Ask Grasp in the chat to set up an event first."
+msgstr "Pide primero a Grasp en el chat que configure un evento."
+
+msgid "Ask Grasp in the chat to set up who decides first."
+msgstr "Pide primero a Grasp en el chat que configure quién decide."
+
+msgid "Attaches files from"
+msgstr "Adjunta archivos de"
+
+msgid "Automatic retries"
+msgstr "Reintentos automáticos"
+
+msgid "Between tries"
+msgstr "Entre intentos"
+
+msgctxt "a workflow step that goes one way or another"
+msgid "Branch"
+msgstr "Rama"
+
+msgid "Branch (If)"
+msgstr "Bifurcación (If)"
+
+msgctxt "the ways a workflow step goes on, on its canvas"
+msgid "Branches"
+msgstr "Ramas"
+
+msgid "Catches"
+msgstr "Captura"
+
+msgid "Connected app"
+msgstr "App conectada"
+
+msgid "Connected apps"
+msgstr "Apps conectadas"
+
+msgctxt "a kind of value"
+msgid "Date and time"
+msgstr "Fecha y hora"
+
+msgid "Delete anyway"
+msgstr "Eliminar de todos modos"
+
+msgid "Details shown"
+msgstr "Detalles mostrados"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Don't retry"
+msgstr "No reintentar"
+
+msgid "Dotted words, like invoice.paid; more than one with a comma between."
+msgstr "Palabras con puntos, como invoice.paid; varias separadas por comas."
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgctxt "a kind of value"
+msgid "Duration"
+msgstr "Duración"
+
+msgid "Email addresses or groups, comma between."
+msgstr "Direcciones de correo o grupos, separados por comas."
+
+msgctxt "where a workflow's run ends"
+msgid "End"
+msgstr "Fin"
+
+msgid "Ends the run and says why."
+msgstr "Termina la ejecución y dice por qué."
+
+msgid "Expires after"
+msgstr "Caduca tras"
+
+msgid "Fallback"
+msgstr "Alternativa"
+
+msgctxt "a kind of value"
+msgid "Fields"
+msgstr "Campos"
+
+msgctxt "a kind of value"
+msgid "File"
+msgstr "Archivo"
+
+msgid "Finishes cleanly: the run ends here and gives nothing back."
+msgstr "Termina sin problemas: la ejecución acaba aquí y no devuelve nada."
+
+msgid "Gap"
+msgstr "Laguna"
+
+msgid "Gap noticed: {question}"
+msgstr "Laguna detectada: {question}"
+
+msgid "Gaps"
+msgstr "Lagunas"
+
+msgid "Give up after"
+msgstr "Abandonar tras"
+
+msgid "Gives back a list"
+msgstr "Devuelve una lista"
+
+msgid "Gives back a number"
+msgstr "Devuelve un número"
+
+msgid "Gives back a result"
+msgstr "Devuelve un resultado"
+
+msgid "Gives back fields"
+msgstr "Devuelve campos"
+
+msgid "Gives back text"
+msgstr "Devuelve texto"
+
+msgid "Gives back yes or no"
+msgstr "Devuelve sí o no"
+
+msgid "Goes on to each next item only while this holds. Leave it empty for every item."
+msgstr "Pasa al siguiente elemento solo mientras esto se cumpla. Déjalo vacío para todos los elementos."
+
+msgid "Grasp App"
+msgstr "App de Grasp"
+
+msgid "Grasp is updating the draft…"
+msgstr "Grasp está actualizando el borrador…"
+
+msgid "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
+msgstr "Grasp u otra persona lo editó al mismo tiempo, así que deshacer desharía su cambio. Actualiza para ver el borrador tal como está ahora."
+
+msgid "Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs."
+msgstr "Grasp u otra persona lo editó al mismo tiempo. Tu cambio se conserva: vuelve a aplicarlo al borrador tal como está ahora, o actualiza para ver el suyo."
+
+msgid "Hours"
+msgstr "Horas"
+
+msgid "How many"
+msgstr "Cuántos"
+
+msgid "Input fields"
+msgstr "Campos de entrada"
+
+msgid "Inputs"
+msgstr "Entradas"
+
+msgid "Keeps the file in"
+msgstr "Guarda el archivo en"
+
+msgid "Leave it empty for the usual limit."
+msgstr "Déjalo vacío para usar el límite habitual."
+
+msgid "Leave it empty to wait until someone answers."
+msgstr "Déjalo vacío para esperar hasta que alguien responda."
+
+msgctxt "a kind of value"
+msgid "List"
+msgstr "Lista"
+
+msgid "List to loop over"
+msgstr "Lista que recorrer"
+
+msgctxt "a workflow step that repeats"
+msgid "Loop"
+msgstr "Bucle"
+
+msgid "Loop (For each)"
+msgstr "Bucle (For each)"
+
+msgid "Match field"
+msgstr "Campo de coincidencia"
+
+msgid "Match value"
+msgstr "Valor de coincidencia"
+
+msgid "Minutes"
+msgstr "Minutos"
+
+msgctxt "a kind of value"
+msgid "Money"
+msgstr "Importe"
+
+msgid "Name at least one person."
+msgstr "Indica al menos una persona."
+
+msgid "Name the event it waits for."
+msgstr "Indica el evento que espera."
+
+msgid "Nobody is named yet to approve a new tool."
+msgstr "Aún no se ha nombrado a nadie para aprobar una herramienta nueva."
+
+msgid "Not confirmed by the board yet"
+msgstr "Aún no confirmada por la dirección"
+
+msgctxt "a kind of value"
+msgid "Number"
+msgstr "Número"
+
+msgctxt "a kind of value"
+msgid "One of a set"
+msgstr "Uno de varios"
+
+msgid "Only run when…"
+msgstr "Ejecutar solo si…"
+
+msgid "Organization default"
+msgstr "Predeterminado de la organización"
+
+msgid "Other steps read this one"
+msgstr "Otros pasos leen este"
+
+msgid "People and timing"
+msgstr "Personas y tiempos"
+
+msgctxt "a kind of value"
+msgid "Person"
+msgstr "Persona"
+
+msgid "Reads info from"
+msgstr "Lee información de"
+
+msgid "Reason"
+msgstr "Motivo"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+msgid "Refresh"
+msgstr "Actualizar"
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "Runs steps, with a way for when they fail."
+msgstr "Ejecuta pasos, con una vía para cuando fallan."
+
+msgid "Say why the run stops."
+msgstr "Indica por qué se detiene la ejecución."
+
+msgid "Search actions…"
+msgstr "Buscar acciones…"
+
+msgid "Seconds"
+msgstr "Segundos"
+
+msgid "Set its triggers"
+msgstr "Configurar sus desencadenantes"
+
+msgid "Short error label"
+msgstr "Etiqueta de error corta"
+
+msgid "Step ID"
+msgstr "ID del paso"
+
+msgid "Steps inside"
+msgstr "Pasos de dentro"
+
+msgid "Steps it tries"
+msgstr "Pasos que intenta"
+
+msgctxt "a workflow step that ends it"
+msgid "Stop"
+msgstr "Detener"
+
+msgid "Stop · Ends the run and says why"
+msgstr "Detener · Termina la ejecución y dice por qué"
+
+msgid "Stop with an error"
+msgstr "Detener con un error"
+
+msgid "Stops the run"
+msgstr "Detiene la ejecución"
+
+msgctxt "a kind of value"
+msgid "Text"
+msgstr "Texto"
+
+msgid "The board"
+msgstr "La dirección"
+
+msgid "The draft changed meanwhile"
+msgstr "El borrador cambió mientras tanto"
+
+msgid "The model is set for the whole workflow, or by your organization."
+msgstr "El modelo se define para todo el flujo o lo define tu organización."
+
+msgid "The monthly budget for AI is not set yet."
+msgstr "El presupuesto mensual para IA aún no está fijado."
+
+msgid "The new name wasn't saved."
+msgstr "El nombre nuevo no se guardó."
+
+msgid "The same wait each time"
+msgstr "La misma espera cada vez"
+
+msgid "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
+msgstr "El paso que cambiaste ya no está en el borrador: Grasp u otra persona lo eliminó. Actualiza para ver el borrador tal como está ahora."
+
+msgid "the workflow's result"
+msgstr "el resultado del flujo"
+
+msgid "This doesn't pass yet"
+msgstr "Esto aún no pasa la comprobación"
+
+msgid "This isn't valid JSON."
+msgstr "Esto no es un JSON válido."
+
+msgid "Title"
+msgstr "Título"
+
+msgctxt "what starts a workflow, the first stage on its canvas"
+msgid "Trigger"
+msgstr "Disparador"
+
+msgid "Try / Catch"
+msgstr "Try / Catch"
+
+msgid "Try / On failure"
+msgstr "Try / Si falla"
+
+msgid "Twice as long each time"
+msgstr "El doble cada vez"
+
+msgid "Two or more dotted lower-case words, like invoice.rejected."
+msgstr "Dos o más palabras en minúsculas separadas por puntos, como invoice.rejected."
+
+msgid "Unit"
+msgstr "Unidad"
+
+msgid "Uses"
+msgstr "Usa"
+
+msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
+msgstr "Visión reúne los objetivos de la dirección, Equipos cómo trabaja cada equipo, Flujos de trabajo el trabajo que lleva mucho tiempo y podría automatizarse, Herramientas las apps en uso, Lagunas lo que aún se desconoce, y Fuentes cada conversación y documento, palabra por palabra."
+
+msgid "Wait for an event"
+msgstr "Esperar un evento"
+
+msgid "Waits between tries"
+msgstr "Espera entre intentos"
+
+msgid "Waits for a set time."
+msgstr "Espera un tiempo fijo."
+
+msgid "Waits until something happens, at most so long."
+msgstr "Espera hasta que ocurra algo, como mucho este tiempo."
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Weeks"
+msgstr "Semanas"
+
+msgid "What it must equal, as JSON: {\"$expr\": \"…\"} for a value from the run."
+msgstr "A qué debe ser igual, en JSON: {\"$expr\": \"…\"} para un valor de la ejecución."
+
+msgid "What it passes, as JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "Lo que pasa, en JSON: un valor calculado a partir de la ejecución es {\"$expr\": \"…\"}."
+
+msgid "What starts it: {startTitle}"
+msgstr "Qué lo inicia: {startTitle}"
+
+msgid "What the AI does with what it reads, in plain words."
+msgstr "Qué hace la IA con lo que lee, en palabras sencillas."
+
+msgid "What the run gives back, as Returns says. Empty it to give nothing back."
+msgstr "Lo que devuelve la ejecución, según indica Devuelve. Vacíalo para no devolver nada."
+
+msgid "What they see with the question, as JSON."
+msgstr "Lo que ven junto a la pregunta, en JSON."
+
+msgid "Where in the event's data to look, like /orderId. Leave it empty to take any."
+msgstr "Dónde buscar en los datos del evento, como /orderId. Déjalo vacío para aceptar cualquiera."
+
+msgid "Why the run stops, as people see it."
+msgstr "Por qué se detiene la ejecución, tal como lo ve la gente."
+
+msgctxt "a kind of note in the brain: work worth turning into a workflow"
+msgid "Workflow"
+msgstr "Flujo de trabajo"
+
+msgctxt "a group of workflow steps on its canvas"
+msgid "Workflow action"
+msgstr "Acción del flujo"
+
+msgid "Workflow finishes"
+msgstr "El flujo termina"
+
+msgctxt "a group of notes in the brain: work worth turning into workflows"
+msgid "Workflows"
+msgstr "Flujos de trabajo"
+
+msgctxt "note property: the workflows a source spoke about"
+msgid "Workflows"
+msgstr "Flujos de trabajo"
+
+msgctxt "note property: the workflows a tool or team is part of"
+msgid "Workflows"
+msgstr "Flujos de trabajo"
+
+msgctxt "a kind of value"
+msgid "Yes or no"
+msgstr "Sí o no"
+
+msgid "Your change didn't go through"
+msgstr "Tu cambio no se aplicó"

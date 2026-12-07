@@ -9,11 +9,12 @@ import type {
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act, Profiler } from "react";
+import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { CARD_H, layoutOf } from "./canvas-layout.ts";
+import { layoutOf } from "./canvas-layout.ts";
 import { catalogOf } from "./step-app.tsx";
 import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
@@ -75,7 +76,8 @@ const routing: WorkflowDiagram = {
  */
 const drawn = async (
   diagram: WorkflowDiagram,
-  catalog: readonly CatalogEntry[] = []
+  catalog: readonly CatalogEntry[] = [],
+  adding: Pick<ComponentProps<typeof WorkflowCanvas>, "editing"> = {}
 ) => {
   const opened: string[] = [];
   const renders = { count: 0 };
@@ -100,6 +102,7 @@ const drawn = async (
             onStep={(task) => {
               opened.push(task.id);
             }}
+            {...adding}
           />
         </Profiler>
       </I18nProvider>
@@ -175,7 +178,7 @@ const onScreen = (diagram: WorkflowDiagram, id: string) => {
     document.querySelector("[data-slot='workflow-canvas-pane']")?.scrollTop ??
     0;
   const top = (placed?.y ?? Number.NaN) * zoom + y - rest;
-  return { top, bottom: top + CARD_H * zoom };
+  return { top, bottom: top + (placed?.height ?? 0) * zoom };
 };
 
 /** The card of step `id`. */
@@ -221,6 +224,12 @@ const pointer = (target: Element, type: string, x: number, y: number): void => {
     })
   );
 };
+
+/** The names of the buttons that add a step or a way, in the order of the page. */
+const addButtons = () =>
+  [...document.querySelectorAll("button[aria-label^='Add ']")].map((button) =>
+    button.getAttribute("aria-label")
+  );
 
 /** The zoom's figure between the zoom buttons. */
 const figure = (): string =>
@@ -311,9 +320,9 @@ describe("a workflow's canvas", () => {
 
     expect({ stops, moves, opened }).toStrictEqual({
       stops: 1,
-      // Beside it; under it; straight up, past the ways, to the step
-      // they leave from; and down to the left of that.
-      moves: ["other", "finished", "route", "ada"],
+      // To its right, the step its ways go on to; down, to the other
+      // way; back up to it; and left, to the step its ways leave from.
+      moves: ["finished", "other", "ada", "route"],
       opened: ["other"],
     });
   });
@@ -388,14 +397,14 @@ describe("a workflow's canvas", () => {
     });
     await press("Fit to the screen");
     const small = view().zoom;
-    box.width = 1400;
+    box.width = 2200;
     box.height = 1200;
     await press("Fit to the screen");
     const large = view().zoom;
 
     // In 400 by 300 pixels the drawing would read at under 40%: it stays
-    // at 40%, from its top. In 1400 by 1200 it fits whole, in steps of 5%,
-    // never above full size.
+    // at 40%, from its top. In 2200 by 1200 its stages and its End fit
+    // whole, in steps of 5%, never above full size.
     expect({ small, large }).toStrictEqual({ small: 0.4, large: 1 });
   });
 
@@ -498,10 +507,65 @@ describe("a workflow's canvas", () => {
       maybe: said("maybe"),
       check: said("check"),
     }).toStrictEqual({
-      stop: "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why",
+      stop: "Ends the run and says why",
       maybe:
-        "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why. Only if its condition holds. Then file",
+        "Ends the run and says why. Only if its condition holds. Then file",
       check: "Goes one way or the other on a rule. Then file",
+    });
+  });
+
+  it("offers its builders to add a step wherever one can go, each saying where, and adds the step picked where it was pressed", async () => {
+    const shape: WorkflowDiagram = {
+      tasks: [
+        step("route", "if", [scope("then", [step("ada")]), scope("else", [])]),
+        step("finished"),
+      ],
+    };
+    await drawn(shape);
+    const reading = addButtons();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const added: unknown[] = [];
+    await drawn(shape, [], {
+      editing: {
+        locked: false,
+        members: [],
+        lackOf: () => null,
+        onInsert: (at, choice) => {
+          added.push([at, choice.kind]);
+        },
+        onDuplicate: () => {
+          // Not pressed here.
+        },
+        onDelete: () => {
+          // Not pressed here.
+        },
+      },
+    });
+    const editing = addButtons();
+    await press("Add a step to No");
+    await act(async () => {
+      [...document.querySelectorAll<HTMLElement>("[role='option']")]
+        .find((option) => option.textContent.startsWith("Wait"))
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect({ reading, editing, added }).toStrictEqual({
+      reading: [],
+      editing: [
+        "Add a step to No",
+        "Add a step after ada",
+        "Add a step after finished",
+        "Add a step before route",
+        "Add a step before ada",
+        "Add a step after ada",
+        "Add a step before finished",
+        "Add a step after finished",
+      ],
+      added: [[{ step: "/steps/route", path: "else", index: 0 }, "wait"]],
     });
   });
 
