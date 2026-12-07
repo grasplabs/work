@@ -621,7 +621,7 @@ msgstr "{current}/{count}"
 
 #: src/workflows/today-lanes.tsx
 msgid "{cutOff, plural, one {# earlier run today isn't shown: only the latest fit} other {# earlier runs today aren't shown: only the latest fit}}"
-msgstr "{cutOff, plural, one {# frühere Ausführung heute wird nicht gezeigt: nur die neuesten passen hinein} other {# frühere Ausführungen heute werden nicht gezeigt: nur die neuesten passen hinein}}"
+msgstr "{cutOff, plural, one {# frühere Ausführung heute wird nicht gezeigt: es werden nur die neuesten angezeigt} other {# frühere Ausführungen heute werden nicht gezeigt: es werden nur die neuesten angezeigt}}"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "{date} by {by}"
@@ -1652,7 +1652,7 @@ msgstr "{total, plural, one {{passed} von # Test bestanden} other {{passed} von 
 
 #: src/inbox/report-view.tsx
 msgid "{total, plural, one {{percent} of this week's # run needed nobody.} other {{percent} of this week's # runs needed nobody.}}"
-msgstr "{total, plural, one {{percent} der # Ausführung dieser Woche brauchte niemanden.} other {{percent} der # Ausführungen dieser Woche brauchten niemanden.}}"
+msgstr "{total, plural, one {{percent} der einen Ausführung dieser Woche kam ohne Eingreifen aus.} other {{percent} der # Ausführungen dieser Woche kamen ohne Eingreifen aus.}}"
 
 #: src/settings/interviews.tsx
 msgid "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
@@ -1668,7 +1668,7 @@ msgstr "{total, plural, one {# Test ausgeführt} other {# Tests ausgeführt}}"
 
 #: src/inbox/report-view.tsx
 msgid "{total, plural, one {Where this week's # run went.} other {Where this week's # runs went.}}"
-msgstr "{total, plural, one {Wohin die # Ausführung dieser Woche ging.} other {Wohin die # Ausführungen dieser Woche gingen.}}"
+msgstr "{total, plural, one {Zu welchem Workflow die eine Ausführung dieser Woche gehörte.} other {Wie sich die # Ausführungen dieser Woche auf die Workflows verteilten.}}"
 
 #: src/settings/ai-spend.tsx
 msgid "{total} so far this month."
@@ -1701,7 +1701,7 @@ msgstr "{unnamed} von {total} im Einsatz gesehen, nie genannt"
 
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
-msgstr "{unseen, plural, one {# weitere Ausführung heute, eines Workflows, den Sie nicht sehen können} other {# weitere Ausführungen heute, von Workflows, die Sie nicht sehen können}}"
+msgstr "{unseen, plural, one {# weitere Ausführung heute von einem Workflow, den Sie nicht sehen können} other {# weitere Ausführungen heute, von Workflows, die Sie nicht sehen können}}"
 
 #: src/brain/brain-atlas.ts
 msgid "{unseen} of {total} named, not seen in use"
@@ -2057,11 +2057,11 @@ msgstr "Eine Ausführung von Version {version} für jemand anderen ist beendet: 
 
 #: src/workflows/activity-words.ts
 msgid "A run of version {version} started for someone else"
-msgstr "Eine Ausführung von Version {version} hat für jemand anderen begonnen"
+msgstr "Eine Ausführung von Version {version} wurde für jemand anderen gestartet"
 
 #: src/workflows/activity-words.ts
 msgid "A run of version {version} started for you"
-msgstr "Eine Ausführung von Version {version} hat für Sie begonnen"
+msgstr "Eine Ausführung von Version {version} wurde für Sie gestartet"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "A schedule"
@@ -2965,11 +2965,11 @@ msgstr "Eine App für {name}"
 
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
-msgstr "Eine archivierte App bleibt, wie sie ist, und geht offline: Niemand öffnet ihre Seiten, ihre Auslöser stoppen und ihre unfertigen Ausführungen werden abgebrochen. Ein Builder kann sie später wiederherstellen."
+msgstr "Eine archivierte App bleibt, wie sie ist, und geht offline: Niemand öffnet ihre Seiten, ihre Auslöser stoppen und ihre nicht abgeschlossenen Ausführungen werden abgebrochen. Ein Builder kann sie später wiederherstellen."
 
 #: src/apps/app-settings.tsx
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
-msgstr "Eine archivierte App bleibt, wie sie war, und geht offline: Niemand öffnet sie, ihre Auslöser stoppen und ihre unvollendeten Ausführungen werden abgebrochen. Ein Builder kann sie als Entwurf wiederherstellen."
+msgstr "Eine archivierte App bleibt, wie sie war, und geht offline: Niemand öffnet sie, ihre Auslöser stoppen und ihre nicht abgeschlossenen Ausführungen werden abgebrochen. Ein Builder kann sie als Entwurf wiederherstellen."
 
 #: src/error-words.ts
 msgid "An earlier publish didn't finish. Publish your changes again to finish it."
@@ -3744,7 +3744,7 @@ msgstr "Stephen gebeten, mehr Personen zu einer Arbeit zu hören"
 
 #: src/activity/audit-words.ts
 msgid "Asked the agent to fix a run"
-msgstr "Den Agenten gebeten, eine Ausführung zu beheben"
+msgstr "Den Agenten gebeten, ein Problem bei einer Ausführung zu beheben"
 
 #: src/activity/audit-words.ts
 msgid "Asked the Brain who knows about something"
@@ -6317,7 +6317,7 @@ msgstr "Am {when} nicht ausgeführt: Kein KI-Anbieter ist verbunden"
 
 #: src/agents/agent-wakes.tsx
 msgid "Didn't run {when}: something went wrong"
-msgstr "Am {when} nicht ausgeführt: Etwas ist schiefgegangen"
+msgstr "Am {when} nicht ausgeführt: Etwas ist schiefgelaufen"
 
 #: src/agents/agent-wakes.tsx
 msgid "Didn't run {when}: the agent isn't set up to answer this person"
@@ -6677,7 +6677,7 @@ msgstr "Antworten entwerfen"
 
 #: src/brain/skills-page.tsx
 msgid "Drafted from your own runs of a workflow that keep succeeding. Only you see them, and none is used until you add it to your skills."
-msgstr "Entworfen aus Ihren eigenen Ausführungen eines Workflows, die immer wieder erfolgreich sind. Nur Sie sehen sie, und keiner wird verwendet, bis Sie ihn zu Ihren Skills hinzufügen."
+msgstr "Aus Ihren eigenen, wiederholt erfolgreichen Ausführungen eines Workflows entworfen. Nur Sie sehen diese Vorschläge, und keiner wird verwendet, bis Sie ihn zu Ihren Skills hinzufügen."
 
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
@@ -7749,7 +7749,7 @@ msgstr "Gerade werden Dateien für viele Personen gelesen. Laden Sie sie in eine
 
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
-msgstr "Dateien, die er geschrieben hat"
+msgstr "Dateien, die sie geschrieben hat"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Files its runs wrote"
@@ -9729,7 +9729,7 @@ msgstr "Es gibt nicht gespeicherte Änderungen oder eine Änderung ohne Rückmel
 
 #: src/workflows/traces.tsx
 msgid "It has recorded no step yet."
-msgstr "Er hat noch keinen Schritt aufgezeichnet."
+msgstr "Sie hat noch keinen Schritt aufgezeichnet."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "It hears nothing until an admin allows it to read these events on its connection."
@@ -9843,7 +9843,7 @@ msgstr "Es bleibt hier, damit du es lesen kannst. Du kannst es weiterhin lösche
 
 #: src/workflows/run-page.tsx
 msgid "It stopped here"
-msgstr "Hier ist er stehen geblieben"
+msgstr "Hier ist sie stehen geblieben"
 
 #: src/apps/release-controls.tsx
 msgid "It stops running at once, calls already running included, and can never run again. It is kept, and its revocation is recorded with your reason."
@@ -9851,7 +9851,7 @@ msgstr "Sie läuft sofort nicht mehr, auch laufende Aufrufe nicht, und kann nie 
 
 #: src/workflows/stop-run.tsx
 msgid "It stops where it is and never goes on. What it already did stays done. This can't be undone."
-msgstr "Er hält an, wo er gerade ist, und läuft nie weiter. Was er schon getan hat, bleibt getan. Das lässt sich nicht rückgängig machen."
+msgstr "Sie hält an, wo sie gerade ist, und läuft nie weiter. Was sie schon getan hat, bleibt getan. Das lässt sich nicht rückgängig machen."
 
 #: src/workflows/start-run.tsx
 msgid "It takes {fields}."
@@ -10013,7 +10013,7 @@ msgstr "Seine Ausführungen haben keine Datei geschrieben, die Sie sehen dürfen
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Its runs kept failing to start, so it starts no more until whoever made it turns it on again."
-msgstr "Seine Ausführungen konnten immer wieder nicht starten, daher startet er nichts mehr, bis der, der ihn angelegt hat, ihn wieder einschaltet."
+msgstr "Seine Ausführungen konnten immer wieder nicht starten, daher startet er nichts mehr, bis die Person, die ihn angelegt hat, ihn wieder einschaltet."
 
 #: src/inbox/items.ts
 msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Triggers: it goes on from its next time."
@@ -10061,7 +10061,7 @@ msgstr "Ihre URL nimmt nichts mehr an, und kein Workflow startet mehr bei ihren 
 
 #: src/workflows/item-test.tsx
 msgid "Its version"
-msgstr "Seine Version"
+msgstr "Version der Ausführung"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Its very best work, and the slowest."
@@ -12073,7 +12073,7 @@ msgstr "Noch keine Ausführungen"
 
 #: src/agents/agent-overview.tsx
 msgid "No runs yet; the first is {when}."
-msgstr "Noch keine Ausführungen; die erste ist {when}."
+msgstr "Noch keine Ausführungen; die erste startet {when}."
 
 #: src/agents/agent-overview.tsx
 #: src/workflows/resource-runs.tsx
@@ -12381,7 +12381,7 @@ msgstr "Noch nicht verfügbar"
 
 #: src/workflows/kept-state.tsx
 msgid "Not available: it came from something that has since been removed, so later runs start without it."
-msgstr "Nicht verfügbar: Es stammte aus etwas, das inzwischen entfernt wurde, daher starten spätere Ausführungen ohne es."
+msgstr "Nicht verfügbar: Er stammte aus etwas, das inzwischen entfernt wurde, daher starten spätere Ausführungen ohne diesen Wert."
 
 #: src/connections/app/words.ts
 msgid "Not blocked"
@@ -12784,7 +12784,7 @@ msgstr "Im Moment braucht nichts Ihre Aufmerksamkeit."
 
 #: src/workflows/workflow-status.tsx
 msgid "Nothing new starts until you resume it: a start is refused while it is paused. Runs already going carry on to their end."
-msgstr "Nichts Neues startet, bis Sie ihn fortsetzen: Solange er pausiert ist, wird jeder Start abgelehnt. Laufende Ausführungen gehen bis zu ihrem Ende weiter."
+msgstr "Nichts Neues startet, bis Sie ihn fortsetzen: Solange er pausiert ist, wird jeder Start abgelehnt. Laufende Ausführungen laufen bis zum Ende weiter."
 
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
@@ -13269,7 +13269,7 @@ msgstr "Nur die Personen, an die sich diese Entscheidung richtet, können sie be
 
 #: src/workflows/run-detail.tsx
 msgid "Only the person it ran for and the organization's admins see what it returned or why it failed."
-msgstr "Nur die Person, für die er lief, und die Admins der Organisation sehen, was er zurückgab oder warum er fehlschlug."
+msgstr "Nur die Person, für die sie lief, und die Admins der Organisation sehen, was sie zurückgab oder warum sie fehlschlug."
 
 #: src/apps/app-data-model.tsx
 msgid "Only the person who added each record"
@@ -14664,7 +14664,7 @@ msgstr "Die Orte, die {label} öffnen kann, werden gelesen…"
 
 #: src/settings/event-sources.tsx
 msgid "Reading the runs…"
-msgstr "Ausführungen werden gelesen…"
+msgstr "Ausführungen werden geladen…"
 
 #: src/chat/thread.tsx
 msgid "Reading the workspace"
@@ -15657,7 +15657,7 @@ msgstr "Ausführungen pro Tag"
 
 #: src/workflows/kept-state.tsx
 msgid "Runs that start after this read nothing kept. Runs already going keep what they read. This can't be undone."
-msgstr "Ausführungen, die danach starten, lesen nichts Behaltenes. Laufende Ausführungen behalten, was sie gelesen haben. Das lässt sich nicht rückgängig machen."
+msgstr "Ausführungen, die danach starten, lesen keine gespeicherten Werte. Laufende Ausführungen behalten, was sie gelesen haben. Das lässt sich nicht rückgängig machen."
 
 #: src/workflows/item-test.tsx
 msgid "Runs the draft on the input of your {most} most recent runs. Nothing is sent or changed: each call it makes is answered from what you give here, by the name of its binding."
@@ -16698,7 +16698,7 @@ msgstr "{first} – {last} von {total} {unit}"
 
 #: src/workflows/runs.tsx
 msgid "Showing the first {runsPageSize} runs of more."
-msgstr "Die ersten {runsPageSize} von mehr Ausführungen werden angezeigt."
+msgstr "Die ersten {runsPageSize} Ausführungen werden angezeigt; es gibt weitere."
 
 #: src/workflows/traces.tsx
 msgid "Showing the first part of this run"
@@ -18387,7 +18387,7 @@ msgstr "Das Gehirn behält möglicherweise nur für Sie einen Teil dessen, was e
 
 #: src/workflows/binding-approvals.tsx
 msgid "The Brain, as each run's person may read it"
-msgstr "Das Gehirn, so wie die Person jeder Ausführung es lesen darf"
+msgstr "Das Brain, wie es die Person lesen darf, für die die Ausführung läuft"
 
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
@@ -18819,7 +18819,7 @@ msgstr "Die Ausführung ist nicht gestartet, weil Grasp nicht prüfen konnte, wa
 
 #: src/workflows/start-run.tsx
 msgid "The run started. It is listed with the workflow's runs."
-msgstr "Die Ausführung wurde gestartet. Sie steht bei den Ausführungen des Workflows."
+msgstr "Die Ausführung wurde gestartet. Sie erscheint unter den Ausführungen des Workflows."
 
 #: src/workflows/binding-approvals.tsx
 msgid "The run's own files"
@@ -19890,7 +19890,7 @@ msgstr "Das Monatslimit von {limit} ist erreicht: Die KI pausiert bis zum nächs
 
 #: src/error-words.ts
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
-msgstr "Dieser Name wird noch von einem anderen Workflow, einem Auslöser, einer App oder einer nicht beendeten Ausführung verwendet. Sie können ihn freigeben, sobald ihn nichts mehr nutzt."
+msgstr "Dieser Name wird noch von einem anderen Workflow, einem Auslöser, einer App oder einer nicht abgeschlossenen Ausführung verwendet. Sie können ihn freigeben, sobald ihn nichts mehr nutzt."
 
 #: src/error-words.ts
 msgid "This no longer needs an answer: someone answered it, it expired, or the run ended."
@@ -20016,7 +20016,7 @@ msgstr "Diese Anfrage gibt es nicht mehr. Laden Sie die Seite neu."
 
 #: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
-msgstr "Diese Ausführung konnte die App, die sie aufruft, nicht nutzen: Die App ist nicht veröffentlicht, hat nicht mehr, was der Workflow nutzt, oder die Person, für die sie läuft, kann die App nicht öffnen."
+msgstr "Diese Ausführung konnte die aufgerufene App nicht nutzen: Die App ist nicht veröffentlicht, hat nicht mehr, was der Workflow nutzt, oder die Person, für die sie läuft, kann die App nicht öffnen."
 
 #: src/error-words.ts
 msgid "This run ended too long ago, so its details are no longer kept."
@@ -20040,7 +20040,7 @@ msgstr "Diese Ausführung ist fehlgeschlagen, weil die Eingabe eines Schritts zu
 
 #: src/error-words.ts
 msgid "This run failed because the App it uses ran into a problem."
-msgstr "Diese Ausführung ist fehlgeschlagen, weil die App, die sie nutzt, ein Problem hatte."
+msgstr "Diese Ausführung ist fehlgeschlagen, weil die genutzte App ein Problem hatte."
 
 #: src/error-words.ts
 msgid "This run failed because the workflow gave a result in the wrong form. Ask Grasp in the chat to fix the workflow."
@@ -20068,7 +20068,7 @@ msgstr "Diese Ausführung wird bereits pausiert, fortgesetzt oder gestoppt. Wart
 
 #: src/error-words.ts
 msgid "This run is paused. Resume it to continue."
-msgstr "Diese Ausführung ist pausiert. Setzen Sie sie fort, um weiterzumachen."
+msgstr "Diese Ausführung ist pausiert. Setzen Sie die Ausführung fort, um weiterzumachen."
 
 #: src/error-words.ts
 msgid "This run is still busy with earlier steps. Try again when they finish."
@@ -20202,19 +20202,19 @@ msgstr "Diesen Test gibt es nicht mehr, oder Sie können ihn nicht sehen."
 
 #: src/error-words.ts
 msgid "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again."
-msgstr "Diese Testausführung braucht eine Beispielantwort für jede App und jeden Dienst, die sie aufruft. Ergänzen Sie die fehlenden und starten Sie sie dann erneut."
+msgstr "Dieser Test braucht eine Beispielantwort für jede App und jeden Dienst, die er aufruft. Ergänzen Sie die fehlenden und starten Sie ihn dann erneut."
 
 #: src/error-words.ts
 msgid "This test run no longer exists, or you can't see it."
-msgstr "Diese Testausführung gibt es nicht mehr, oder Sie können sie nicht sehen."
+msgstr "Diesen Test gibt es nicht mehr, oder Sie können ihn nicht sehen."
 
 #: src/error-words.ts
 msgid "This test run took too long, so it stopped. Shorten what it waits for, then test again."
-msgstr "Diese Testausführung hat zu lange gedauert und wurde gestoppt. Verkürzen Sie, worauf sie wartet, und testen Sie dann erneut."
+msgstr "Dieser Test hat zu lange gedauert und wurde gestoppt. Verkürzen Sie, worauf er wartet, und testen Sie dann erneut."
 
 #: src/error-words.ts
 msgid "This test run would wait too long, so it stopped. Shorten the wait, then test again."
-msgstr "Diese Testausführung würde zu lange warten und wurde gestoppt. Verkürzen Sie die Wartezeit und testen Sie dann erneut."
+msgstr "Dieser Test würde zu lange warten und wurde gestoppt. Verkürzen Sie die Wartezeit und testen Sie dann erneut."
 
 #: src/error-words.ts
 msgid "This text is too long for the Brain. Split it into smaller parts."
@@ -20876,7 +20876,7 @@ msgstr "Rückgängig gemacht"
 
 #: src/settings/erasures.tsx
 msgid "Unfinished runs (stopped) and decision confirmations"
-msgstr "Unbeendete Ausführungen (gestoppt) und Entscheidungsbestätigungen"
+msgstr "Nicht abgeschlossene Ausführungen (gestoppt) und Entscheidungsbestätigungen"
 
 #: src/settings/ai-providers.tsx
 msgid "United States"
@@ -21866,7 +21866,7 @@ msgstr "Was er lesen und ändern darf, und wer es erlaubt hat."
 
 #: src/workflows/run-page.tsx
 msgid "What it returned"
-msgstr "Was er zurückgab"
+msgstr "Was sie zurückgab"
 
 #: src/chat/approval-parts.tsx
 msgid "What it sends"
@@ -23077,7 +23077,7 @@ msgstr "In dieser App laufen zu viele Aufgaben von Ihnen. Warten Sie, bis eine f
 
 #: src/error-words.ts
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
-msgstr "Sie haben zu viele laufende Testausführungen dieses Workflows. Warten Sie, bis eine fertig ist, oder stoppen Sie eine."
+msgstr "Sie haben zu viele laufende Tests dieses Workflows. Warten Sie, bis einer fertig ist, oder stoppen Sie einen."
 
 #: src/workflows/workflow-rows.tsx
 msgid "You haven't run it yet"
