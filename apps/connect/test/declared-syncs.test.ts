@@ -686,7 +686,7 @@ describe("a sync of Brain items' content", () => {
       noPlace: await contentOf(id, ["a"], { place: "" }),
     };
     // No trigger listens for the notes any more: core drops their sources.
-    await exports.default.syncEventSources([]);
+    await exports.default.syncEventSources({ listeners: [], classesOn: [] });
     expect({
       ...refused,
       dropped: await contentOf(id, ["a"], { place: "8" }),

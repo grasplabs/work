@@ -59,9 +59,10 @@ declare module "vite-plus/test" {
  * `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
- * `sample-relay` (`withRelayConnector`), one whose syncs say how their
- * places are found (`sample-places`), and Pipedrive, generated from its
- * OpenAPI spec, with a sync of its deals.
+ * `sample-relay` (`withRelayConnector`), the same app's connector run on
+ * Microsoft's connections (`sample-suite-deals`, `withSuiteDeals`), one
+ * whose syncs say how their places are found (`sample-places`), and
+ * Pipedrive, generated from its OpenAPI spec, with a sync of its deals.
  */
 export const testConnectorsFile = path.join(
   import.meta.dirname,
@@ -184,6 +185,36 @@ const withRelayConnector = (file: string): void => {
       title: "Sample relay",
     },
     code: relayCode,
+  });
+  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+};
+
+/**
+ * Adds `sample-suite-deals`: the `sample-deals` app's connector, with no
+ * sign-in of its own, run on Microsoft's connections as the sample
+ * connectors are, so a poll of it carries a grant whose rights are asked
+ * for by class. For the tests of a poll the vendor refuses, which marks
+ * the connection only where its grant lacks the rights of the poll's
+ * class (test/refused-polls.test.ts).
+ */
+const withSuiteDeals = (file: string): void => {
+  const source = readFileSync(file, "utf-8");
+  const built = builtSchema.parse(
+    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
+  );
+  const deals = built.find(({ manifest }) => manifest.name === "sample-deals");
+  if (deals === undefined) {
+    throw new Error("The sample-deals connector wasn't built");
+  }
+  const { signIn, ...manifest } = deals.manifest;
+  built.push({
+    manifest: {
+      ...manifest,
+      name: "sample-suite-deals",
+      provider: "microsoft",
+      title: "Sample suite deals",
+    },
+    code: deals.code,
   });
   writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
 };
@@ -378,6 +409,7 @@ const buildTestConnectors = async (): Promise<void> => {
   );
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);
+  withSuiteDeals(testConnectorsFile);
   await writeUrlConnector();
   await writeClientConnector();
   writeFileSync(recordingFile, JSON.stringify(recorded));

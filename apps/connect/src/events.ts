@@ -3,9 +3,11 @@ import {
   connectErrors,
   connectorEventsAckSchema,
   connectorEventsTakeMax,
-  eventListenersSchema,
+  syncEventSourcesSchema,
+  toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  CompanyToolClass,
   ConnectionEvent,
   EventListener,
   OutboxedConnectorEvent,
@@ -87,7 +89,7 @@ import { googleEventKinds } from "./google-events.ts";
 import { microsoftEventKinds } from "./graph-events.ts";
 import { readerPauses } from "./pause.ts";
 import type { CommitOutcome, ReadPosition } from "./sync-index.ts";
-import { accessTokenFor, pausedWait } from "./tokens.ts";
+import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 
 // Events connections report, which start independent workflows (core's
 // workflows/connector-events.ts). Connect can't reach core, so core drives
@@ -392,6 +394,13 @@ interface ListenedAs {
   reports: (connection: Connection) => boolean;
   /** Whether a permission's `resource` (a part of the connection) is one of its sources. */
   isSource: (resource: string) => boolean;
+  /**
+   * Its read action's class, and whether it only reads, by which a poll
+   * the vendor refuses is weighed as a refused call of the action is
+   * (`markIfRefusedForRights`): a declared event's or sync's; none of
+   * connect's own types.
+   */
+  readAs?: { toolClass: CompanyToolClass; readOnly: boolean };
 }
 
 /**
@@ -408,6 +417,10 @@ const listenedAsDeclared = (declared: DeclaredEvent): ListenedAs => ({
   connector: declared.connector.manifest.name,
   reports: (connection) => reportsDeclared(declared, connection),
   isSource: () => true,
+  readAs: {
+    toolClass: toolClassOf(declared.action),
+    readOnly: declared.action.readOnly,
+  },
 });
 
 /**
@@ -1313,6 +1326,53 @@ const failRead = async (
 };
 
 /**
+ * Marks `connection` for connecting again when its vendor refused a poll
+ * of a declared event or sync for the connection's access
+ * (`SourceError.accessDenied`), by the rule of a refused call of the
+ * poll's read action (tokens.ts `markIfGrantLacks`): only where the
+ * provider asks by class, its grant lacks a right of the action's class,
+ * and that class is on for anyone (`classesOn`, as core sent it), which
+ * connecting again then gives. A class switched off is never marked for:
+ * connecting again wouldn't give its rights, and each poll would ask
+ * again. Connect's own types (`readAs` none) are never marked here. The
+ * failed read is counted all the same (`failRead`); once the connection
+ * is marked, its sources wait as an inactive connection's do (`pollDue`).
+ * A marking that fails is logged, and the read's failure still counted.
+ */
+const markIfRefusedForRights = async (
+  env: Env,
+  { listened, source, connection }: Polled,
+  error: unknown,
+  classesOn: readonly CompanyToolClass[]
+): Promise<void> => {
+  if (
+    !(error instanceof SourceError) ||
+    !error.accessDenied ||
+    listened.readAs === undefined
+  ) {
+    return;
+  }
+  try {
+    await markIfGrantLacks(env, connection.id, {
+      ...listened.readAs,
+      classesOn,
+    });
+  } catch (markError) {
+    log.error("events.refusal_unmarked", {
+      type: source.type,
+      ...errorFields(markError),
+    });
+  }
+};
+
+/** A source being polled, as it is read: how it is listened for, and on which connection. */
+interface Polled {
+  listened: ListenedAs;
+  source: EventSource;
+  connection: Connection;
+}
+
+/**
  * Reads one source that is due, and keeps what it found, if the outbox
  * has `room` for it: how many events it kept, or `null` when it had no
  * room or the sync's budget ran out (the source is left as it was, due,
@@ -1324,7 +1384,8 @@ const readSource = async (
   source: EventSource,
   connection: Connection,
   room: number,
-  budget: RequestBudget
+  budget: RequestBudget,
+  classesOn: readonly CompanyToolClass[]
 ): Promise<number | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1362,6 +1423,12 @@ const readSource = async (
     if (await waitedOutPause(env, source, error)) {
       return 0;
     }
+    await markIfRefusedForRights(
+      env,
+      { listened, source, connection },
+      error,
+      classesOn
+    );
     await failRead(env, source, error);
     return 0;
   }
@@ -1463,7 +1530,8 @@ const readSyncSource = async (
   listened: ListenedSync,
   source: EventSource,
   connection: Connection,
-  budget: RequestBudget
+  budget: RequestBudget,
+  classesOn: readonly CompanyToolClass[]
 ): Promise<number | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1563,6 +1631,12 @@ const readSyncSource = async (
       return null;
     }
     if (!(await waitedOutPause(env, source, error, leased))) {
+      await markIfRefusedForRights(
+        env,
+        { listened, source, connection },
+        error,
+        classesOn
+      );
       await failSyncRead(env, source, error, leased, began);
     }
     return 0;
@@ -1580,11 +1654,27 @@ const readDue = async (
   source: EventSource,
   connection: Connection,
   room: number,
-  budget: RequestBudget
+  budget: RequestBudget,
+  classesOn: readonly CompanyToolClass[]
 ): Promise<number | null> =>
   listened.sync === undefined
-    ? await readSource(env, listened, source, connection, room, budget)
-    : await readSyncSource(env, listened, source, connection, budget);
+    ? await readSource(
+        env,
+        listened,
+        source,
+        connection,
+        room,
+        budget,
+        classesOn
+      )
+    : await readSyncSource(
+        env,
+        listened,
+        source,
+        connection,
+        budget,
+        classesOn
+      );
 
 /** Most sources one sync primes. */
 const primesPerSync = 25;
@@ -1623,7 +1713,8 @@ const primeSource = async (
   listened: ListenedEvent,
   source: EventSource,
   connection: Connection,
-  budget: RequestBudget
+  budget: RequestBudget,
+  classesOn: readonly CompanyToolClass[]
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1674,6 +1765,12 @@ const primeSource = async (
       return false;
     }
     if (!(await waitedOutPause(env, source, error))) {
+      await markIfRefusedForRights(
+        env,
+        { listened, source, connection },
+        error,
+        classesOn
+      );
       await failRead(env, source, error, primeMaxWaitMs);
     }
     return true;
@@ -1815,7 +1912,8 @@ const dueSources = async (
 const pollDue = async (
   env: Env,
   budget: RequestBudget,
-  until: number
+  until: number,
+  classesOn: readonly CompanyToolClass[]
 ): Promise<void> => {
   const db = drizzle(env.DB);
   let room = outboxMax - (await outboxHeld(env.DB));
@@ -1855,7 +1953,14 @@ const pollDue = async (
       ) {
         if (
           // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-          !(await primeSource(env, listened, source, connection, budget))
+          !(await primeSource(
+            env,
+            listened,
+            source,
+            connection,
+            budget,
+            classesOn
+          ))
         ) {
           log.info("events.budget_spent", { left: budget.left });
           return;
@@ -1871,7 +1976,8 @@ const pollDue = async (
           source,
           connection,
           room,
-          budget
+          budget,
+          classesOn
         );
         if (kept === null) {
           log.warn("events.read_stopped", { room, left: budget.left });
@@ -1940,15 +2046,15 @@ export const syncEventSources = async (
   env: Env,
   request: unknown
 ): Promise<void> => {
-  const listeners = connectErrors.parse(
+  const { listeners, classesOn } = connectErrors.parse(
     "connect.invalid",
-    eventListenersSchema,
+    syncEventSourcesSchema,
     request
   );
   await reconcile(env, listeners);
   await dropDisconnected(env);
   const budget = requestBudget(requestsPerSync);
-  await pollDue(env, budget, Date.now() + syncTimeMs);
+  await pollDue(env, budget, Date.now() + syncTimeMs, classesOn);
 };
 
 /**
