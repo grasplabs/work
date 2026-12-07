@@ -2467,7 +2467,7 @@ export const ackConnectorEvents = async (
       try {
         for (const page of pages) {
           // oxlint-disable-next-line no-await-in-loop -- one page a source, as a rule
-          await discardPage(env, source, page);
+          await discardPage(env, source, page, { limit: failedLimit, now });
         }
       } catch (error) {
         log.error("events.sync_discard_failed", {

@@ -238,9 +238,14 @@ const erasedTables = Object.values(schema).filter(
 //   turn (`relist_turn`), which a page of changes committed gives it and
 //   its own page or failure gives back: the changes are read between any
 //   two pages or failures of a relist, so a relist never holds them back.
+//   And none while a page of another stream staged at the page committed
+//   last waits for its commit (`pageAwaited`): a relist read then would
+//   replace that page, or its failure move the page committed last from
+//   under it, and core would be told it again under other event IDs.
 // - [failures] A relist's failure counts against the relist alone
-//   (`relistFailed`), and moves the page committed last on, so it is
-//   counted once: a `restart` gives up its cursor, so the next starts from
+//   (`relistFailed`, and a relist's page core won't take, `discard`), and
+//   moves the page committed last on, so it is counted once, only while a
+//   relist may run: a `restart` gives up its cursor, so the next starts from
 //   none, its failures counted on; a cycle, or the caller's limit of
 //   failures since the relist began, gives it up until the time the caller
 //   names (`relist_after`), deleting nothing. None moves the restart mark
@@ -555,6 +560,63 @@ const dropRelist = (tx: Tx): boolean => {
     .where(eq(state.id, 1))
     .run();
   return true;
+};
+
+/**
+ * Whether a relist may run where the index stands: no listing under way,
+ * and changes to read on from ([relist]).
+ */
+const relistMayRun = (tx: Tx): boolean =>
+  checkpointOf(tx, "listing") === null && checkpointOf(tx, "changes") !== null;
+
+/**
+ * Whether a page of another stream than the relist is staged at the page
+ * committed last, waiting for its commit: core may have taken it already,
+ * its commit landing a moment later or lost (connect's events.ts
+ * `commitTakenPages`). No relist reads, nor counts a failure, until it is
+ * committed, replaced or discarded: a relist's page staged would replace
+ * it, and a failure would move the page committed last from under it, so
+ * it would be read again under other event IDs ([turns]).
+ */
+const pageAwaited = (tx: Tx): boolean =>
+  tx.get(
+    sql`SELECT 1 FROM ${staged}
+      WHERE ${staged.stream} <> 'relist' AND ${staged.after} IS ${stateOf(tx).committed}`
+  ) !== undefined;
+
+/** What counting a relist's failure did: counted it, or gave the relist up. */
+export type RelistCount = "counted" | "given_up";
+
+/**
+ * Counts a failure of the relist ([failures]), as `relistFailed` and
+ * `discard` describe: a `lost` cursor drops it; a `cycle`, or the
+ * `limit`th failure since it began, gives it up until `retryAt`. The
+ * changes' turn next, and the page committed last moves on.
+ */
+const countRelistFailure = (
+  tx: Tx,
+  failure: {
+    kind: "failed" | "lost" | "cycle";
+    limit: number;
+    retryAt: number;
+  }
+): RelistCount => {
+  const failures = stateOf(tx).relistFailures + 1;
+  const givenUp = failure.kind === "cycle" || failures >= failure.limit;
+  if (givenUp || failure.kind === "lost") {
+    dropRelist(tx);
+  }
+  tx.update(state)
+    .set({
+      committed: crypto.randomUUID(),
+      relistTurn: false,
+      ...(givenUp
+        ? { relistFailures: 0, relistAfter: failure.retryAt }
+        : { relistFailures: failures }),
+    })
+    .where(eq(state.id, 1))
+    .run();
+  return givenUp ? "given_up" : "counted";
 };
 
 /** Takes the next page sequence. */
@@ -1084,21 +1146,32 @@ export class SyncIndex extends DurableObject<Env> {
    * Discards the staged page `pageId`, one the consumer won't take in
    * full, so it is never committed: a commit of it is refused (`stale`)
    * from then on, and the next stage reads from where the index stands.
-   * Another page staged, or none, changes nothing: so, as for a commit,
-   * nothing of a source erased here, whose pages the erase removed.
+   * Another page staged, or none, changes nothing (`none`): so, as for a
+   * commit, nothing of a source erased here, whose pages the erase
+   * removed. A page of the relist counts as its failed read, against
+   * `relist`'s limit, as `relistFailed` counts one ([failures]).
    */
-  async discard(pageId: string): Promise<void> {
+  async discard(
+    pageId: string,
+    relist: { limit: number; retryAt: number }
+  ): Promise<"discarded" | RelistCount | "none"> {
     const db = await this.#open();
-    db.transaction((tx) => {
+    return db.transaction((tx) => {
       const page = tx
-        .select({ pageId: staged.pageId })
+        .select({ stream: staged.stream })
         .from(staged)
         .where(eq(staged.pageId, pageId))
         .get();
-      if (page !== undefined) {
-        tx.delete(staged).run();
-        tx.delete(stagedRecords).run();
+      if (page === undefined) {
+        return "none";
       }
+      tx.delete(staged).run();
+      tx.delete(stagedRecords).run();
+      // [failures]: a relist's page core won't take counts as its failed
+      // read, so the same page is never read again and again for good.
+      return page.stream === "relist"
+        ? countRelistFailure(tx, { kind: "failed", ...relist })
+        : "discarded";
     });
   }
 
@@ -1185,7 +1258,8 @@ export class SyncIndex extends DurableObject<Env> {
    * was listed last (`listedAt`, null before its first listing finished
    * here), the time before which no relist begins (`relistAfter`), and
    * whether the next page of the relist under way is due before the
-   * changes' (`relistTurn`).
+   * changes' (`relistTurn`): never while a page of another stream waits
+   * for its commit (`pageAwaited`).
    */
   async standing(): Promise<Standing> {
     const db = await this.#open();
@@ -1198,7 +1272,7 @@ export class SyncIndex extends DurableObject<Env> {
         after: current.committed,
         listedAt: current.listedAt,
         relistAfter: current.relistAfter,
-        relistTurn: current.relistTurn,
+        relistTurn: current.relistTurn && !pageAwaited(tx),
       };
     });
   }
@@ -1212,10 +1286,12 @@ export class SyncIndex extends DurableObject<Env> {
    * `limit`th failure since the relist began, gives the relist up until
    * `retryAt`. None deletes anything, nor touches the changes or the
    * restart mark. Each moves the page committed last on, so the same
-   * failure is never counted twice and no page read before it is taken.
-   * `stale` for a read the index moved on from since it began
-   * (`standsAt`), and `erased` for a source erased here: neither changes
-   * anything.
+   * failure is never counted twice, and drops the page staged, so no page
+   * read before it is taken. `stale` for a read the index moved on from
+   * since it began (`standsAt`), where no relist may run (a listing under
+   * way, or no changes to read on from), or while a page of another
+   * stream waits for its commit (`pageAwaited`), and `erased` for a source
+   * erased here: none changes anything.
    */
   async relistFailed(
     at: ReadPosition,
@@ -1230,26 +1306,17 @@ export class SyncIndex extends DurableObject<Env> {
       if (erasedFor(tx, at.source)) {
         return "erased";
       }
-      if (at.stream !== "relist" || !standsAt(tx, at)) {
+      if (
+        at.stream !== "relist" ||
+        !standsAt(tx, at) ||
+        !relistMayRun(tx) ||
+        pageAwaited(tx)
+      ) {
         return "stale";
       }
-      const failures = stateOf(tx).relistFailures + 1;
-      const givenUp = failure.kind === "cycle" || failures >= failure.limit;
-      if (givenUp || failure.kind === "lost") {
-        dropRelist(tx);
-      }
-      // The changes' turn next, as after a page of the relist.
-      tx.update(state)
-        .set({
-          committed: crypto.randomUUID(),
-          relistTurn: false,
-          ...(givenUp
-            ? { relistFailures: 0, relistAfter: failure.retryAt }
-            : { relistFailures: failures }),
-        })
-        .where(eq(state.id, 1))
-        .run();
-      return givenUp ? "given_up" : "counted";
+      tx.delete(staged).run();
+      tx.delete(stagedRecords).run();
+      return countRelistFailure(tx, failure);
     });
   }
 

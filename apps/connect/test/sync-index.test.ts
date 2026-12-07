@@ -135,6 +135,20 @@ const relist = async (
   };
 };
 
+/** Where a relist's next read of `index` begins. */
+const relistAt = async (index: Index): Promise<ReadPosition> => {
+  const at = await index().checkpoint("relist");
+  return {
+    source: index.source,
+    stream: "relist",
+    from: at.checkpoint,
+    after: at.after,
+  };
+};
+
+/** How a relist's page discarded counts as its failure (`discard`). */
+const relistLimit = { limit: 10, retryAt: 0 };
+
 /** Stages `page`, which fits where the index is. */
 const stage = async (index: Index, page: IndexPage): Promise<Staged> => {
   const result = await index().stage(page);
@@ -1099,21 +1113,23 @@ describe("a sync source's index", () => {
 
   it("discards only the page it names: an older page's discard, a second one or none staged change nothing", async () => {
     const index = freshSource();
-    await index().discard("not-a-page");
+    const none = await index().discard("not-a-page", relistLimit);
     const page = await listing(index, await records(["a"]));
     const older = await stage(index, page);
     const newer = await stage(index, {
       ...page,
       records: await records(["a", "b"]),
     });
-    await index().discard(older.pageId);
+    const olderDiscard = await index().discard(older.pageId, relistLimit);
     const kept = await index().commit(newer.pageId);
     const next = await stage(
       index,
       await changes(index, await records(["a", "b", "c"]), { checkpoint: "d1" })
     );
-    await index().discard(next.pageId);
-    await index().discard(next.pageId);
+    const discards = [
+      await index().discard(next.pageId, relistLimit),
+      await index().discard(next.pageId, relistLimit),
+    ];
     const discarded = await index().commit(next.pageId);
     // Read again from where the index stands: the discarded page's news
     // is news still.
@@ -1121,8 +1137,18 @@ describe("a sync source's index", () => {
       index,
       await changes(index, await records(["a", "b", "c"]), { checkpoint: "d1" })
     );
-    expect({ kept, discarded, again: again.changed }).toStrictEqual({
+    expect({
+      none,
+      olderDiscard,
+      kept,
+      discards,
+      discarded,
+      again: again.changed,
+    }).toStrictEqual({
+      none: "none",
+      olderDiscard: "none",
       kept: "finished",
+      discards: ["discarded", "none"],
       discarded: "stale",
       again: ["c"],
     });
@@ -1586,6 +1612,8 @@ describe("a sync source's index", () => {
     const page = await relist(index, await records(["a"]), {
       checkpoint: "r2",
     });
+    // The same page read before, staged and taken by core.
+    const { pageId } = await stage(index, page);
     const at: ReadPosition = {
       source: index.source,
       stream: "relist",
@@ -1596,10 +1624,52 @@ describe("a sync source's index", () => {
     const first = await index().relistFailed(at, failure);
     const again = await index().relistFailed(at, failure);
     const late = await index().stage(page);
-    expect({ first, again, late }).toStrictEqual({
+    // Core then refuses the page taken before the failure.
+    const refused = await index().discard(pageId, relistLimit);
+    const lateCommit = await index().commit(pageId);
+    expect({ first, again, late, refused, lateCommit }).toStrictEqual({
       first: "counted",
       again: "stale",
       late: { outcome: "stale" },
+      refused: "none",
+      lateCommit: "stale",
+    });
+  });
+
+  it("[failures] counts no relist failure where no relist may run, nor while a page of changes waits for its commit, which then commits", async () => {
+    const failure = { kind: "failed", limit: 1, retryAt: 0 } as const;
+    // Nothing staged here ever: no state at all.
+    const empty = freshSource();
+    const nothing = await empty().relistFailed(await relistAt(empty), failure);
+    // A listing under way, after one finished.
+    const listingAgain = freshSource();
+    await listAll(listingAgain, [await records(["a"])]);
+    await apply(
+      listingAgain,
+      await listing(listingAgain, await records(["a"]), {
+        checkpoint: "p2",
+        restart: true,
+      })
+    );
+    const duringListing = await listingAgain().relistFailed(
+      await relistAt(listingAgain),
+      failure
+    );
+    // A page of changes staged, core taking it, its commit to come.
+    const index = freshSource();
+    await listAll(index, [await records(["a"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    const { pageId } = await stage(
+      index,
+      await changes(index, [await record("a", 2)], { checkpoint: "c2" })
+    );
+    const awaiting = await index().relistFailed(await relistAt(index), failure);
+    const committed = await index().commit(pageId);
+    expect({ nothing, duringListing, awaiting, committed }).toStrictEqual({
+      nothing: "stale",
+      duringListing: "stale",
+      awaiting: "stale",
+      committed: "committed",
     });
   });
 

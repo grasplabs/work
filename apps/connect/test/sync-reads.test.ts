@@ -3878,6 +3878,101 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("[failures] counts a relist's page core won't take as its failure, reading the changes next, and gives the relist up until its next time of day after ten", async () => {
+    const { id, listener, due } = await listedThenDue(150);
+    // Changed with no signal: every try of the relist's first page tells it.
+    quietly(20, { title: "Renamed quietly" });
+    const polls = [];
+    for (let tried = 0; tried < 10; tried += 1) {
+      const asked = dealRequests().length;
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      const read = kindsOf(dealRequests().slice(asked));
+      // oxlint-disable-next-line no-await-in-loop -- core refuses each in turn
+      const taken = await exports.default.takeConnectorEvents();
+      // oxlint-disable-next-line no-await-in-loop -- core refuses each in turn
+      await exports.default.ackConnectorEvents({
+        done: [],
+        failed: [],
+        rejected: taken.map((event) => event.id),
+      });
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- the next read in turn
+      const [next] = await pollsOf(listener, 1);
+      polls.push([{ read, refused: taken.length }, next]);
+    }
+    const givenUp = await relistOf(id);
+    const after = await pollsOf(listener, 2);
+    expect({ polls, givenUp, after }).toStrictEqual({
+      polls: Array.from({ length: 10 }, () => [
+        { read: ["listing"], refused: 1 },
+        quiet("changes"),
+      ]),
+      givenUp: {
+        underWay: false,
+        listedAt: due - 23 * 3_600_000,
+        relistAfter: due + 24 * 3_600_000,
+      },
+      after: [quiet("changes"), quiet("changes")],
+    });
+  });
+
+  it("[turns] reads no relist while a page of changes core took waits for its commit, so core is told that page again, if at all, under the same event IDs", async () => {
+    const { id, listener } = await connected();
+    await hourPastItsTime(id);
+    putEach(1, 150);
+    for (let page = 0; page < 2; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    // A page of changes: the relist's turn next, once it is due.
+    later();
+    await pollsOf(listener, 1);
+    const due = await relistTime(id);
+    // A change read a minute before the relist is due.
+    vi.setSystemTime(due - pollIntervalMs);
+    put(7, { status: "won" });
+    await sync([listener]);
+    // Core takes the page and acks it; connect is held before the commit.
+    const reached = gate();
+    const held = gate();
+    const acking = delivered(
+      steeredIndexes({
+        commit: async (own, args) => {
+          reached.open();
+          await held.passed;
+          return await own(...args);
+        },
+      })
+    );
+    await reached.passed;
+    // The relist is due, and would fail.
+    vi.setSystemTime(due);
+    listingDown = true;
+    const asked = dealRequests().length;
+    await sync([listener]);
+    const windowRead = kindsOf(dealRequests().slice(asked));
+    held.open();
+    const first = await acking;
+    listingDown = false;
+    later();
+    await sync([listener]);
+    const again = await delivered();
+    expect({
+      windowRead,
+      first: told(first),
+      again: told(again),
+      sameIds: sameKeys(again, first),
+    }).toStrictEqual({
+      windowRead: ["changes"],
+      first: [{ records: ["7"], deleted: [] }],
+      again: [{ records: ["7"], deleted: [] }],
+      sameIds: true,
+    });
+  });
+
   it("[failures] has a failed page of the relist wait the poll interval, touching none of the source's failures, wait or told mark, its changes read next", async () => {
     const { id, listener } = await listedThenDue(150);
     listingDown = true;

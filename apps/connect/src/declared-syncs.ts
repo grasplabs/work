@@ -872,14 +872,28 @@ export const commitTakenPage = async (
 /**
  * Discards the page `pageId` of `source`, which core won't take in full
  * (events.ts `ackConnectorEvents`), before any more of its events go: a
- * commit of it is refused from then on.
+ * commit of it is refused from then on. A page of the relist counts as
+ * its failed read (sync-index.ts `discard`): the `limit`th since it began
+ * gives it up until its next time of day after `now`, which is logged, as
+ * `countRelistFailure` does.
  */
 export const discardPage = async (
   env: Env,
   source: Pick<EventSource, "connectionId" | "type" | "resource">,
-  pageId: string
+  pageId: string,
+  { limit, now }: { limit: number; now: number }
 ): Promise<void> => {
-  await indexOf(env, source).discard(pageId);
+  const retryAt = await relistDueAt(source, now);
+  const discarded = await indexOf(env, source).discard(pageId, {
+    limit,
+    retryAt,
+  });
+  if (discarded === "given_up") {
+    log.error("events.sync_relist_given_up", {
+      type: source.type,
+      retryAt,
+    });
+  }
 };
 
 /**
