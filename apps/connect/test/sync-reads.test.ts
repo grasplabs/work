@@ -408,6 +408,14 @@ const audited = async () => {
     .map(({ action, detail }) => [action, detail]);
 };
 
+/** What the audit log's `connection.events.truncated` events say. */
+const truncations = async () => {
+  const events = await audit.events();
+  return events
+    .filter(({ action }) => action === "connection.events.truncated")
+    .map(({ detail }) => detail);
+};
+
 /** A method of an index, as a steered one calls on to it. */
 type IndexMethod = (...args: unknown[]) => Promise<unknown>;
 
@@ -2585,14 +2593,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
     later();
     await sync([listener], stopping);
-    /** The empty listing's records of its gap. */
-    const gaps = async () => {
-      const events = await audit.events();
-      return events
-        .filter(({ action }) => action === "connection.events.truncated")
-        .map(({ detail }) => detail);
-    };
-    const lost = await gaps();
+    const lost = await truncations();
     // Read again, it is kept and committed: at least once.
     later(60 * 60_000);
     await sync([listener]);
