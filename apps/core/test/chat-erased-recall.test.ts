@@ -40,6 +40,7 @@ import {
   codeStep,
   conversationIn,
   decidedHeld,
+  decidedNotes,
   decidedTurnEnded,
   openTestRun,
   model,
@@ -51,6 +52,7 @@ import {
   setObjectEnv,
   storedInChat,
   transcriptIn,
+  turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
@@ -82,6 +84,7 @@ import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
+import { turnRecordsOf } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
 import {
   callOf,
@@ -692,6 +695,10 @@ const connectHolds = async (
   const held = await heldFor(person, "grasp");
   return held.map(({ id }) => id);
 };
+
+/** Whether any of `texts` tells the agent its person declined a change. */
+const toldDeclined = (texts: readonly string[]): boolean =>
+  texts.some((text) => text.includes("the person declined it"));
 
 /** How many calls reached `mail`'s send. */
 const mailSent = async (mail: {
@@ -1853,6 +1860,162 @@ describe("what a chat shows of what it read from the Brain", () => {
     }
   );
 
+  it(
+    "stops the run that waited on a change its script held, quoting a source it read, as revoked once that source is erased: declined in connect, and its agent never told its person declined it",
+    slow,
+    async () => {
+      const quoted = word();
+      const person = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const mail = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const asked = { question: quoted, budget: { tokens: 800 } };
+      const chats = await personalChatsOf(
+        person.userId,
+        codeStep(
+          `const pack = await tools.brainRecall(${JSON.stringify(asked)}); const subject = pack.items.map(({ text }) => text).join(" ").slice(0, 200); return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject } })).pending?.id ?? null;`
+        ),
+        says("Answered."),
+        says("Not sent.")
+      );
+      await requestGranted(idp, admin, {
+        subject: chats.agent,
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["mail.send"],
+        binding: "MAIL",
+      });
+      const { chat, ask } = await chats.newChat();
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`${quoted} ${word()}`, readers);
+      await brainWorkedNow();
+      await ask("Mail Ben what you find.");
+      await waitingStep(person, chat.id);
+      const object = () => chatObjectOf(chats.stub, chat.id);
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(object())).resolves.toBeUndefined();
+          await expect(
+            runInDurableObject(
+              object(),
+              (instance) => conversationIn(instance).write.get() ?? null
+            )
+          ).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const [turn] = await turnRecordsOf(chat.id, 1);
+      const next = await ask("Did Ben get it?");
+      const kept = await transcriptIn(object());
+
+      expect({
+        code: turn?.code,
+        notes: decidedNotes(chats.provider),
+        model: toldDeclined(
+          chats.provider.requests.map(({ body }) => JSON.stringify(body))
+        ),
+        transcript: toldDeclined(
+          kept.map((message) => JSON.stringify(message))
+        ),
+        answer: next.answer,
+        waiting: await connectHolds(person),
+        sent: await mailSent(mail),
+      }).toStrictEqual({
+        code: "history_revoked",
+        notes: [],
+        model: false,
+        transcript: false,
+        answer: "Answered.",
+        waiting: [],
+        sent: 0,
+      });
+    }
+  );
+
+  it.each(["another source its script read was erased", "it was narrowed"])(
+    "keeps a change to a connection held by a script that read nothing waiting once a source an earlier turn's script read is erased, that script withheld before the change was held as %s: approved, it is sent once",
+    slow,
+    async (way) => {
+      const quoted = word();
+      const person = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const mail = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const asked = { question: quoted, budget: { tokens: 800 } };
+      const chats = await personalChatsOf(
+        person.userId,
+        codeStep(
+          `return (await tools.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Found it."),
+        codeStep(
+          `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Lunch at noon" } })).pending?.id ?? null;`
+        ),
+        says("Sent.")
+      );
+      await requestGranted(idp, admin, {
+        subject: chats.agent,
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["mail.send"],
+        binding: "MAIL",
+      });
+      const { chat, ask } = await chats.newChat();
+      const readers = await theirsAlone(person.userId);
+      const text = `${quoted} ${word()}`;
+      const [source, other] = await Promise.all([
+        added(text, readers),
+        added(`${quoted} ${word()}`, readers),
+      ]);
+      await brainWorkedNow();
+      // A question of no word runs no recall before it: only the code reads.
+      await ask("?");
+      // Withheld before the next turn's request: narrowed, or another
+      // source the same run read erased.
+      await (way === "another source its script read was erased"
+        ? eraseSource(env, { source: other, readers, reason: "deleted" })
+        : brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
+            source: `upload:${source.id}`,
+            change: crypto.randomUUID(),
+            text,
+            access: { kind: "audience", group: `team:${crypto.randomUUID()}` },
+          }));
+      const waiting = await ask("?");
+      const {
+        held: [held],
+      } = await waitingStep(person, chat.id);
+      if (held === undefined) {
+        throw new Error("Expected a held change");
+      }
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      // Found as the chat is read again, a page further back.
+      await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
+      const listed = await inboxHeld(person);
+      const {
+        decided: [pressed],
+      } = await person.api.chats.decide(chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+      const answer = await turnEnded({ ...chats, chat });
+
+      expect({
+        waiting: waiting.outcome,
+        listed: listed.map(({ id }) => id),
+        pressed: pressed?.outcome,
+        answer,
+        sent: await mailSent(mail),
+      }).toStrictEqual({
+        waiting: "waiting",
+        listed: [held.id],
+        pressed: "decided",
+        answer: "Sent.",
+        sent: 1,
+      });
+    }
+  );
+
   it.each([
     ["erased", "recall", "card"],
     ["erased", "recall", "inbox"],
@@ -1906,7 +2069,7 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it.each(["recall", "step"] as const)(
-    "never sends a change to a connection its turn held once a source its %s read is erased while connect can't be reached to decline it: refused unchecked meanwhile, and declined as the chat is read once connect answers",
+    "never sends a change to a connection its turn held once a source its %s read is erased while connect can't be reached to decline it: refused unchecked meanwhile, and declined as its card is read once connect answers",
     slow,
     async (by) => {
       const set = await readThenHeld(by);
@@ -1925,9 +2088,8 @@ describe("what a chat shows of what it read from the Brain", () => {
       } finally {
         await restore();
       }
-      // Uncounted meanwhile: found again as the chat is read once connect
-      // answers, and declined then, before any card is read.
-      await set.person.api.chats.history(set.chat.id, Number.MAX_SAFE_INTEGER);
+      // Still waiting: declined as its card is read once connect answers.
+      await waitsOf(set.person.api.chats, set.chat.id);
       await vi.waitFor(
         async () => {
           await expect(connectHolds(set.person)).resolves.toStrictEqual([]);

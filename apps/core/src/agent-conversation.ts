@@ -30,7 +30,6 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { declineInConnect } from "./agent-connections.ts";
 import {
   agentCallEntry,
   chatAgentId,
@@ -1730,20 +1729,6 @@ export class AgentConversation {
         });
         return new Set(rows.map(({ runId }) => runId));
       }
-      // So is the write to a connection the chat waits on, declined with
-      // connect: one that can't be reached leaves the erasure uncounted.
-      const held = this.write.get();
-      try {
-        if (uncounted && held !== undefined) {
-          await declineInConnect(this.#env, scope.personId, held.id);
-        }
-      } catch (error) {
-        log.warn("chat.held_decline_failed", {
-          chatSession: this.#ctx.id.name,
-          ...errorFields(error),
-        });
-        return new Set(rows.map(({ runId }) => runId));
-      }
       if (this.erased()) {
         return new Set();
       }
@@ -1861,9 +1846,11 @@ export class AgentConversation {
    *   held workflow starts were withdrawn just before (`startsWithdrawn`,
    *   held-starts.ts `withdrawHeldStarts`), and its agent is told of
    *   those too;
-   * - the write to a connection the chat waits on, which connect declined
-   *   just before (`#withholdErasedNow`): the run that waits on it reads
-   *   so, or stops (`#heldRevoked`).
+   * - the write to a connection the chat waits on, checked as any yes to
+   *   it is (`#heldCheck`): ended once the turn that holds it must
+   *   withhold a run the erasure took that its context doesn't withhold
+   *   yet, the turn stopped as revoked; left waiting when its context
+   *   withheld each already, as nothing the write rests on was.
    */
   #dropErasedCopies(
     erased: readonly string[],
@@ -1881,9 +1868,8 @@ export class AgentConversation {
         this.#outboxEntry(entry);
       });
     });
-    const held = this.write.get();
-    if (withdrawn !== null && held !== undefined) {
-      this.#ctx.waitUntil(this.#heldRevoked(held.runId, "history_revoked"));
+    if (withdrawn !== null && this.write.get() !== undefined) {
+      this.#ctx.waitUntil(this.#heldCheck(this.#scope().personId));
     }
     const appWrites = withdrawn ?? [];
     if (appWrites.length === 0 && startsWithdrawn.length === 0) {
@@ -3089,27 +3075,33 @@ export class AgentConversation {
     if (this.write.get()?.id !== id) {
       return;
     }
-    let check: HeldCheck;
-    try {
-      const guard = await this.#guardOf(personId);
-      // A guard with nothing withheld and no stop lets the turn go on
-      // (`mustWithhold` withholds nothing then): pi isn't opened for it, as
-      // the Inbox asks this of every change it lists.
-      check =
-        guard.stop === undefined && guard.withheld.length === 0
-          ? "goes"
-          : await this.work(
-              async (harness) => await harness.heldChecked(guard)
-            );
-    } catch {
-      // Logged as it failed (`#guardOf`, `#harness`).
-      throw agentErrors.create("agent.erasure_unchecked");
-    }
+    const check = await this.#heldCheck(personId);
     if (check === "undeclined") {
       throw agentErrors.create("agent.erasure_unchecked");
     }
     if (check === "stops") {
       throw permissionErrors.create("permission.denied");
+    }
+  }
+
+  /**
+   * Whether the turn of the write the chat waits on may go on, as its
+   * guard (`#guardOf`) reads it now (`ChatHarness.heldChecked`), which
+   * ends the write once it may not: `undeclined` while the guard can't be
+   * read or connect reached. Never throws.
+   */
+  async #heldCheck(personId: string): Promise<HeldCheck> {
+    try {
+      const guard = await this.#guardOf(personId);
+      // A guard with nothing withheld and no stop lets the turn go on
+      // (`mustWithhold` withholds nothing then): pi isn't opened for it, as
+      // the Inbox asks this of every change it lists.
+      return guard.stop === undefined && guard.withheld.length === 0
+        ? "goes"
+        : await this.work(async (harness) => await harness.heldChecked(guard));
+    } catch {
+      // Logged as it failed (`#guardOf`, `#harness`).
+      return "undeclined";
     }
   }
 

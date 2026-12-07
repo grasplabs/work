@@ -2594,15 +2594,14 @@ export class ChatHarness {
    * it: not once its person may no longer act (`stop`), nor once its
    * context must withhold more (chat-agent.ts `mustWithhold`), for a
    * revocation or an erasure, whichever run read it. A write the chat
-   * waits on lives and dies with its turn: then it is declined with its
-   * holder (`#decline`), awaited, before anything else is recorded or
-   * answered, and the run that waited on it stops, as `revoked` stops it.
-   * `undeclined` while its holder can't be reached: nothing counts as
-   * done, so the next check declines it again. The one check of a held
-   * write: its person's yes, its card and the Inbox
-   * (agent-conversation.ts `heldChecked`), the turn set up again
-   * (`setUpStored`), and what the context withholds for good
-   * (`#withholdNow`) all ask it.
+   * waits on lives and dies with its turn: then it ends as access was
+   * lost (`#lost`), awaited, before anything else is recorded or
+   * answered. `undeclined` while its holder can't be reached: nothing
+   * counts as done, so the next check declines it again. The one check of
+   * a held write: its person's yes, its card and the Inbox, and an
+   * erasure as it is found (agent-conversation.ts `heldChecked`), the
+   * turn set up again (`setUpStored`), and what the context withholds for
+   * good (`#withholdNow`) all ask it.
    */
   async heldChecked(guard: {
     withheld: readonly string[];
@@ -2623,13 +2622,10 @@ export class ChatHarness {
       return "stops";
     }
     try {
-      await this.#decline(held);
+      await this.#lost(held, guard.stop ?? "history_revoked");
     } catch {
-      // Logged as it failed (`#decline`).
+      // Logged as it failed (`#declined`).
       return "undeclined";
-    }
-    if (this.#write.get()?.id !== held.id && this.#active === held.turnId) {
-      this.#stop(guard.stop ?? "history_revoked");
     }
     return "stops";
   }
@@ -3346,20 +3342,7 @@ export class ChatHarness {
    * waits on it as before.
    */
   async #decline(held: PendingWriteRow): Promise<void> {
-    const request = await this.#requestNow();
-    let declined: boolean;
-    try {
-      declined =
-        request !== undefined &&
-        (await declineInConnect(this.#env, request.scope.personId, held.id));
-    } catch (error) {
-      log.warn("chat.held_decline_failed", {
-        chatSession: this.#name,
-        ...errorFields(error),
-      });
-      throw agentErrors.create("agent.held_not_cancelled");
-    }
-    if (!declined) {
+    if (!(await this.#declined(held))) {
       await this.#react(held.id);
       return;
     }
@@ -3367,29 +3350,69 @@ export class ChatHarness {
   }
 
   /**
-   * Declines the write the chat waits on, held by code step `step`, as a
-   * permission it rests on was revoked, or what it read erased: as far as
-   * its holder can be reached now, else it waits as it was, and its
-   * person's yes to it is refused (agent-conversation.ts `heldChecked`).
-   * Declined, or not reached, the run that held it answers nothing more:
-   * it stops for `reason` (`#endOf`), which says why, as a turn its guard
-   * stopped does. Decided already, its run reads how, and its guard stops
-   * it then, with what its person sent meanwhile placed.
+   * Whether this declined write `held` with its holder, false once it no
+   * longer waited there (agent-connections.ts `declineInConnect`). Throws
+   * `agent.held_not_cancelled` while its holder can't be reached.
+   */
+  async #declined(held: PendingWriteRow): Promise<boolean> {
+    const request = await this.#requestNow();
+    try {
+      return (
+        request !== undefined &&
+        (await declineInConnect(this.#env, request.scope.personId, held.id))
+      );
+    } catch (error) {
+      log.warn("chat.held_decline_failed", {
+        chatSession: this.#name,
+        ...errorFields(error),
+      });
+      throw agentErrors.create("agent.held_not_cancelled");
+    }
+  }
+
+  /**
+   * Ends the write the chat waits on, `held`, as access it rests on was
+   * lost: its person may no longer act, a permission it rests on was
+   * revoked, or what its turn read erased (`reason`). Declined with its
+   * holder by this, the chat waits on it no more (`#heard`), its agent
+   * told nothing of it, and its turn stops for `reason` (`#endOf`), which
+   * says why. Decided there already, by its person or by another such
+   * check, nothing is done here: never read as its person's decline. The
+   * word of a decision of its person's reaches the chat as any does
+   * (`heldDecided`, `askAfterHeld`): its run reads how, and its guard
+   * stops it then. Throws `agent.held_not_cancelled` while its holder
+   * can't be reached, the chat waiting on it as before.
+   */
+  async #lost(held: PendingWriteRow, reason: TurnStop): Promise<void> {
+    if (!(await this.#declined(held))) {
+      return;
+    }
+    this.#heard(held.id);
+    if (this.#active === held.turnId) {
+      this.#stop(reason);
+    }
+  }
+
+  /**
+   * Ends the write the chat waits on, held by code step `step`, as a
+   * permission it rests on was revoked, or what it read can't be checked
+   * (`#lost`): as far as its holder can be reached now, else it waits as
+   * it was, and its person's yes to it is refused (agent-conversation.ts
+   * `heldChecked`). Not reached, the run that held it answers nothing more
+   * all the same: it stops for `reason`, as a turn its guard stopped does.
    */
   async revoked(step: string, reason: TurnStop): Promise<void> {
     const held = this.#write.get();
     if (held?.step !== step) {
       return;
     }
-    let ends = true;
     try {
-      await this.#decline(held);
-      ends = this.#write.get()?.id !== held.id;
+      await this.#lost(held, reason);
     } catch {
-      // Logged as it failed (`#decline`): it ends here all the same.
-    }
-    if (ends && this.#active === held.turnId) {
-      this.#stop(reason);
+      // Logged as it failed (`#declined`): it ends here all the same.
+      if (this.#active === held.turnId) {
+        this.#stop(reason);
+      }
     }
   }
 
