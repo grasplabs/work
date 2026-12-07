@@ -981,8 +981,12 @@ export const callChanges = sqliteTable(
  * permission names, or `''` for the account's own, which a permission on
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
- * first read sets it. Reading is due at `poll_at`; `failures` counts reads
- * that failed in a row, each waiting longer. `read_at` is when the last
+ * first read sets it. Reading is due at `poll_at`, the one time every
+ * read is claimed by; a sync's source that failed too often in a row has
+ * none, and is read again only once someone signs in to its connection
+ * again (src/events.ts `syncStallLimit`). `failures` counts reads that
+ * failed in a row, each waiting longer; `quiet`, a sync's polls in a row
+ * that found nothing new, each waiting longer. `read_at` is when the last
  * read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
@@ -1002,8 +1006,9 @@ export const eventSources = sqliteTable(
     type: text().notNull(),
     resource: text().notNull(),
     cursor: text(),
-    pollAt: timestamp("poll_at").notNull(),
+    pollAt: timestamp("poll_at"),
     failures: integer().notNull().default(0),
+    quiet: integer().notNull().default(0),
     readAt: timestamp("read_at"),
     lostAt: timestamp("lost_at"),
     createdAt: timestamp("created_at").notNull(),
@@ -1016,7 +1021,7 @@ export const eventSources = sqliteTable(
       table.type,
       table.resource
     ),
-    index("event_sources_poll_idx").on(table.pollAt),
+    index("event_sources_poll_idx").on(table.pollAt, table.id),
   ]
 );
 

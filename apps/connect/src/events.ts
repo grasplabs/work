@@ -29,6 +29,7 @@ import {
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
@@ -137,7 +138,12 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // 404), read only daily from then on. One whose service no connection
 // fixes (`SourceError.noConnectionFixes`) is recorded as failed, never as
 // refused, and waits an hour at least between tries, also while it is
-// being primed. A source is read only while the
+// being primed. A sync's source is held otherwise (`failSyncRead`): one
+// that failed `syncStallLimit` times in a row stalls, read no more until
+// someone signs in to its connection again, and the audit log says so
+// once; a vendor's rate limit counts no failure; and one whose polls find
+// nothing new waits longer after each, up to 15 minutes, a minute again
+// after a page with changes (`quietWaitMs`). A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
 // `outboxMax` events: the sources' cursors keep their place meanwhile,
 // and nothing is lost. Events of a connection disconnected before core
@@ -255,6 +261,25 @@ export const outboxMax = 10_000;
 export const failedLimit = 10;
 /** How long a source refused that often waits. */
 const refusedWaitMs = 24 * 60 * 60_000;
+/**
+ * Failures in a row after which a sync's source stalls: it has no next
+ * read (`poll_at` none) until someone signs in to its connection again
+ * (`resumeStalledSources`) or its trigger is made again, and the audit log
+ * says so once, as refused or failed (`failSyncRead`). Some two days of
+ * tries, its waits backing off to an hour. A page that keeps failing is
+ * never skipped: its records would be lost to everyone reading the sync.
+ */
+export const syncStallLimit = 48;
+/** The longest a sync's source waits while its polls find nothing new. */
+const quietMaxWaitMs = 15 * 60_000;
+
+/**
+ * How long a sync's source waits after its `quiet`th poll in a row that
+ * found nothing new: a minute, doubling, to `quietMaxWaitMs` (1, 2, 4, 8,
+ * 15 minutes). A page with changes has it read again in a minute.
+ */
+const quietWaitMs = (quiet: number): number =>
+  Math.min(pollIntervalMs * 2 ** Math.max(quiet - 1, 0), quietMaxWaitMs);
 /** The statuses that say the connection can't read the source. */
 const refusedStatuses = new Set([401, 403, 404]);
 
@@ -620,7 +645,7 @@ const reconcile = async (
           .select(
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
-              NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL
+              0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL
               WHERE NOT ${ownerErased(source.connectionId)}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${eventSources}
@@ -644,6 +669,10 @@ const takeSource = async (
   source: EventSource,
   now: number
 ): Promise<boolean> => {
+  // A stalled source is never due, so never taken.
+  if (source.pollAt === null) {
+    return false;
+  }
   const taken = await drizzle(db)
     .update(eventSources)
     .set({ pollAt: new Date(now + readLeaseMs) })
@@ -748,6 +777,17 @@ const nextPollOf = (
   sync === undefined || told
     ? { pollAt: new Date(at + (hasMore ? 0 : pollIntervalMs)) }
     : {};
+
+/**
+ * What a kept read sets of its source's quiet polls: a sync's page with
+ * changes (`told` events) ends them, written only if there were any.
+ */
+const quietEnded = (
+  source: EventSource,
+  sync: KeptPage | undefined,
+  told: number
+): { quiet?: number } =>
+  sync !== undefined && told > 0 && source.quiet > 0 ? { quiet: 0 } : {};
 
 /**
  * That no event of `sourceId` is in the outbox but those keyed `keys`, as
@@ -888,6 +928,7 @@ const keepRead = async (
       failures: 0,
       ...(found.hasMore ? {} : { readAt }),
       ...nextPollOf(found.hasMore, sync, events.length > 0, done.getTime()),
+      ...quietEnded(source, sync, events.length),
       updatedAt: done,
       ...dropping,
       ...lostOf(sync, done.getTime()),
@@ -1042,15 +1083,15 @@ const failedWait = (
 };
 
 /**
- * How many times in a row `source` failed with this failure: one more,
- * or `failedLimit` at least for one that fails it outright.
+ * How many times in a row a sync's `source` failed with this failure: one
+ * more, or `syncStallLimit` at least for one that fails it outright.
  */
 const failuresAfter = (
   source: EventSource,
   error: SourceError | undefined
 ): number =>
   error?.failsSource === true
-    ? Math.max(source.failures + 1, failedLimit)
+    ? Math.max(source.failures + 1, syncStallLimit)
     : source.failures + 1;
 
 /**
@@ -1081,25 +1122,22 @@ const failedDetail = (
  * daily for as long as it is; as failed for any other reason, and it goes
  * on being tried. A service no connection fixes (`noConnectionFixes`) is
  * never refused, and waits an hour at least, primed or not: nothing but
- * switching it on changes it. A source that failed outright
- * (`failsSource`) counts as failed `failedLimit` times at least, so the
- * audit log says so now unless it already has. Recorded only if the
- * failure is counted, while `held`, the read's hold on the source: by
- * default its cursor as read, so a read that outlived its lease, its
- * source read on by another sync since, counts nothing and so records
- * nothing; for a sync, whose source keeps no cursor, the read's lease.
- * Whether it was counted, as its own write says.
+ * switching it on changes it. Recorded only if the failure is counted,
+ * while the read still holds the source by its cursor as read, so a read
+ * that outlived its lease, its source read on by another sync since,
+ * counts nothing and so records nothing. A sync's source fails otherwise
+ * (`failSyncRead`).
  */
 const failRead = async (
   env: Env,
   source: EventSource,
   error: unknown,
-  maxWait = maxWaitMs,
-  held: SQL = heldBy(source)
-): Promise<boolean> => {
+  maxWait = maxWaitMs
+): Promise<void> => {
   const db = drizzle(env.DB);
   const sourceError = error instanceof SourceError ? error : undefined;
-  const failures = failuresAfter(source, sourceError);
+  const held = heldBy(source);
+  const failures = source.failures + 1;
   const refused =
     sourceError?.noConnectionFixes !== true &&
     sourceError?.status !== undefined &&
@@ -1130,7 +1168,7 @@ const failRead = async (
     .where(held)
     .returning({ id: eventSources.id });
   if (failures === failedLimit) {
-    return await recordEventIf(
+    await recordEventIf(
       env,
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
@@ -1141,9 +1179,127 @@ const failRead = async (
       { from: eventSources, where: held },
       [update]
     );
+    return;
   }
-  const counted = await update;
-  return counted.length > 0;
+  await update;
+};
+
+/**
+ * A sync's read that failed, or whose page couldn't be kept
+ * (`readSyncSource`), held as `failRead` holds any other's but in three
+ * ways. A vendor's rate limit (`throttled`) waits as long as it asked, a
+ * minute if it didn't say, and counts no failure: the vendor asked every
+ * caller to call less, which says nothing of the source. The
+ * `syncStallLimit`th failure in a row stalls the source, as does at once
+ * one that fails it outright (`failsSource`): it has no next read
+ * (`poll_at` none) until someone signs in to its connection again
+ * (`resumeStalledSources`) or its trigger is made again, and the audit
+ * log says so once, in the same transaction, as refused when the provider
+ * refused access, else as failed, which tells the owners of its triggers
+ * (core's connector-source-notices.ts). Nothing is recorded before that,
+ * and a refusal backs off as any failure does. Every write only while the
+ * read holds its lease (`leased`, its `poll_at` as the read took it): a
+ * read that outlived it, its source taken since by another sync, which
+ * may have read it well, counts nothing and stalls nothing. Whether it
+ * counted a failure, as its own write says.
+ */
+const failSyncRead = async (
+  env: Env,
+  source: EventSource,
+  error: unknown,
+  leased: SQL
+): Promise<boolean> => {
+  const db = drizzle(env.DB);
+  const sourceError = error instanceof SourceError ? error : undefined;
+  const now = Date.now();
+  if (
+    sourceError?.throttled === true &&
+    !sourceError.resync &&
+    !sourceError.failsSource
+  ) {
+    log.warn("events.read_throttled", {
+      type: source.type,
+      ...(sourceError.status === undefined
+        ? {}
+        : { status: sourceError.status }),
+    });
+    await db
+      .update(eventSources)
+      .set({
+        pollAt: new Date(now + (sourceError.retryAfterMs ?? pollIntervalMs)),
+        updatedAt: new Date(now),
+      })
+      .where(leased);
+    return false;
+  }
+  const failures = failuresAfter(source, sourceError);
+  const stalls = failures >= syncStallLimit;
+  log.warn("events.read_failed", {
+    type: source.type,
+    failures,
+    ...(sourceError?.status === undefined
+      ? {}
+      : { status: sourceError.status }),
+    ...errorFields(error),
+  });
+  const update = db
+    .update(eventSources)
+    .set({
+      failures,
+      pollAt: stalls
+        ? null
+        : new Date(now + failedWait(sourceError, failures, maxWaitMs)),
+      ...(sourceError?.resync === true
+        ? { cursor: null, lostAt: new Date(now) }
+        : {}),
+      updatedAt: new Date(now),
+    })
+    .where(leased)
+    .returning({ id: eventSources.id });
+  if (!stalls) {
+    const counted = await update;
+    return counted.length > 0;
+  }
+  const refused =
+    sourceError?.noConnectionFixes !== true &&
+    sourceError?.status !== undefined &&
+    !sourceError.throttled &&
+    refusedStatuses.has(sourceError.status);
+  return await recordEventIf(
+    env,
+    sourceEntry(
+      refused ? "connection.events.refused" : "connection.events.failed",
+      source,
+      failedDetail(sourceError, failures)
+    ),
+    { from: eventSources, where: leased },
+    [update]
+  );
+};
+
+/**
+ * Gives the stalled sync sources of connection `connectionId`
+ * (`failSyncRead`) their next read now, their failures forgotten, as
+ * someone signs in to it again (oauth.ts): the statement, for the batch
+ * that keeps the new sign-in, under its condition `signedIn`, whose
+ * `connection.reconnected` event records it.
+ */
+export const resumeStalledSources = (
+  db: DrizzleD1Database,
+  connectionId: string,
+  signedIn: SQL
+) => {
+  const now = new Date();
+  return db
+    .update(eventSources)
+    .set({ pollAt: now, failures: 0, updatedAt: now })
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        isNull(eventSources.pollAt),
+        sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${signedIn})`
+      )
+    );
 };
 
 /**
@@ -1211,6 +1367,22 @@ const foundAgain = (at: number): { lostAt: SQL } => ({
 });
 
 /**
+ * When a sync's source whose page had nothing to tell is read next: once
+ * it `caughtUp` (committed, nothing more to read), after one more quiet
+ * poll, waiting longer (`quietWaitMs`); otherwise at once.
+ */
+const nextQuietPoll = (
+  source: EventSource,
+  caughtUp: boolean
+): { pollAt: Date; quiet?: number } => {
+  if (!caughtUp) {
+    return { pollAt: new Date() };
+  }
+  const quiet = source.quiet + 1;
+  return { pollAt: new Date(Date.now() + quietWaitMs(quiet)), quiet };
+};
+
+/**
  * Reads the next page of one sync source that is due (declared-syncs.ts)
  * and keeps it: how many events it kept, or `null` when the sync's budget
  * ran out (the source is left as it was, due, for a later sync; its
@@ -1268,7 +1440,7 @@ const readSyncSource = async (
       // The restart mark moves only once the failure is counted. A mark
       // that didn't move is the read's own trouble, not a failure to count
       // again: the next restart is answered the same (declared-syncs.ts).
-      if (await failRead(env, source, read.restart, maxWaitMs, leased)) {
+      if (await failSyncRead(env, source, read.restart, leased)) {
         await read.mark?.().catch((error: unknown) => {
           log.error("events.sync_restart_unmarked", {
             type: source.type,
@@ -1311,13 +1483,12 @@ const readSyncSource = async (
     }
     const outcome = await read.commit();
     if (outcome === "empty") {
-      await failRead(
+      await failSyncRead(
         env,
         source,
         new SourceError(
           "The listing saw no record, though the source had some"
         ),
-        maxWaitMs,
         leased
       );
       return 0;
@@ -1333,9 +1504,7 @@ const readSyncSource = async (
     await db
       .update(eventSources)
       .set({
-        pollAt: new Date(
-          Date.now() + (committed && !read.hasMore ? pollIntervalMs : 0)
-        ),
+        ...nextQuietPoll(source, committed && !read.hasMore),
         ...(outcome === "finished" ? foundAgain(now) : {}),
       })
       .where(leased);
@@ -1348,7 +1517,7 @@ const readSyncSource = async (
     if (await waitedOutPause(env, source, error, leased)) {
       return 0;
     }
-    await failRead(env, source, error, maxWaitMs, leased);
+    await failSyncRead(env, source, error, leased);
     return 0;
   }
 };
@@ -1515,11 +1684,15 @@ const connectorShares = () => {
   };
 };
 
+/** When `source`, due, fell due: a stalled one is never due. */
+const dueAt = (source: EventSource): number => source.pollAt?.getTime() ?? 0;
+
 /** The places a sync has left: for sources to prime, and to read. */
 type Places = Record<"prime" | "read", number>;
 
 /**
- * The sources due, in the order they fell due, each with its connection
+ * The sources due, in the order they fell due (and by ID, of those that
+ * fell due at once), each with its connection
  * and the kind of place it takes: the longest due `places.prime` of those
  * with no position yet, on active connections, and, while `reading`, the
  * longest due `places.read` of the rest. None this sync `polled` already,
@@ -1558,7 +1731,7 @@ const dueSources = async (
       .from(eventSources)
       .innerJoin(connections, eq(connections.id, eventSources.connectionId))
       .where(and(lte(eventSources.pollAt, new Date()), eligible, where))
-      .orderBy(eventSources.pollAt)
+      .orderBy(eventSources.pollAt, eventSources.id)
       .limit(limit);
     return rows.map((row) => ({ ...row, place }));
   };
@@ -1570,7 +1743,11 @@ const dueSources = async (
     )),
     ...(reading ? await dueOf(not(unprimedSql()), places.read, "read") : []),
   ].toSorted(
-    (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
+    (one, other) =>
+      dueAt(one.source) - dueAt(other.source) ||
+      // By ID, as the query ordered them: a UUID, the same in either order.
+      Number(one.source.id > other.source.id) -
+        Number(one.source.id < other.source.id)
   );
 };
 

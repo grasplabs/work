@@ -47,7 +47,8 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //    again. A `restart` gives up the listing under way (`restart(at)`); a
 //    second one before a page of changes committed since, one on the
 //    checkpoint the restart's own listing ended with included, fails the
-//    source, once; each after it until changes are read waits an hour.
+//    source, which stalls it (events.ts `failSyncRead`); each after it,
+//    once someone signed in again, until changes are read, waits an hour.
 // 3. Staged in the index, each record by its hash, which answers what
 //    changed: an unchanged record is never sent again. Each record the
 //    page left out is kept as the index has it, never deleted. Not for a
@@ -113,7 +114,8 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   construction (a record is at most 16 KiB), in the page's order, in
 //   one batch, and the index commits the page once.
 // - A listing that goes round, its checkpoints coming back: the index
-//   refuses the page (`cycle`), and the source fails at once.
+//   refuses the page (`cycle`), and the source fails at once, which
+//   stalls it.
 // - A listing that saw nothing while the index holds records: its last
 //   page has no events (a listing names no deletions), so the poll
 //   commits it, which answers `empty` and changes nothing; this poll
@@ -375,8 +377,8 @@ const stillReadFor = async (
  * and fails the source (`failsSource`). A `restart` gives up the listing
  * under way, so the source lists from the start, and is answered as a
  * `SyncRestart` to count: a second one before a page of changes
- * committed since fails the source, and each after it waits an hour,
- * failing nothing more. Neither is taken for a read another overtook
+ * committed since fails the source, which stalls it, and each after it
+ * (once someone signed in again) waits an hour, counted as one failure. Neither is taken for a read another overtook
  * since it began: the index gives up nothing of the newer read's listing,
  * and the read is `stale`, counting nothing. Nor is a page of a read whose
  * lease, ending at `leaseEnds`, another read took since: the index keeps
