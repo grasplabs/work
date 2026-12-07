@@ -457,6 +457,16 @@ export const Route = createFileRoute("/writer")({ component: Writer });
   });
 });
 
+const crowdPage = (classes: readonly string[]) =>
+  app({
+    "src/components/crowd.tsx": `export const Crowd = () => <p className="${classes.join(" ")}">Crowd</p>;\n`,
+  });
+
+const messageOf = async (classes: readonly string[]) => {
+  const { diagnostics } = await classChecks(crowdPage(classes));
+  return diagnostics.at(-1)?.message;
+};
+
 // The design system's checks of a page's classes, in its build's Tailwind
 // step (packages/compiler/src/classes.ts): they fail every checked build,
 // as the type check does, a draft's gate too (app-gate.ts), never what a
@@ -614,14 +624,6 @@ export const Tone = ({ on }: { on: boolean }) => (
       { length: 20 },
       (_, index) => `zz-crowd-${crypto.randomUUID().slice(0, 8)}-${index}`
     );
-    const page = (classes: readonly string[]) =>
-      app({
-        "src/components/crowd.tsx": `export const Crowd = () => <p className="${classes.join(" ")}">Crowd</p>;\n`,
-      });
-    const messageOf = async (classes: readonly string[]) => {
-      const { diagnostics } = await classChecks(page(classes));
-      return diagnostics.at(-1)?.message;
-    };
     // Another App's build, in the same isolate, looked for it first.
     const earlier = await messageOf([
       `zz-alone-${crypto.randomUUID().slice(0, 8)}`,
@@ -886,14 +888,13 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
         ["inspect", "toString"],
       ].map(
         async ([method = "", target]) =>
-          await callStub(compiler, method, [target, typicalApp]).then(
-            () => "answered",
-            // What refused it, and which method says so.
-            (error: unknown) =>
+          await callStub(compiler, method, [target, typicalApp])
+            .then(() => "answered")
+            .catch((error: unknown) =>
               error instanceof Error
                 ? `${error.name}: ${error.message.split(" ")[0] ?? ""}`
                 : "thrown"
-          )
+            )
       )
     );
     expect(refusals).toStrictEqual([
@@ -913,10 +914,9 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
     const answers = await Promise.all(
       ["check", "buildWorkflows", "checkAppCode", "buildServer"].map(
         async (method) =>
-          await callStub(compiler, method, [typicalApp]).then(
-            () => "answered",
-            () => "refused"
-          )
+          await callStub(compiler, method, [typicalApp])
+            .then(() => "answered")
+            .catch(() => "refused")
       )
     );
     expect(answers).toStrictEqual(["refused", "refused", "refused", "refused"]);

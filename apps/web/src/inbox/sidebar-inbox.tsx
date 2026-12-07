@@ -11,6 +11,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatAge } from "../format.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
+import { useMinute } from "../use-minute.ts";
 import { kindMark } from "./inbox-kind.tsx";
 import { inboxItems, unread } from "./items.ts";
 import type { InboxItem } from "./items.ts";
@@ -126,6 +127,7 @@ export const useInboxGroups = (
 ): AppShellNavGroup[] => {
   const { t } = useLingui();
   const { pathname, search } = useLocation();
+  const now = useMinute();
   const waitedLabel = (duration: string): string => t`Waiting for ${duration}`;
   const counted = items ?? [];
   if (counted.length === 0) {
@@ -144,7 +146,6 @@ export const useInboxGroups = (
     current: onInbox && openItem === undefined,
   };
 
-  const now = new Date();
   const longest = counted.toSorted(byAge).slice(0, longestShown);
   const longestRows: AppShellNavRow[] = longest.map((item) => {
     const age = item.date === "" ? undefined : formatAge(item.date, now);

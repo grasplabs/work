@@ -23,13 +23,16 @@ import { allEvents } from "./audit-events.ts";
 // of its own, which the isolate hasn't seen.
 
 /**
- * A request to core, running with `changes`: resolves once what it
- * started in the background ended.
+ * A request to core at `path`, running with `changes`: resolves once what
+ * it started in the background ended.
  */
-const served = async (changes: Partial<Env>): Promise<void> => {
+const served = async (
+  changes: Partial<Env>,
+  path = "/health"
+): Promise<void> => {
   const ctx = createExecutionContext();
   const response = await worker.fetch(
-    new Request("https://core/health", {
+    new Request(`https://core${path}`, {
       headers: { [routerSecretHeader]: env.ROUTER_SECRET },
     }),
     { ...env, ...changes },
@@ -105,6 +108,28 @@ describe("platform updates", () => {
       changedAt: change.at,
     });
     expect(update && auditEventTypeOf(update)).toBe("platform_update");
+  });
+
+  it("are recorded at a browser's connection, as at any route, and never at one of the frontend's files", async () => {
+    const atConnection = newVersion();
+    const atFile = newVersion();
+    await served(
+      { CF_VERSION_METADATA: atConnection, PLATFORM_CHANGE: change },
+      "/rpc"
+    );
+    await served(
+      { CF_VERSION_METADATA: atFile, PLATFORM_CHANGE: change },
+      "/assets/index-DkT3x9aQ.js"
+    );
+
+    const [connection, file] = await Promise.all([
+      updatesOf(atConnection),
+      updatesOf(atFile),
+    ]);
+    expect({ connection: connection.length, file: file.length }).toStrictEqual({
+      connection: 1,
+      file: 0,
+    });
   });
 
   it("are not written again by the isolate's later requests of the version", async () => {

@@ -92,10 +92,9 @@ const within = async (promise: Promise<unknown>, ms: number) => {
   }, ms);
   try {
     return await Promise.race([
-      promise.then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error })
-      ),
+      promise
+        .then((value) => ({ value }))
+        .catch((error: unknown) => ({ error })),
       late,
     ]);
   } finally {
@@ -213,6 +212,13 @@ const imageChannel = (image: Uint8Array<ArrayBuffer>) =>
     },
   });
 
+const downloadOf = (call: number) => ({
+  type: "download",
+  call,
+  resource: "attachments",
+  file: fileOf(call),
+});
+
 describe("a page's file port", () => {
   it("previews an image only while the pixels its header declares are within the bound", async () => {
     const previews: unknown[] = [];
@@ -322,27 +328,21 @@ describe("a page's file port", () => {
       decided.add();
       return gesture.take();
     });
-    const download = (call: number) => ({
-      type: "download",
-      call,
-      resource: "attachments",
-      file: fileOf(call),
-    });
     try {
       // Not asked for: no activation.
-      frame.post(download(1));
+      frame.post(downloadOf(1));
       await decided.reached(1);
       // A click in the frame: the first of two made at once is admitted.
       clock.active = true;
-      frame.post(download(2));
-      frame.post(download(3));
+      frame.post(downloadOf(2));
+      frame.post(downloadOf(3));
       await decided.reached(3);
       // The person clicks on: that click is spent until it can't last.
       clock.now += 4999;
-      frame.post(download(4));
+      frame.post(downloadOf(4));
       await decided.reached(4);
       clock.now += 1;
-      frame.post(download(5));
+      frame.post(downloadOf(5));
       await decided.reached(5);
       // Admitted downloads answer only once released: what answered is
       // what was refused, each refusal sent as its download was decided.

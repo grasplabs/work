@@ -4,6 +4,7 @@ import type {
   MailControl as MailControlContract,
   MailLimits,
 } from "@grasp-os/shared/mail-limits";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -23,18 +24,25 @@ const organizationNamed = (organization: string): string => {
   return organization;
 };
 
-/** How the deployer reads and sets each organization's quota. */
+/**
+ * How the deployer reads and sets each organization's quota: the quota
+ * object's answer handed on as data (`releasedAnswer`).
+ */
 export class MailControl
   extends WorkerEntrypoint<QuotaEnv>
   implements MailControlContract
 {
   async limitsOf(organization: string): Promise<MailLimits> {
-    return await quotaOf(this.env, organizationNamed(organization)).limits();
+    return releasedAnswer(
+      await quotaOf(this.env, organizationNamed(organization)).limits()
+    );
   }
 
   async setCap(organization: string, cap: number): Promise<MailLimits> {
-    return await quotaOf(this.env, organizationNamed(organization)).setCap(
-      mailCapSchema.parse(cap)
+    return releasedAnswer(
+      await quotaOf(this.env, organizationNamed(organization)).setCap(
+        mailCapSchema.parse(cap)
+      )
     );
   }
 
@@ -42,8 +50,10 @@ export class MailControl
     organization: string,
     stopped: boolean
   ): Promise<MailLimits> {
-    return await quotaOf(this.env, organizationNamed(organization)).setStopped(
-      z.boolean().parse(stopped)
+    return releasedAnswer(
+      await quotaOf(this.env, organizationNamed(organization)).setStopped(
+        z.boolean().parse(stopped)
+      )
     );
   }
 }

@@ -52,18 +52,23 @@ const platformKeySecrets = [
 type PlatformKeySecret = (typeof platformKeySecrets)[number];
 
 /**
- * The directory's own OAuth apps at Google and Microsoft, for the
- * onboarding's staff import (connect's src/providers.ts): their ids too,
- * so both halves of an app come from one place. Connect goes without
- * them, refusing only that import, so a deploy never waits on one.
+ * The onboarding's own OAuth apps at Google and Microsoft, the directory's
+ * for its staff import and the documents' for picking files in Drive and
+ * SharePoint (connect's src/providers.ts): their ids too, so both halves
+ * of an app come from one place. Connect goes without each, refusing only
+ * the connection that needs it, so a deploy never waits on one.
  */
-const directoryAppSecrets = [
+const onboardingAppSecrets = [
   "GOOGLE_DIRECTORY_CLIENT_ID",
   "GOOGLE_DIRECTORY_CLIENT_SECRET",
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+  "GOOGLE_DOCUMENTS_CLIENT_ID",
+  "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+  "MICROSOFT_DOCUMENTS_CLIENT_ID",
+  "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
 ] as const;
-type DirectoryAppSecret = (typeof directoryAppSecrets)[number];
+type OnboardingAppSecret = (typeof onboardingAppSecrets)[number];
 
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
@@ -71,7 +76,7 @@ type SharedSecret =
   | "GOOGLE_CLIENT_SECRET"
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
-  | DirectoryAppSecret
+  | OnboardingAppSecret
   | PlatformKeySecret;
 
 /**
@@ -99,7 +104,7 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   connect: [
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
-    ...directoryAppSecrets,
+    ...onboardingAppSecrets,
     ...platformKeySecrets,
   ],
 };
@@ -163,8 +168,8 @@ const optionalStoreSecret = async (
 const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
   platformKeySecrets.some((each) => each === name);
 
-const isDirectoryApp = (name: SharedSecret): name is DirectoryAppSecret =>
-  directoryAppSecrets.some((each) => each === name);
+const isOnboardingApp = (name: SharedSecret): name is OnboardingAppSecret =>
+  onboardingAppSecrets.some((each) => each === name);
 
 /**
  * A shared secret's value, its stand-in while the store has none, or
@@ -178,7 +183,7 @@ const sharedSecret = async (
   env: Env,
   name: SharedSecret
 ): Promise<string | undefined> => {
-  if (isPlatformKey(name) || isDirectoryApp(name)) {
+  if (isPlatformKey(name) || isOnboardingApp(name)) {
     return await optionalStoreSecret(env, name);
   }
   const standIn = optionalSharedSecrets[name];

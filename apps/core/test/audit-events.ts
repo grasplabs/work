@@ -24,7 +24,7 @@ import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { AuditRpc } from "../src/audit-rpc.ts";
 import { identify } from "../src/auth/identity.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 
 /** The log's events after position `after`, oldest first, with positions. */
 const entriesAfter = async (

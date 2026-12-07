@@ -32,6 +32,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { Group } from "./setup-parts.tsx";
+import { useMinute } from "./use-minute.ts";
 
 const styles = stylex.create({
   details: {
@@ -162,18 +163,21 @@ export const ProvisioningProgressView = ({
 }: {
   progress: ProvisioningProgress;
   children?: ReactNode;
-}) => (
-  <Group
-    description={progress.notice ?? undefined}
-    id="progress"
-    title={headline(progress, new Date())}
-  >
-    {progress.state === "needs_attention" ? children : null}
-    <Steps progress={progress} />
-    {progress.code === null ? null : (
-      <Details>
-        <p {...stylex.props(styles.code)}>{progress.code}</p>
-      </Details>
-    )}
-  </Group>
-);
+}) => {
+  const now = useMinute();
+  return (
+    <Group
+      description={progress.notice ?? undefined}
+      id="progress"
+      title={headline(progress, now)}
+    >
+      {progress.state === "needs_attention" ? children : null}
+      <Steps progress={progress} />
+      {progress.code === null ? null : (
+        <Details>
+          <p {...stylex.props(styles.code)}>{progress.code}</p>
+        </Details>
+      )}
+    </Group>
+  );
+};

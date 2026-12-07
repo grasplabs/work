@@ -1996,10 +1996,11 @@ describe("building approved packages", () => {
       unpacked: await refused({ [bomb]: "^1.0.0" }, "more than 256 MB"),
       stored: await refused({ [copies]: "^1.0.0" }, "more than 24 MB to store"),
       listed: await refused({ [listed]: "^1.0.0" }, "more than 4 MB"),
-      said: await asked(builder, app, { [bomb]: "^1.0.0" }).then(
-        () => "asked",
-        (error: unknown) => (error instanceof Error ? error.message : "")
-      ),
+      said: await asked(builder, app, { [bomb]: "^1.0.0" })
+        .then(() => "asked")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : ""
+        ),
       pending: await pendingOf(builder, app),
     }).toStrictEqual({
       tarball: {
@@ -2295,10 +2296,9 @@ describe("building approved packages", () => {
 
     expect({
       memory: await outcome(build({ verdict: "memory" })),
-      crashed: await build({ verdict: "crashed" }).then(
-        () => "built",
-        (error: unknown) => error instanceof SandboxUnavailableError
-      ),
+      crashed: await build({ verdict: "crashed" })
+        .then(() => "built")
+        .catch((error: unknown) => error instanceof SandboxUnavailableError),
       checkCrashed,
     }).toStrictEqual({
       memory: "dependency.too_large",

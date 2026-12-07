@@ -478,6 +478,8 @@ const ranAs = async (
 /** A refusal that ends the run as tampering. */
 const refused = { ended: "workflow.invalid", tampered: ["workflow.invalid"] };
 
+const noteOf = (id: string) => `(${wait(id)}).event?.data.note`;
+
 describe(
   "a sealed run's event waits on the run host",
   { timeout: 120_000 },
@@ -628,7 +630,6 @@ describe(
         await admitRunEvent(env, delivery(workflow.id, runId, { note }));
       }
       const kept = keptOfTest();
-      const noteOf = (id: string) => `(${wait(id)}).event?.data.note`;
       const first = await ranAs(
         runId,
         moduleOf(`return [${noteOf("awaitJob")}];`),

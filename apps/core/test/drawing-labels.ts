@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import type { ProviderReply } from "./model-provider.ts";
 
 // The drawing's model knows people by neutral labels alone (`P2`), never

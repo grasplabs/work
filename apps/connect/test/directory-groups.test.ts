@@ -241,6 +241,18 @@ const user = (id = guid()) => ({ "@odata.type": "#microsoft.graph.user", id });
 const shown = (groups: DirectoryGroup[]) =>
   groups.map(({ id: _id, ...rest }) => rest);
 
+const renewedWith = async (granted: string | null) => {
+  const connectionId = await connectDirectory();
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connectionId));
+  providers.state.refreshGranted = granted;
+  const people = await codeOf(readPeople(connectionId));
+  providers.state.refreshGranted = undefined;
+  return { people, status: await statusOf(connectionId) };
+};
+
 describe("the directory's groups", () => {
   it("are asked for when the directory is connected: a grant without them is refused", async () => {
     const admin = someone("admin");
@@ -570,17 +582,6 @@ describe("the directory's groups", () => {
   });
 
   it("are kept on renewal only as granted before: a renewal that gains a scope, loses one, or says nothing of them needs an admin to connect it again; one that leaves out the sign-in scopes is fine", async () => {
-    const renewedWith = async (granted: string | null) => {
-      const connectionId = await connectDirectory();
-      await drizzle(env.DB)
-        .update(connectionTokens)
-        .set({ accessExpiresAt: new Date(0) })
-        .where(eq(connectionTokens.connectionId, connectionId));
-      providers.state.refreshGranted = granted;
-      const people = await codeOf(readPeople(connectionId));
-      providers.state.refreshGranted = undefined;
-      return { people, status: await statusOf(connectionId) };
-    };
     const refused = { people: "directory.inactive", status: "needs_reauth" };
     expect({
       gained: await renewedWith(

@@ -671,22 +671,22 @@ describe("whether an organization has been live before", () => {
   });
 });
 
+/** A live client on `withSessions`, offboarded, its channel on `withSessions`. */
+const offboardedClient = async () => {
+  await onChannel(withSessions);
+  const client = await livePlacedClient(cloudflare, withSessions);
+  const scripts = await scriptsOf(client.clientId);
+  // Its secrets by name as it ran, for a take-back to give back.
+  const secrets = {
+    core: runsNow(client.account, scripts.core).secrets,
+    connect: runsNow(client.account, scripts.connect).secrets,
+  };
+  await offboardPlacedClient(env, staff, client.clientId);
+  return { client, scripts, secrets };
+};
+
 describe("taking an organization back", () => {
   useStoreSecrets({ deployer: token });
-
-  /** A live client on `withSessions`, offboarded, its channel on `withSessions`. */
-  const offboardedClient = async () => {
-    await onChannel(withSessions);
-    const client = await livePlacedClient(cloudflare, withSessions);
-    const scripts = await scriptsOf(client.clientId);
-    // Its secrets by name as it ran, for a take-back to give back.
-    const secrets = {
-      core: runsNow(client.account, scripts.core).secrets,
-      connect: runsNow(client.account, scripts.connect).secrets,
-    };
-    await offboardPlacedClient(env, staff, client.clientId);
-    return { client, scripts, secrets };
-  };
 
   it("provisions it again onto its channel's release, snapshotting its databases before migrating them, as one live before; it's active once that's done", async () => {
     const { client, scripts, secrets } = await offboardedClient();

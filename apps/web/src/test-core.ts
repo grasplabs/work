@@ -1,7 +1,7 @@
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import type { RpcStub } from "capnweb";
 
-import { onceMoreIfDropped } from "./core-connection.ts";
+import { CoreConnection, onceMoreIfDropped } from "./core-connection.ts";
 import type { Repeat } from "./core-connection.ts";
 import { CoreDroppedError } from "./core-dropped-error.ts";
 
@@ -141,3 +141,27 @@ export const withSessionOn =
 /** What a fake core's call fails with as its connection drops under it. */
 export const droppedUnder = (): CoreDroppedError =>
   new CoreDroppedError(new Error("Peer closed WebSocket: 1006"));
+
+/**
+ * The tab's connection (`CoreConnection`, as the page has it) to a fake
+ * core whose signed-in API is `session`: whoever signs in is "one", the
+ * socket never breaks and the tab stays in front.
+ */
+export const tabOn = (session: object): CoreConnection =>
+  new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    connect: () =>
+      coreStandIn({
+        authenticate: async () =>
+          await Promise.resolve({
+            whoami: async () => await Promise.resolve({ userId: "one" }),
+            ...session,
+          }),
+      }).api,
+    watchPage: () => {
+      // The page never comes back here.
+    },
+    clock: { now: () => 0, visible: () => true },
+  });

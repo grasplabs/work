@@ -73,9 +73,13 @@ const secured = {
 
 describe("the admin's security headers", () => {
   it("keep the page from being stored, framed, sniffed or sent over http, and let only its own scripts run", async () => {
+    const [homeRequest, organizationsRequest] = await Promise.all([
+      asStaff(`https://${adminHost}/`),
+      asStaff(`https://${adminHost}/organizations`),
+    ]);
     const [first, second] = await Promise.all([
-      answer(await asStaff(`https://${adminHost}/`)),
-      answer(await asStaff(`https://${adminHost}/organizations`)),
+      answer(homeRequest),
+      answer(organizationsRequest),
     ]);
     expect(first.status).toBe(200);
     expect(securityHeadersOf(first)).toStrictEqual(secured);
@@ -93,28 +97,37 @@ describe("the admin's security headers", () => {
 
   it("are on every other answer too: a server function's, the MCP's, a page moved to the admin's hostname, refusals and a failure", async () => {
     const id = serverFnId(fetchClientGrid);
+    const [
+      serverFnRequest,
+      mcpRequest,
+      movedPageRequest,
+      liveRequest,
+      missingServerFnRequest,
+    ] = await Promise.all([
+      asStaff(`https://${adminHost}/_serverFn/${id}`, {
+        headers: {
+          "x-tsr-serverFn": "true",
+          "sec-fetch-site": "same-origin",
+          accept: "application/json",
+        },
+      }),
+      asStaff(`https://${adminHost}/mcp`),
+      asStaff("https://ops.grasp.test/organizations"),
+      asStaff(`https://${adminHost}/live`),
+      asStaff(`https://${adminHost}/_serverFn/no-such-function`, {
+        headers: {
+          "x-tsr-serverFn": "true",
+          "sec-fetch-site": "same-origin",
+        },
+      }),
+    ]);
     const responses = await Promise.all([
-      answer(
-        await asStaff(`https://${adminHost}/_serverFn/${id}`, {
-          headers: {
-            "x-tsr-serverFn": "true",
-            "sec-fetch-site": "same-origin",
-            accept: "application/json",
-          },
-        })
-      ),
-      answer(await asStaff(`https://${adminHost}/mcp`)),
-      answer(await asStaff("https://ops.grasp.test/organizations")),
+      answer(serverFnRequest),
+      answer(mcpRequest),
+      answer(movedPageRequest),
       answer(new Request(`https://${adminHost}/`)),
-      answer(await asStaff(`https://${adminHost}/live`)),
-      answer(
-        await asStaff(`https://${adminHost}/_serverFn/no-such-function`, {
-          headers: {
-            "x-tsr-serverFn": "true",
-            "sec-fetch-site": "same-origin",
-          },
-        })
-      ),
+      answer(liveRequest),
+      answer(missingServerFnRequest),
     ]);
     const answers = await Promise.all(
       responses.map(async (response) => {

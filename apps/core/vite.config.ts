@@ -149,6 +149,8 @@ export const coreProject = (
 ) =>
   defineProject({
     test: {
+      // No module cache on disk: the root vite.config.ts says why.
+      fsModuleCache: false,
       // Writes the assets the tests serve and bundles connect, once per run,
       // so each project also runs on its own.
       globalSetup: [

@@ -30,6 +30,24 @@ const hanging = async (
   return await stalled.promise;
 };
 
+/**
+ * A core whose every answer comes 5 s after the one before on a clock
+ * the check reads (`now`), as its default wait between tries spaces
+ * them: version-1, the one it replaced, until `oldUntilMs`, then
+ * version-2. When each try started, on that clock.
+ */
+const spacedCore = (oldUntilMs: number) => {
+  let clock = 0;
+  const started: number[] = [];
+  const core = acmeCore(async () => {
+    started.push(clock);
+    const version = clock < oldUntilMs ? "version-1" : "version-2";
+    clock += 5000;
+    return await Promise.resolve(Response.json({ ok: true, version }));
+  });
+  return { core, started, now: () => clock };
+};
+
 describe("the smoke check", () => {
   it("gives each try its own deadline, so a stalled one moves on to the next", async () => {
     let tries = 0;
@@ -46,24 +64,6 @@ describe("the smoke check", () => {
 
     expect(attempts).toBe(2);
   });
-
-  /**
-   * A core whose every answer comes 5 s after the one before on a clock
-   * the check reads (`now`), as its default wait between tries spaces
-   * them: version-1, the one it replaced, until `oldUntilMs`, then
-   * version-2. When each try started, on that clock.
-   */
-  const spacedCore = (oldUntilMs: number) => {
-    let clock = 0;
-    const started: number[] = [];
-    const core = acmeCore(async () => {
-      started.push(clock);
-      const version = clock < oldUntilMs ? "version-1" : "version-2";
-      clock += 5000;
-      return await Promise.resolve(Response.json({ ok: true, version }));
-    });
-    return { core, started, now: () => clock };
-  };
 
   it("keeps trying while the version it replaced goes on answering for over 72 s, as staging's core did after an upload, and takes the new one inside its 2 minutes", async () => {
     const { core, started, now } = spacedCore(75_000);

@@ -32,19 +32,22 @@ const logos = new Map([
 /**
  * A button for each way to sign in here, the first the page's one action,
  * and why the last sign-in was refused, if it was. The IdP sends the
- * person back to `returnTo`.
+ * person back to `returnTo`; `onLeave` is called the moment the page
+ * leaves for it.
  */
 export const SignInOptions = ({
   options,
   error,
   returnTo,
   fit = false,
+  onLeave,
 }: {
   options: SignInOption[];
   error: string | undefined;
   returnTo?: string;
   /** The buttons at their own width, in the middle, as a calm screen has its one button. */
   fit?: boolean;
+  onLeave?: () => void;
 }) => {
   const { t } = useLingui();
   const gone = useGone();
@@ -62,6 +65,7 @@ export const SignInOptions = ({
             const left = gone();
             const address = await signInAddress(providerId, returnTo);
             if (!left.aborted) {
+              onLeave?.();
               leaveToSignIn(address);
             }
           }}

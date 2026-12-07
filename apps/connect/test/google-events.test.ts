@@ -212,6 +212,9 @@ const withHeaders = (n: number, headers: { name: string; value: string }[]) => {
   };
 };
 
+const gmailAsked = (): number =>
+  internet.sent.filter(({ host }) => host === "gmail.googleapis.com").length;
+
 describe("Google Workspace connector events", () => {
   beforeEach(async () => {
     google = googleEventsFake();
@@ -899,9 +902,6 @@ describe("Google Workspace connector events", () => {
     }
     refusalOf = undefined;
     const failed = await stateOf();
-    const gmailAsked = (): number =>
-      internet.sent.filter(({ host }) => host === "gmail.googleapis.com")
-        .length;
     const asked = gmailAsked();
     const list = async () =>
       await outcome(

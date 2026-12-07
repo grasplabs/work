@@ -82,6 +82,12 @@ const withAnyOfLock = (lock: string) =>
     "grasp.lock.json": lock,
   });
 
+const lockfileFor = async (lock: string) => {
+  const { out } = scratch();
+  await packaged(withAnyOfLock(lock), out);
+  return lockfileOf(out);
+};
+
 describe(
   "packaging a definition as a standalone project",
   { timeout: 60_000 },
@@ -549,11 +555,6 @@ describe(
     });
 
     it("meets the kit's peers only from the kit, never from an App's own versions", async () => {
-      const lockfileFor = async (lock: string) => {
-        const { out } = scratch();
-        await packaged(withAnyOfLock(lock), out);
-        return lockfileOf(out);
-      };
       // An App's own versions of packages the kit's packages take as
       // optional peers: never what meets them, not another version, nor
       // the very one the checkout met a peer with outside the kit's graph.

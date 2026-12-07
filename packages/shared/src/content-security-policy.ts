@@ -18,7 +18,7 @@ export const policy = (directives: Record<string, string>): string =>
  * (Vite's `assets` directory). Nothing else this origin serves is the
  * frontend's own code.
  */
-const frontendAssets = "/assets/";
+export const frontendAssets = "/assets/";
 
 /**
  * The directives of the Content Security Policy of everything core serves

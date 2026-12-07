@@ -104,9 +104,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * what is called stays its ID. The text as given when nothing changed, or
  * when it isn't a document with App permissions. When a name changed, the
  * document is written again as `JSON.stringify` writes it, two spaces
- * deep: drafts are written by the canvas and the chat, never kept for
- * their layout, and JSON keeps every value (a number as it reads back),
- * so only the layout of hand-typed text changes, and only on a rename.
+ * deep: drafts are written by the chat, never kept for their layout,
+ * and JSON keeps every value (a number as it reads back), so only the
+ * layout of the text changes, and only on a rename.
  *
  * Only a document that passes the format's check is read for its Apps:
  * one of another shape, or past its limits (64 permissions and App

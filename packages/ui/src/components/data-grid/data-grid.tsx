@@ -1353,12 +1353,10 @@ const useDataGrid = <Row,>(props: DataGridProps<Row>) => {
         setFocused(true);
       },
       handleBlur: (event: FocusEvent<HTMLDivElement>) => {
-        if (
-          !(
-            event.relatedTarget instanceof Node &&
-            event.currentTarget.contains(event.relatedTarget)
-          )
-        ) {
+        const within =
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget);
+        if (!within) {
           setFocused(false);
           // Focus went somewhere of its own: kept only when what held it was taken out of the page.
           if (event.target.isConnected) {

@@ -493,6 +493,20 @@ const workPage = async (core: CoreConnection) => {
   );
 };
 
+const Apps = () => {
+  const page: unknown = useRouterState({
+    select: ({ matches }) => matches.at(-1)?.loaderData,
+  });
+  if (!isRead(page)) {
+    return null;
+  }
+  return page.state === "ready" ? (
+    <h1>{page.data.map(({ name }) => name).join(",")}</h1>
+  ) : (
+    <PageNotLoaded crumbs={[{ label: "Apps" }]} page={page} />
+  );
+};
+
 /**
  * The page listing Ada's Apps, read over `core`, shown with what it read;
  * `meanwhile` runs while it first loads.
@@ -502,19 +516,6 @@ const appsPage = async (
   meanwhile?: () => Promise<void>
 ) => {
   const rootRoute = createRootRoute({ component: Outlet });
-  const Apps = () => {
-    const page: unknown = useRouterState({
-      select: ({ matches }) => matches.at(-1)?.loaderData,
-    });
-    if (!isRead(page)) {
-      return null;
-    }
-    return page.state === "ready" ? (
-      <h1>{page.data.map(({ name }) => name).join(",")}</h1>
-    ) : (
-      <PageNotLoaded crumbs={[{ label: "Apps" }]} page={page} />
-    );
-  };
   await render(
     core,
     rootRoute.addChildren([

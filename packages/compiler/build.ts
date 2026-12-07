@@ -1802,18 +1802,19 @@ const packageNameOf = (specifier: string): string =>
     .slice(0, specifier.startsWith("@") ? 2 : 1)
     .join("/");
 
+const typedDeclaration = (name: string): string | undefined => {
+  const found = resolver.sync(root, name).path;
+  return found !== undefined && declaration.test(found)
+    ? kitPathOf(realPath(found))
+    : undefined;
+};
+
 const resolveType = (specifier: string): string | undefined => {
-  const typed = (name: string): string | undefined => {
-    const found = resolver.sync(root, name).path;
-    return found !== undefined && declaration.test(found)
-      ? kitPathOf(realPath(found))
-      : undefined;
-  };
   const scoped = specifier.startsWith("@") ? 2 : 1;
   const [scope = "", ...rest] = specifier.split("/");
   const packageName = packageNameOf(specifier);
   const definitelyTyped = `@types/${scoped === 2 ? `${scope.slice(1)}__${rest[0] ?? ""}` : packageName}${specifier.slice(packageName.length)}`;
-  return typed(specifier) ?? typed(definitelyTyped);
+  return typedDeclaration(specifier) ?? typedDeclaration(definitelyTyped);
 };
 
 /**

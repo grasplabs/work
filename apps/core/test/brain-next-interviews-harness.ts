@@ -16,7 +16,8 @@ import {
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { settleOnboardingBrain } from "../src/onboarding/new-brain.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { createIdp } from "./fake-idp.ts";
 import { accountOf, answering, answeringWith } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -433,7 +434,9 @@ export const interviewAddedFor = async (
     change: crypto.randomUUID(),
     text: `Approved facts ${unique()}`,
     readers,
-  }).then(() => "added", String);
+  })
+    .then(() => "added")
+    .catch(String);
 
 /** The staff list of `ids` with the people `movers` in Billing, a team of their own. */
 export const movedToBilling =

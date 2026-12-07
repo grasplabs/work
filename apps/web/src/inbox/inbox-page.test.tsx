@@ -551,6 +551,25 @@ const answersOn = (): boolean => {
   );
 };
 
+const read = async (id: string) => {
+  await pressRow(`request:${id}`);
+  return { row: rowText(`request:${id}`), open: panelTitle() };
+};
+
+/** Answers the Brain question open in words of the person's own. */
+const answerBrainQuestion = async () => {
+  const box = document.querySelector("textarea");
+  await act(async () => {
+    if (box !== null) {
+      box.value = "The sales lead.";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+  await press("Answer");
+  await settle();
+};
+
 describe("the inbox", () => {
   afterEach(() => {
     act(() => {
@@ -638,28 +657,15 @@ describe("the inbox", () => {
   });
 
   it("puts the one that opens after an answer in the address, the first after the last", async () => {
-    /** Answers the Brain question open in words of the person's own. */
-    const answer = async () => {
-      const box = document.querySelector("textarea");
-      await act(async () => {
-        if (box !== null) {
-          box.value = "The sales lead.";
-          box.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-        await Promise.resolve();
-      });
-      await press("Answer");
-      await settle();
-    };
     const middle = await shown({ asked: three(), at: "/inbox?item=asked:2" });
-    await answer();
+    await answerBrainQuestion();
     const afterMiddle = { open: beside(), item: middle.item() };
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
     const last = await shown({ asked: three(), at: "/inbox?item=asked:3" });
-    await answer();
+    await answerBrainQuestion();
 
     expect({
       afterMiddle,
@@ -813,10 +819,6 @@ describe("the inbox", () => {
       ],
       people: new Map([["anna", "Anna de Vries"]]),
     });
-    const read = async (id: string) => {
-      await pressRow(`request:${id}`);
-      return { row: rowText(`request:${id}`), open: panelTitle() };
-    };
     const seen = [];
     for (const id of ["1", "2", "3", "4", "5"]) {
       // oxlint-disable-next-line no-await-in-loop -- one row after another

@@ -266,57 +266,62 @@ describe("who reads and acts on the Brain's report", () => {
     const noStaff = JSON.stringify({ sentAt: new Date().toISOString() });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
+      const [
+        otherCompanySignature,
+        adminSnapshotSignature,
+        oldSignature,
+        largeSignature,
+        noStaffSignature,
+        readSignature,
+        requeueAdminSnapshotSignature,
+        requeueSignature,
+        brainActionSignature,
+      ] = await Promise.all([
+        signatureOf(read, "another-client-auth-secret"),
+        signatureOf(read, adminCallSecret(), adminSnapshotPurpose),
+        signatureOf(old),
+        signatureOf(large),
+        signatureOf(noStaff),
+        signatureOf(read),
+        signatureOf(requeue, adminCallSecret(), adminSnapshotPurpose),
+        signatureOf(requeue),
+        signatureOf(read, adminCallSecret(), brainActionPurpose),
+      ]);
       const responses = await Promise.all([
         post(brainReportPath, read),
         post(brainReportPath, read, { signature: "0".repeat(64) }),
         post(brainReportPath, read, {
-          signature: await signatureOf(read, "another-client-auth-secret"),
+          signature: otherCompanySignature,
         }),
         // The admin's key for the snapshot signs nothing here.
         post(brainReportPath, read, {
-          signature: await signatureOf(
-            read,
-            adminCallSecret(),
-            adminSnapshotPurpose
-          ),
+          signature: adminSnapshotSignature,
         }),
         post(brainReportPath, read, { cookie: member.session }),
-        post(brainReportPath, old, { signature: await signatureOf(old) }),
-        post(brainReportPath, large, { signature: await signatureOf(large) }),
+        post(brainReportPath, old, { signature: oldSignature }),
+        post(brainReportPath, large, { signature: largeSignature }),
         post(brainReportPath, noStaff, {
-          signature: await signatureOf(noStaff),
+          signature: noStaffSignature,
         }),
         post(brainReportPath, read, {
-          signature: await signatureOf(read),
+          signature: readSignature,
           method: "GET",
         }),
         post(brainActionPath, requeue),
         post(brainActionPath, requeue, { cookie: member.session }),
         post(brainActionPath, requeue, {
-          signature: await signatureOf(
-            requeue,
-            adminCallSecret(),
-            adminSnapshotPurpose
-          ),
+          signature: requeueAdminSnapshotSignature,
         }),
         // A read's key signs no action, and an action's key no read.
         post(brainActionPath, requeue, {
-          signature: await signatureOf(requeue),
+          signature: requeueSignature,
         }),
         post(brainReportPath, read, {
-          signature: await signatureOf(
-            read,
-            adminCallSecret(),
-            brainActionPurpose
-          ),
+          signature: brainActionSignature,
         }),
         // A read, signed as an action, is no action.
         post(brainActionPath, read, {
-          signature: await signatureOf(
-            read,
-            adminCallSecret(),
-            brainActionPurpose
-          ),
+          signature: brainActionSignature,
         }),
       ]);
       statuses.push(...responses.map(({ status }) => status));

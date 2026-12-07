@@ -284,6 +284,9 @@ const replyMail = ({
     "",
   ].join("\r\n");
 
+const autoReply = () =>
+  replyMail({ headers: ["Auto-Submitted: auto-replied", ...routingPass] });
+
 describe("replies to a run's mail", { timeout: 120_000 }, () => {
   let shared: ReplyWorkflow;
 
@@ -835,8 +838,6 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
   it("audits drops for each of a run's inboxes on their own", async () => {
     const own = await replyWorkflow(["quotes", "approvals"]);
     const { runId, inbox } = await holdingRun(own);
-    const autoReply = () =>
-      replyMail({ headers: ["Auto-Submitted: auto-replied", ...routingPass] });
 
     for (const address of Object.values(inbox)) {
       // oxlint-disable-next-line no-await-in-loop -- one inbox, then the other

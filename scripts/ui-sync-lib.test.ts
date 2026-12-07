@@ -763,23 +763,23 @@ const damskoRemote = () => {
   return { remote, first, merged, unmerged, released, experiment };
 };
 
-describe("the pin fetched", () => {
-  const fetched = (remote: string, ref: string) => {
-    const into = nodePath.join(scratchFolder(), "damsko");
-    const commit = fetchDamsko(remote, ref, into);
-    return {
-      commit,
-      registry: readFileSync(nodePath.join(into, "registry.json"), "utf-8"),
-    };
+const fetchedPin = (remote: string, ref: string) => {
+  const into = nodePath.join(scratchFolder(), "damsko");
+  const commit = fetchDamsko(remote, ref, into);
+  return {
+    commit,
+    registry: readFileSync(nodePath.join(into, "registry.json"), "utf-8"),
   };
+};
 
+describe("the pin fetched", () => {
   it("is a commit on Damsko's main, its head or before", () => {
     const { remote, first, merged } = damskoRemote();
-    expect(fetched(remote, merged)).toStrictEqual({
+    expect(fetchedPin(remote, merged)).toStrictEqual({
       commit: merged,
       registry: "merged",
     });
-    expect(fetched(remote, first)).toStrictEqual({
+    expect(fetchedPin(remote, first)).toStrictEqual({
       commit: first,
       registry: "first",
     });
@@ -787,11 +787,11 @@ describe("the pin fetched", () => {
 
   it("is a release tag's commit, by the tag or its commit", () => {
     const { remote, released } = damskoRemote();
-    expect(fetched(remote, "v0.2.0")).toStrictEqual({
+    expect(fetchedPin(remote, "v0.2.0")).toStrictEqual({
       commit: released,
       registry: "released",
     });
-    expect(fetched(remote, released)).toStrictEqual({
+    expect(fetchedPin(remote, released)).toStrictEqual({
       commit: released,
       registry: "released",
     });
@@ -928,58 +928,101 @@ const earlierPin = "aba6f6e9327fdd78f9aee01c2f9dcf28593c4e74";
 const noticeAt = (at: string) =>
   `Damsko's licence:\n${damskoLicence(at)}\nIts third-party notices:\n${damskoNotices(at)}\n`;
 
-describe("the update", () => {
-  /** Damsko at a pin, from its files: one item, `kit`, with what it holds. */
-  const damskoWith = (
-    files: Record<string, string>,
-    commit = "pinned"
-  ): DamskoAt => {
-    const root = scratchFolder();
-    plant(root, files);
-    return {
-      root,
-      commit,
-      expected: expectedOf(
-        parseRegistry(
-          JSON.stringify({
-            items: [
-              {
-                name: "kit",
-                dependencies: ["@stylexjs/stylex"],
-                files: Object.keys(files).map((path) => ({
-                  path,
-                  target: `~/${path}`,
-                })),
-              },
-            ],
-          })
-        ),
-        ["kit"]
+/** Damsko at a pin, from its files: one item, `kit`, with what it holds. */
+const damskoWith = (
+  files: Record<string, string>,
+  commit = "pinned"
+): DamskoAt => {
+  const root = scratchFolder();
+  plant(root, files);
+  return {
+    root,
+    commit,
+    expected: expectedOf(
+      parseRegistry(
+        JSON.stringify({
+          items: [
+            {
+              name: "kit",
+              dependencies: ["@stylexjs/stylex"],
+              files: Object.keys(files).map((path) => ({
+                path,
+                target: `~/${path}`,
+              })),
+            },
+          ],
+        })
       ),
-    };
+      ["kit"]
+    ),
   };
+};
 
-  /** packages/ui at the old pin, with a listed edit and a listed file in a folder of its own. */
-  const setUp = () => {
-    const ui = scratchFolder();
-    const old = {
-      "src/components/button.tsx": "one\ntwo\nthree\nfour\nfive\n",
-      "src/lib/utils.ts": "utils\n",
-    };
-    plant(ui, {
-      ...old,
-      "src/components/button.tsx": "one\nTWO\nthree\nfour\nfive\n",
-      "src/features/save-bar/placement.ts": "added here\n",
-      "damsko.json": '{ "commit": "old" }\n',
-      "local-changes.json": "[]\n",
-    });
-    const local = [
-      listed("src/components/button.tsx"),
-      listed("src/features/save-bar/placement.ts"),
-    ];
-    return { ui, old: damskoWith(old), local };
+/** packages/ui at the old pin, with a listed edit and a listed file in a folder of its own. */
+const setUp = () => {
+  const ui = scratchFolder();
+  const old = {
+    "src/components/button.tsx": "one\ntwo\nthree\nfour\nfive\n",
+    "src/lib/utils.ts": "utils\n",
   };
+  plant(ui, {
+    ...old,
+    "src/components/button.tsx": "one\nTWO\nthree\nfour\nfive\n",
+    "src/features/save-bar/placement.ts": "added here\n",
+    "damsko.json": '{ "commit": "old" }\n',
+    "local-changes.json": "[]\n",
+  });
+  const local = [
+    listed("src/components/button.tsx"),
+    listed("src/features/save-bar/placement.ts"),
+  ];
+  return { ui, old: damskoWith(old), local };
+};
 
+/**
+ * An update whose install and check pass, so that only the swap can
+ * fail: the writes and renames `fails` picks fail as a full disk would.
+ */
+const swapping = (fails: {
+  write?: (relative: string) => boolean;
+  rename?: (from: string) => boolean;
+}) => {
+  const { ui, old, local } = setUp();
+  const now = damskoWith({
+    "src/components/button.tsx": "one\ntwo\nthree\nfour\nFIVE\n",
+    "src/lib/utils.ts": "utils\n",
+  });
+  return {
+    ui,
+    before: snapshot(ui),
+    update: async () =>
+      await updateTree({
+        ui,
+        install: installs(now),
+        was: old,
+        now,
+        local,
+        pin: '{ "commit": "new" }\n',
+        dependencies: { "@stylexjs/stylex": "catalog:" },
+        files: {
+          rename: (from, to) => {
+            if (fails.rename?.(from) === true) {
+              throw ioError(from);
+            }
+            renameSync(from, to);
+          },
+          write: (root, relative, content) => {
+            if (fails.write?.(relative) === true) {
+              throw ioError(relative);
+            }
+            writeWithin(root, relative, content);
+          },
+        },
+      }),
+  };
+};
+
+describe("the update", () => {
   it("installs the new pin, carries each listed change over, a file in a new folder too, and writes the pin", async () => {
     const { ui, old, local } = setUp();
     const now = damskoWith({
@@ -1132,49 +1175,6 @@ describe("the update", () => {
       readFileSync(nodePath.join(ui, "src/components/button.tsx"), "utf-8")
     ).toBe("one\nTWO\nthree\nfour\nfive\n");
   });
-
-  /**
-   * An update whose install and check pass, so that only the swap can
-   * fail: the writes and renames `fails` picks fail as a full disk would.
-   */
-  const swapping = (fails: {
-    write?: (relative: string) => boolean;
-    rename?: (from: string) => boolean;
-  }) => {
-    const { ui, old, local } = setUp();
-    const now = damskoWith({
-      "src/components/button.tsx": "one\ntwo\nthree\nfour\nFIVE\n",
-      "src/lib/utils.ts": "utils\n",
-    });
-    return {
-      ui,
-      before: snapshot(ui),
-      update: async () =>
-        await updateTree({
-          ui,
-          install: installs(now),
-          was: old,
-          now,
-          local,
-          pin: '{ "commit": "new" }\n',
-          dependencies: { "@stylexjs/stylex": "catalog:" },
-          files: {
-            rename: (from, to) => {
-              if (fails.rename?.(from) === true) {
-                throw ioError(from);
-              }
-              renameSync(from, to);
-            },
-            write: (root, relative, content) => {
-              if (fails.write?.(relative) === true) {
-                throw ioError(relative);
-              }
-              writeWithin(root, relative, content);
-            },
-          },
-        }),
-    };
-  };
 
   it("puts packages/ui back, src/ and all, when writing damsko.json fails after src/ moved", async () => {
     // The new pin's write fails, not the old one's put back after it.

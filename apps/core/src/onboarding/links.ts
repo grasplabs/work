@@ -12,7 +12,7 @@ import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import type { NoCaller } from "./interview-caller.ts";
 import { eraseOwedOfPersonQuietly } from "./new-brain.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { LinkActed, LinkAnswer, LinkRefusal } from "./store.ts";
 import { companyName } from "./team-map.ts";
 
