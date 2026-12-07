@@ -1024,6 +1024,61 @@ export const contacts = sync({
 
 It goes into the connector's `events` under its name, beside its events: `events: { "contact.added": added, contacts }`.
 
+### A sync's places
+
+A sync with a `place` may also say how its places are found. Connect lists them, offers them to pick and keeps an admin's picks. It doesn't read each place as a source of its own yet: that comes with the Brain's own sources. Until then a sync reads only the place a listener names.
+
+- `places`: the places of the connection's own account that the sync lists itself, such as a mailbox's folders. Only a person's own connection has them.
+- `choices`: the places of a shared connection that an admin picks from, such as shared drives or document libraries, each with its name (`title`) and the name of what it is in (`within`, such as a library's site, or `null`). An admin's picks are kept by the sync's name, and listed only while the sync still offers them: a picked place it no longer offers isn't listed.
+
+A sync says one or the other, never both, and never without a `place`. Each has its `routes`, the only requests its listing sends, and `list`, one read as `({ cursor, deadline, requests }, api)`. A read has the room of one call to a connector, and a listing keeps to it: it starts no request after `deadline` (in ms since the epoch, 15 seconds after the read began) and sends at most `requests` (50). The deadline is advice, as nothing stops a request at it. The hard bounds are connect's: a request past the 50 fails, a read whose answer takes more than 30 seconds fails whole, and so does an answer larger than connect reads. A list that takes more than one read's room answers what it has and where it goes on from. A listing's routes are reads (`GET` and `HEAD`) on the connector's hosts, never one that delivers to people. A path parameter in one, such as `GET /v1/folders/{folder}` to read a folder's parent, takes any one segment, as nothing ties it to a place. So no route of a listing may match a request the tool's routes or the sync's own could, in any case of its letters, with a `HEAD` taken as a `GET` and a host template as any host it can be filled with: `GET /v1/folders/{folder}/messages` against a tool that reads it isn't built. Its `api` and connect's egress send those routes and nothing else, each parameter one segment. That keeps a listing off the requests the sync reads with, not off everything inside a place: a route such as `GET /v1/folders/{folder}/attachments`, or a query that expands what it answers, reaches what it reaches. Declare only the reads a listing needs; only connectors shipped with Grasp list places, and each is reviewed.
+
+`list` answers `{ places, cursor }` or `{ choices, cursor }`. A list longer than one read answers where it goes on from in `cursor`, a position of at most 2,048 letters, digits and `_ . ~ = + ! * -`, never the cursor it was read from, as such a listing would never end; `null` once it is whole. Connect keeps no cursor but the one it sends, so a listing that comes back to an earlier one (A, then B, then A) isn't caught: make each cursor a step on. A cursor the vendor no longer knows throws a `ToolError` with code `restart`, and the listing starts again from `null`. Each place is one path segment of at most 256 characters, with none of `/ \ ? # % ; :` or a control character, not `.`, `..` or `own`, and one the sync's `place` takes exactly as it is. A read that names one place that isn't one is refused whole. A name is only ever shown, on one line, with control and format characters taken out. A sync with places is named in lowercase letters, digits and dashes, as an admin's picks are kept by that name.
+
+```ts folders-sync.ts
+import { sync, v } from "@grasp-os/sdk/connector";
+
+const Message = v.object({ id: v.string(), subject: v.string() });
+
+/** A page of the mailbox's folders, and the token of the next, if any. */
+const Folders = v.object({
+  folders: v.array(v.object({ id: v.string(), name: v.string() })),
+  next: v.string().nullable(),
+});
+
+/**
+ * Each of the mailbox's folders, read through `messages.list`, held to its
+ * `folder`; the folders listed through the mailbox's list of them, which
+ * reads no folder.
+ */
+export const messages = sync({
+  description: "The messages of each of the mailbox's folders",
+  action: "messages.list",
+  place: v.string().segment(),
+  places: {
+    routes: ["GET /v1/folders"],
+    list: async ({ cursor }, api) => {
+      const { folders, next } = await api.get("/v1/folders", {
+        query: { page: cursor ?? undefined },
+        returns: Folders,
+      });
+      return { places: folders.map(({ id }) => id), cursor: next };
+    },
+  },
+  record: Message,
+  read: async ({ args }, api) => {
+    const { messages: records } = await api.get(
+      "/v1/folders/{folder}/messages",
+      {
+        path: { folder: args.place },
+        returns: v.object({ messages: v.array(Message) }),
+      }
+    );
+    return { records, checkpoint: "listed", hasMore: false };
+  },
+});
+```
+
 ### Brain items
 
 A sync whose `record` is `brainItem` carries the Brain's items: mail, files and calendar events, each with who may read it. Only a connector shipped with Grasp may declare one. A connector made from a URL that declares one isn't taken, and connect reads a sync of Brain items only of the connectors in the release. Its sign-in must say how its own account appears among the readers (`ownReader`, see [A suite's sign-in](#a-suites-sign-in)).
