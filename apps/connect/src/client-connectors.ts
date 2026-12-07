@@ -360,6 +360,19 @@ const clientProvenanceSchema = z.object({
 });
 
 /**
+ * A version's manifest as kept, parsed: none for text that isn't JSON,
+ * which `manifestOrIssues` refuses, as it refuses a manifest v1 no longer
+ * allows, rather than throw for every reader.
+ */
+const keptManifest = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * What `manifest`, kept with a version of connector `id`, declares, as its
  * page shows it; null for one this release no longer reads, which doesn't
  * run (`liveClientConnector`).
@@ -418,7 +431,8 @@ export const clientConnectorVersions = async (
         number: connectorVersions.number,
         status: connectorVersions.status,
         codeSha256: connectorVersions.codeSha256,
-        manifest: connectorVersions.manifest,
+        // As kept, parsed below (`keptManifest`).
+        manifest: sql<string>`${connectorVersions.manifest}`,
         provenance: connectorVersions.provenance,
         approvedBy: connectorVersions.approvedBy,
         approvedAt: connectorVersions.approvedAt,
@@ -456,7 +470,7 @@ export const clientConnectorVersions = async (
       codeSha256: row.codeSha256,
       draftRevision,
       sourceTreeSha256,
-      manifest: declaredBy(row.manifest, id),
+      manifest: declaredBy(keptManifest(row.manifest), id),
     };
   });
   return {
@@ -473,10 +487,10 @@ export const clientConnectorVersions = async (
  * `liveClientConnector` (its pointer, to a version of its own still
  * approved), in one statement over all of them that never reads a
  * version's code: what the catalogue lists (catalog.ts), on every read of
- * it. One whose kept manifest this release no longer reads isn't listed.
- * Its code's hash isn't checked here, and nothing is lost by that: a
- * version whose kept code changed is still listed, and refused by every
- * call, which checks it (`liveClientConnector`).
+ * it. One whose kept manifest this release no longer reads, or that isn't
+ * JSON, isn't listed. Its code's hash isn't checked here, and nothing is
+ * lost by that: a version whose kept code changed is still listed, and
+ * refused by every call, which checks it (`liveClientConnector`).
  */
 export const liveClientManifests = async (
   env: Env
@@ -485,7 +499,11 @@ export const liveClientManifests = async (
     return [];
   }
   const rows = await drizzle(env.DB)
-    .select({ id: clientConnectors.id, manifest: connectorVersions.manifest })
+    .select({
+      id: clientConnectors.id,
+      // As kept, parsed below (`keptManifest`).
+      manifest: sql<string>`${connectorVersions.manifest}`,
+    })
     .from(clientConnectors)
     .innerJoin(
       connectorVersions,
@@ -496,7 +514,7 @@ export const liveClientManifests = async (
       )
     );
   return rows.flatMap(({ id, manifest }) => {
-    const read = manifestOrIssues(manifest, id);
+    const read = manifestOrIssues(keptManifest(manifest), id);
     return "issues" in read ? [] : [{ id, manifest: read.manifest }];
   });
 };
@@ -565,13 +583,7 @@ export const liveClientConnector = async (
     log.error("client_connector.code_changed", { version: live.version });
     return { refused: "code_changed", version: live.version };
   }
-  let kept: unknown;
-  try {
-    kept = JSON.parse(live.manifest);
-  } catch {
-    kept = undefined;
-  }
-  const read = manifestOrIssues(kept, id);
+  const read = manifestOrIssues(keptManifest(live.manifest), id);
   if ("issues" in read) {
     log.error("client_connector.manifest_refused", { version: live.version });
     return { refused: "manifest_refused", version: live.version };
