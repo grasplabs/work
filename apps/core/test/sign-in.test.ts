@@ -372,7 +372,7 @@ describe("the IdP's keys", () => {
       coreEnv,
     });
     expect({ location: early.location, session: early.session }).toStrictEqual({
-      location: "/?error=invalid_provider&error_description=token_not_verified",
+      location: "/?error=invalid_provider",
       session: undefined,
     });
     vi.setSystemTime(start + 31_000);
@@ -398,7 +398,7 @@ describe("the IdP's keys", () => {
       coreEnv,
     });
     expect({ location: late.location, session: late.session }).toStrictEqual({
-      location: "/?error=invalid_provider&error_description=token_not_verified",
+      location: "/?error=invalid_provider",
       session: undefined,
     });
   });
@@ -480,6 +480,34 @@ describe("tenant and domain spoofing", () => {
       refused("email_unverified"),
     ]);
   });
+
+  it.each([
+    [
+      "Entra tenant",
+      "microsoft",
+      { entra: { ...signInConfig.entra, tenantId: otherTenant } },
+      () => entraPerson(acmeTenant),
+    ],
+    [
+      "Google Workspace",
+      "google",
+      { google: { ...signInConfig.google, hostedDomain: "globex.test" } },
+      () => googlePerson(),
+    ],
+  ])(
+    "refuses someone from the %s the config named before it changed",
+    async (_case, providerId, change, person) => {
+      const coreEnv = withSignIn({});
+      await signedIn(idp, providerId, person(), { coreEnv });
+      coreEnv.SIGN_IN = { ...signInConfig, ...change };
+      const after = await signIn(idp, providerId, person(), { coreEnv });
+
+      expect({
+        error: errorOf(after.location),
+        session: after.session,
+      }).toStrictEqual({ error: "tenant_mismatch", session: undefined });
+    }
+  );
 
   it("checks again on every sign-in, not only the first", async () => {
     const person = entraPerson(acmeTenant);

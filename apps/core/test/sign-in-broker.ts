@@ -6,7 +6,7 @@
  * which knows Grasp's apps by the tests' ids and secrets. A test plays the
  * browser between them with `throughBroker`, and decides which router
  * secrets each organization may sign in with, as the router's map would
- * give them.
+ * give them, and whether the map can be read at all.
  */
 import { authRelayHost, clientDomain } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
@@ -37,7 +37,7 @@ export const hostedOrigin = (label: string): string =>
 const signingKeys: RelaySigningKeySet = await rotate("new");
 
 /** Cloudflare's DNS resolver, which workerd's `node:dns` asks over HTTPS. */
-const dnsResolver = "https://cloudflare-dns.com/dns-query";
+export const dnsResolver = "https://cloudflare-dns.com/dns-query";
 
 /** A public address, as the relay host resolves to one. */
 const relayAddress = "104.18.0.1";
@@ -63,16 +63,22 @@ const cookiesOf = (response: Response): string =>
  * for each test in the file that calls this, with `idp` answering the
  * calls it makes to Google and Entra. `routerSecrets` is the router's map
  * as the broker reads it: the router secrets each organization may sign
- * in with, by label; a test changes it to move the map on. `outbound`
- * holds the URL of every call core and the broker made in the test.
+ * in with, by label; a test changes it to move the map on, or sets
+ * `map.down` for a map the broker can't read. `outbound` holds the URL of
+ * every call core and the broker made in the test.
  */
 export const mockBroker = (idp: Idp) => {
   const routerSecrets = new Map<string, readonly string[]>();
+  const map = { down: false };
   const outbound: URL[] = [];
   const broker: SignInBroker = {
     stage: "production",
-    routerSecretsOf: async (label) =>
-      await Promise.resolve(routerSecrets.get(label) ?? null),
+    routerSecretsOf: async (label) => {
+      if (map.down) {
+        throw new Error("The router's map can't be read");
+      }
+      return await Promise.resolve(routerSecrets.get(label) ?? null);
+    },
     google: {
       clientId: googleClient.id,
       clientSecret: async () => await Promise.resolve(googleClient.secret),
@@ -121,6 +127,7 @@ export const mockBroker = (idp: Idp) => {
 
   beforeEach(() => {
     routerSecrets.clear();
+    map.down = false;
     outbound.length = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(fetch);
   });
@@ -128,31 +135,50 @@ export const mockBroker = (idp: Idp) => {
     vi.restoreAllMocks();
   });
 
+  /**
+   * The browser: from core's start at the broker (`authorizationUrl`), on
+   * to the IdP, where `atIdp` answers its request, back to the broker
+   * with the flow's cookie, and on to the callback the broker sends it
+   * to, which it returns.
+   */
+  const viaIdp = async (
+    authorizationUrl: URL,
+    atIdp: (asked: URL) => URL
+  ): Promise<URL> => {
+    const started = await answer(
+      new Request(authorizationUrl, { redirect: "manual" })
+    );
+    const back = await answer(
+      new Request(atIdp(locationOf(started)), {
+        redirect: "manual",
+        headers: { cookie: cookiesOf(started) },
+      })
+    );
+    return locationOf(back);
+  };
+
   return {
     routerSecrets,
+    map,
     outbound,
+    /** Through the broker, signing in at the IdP as `claims` (`viaIdp`). */
+    throughBroker: async (authorizationUrl: URL, claims: Claims) =>
+      await viaIdp(authorizationUrl, (asked) => idp.authorize(asked, claims)),
     /**
-     * The browser: from core's start at the broker (`authorizationUrl`),
-     * on to the IdP to sign in as `claims`, back to the broker with the
-     * flow's cookie, and on to the callback the broker sends it to, which
-     * it returns.
+     * Through the broker, the IdP refusing with `error`, in its own words
+     * too (`error_description`), as Entra and Google do (`viaIdp`).
      */
-    throughBroker: async (
-      authorizationUrl: URL,
-      claims: Claims
-    ): Promise<URL> => {
-      const started = await answer(
-        new Request(authorizationUrl, { redirect: "manual" })
-      );
-      const returned = idp.authorize(locationOf(started), claims);
-      const back = await answer(
-        new Request(returned, {
-          redirect: "manual",
-          headers: { cookie: cookiesOf(started) },
-        })
-      );
-      return locationOf(back);
-    },
+    refusedAtIdp: async (authorizationUrl: URL, error: string) =>
+      await viaIdp(authorizationUrl, (asked) => {
+        const back = new URL(asked.searchParams.get("redirect_uri") ?? "");
+        back.searchParams.set("error", error);
+        back.searchParams.set(
+          "error_description",
+          "AADSTS65004: User declined to consent to access the app."
+        );
+        back.searchParams.set("state", asked.searchParams.get("state") ?? "");
+        return back;
+      }),
   };
 };
 

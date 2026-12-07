@@ -7,9 +7,11 @@ import {
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { signInConfig, signInProviders } from "../src/auth/config.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./fake-idp.ts";
 import {
+  dnsResolver,
   hostedEnv,
   hostedOrigin,
   mockBroker,
@@ -43,7 +45,8 @@ import {
 // - An on-prem install calling a Grasp host: it never does.
 
 const idp = createIdp();
-const { routerSecrets, outbound, throughBroker } = mockBroker(idp);
+const { routerSecrets, map, outbound, throughBroker, refusedAtIdp } =
+  mockBroker(idp);
 
 const acme = hostedEnv("acme");
 const acmeAt = { coreEnv: acme, origin: hostedOrigin("acme") };
@@ -62,22 +65,44 @@ const errorOf = (response: Response): string | null =>
     clientOrigin
   ).searchParams.get("error");
 
+/** The providers a core with `coreEnv` offers, by id. */
+const offered = (coreEnv: Env): string[] => {
+  const config = signInConfig(coreEnv);
+  return config === undefined
+    ? []
+    : signInProviders(coreEnv, config).map(({ providerId }) => providerId);
+};
+
 /**
  * Signs `claims` in at a Grasp-hosted organization through `providerId`,
- * end to end: core, the broker, the IdP, the broker, core.
+ * end to end: core, the broker, the IdP, the broker, core. `coreCalls`
+ * are the origins core itself called, as it started and as it finished:
+ * the broker's calls to the IdP are in between.
  */
 const signInThroughBroker = async (
   providerId: string,
   claims: Claims,
   at: { coreEnv: Env; origin: string } = acmeAt
 ) => {
+  const beforeStart = outbound.length;
   const started = await startSignIn(providerId, at);
+  const asStarted = outbound.slice(beforeStart);
   const callback = await throughBroker(started.authorizationUrl, claims);
+  const beforeFinish = outbound.length;
   const response = await finishSignIn(callback, {
     cookie: started.cookie,
     coreEnv: at.coreEnv,
   });
-  return { started, callback, response, session: sessionOf(response) };
+  const coreCalls = [...asStarted, ...outbound.slice(beforeFinish)]
+    .map(({ origin }) => origin)
+    .filter((origin) => origin !== new URL(dnsResolver).origin);
+  return {
+    started,
+    callback,
+    response,
+    session: sessionOf(response),
+    coreCalls: [...new Set(coreCalls)],
+  };
 };
 
 describe("a Grasp-hosted organization, through the sign-in broker", () => {
@@ -100,11 +125,11 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
     "signs someone in with Google %s: the browser goes to the broker as this organization's own client, never to Google from core",
     async (_case, coreEnv) => {
       const person = googlePerson();
-      const { started, callback, session } = await signInThroughBroker(
-        "google",
-        person,
-        { coreEnv, origin: hostedOrigin("acme") }
-      );
+      const { started, callback, session, coreCalls } =
+        await signInThroughBroker("google", person, {
+          coreEnv,
+          origin: hostedOrigin("acme"),
+        });
       const asked = started.authorizationUrl;
 
       expect({
@@ -112,6 +137,7 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
         client: asked.searchParams.get("client_id"),
         back: asked.searchParams.get("redirect_uri"),
         returnedTo: `${callback.origin}${callback.pathname}`,
+        coreCalled: coreCalls,
       }).toStrictEqual({
         at: brokerAuthorizationEndpoint(
           brokerIssuer(relayOrigin, { kind: "google" })
@@ -119,6 +145,7 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
         client: "acme",
         back: brokerRedirectUri(hostedOrigin("acme"), "google"),
         returnedTo: brokerRedirectUri(hostedOrigin("acme"), "google"),
+        coreCalled: [relayOrigin],
       });
       await expect(whoami(session)).resolves.toMatchObject({
         email: person.email,
@@ -265,6 +292,61 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
       });
     }
   );
+
+  it("sends the person back to sign in with the code alone when the broker can't redeem the code: no session, and no words of anyone's in the address", async () => {
+    const started = await startSignIn("google", acmeAt);
+    const callback = await throughBroker(
+      started.authorizationUrl,
+      googlePerson()
+    );
+    map.down = true;
+    const response = await finishSignIn(callback, {
+      cookie: started.cookie,
+      coreEnv: acme,
+    });
+
+    expect({
+      location: response.headers.get("location"),
+      session: sessionOf(response),
+    }).toStrictEqual({
+      location: "/?error=invalid_provider",
+      session: undefined,
+    });
+  });
+
+  it("sends the person back to sign in with the IdP's refusal as its code alone, not in the IdP's words", async () => {
+    const started = await startSignIn("microsoft", acmeAt);
+    const callback = await refusedAtIdp(
+      started.authorizationUrl,
+      "access_denied"
+    );
+    const response = await finishSignIn(callback, {
+      cookie: started.cookie,
+      coreEnv: acme,
+    });
+
+    expect({
+      location: response.headers.get("location"),
+      session: sessionOf(response),
+    }).toStrictEqual({ location: "/?error=access_denied", session: undefined });
+  });
+
+  it("offers nothing without its router secret, even with Grasp's sign-in secrets still at hand, where an on-prem config would offer them", () => {
+    const noRouterSecret = hostedEnv("acme", { ROUTER_SECRET: "" });
+
+    expect({
+      hosted: offered(noRouterSecret),
+      onPrem: offered(withSignIn({ origin: hostedOrigin("acme") })),
+      secretsAtHand: [
+        noRouterSecret.GOOGLE_CLIENT_SECRET,
+        noRouterSecret.ENTRA_CLIENT_SECRET,
+      ].every(Boolean),
+    }).toStrictEqual({
+      hosted: [],
+      onPrem: ["microsoft", "google", "grasp-staff"],
+      secretsAtHand: true,
+    });
+  });
 
   it.each([
     [

@@ -1733,13 +1733,14 @@ const createAuth = (
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Better Auth instances by env, one per origin, callback/dev-IdP origin,
- * and set of providers on offer: the staff provider comes and goes with its
- * window, and tests that mutate `SIGN_IN` on the shared `env` never leak a
- * stale origin across test files. Each is kept only once its setup settled
- * (`$context`, which every call of it awaits), so no request ever awaits a
- * promise another request made: a request cancelled during the setup leaves
- * nothing behind, and the next one makes its own.
+ * Better Auth instances by env, one per sign-in config, local IdP stand-in
+ * and set of providers on offer: everything `createAuth` is made from
+ * beside the env, so a config changed on the same env (tests change
+ * `SIGN_IN` on the shared one) never meets an instance made for another.
+ * Each is kept only once its setup settled (`$context`, which every call
+ * of it awaits), so no request ever awaits a promise another request made:
+ * a request cancelled during the setup leaves nothing behind, and the next
+ * one makes its own.
  */
 const auths = new WeakMap<Env, Map<string, Auth>>();
 
@@ -1755,12 +1756,11 @@ export const authFor = async (
   if (!(config && env.BETTER_AUTH_SECRET)) {
     return undefined;
   }
-  const key = [
-    config.origin,
-    config.callbackOrigin ?? "",
-    devIdpOrigin(env, config) ?? "",
-    ...signInProviders(env, config).map(({ providerId }) => providerId),
-  ].join("\0");
+  const key = JSON.stringify([
+    config,
+    devIdpOrigin(env, config) ?? null,
+    signInProviders(env, config).map(({ providerId }) => providerId),
+  ]);
   const byProviders = auths.get(env) ?? new Map<string, Auth>();
   auths.set(env, byProviders);
   const kept = byProviders.get(key);

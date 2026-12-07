@@ -3,20 +3,21 @@ import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { relayedClientOf, relayState } from "@grasp-os/shared/oauth-relay";
 
 /**
- * `authorizationUrl`, a provider's URL a connection sends the browser to,
- * with its `state` put through the relay (@grasp-os/shared/oauth-relay):
- * this deployment's label, when, and the MAC from its router secret in
- * front. Throws when it can't be relayed: without the router secret
- * (which behind the router a core always has), or without a state. Such
- * a flow could never come back, so it never starts.
+ * `authorizationUrl`, a provider's URL a connection of the deployment at
+ * `origin` sends the browser to, with its `state` put through the relay
+ * (@grasp-os/shared/oauth-relay): this deployment's label, when, and the
+ * MAC from its router secret in front. Throws when it can't be relayed:
+ * without the router secret (which behind the router a core always has),
+ * or without a state. Such a flow could never come back, so it never
+ * starts.
  */
 const relayedAuthorizationUrl = async (
   env: Pick<Env, "ROUTER_SECRET">,
-  config: SignInConfig,
+  origin: string,
   callbackOrigin: string,
   authorizationUrl: string
 ): Promise<string> => {
-  const client = relayedClientOf(config.origin, callbackOrigin);
+  const client = relayedClientOf(origin, callbackOrigin);
   const url = new URL(authorizationUrl);
   const state = url.searchParams.get("state");
   const secret = env.ROUTER_SECRET;
@@ -58,6 +59,6 @@ export const startOAuthConnection = async (
     return { url };
   }
   return {
-    url: await relayedAuthorizationUrl(env, config, callbackOrigin, url),
+    url: await relayedAuthorizationUrl(env, config.origin, callbackOrigin, url),
   };
 };

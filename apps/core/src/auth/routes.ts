@@ -89,6 +89,32 @@ const codeRefusal = async (response: Response): Promise<Response> => {
   );
 };
 
+/**
+ * The callback's redirect without `error_description`: the IdP's, the
+ * broker's or Better Auth's own words for a refusal, which would stay in
+ * the address bar and the history. The sign-in page shows a fixed message
+ * for the `error` code alone (apps/web sign-in-errors.ts).
+ */
+const withoutDescription = (response: Response, origin: string): Response => {
+  const location = response.headers.get("location");
+  if (location === null) {
+    return response;
+  }
+  const target = new URL(location, origin);
+  if (!target.searchParams.has("error_description")) {
+    return response;
+  }
+  target.searchParams.delete("error_description");
+  const cleaned = new Response(response.body, response);
+  cleaned.headers.set(
+    "location",
+    location.startsWith("/")
+      ? `${target.pathname}${target.search}${target.hash}`
+      : target.href
+  );
+  return cleaned;
+};
+
 /** Serves `/api/auth/*`. */
 export const handleAuthRequest = async (
   request: Request,
@@ -124,6 +150,9 @@ export const handleAuthRequest = async (
   }
   if (request.method === "POST" && path === guestSignInPath) {
     return await codeRefusal(await auth.handler(request));
+  }
+  if (callbackPath.test(path)) {
+    return withoutDescription(await auth.handler(request), config.origin);
   }
   return await auth.handler(request);
 };
