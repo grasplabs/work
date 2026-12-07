@@ -31,8 +31,8 @@ import { chooseLocale } from "../i18n.ts";
 import { LanguageCards } from "../onboarding/language-cards.tsx";
 import { smoothly } from "../onboarding/smoothly.ts";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
-import { budgetMinutes } from "./countdown.tsx";
 import { DitherOver } from "./frame.tsx";
+import { budgetMinutes } from "./progress.ts";
 
 // The start of the interview as someone meets it on their link: one
 // screen, one decision, agree and start. The title on two lines, one short

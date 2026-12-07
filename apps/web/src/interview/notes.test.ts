@@ -84,6 +84,23 @@ describe("the agent's notes, as the page keeps them", () => {
     });
   });
 
+  it("keeps a fact whose area the agent sent as none, without an area", () => {
+    const fact = {
+      tag: "step",
+      text: "You check the invoices in Exact.",
+      record: "Check the invoices in Exact.",
+      quote: "check the invoices in Exact",
+    };
+    expect(
+      checkedNotes(
+        { facts: [{ ...fact, area: null }], changes: [] },
+        said,
+        [],
+        "week"
+      ).turn.facts
+    ).toStrictEqual([fact]);
+  });
+
   it("keeps nothing of what isn't notes at all", () => {
     expect(
       ["nothing", null, [], { facts: "all of it", changes: 2 }].map(

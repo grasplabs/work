@@ -3092,8 +3092,8 @@ msgid "And over here on the right, you’ll find the transcript. You can read ev
 msgstr "Et ici, sur la droite, vous retrouvez la transcription. Vous pouvez tout relire tranquillement, ajuster un mot ou retirer ce que vous souhaitez."
 
 #: src/interview/guide.tsx
-msgid "And with this one, you mute your microphone for a moment, whenever you need to."
-msgstr "Et avec celui-ci, vous coupez votre micro un instant, chaque fois que vous en avez besoin."
+msgid "And with the button right next to it, you mute your microphone for a moment, whenever you need to."
+msgstr "Et avec le bouton juste à côté, vous coupez votre micro un instant, chaque fois que vous en avez besoin."
 
 #: src/onboarding/people-add.tsx
 msgid "anna@example.com, tom@example.com"
@@ -14526,12 +14526,12 @@ msgid "Randomize"
 msgstr "Au hasard"
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press here."
-msgstr "Vous préférez écrire ? Cliquez ici."
+msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
+msgstr "Vous préférez écrire ? Appuyez sur le bouton mis en évidence en bas de votre écran, et vous pourrez écrire vos réponses. Les deux marchent tout aussi bien."
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press this button, and you can write your answers instead. Both work just as well."
-msgstr "Vous préférez écrire ? Appuyez sur ce bouton, et vous pourrez écrire vos réponses. Les deux marchent tout aussi bien."
+msgid "Rather type? Press here."
+msgstr "Vous préférez écrire ? Cliquez ici."
 
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
