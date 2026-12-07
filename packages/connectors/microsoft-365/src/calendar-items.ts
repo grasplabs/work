@@ -608,13 +608,30 @@ interface ContentRead {
 }
 
 /**
- * An event's content: its text, or none once it is cancelled, gone (404)
- * or has an ID connect's egress refuses in a path.
+ * A value connect's egress sends as one segment of a path: no `/`, `\`,
+ * `?`, `#`, `%`, `;` or `:`, not `.`, `..` or a batch endpoint's name.
+ */
+const PathSegment = v.string().segment();
+
+/** Whether `id` can be read on its own path (`PathSegment`). */
+const isPathSegment = (id: string): boolean => {
+  const checked = PathSegment["~standard"].validate(id);
+  return !(checked instanceof Promise) && checked.issues === undefined;
+};
+
+/**
+ * An event's content: its text, or none once it is cancelled or gone
+ * (404). An event whose ID no path can carry (Graph documents no
+ * character set for its IDs) has none either, unasked: refused, it would
+ * fail the whole read, every time it is asked for.
  */
 const contentOf = async (
   read: ContentRead,
   id: string
 ): Promise<BrainContent> => {
+  if (!isPathSegment(id)) {
+    return { id, content: null };
+  }
   let found: CalendarEvent;
   try {
     read.left -= 1;
@@ -625,11 +642,7 @@ const contentOf = async (
       returns: EventSchema,
     });
   } catch (error) {
-    if (
-      error instanceof ToolError &&
-      (error.details?.code === "not_found" ||
-        error.details?.code === "egress_refused")
-    ) {
+    if (error instanceof ToolError && error.details?.code === "not_found") {
       return { id, content: null };
     }
     throw error;

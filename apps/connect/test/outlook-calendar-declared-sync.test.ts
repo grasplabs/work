@@ -770,7 +770,15 @@ describe("reading the calendar's content for the Brain", () => {
       "": { events: [review, standup, nextWeek, offsite], end: "t1" },
     });
     calendar.events.set(offsite.id, { ...offsite, isCancelled: true });
-    const ids = [review.id, standup.id, nextWeek.id, offsite.id, "gone", "a/b"];
+    const ids = [
+      review.id,
+      standup.id,
+      nextWeek.id,
+      offsite.id,
+      "gone",
+      "a/b",
+      "batch",
+    ];
     await held(connectionId, ids);
     const before = sent.length;
     const read = await contentOf(connectionId, ids);
@@ -784,13 +792,14 @@ describe("reading the calendar's content for the Brain", () => {
         .slice(before)
         .map(({ path }) => decodeURIComponent(path.split("?")[0] ?? "")),
     }).toStrictEqual({
-      none: [offsite.id, "gone", "a/b"],
+      none: [offsite.id, "gone", "a/b", "batch"],
       repeats: Array.from(
         { length: 2 },
         () =>
           "Repeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)"
       ),
-      // The series' master looked up once; "a/b" never sent.
+      // The series' master looked up once; "a/b" and "batch" (a batch
+      // endpoint's name) never sent, the rest read beside them.
       sent: [
         `${eventsPath}/${review.id}`,
         `${eventsPath}/${standup.id}`,
