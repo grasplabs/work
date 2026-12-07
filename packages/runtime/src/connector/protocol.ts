@@ -307,6 +307,57 @@ export const pathParameters = (template: string): string[] =>
     .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
 
 /**
+ * Why one of a sync's own routes can't go out under its read action, if
+ * it can't. Connect's egress binds only the action's resource, to the
+ * sync's place, so:
+ *
+ * - `parameter`: the route names another path parameter, or any where the
+ *   action has no resource: nothing would bind it.
+ * - `place`: it leaves the resource out of its path, where a route of the
+ *   action names it there: the egress holds the action to its place by
+ *   the path, and would hold this route to nothing.
+ * - `unrouted`: it leaves the resource out of an action that sends no
+ *   request at all: nothing the action may send says where it reads.
+ * - `host`: it leaves the resource out, on a host none of the action's
+ *   routes is on.
+ *
+ * So a route may leave the resource out only where every route of the
+ * action does too (Google Drive takes a shared drive in the query): the
+ * egress then holds neither to the place, the code of each does, and the
+ * route stays on the hosts the action reaches.
+ */
+export type OwnRouteProblem = "parameter" | "place" | "unrouted" | "host";
+
+export const ownRouteProblem = (
+  read: {
+    resource: string | null | undefined;
+    routes: readonly { host: string; path: string }[];
+  },
+  route: { host: string; path: string }
+): OwnRouteProblem | undefined => {
+  const { resource } = read;
+  const parameters = pathParameters(route.path);
+  if (resource === null || resource === undefined) {
+    return parameters.length === 0 ? undefined : "parameter";
+  }
+  if (parameters.some((each) => each !== resource)) {
+    return "parameter";
+  }
+  if (parameters.length > 0) {
+    return undefined;
+  }
+  if (read.routes.length === 0) {
+    return "unrouted";
+  }
+  if (read.routes.some(({ path }) => pathParameters(path).includes(resource))) {
+    return "place";
+  }
+  return read.routes.some(({ host }) => host === route.host)
+    ? undefined
+    : "host";
+};
+
+/**
  * The JSON-RPC method connect asks a connector for a native sync's page
  * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
  * that marks a declared sync in `events/list` (`syncEventMetaKey`),

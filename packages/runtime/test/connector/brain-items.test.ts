@@ -497,7 +497,9 @@ describe("a sync of Brain items' definition", () => {
             }),
         }),
       })
-    ).toThrow("which GET /folders/{folder}/downloads/{download} doesn't");
+    ).toThrow(
+      "which GET /folders/{folder}/downloads/{download} names another of"
+    );
     const refusalsOf = (
       edit: (content: { routes: unknown[]; free?: string }) => void
     ) => {
