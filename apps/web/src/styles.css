@@ -92,3 +92,14 @@
 :root[data-night] body:has(> #root:empty) {
   background-color: var(--damsko-brand-night);
 }
+
+/*
+ * The app's frame, empty (index.html's #outline, drawn by the build from
+ * src/outline/outline.tsx): from the first paint until the app has drawn
+ * in #root, which it does whole, the frame or a page of its own. Not on a
+ * page drawn outside the frame (theme.js's `data-frameless`).
+ */
+#root:not(:empty) + #outline,
+:root[data-frameless] #outline {
+  display: none;
+}

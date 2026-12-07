@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./drive-items": "./src/drive-items.ts",
     "./errors": "./src/errors.ts",
     "./google": "./src/google.ts"
   },

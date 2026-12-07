@@ -3,20 +3,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { withoutNames } from "../src/onboarding/brain-intake.ts";
 import { namedIn } from "../src/onboarding/names.ts";
-import { stillOpen } from "../src/onboarding/still-open.ts";
 import { tellsHowItGoes, toldAbout } from "../src/onboarding/told-work.ts";
 import type { ToldParts } from "../src/onboarding/told-work.ts";
 import { compilations } from "./regexp-compilations.ts";
 
-// What an interview still misses (src/onboarding/still-open.ts) and what
-// the team already told about a piece of work (src/onboarding/told-work.ts),
-// as Stephen is given both each turn: pure logic, so tested on its own.
-// The ways they can fail, tried here:
+// What the team already told about a piece of work
+// (src/onboarding/told-work.ts): pure logic, so tested on its own. What an
+// interview still misses is tested with the check-in that tells it
+// (@grasp-os/shared's test/interview-check-in.test.ts). The ways they can
+// fail, tried here:
 //
-// - Asking for what is written down, or never for what is not.
-// - Asking again for what someone had nothing to say about: a thing stays
-//   open after the interview has passed its part, so a "no" is asked twice
-//   and the list never empties.
 // - A colleague's name reaching someone else's interviewer: in a line a
 //   model wrote, as the one who does a step, or as whose numbers they are;
 //   written without its accent or with an "s".
@@ -25,115 +21,6 @@ import { compilations } from "./regexp-compilations.ts";
 // - More of it than a brief should carry.
 
 const facts = (...tags: FactTag[]) => tags.map((tag) => ({ tag }));
-
-describe("what an employee's interview still misses", () => {
-  it("starts with their week, then the one piece, in the order of the interview, five at most", () => {
-    expect(stillOpen("own", [], "open")).toStrictEqual([
-      "which work comes back every day or week, and how often",
-      "the story of the last one, step by step",
-      "where they do it: which system or screen",
-      "who gets it after them, and how",
-      "where it waits, and for what",
-    ]);
-  });
-
-  it("asks what they would hand off once they named what comes back, and not once they said", () => {
-    expect(stillOpen("own", facts("task", "task"), "week")[0]).toBe(
-      "which of it they would hand off first"
-    );
-    expect(stillOpen("own", facts("task", "wish"), "week")[0]).toBe(
-      "the story of the last one, step by step"
-    );
-  });
-
-  it("leaves their week alone once the interview is at the one piece", () => {
-    expect(stillOpen("own", [], "anchor")[0]).toBe(
-      "the story of the last one, step by step"
-    );
-  });
-
-  it("asks for nothing that is written down", () => {
-    const written = facts(
-      "task",
-      "wish",
-      "step",
-      "step",
-      "step",
-      "system",
-      "handoff",
-      "wait",
-      "number"
-    );
-    expect(stillOpen("own", written, "exceptions")).toStrictEqual([
-      "when it does not go like that, how many out of ten",
-      "how they decide, and what tells them it is okay",
-      // One number is not the two he never leaves without.
-      "how many in a normal week, and how long one takes",
-      "how they know it is done right",
-      "when they would stop and ask someone",
-    ]);
-  });
-
-  it("lets go of what its part has passed: an answer that left no fact is not asked for again", () => {
-    expect({
-      atNumbers: stillOpen("own", [], "numbers"),
-      atResult: stillOpen("own", [], "result"),
-      afterAi: stillOpen("own", [], "you"),
-    }).toStrictEqual({
-      atNumbers: [
-        "how many in a normal week, and how long one takes",
-        "how they know it is done right",
-        "when they would stop and ask someone",
-        "whether they use AI for any of this (one short question)",
-      ],
-      atResult: [
-        "how they know it is done right",
-        "when they would stop and ask someone",
-        "whether they use AI for any of this (one short question)",
-      ],
-      afterAi: [],
-    });
-  });
-
-  it("asks about AI once, and not of someone a fact says uses it", () => {
-    const all = facts("done", "stop", "case");
-    expect({
-      beforeAi: stillOpen("own", all, "result"),
-      used: stillOpen("own", [...all, ...facts("ai")], "result"),
-    }).toStrictEqual({
-      beforeAi: ["whether they use AI for any of this (one short question)"],
-      used: [],
-    });
-  });
-});
-
-describe("what a lead's interview still misses", () => {
-  it("starts with the team's work, and follows the lead's own parts", () => {
-    expect({
-      start: stillOpen("lead", [], "open"),
-      named: stillOpen("lead", facts("work", "work"), "story"),
-      counted: stillOpen("lead", facts("work", "number", "wait"), "result"),
-      asked: stillOpen("lead", facts("work", "number", "wait"), "you"),
-    }).toStrictEqual({
-      start: [
-        "which work the team does that comes back, one piece at a time",
-        "which piece takes the most time, and which goes wrong most often",
-        "for each piece: about how many in a normal week, and how long one takes",
-        "whom to talk to first about each piece of work",
-        "whether the team uses AI in the work (one short question)",
-      ],
-      named: [
-        "who in the team does each piece, by name",
-        "which piece takes the most time, and which goes wrong most often",
-        "for each piece: about how many in a normal week, and how long one takes",
-        "whom to talk to first about each piece of work",
-        "whether the team uses AI in the work (one short question)",
-      ],
-      counted: ["whether the team uses AI in the work (one short question)"],
-      asked: [],
-    });
-  });
-});
 
 const drawing = (parts: Partial<ToldParts>): ToldParts => ({
   starts: "",

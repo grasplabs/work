@@ -96,23 +96,28 @@ const tapInto = async (
   }
 };
 
+/** The microphone being asked for now: whoever asks meanwhile waits for the same answer. */
+let reaching: Promise<boolean> | null = null;
 /**
- * The microphone: the one the person chose, when they chose one and it is
- * still there, else the browser's own. False when it isn't given;
- * `micProblem` then says why.
+ * How many times the microphone was let go of (`hangUp`): one given after
+ * it was let go of, its question still open then, is let go of at once.
  */
-export const reachMic = async (): Promise<boolean> => {
-  if (!canHear()) {
-    problem = "unsupported";
-    return false;
-  }
-  if (stream !== null && ears !== null) {
-    return true;
-  }
+let generation = 0;
+
+/** Asks the browser for the microphone, and listens to it once given. */
+const reachNow = async (): Promise<boolean> => {
+  const asked = generation;
   try {
     const got = await navigator.mediaDevices.getUserMedia({
       audio: micWanted(),
     });
+    // Let go of while the browser asked (paused, or the page went): never held.
+    if (asked !== generation) {
+      for (const track of got.getTracks()) {
+        track.stop();
+      }
+      return false;
+    }
     for (const track of got.getAudioTracks()) {
       track.enabled = !muted;
     }
@@ -124,13 +129,47 @@ export const reachMic = async (): Promise<boolean> => {
     stream = got;
     ears = { context, analyser, samples: new Uint8Array(analyser.fftSize) };
     await context.resume();
+    // Let go of while it was opened: `hangUp` let go of it all.
+    if (asked !== generation) {
+      return false;
+    }
     void tapInto(context, source);
     problem = null;
     return true;
   } catch (error) {
-    problem = problemOf(error);
+    if (asked === generation) {
+      problem = problemOf(error);
+    }
     return false;
   }
+};
+
+/**
+ * The microphone: the one the person chose, when they chose one and it is
+ * still there, else the browser's own. False when it isn't given;
+ * `micProblem` then says why. Asked for once however many ask at the same
+ * time, as a press and the conversation it starts both do.
+ */
+export const reachMic = async (): Promise<boolean> => {
+  if (!canHear()) {
+    problem = "unsupported";
+    return false;
+  }
+  if (stream !== null && ears !== null) {
+    return true;
+  }
+  if (reaching === null) {
+    const asking = reachNow();
+    reaching = asking;
+    void (async () => {
+      await asking;
+      // Answered: the next to ask asks anew, unless it was let go of and asked anew meanwhile.
+      if (reaching === asking) {
+        reaching = null;
+      }
+    })();
+  }
+  return await reaching;
 };
 
 /** Why the microphone wasn't given the last time it was asked for; nothing when it was. */
@@ -141,6 +180,9 @@ export const micStream = (): MediaStream | null => stream;
 
 /** Lets go of the microphone: the browser's own sign that it is on goes out. */
 export const hangUp = (): void => {
+  // One still being asked for is let go of as it comes; asked again, it is asked anew.
+  generation += 1;
+  reaching = null;
   for (const track of stream?.getTracks() ?? []) {
     track.stop();
   }

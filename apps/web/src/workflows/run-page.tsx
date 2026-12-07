@@ -31,6 +31,7 @@ import { SiteHeader } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Names } from "./activity-words.ts";
 import {
+  RunReadFailed,
   RunResultView,
   StartedWithout,
   useFollowedRun,
@@ -210,7 +211,18 @@ export const RunPage = ({
   admin: boolean;
 }) => {
   const { t, i18n } = useLingui();
-  const { run, failure, builder, stop } = useFollowedRun(workflow, opened);
+  // Its steps are read after it while they show (`useFollowedRun`).
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const {
+    run,
+    trace,
+    stepsFailure,
+    failure,
+    retry,
+    retrySteps,
+    builder,
+    stop,
+  } = useFollowedRun(workflow, opened, { steps: stepsOpen });
   const router = useRouter();
   const title = useRunTitle()(run);
   const updates = useUpdates(names);
@@ -256,7 +268,7 @@ export const RunPage = ({
               }
               title={title}
             />
-            <ErrorText>{failure}</ErrorText>
+            <RunReadFailed failure={failure} retry={retry} />
             {run.error === undefined ? null : (
               <Alert variant="destructive">
                 <AlertTitle>{t`It stopped here`}</AlertTitle>
@@ -318,10 +330,14 @@ export const RunPage = ({
                     {t`Version ${version} ran this. Only builders see this.`}
                   </Text>
                 </div>
-                <Collapsible>
+                <Collapsible onOpenChange={setStepsOpen} open={stepsOpen}>
                   <CollapsibleTrigger>{t`Open its steps`}</CollapsibleTrigger>
                   <CollapsibleContent>
-                    <RunTraceDetail runId={run.id} workflow={workflow} />
+                    <RunTraceDetail
+                      failure={stepsFailure}
+                      retry={retrySteps}
+                      trace={trace}
+                    />
                   </CollapsibleContent>
                 </Collapsible>
               </section>

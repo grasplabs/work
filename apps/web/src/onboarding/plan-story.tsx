@@ -36,6 +36,7 @@ import { PlanPictures } from "./plan-pictures.tsx";
 import type { Scene } from "./plan-scenes.ts";
 import { dayAt, leadsOf, roundsOf, weekdayOf } from "./plan.ts";
 import { closesOn } from "./setup.ts";
+import type { SetupPath } from "./setup.ts";
 import { StartOver } from "./start-over.tsx";
 import type { SetupData } from "./step-parts.ts";
 import { useRememberLines } from "./step-voice.tsx";
@@ -173,16 +174,17 @@ const fetchEntry = (router: Router): void => {
 };
 
 /**
- * The platform's first page ready to open, as the chips gather: the
- * recap counted as seen, so the admin is through, and the page's data
- * fetched as it opens.
+ * The platform's first page ready to open, as the chips gather: every
+ * screen on the admin's `path` counted as finished, so the company's
+ * Grasp opens to everyone, and the page's data fetched as it opens.
  */
 const readyPlatform = async (
   core: ReturnType<typeof useCore>,
-  router: Router
+  router: Router,
+  path: SetupPath
 ): Promise<void> => {
   await core.withSession(
-    async (session) => await session.onboarding.finishSteps(["about"])
+    async (session) => await session.onboarding.finishSteps([...path])
   );
   await router.preloadRoute({ to: "/" });
 };
@@ -549,10 +551,13 @@ const useTelling = (data: SetupData, shown: boolean) => {
 export const PlanStory = ({
   data,
   onward,
+  path,
 }: {
   data: SetupData;
   /** Past the setup's last screen: into the platform. Over once it is there. */
   onward: () => Promise<void>;
+  /** The screens of the company's flow, all finished as the admin goes in. */
+  path: SetupPath;
 }) => {
   const { t } = useLingui();
   const facts = useEntryFacts(data);
@@ -580,7 +585,7 @@ export const PlanStory = ({
     await enterPlatform({
       facts,
       ready: async () => {
-        await readyPlatform(core, router);
+        await readyPlatform(core, router, path);
       },
       go: onward,
     });
