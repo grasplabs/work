@@ -1,4 +1,4 @@
-import { connectionCallbackPath } from "@grasp-os/shared/connect";
+import { anyTenant, connectionCallbackPath } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { placeErrors, placesLimits } from "@grasp-os/shared/document-places";
 import type { PlacesProvider } from "@grasp-os/shared/document-places";
@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   addConnection,
   agentFor,
+  authorizationRequest,
   callAs,
   clientOrigin,
   connectAccount,
@@ -255,7 +256,7 @@ const providerCases: PlacesProvider[] = [
 
 describe("the documents' connection", () => {
   it.each(providerCases)(
-    "of %s is the organization's alone, through the documents' own app, asking to read files and nothing of mail",
+    "EG1, EG3, EG4, EG5, EG7: of %s is the organization's alone, through the documents' own app, asking to read files and nothing of mail",
     async (provider) => {
       const admin = someone("admin");
       const tenant = tenantOf(provider);
@@ -265,41 +266,53 @@ describe("the documents' connection", () => {
       const notAdmin = await outcome(
         startAs(someone(), { provider, scope: "shared", tenant })
       );
+      const anywhere = await outcome(
+        startAs(admin, { provider, scope: "shared", tenant: anyTenant })
+      );
       const url = await startAs(admin, { provider, scope: "shared", tenant });
+      const standard = {
+        client_id: clientOf(provider).id,
+        code_challenge_method: "S256",
+        redirect_uri: `${clientOrigin}${connectionCallbackPath}`,
+        response_type: "code",
+      };
       expect({
         personal,
         notAdmin,
-        client: url.searchParams.get("client_id"),
-        redirect: url.searchParams.get("redirect_uri"),
-        scopes: url.searchParams.get("scope")?.split(" "),
+        anywhere,
+        request: authorizationRequest(url),
       }).toStrictEqual({
         personal: "connection.invalid",
         notAdmin: "role.forbidden",
-        client: clientOf(provider).id,
-        redirect: `${clientOrigin}${connectionCallbackPath}`,
-        scopes:
+        // Only the directory's signs in for any organization.
+        anywhere: "connection.provider_unavailable",
+        request:
           provider === "microsoft-documents"
-            ? [
-                "openid",
-                "profile",
-                "email",
-                "offline_access",
-                "User.Read",
-                "Files.Read.All",
-                "Sites.Read.All",
-              ]
-            : [
-                "openid",
-                "email",
-                "profile",
-                "https://www.googleapis.com/auth/drive.readonly",
-              ],
+            ? {
+                endpoint: `https://login.microsoftonline.com/${acmeTenant}/oauth2/v2.0/authorize`,
+                params: {
+                  ...standard,
+                  scope:
+                    "openid profile email offline_access User.Read Files.Read.All Sites.Read.All",
+                },
+              }
+            : {
+                endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+                params: {
+                  access_type: "offline",
+                  ...standard,
+                  hd: acmeDomain,
+                  prompt: "consent",
+                  scope:
+                    "openid email profile https://www.googleapis.com/auth/drive.readonly",
+                },
+              },
       });
     }
   );
 
   it.each(providerCases)(
-    "of %s is kept only with a token granted exactly its reads: writing, mail, less, or unsaid is refused",
+    "EG3: of %s is kept only with a token granted exactly its reads: writing, mail, less, or unsaid is refused",
     async (provider) => {
       const admin = someone("admin");
       const attempts = {
@@ -343,7 +356,7 @@ describe("the documents' connection", () => {
     }
   );
 
-  it("takes no connector calls, and is the only kind of connection read", async () => {
+  it("EG6: takes no connector calls, and is the only kind of connection read", async () => {
     const admin = someone("admin");
     const connectionId = await connectPlaces(admin);
     const filesCall = await outcome(

@@ -495,11 +495,11 @@ describe(
   () => {
     afterAll(removeFolders);
 
-    it("takes a registered client each company enters, and refuses one named or reached as only a connector made from a URL is", async () => {
+    it("takes a registered client each company enters, and refuses one named or reached as only a connector made from a URL or built by a client is", async () => {
       const url = '"https://mcp.tracker.test/mcp"';
       const urlOnly =
-        "is named or reached as only a connector made from a URL is";
-      const [dcr, client, secretWritten, idNamed, inside] =
+        "is named or reached as only a connector made from a URL or built by a client is";
+      const [dcr, client, secretWritten, idNamed, inside, clientNamed] =
         await Promise.allSettled([
           buildServed(
             served("tracker", `{ url: ${url}, registration: "dcr" }`)
@@ -526,6 +526,22 @@ describe(
               '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
             )
           ),
+          // A client's connector serves no MCP server: one of its own, named
+          // by a client connector's ID.
+          buildServed(`import { auth, defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "cc_${"a".repeat(32)}",
+  title: "Tracker",
+  hosts: ["api.tracker.test"],
+  auth: auth.apiKey({
+    hosts: ["api.tracker.test"],
+    header: "x-api-key",
+    account: { url: "https://api.tracker.test/me", id: "/id" },
+  }),
+  tools: {},
+});
+`),
         ]);
       expect({
         dcr: dcr.status,
@@ -537,12 +553,14 @@ describe(
         ),
         idNamed: refusedWith(idNamed, urlOnly),
         inside: refusedWith(inside, urlOnly),
+        clientNamed: refusedWith(clientNamed, urlOnly),
       }).toStrictEqual({
         dcr: "fulfilled",
         client: "fulfilled",
         secretWritten: true,
         idNamed: true,
         inside: true,
+        clientNamed: true,
       });
     });
   }

@@ -68,6 +68,11 @@ const typeRules: readonly {
   { action: "connector.tools.changed", type: "config" },
   { action: "connector.tool.blocked", type: "config" },
   { action: "connector.tool.unblocked", type: "config" },
+  // A client connector's version proposed, approved (and so live) or
+  // withdrawn (GRA-2455).
+  { action: "connector.version.proposed", type: "config" },
+  { action: "connector.version.approved", type: "config" },
+  { action: "connector.version.withdrawn", type: "config" },
   // An admin, or a personal connection's owner, choosing what one of its
   // tools may do in chats: Never, Read or Write (GRA-2383).
   { action: "connection.tool.chosen", type: "config" },

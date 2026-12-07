@@ -23,7 +23,6 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
-  importsAsItRuns,
   importsAsItRunsRefusal,
   isolateEntry,
 } from "@grasp-os/compiler/connector";
@@ -33,6 +32,7 @@ import type {
 } from "@grasp-os/compiler/connector";
 import {
   importRefusalOf,
+  importsAsItRuns,
   quoted,
   sdkConnector,
   sdkEntries,
@@ -63,7 +63,11 @@ import type {
   DeclaredShapes,
   Fixtures,
 } from "@grasp-os/runtime/connector";
-import { ownEventTypes, urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import {
+  clientConnectorIdSchema,
+  ownEventTypes,
+  urlConnectorIdSchema,
+} from "@grasp-os/shared/connect";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
@@ -1105,6 +1109,15 @@ export const connectorManifests = async (
 };
 
 /**
+ * Whether `name` is an ID the platform makes for a connector: one made
+ * from a URL, or one a client built in Grasp. No release connector takes
+ * either.
+ */
+const isPlatformMadeName = (name: string): boolean =>
+  urlConnectorIdSchema.safeParse(name).success ||
+  clientConnectorIdSchema.safeParse(name).success;
+
+/**
  * Refuses the connectors the release ships, at `entries` (connectorEntries:
  * never a test's), for an event one declares that isn't one of the
  * release's own types (`ownEventTypes`), which the web words in the page's
@@ -1163,17 +1176,18 @@ export const buildConnectors = async (
     ...(await readConnector(builder, entry, timeoutMs)),
   }));
   for (const { entry, manifest, declared, code } of reads) {
-    // A connector made from a URL goes by its ID; one of the release, by a
-    // name of its own, with a server inside no one company's network. One
-    // that signs in with a registered client (`registration: "client"`)
-    // takes the one each company's admin enters, kept as its state: its
-    // manifest has no field for a client, so none is written into it.
+    // A connector made from a URL or built by a client goes by its ID;
+    // one of the release, by a name of its own, with a server inside no
+    // one company's network. One that signs in with a registered client
+    // (`registration: "client"`) takes the one each company's admin
+    // enters, kept as its state: its manifest has no field for a client,
+    // so none is written into it.
     if (
-      urlConnectorIdSchema.safeParse(manifest.name).success ||
+      isPlatformMadeName(manifest.name) ||
       manifest.mcp?.network !== undefined
     ) {
       throw new Error(
-        `${entry} is named or reached as only a connector made from a URL is`
+        `${entry} is named or reached as only a connector made from a URL or built by a client is`
       );
     }
     // One serving its vendor's MCP server has no tools of its own.

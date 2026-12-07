@@ -1,0 +1,665 @@
+import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
+import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import type { AuditDetailValue } from "@grasp-os/shared/audit";
+import {
+  approveConnectorVersionSchema,
+  connectionErrors,
+  connectorCodeMaxLength,
+  proposeConnectorVersionSchema,
+  withdrawConnectorVersionSchema,
+} from "@grasp-os/shared/connect";
+import type {
+  ConnectionPerson,
+  ProposedConnectorVersion,
+} from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { issuesOf } from "@grasp-os/shared/errors";
+import { canBuild, isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+
+import { oneRow, recordEventIf } from "./audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
+import { manifestIn, releaseNamed } from "./connectors.ts";
+import { clientConnectors, connectorVersions } from "./db/schema.ts";
+
+// A client's connectors (GRA-1378, GRA-2455): connector code a client's
+// builders write in Grasp, which core builds and proposes here as a
+// version, numbered per connector, and which runs only once an admin
+// approves it. This keeps the versions and their approval; running the
+// live one is a later issue's.
+//
+// Threat model, and what holds each:
+// - Approved code swapped under its approval: a version never changes
+//   once written, is never replaced by a second row of its ID or its
+//   number, is written only as proposed and, a client's, never deleted
+//   (migration 0056's triggers); its hash is connect's own, never core's,
+//   and its ID carries the hash's first digits.
+// - Code that changed between the admin reading it and approving: an
+//   approval names the version's number and its code's full hash, and
+//   approves only a version that still has both.
+// - A connector that changed between a person reading it and acting (a
+//   version withdrawn or another approved since, an act replayed, or the
+//   same state reached again by other acts): every approval and
+//   withdrawal names the connector's revision its page showed and is made
+//   only at that revision, which each of them moves on by one.
+// - A live pointer to anything but an approved version of its own
+//   connector, or one moved without an act: the pointer moves only by an
+//   approval or a withdrawal, in its transaction, and 0056's triggers
+//   refuse any other.
+// - A proposal posing as another connector, a suite's provider or a
+//   built-in: its ID is `cc_` and 32 hex digits, which no other
+//   connector's name or provider takes, and its manifest, read from its
+//   code here, must be named and provided by that ID.
+// - A manifest that answers differently when read again: it is read once
+//   per version, in an isolate that reaches nothing, and what is kept is
+//   the only one an approval, the connector's tools and its egress ever
+//   go by.
+// - Two proposals at once: the number is taken in the insert itself, one
+//   above the connector's highest, behind a unique index.
+// - An act retried after its answer was lost: answered as done, with no
+//   second event, only when its outcome holds and at most one act
+//   happened since its page (`isRetry`).
+// - Code that imports as it runs, or is larger than a D1 row holds:
+//   refused before it is loaded.
+// - On plain workerd the Worker Loader enforces no CPU limit, so code read
+//   there could stall connect (GRA-2352): refused unless the deployment
+//   runs on Cloudflare.
+
+/**
+ * Most bytes of a version's manifest as kept: with its code (at most
+ * `connectorCodeMaxLength`), a row stays within D1's 2 MB.
+ */
+const manifestMaxBytes = 512 * 1024;
+
+const encoder = new TextEncoder();
+
+/**
+ * Whether client connectors can run here: only where the runtime enforces
+ * a connector isolate's limits, which is Cloudflare. The deployer sets
+ * `RUNTIME_PROFILE` on every client's connect; unset (local dev, tests,
+ * an install that names no runtime) is not Cloudflare, as `workerd` isn't
+ * (GRA-2352): this fails closed.
+ */
+const clientConnectorsRun = (env: Env): boolean =>
+  env.RUNTIME_PROFILE === "cloudflare";
+
+/**
+ * What a proposal can be refused for, each as an issue (`issuesOf`'s
+ * `path: message`) that says what to change. None repeats anything of the
+ * code or its manifest.
+ */
+const issues = {
+  codeTooLarge: `code: The connector's built code is over ${connectorCodeMaxLength / 1024 / 1024} MiB. Make it smaller, for instance with fewer or shorter tools.`,
+  codeUnreadable:
+    "code: The connector's built code can't be read as a JavaScript module. Build it again.",
+  codeImports:
+    "code: The connector's code loads a module as it runs. Bundle what it needs into its code instead.",
+  noManifest:
+    "manifest: The connector's code didn't answer with its manifest. Define it with defineConnector from @grasp-os/sdk/connector.",
+  manifestTooLarge: `manifest: The connector's manifest is over ${manifestMaxBytes / 1024} KiB. Describe its tools more briefly, or give it fewer.`,
+  notNamedById:
+    "manifest.name: The connector must be named, and provided, by its own ID, and by no other connector's.",
+  signInNotKey:
+    "manifest.signIn: A connector built in Grasp signs in with an API key for now.",
+  mcp: "manifest.mcp: A connector built in Grasp can't serve its vendor's MCP server yet.",
+  catalog:
+    "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
+  addresses:
+    "manifest.addresses: A connector built in Grasp can't reach a company network yet.",
+  syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
+  events: "manifest.events: A connector built in Grasp can't take events yet.",
+  hashClash:
+    "code: Another version's code shares this code's ID. Change the code slightly and propose it again.",
+} as const;
+
+/**
+ * The issues of `manifest` with v1's rules for a client's connector `id`:
+ * named and provided by its ID, signing in with an API key, and with no
+ * MCP server, syncs, events or addresses of its own. OAuth, logins,
+ * syncs and events come later (GRA-1378). None when it keeps them.
+ */
+const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
+  [
+    (manifest.name !== id || manifest.provider !== id) && issues.notNamedById,
+    manifest.signIn?.kind !== "api_key" && issues.signInNotKey,
+    manifest.mcp !== undefined && issues.mcp,
+    manifest.catalog !== undefined && issues.catalog,
+    manifest.addresses !== undefined && issues.addresses,
+    Object.keys(manifest.syncs ?? {}).length > 0 && issues.syncs,
+    Object.keys(manifest.events ?? {}).length > 0 && issues.events,
+  ].filter((issue) => issue !== false);
+
+/** What's wrong with `code` before it is loaded: none when nothing. */
+const codeIssues = (code: string): string[] => {
+  if (encoder.encode(code).byteLength > connectorCodeMaxLength) {
+    return [issues.codeTooLarge];
+  }
+  try {
+    return importsAsItRuns(code) ? [issues.codeImports] : [];
+  } catch {
+    return [issues.codeUnreadable];
+  }
+};
+
+/**
+ * What's wrong with the manifest `code` answered for connector `id`, or
+ * the manifest as kept when nothing is.
+ */
+const manifestOrIssues = (
+  answered: unknown,
+  id: string
+): { manifest: ConnectorManifest } | { issues: string[] } => {
+  if (answered === undefined) {
+    return { issues: [issues.noManifest] };
+  }
+  const read = connectorManifestSchema.safeParse(answered);
+  if (!read.success) {
+    return { issues: issuesOf(read.error, "manifest") };
+  }
+  const broken = rulesBroken(read.data, id);
+  if (broken.length > 0) {
+    return { issues: broken };
+  }
+  if (encoder.encode(JSON.stringify(read.data)).byteLength > manifestMaxBytes) {
+    return { issues: [issues.manifestTooLarge] };
+  }
+  return { manifest: read.data };
+};
+
+type VersionAction =
+  | "connector.version.proposed"
+  | "connector.version.approved"
+  | "connector.version.withdrawn";
+
+/** Records `person`'s refused `action`, and throws `refusal`. */
+const refuse = async (
+  env: Env,
+  person: ConnectionPerson,
+  action: VersionAction,
+  detail: Record<string, AuditDetailValue>,
+  refusal: Error & { code: string }
+): Promise<never> => {
+  await auditRefusal(env, person, action, {
+    ...detail,
+    outcome: "refused",
+    reason: refusal.code,
+  });
+  throw refusal;
+};
+
+/**
+ * A row's values by column, as the select of an `INSERT … SELECT` into
+ * `table`: drizzle names the table's columns in their order, so the values
+ * follow that order, each taken by its column's name, and every column
+ * has one.
+ */
+const inColumnOrder = <Table extends SQLiteTable>(
+  table: Table,
+  values: Record<keyof Table["$inferInsert"], SQL>
+): SQL => {
+  const byColumn = new Map<string, SQL>(Object.entries(values));
+  return sql.join(
+    Object.keys(getTableColumns(table)).map((column) => {
+      const value = byColumn.get(column);
+      if (value === undefined) {
+        throw new Error(`Expected a value for ${column}`);
+      }
+      return value;
+    }),
+    sql`, `
+  );
+};
+
+/** The number connector `id`'s next version takes: one above its highest. */
+const nextNumberOf = (id: string): SQL =>
+  sql`(SELECT COALESCE(MAX(${connectorVersions.number}), 0) + 1 FROM ${connectorVersions} WHERE ${connectorVersions.connector} = ${id})`;
+
+/** The number of connector `id`'s live version, as a value: null for none. */
+const liveNumberOf = (id: string): SQL =>
+  sql`(SELECT ${connectorVersions.number} FROM ${clientConnectors} JOIN ${connectorVersions} ON ${connectorVersions.id} = ${clientConnectors.liveVersion} WHERE ${clientConnectors.id} = ${id})`;
+
+/** Connector `id`'s live version, as a value: null while it has none. */
+const liveVersionOf = (id: string): SQL =>
+  sql`(SELECT ${clientConnectors.liveVersion} FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id})`;
+
+/** Whether connector `id` is at revision `revision`. */
+const isAtRevision = (id: string, revision: number): SQL =>
+  sql`(SELECT ${clientConnectors.revision} FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id}) = ${revision}`;
+
+/**
+ * What an act records it was made from, read before its writes: the
+ * version's status (`was`), and the number of the live version (`live`,
+ * null for none).
+ */
+const madeFrom = (id: string): Record<string, SQL> => ({
+  was: sql`${connectorVersions.status}`,
+  live: liveNumberOf(id),
+});
+
+/**
+ * Whether an act from a page at revision `revision`, not made now, was
+ * made already: its outcome holds (`outcomeHolds`), read in the same
+ * statement as the connector's revision now (`now`), and at most one act
+ * happened since the page. With none since, the act changed nothing, from
+ * a state that already had its outcome. With one since, that one gave it
+ * its outcome, so it was this act or one exactly like it: an approval
+ * sets the live version, and a withdrawal clears it and touches no other
+ * version's status, so an act on another version leaves this act's
+ * outcome as the page showed it, where it held already. Two or more since:
+ * the act is stale.
+ */
+const isRetry = (
+  now: number | undefined,
+  revision: number,
+  outcomeHolds: boolean
+): boolean =>
+  now !== undefined &&
+  outcomeHolds &&
+  (now === revision || now === revision + 1);
+
+/**
+ * Keeps a version of client connector `id` that a builder or an admin
+ * proposes: core built `code` from its draft. Connect checks the person
+ * first, then the code before it loads it (no import as it runs, within a
+ * D1 row), then reads its manifest in an isolate that reaches nothing and
+ * holds it to v1's rules (`rulesBroken`), refusing each problem with an
+ * issue that says what to change. Its hash is computed here. The
+ * connector is written with its first version, and the version as
+ * proposed, numbered one above its connector's highest in the same
+ * statement, with its event. The version, its number, its hash and its
+ * status.
+ *
+ * One rule for the same code proposed again: each version has one
+ * proposer. The same person gets that version back, whatever it is now
+ * (a retry after a lost answer, or the same build again), with no second
+ * event. Anyone else is refused (`connection.connector_version_exists`,
+ * with its number): that version is there to approve, and the proposer
+ * alone may take it back.
+ */
+export const proposeConnectorVersion = async (
+  env: Env,
+  request: unknown
+): Promise<ProposedConnectorVersion> => {
+  const { person, id, code, compiler } = connectionErrors.parse(
+    "connection.invalid",
+    proposeConnectorVersionSchema,
+    request
+  );
+  const action = "connector.version.proposed";
+  const detail = { connector: id };
+  if (!canBuild(person.role)) {
+    return await refuse(
+      env,
+      person,
+      action,
+      detail,
+      roleErrors.create("role.forbidden")
+    );
+  }
+  if (!clientConnectorsRun(env)) {
+    return await refuse(
+      env,
+      person,
+      action,
+      detail,
+      connectionErrors.create("connection.client_connectors_unavailable")
+    );
+  }
+  const invalid = async (found: string[]): Promise<never> =>
+    await refuse(
+      env,
+      person,
+      action,
+      detail,
+      connectionErrors.create("connection.invalid", { issues: found })
+    );
+  // Before its code runs at all.
+  const inCode = codeIssues(code);
+  if (inCode.length > 0) {
+    return await invalid(inCode);
+  }
+  const read = manifestOrIssues(await manifestIn(env.LOADER, code), id);
+  if ("issues" in read) {
+    return await invalid(read.issues);
+  }
+  const codeSha256 = await sha256Hex(code);
+  const version = releaseNamed(id, codeSha256);
+  const db = drizzle(env.DB);
+  const isNew = sql`NOT EXISTS (SELECT 1 FROM ${connectorVersions} WHERE ${connectorVersions.id} = ${version})`;
+  const recorded = await recordEventIf(
+    env,
+    connectionEvent(person, action, undefined, {
+      ...detail,
+      version,
+      codeSha256,
+      compiler,
+      outcome: "ok",
+    }),
+    // Counted before the insert, in its transaction: the number it takes.
+    { from: oneRow, where: isNew, counted: { number: nextNumberOf(id) } },
+    [
+      // Written once (0056's triggers refuse a second row of its ID, even
+      // one that would be ignored): only with a new version, and only when
+      // it isn't there yet.
+      db.insert(clientConnectors).select(
+        sql`SELECT ${inColumnOrder(clientConnectors, {
+          id: sql`${id}`,
+          liveVersion: sql`NULL`,
+          revision: sql`0`,
+        })} WHERE ${isNew} AND NOT EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id})`
+      ),
+      db.insert(connectorVersions).select(
+        sql`SELECT ${inColumnOrder(connectorVersions, {
+          id: sql`${version}`,
+          connector: sql`${id}`,
+          source: sql`NULL`,
+          code: sql`${code}`,
+          manifest: sql`${JSON.stringify(read.manifest)}`,
+          provenance: sql`${JSON.stringify({ from: "client", compiler })}`,
+          number: nextNumberOf(id),
+          status: sql`'proposed'`,
+          codeSha256: sql`${codeSha256}`,
+          approvedBy: sql`NULL`,
+          approvedAt: sql`NULL`,
+          createdBy: sql`${person.userId}`,
+          createdAt: sql`${Date.now()}`,
+        })} WHERE ${isNew}`
+      ),
+    ]
+  );
+  // A version's number, hash and proposer never change; its status does.
+  const [kept] = await db
+    .select({
+      number: connectorVersions.number,
+      status: connectorVersions.status,
+      codeSha256: connectorVersions.codeSha256,
+      createdBy: connectorVersions.createdBy,
+    })
+    .from(connectorVersions)
+    .where(eq(connectorVersions.id, version));
+  if (
+    kept?.number === null ||
+    kept?.number === undefined ||
+    kept.status === null
+  ) {
+    throw new Error("Expected the proposed version to be kept");
+  }
+  // Another code whose hash starts with the same 16 digits: not this one.
+  if (kept.codeSha256 !== codeSha256) {
+    return await invalid([issues.hashClash]);
+  }
+  if (!recorded && kept.createdBy !== person.userId) {
+    return await refuse(
+      env,
+      person,
+      action,
+      { ...detail, version, number: kept.number },
+      connectionErrors.create("connection.connector_version_exists", {
+        number: kept.number,
+      })
+    );
+  }
+  return {
+    id: version,
+    number: kept.number,
+    codeSha256,
+    status: kept.status,
+  };
+};
+
+/**
+ * Approves version `number` of client connector `id`, for an admin, and
+ * makes it the connector's live version, all in one transaction with its
+ * event: any version of the connector but the live one, proposed,
+ * approved before (an older one, to go back to it) or withdrawn, while
+ * its code is still the code whose full hash the admin was shown, and the
+ * connector is still at the revision their page showed. The version live
+ * before stays approved, superseded. Its event names who proposed it
+ * beside who approved it, and what it was approved from (`madeFrom`).
+ * The same approval retried after its answer was lost is done, with no
+ * second event (`isRetry`).
+ *
+ * An admin may approve a version they proposed themselves: a company may
+ * have one admin. To refuse it, add `ne(connectorVersions.createdBy,
+ * person.userId)` to `approvable`; that one condition is the whole rule.
+ */
+export const approveConnectorVersion = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { person, id, number, codeSha256, revision } = connectionErrors.parse(
+    "connection.invalid",
+    approveConnectorVersionSchema,
+    request
+  );
+  const action = "connector.version.approved";
+  const detail = { connector: id, number, revision };
+  // Before anything is read.
+  if (!isAdmin(person.role)) {
+    return await refuse(
+      env,
+      person,
+      action,
+      detail,
+      roleErrors.create("role.forbidden")
+    );
+  }
+  if (!clientConnectorsRun(env)) {
+    return await refuse(
+      env,
+      person,
+      action,
+      detail,
+      connectionErrors.create("connection.client_connectors_unavailable")
+    );
+  }
+  const version = releaseNamed(id, codeSha256);
+  const named = and(
+    eq(connectorVersions.id, version),
+    eq(connectorVersions.connector, id),
+    eq(connectorVersions.number, number),
+    eq(connectorVersions.codeSha256, codeSha256)
+  );
+  const approvable = and(
+    named,
+    sql`${connectorVersions.id} IS NOT ${liveVersionOf(id)}`,
+    isAtRevision(id, revision)
+  );
+  if (named === undefined || approvable === undefined) {
+    throw new Error("Expected a condition");
+  }
+  const db = drizzle(env.DB);
+  const recorded = await recordEventIf(
+    env,
+    connectionEvent(person, action, undefined, {
+      ...detail,
+      version,
+      codeSha256,
+      outcome: "ok",
+    }),
+    {
+      from: connectorVersions,
+      where: approvable,
+      // Read before the writes: who proposed it, and what it was
+      // approved from.
+      counted: {
+        proposedBy: sql`${connectorVersions.createdBy}`,
+        ...madeFrom(id),
+      },
+    },
+    // Both writes go by whether the approval was recorded: the first
+    // changes what `approvable` reads.
+    (approved) => [
+      // The status first: a live version is an approved one (0056's
+      // triggers). Then the connector, by one revision.
+      db
+        .update(connectorVersions)
+        .set({
+          status: "approved",
+          approvedBy: person.userId,
+          approvedAt: new Date(),
+        })
+        .where(and(eq(connectorVersions.id, version), approved)),
+      db
+        .update(clientConnectors)
+        .set({
+          liveVersion: version,
+          revision: sql`${clientConnectors.revision} + 1`,
+        })
+        .where(and(eq(clientConnectors.id, id), approved)),
+    ]
+  );
+  if (recorded) {
+    return;
+  }
+  // One statement: the connector's revision and whether this version is
+  // live, as one state.
+  const [now] = await db
+    .select({ revision: clientConnectors.revision })
+    .from(clientConnectors)
+    .innerJoin(
+      connectorVersions,
+      eq(connectorVersions.id, clientConnectors.liveVersion)
+    )
+    .where(and(eq(clientConnectors.id, id), named));
+  if (!isRetry(now?.revision, revision, now !== undefined)) {
+    await refuse(
+      env,
+      person,
+      action,
+      detail,
+      connectionErrors.create("connection.connector_version_stale")
+    );
+  }
+};
+
+/**
+ * Withdraws version `number` of client connector `id`: a proposed one,
+ * for whoever proposed it or an admin; an approved one, for an admin;
+ * while the connector is at the revision the person's page showed.
+ * Withdrawing the live version leaves the connector with none until an
+ * admin approves one: nothing falls back to an older one, which may be
+ * what was wrong. All in one transaction with its event, which records
+ * what it was withdrawn from (`madeFrom`). The same withdrawal retried
+ * after its answer was lost is done, with no second event (`isRetry`).
+ */
+export const withdrawConnectorVersion = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { person, id, number, revision } = connectionErrors.parse(
+    "connection.invalid",
+    withdrawConnectorVersionSchema,
+    request
+  );
+  const action = "connector.version.withdrawn";
+  const detail = { connector: id, number, revision };
+  if (!canBuild(person.role)) {
+    return await refuse(
+      env,
+      person,
+      action,
+      detail,
+      roleErrors.create("role.forbidden")
+    );
+  }
+  if (!clientConnectorsRun(env)) {
+    return await refuse(
+      env,
+      person,
+      action,
+      detail,
+      connectionErrors.create("connection.client_connectors_unavailable")
+    );
+  }
+  const admin = isAdmin(person.role);
+  const numbered = and(
+    eq(connectorVersions.connector, id),
+    eq(connectorVersions.number, number)
+  );
+  const withdrawable = and(
+    numbered,
+    isAtRevision(id, revision),
+    admin
+      ? inArray(connectorVersions.status, ["proposed", "approved"])
+      : and(
+          eq(connectorVersions.status, "proposed"),
+          eq(connectorVersions.createdBy, person.userId)
+        )
+  );
+  if (numbered === undefined || withdrawable === undefined) {
+    throw new Error("Expected a condition");
+  }
+  const db = drizzle(env.DB);
+  const versionId = sql`(SELECT ${connectorVersions.id} FROM ${connectorVersions} WHERE ${numbered})`;
+  const recorded = await recordEventIf(
+    env,
+    connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
+    {
+      from: connectorVersions,
+      where: withdrawable,
+      // Read before the writes.
+      counted: { version: sql`${connectorVersions.id}`, ...madeFrom(id) },
+    },
+    // Both writes go by whether the withdrawal was recorded.
+    (withdrawn) => [
+      // The connector first, by one revision, its pointer cleared if it
+      // is this version: a live version is an approved one (0056's
+      // triggers). Then the status.
+      db
+        .update(clientConnectors)
+        .set({
+          liveVersion: sql`CASE WHEN ${clientConnectors.liveVersion} = ${versionId} THEN NULL ELSE ${clientConnectors.liveVersion} END`,
+          revision: sql`${clientConnectors.revision} + 1`,
+        })
+        .where(and(eq(clientConnectors.id, id), withdrawn)),
+      db
+        .update(connectorVersions)
+        .set({ status: "withdrawn" })
+        .where(and(numbered, withdrawn)),
+    ]
+  );
+  if (recorded) {
+    return;
+  }
+  // One statement: the version and its connector's revision, as one state.
+  const [row] = await db
+    .select({
+      status: connectorVersions.status,
+      createdBy: connectorVersions.createdBy,
+      revision: clientConnectors.revision,
+    })
+    .from(connectorVersions)
+    .innerJoin(
+      clientConnectors,
+      eq(clientConnectors.id, connectorVersions.connector)
+    )
+    .where(numbered);
+  // Not theirs to withdraw, whatever its status now.
+  if (
+    row !== undefined &&
+    !admin &&
+    (row.createdBy !== person.userId || row.status === "approved")
+  ) {
+    await refuse(
+      env,
+      person,
+      action,
+      detail,
+      roleErrors.create("role.forbidden")
+    );
+  }
+  if (!isRetry(row?.revision, revision, row?.status === "withdrawn")) {
+    await refuse(
+      env,
+      person,
+      action,
+      detail,
+      connectionErrors.create("connection.connector_version_stale")
+    );
+  }
+};

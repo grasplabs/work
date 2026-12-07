@@ -7,19 +7,21 @@ import {
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
+import { eraseIndexOf } from "../src/declared-syncs.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { callTool, toolError } from "./tool-calls.ts";
 
 // A sync a release's connector declares, served as its events are and
 // marked as one: Pipedrive's deals (fixtures/pipedrive/deals-sync.ts),
@@ -122,6 +124,25 @@ const { sent } = fakeInternet((_request, url) => {
       ?.groups?.id;
     if (file !== undefined) {
       return Response.redirect(`https://${notesStorage}/${file}`, 302);
+    }
+    // Pipeline 9 was deleted, and 8 too, which the app answers without
+    // saying more.
+    if (url.pathname === "/api/v2/pipelines/9/deals") {
+      return Response.json({ error: { code: "deleted" } }, { status: 410 });
+    }
+    if (url.pathname === "/api/v2/pipelines/8/deals") {
+      return new Response(null, { status: 410 });
+    }
+    // A change feed's token: the app has forgotten `forgotten`, fails on
+    // `broken`, and answers any other with the next.
+    const token = url.searchParams.get("token");
+    if (url.pathname.endsWith("/changes") && token !== null) {
+      if (token === "forgotten") {
+        return new Response(null, { status: 410 });
+      }
+      return token === "broken"
+        ? new Response(null, { status: 500 })
+        : Response.json({ token: `after-${token}` });
     }
     return Response.json(
       url.pathname === "/api/v2/users/me"
@@ -411,6 +432,81 @@ describe("a declared sync", () => {
   });
 });
 
+// A vendor's answer that what was asked for is gone for good (HTTP 410),
+// as connector code sees it through the SDK's `api`: a code of its own,
+// apart from not found and from any other failure, so a sync can start
+// over on it, which the runtime never does by itself.
+describe("a vendor's answer that something is gone", () => {
+  it("fails a tool's call as gone, naming the vendor's own code if it gave one", async () => {
+    const person = someone("admin");
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider: "sample-deals",
+      scope: "shared",
+      key: "a-deals-key",
+    });
+    const listed = async (pipeline: string) =>
+      await toolError(
+        callTool(
+          { id: connectionId, person },
+          "pipelines.deals.list",
+          { pipeline },
+          { resource: pipeline }
+        )
+      );
+    expect({
+      named: await listed("9"),
+      plain: await listed("8"),
+    }).toStrictEqual({
+      named: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item (deleted)",
+        },
+      },
+      plain: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item",
+        },
+      },
+    });
+  });
+
+  it("lets a sync start over when its checkpoint's token is gone, and fail the page on any other failure", async () => {
+    const id = await crmConnected();
+    const feed = {
+      id,
+      connector: "sample-deals",
+      sync: "pipeline.feed",
+      place: "7",
+    };
+    const answerTo = async (checkpoint: string) => {
+      try {
+        const { cursor } = syncPollResultSchemaOf({
+          mode: "changes",
+          cursor: checkpoint,
+        }).parse(await pollSync(feed, "changes", checkpoint));
+        return cursor;
+      } catch (error) {
+        if (error instanceof McpError) {
+          return error.refusal;
+        }
+        throw error;
+      }
+    };
+    expect({
+      known: await answerTo("first"),
+      forgotten: await answerTo("forgotten"),
+      broken: await answerTo("broken"),
+    }).toStrictEqual({
+      known: "after-first",
+      forgotten: { code: -32_603, data: { code: "restart" } },
+      broken: { code: -32_603, data: { code: "failed" } },
+    });
+  });
+});
+
 // A sync of Brain items' content (declared-syncs.ts `readSyncContent`),
 // read for core by ID: the sample CRM's notes of a pipeline. The ways it
 // can go wrong first: content read for a note the sync never listed, or
@@ -423,15 +519,15 @@ const notes = "sample-deals/pipeline.notes";
 
 /**
  * Has connection `id`'s notes of pipeline `place` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`,
- * through its own stage and commit, as the listing's one page read there
- * would, once core took it.
+ * trigger's listener has core make its source, and its index hold `ids`
+ * for that source, through its own stage and commit, as the listing's one
+ * page read there would, once core took it. The source's ID.
  */
 const listed = async (
   id: string,
   place: string,
   ids: readonly string[]
-): Promise<void> => {
+): Promise<string> => {
   const now = new Date();
   await drizzle(env.DB)
     .insert(eventSources)
@@ -445,9 +541,25 @@ const listed = async (
       updatedAt: now,
     })
     .onConflictDoNothing();
+  // The source listened for there, made now or before.
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, id),
+        eq(eventSources.type, notes),
+        eq(eventSources.resource, place)
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
   const index = syncIndex(env, { connectionId: id, feed: notes, place });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
+    source: source.id,
     stream: "listing",
     from: at.checkpoint,
     after: at.after,
@@ -463,6 +575,7 @@ const listed = async (
     throw new Error(`Not staged: ${staged.outcome}`);
   }
   await index.commit(staged.pageId);
+  return source.id;
 };
 
 /** What connect answers core's read of `ids` of `type` in `place`, or the code it refused with. */
@@ -492,6 +605,39 @@ const noteRequests = (): string[] =>
     .map(({ host: to, path }) => `${to}${path}`);
 
 describe("a sync of Brain items' content", () => {
+  it("reads nothing for a source whose index was erased as it stopped, and for one picked again at the place only what that one listed", async () => {
+    const id = await crmConnected();
+    const first = await listed(id, "7", ["a", "b"]);
+    const before = noteRequests().length;
+    // Stopping: its index erased first, its row not yet gone.
+    await eraseIndexOf(env, {
+      id: first,
+      connectionId: id,
+      type: notes,
+      resource: "7",
+    });
+    const stopping = await contentOf(id, ["a", "b"]);
+    // Stopped, then picked again: another source at the place, which
+    // listed only b.
+    await drizzle(env.DB)
+      .delete(eventSources)
+      .where(eq(eventSources.id, first));
+    await listed(id, "7", ["b"]);
+    const again = await contentOf(id, ["a", "b"]);
+    expect({
+      stopping,
+      again,
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      stopping: "sync.not_found",
+      again: {
+        contents: [{ id: "b", content: { type: "text", text: "Note b" } }],
+        notHeld: ["a"],
+      },
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/b`],
+    });
+  });
+
   it("reads the notes the sync listed, by item in their pipeline, and a file through its redirect to the app's storage", async () => {
     const id = await crmConnected();
     await listed(id, "7", ["a", "file-1"]);
