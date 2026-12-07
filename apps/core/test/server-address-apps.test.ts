@@ -5,6 +5,7 @@ import { z } from "zod";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { sampleHostControlUrl, sampleHostDomain } from "./sample-host-fake.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -16,7 +17,8 @@ import { testBinding } from "./test-env.ts";
 // connect checks against the template and seals with the key. The ways it
 // can fail, which these start from: the key sent to a server other than the
 // one given; a host that isn't a server's name (an IP address, a port, a
-// path) taken, or refused in words that don't say what to enter; a member
+// path, a scheme) taken, or refused in words that don't say what to enter;
+// the deployment's own address, or its Apps', taken for a server; a member
 // naming a server the company's key goes to; and a host passed for what
 // takes none (a connector's key).
 
@@ -92,8 +94,8 @@ describe("an app at a server of the company's own", () => {
         provider: app,
         scope: "shared",
         key,
-        // As a person may paste it: an address with its scheme, in capitals.
-        hosts: { "{host}": `https://${host.toUpperCase()}` },
+        // As a person may type it: in capitals.
+        hosts: { "{host}": host.toUpperCase() },
         returnTo: `/connectors/native:${app}`,
       });
       const connectionId =
@@ -184,12 +186,20 @@ describe("an app at a server of the company's own", () => {
       const sent = await sentFrom();
       const admin = await signedInApi(idp, "admin");
       const host = server();
+      const ownHost = new URL(clientOrigin).hostname;
       const given = [
         "10.0.0.8",
         `${host}:8443`,
+        `https://${host}`,
         `https://${host}/v1`,
         `http://${host}`,
         "erp.localhost",
+        // The deployment's own address, a name under it, and one under
+        // the domain its Apps are served from: only core knows them.
+        ownHost,
+        `erp.${ownHost}`,
+        // `testAppsOrigin`'s domain.
+        "erp.graspusercontent.test",
       ];
       const ends = [];
       for (const address of given) {

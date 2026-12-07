@@ -135,6 +135,7 @@ describe("the catalog", () => {
       ["native", "sample-host", "Sample host app"],
       ["native", "sample-places", "Sample places"],
       ["native", "sample-relay", "Sample relay"],
+      ["native", "sample-books", "Sample books app"],
       ["native", "sample-cookie", "Sample cookie ERP"],
       ["native", "sample-cookie-expiry", "Sample cookie ERP with an expiry"],
       ["native", "sample-login-host", "Sample login app on a host of its own"],
@@ -203,6 +204,7 @@ describe("the catalog", () => {
       ["sample-host", null, undefined, "Other"],
       ["sample-places", null, undefined, "Other"],
       ["sample-relay", null, undefined, "Other"],
+      ["sample-books", null, undefined, "Other"],
       ["sample-cookie", null, undefined, "Other"],
       ["sample-cookie-expiry", null, undefined, "Other"],
       ["sample-login-host", null, undefined, "Other"],
@@ -248,6 +250,7 @@ describe("the catalog", () => {
       ["sample-host", undefined],
       ["sample-places", undefined],
       ["sample-relay", undefined],
+      ["sample-books", undefined],
       ["sample-cookie", undefined],
       ["sample-cookie-expiry", undefined],
       ["sample-login-host", undefined],
@@ -274,7 +277,12 @@ describe("the catalog", () => {
 
   it("lists an app that signs in with a key or a login with each of its host templates, one at a whole host for the company alone, and none that signs in with OAuth and is no suite", async () => {
     const { entries } = await exports.default.catalog();
-    const typed = new Set(["sample-key", "sample-host", "sample-login-host"]);
+    const typed = new Set([
+      "sample-key",
+      "sample-books",
+      "sample-host",
+      "sample-login-host",
+    ]);
     expect(
       entries
         .filter(({ id }) => typed.has(id))
@@ -287,6 +295,20 @@ describe("the catalog", () => {
         }))
         .toSorted((one, other) => one.id.localeCompare(other.id))
     ).toStrictEqual([
+      // Its account names no address to prove someone's own: the
+      // company's alone, as a login's.
+      {
+        id: "sample-books",
+        auth: "key",
+        login: false,
+        hosts: [
+          {
+            template: "{company}.sample-books.test",
+            under: "sample-books.test",
+          },
+        ],
+        sharedOnly: true,
+      },
       {
         id: "sample-host",
         auth: "key",
@@ -341,6 +363,7 @@ describe("the catalog", () => {
       ["sample-host", "key"],
       ["sample-places", "key"],
       ["sample-relay", "key"],
+      ["sample-books", "key"],
       ["sample-cookie", "key"],
       ["sample-cookie-expiry", "key"],
       ["sample-login-host", "key"],
@@ -400,7 +423,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(14);
+    expect(counts).toHaveLength(15);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 
@@ -428,7 +451,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 18]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 19]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -441,7 +464,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 18,
+      entries: 19,
       readPastCap: false,
       readAll: false,
     });

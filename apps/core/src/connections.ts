@@ -14,6 +14,7 @@ import type {
   AgentWake,
   OwnAgentsUsage,
 } from "@grasp-os/shared/agents";
+import { isUnderAppsDomain } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
 import { deploymentConfig } from "@grasp-os/shared/config";
 import {
@@ -280,6 +281,28 @@ const connectWithKeyRequestSchema = z
   })
   .refine(({ key, fields }) => (key === undefined) !== (fields === undefined));
 type ConnectWithKeyRequest = Parameters<ConnectionsApi["connectWithKey"]>[0];
+
+/**
+ * Whether `host`, as typed for an app's own server, is this deployment's:
+ * its own address or a name under it, or under the domain its Apps are
+ * served from. Only core knows them; connect refuses the platform's own
+ * zones, and everything else a vendor's server can't be, for every
+ * deployment alike (runtime's connector/hosts.ts). A typed host is ASCII
+ * as connect takes it, so compared in lower case.
+ */
+const isOwnHost = (
+  env: Pick<Env, "APPS_ORIGIN">,
+  origin: string,
+  host: string
+): boolean => {
+  const name = host.toLowerCase();
+  const own = new URL(origin).hostname;
+  return (
+    name === own ||
+    name.endsWith(`.${own}`) ||
+    (env.APPS_ORIGIN !== undefined && isUnderAppsDomain(env.APPS_ORIGIN, name))
+  );
+};
 
 /**
  * The person as connect needs them: who, their role, and the accounts they
@@ -952,6 +975,14 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       (source === "native" && isSuiteProvider(provider))
     ) {
       throw connectionErrors.create("connection.invalid");
+    }
+    if (
+      hosts !== undefined &&
+      Object.values(hosts).some((host) =>
+        isOwnHost(this.#env, config.origin, host)
+      )
+    ) {
+      throw connectionErrors.create("connection.host_invalid");
     }
     await requireListed(this.#env, source, provider);
     await requireOffered(this.#env, person, { source, id: provider, scope });

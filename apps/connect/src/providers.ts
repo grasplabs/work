@@ -636,7 +636,11 @@ export const appProvider = ({
       account: async (key, _owner, send, given) =>
         await accountAt(signIn.account, credential(key), send, given),
       hostTemplates: templates,
-      ...(sharedOnly ? { sharedOnly } : {}),
+      // An account whose lookup names no address can't be proved a
+      // person's own (`keepAccount`): the company's alone, as a login's.
+      ...(sharedOnly || signIn.account.email === undefined
+        ? { sharedOnly: true }
+        : {}),
     };
   }
   const { account, idToken, tenant } = signIn;

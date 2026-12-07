@@ -46,7 +46,7 @@ import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
-import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
+import { canConnect, canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import { connectionLabel } from "./integrations.ts";
@@ -239,13 +239,24 @@ const ConsentRecord = ({ connection }: { connection: ListedConnection }) => {
 };
 
 /**
- * What a connection whose access ran out says to someone who can't
- * reconnect it: why not, and who can, if anyone. `known` is whether its
- * provider is one this release starts a flow for, and `offered` whether
- * the organization offers it: core refuses to start a flow for one it
- * doesn't, whoever asks.
+ * What a connection whose access ran out says to someone who can't sign
+ * in to it again here: why not, and what to do. `known` is whether its
+ * provider is one this release starts a flow for, `offered` whether the
+ * organization offers it (core refuses to start a flow for one it
+ * doesn't, whoever asks), and `connectsAnew` whether this person may
+ * disconnect it and connect the app again, as one at an address of the
+ * company's own is, until signing in again shows its address.
  */
-const ranOutText = (known: boolean, offered: boolean): string => {
+const ranOutText = (
+  known: boolean,
+  offered: boolean,
+  connectsAnew: boolean
+): string => {
+  if (!known && connectsAnew) {
+    return i18n._(
+      msg`Its access ran out. Disconnect it, then connect the app again.`
+    );
+  }
   if (!known) {
     return i18n._(msg`Its access ran out, and it can't be reconnected here.`);
   }
@@ -602,7 +613,9 @@ export const ConnectionsAccess = ({
               <RowAlert variant="warning">
                 {ranOutText(
                   signsInAgainHere(connection, integration),
-                  integration.offered
+                  integration.offered,
+                  mayDisconnect(connection, identity) &&
+                    canConnect(integration, identity)
                 )}
               </RowAlert>
             ) : null}

@@ -10001,6 +10001,10 @@ msgstr "Ihr Zugriff ist abgelaufen. Ein Admin muss diesen Konnektor erneut anbie
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "Ihr Zugriff ist abgelaufen. Ein Admin Ihrer Organisation kann sie neu verbinden."
 
+#: src/connections/connection-list.tsx
+msgid "Its access ran out. Disconnect it, then connect the app again."
+msgstr "Ihr Zugriff ist abgelaufen. Trennen Sie die Verbindung und verbinden Sie die App dann erneut."
+
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
 msgstr "Der Zugang ist abgelaufen. Melde dich erneut an, damit es weiter funktioniert."
@@ -13228,6 +13232,10 @@ msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die ers
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboarding-Interview"
+
+#: src/connections/connection-tools.tsx
+msgid "Once {account} is connected again, choose what Grasp may do with it."
+msgstr "Sobald {account} wieder verbunden ist, wählen Sie, was Grasp damit tun darf."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"

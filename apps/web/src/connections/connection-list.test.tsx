@@ -224,6 +224,28 @@ describe("a connection whose access ran out", () => {
       adminConnection: "Its access ran out, and it can't be reconnected here.",
     });
   });
+
+  it("tells the owner of one at an address of the company's own to disconnect it and connect the app again, never to wait for an admin", async () => {
+    const expired = connection({
+      source: "native",
+      provider: "books",
+      name: "books",
+      status: "needs_reauth",
+      accountName: "books-1",
+    });
+    await showing(expired, {
+      ...integrationOf([expired]),
+      key: "native:books",
+      source: "native",
+      id: "books",
+      name: "Books",
+      auth: "key",
+      hosts: [{ template: "{company}.books.test", under: "books.test" }],
+    });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Its access ran out. Disconnect it, then connect the app again."
+    );
+  });
 });
 
 const quoted = async (

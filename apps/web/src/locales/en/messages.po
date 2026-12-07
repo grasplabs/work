@@ -10001,6 +10001,10 @@ msgstr "Its access ran out. An admin must offer this connector again before it c
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "Its access ran out. An admin of your organization can reconnect it."
 
+#: src/connections/connection-list.tsx
+msgid "Its access ran out. Disconnect it, then connect the app again."
+msgstr "Its access ran out. Disconnect it, then connect the app again."
+
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
 msgstr "Its access ran out. Sign in again to keep it working."
@@ -13228,6 +13232,10 @@ msgstr "Onboard a new hire: laptop, accounts and a first-week plan."
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboarding interview"
+
+#: src/connections/connection-tools.tsx
+msgid "Once {account} is connected again, choose what Grasp may do with it."
+msgstr "Once {account} is connected again, choose what Grasp may do with it."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"

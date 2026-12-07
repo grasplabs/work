@@ -517,6 +517,7 @@ const KeyFields = ({
   fields,
   values,
   disabled,
+  ready = true,
   onChange,
   onSubmit,
   children,
@@ -525,6 +526,12 @@ const KeyFields = ({
   fields: readonly ToolkitKeyField[];
   values: Readonly<Record<string, string>>;
   disabled: boolean;
+  /**
+   * Whether everything else the form asks for is filled in: an app's
+   * hosts, which the browser takes as filled with spaces alone.
+   * @default true
+   */
+  ready?: boolean;
   onChange: (name: string, value: string) => void;
   onSubmit?: () => void;
   /** What the form asks for before the fields: an app's hosts. */
@@ -537,7 +544,7 @@ const KeyFields = ({
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) {
+        if (!disabled && ready) {
           onSubmit?.();
         }
       }}
@@ -903,6 +910,7 @@ const NativeConnect = ({
           onSubmit={() => {
             void start();
           }}
+          ready={hostsReady}
           values={values}
         >
           {hostFields}

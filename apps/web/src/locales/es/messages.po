@@ -10001,6 +10001,10 @@ msgstr "Su acceso caducó. Un administrador debe volver a ofrecer este conector 
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "Su acceso caducó. Un administrador de tu organización puede volver a conectarla."
 
+#: src/connections/connection-list.tsx
+msgid "Its access ran out. Disconnect it, then connect the app again."
+msgstr "Su acceso caducó. Desconéctala y vuelve a conectar la aplicación."
+
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
 msgstr "Su acceso caducó. Vuelve a iniciar sesión para que siga funcionando."
@@ -13228,6 +13232,10 @@ msgstr "Incorporar a una nueva persona: portátil, cuentas y un plan para la pri
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Entrevista de incorporación"
+
+#: src/connections/connection-tools.tsx
+msgid "Once {account} is connected again, choose what Grasp may do with it."
+msgstr "Cuando {account} vuelva a estar conectada, elige qué puede hacer Grasp con ella."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"

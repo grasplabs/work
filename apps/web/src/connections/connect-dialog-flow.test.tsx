@@ -563,6 +563,43 @@ describe("connecting an app that signs in with a login", () => {
     });
   });
 
+  it("connects on Enter at a server of the company's own only once its address is typed, not while it is spaces alone", async () => {
+    const [atServer] = integrationsOf(
+      [{ ...erpEntry, hosts: [{ template: "{host}", under: null }] }],
+      []
+    );
+    const asked: unknown[] = [];
+    await opened(atServer, {
+      connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+        asked.push(request);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    await type(field("Server address"), "   ");
+    await fillIn();
+    await enter(field("userName"));
+    const blank = asked.length;
+    await type(field("Server address"), "erp.acme.test");
+    await enter(field("userName"));
+    expect({ blank, asked }).toStrictEqual({
+      blank: 0,
+      asked: [
+        {
+          source: "native",
+          provider: "erp",
+          scope: "shared",
+          fields: {
+            userName: "erp-user",
+            password,
+            tenantKey: "tenant-secret",
+          },
+          hosts: { "{host}": "erp.acme.test" },
+          returnTo: "/connectors/native:erp",
+        },
+      ],
+    });
+  });
+
   it("is listed as connecting with sign-in details", async () => {
     await opened(erp, {}, admin, "row");
     expect(

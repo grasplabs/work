@@ -10001,6 +10001,10 @@ msgstr "De toegang is verlopen. Een beheerder moet deze connector opnieuw aanbie
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "De toegang is verlopen. Een beheerder van je organisatie kan hem opnieuw koppelen."
 
+#: src/connections/connection-list.tsx
+msgid "Its access ran out. Disconnect it, then connect the app again."
+msgstr "De toegang is verlopen. Ontkoppel hem en koppel de app daarna opnieuw."
+
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
 msgstr "De toegang is verlopen. Meld je opnieuw aan zodat het blijft werken."
@@ -13228,6 +13232,10 @@ msgstr "Een nieuwe collega inwerken: laptop, accounts en een plan voor de eerste
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboardinginterview"
+
+#: src/connections/connection-tools.tsx
+msgid "Once {account} is connected again, choose what Grasp may do with it."
+msgstr "Zodra {account} weer gekoppeld is, kies je wat Grasp ermee mag doen."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"

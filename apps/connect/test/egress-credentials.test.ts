@@ -14,6 +14,10 @@ import {
   fakeCompanyApp,
 } from "./company-app.ts";
 import { auditEvents, outcome, someone } from "./connect.ts";
+import {
+  sampleBooksHeader,
+  sampleBooksTemplate,
+} from "./fixtures/sample-books-connector.ts";
 import { sampleCompanyLoginHost } from "./fixtures/sample-company-connector.ts";
 import {
   sampleHostFilled,
@@ -42,11 +46,15 @@ import { callTool, retryable } from "./tool-calls.ts";
 // CH3  A member points a shared connection's `{host}`, or their own
 //      connection's, at a host of theirs, which receives the key at the
 //      account lookup or on the next call.
-// CH4  A host that isn't one: an address, a port, userinfo, a path, a
-//      trailing dot, a host for a template the connector doesn't have.
+// CH4  A host that isn't one: an address in any notation, a port,
+//      userinfo, a path, a trailing dot, text a URL parser repairs into a
+//      host, a name of the machine's, a private network's, a cloud
+//      metadata service's, a wildcard DNS name, the platform's own, a
+//      host for a template the connector doesn't have, or one that
+//      escapes its template's one label.
 // CH5  A connection pointed at another host without signing in again,
 //      keeping the key it had; the same account at two hosts mistaken
-//      for one connection.
+//      for one connection; two connections' keys and hosts crossed.
 // CH6  Connector code naming a filled host itself, or another, past the
 //      template egress fills.
 // CH7  A token response names the host: one outside the template, an
@@ -61,9 +69,19 @@ const items = [{ id: "item-1", title: "First" }];
 
 /** The hosts an app of each client runs on, each with the key it takes. */
 const erpKey = "erp-key-1";
+/** Another company's server of the app, which takes a key of its own. */
+const otherErp = { host: "erp.globex.test", key: "erp-key-2" };
 /** A host as long as DNS allows: 253 characters. */
 const longErpHost = `${["a", "b", "c"].map((label) => label.repeat(63)).join(".")}.${"d".repeat(56)}.test`;
-const erpHosts = new Set([sampleHostFilled, "erp-2.acme.test", longErpHost]);
+const erpKeys = new Map([
+  [sampleHostFilled, erpKey],
+  ["erp-2.acme.test", erpKey],
+  [longErpHost, erpKey],
+  [otherErp.host, otherErp.key],
+]);
+/** The books app's key, at the company's own name under its domain. */
+const booksKey = "books-key-1";
+const booksHost = "acme.sample-books.test";
 
 /** A host that answers every request with a 429, while a test sets it. */
 let rateLimiting: string | undefined;
@@ -88,12 +106,21 @@ const internet = fakeInternet((request, url) => {
     headers.append("x-key", key);
     return Response.json({ items }, { headers });
   }
-  if (erpHosts.has(url.hostname)) {
-    if (request.headers.get(sampleHostHeader) !== erpKey) {
+  const takes = erpKeys.get(url.hostname);
+  if (takes !== undefined) {
+    if (request.headers.get(sampleHostHeader) !== takes) {
       return json({ message: "Unauthorized" }, 401);
     }
     return url.pathname === "/v1/whoami"
       ? json({ account: { id: "api", name: "API user" } })
+      : json({ items });
+  }
+  if (url.hostname === booksHost) {
+    if (request.headers.get(sampleBooksHeader) !== booksKey) {
+      return json({ message: "Unauthorized" }, 401);
+    }
+    return url.pathname === "/v1/me"
+      ? json({ id: "books-1" })
       : json({ items });
   }
   // The connector's file storage, and every other host: takes anything.
@@ -117,14 +144,25 @@ const listOn = async (
 const connectErp = async (
   person: ConnectionPerson,
   hosts: Record<string, string>,
-  scope: "personal" | "shared" = "shared"
+  scope: "personal" | "shared" = "shared",
+  key = erpKey
 ) =>
   await exports.default.connectWithKey({
     person,
     provider: "sample-host",
     scope,
-    key: erpKey,
+    key,
     hosts,
+  });
+
+/** A shared connection to the books app, at `host`. */
+const connectBooks = async (person: ConnectionPerson, host: string) =>
+  await exports.default.connectWithKey({
+    person,
+    provider: "sample-books",
+    scope: "shared",
+    key: booksKey,
+    hosts: { [sampleBooksTemplate]: host },
   });
 
 describe("a connector's credential", () => {
@@ -253,6 +291,65 @@ describe("a host set per connection", () => {
     ).toMatchObject({ "hosts.host": longErpHost });
   });
 
+  it("is recorded whenever the connection takes a key again, as when it was made", async () => {
+    const admin = someone("admin");
+    const first = await connectErp(admin, { "{host}": "erp-2.acme.test" });
+    // The same account at the same server: its key taken again, in place.
+    const again = await connectErp(admin, { "{host}": "erp-2.acme.test" });
+    const events = await audit.events();
+    expect({
+      same: again.connectionId === first.connectionId,
+      recorded: events
+        .filter(({ action }) => action.startsWith("connection."))
+        .map(({ action, detail }) => [action, detail["hosts.host"]]),
+    }).toStrictEqual({
+      same: true,
+      recorded: [
+        ["connection.connect", "erp-2.acme.test"],
+        ["connection.reconnected", "erp-2.acme.test"],
+      ],
+    });
+  });
+
+  it("records a request refused before anything is sent: one of the company's alone asked for as someone's own, or fields for a key", async () => {
+    const member = someone();
+    const admin = someone("admin");
+    const ends = [
+      await outcome(
+        connectErp(member, { "{host}": sampleHostFilled }, "personal")
+      ),
+      await outcome(
+        exports.default.connectWithKey({
+          person: admin,
+          provider: "sample-host",
+          scope: "shared",
+          fields: { user: "admin" },
+          hosts: { "{host}": sampleHostFilled },
+        })
+      ),
+    ];
+    const events = await audit.events();
+    expect({
+      ends,
+      recorded: events.map(({ action, actor, detail }) => ({
+        action,
+        actor: actor.type === "person" ? actor.userId : actor.type,
+        outcome: detail.outcome,
+        reason: detail.reason,
+      })),
+      sent: internet.sent,
+    }).toStrictEqual({
+      ends: ["connection.invalid", "connection.invalid"],
+      recorded: [member, admin].map(({ userId }) => ({
+        action: "connection.connect",
+        actor: userId,
+        outcome: "refused",
+        reason: "connection.invalid",
+      })),
+      sent: [],
+    });
+  });
+
   it("is never a member's to set: not on a shared connection, nor on their own (CH3)", async () => {
     const member = someone();
     await expect(
@@ -269,17 +366,55 @@ describe("a host set per connection", () => {
     const ends: Record<string, string> = {};
     // Labels of a DNS name's longest, past the 253 characters a name has.
     const tooLong = `${`${"a".repeat(63)}.`.repeat(4)}acme.test`;
-    for (const host of [
+    const refused = [
       tooLong,
-      "10.0.0.1",
       "erp.acme.test:8443",
       "user@erp.acme.test",
       "erp.acme.test/v1",
       "http://erp.acme.test",
       "erp.acme.test.",
-      "localhost",
       "erp.acme.invalid",
-    ]) {
+      // What a URL parser repairs into a host: a scheme, userinfo however
+      // empty, a query, a fragment, a backslash, whitespace inside, an
+      // escape, a port, and a look-alike in Cyrillic it turns to punycode.
+      "https://erp.acme.test",
+      "https:////erp.acme.test",
+      "@erp.acme.test",
+      ":@erp.acme.test",
+      "erp.acme.test?",
+      "erp.acme.test#",
+      "erp.acme.test\\",
+      "erp.ac\tme.test",
+      "erp.ac\nme.test",
+      "erp%2eacme.test",
+      "erp.acme.test:443",
+      "erp.\u0430cme.test",
+      // Addresses, in each notation a parser reads.
+      "10.0.0.1",
+      "2130706433",
+      "0177.0.0.1",
+      "0x7f000001",
+      "[::1]",
+      // The machine's, a private network's, a cloud metadata service's.
+      "localhost",
+      "erp.localhost",
+      "erp.local",
+      "erp.internal",
+      "erp.intranet",
+      "erp.lan",
+      "erp.home.arpa",
+      "erp.corp",
+      "metadata.google.internal",
+      "metadata.goog",
+      // Names a wildcard DNS service answers with the address in them.
+      "169.254.169.254.nip.io",
+      "127.0.0.1.sslip.io",
+      "localtest.me",
+      // The platform's own.
+      "acme.joingrasp.app",
+      "x-acme.graspusercontent.com",
+    ];
+    for (const host of refused) {
       // oxlint-disable-next-line no-await-in-loop -- one attempt after another
       ends[host] = await outcome(connectErp(admin, { "{host}": host }));
     }
@@ -294,15 +429,9 @@ describe("a host set per connection", () => {
       ends[name] = await outcome(connectErp(admin, hosts));
     }
     expect(ends).toStrictEqual({
-      [tooLong]: "connection.host_invalid",
-      "10.0.0.1": "connection.host_invalid",
-      "erp.acme.test:8443": "connection.host_invalid",
-      "user@erp.acme.test": "connection.host_invalid",
-      "erp.acme.test/v1": "connection.host_invalid",
-      "http://erp.acme.test": "connection.host_invalid",
-      "erp.acme.test.": "connection.host_invalid",
-      localhost: "connection.host_invalid",
-      "erp.acme.invalid": "connection.host_invalid",
+      ...Object.fromEntries(
+        refused.map((host) => [host, "connection.host_invalid"])
+      ),
       none: "connection.invalid",
       extra: "connection.invalid",
       other: "connection.invalid",
@@ -361,6 +490,115 @@ describe("a host set per connection", () => {
       "erp.acme.test",
       "erp-2.acme.test",
     ]);
+  });
+
+  it("keeps each connection's key with its own host: two companies' servers, each called with its own key alone (CH5)", async () => {
+    const admin = someone("admin");
+    const acme = await connectErp(admin, { "{host}": sampleHostFilled });
+    const globex = await connectErp(
+      admin,
+      { "{host}": otherErp.host },
+      "shared",
+      otherErp.key
+    );
+    internet.sent.length = 0;
+    const listed: unknown[] = [];
+    for (const { connectionId } of [acme, globex, acme]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call after another
+      const { output } = await listOn(
+        { id: connectionId, person: admin },
+        "boards.items.list"
+      );
+      listed.push(JSON.parse(output));
+    }
+    expect({
+      listed,
+      sent: internet.sent.map(({ host, headers }) => ({
+        host,
+        key: headers[sampleHostHeader],
+      })),
+    }).toStrictEqual({
+      listed: [0, 1, 2].map(() => ({ items, next: null })),
+      sent: [
+        { host: sampleHostFilled, key: erpKey },
+        { host: otherErp.host, key: otherErp.key },
+        { host: sampleHostFilled, key: erpKey },
+      ],
+    });
+  });
+});
+
+describe("a host of one label under the vendor's domain, given with the key", () => {
+  it("is the company's name there: the lookup and every call go to it alone, with the key", async () => {
+    const admin = someone("admin");
+    const { connectionId } = await connectBooks(
+      admin,
+      "Acme.sample-books.test"
+    );
+    const result = await callTool(
+      { id: connectionId, person: admin },
+      "ledgers.list",
+      {}
+    );
+    expect({
+      listed: z.unknown().parse(JSON.parse(result.output)),
+      sent: internet.sent.map(({ host, path, headers }) => ({
+        host,
+        path,
+        key: headers[sampleBooksHeader],
+      })),
+    }).toStrictEqual({
+      listed: { items, next: null },
+      sent: [
+        { host: booksHost, path: "/v1/me", key: booksKey },
+        { host: booksHost, path: "/v1/ledgers", key: booksKey },
+      ],
+    });
+  });
+
+  it("is the company's alone, its account naming no address to prove a person's own: nobody's own connection, and the key never sent for one", async () => {
+    const member = someone();
+    const ended = await outcome(
+      exports.default.connectWithKey({
+        person: member,
+        provider: "sample-books",
+        scope: "personal",
+        key: booksKey,
+        hosts: { [sampleBooksTemplate]: booksHost },
+      })
+    );
+    expect({ ended, sent: internet.sent }).toStrictEqual({
+      ended: "connection.invalid",
+      sent: [],
+    });
+  });
+
+  it("is refused when it escapes the one label, as a host to put right, before anything is sent", async () => {
+    const admin = someone("admin");
+    const given = [
+      "a.b",
+      "evil.test#@a",
+      "a%2eb",
+      "acme.evil.test",
+      "acme.sample-books.test",
+      "",
+      "https://acme",
+      "acme:443",
+      "127.0.0.1",
+    ];
+    const ends: Record<string, string> = {};
+    for (const name of given) {
+      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+      ends[name] = await outcome(
+        connectBooks(admin, `${name}.sample-books.test`)
+      );
+    }
+    expect({ ends, sent: internet.sent }).toStrictEqual({
+      ends: Object.fromEntries(
+        given.map((name) => [name, "connection.host_invalid"])
+      ),
+      sent: [],
+    });
   });
 });
 

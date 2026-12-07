@@ -10001,6 +10001,10 @@ msgstr "Son accès a expiré. Un admin doit proposer à nouveau ce connecteur av
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "Son accès a expiré. Un admin de votre organisation peut la reconnecter."
 
+#: src/connections/connection-list.tsx
+msgid "Its access ran out. Disconnect it, then connect the app again."
+msgstr "Son accès a expiré. Déconnectez-la, puis connectez l'app à nouveau."
+
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
 msgstr "Son accès a expiré. Reconnectez-vous pour qu’il continue de fonctionner."
@@ -13228,6 +13232,10 @@ msgstr "Accueillir une nouvelle recrue : ordinateur, comptes et un plan pour la 
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Entretien d’intégration"
+
+#: src/connections/connection-tools.tsx
+msgid "Once {account} is connected again, choose what Grasp may do with it."
+msgstr "Une fois {account} reconnecté, choisissez ce que Grasp peut en faire."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"
