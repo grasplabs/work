@@ -7,11 +7,13 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 import { z } from "zod";
 
 import { agentSockets } from "./agent-socket.ts";
+import { holdInterview, releaseInterview, update } from "./kept.ts";
 import {
   asksToType,
   joinAgent,
@@ -27,6 +29,7 @@ import type {
   LiveSegment,
   StartAgent,
 } from "./live.ts";
+import { freshProgress } from "./progress.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
 // with the SDK's start faked: their words as our own ear hears them stand
@@ -665,4 +668,91 @@ describe("the live interview with the ElevenLabs agent", () => {
       after: ["ended"],
     });
   });
+
+  it.each([
+    { what: "their last words, not written down yet", from: "person" as const },
+    { what: "his line, cut off", from: "stephen" as const },
+  ])(
+    "sends $what in the page's farewell, though nothing else was unsaved",
+    async ({ from }) => {
+      vi.useRealTimers();
+      const saved: { keepalive: boolean; body: string }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (_input, init) => {
+          const body = typeof init?.body === "string" ? init.body : "{}";
+          const { action } = z
+            .looseObject({ action: z.string() })
+            .parse(JSON.parse(body));
+          if (action !== "save") {
+            return await Promise.resolve(
+              action === "open"
+                ? Response.json({
+                    signedUrl:
+                      "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+                    location: "eu-residency",
+                    context: "You are talking with Tim.",
+                    pass: "pass",
+                  })
+                : new Response(null, { status: 204 })
+            );
+          }
+          saved.push({ keepalive: init?.keepalive === true, body });
+          return await Promise.resolve(
+            Response.json({ saved: true, version: 4 })
+          );
+        })
+      );
+      agentSockets();
+      // What the page keeps, held before the conversation opens, and all kept.
+      holdInterview({
+        secret: "s".repeat(43),
+        kind: "own",
+        version: 3,
+        progress: {
+          ...freshProgress,
+          person: "progress",
+          told: true,
+          mode: "type",
+        },
+      });
+      onTestFinished(releaseInterview);
+      const { on } = handlers();
+      const words = `Then it waits for Ria ${crypto.randomUUID()}.`;
+      const live = await joinLive(
+        {
+          action: "open",
+          event: "start",
+          secret: "s".repeat(43),
+          locale: "en",
+          facts: [],
+          phase: "open",
+          minutes: 0,
+          adding: false,
+          before: [],
+        },
+        {
+          ...on,
+          // The loop keeps what the conversation held as it ends (loop.ts `left`).
+          ended: () => {
+            update((progress) => ({
+              ...progress,
+              lines: [...progress.lines, { from, text: words }],
+            }));
+          },
+        },
+        true
+      );
+      if (live === null || "refused" in live) {
+        throw new Error("not joined");
+      }
+      window.dispatchEvent(new Event("pagehide"));
+      expect(
+        saved.map(({ keepalive, body }) => ({
+          keepalive,
+          holds: body.includes(words),
+        }))
+      ).toStrictEqual([{ keepalive: true, holds: true }]);
+    }
+  );
 });
