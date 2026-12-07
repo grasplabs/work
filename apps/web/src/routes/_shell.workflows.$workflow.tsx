@@ -721,6 +721,7 @@ const WorkflowResourceView = ({
     >
       {unpublished && shared !== undefined ? (
         <UnpublishedChanges
+          subject={{ kind: "workflow", id: resource.id }}
           draft={shared}
           onChanged={reread}
           running={chat.busy}

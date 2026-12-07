@@ -1,0 +1,1 @@
+ALTER TABLE `event_sources` ADD `quiet` integer DEFAULT 0 NOT NULL;
