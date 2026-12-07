@@ -1,5 +1,5 @@
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -24,7 +24,7 @@ const idp = mockIdp();
 /** Signing people in takes a while on CI. */
 const slow = { timeout: 60_000 };
 
-const app = (id: string): Subject => ({ kind: "app", id });
+const app = (id: string): ChatSubject => ({ kind: "app", id });
 
 /** A builder's chat, and code runs of its turns as its agent's code opens them. */
 const chatFor = async () => {
@@ -46,7 +46,7 @@ const chatFor = async () => {
    * its checkpoint names first (`codeRunOf`), then the write lands
    * (`draftWritten`) and takes its turn and step.
    */
-  const writes = async (runId: string, subject: Subject) => {
+  const writes = async (runId: string, subject: ChatSubject) => {
     const run = await object().codeRunOf(person.userId, runId, subject);
     await object().draftWritten(person.userId, runId, subject);
     return run;

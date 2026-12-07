@@ -1,5 +1,5 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
@@ -53,7 +53,7 @@ export class ChatWorkRecord {
    * past every other kept: two writes in the same millisecond still read
    * as two (`ChatWork.updatedAt`).
    */
-  keep({ kind, id }: Subject, { turnId, callId }: WorkedIn): void {
+  keep({ kind, id }: ChatSubject, { turnId, callId }: WorkedIn): void {
     this.#storage.transactionSync(() => {
       const [last] = this.#db
         .select({ at: work.at })
@@ -93,7 +93,7 @@ export class ChatWorkRecord {
    * its place, time and step, which its pages see: it moves once the
    * write lands (`keep`). Whether it is new to the list.
    */
-  settingOut(subject: Subject, worked: WorkedIn): boolean {
+  settingOut(subject: ChatSubject, worked: WorkedIn): boolean {
     const ofSubject = and(
       eq(work.subjectKind, subject.kind),
       eq(work.subjectId, subject.id)
@@ -130,7 +130,7 @@ export class ChatWorkRecord {
    * What turn `turnId` worked on: the chat's turns run one at a time, so
    * for the turn under way those it worked on last.
    */
-  ofTurn(turnId: string): Subject[] {
+  ofTurn(turnId: string): ChatSubject[] {
     return this.#db
       .select({ kind: work.subjectKind, id: work.subjectId })
       .from(work)

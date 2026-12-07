@@ -69,6 +69,13 @@ export interface Drafted {
   live: Live;
   /** Its draft's object: a stub of its own each call. */
   object: () => DraftObject;
+}
+
+/**
+ * A subject of a kind that publishes (publish.ts `kinds`), as its kind let
+ * the caller in.
+ */
+export interface Publishable extends Drafted {
   /**
    * The statement that records who published version `version`, `by`,
    * and from which draft revision, in the batch that makes it live, after

@@ -7,7 +7,7 @@ import {
 } from "@grasp-os/shared/chat";
 import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -177,7 +177,7 @@ export interface AskOptions {
   /**
    * What each question is about: the page it is asked on (chat-subject.ts).
    */
-  subject?: Subject;
+  subject?: ChatSubject;
   /**
    * What "Make something" started the new chat to make (`ChatMake`),
    * which the chat keeps: the first question makes the chat with it.
