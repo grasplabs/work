@@ -157,8 +157,8 @@ const deletionsPage = async (
   leaseEnds = 0
 ): Promise<DeletionPage | null> => {
   const page = await index().nextDeletions(index.source, leaseEnds);
-  if (page === "stale") {
-    throw new Error("The deletions were refused: stale");
+  if (page === "stale" || page === "erased") {
+    throw new Error(`The deletions were refused: ${page}`);
   }
   return page;
 };
@@ -1213,7 +1213,7 @@ describe("a sync source's index", () => {
       answers: [
         { outcome: "erased" },
         { outcome: "erased" },
-        null,
+        "erased",
         "erased",
         "erased",
         false,
@@ -1275,6 +1275,18 @@ describe("a sync source's index", () => {
       erased: await index().held(index.source, ["a", "b", "c"]),
       again: await again().held(again.source, ["a", "b", "c"]),
     }).toStrictEqual({ before: ["a"], erased: "erased", again: ["b", "c"] });
+  });
+
+  it("answers the ids it holds in their order, none of a page staged but not committed", async () => {
+    const index = freshSource();
+    await apply(index, await listing(index, await records(["c", "a", "b"])));
+    await stage(
+      index,
+      await changes(index, await records(["d"]), { checkpoint: "d1" })
+    );
+    await expect(
+      index().held(index.source, ["d", "b", "c", "a", "e"])
+    ).resolves.toStrictEqual(["a", "b", "c"]);
   });
 
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {

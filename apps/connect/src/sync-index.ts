@@ -573,8 +573,8 @@ export class SyncIndex extends DurableObject<Env> {
 
   /**
    * Those of `ids` core has for event source `source`, as committed pages
-   * told it: what the sync listed and hasn't since deleted. A staged
-   * page's records aren't yet. `erased` for a source erased here, which
+   * told it: what the sync listed and hasn't since deleted, in the order of
+   * their IDs. A staged page's records aren't yet. `erased` for a source erased here, which
    * holds nothing from then on, whatever a source picked again at the
    * place since has listed: a read that found the source before its erase
    * reads nothing of the next one's.
@@ -591,6 +591,7 @@ export class SyncIndex extends DurableObject<Env> {
             .select({ id: records.id })
             .from(records)
             .where(inArray(records.id, [...ids]))
+            .orderBy(records.id)
             .all()
             .map(({ id }) => id)
     );
@@ -725,18 +726,22 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Stages the next page of deletions a finished listing found, for event
    * source `source` and a read whose lease ends at `leaseEnds`, in place
-   * of any page staged before; null when there are none, or the source
-   * was erased here. They leave the index only when it is committed. Not
-   * in place of a page a read whose lease ends later staged (`stale`), as
-   * `stage` keeps it.
+   * of any page staged before; null when there are none. They leave the
+   * index only when it is committed. Not in place of a page a read whose
+   * lease ends later staged (`stale`), as `stage` keeps it. `erased` for
+   * a source erased here, before its read asks its vendor anything: it
+   * ended, and is to be stopped.
    */
   async nextDeletions(
     source: string,
     leaseEnds: number
-  ): Promise<DeletionPage | "stale" | null> {
+  ): Promise<DeletionPage | "stale" | "erased" | null> {
     const db = await this.#open();
     return db.transaction((tx) => {
-      if (erasedFor(tx, source) || !holdsTombstones(tx)) {
+      if (erasedFor(tx, source)) {
+        return "erased";
+      }
+      if (!holdsTombstones(tx)) {
         return null;
       }
       const current = tx
