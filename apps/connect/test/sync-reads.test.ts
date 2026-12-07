@@ -2568,6 +2568,52 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("records an empty listing's gap with the page it keeps, before the commit, so a commit lost after it loses no record", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    hidden = true;
+    const stopping = steeredIndexes({
+      commit: () => {
+        throw new Error("Connect stopped before the commit");
+      },
+    });
+    later();
+    await sync([listener], stopping);
+    /** The empty listing's records of its gap. */
+    const gaps = async () => {
+      const events = await audit.events();
+      return events
+        .filter(({ action }) => action === "connection.events.truncated")
+        .map(({ detail }) => detail);
+    };
+    const lost = await gaps();
+    // Read again, it is kept and committed: at least once.
+    later(60 * 60_000);
+    await sync([listener]);
+    hidden = false;
+    put(2, { status: "won" });
+    const listed = dealRequests().length;
+    later();
+    await sync([listener]);
+    expect({
+      lost,
+      next: dealRequests()
+        .slice(listed)
+        .map((path) => path.includes("updated_since")),
+      changes: told(await delivered()),
+    }).toStrictEqual({
+      lost: [{ type, emptyListing: true, records: 3 }],
+      next: [true],
+      changes: [{ records: ["2"], deleted: [] }],
+    });
+  });
+
   it("tells a listing whose page always fails as failing once, giving it up and listing from the start again after each ten failures in a row", async () => {
     const { id, listener } = await connected();
     putEach(1, 250);

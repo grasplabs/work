@@ -35,10 +35,10 @@ import { z } from "zod";
 import {
   oneRow,
   provenanceGroups,
-  recordEventBefore,
   recordEventIf,
   recordEvents,
   recordEventsIf,
+  recordEventWith,
 } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import type { Connection } from "./connections.ts";
@@ -740,7 +740,9 @@ const lostOf = (sync: KeptPage | undefined, at: number) =>
 /**
  * What the audit log says of the last page of a listing that saw nothing
  * over records the index holds: recorded with the page's keeping, before
- * its commit, so never lost (declared-syncs.ts).
+ * its commit, so never lost (declared-syncs.ts). Such a page has no
+ * events: nothing seen changes nothing, and a listing names no deleted
+ * IDs (`syncPollResultSchemaOf`).
  */
 const emptyOf = (
   sync: KeptPage | undefined
@@ -995,9 +997,8 @@ const keepRead = async (
     // and how many, never what the records say.
     log.error("events.left_out", { type: source.type, count: dropped });
   }
-  const empty = emptyOf(sync);
   if (events.length === 0) {
-    const lost = lostEntryOf(source, dropped, truncated, empty);
+    const lost = lostEntryOf(source, dropped, truncated, emptyOf(sync));
     if (lost !== undefined) {
       return await recordEventIf(env, lost, kept, [update]);
     }
@@ -1031,7 +1032,6 @@ const keepRead = async (
           ...countsOf(events.length, sync),
           ...(truncated ? { truncated: true } : {}),
           ...(dropped > 0 ? { dropped } : {}),
-          ...empty,
         },
       },
       writes: rest.length === 0 ? writes : [],
@@ -1204,8 +1204,9 @@ const failRead = async (
   }
   // Recorded only for a stretch not told yet, read before the update: one
   // told already keeps the time it was told.
-  const { written } = await recordEventBefore(
+  const { written } = await recordEventWith(
     env,
+    [update],
     sourceEntry(
       refused ? "connection.events.refused" : "connection.events.failed",
       source,
@@ -1215,8 +1216,8 @@ const failRead = async (
     {
       from: eventSources,
       where: and(held, isNull(eventSources.failingToldAt)) ?? sql`0`,
-    },
-    [update]
+      read: "before",
+    }
   );
   const [counted] = written;
   return Array.isArray(counted) && counted.length > 0 ? failures : undefined;
