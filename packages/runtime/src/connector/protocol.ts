@@ -3,12 +3,13 @@
 // sync, the egress's own answers, and how a route's path template matches
 // a request. Plain values, with no schema: every connector bundles this
 // and evaluates it each time an isolate loads, once per call, so it
-// imports nothing but the path segment rule `v` shares and how much a
-// poll may answer (@grasp-os/shared/poll-limits, which core reads too),
-// neither of which imports anything. The manifest's schemas, which only
+// imports nothing but the path segment rule `v` shares, how much a
+// poll may answer (@grasp-os/shared/poll-limits, which core reads too)
+// and what a declared host is (hosts.ts), none of which imports anything. The manifest's schemas, which only
 // connect and its build read, are in manifest.ts.
 
 import { isPathSegment, segmentValuePattern } from "../common/value-formats.ts";
+import { dnsLabel, hostTemplateOf } from "./hosts.ts";
 
 export {
   maxEventDataBytes,
@@ -230,6 +231,67 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
 
+/** A route's method as what it reads: a HEAD reads what a GET of it would. */
+const readOf = (method: string): string => (method === "HEAD" ? "GET" : method);
+
+/**
+ * Whether two declared hosts can be one: the same name, or either a
+ * template one host fills (`hostTemplateOf`): a whole host, or one DNS
+ * label under the other's name. Two templates are taken as one, as
+ * either may be filled with anything the other is.
+ */
+const hostsOverlap = (one: string, other: string): boolean => {
+  const these = hostTemplateOf(one);
+  const those = hostTemplateOf(other);
+  if (these === undefined && those === undefined) {
+    return one.toLowerCase() === other.toLowerCase();
+  }
+  if (these !== undefined && those !== undefined) {
+    return true;
+  }
+  const [template, host] =
+    these === undefined
+      ? [those, one.toLowerCase()]
+      : [these, other.toLowerCase()];
+  if (template === undefined || template.suffix === null) {
+    return true;
+  }
+  const under = `.${template.suffix}`;
+  return host.endsWith(under) && dnsLabel.test(host.slice(0, -under.length));
+};
+
+/**
+ * Whether two routes can both match one request, as far as a vendor may
+ * read it: the same method, a HEAD as a GET; hosts that can be one
+ * (`hostsOverlap`); and paths of as many segments, each pair the same
+ * text in any case, as some vendors read paths, or either one naming a
+ * parameter, which takes any one segment (`pathMatches`).
+ */
+export const routesOverlap = (
+  one: Readonly<{ method: string; host: string; path: string }>,
+  other: Readonly<{ method: string; host: string; path: string }>
+): boolean => {
+  if (
+    readOf(one.method) !== readOf(other.method) ||
+    !hostsOverlap(one.host, other.host)
+  ) {
+    return false;
+  }
+  const these = one.path.split("/");
+  const those = other.path.split("/");
+  return (
+    these.length === those.length &&
+    these.every((segment, index) => {
+      const that = those[index] ?? "";
+      return (
+        segment.toLowerCase() === that.toLowerCase() ||
+        parameterSegment.test(segment) ||
+        parameterSegment.test(that)
+      );
+    })
+  );
+};
+
 /** The names of a path template's parameters (`parameterSegment`), in order. */
 export const pathParameters = (template: string): string[] =>
   template
@@ -249,6 +311,88 @@ export const syncMethod = "grasp-os/sync";
  * which GRA-2311 removes.
  */
 export const syncPlacesMethod = "grasp-os/sync-places";
+
+/**
+ * Requests a connector's isolate may send per call, every one through
+ * connect's egress: the limit connect loads each isolate with
+ * (connect's connector-isolate.ts).
+ */
+export const connectorIsolateRequests = 50;
+
+/**
+ * How long after it starts a sync's read (a page, or a read of its
+ * places) stops taking more, in ms: half of the 30 s connect waits for a
+ * connector's answer (`callTimeoutMs`), the rest for loading the isolate
+ * and answering, so a read always answers in time with what it has.
+ */
+export const syncReadMillis = 15_000;
+
+/**
+ * The JSON-RPC method connect asks a connector by for one read of a
+ * declared sync's places (event.ts `SyncDeclaration.places` or
+ * `choices`), with the sync's name and where the listing goes on from
+ * (`cursor`, null from its start). Not `syncPlacesMethod`, a native
+ * sync's, which goes with the native syncs.
+ */
+export const placesMethod = "grasp-os/places";
+
+/** Most characters of a sync's place, as connect takes one. */
+const maxPlaceLength = 256;
+
+/**
+ * A place's characters: none that can step out of one path segment
+ * (`/ \ ? # % ; :`) and no control character.
+ */
+const placeCharacters = /^[^/\\?#%;:\p{Cc}]+$/u;
+
+/**
+ * The connection's whole account, which no place a sync lists may be:
+ * `own` names it to connect and core.
+ */
+const wholeAccount = "own";
+
+/**
+ * Whether `value` is a place a sync may list or offer to pick: one path
+ * segment of at most `maxPlaceLength` characters, nothing that steps out
+ * of it, not `.` or `..`, and not `own`. The rule connect holds a place to
+ * too (shared sync.ts `syncPlaceSchema`), checked here first, inside the
+ * connector's isolate, which takes no Zod.
+ */
+export const isSyncPlace = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= maxPlaceLength &&
+  value.isWellFormed() &&
+  placeCharacters.test(value) &&
+  value !== "." &&
+  value !== ".." &&
+  value !== wholeAccount;
+
+/**
+ * A listing of places' cursor: a position of at most 2,048 characters in
+ * an alphabet with no `/ ? # % :`, never a link, as connect and core keep
+ * it (shared sync.ts `syncCursorSchema`).
+ */
+const placesCursor = /^[\w.~=+!*-]{1,2048}$/u;
+
+/** Whether `value` is a listing of places' cursor (`placesCursor`). */
+export const isPlacesCursor = (value: unknown): value is string =>
+  typeof value === "string" && placesCursor.test(value);
+
+/**
+ * Control and format characters, bidirectional overrides among them: what
+ * could make a planted name show as something else.
+ */
+const invisible = /[\p{Cc}\p{Cf}]/gu;
+const spaces = /\s+/gu;
+
+/**
+ * A place's name as an admin is shown it: anyone who can name a shared
+ * drive, a site or a library can name it anything, so it is only data, on
+ * one line, without control or format characters. It is never cut: it is
+ * only shown, and connect reads a connector's answer up to its bound.
+ */
+export const placeName = (name: string): string =>
+  name.replaceAll(spaces, " ").replaceAll(invisible, "").trim();
 
 /**
  * The JSON-RPC method connect asks a connector by for the addresses of

@@ -33,6 +33,8 @@ const deployer = deployerBindings();
  */
 export default defineProject({
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     name: "admin",
     include: ["test/**/*.test.ts"],
     // Pure logic runs in Node (the root config's `scripts`).

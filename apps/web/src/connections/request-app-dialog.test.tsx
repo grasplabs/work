@@ -141,9 +141,9 @@ const opened = async (): Promise<AppRequestInput[]> => {
 
 const field = (id: string): HTMLInputElement | HTMLTextAreaElement => {
   const found = document.querySelector(`#${id}`);
-  if (
-    !(found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement)
-  ) {
+  if (!(
+    found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
+  )) {
     throw new TypeError(`No field ${id}`);
   }
   return found;

@@ -266,7 +266,7 @@ export const ChoiceWord = ({
 
 /** A group's choice: its preset in Never, Read, Write, or Mixed where its tools differ. */
 export const groupChoice = (group: ToolGroup): GroupChoice =>
-  (({ off: "never", read: "read", all: "write", mixed: "mixed" }) as const)[
+  ({ off: "never", read: "read", all: "write", mixed: "mixed" } as const)[
     presetOf(group.tools)
   ];
 
