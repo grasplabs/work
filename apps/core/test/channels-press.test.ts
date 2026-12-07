@@ -77,10 +77,6 @@ watched();
 
 const setUpTime = { timeout: 90_000 };
 
-/** When the first of `writes` lapses, as connect holds them: what their card carries. */
-const endOf = (writes: readonly { endsAt?: string }[]): number =>
-  Math.min(...writes.map(({ endsAt }) => Date.parse(endsAt ?? "")));
-
 /**
  * A member whose Teams turn read their mail, or, given `reads`, only with
  * that tool of a connection of that provider, then held a mail to Ben
@@ -152,7 +148,6 @@ const heldMail = async (reads?: { provider: string; tool: string }) => {
     cardId: card.id,
     card: { id: card.id, json: JSON.stringify(card.activity) },
     press,
-    endsAt: endOf(writes),
   };
 };
 
@@ -201,6 +196,43 @@ const pressOnCard = (
   replyToId: card.id,
   value: { actionId, value: valueIn(card, actionId) },
 });
+
+/** `turn`'s card as it was posted, as JSON. */
+const cardOf = async (turn: Turn): Promise<{ id: string; json: string }> => {
+  const { sent } = await reached(turn.person.teams.conversation);
+  const card = sent.find(({ id }) => id === turn.cardId);
+  return { id: turn.cardId, json: JSON.stringify(card?.activity) };
+};
+
+/**
+ * Confirm pressed on `turn`'s card, with all the card carries, with core's
+ * clock past `endsAt`, a write's end, as the press comes in, and right
+ * again as the press asks connect after the card's write, whose clock
+ * isn't: a capability core signs ahead of it is refused there.
+ */
+const pressedPastItsEnd = async (turn: Turn, endsAt: string): Promise<void> => {
+  const coreEnv = {
+    ...env,
+    CONNECT: new Proxy(env.CONNECT, {
+      get: (target, key): unknown => {
+        const value: unknown = Reflect.get(target, key);
+        return key === "pendingAction" && typeof value === "function"
+          ? async (...args: unknown[]): Promise<unknown> => {
+              vi.useRealTimers();
+              return await Reflect.apply(value, target, args);
+            }
+          : value;
+      },
+    }),
+  };
+  const card = await cardOf(turn);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(endsAt) + 1 });
+  try {
+    await post(pressOnCard(turn.person.teams, card), { coreEnv });
+  } finally {
+    vi.useRealTimers();
+  }
+};
 
 /** The last edit of `turn`'s card, as JSON; empty for none. */
 const lastEditOf = async (turn: Turn): Promise<string> => {
@@ -345,23 +377,6 @@ const failedToolsOf = async (turn: Turn): Promise<number> => {
   return results
     .flatMap(({ tools }) => requestToolsSchema.parse(JSON.parse(tools)))
     .filter(({ ok }) => !ok).length;
-};
-
-// A test can't wait out a day: the card's own press, its end passed.
-const lapsed = async (turn: Turn, actionId: string) => {
-  const { sent } = await reached(turn.person.teams.conversation);
-  const card = sent.find(({ id }) => id === turn.cardId);
-  const carried = pressOf(
-    valueIn({ json: JSON.stringify(card?.activity) }, actionId)
-  );
-  await post({
-    ...pressOn(turn.person.teams, turn),
-    value: {
-      actionId,
-      value: JSON.stringify({ ...carried, endsAt: Date.now() - 1 }),
-    },
-  });
-  return carried;
 };
 
 /**
@@ -588,13 +603,6 @@ describe("a press that mustn't run anything", setUpTime, () => {
 
   it("[GRA-700 P?] a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and a second press runs nothing either", async () => {
     const turn = await heldTurn(idp);
-    // When its write lapses, as connect holds it: what its card carries.
-    const endsAt = endOf(await heldFor(turn.person, "chat_app"));
-    const { sent } = await reached(turn.person.teams.conversation);
-    const shown = sent.find(({ id }) => id === turn.cardId);
-    const carried = pressOf(
-      valueIn({ json: JSON.stringify(shown?.activity) }, confirmAction)
-    );
     await dayEnded(turn.press[0]?.id);
     await post(pressOn(turn.person.teams, turn));
     // Its card ended: a second press runs nothing either.
@@ -603,7 +611,6 @@ describe("a press that mustn't run anything", setUpTime, () => {
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     const card = await lastEditOf(turn);
     expect({
-      endsAt: carried?.endsAt,
       mail: await mailOf(turn.mail),
       card: [
         card.includes(inJson(say("expired", "en"))),
@@ -613,7 +620,6 @@ describe("a press that mustn't run anything", setUpTime, () => {
       ],
       said: await linesAfterCard(turn),
     }).toStrictEqual({
-      endsAt,
       mail: { calls: 0, to: [] },
       card: [true, false, false],
       said: [say("alreadyAnswered", "en")],
@@ -649,7 +655,8 @@ describe("a press that mustn't run anything", setUpTime, () => {
     const turn = await heldTurn(idp);
     const [write] = await heldFor(turn.person, "chat_app");
     await dayEnded(write?.id);
-    await lapsed(turn, confirmAction);
+    // The card's own press, with all it carries.
+    await post(pressOnCard(turn.person.teams, await cardOf(turn)));
     const carried = await carriedOn(
       turn.person.teams.conversation,
       turn.cardId,
@@ -761,15 +768,14 @@ describe("a press that mustn't run anything", setUpTime, () => {
   it("never says a card's write expired when it was sent from the person's Inbox before its day ended, and the card is pressed after", async () => {
     const turn = await heldTurn(idp);
     const [write] = await heldFor(turn.person, "chat_app");
-    if (write === undefined) {
-      throw new Error("Expected a held write");
+    if (write?.endsAt === undefined) {
+      throw new Error("Expected a write with an end");
     }
     await turn.person.api.pendingActions.confirm(write.id, write.inputHash);
     // Decided, so its turn went on to hear it.
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
-    // The card is pressed after its write's day ended, as core's clock
-    // has it.
-    await lapsed(turn, confirmAction);
+    // Pressed after its write's day ended, as core's clock has it.
+    await pressedPastItsEnd(turn, write.endsAt);
 
     expect({
       mail: await mailOf(turn.mail),
@@ -810,29 +816,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     if (write?.endsAt === undefined) {
       throw new Error("Expected a write with an end");
     }
-    // Core's clock is past the write's end as the press comes in, and
-    // right again as the press asks connect after the card's write, whose
-    // clock isn't: a capability core signs ahead of it is refused there.
-    const coreEnv = {
-      ...env,
-      CONNECT: new Proxy(env.CONNECT, {
-        get: (target, key): unknown => {
-          const value: unknown = Reflect.get(target, key);
-          return key === "pendingAction" && typeof value === "function"
-            ? async (...args: unknown[]): Promise<unknown> => {
-                vi.useRealTimers();
-                return await Reflect.apply(value, target, args);
-              }
-            : value;
-        },
-      }),
-    };
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(write.endsAt) + 1 });
-    try {
-      await post(pressOn(turn.person.teams, turn), { coreEnv });
-    } finally {
-      vi.useRealTimers();
-    }
+    await pressedPastItsEnd(turn, write.endsAt);
     const card = await lastEditOf(turn);
 
     expect({
@@ -1178,7 +1162,6 @@ describe("the person's own press", setUpTime, () => {
         offered: {
           writes: turn.press,
           check: { read: "mail" },
-          endsAt: turn.endsAt,
         },
         warns: true,
         failedTools: 0,
@@ -1273,9 +1256,7 @@ describe("the person's own press", setUpTime, () => {
       mail: { calls: 0, to: [] },
       waiting: [write.id],
       said: [true, false, false],
-      offered: [
-        { writes: turn.press, check: { read: "mail" }, endsAt: turn.endsAt },
-      ],
+      offered: [{ writes: turn.press, check: { read: "mail" } }],
       cancellable: [true],
     });
     const [card] = cards;
@@ -1325,7 +1306,7 @@ describe("the person's own press", setUpTime, () => {
     }).toStrictEqual({
       mail: false,
       record: false,
-      press: { writes: turn.press, endsAt: turn.endsAt },
+      press: { writes: turn.press },
     });
   });
 

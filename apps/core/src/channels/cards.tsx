@@ -467,11 +467,6 @@ export interface HeldWriteView {
    * connect's.
    */
   chatId?: string;
-  /**
-   * When it lapses unconfirmed, in ms: a connection's at the end of the
-   * day it was asked on, a write to an App a day after it was held.
-   */
-  endsAt?: number;
   /** What it does, in the person's words. */
   title: string;
   /**
@@ -551,9 +546,7 @@ export const cancelAction = "held-writes.cancel";
  * What a press on the card's buttons carries: exactly the writes it
  * showed, a write to an App with the chat it is held in, and what it warned
  * of (`check`: mail, the only warning a read gives until GRA-719), for a
- * card posted again for some of them (press.ts), and when the first of its
- * writes lapses (`endsAt`, in ms), after which the card is said to have
- * expired. It comes from the card itself, and runs only the presser's own
+ * card posted again for some of them (press.ts). It comes from the card itself, and runs only the presser's own
  * writes, so a press that drops or changes either changes only what they
  * are told.
  */
@@ -569,7 +562,6 @@ const pressSchema = z.strictObject({
     .min(1)
     .max(maxWritesOnCard),
   check: z.strictObject({ read: z.literal("mail") }).optional(),
-  endsAt: z.int().nonnegative().optional(),
 });
 export type Press = z.infer<typeof pressSchema>;
 
@@ -620,24 +612,18 @@ const checkLine = (check: ReadCheck, locale: ChannelLocale, room: Room) =>
 
 /**
  * What a press on a card of `writes` carries (`Press`): each write's id
- * and hash, a write to an App's with its chat, what the card warns of, and
- * when the first of them lapses.
+ * and hash, a write to an App's with its chat, and what the card warns of.
  */
 const pressOfWrites = (
   writes: readonly HeldWriteView[],
   check?: Press["check"]
-): string => {
-  const ends = writes.flatMap(({ endsAt }) =>
-    endsAt === undefined ? [] : [endsAt]
-  );
-  return JSON.stringify({
+): string =>
+  JSON.stringify({
     writes: writes.map(({ id, inputHash, chatId }) =>
       chatId === undefined ? { id, inputHash } : { id, inputHash, chatId }
     ),
     ...(check === undefined ? {} : { check }),
-    ...(ends.length === 0 ? {} : { endsAt: Math.min(...ends) }),
   });
-};
 
 /** The lines that say a press stopped at a change that didn't work. */
 const stoppedLines: ReadonlySet<PressLine> = new Set([
