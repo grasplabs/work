@@ -36,7 +36,7 @@ import {
   until,
 } from "./page-client.ts";
 import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
-import { openRpc, outcome } from "./sign-in.ts";
+import { countingSessionReads, openRpc, outcome } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
@@ -1409,11 +1409,19 @@ describe(
   "live queries on a connection that ended",
   { timeout: 120_000 },
   () => {
-    it("pushes a change to a query its ended connection still follows, under the session as it reads after the end, unchanged or changed", async () => {
+    it("pushes a change to a query its ended connection still follows while the session holds, and ends the query once a reading finds the session revoked", async () => {
       const opened = await openedApp();
       const api = apiOf(opened.release);
+      const member = await personApi("builder");
+      await opened.builder.api.apps.members.add(opened.app, {
+        type: "person",
+        id: member.userId,
+        role: "builder",
+      });
       // A connection built as rpc.ts builds one for a browser, over a socket
-      // the page closes.
+      // the page closes, its readings of the session counted: more than
+      // these few readings could only be a gate passed again without end.
+      const reads = { sessions: 0 };
       const { 0: page, 1: socket } = new WebSocketPair();
       socket.accept();
       page.accept();
@@ -1422,13 +1430,16 @@ describe(
         closed.resolve(true);
       });
       const connection = await browserApi(
-        env,
-        new Headers({ cookie: opened.cookie }),
+        { ...env, DB: countingSessionReads(env.DB, reads, 50) },
+        new Headers({ cookie: member.session }),
         socket
       );
       const session = connection.authenticate();
       const { lease } = await session.pages.open(opened.app);
       const frame = await session.pages.frame(opened.app, lease);
+      onTestFinished(async () => {
+        await frame.close();
+      });
       const follower = pageFollower();
       await frame.watchQuery(
         requestOf(api.list, { pagination: {} }),
@@ -1439,31 +1450,41 @@ describe(
       });
       page.close(1000, "Gone");
       await closed.promise;
+      // The list shows each person their own notes; a write to them,
+      // anyone's, has the query read again.
+      const own = await member.api.pages.open(opened.app);
+      const theirs = clientFor(
+        {
+          ...opened,
+          lease: own.lease,
+          cookie: member.session,
+          userId: member.userId,
+        },
+        member.api.pages
+      ).client;
       const owner = clientFor(opened).client;
 
       // Every reading of the session is made afresh once the connection
       // ended; one that finds it as it was lets the push through.
-      await owner.mutation(api.create, { title: "Unchanged" });
+      await theirs.mutation(api.create, { title: "Kept" });
       await eventually(() => {
-        expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Unchanged"]);
+        expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Kept"]);
       });
-      // The session changed after the end: the push passes under the
-      // reading that finds the change.
-      await opened.builder.api.setName("Renamed");
-      await owner.mutation(api.create, { title: "After the change" });
+      // Revoked after the end: the next push's reading finds it gone, and
+      // the query ends with the refusal, nothing of the write shown.
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+        .bind(member.userId)
+        .run();
+      await owner.mutation(api.create, { title: "After the revocation" });
       await eventually(() => {
-        expect(titlesOf(follower.received.at(-1))).toStrictEqual([
-          "After the change",
-          "Unchanged",
-        ]);
+        expect(follower.state.released).toBeTruthy();
       });
-      const { name } = await session.whoami();
-      await frame.close();
 
-      expect({ name, released: follower.state.released }).toStrictEqual({
-        name: "Renamed",
-        released: true,
-      });
+      expect(follower.received.map((push) => titlesOf(push))).toStrictEqual([
+        [],
+        ["Kept"],
+        "auth.unauthenticated",
+      ]);
     });
   }
 );

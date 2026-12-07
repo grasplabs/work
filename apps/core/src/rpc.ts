@@ -247,12 +247,8 @@ const sessionApi = async (
    * are).
    */
   const endConnection = (): void => {
+    // `check` forgets its reading as this aborts (below).
     closing.abort();
-    // With the connection gone, nothing tells it of its session's end any
-    // more (its timer and the person's socket stop): every later reading
-    // is made afresh (`check` keeps none from here on).
-    // oxlint-disable-next-line no-use-before-define -- made below; nothing ends the connection before both are
-    check.forget();
   };
   /**
    * Ends what the connection may do, at once: its session ended (`close`,
@@ -334,6 +330,13 @@ const sessionApi = async (
       return identity;
     }
   );
+  // With the connection gone, nothing tells it of its session's end any
+  // more (its timer and the person's socket stop): every later reading is
+  // made afresh (`check` keeps none from here on). An abort runs its
+  // listeners at once, before `endConnection` returns.
+  closing.signal.addEventListener("abort", () => {
+    check.forget();
+  });
   /**
    * Reads the session again, told to (person-connections.ts): closes the
    * connection if it ended. Tellings that come together share readings

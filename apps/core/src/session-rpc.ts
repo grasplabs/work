@@ -371,13 +371,57 @@ type SessionAreaGetters = {
   readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
 };
 
-// The getters the static block below defines on the class, declared for
-// its type: a class and an interface of one name merge (TypeScript).
-// oxlint-disable-next-line typescript/no-empty-interface, typescript/no-empty-object-type, typescript/no-unsafe-declaration-merging -- see above
-export interface SessionRpc extends SessionAreaGetters {}
+export class SessionRpc
+  extends CoreRpcTarget
+  implements SessionApi, SessionAreaGetters
+{
+  // Each area's getter, as the static block below defines it on the
+  // class's prototype: declared only (\`declare\` emits nothing, so no
+  // field hides the getter), and each one there by
+  // \`implements SessionAreaGetters\`, which is made from the one list.
+  declare readonly sessions: RpcPromise<SessionArea<"sessions">>;
+  declare readonly channelAccounts: RpcPromise<SessionArea<"channelAccounts">>;
+  declare readonly notifications: RpcPromise<SessionArea<"notifications">>;
+  declare readonly heldStarts: RpcPromise<SessionArea<"heldStarts">>;
+  declare readonly onboarding: RpcPromise<SessionArea<"onboarding">>;
+  declare readonly onboardingGate: RpcPromise<SessionArea<"onboardingGate">>;
+  declare readonly chats: RpcPromise<SessionArea<"chats">>;
+  declare readonly apps: RpcPromise<SessionArea<"apps">>;
+  declare readonly brain: RpcPromise<SessionArea<"brain">>;
+  declare readonly brainSources: RpcPromise<SessionArea<"brainSources">>;
+  declare readonly skills: RpcPromise<SessionArea<"skills">>;
+  declare readonly brainMemories: RpcPromise<SessionArea<"brainMemories">>;
+  declare readonly opportunities: RpcPromise<SessionArea<"opportunities">>;
+  declare readonly instructions: RpcPromise<SessionArea<"instructions">>;
+  declare readonly permissions: RpcPromise<SessionArea<"permissions">>;
+  declare readonly resourceBindings: RpcPromise<
+    SessionArea<"resourceBindings">
+  >;
+  declare readonly connections: RpcPromise<SessionArea<"connections">>;
+  declare readonly drafts: RpcPromise<SessionArea<"drafts">>;
+  declare readonly versions: RpcPromise<SessionArea<"versions">>;
+  declare readonly workflows: RpcPromise<SessionArea<"workflows">>;
+  declare readonly workflowResources: RpcPromise<
+    SessionArea<"workflowResources">
+  >;
+  declare readonly decisions: RpcPromise<SessionArea<"decisions">>;
+  declare readonly dependencies: RpcPromise<SessionArea<"dependencies">>;
+  declare readonly pages: RpcPromise<SessionArea<"pages">>;
+  declare readonly dataPolicy: RpcPromise<SessionArea<"dataPolicy">>;
+  declare readonly members: RpcPromise<SessionArea<"members">>;
+  declare readonly directoryGroups: RpcPromise<SessionArea<"directoryGroups">>;
+  declare readonly organization: RpcPromise<SessionArea<"organization">>;
+  declare readonly orgSettings: RpcPromise<SessionArea<"orgSettings">>;
+  declare readonly stephenRequests: RpcPromise<SessionArea<"stephenRequests">>;
+  declare readonly audit: RpcPromise<SessionArea<"audit">>;
+  declare readonly models: RpcPromise<SessionArea<"models">>;
+  declare readonly aiProviders: RpcPromise<SessionArea<"aiProviders">>;
+  declare readonly pendingActions: RpcPromise<SessionArea<"pendingActions">>;
+  declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
+  declare readonly signals: RpcPromise<SessionArea<"signals">>;
+  declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
+  declare readonly boardReport: RpcPromise<SessionArea<"boardReport">>;
 
-// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- the interface above declares the getters the static block defines
-export class SessionRpc extends CoreRpcTarget implements SessionApi {
   readonly #env: Env;
   readonly #whoami: SessionCheck;
   /** The check every area asks: who is behind the connection. */
@@ -395,8 +439,7 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
         enumerable: false,
         // Cap'n Web's promise as it is, which a caller pipelines into: an
         // async getter would hand out a plain promise in its place.
-        // oxlint-disable-next-line promise-function-async, typescript/promise-function-async -- see above
-        get(this: SessionRpc) {
+        get(this: SessionRpc): RpcPromise<Bounded> {
           const area: Promise<Bounded> = this.#areas[name]();
           return new RpcPromise(area);
         },

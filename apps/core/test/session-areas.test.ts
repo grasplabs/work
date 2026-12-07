@@ -1,4 +1,3 @@
-// oxlint-disable max-classes-per-file -- two tests serve a stand-in target, a class each: Cap'n Web reads a target's prototype getters only
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { RpcPromise, newWebSocketRpcSession } from "capnweb";
@@ -85,6 +84,19 @@ const endingOf = async (
   send(page);
   const code = await closed.promise;
   return { ended: states.length > 0, socketThen: states[0] ?? null, code };
+};
+
+/**
+ * A target as core serves one, whose one getter `name` answers `get`: on
+ * its prototype, where Cap'n Web reads a target's getters.
+ */
+const targetWith = (
+  name: string,
+  get: () => unknown
+): InstanceType<typeof CoreRpcTarget> => {
+  class Target extends CoreRpcTarget {}
+  Object.defineProperty(Target.prototype, name, { get });
+  return new Target();
 };
 
 /** How `gated` answers: held until opened, a session's reading failing. */
@@ -428,13 +440,10 @@ describe("an area of a session, loaded at the first call into it", () => {
     // The invocation ran out of subrequests: the page is told to connect
     // again.
     // A target whose one getter runs out of the invocation's subrequests.
-    class Spent extends CoreRpcTarget {
-      // oxlint-disable-next-line class-methods-use-this -- Cap'n Web reads prototype getters only
-      get spent(): string {
-        throw new Error("Too many subrequests.");
-      }
-    }
-    const spent = await endingOf(new Spent(), (page) => {
+    const spending = targetWith("spent", () => {
+      throw new Error("Too many subrequests.");
+    });
+    const spent = await endingOf(spending, (page) => {
       const api = newWebSocketRpcSession<{ spent: string }>(page);
       void Promise.resolve(api.spent).catch(() => "refused");
     });
@@ -644,19 +653,18 @@ describe("an area of a session, loaded at the first call into it", () => {
     // No area of core's can be made to fail to load without changing its
     // code for the test: this one, served as rpc.ts serves a session,
     // fails as one would, with what the module system threw.
-    class Broken extends CoreRpcTarget {
-      // oxlint-disable-next-line class-methods-use-this -- Cap'n Web reads prototype getters only
-      get area(): RpcPromise<Broken> {
-        return new RpcPromise<Broken>(
+    const broken = targetWith(
+      "area",
+      () =>
+        new RpcPromise(
           Promise.reject(new SyntaxError("chunk-area.js: Unexpected token"))
-        );
-      }
-    }
+        )
+    );
     const { 0: client, 1: server } = new WebSocketPair();
     server.accept();
     client.accept();
     closeWhenTestEnds(client);
-    serveRpc(server, new Broken(), coreRpcAccounting, "broken-area");
+    serveRpc(server, broken, coreRpcAccounting, "broken-area");
     using page = newWebSocketRpcSession<{
       area: { list: () => Promise<string[]>; read: () => Promise<string> };
     }>(client);
