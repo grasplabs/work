@@ -913,6 +913,160 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
+  it("goes on once with a decision told after the task, woken before, read connect still waiting and before it sleeps again", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
+    const { held } = await heldOnHost(person, chat);
+    // The task's read of the change, answered and held until the test lets
+    // it go: what it read is stale by then.
+    const read = { reached: false, go: Promise.withResolvers<null>() };
+    const seen = await hostedOn(
+      chat,
+      {
+        env: {
+          CONNECT: new Proxy(env.CONNECT, {
+            get: (target, name): unknown => {
+              const value: unknown = Reflect.get(target, name);
+              return name === "heldCall" && typeof value === "function"
+                ? async (...args: unknown[]): Promise<unknown> => {
+                    const answer: unknown = await Reflect.apply(
+                      value,
+                      target,
+                      args
+                    );
+                    if (!read.reached) {
+                      read.reached = true;
+                      await read.go.promise;
+                    }
+                    return answer;
+                  }
+                : value;
+            },
+          }),
+        },
+      },
+      async (hosted) => {
+        // The object opens and asks after the change: the task wakes, and
+        // reads connect, which says it still waits.
+        await vi.waitFor(
+          () => {
+            expect(read.reached).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 10 }
+        );
+        const asking = waitTaskIn(hosted);
+        await decidedUntold(chat.personId, held, true);
+        await hosted.harness().heldDecided(held.id, "confirmed");
+        read.go.resolve(null);
+        await hosted.settled();
+        await vi.waitFor(
+          () => {
+            expect(waitsOn(hosted)).toBeNull();
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+        await hosted.settled();
+        return {
+          asking,
+          task: waitTaskIn(hosted),
+          notes: hosted.decidedNotes(),
+          heard: decidedHeld(chat.provider),
+        };
+      }
+    );
+
+    expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+      // Woken once already: it sleeps on its second key next.
+      asking: [{ status: "running", phase: "hear", key: 1 }],
+      task: [{ status: "terminal", phase: null, key: null }],
+      notes: 1,
+      // What it read after its second sleep woke at once: it was sent.
+      heard: [expect.objectContaining({ id: held.id, action: "mail.send" })],
+      sent: 1,
+    });
+  });
+
+  it("waits on its person after a restart the moment pi stored the task that waits, before it ran: shown as waiting, and on approval goes on once", async () => {
+    const { mail, chat } = await setUp([], sendStep, says("Sent."));
+    let cut = false;
+    const gates: HostGates = {
+      // The object restarts just as the task that waits is stored.
+      stored: (batches) => {
+        if (
+          !cut &&
+          batches.some((writes) =>
+            writes.some(
+              (write) =>
+                write.type === "task" &&
+                write.value.kind === "grasp.held-waits" &&
+                write.value.state.status === "pending"
+            )
+          )
+        ) {
+          cut = true;
+          throw new Error("The object restarted");
+        }
+      },
+    };
+    const seen = await hostedOn(chat, gates, async (hosted) => {
+      const asked = await hosted.request("Send Ben the mail.");
+      void (async () => {
+        try {
+          await hosted.harness().run(asked);
+        } catch {
+          // Ends with the Harness the restart closed.
+        }
+      })();
+      await vi.waitFor(
+        () => {
+          expect(cut).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      await hosted.reopen();
+      // Asked for again, as its Workspace does after a call that broke.
+      const running = hosted.harness().run(asked);
+      await hosted.parkedNow();
+      const reopened = {
+        waits: hosted.harness().waitsOnPerson(),
+        step: hosted
+          .harness()
+          .heldStep()
+          ?.calls.map(({ id }) => id),
+      };
+      const id = waitsOn(hosted);
+      const { person: decider } = await deciderOf(chat.personId);
+      const held =
+        id === null
+          ? null
+          : await env.CONNECT.pendingAction({ person: decider, id });
+      if (held === null) {
+        throw new Error("Expected a held change");
+      }
+      await decidedUntold(chat.personId, held, true);
+      await hosted.harness().heldDecided(held.id, "confirmed");
+      const end = await running;
+      await hosted.settled();
+      return {
+        id: held.id,
+        reopened,
+        answer: end.answer,
+        task: waitTaskIn(hosted).map(({ status }) => status),
+        notes: hosted.decidedNotes(),
+        waits: waitsOn(hosted),
+      };
+    });
+
+    expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+      id: seen.id,
+      reopened: { waits: true, step: [seen.id] },
+      answer: "Sent.",
+      task: ["terminal"],
+      notes: 1,
+      waits: null,
+      sent: 1,
+    });
+  });
+
   it("is declined as the turn its person stopped ends, a word of a decision racing the stop finding the task closed: nothing sent, the agent told nothing", async () => {
     const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
     const { held } = await heldOnHost(person, chat);

@@ -40,6 +40,7 @@ import type {
   SubmissionDraft,
   SubmissionId,
   SubmissionRecord,
+  TaskGraph,
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -111,13 +112,10 @@ import {
   connectionAnswer,
   heldAskAgainMs,
   HeldDecided,
-  HeldWaitDoc,
-  heldWaitTask,
   heldWaits,
   heldWaitsName,
-  noHeldWait,
 } from "./held-steps.ts";
-import type { HeldAnswer, HeldKept, HeldNote, HeldWait } from "./held-steps.ts";
+import type { HeldAnswer, HeldKept, HeldNote } from "./held-steps.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
@@ -1219,25 +1217,30 @@ const brainOf = async (env: Env, personId: string) => {
   return await readThinkingBrain(env, person);
 };
 
+/** pi's record of a task, as `Harness.getTask` reads it. */
+type TaskRecordOf = NonNullable<Awaited<ReturnType<Harness["getTask"]>>>;
+
+/** Whether pi's record of `task` is the task that waits on held write `id`. */
+const isWaitFor = (task: TaskRecordOf, id: string): boolean => {
+  const { input } = task;
+  return (
+    task.kind === heldWaitsName &&
+    typeof input === "object" &&
+    input !== null &&
+    !Array.isArray(input) &&
+    input.id === id
+  );
+};
+
 /**
  * Whether pi's record of `task` is the task that waits on held write `id`
  * (held-steps.ts `heldWaits`), still waiting: its input this write, not
  * abort-marked, and asleep on `HeldDecided`, or pending or running as it
  * asks connect after the write.
  */
-const waitsOn = (
-  task: NonNullable<Awaited<ReturnType<Harness["getTask"]>>>,
-  id: string
-): boolean => {
-  const { input, state } = task;
-  if (
-    task.kind !== heldWaitsName ||
-    task.abortRequested ||
-    typeof input !== "object" ||
-    input === null ||
-    Array.isArray(input) ||
-    input.id !== id
-  ) {
+const waitsOn = (task: TaskRecordOf, id: string): boolean => {
+  const { state } = task;
+  if (!isWaitFor(task, id) || task.abortRequested) {
     return false;
   }
   // Asking connect after it: pending or running. Waiting on a child, or
@@ -1249,6 +1252,30 @@ const waitsOn = (
     state.status === "sleeping" &&
     (state.signals ?? []).some(({ signal }) => signal === HeldDecided.name)
   );
+};
+
+/**
+ * The `HeldDecided` key that wakes the waiting task `task`, as pi's record
+ * of it says: the one it sleeps on, or, asking connect, the one it sleeps
+ * on next (its checkpoint's), which pi keeps for that sleep. None once it
+ * neither sleeps nor asks.
+ */
+const wakeKeyOf = (task: TaskRecordOf): string | undefined => {
+  const { state } = task;
+  if (state.status === "sleeping") {
+    return state.signals?.find(({ signal }) => signal === HeldDecided.name)
+      ?.key;
+  }
+  if (state.status !== "pending" && state.status !== "running") {
+    return undefined;
+  }
+  const { checkpoint } = state;
+  return typeof checkpoint === "object" &&
+    checkpoint !== null &&
+    !Array.isArray(checkpoint) &&
+    typeof checkpoint.key === "number"
+    ? String(checkpoint.key)
+    : undefined;
 };
 
 /** Why `error` stopped a turn, as the hook or the turn's setup said it. */
@@ -1626,12 +1653,8 @@ export class ChatHarness {
   #waiting: ModelWait | null = null;
   /** Where the response streaming in began: the chat's newest entry then. */
   #streamedAfter: EntryId | null | undefined;
-  /**
-   * Where the chat's run waits on its person's decision on a write its
-   * code held, as the task that waits last committed it (held-steps.ts
-   * `HeldWaitDoc`): none while it doesn't.
-   */
-  #wait: HeldWait = noHeldWait;
+  /** pi's task graph (`Harness.observeTaskGraph`), as pi last adopted it. */
+  #tasks: TaskGraph = { tasks: {} };
   /** The thinking of the response streaming in, as `thinkingClock` times it. */
   readonly #thinking = thinkingClock();
   /** Each response's thinking time, by its entry, until it is shown. */
@@ -1766,11 +1789,41 @@ export class ChatHarness {
     // Before pi is watched: only the sync that watch starts moves it.
     const shown = await harness.snapshot(ShownDoc, context);
     opened.#shownThrough = shown?.after ?? null;
-    opened.#wait = (await harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
-    // The one watch of pi, an observer, so it sees each commit as pi
-    // adopts it, partial answers included, as the object's state must
-    // (`#running`). Whatever the chat's object was last shown, and whatever
-    // a restart kept from being shown, it is brought up to date.
+    // pi closed or failed: its host opens it again. An observer that threw
+    // no longer sees the chat: pi is closed, so it opens again.
+    const end = (ended: { kind: string; error?: unknown }): void => {
+      if (ended.kind === "listener_error") {
+        log.error("chat.observer_failed", {
+          chatSession: name,
+          ...errorFields(ended.error),
+        });
+        void harness.close(context);
+      }
+    };
+    // pi's own record of where its run waits (held-steps.ts `heldWaits`),
+    // first, so the chat is never read without it.
+    let moved = false;
+    const tasks = await harness.observeTaskGraph(
+      {
+        advance: (call) => {
+          if (call.kind === "value") {
+            moved = true;
+            opened.#tasksChanged(call.value);
+          }
+        },
+        end,
+      },
+      context
+    );
+    // Its value as it attached, unless a commit came first.
+    if (!moved) {
+      opened.#tasks = tasks.value;
+    }
+    // The watch of the chat's conversation, an observer too, so it sees
+    // each commit as pi adopts it, partial answers included, as the
+    // object's state must (`#running`). Whatever the chat's object was
+    // last shown, and whatever a restart kept from being shown, it is
+    // brought up to date.
     let advanced = false;
     const { value } = await harness.observeConversation(
       conversation.id,
@@ -1781,17 +1834,7 @@ export class ChatHarness {
             opened.#see(call.value);
           }
         },
-        end: (end) => {
-          // pi closed or failed: its host opens it again. An observer that
-          // threw no longer sees the chat: pi is closed, so it opens again.
-          if (end.kind === "listener_error") {
-            log.error("chat.observer_failed", {
-              chatSession: name,
-              ...errorFields(end.error),
-            });
-            void harness.close(context);
-          }
-        },
+        end,
       },
       context
     );
@@ -2734,11 +2777,11 @@ export class ChatHarness {
    * record of the task that waits says (held-steps.ts `heldWaits`: that
    * task, its input this write, not abort-marked, asleep on `HeldDecided`
    * or asking connect after it); `running` while
-   * the turn runs and may yet park on it: its round still runs, before its
-   * task says where it waits, or a code run of it is open (`runOpen`) with
-   * no write kept yet; `ended` otherwise, a turn stopped (its person's
-   * stop kept, `StoppedDoc`, though pi hasn't stopped its run yet) or
-   * settled included, and one whose task pi no longer holds.
+   * the turn runs and may yet park on it: its round still runs, before pi
+   * holds a task that waits on it, or a code run of it is open (`runOpen`)
+   * with no write kept yet; `ended` otherwise, a turn stopped (its
+   * person's stop kept, `StoppedDoc`, though pi hasn't stopped its run
+   * yet) or settled included, and one whose task pi holds ended.
    */
   async #standing(
     id: string,
@@ -2746,13 +2789,7 @@ export class ChatHarness {
   ): Promise<"parked" | "running" | "ended"> {
     // pi's record first: what this object holds is read after, with no
     // await between it and the answer, so a stop meanwhile is seen.
-    const wait =
-      (await this.#harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
-    const taskId = heldWaitTask(wait);
-    const task =
-      taskId === undefined || wait.id !== id
-        ? undefined
-        : await this.#harness.getTask(taskId, context);
+    const task = await this.#waitTask();
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
     const held = this.#write.get();
     const live =
@@ -2766,10 +2803,35 @@ export class ChatHarness {
     if (held === undefined) {
       return runOpen ? "running" : "ended";
     }
-    if (taskId === undefined || wait.id !== id) {
+    if (task === undefined) {
       return this.#running ? "running" : "ended";
     }
-    return task !== undefined && waitsOn(task, id) ? "parked" : "ended";
+    return waitsOn(task, id) ? "parked" : "ended";
+  }
+
+  /**
+   * pi's record of the task that waits on a held write in the chat's
+   * conversation (held-steps.ts `heldWaits`), as its task graph names it
+   * live now (`#waitTaskId`): none while none lives.
+   */
+  async #waitTask(): Promise<TaskRecordOf | undefined> {
+    const taskId = this.#waitTaskId();
+    return taskId === undefined
+      ? undefined
+      : await this.#harness.getTask(taskId, context);
+  }
+
+  /**
+   * The task that waits on a held write in the chat's conversation, as
+   * pi's task graph has it live now (held-steps.ts `heldWaits`): from the
+   * commit that creates it to the one that ends it.
+   */
+  #waitTaskId(): TaskId | undefined {
+    return Object.values(this.#tasks.tasks).find(
+      (node) =>
+        node.kind === heldWaitsName &&
+        node.conversationId === this.#conversation.id
+    )?.id;
   }
 
   /**
@@ -2897,17 +2959,13 @@ export class ChatHarness {
   }
 
   /**
-   * Whether the chat's run is parked on its person's decision on write
-   * `id` (the one it waits on, without): the chat still waits on it, and
-   * the task that waits on it says so (held-steps.ts `HeldWaitDoc`).
+   * Whether the chat's run is parked on its person's decision on the write
+   * it waits on: pi holds the task that waits on it live (`#waitTaskId`).
+   * The run waits on no other write while it does, as it goes on only once
+   * that task ends.
    */
-  #parked(id?: string): boolean {
-    const held = this.#write.get();
-    return (
-      held !== undefined &&
-      this.#wait.taskId !== null &&
-      this.#wait.id === (id ?? held.id)
-    );
+  #parked(): boolean {
+    return this.#write.get() !== undefined && this.#waitTaskId() !== undefined;
   }
 
   /**
@@ -2920,10 +2978,7 @@ export class ChatHarness {
    */
   waitsOnPerson(): boolean {
     const held = this.#write.get();
-    return (
-      held !== undefined &&
-      (this.#parked(held.id) || this.#active === undefined)
-    );
+    return held !== undefined && (this.#parked() || this.#active === undefined);
   }
 
   /**
@@ -3294,18 +3349,25 @@ export class ChatHarness {
   }
 
   /**
-   * The task that waits on a held write committed `wait` (held-steps.ts
-   * `heldWaits`): parked, or no longer. Its run's time runs again from
-   * when it goes on (`#runningSince`), and the chat's pages and list read
-   * it as waiting, or working again (`#sync`).
+   * pi adopted a commit that changed its task graph (`graph`): once the
+   * task that waits on a held write ends, the run's time runs again from
+   * when it goes on (`#runningSince`); and whenever it starts or ends, the
+   * chat's pages and list read it as waiting, or working again (`#sync`).
+   * Within pi's commit: it only records it.
    */
-  #waitChanged(wait: HeldWait): void {
-    if (this.#parked() && wait.taskId === null) {
+  #tasksChanged(graph: TaskGraph): void {
+    const parked = this.#parked();
+    this.#tasks = graph;
+    if (parked === this.#parked()) {
+      return;
+    }
+    if (parked) {
       this.#runningSince = Date.now();
       this.#progressAt = Date.now();
     }
-    this.#wait = wait;
-    this.#syncSoon();
+    queueMicrotask(() => {
+      this.#syncSoon();
+    });
   }
 
   /**
@@ -3315,10 +3377,9 @@ export class ChatHarness {
    * - Its note is in pi already (`#noted`): it waits on it no more.
    * - Its run is parked on it: the task that waits wakes (`HeldDecided`),
    *   asks connect what became of it, and has the agent read it in the
-   *   same run (held-steps.ts `heldWaits`). Under the key it sleeps on,
-   *   and the next too should that one have woken it already: kept for its
-   *   next sleep, as one asked between its read and its sleep would be
-   *   lost otherwise.
+   *   same run (held-steps.ts `heldWaits`). Under the key pi's record of
+   *   it names (`wakeKeyOf`): the one it sleeps on, or, as it asks
+   *   connect, the one it sleeps on next, which pi keeps for that sleep.
    * - The round that held it still runs: nothing yet, as the task it ends
    *   on asks connect as it begins.
    * - Its run ended without waiting on it (stopped, failed; or pi ended
@@ -3337,48 +3398,24 @@ export class ChatHarness {
       this.#heard(id);
       return;
     }
-    const wait =
-      (await this.#harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
-    const taskId = heldWaitTask(wait);
     // One pi ended itself, cut off too often, waits no more.
-    const task =
-      taskId === undefined || wait.id !== id
-        ? undefined
-        : await this.#harness.getTask(taskId, context);
+    const task = await this.#waitTask();
     if (
-      taskId !== undefined &&
       task !== undefined &&
+      isWaitFor(task, id) &&
       task.state.status !== "terminal"
     ) {
-      const value = told === undefined ? {} : { told };
-      const woke = await this.#harness.signal(
-        taskId,
-        HeldDecided,
-        String(wait.key),
-        value,
-        context
-      );
-      if (woke !== "duplicate") {
-        return;
+      const key = wakeKeyOf(task);
+      if (key !== undefined) {
+        await this.#harness.signal(
+          task.id,
+          HeldDecided,
+          key,
+          told === undefined ? {} : { told },
+          context
+        );
       }
-      await this.#harness.signal(
-        taskId,
-        HeldDecided,
-        String(wait.key + 1),
-        value,
-        context
-      );
       return;
-    }
-    if (taskId !== undefined && wait.id === id) {
-      // pi ended it without its own last commit: its record goes here.
-      await this.#conversation.commit(async (tx) => {
-        const doc = await tx.doc(HeldWaitDoc);
-        if (doc.taskId === wait.taskId) {
-          Object.assign(doc, noHeldWait);
-        }
-      }, context);
-      this.#wait = noHeldWait;
     }
     if (this.#running && this.#active === held.turnId) {
       return;
@@ -3401,9 +3438,6 @@ export class ChatHarness {
       this.#host.heard(held);
     }
     this.#write.clear(id);
-    if (this.#wait.id === id) {
-      this.#wait = noHeldWait;
-    }
     this.#showParked();
     // A turn cut off while it waited can be continued now (`cutOff`).
     this.#syncSoon();
@@ -3801,9 +3835,6 @@ export class ChatHarness {
           if (requestOf(record)?.turnId === request.turnId) {
             record.waitedMs += ms;
           }
-        },
-        changed: (wait) => {
-          this.#waitChanged(wait);
         },
         heard: (id) => {
           this.#heard(id);

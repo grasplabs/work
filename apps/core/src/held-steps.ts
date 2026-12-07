@@ -1,5 +1,4 @@
 import {
-  defineDoc,
   defineExtension,
   defineSignal,
   defineTask,
@@ -13,7 +12,6 @@ import type {
   JsonObject,
   RunningTask,
   SubmissionDraft,
-  TaskId,
   TaskRuntime,
   Tx,
 } from "@earendil-works/pi-durable";
@@ -24,7 +22,6 @@ import type {
   HeldOutcome as ConnectOutcome,
   HeldCall,
 } from "@grasp-os/shared/connect";
-import { z } from "zod";
 
 import { heldCallOf, heldReadOf } from "./agent-connections.ts";
 import type { HeldRead } from "./agent-connections.ts";
@@ -325,29 +322,6 @@ export const HeldDecided = defineSignal({
 });
 
 /**
- * The task that waits on a held write for its person now, as its last
- * commit left it (`heldWaits`): its ID (`null` while none waits), the
- * write's, and the key of `HeldDecided` it sleeps on, or will next.
- */
-export interface HeldWait extends JsonObject {
-  taskId: number | null;
-  id: string;
-  key: number;
-}
-
-/** No task waits on a held write. */
-export const noHeldWait: HeldWait = { taskId: null, id: "", key: 0 };
-
-/** The chat's `HeldWait`, kept with the task's own commits. */
-export const HeldWaitDoc = defineDoc<HeldWait>({
-  kind: "grasp.held-wait",
-  version: 1,
-  scope: "session",
-  initial: () => ({ ...noHeldWait }),
-  checkpointWhen: () => true,
-});
-
-/**
  * What a held write's waiting task hears of it (`HeldWaitsHost.hear`): the
  * note its agent reads of what became of it, a write for pi to place; or
  * that it still waits, until `until` at most.
@@ -371,8 +345,6 @@ export interface HeldWaitsHost {
   ) => Promise<HeldNote>;
   /** In the commit that ends a wait: it lasted `ms`. */
   waited: (tx: Tx, ms: number) => Promise<void>;
-  /** The wait now, as a commit of the task just kept it. */
-  changed: (wait: HeldWait) => void;
   /** Write `id`'s note is in pi, just committed: the chat waits on it no more. */
   heard: (id: string) => void;
 }
@@ -382,13 +354,13 @@ type WaitTask = RunningTask<PendingWriteRow, WaitState, null>;
 type WaitRuntime = TaskRuntime<PendingWriteRow, WaitState, null, object>;
 
 /**
- * Where a held write's waiting task stands: about to say it waits
- * (`park`), or about to ask connect, the next `HeldDecided` key it sleeps
- * on `key`, waiting since `since` (ms).
+ * Where a held write's waiting task stands: about to ask connect, the
+ * `HeldDecided` key it sleeps on next `key`.
  */
-type WaitState =
-  | { phase: "park" }
-  | { phase: "hear"; key: number; since: number };
+interface WaitState extends JsonObject {
+  phase: "hear";
+  key: number;
+}
 
 /** What connect told the chat, as the signal that woke `task` carries it. */
 const toldIn = async (
@@ -404,63 +376,48 @@ const toldIn = async (
   return state?.kind === "value" ? state.value.told : undefined;
 };
 
-/**
- * The task that waits on the write `held` its turn's code held, at the
- * end of the round that held it: the round, and the run, go on only once
- * it ends. It says where it waits first (`HeldWaitDoc`), so a decision
- * told from then on reaches it; then asks connect what became of the
- * write, and sleeps on the next `HeldDecided` key until it is told, or
- * until it must ask again (its day's end, a call being sent), asking each
- * time it wakes. Once connect says, its last commit has the agent read
- * it (`HeldNote`). Its abort (a stop) ends it unheard.
- */
+/** How long the task `task` has waited by now (`now`), from its first run. */
+const waitedOf = (task: { readonly startedAt?: number }, now: number): number =>
+  task.startedAt === undefined ? 0 : now - task.startedAt;
+
 /** The kind of the task that waits on a held write, as pi keeps it. */
 export const heldWaitsName = "grasp.held-waits";
 
+/**
+ * The task that waits on the write `held` its turn's code held, at the
+ * end of the round that held it: the round, and the run, go on only once
+ * it ends. pi's own record of it is where the chat finds it (its task
+ * graph, `ChatHarness`): from the commit that creates it, a decision told
+ * reaches it, as pi keeps a signal sent before its sleep. It asks connect
+ * what became of the write, and sleeps on its next `HeldDecided` key
+ * until it is told, or until it must ask again (its day's end, a call
+ * being sent), asking each time it wakes. Once connect says, its last
+ * commit has the agent read it (`HeldNote`). Its abort (a stop) ends it
+ * unheard.
+ */
 const waitTask = (host: HeldWaitsHost) =>
   defineTask<PendingWriteRow, WaitState, null>({
     name: heldWaitsName,
     version: 1,
-    initial: () => ({ phase: "park" }),
+    initial: () => ({ phase: "hear", key: 0 }),
     phases: {
-      park: async (task, runtime, context) => {
-        const wait: HeldWait = {
-          taskId: runtime.taskId,
-          id: task.input.id,
-          key: 0,
-        };
-        await runtime.commit(async (tx) => {
-          Object.assign(await tx.doc(HeldWaitDoc), wait);
-          return {
-            status: "running",
-            checkpoint: { phase: "hear", key: 0, since: runtime.now() },
-          };
-        }, context);
-        host.changed(wait);
-      },
       hear: async (task, runtime, context) => {
-        const { key, since } = task.state.checkpoint;
+        const { key } = task.state.checkpoint;
         const heard = await host.hear(
           task.input,
           await toldIn(task, runtime, context)
         );
         if ("waits" in heard) {
           const { until } = heard.waits;
-          const wait: HeldWait = {
-            taskId: runtime.taskId,
-            id: task.input.id,
-            key,
-          };
-          await runtime.commit(async (tx) => {
-            Object.assign(await tx.doc(HeldWaitDoc), wait);
-            return {
+          await runtime.commit(
+            () => ({
               status: "sleeping",
               signals: [HeldDecided.key(String(key))],
               ...(until === undefined ? {} : { until }),
-              checkpoint: { phase: "hear", key: key + 1, since },
-            };
-          }, context);
-          host.changed(wait);
+              checkpoint: { phase: "hear", key: key + 1 },
+            }),
+            context
+          );
           return;
         }
         const handle = await runtime.conversation(
@@ -473,27 +430,20 @@ const waitTask = (host: HeldWaitsHost) =>
         await runtime.commit(async (tx) => {
           // First, before the commit's own writes, as pi asks.
           await handle.admit(tx, heard.note);
-          Object.assign(await tx.doc(HeldWaitDoc), noHeldWait);
-          await host.waited(tx, runtime.now() - since);
+          await host.waited(tx, waitedOf(task, runtime.now()));
           return {
             status: "terminal",
             outcome: { status: "completed", result: null },
           };
         }, context);
-        host.changed(noHeldWait);
         host.heard(task.input.id);
       },
     },
     abort: async (task, runtime, context) => {
-      const { checkpoint } = task.state;
       await runtime.commit(async (tx) => {
-        Object.assign(await tx.doc(HeldWaitDoc), noHeldWait);
-        if (checkpoint.phase === "hear") {
-          await host.waited(tx, runtime.now() - checkpoint.since);
-        }
+        await host.waited(tx, waitedOf(task, runtime.now()));
         return { status: "terminal", outcome: { status: "aborted" } };
       }, context);
-      host.changed(noHeldWait);
     },
   });
 
@@ -533,12 +483,3 @@ export const heldWaits = (host: HeldWaitsHost): Extension => {
     ],
   });
 };
-
-/** A task's ID, from the number a `HeldWait` keeps of it. */
-const taskIdSchema = z.custom<TaskId>(
-  (value) => typeof value === "number" && Number.isSafeInteger(value)
-);
-
-/** A `HeldWait`'s task, as pi names it; none while none waits. */
-export const heldWaitTask = (wait: HeldWait): TaskId | undefined =>
-  wait.taskId === null ? undefined : taskIdSchema.parse(wait.taskId);
