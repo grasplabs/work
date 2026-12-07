@@ -31,6 +31,8 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
   const decided: { decision: string; answer: unknown }[] = [];
   const reports: string[] = [];
   const links: unknown[][] = [];
+  const saves: string[][] = [];
+  const renewals: string[] = [];
   const navigations: { href: string; push: boolean }[] = [];
   const followers: ((href: string) => void)[] = [];
   const guards: boolean[] = [];
@@ -52,6 +54,14 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
     openLink: async (resource, url) => {
       links.push([resource, url]);
       await Promise.resolve();
+    },
+    save: async (resource, file) => {
+      saves.push([resource, file]);
+      await Promise.resolve();
+    },
+    renew: async () => {
+      renewals.push("renewed");
+      return await Promise.resolve(`key-${renewals.length}`);
     },
     keepAlive: (onDropped) => {
       held.push("held");
@@ -88,6 +98,8 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
     held,
     drops,
     links,
+    saves,
+    renewals,
     navigations,
     followers,
     reports,
@@ -753,6 +765,65 @@ describe("the page's bridge to a page", () => {
       opened: pageLimits.requests.burst,
       refused: 4,
       links: pageLimits.requests.burst,
+    });
+  });
+
+  it("passes a save on only for a files resource and a file ID as core names them, never a path or a query", async () => {
+    const frame = framed();
+    const file = "00000000-0000-4000-8000-000000000001";
+    const asked = await Promise.all(
+      [
+        ["attachments", file],
+        ["../uploads", file],
+        ["attachments", `${file}/../../_grasp/renew`],
+        ["attachments", `${file}?until=9999999999999`],
+        ["attachments?x=1", file],
+        ["attachments", "%2e%2e"],
+        [42, file],
+        ["attachments", { file }],
+      ].map(
+        async ([resource, named]) =>
+          await outcome(frame.page.save(unchecked(resource), unchecked(named)))
+      )
+    );
+    frame.close();
+
+    expect({ asked, saves: frame.saves }).toStrictEqual({
+      asked: [
+        undefined,
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+      ],
+      saves: [["attachments", file]],
+    });
+  });
+
+  it("refuses a save in a frame whose page saves nothing, and hands a renewal's key the target makes, never one the frame names", async () => {
+    const frame = framed();
+    const { save: _saves, ...withoutSaves } = frame.target;
+    const { port1, port2 } = new MessageChannel();
+    const close = openBridge(port1, withoutSaves, () => {
+      // A broken bridge is another test's.
+    });
+    const preview: RpcStub<PageBridge> = new RpcSession<PageBridge>(
+      portTransport(port2)
+    ).getRemoteMain();
+    const refused = await outcome(
+      preview.save("attachments", "00000000-0000-4000-8000-000000000001")
+    );
+    const key = await frame.page.renew();
+    close();
+    frame.close();
+
+    expect({ refused, key, renewals: frame.renewals }).toStrictEqual({
+      refused: "page.invalid",
+      key: "key-1",
+      renewals: ["renewed"],
     });
   });
 

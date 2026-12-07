@@ -30,7 +30,7 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 
-import { openFrame, renewalFor } from "./app-hosts.ts";
+import { openFrame, renewalFor, saveAddressOf } from "./app-hosts.ts";
 import { sealedPages } from "./app-releases.ts";
 import { appFor, listApps, usableApp } from "./apps.ts";
 import { appHost } from "./durable-objects.ts";
@@ -435,7 +435,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     app: string,
     build: PageBuild,
     operation: string,
-    answer: (by: Identity, id: AppId, version: number) => Promise<Answer>
+    answer: (by: Identity, id: AppId, named: FrameBuild) => Promise<Answer>
   ): Promise<Answer> {
     return await withPerson(this.#open(method), async (by) => {
       const id = await admitted(this.#env, by, app);
@@ -450,7 +450,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
         id,
         named,
         operation,
-        async () => await answer(by, id, named.version)
+        async () => await answer(by, id, named)
       );
     });
   }
@@ -478,7 +478,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
       app,
       build,
       "reviewDecision",
-      async (by, id, version) =>
+      async (by, id, { version }) =>
         await reviewPageDecision(
           this.#env,
           by,
@@ -503,7 +503,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
       app,
       build,
       "confirmDecision",
-      async (by, id, version) =>
+      async (by, id, { version }) =>
         await confirmPageDecision(
           this.#env,
           by,
@@ -529,7 +529,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
       app,
       build,
       "decide",
-      async (by, id, version) =>
+      async (by, id, { version }) =>
         await decidePageRun(
           this.#env,
           by,
@@ -583,6 +583,37 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
       "link",
       async (by, id) =>
         await pageLink(this.#env, by, id, { resource, url, intent })
+    );
+  }
+
+  /**
+   * The address Grasp's page saves file `file` of the App's files
+   * resource `resource` from, for the page's frame running `build`, once
+   * the person clicked to save it there: checked as a download of it is,
+   * counted against their requests, and good for 30 s (app-hosts.ts
+   * `saveAddressOf`).
+   */
+  async saveFile(
+    app: string,
+    build: PageBuild,
+    resource: string,
+    file: string
+  ): Promise<string> {
+    return await this.#forBuild(
+      "pages.saveFile",
+      app,
+      build,
+      "file",
+      async (by, id, named) => {
+        const { requireSaveable } = await import("./app-file-route.ts");
+        return await saveAddressOf(
+          this.#env,
+          id,
+          { userId: by.userId, sessionId: this.#sessionId },
+          named,
+          await requireSaveable(this.#env, by, id, { resource, file })
+        );
+      }
     );
   }
 

@@ -373,7 +373,6 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         "allow-scripts",
         "allow-same-origin",
         "allow-forms",
-        "allow-downloads",
         "allow-modals",
       ],
       connect: ["'self'"],

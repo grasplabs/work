@@ -1,11 +1,6 @@
 import { z } from "zod";
 
-import {
-  fileLimits,
-  fileTypes,
-  notInFileName,
-  unaskedDownload,
-} from "./app-file-limits.ts";
+import { fileLimits, fileTypes, notInFileName } from "./app-file-limits.ts";
 import type { FileDescription, FileType } from "./app-file-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { platformLimits } from "./platform-limits.ts";
@@ -122,7 +117,8 @@ export const fileErrors = defineErrorFamily({
     "You have too many files that aren't attached to anything here. Attach or delete some first.",
   "file.quota_exceeded":
     "There's no more room for files here. Delete files you no longer need.",
-  "file.gesture_required": unaskedDownload,
+  "file.gesture_required":
+    "A file is downloaded only when you ask for it, with a click.",
   "file.cancelled": "The upload was cancelled.",
   "file.referenced":
     "This file is still used in a record. Remove it from the record first.",

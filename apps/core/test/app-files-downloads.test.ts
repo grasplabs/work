@@ -1,15 +1,10 @@
-import {
-  appFilesPath,
-  fileLimits,
-  fileSavePart,
-} from "@grasp-os/shared/app-file-limits";
+import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
-import { pageBuildHeader } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
+import { saveMs } from "../src/app-hosts.ts";
 import { signInConfig } from "../src/auth/config.ts";
 import type { DataStore } from "../src/data-store.ts";
 import {
@@ -18,7 +13,6 @@ import {
   removalRetryMs,
   sweepPage as sweepPageSize,
 } from "../src/file-host.ts";
-import { saveLinkMs } from "../src/frame-codes.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { savedFilePolicy } from "../src/security-headers.ts";
 import { StoreHost } from "../src/store-host.ts";
@@ -41,6 +35,7 @@ import {
   png,
   rawChannel,
   refusal,
+  savedFrom,
   sha256,
   statusOf,
   storedObjects,
@@ -52,8 +47,7 @@ import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { fromOwnFrame } from "./page-frames.ts";
-import type { AppFrame } from "./page-frames.ts";
+import { fromOwnFrame, pathOf } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { callAuth } from "./sign-in.ts";
 
@@ -69,64 +63,36 @@ const { openedApp, colleagueOf, releasedApp } = appsOf(mockIdp());
 /** Grasp's own address, which alone may frame what an App's address answers. */
 const graspOrigin = signInConfig(env)?.origin ?? "";
 
-/** A save link of file `file` of the files resource, as `page`'s start-up script asks for one. */
-const saveLinkOf = async (
-  page: { fetch: (path: string, init: RequestInit) => Promise<Response> },
-  file: string
-): Promise<string> => {
-  const asked = await page.fetch(
-    `${appFilesPath}/files/files/${file}/${fileSavePart}`,
-    { method: "POST" }
-  );
-  return z.object({ address: z.string() }).parse(await asked.json()).address;
-};
-
-/**
- * `address` followed as a frame follows a save link: its own navigation,
- * which carries no build's mark.
- */
-const followed = async (
-  frame: AppFrame,
-  address: string,
-  headers: Record<string, string> = {}
-): Promise<Response> =>
-  await fromOwnFrame(
-    frame,
-    address,
-    {},
-    { "sec-fetch-dest": "iframe", [pageBuildHeader]: null, ...headers }
-  );
-
 describe("an App's files", { timeout: 120_000 }, () => {
-  it("saves a file through a link of one use the frame follows: core's attachment once, then nothing", async () => {
+  it("saves a file through the address core signs for the person's page: core's attachment, framed by Grasp alone, for as long as the address holds", async () => {
     const { page } = await openedApp();
     const bytes = png(64);
     const id = await upload(page.channel, blobOf(bytes, "image/png"));
-    const address = await saveLinkOf(page, id);
+    const address = await page.save("files", id);
 
-    const saved = await followed(page.own, address);
-    const again = await followed(page.own, address);
+    const saved = await savedFrom(page.own, address);
+    const again = await savedFrom(page.own, address);
 
     expect({
+      at: new URL(address).origin,
       status: saved.status,
       disposition: saved.headers.get("content-disposition")?.split(";")[0],
       sniffed: saved.headers.get("x-content-type-options"),
       policy: saved.headers.get("content-security-policy"),
       bytes: new Uint8Array(await saved.arrayBuffer()),
-      again: again.status,
-      againBody: await again.text(),
+      again: [again.status, await again.bytes()],
     }).toStrictEqual({
+      at: page.own.address,
       status: 200,
       disposition: "attachment",
       sniffed: "nosniff",
       policy: savedFilePolicy(graspOrigin),
       bytes,
-      again: 204,
-      againBody: "",
+      again: [200, bytes],
     });
   });
 
-  it("saves nothing through a link followed for another file, by another person, at another App's address, as a tab, or past its time", async () => {
+  it("saves nothing through an address followed for another file, by another person, at another App's address, without the cookie, by the App's own frame, as a fetch, as a tab, or past its time", async () => {
     const { builder, app, client, api, page } = await openedApp();
     const colleague = await colleagueOf(builder, app);
     // The same person, at the address of another App of theirs.
@@ -134,39 +100,55 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const elsewhere = await pageOf(builder, another.app);
     const id = await upload(page.channel, blobOf(png(64), "image/png"));
     const other = await upload(page.channel, blobOf(png(65), "image/png"));
-    // The colleague reads the file too, through a note: a link of their
-    // own saves it, so only the link they were handed is wrong.
+    // The colleague reads the file too, through a note: an address of
+    // their own saves it, so only the address they were handed is wrong.
     const note = await client.mutation(api.create, { title: "Shared" });
     await client.mutation(api.attachFile, { id: note, file: { id } });
-    const colleagueOwn = await followed(
+    const colleagueOwn = await savedFrom(
       colleague.page.own,
-      await saveLinkOf(colleague.page, id)
+      await colleague.page.save("files", id)
     );
     const now = Date.now();
     vi.useFakeTimers({ toFake: ["Date"], now });
     try {
-      const forId = await saveLinkOf(page, id);
-      const otherFile = await followed(page.own, forId.replace(id, other));
-      const otherPerson = await followed(
-        colleague.page.own,
-        await saveLinkOf(page, id)
-      );
-      const otherAddress = await followed(
-        elsewhere.own,
-        await saveLinkOf(page, id)
-      );
-      const asTab = await followed(page.own, await saveLinkOf(page, id), {
+      const address = await page.save("files", id);
+      const outcomes = {
+        otherFile: await savedFrom(page.own, address.replace(id, other)),
+        otherPerson: await savedFrom(colleague.page.own, address),
+        otherAddress: await savedFrom(elsewhere.own, address),
+        noCookie: await savedFrom(page.own, address, { cookie: null }),
+        // The App's own frame, reading it, or following it itself.
+        ownFetch: await fromOwnFrame(page.own, pathOf(address)),
+        ownNavigation: await savedFrom(page.own, address, {
+          "sec-fetch-site": "same-origin",
+        }),
+        // Another site's script, with the cookie.
+        fetch: await savedFrom(page.own, address, {
+          "sec-fetch-mode": "cors",
+          "sec-fetch-dest": "empty",
+        }),
+      };
+      const asTab = await savedFrom(page.own, address, {
         "sec-fetch-dest": "document",
       });
-      const late = await saveLinkOf(page, id);
-      vi.setSystemTime(now + saveLinkMs + 1);
-      const pastItsTime = await followed(page.own, late);
+      vi.setSystemTime(now + saveMs + 1);
+      const pastItsTime = await savedFrom(page.own, address);
+      const statuses = Object.fromEntries(
+        await Promise.all(
+          Object.entries(outcomes).map(
+            async ([why, response]): Promise<[string, [number, number]]> => {
+              const body = await response.bytes();
+              return [why, [response.status, body.byteLength]];
+            }
+          )
+        )
+      );
+      await colleagueOwn.body?.cancel();
+      await asTab.body?.cancel();
 
       expect({
         colleagueOwn: colleagueOwn.status,
-        otherFile: otherFile.status,
-        otherPerson: otherPerson.status,
-        otherAddress: otherAddress.status,
+        ...statuses,
         asTab: [
           asTab.status,
           asTab.headers.get("location")?.endsWith(`/apps/${app}`),
@@ -174,9 +156,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
         pastItsTime: pastItsTime.status,
       }).toStrictEqual({
         colleagueOwn: 200,
-        otherFile: 204,
-        otherPerson: 204,
-        otherAddress: 204,
+        otherFile: [204, 0],
+        otherPerson: [204, 0],
+        otherAddress: [204, 0],
+        noCookie: [204, 0],
+        ownFetch: [403, expect.any(Number)],
+        ownNavigation: [403, expect.any(Number)],
+        fetch: [403, expect.any(Number)],
         asTab: [303, true],
         pastItsTime: 204,
       });
@@ -185,18 +171,26 @@ describe("an App's files", { timeout: 120_000 }, () => {
     }
   });
 
-  it("hands no save link to a request without its frame's build", async () => {
-    const { page } = await openedApp();
+  it("signs no address for a file the person can't read, nor for a name that isn't core's", async () => {
+    const { builder, app, page } = await openedApp();
+    const colleague = await colleagueOf(builder, app);
     const id = await upload(page.channel, blobOf(png(64), "image/png"));
 
-    const asked = await fromOwnFrame(
-      page.own,
-      `${appFilesPath}/files/files/${id}/${fileSavePart}`,
-      { method: "POST" },
-      { [pageBuildHeader]: null }
-    );
+    const refused = {
+      notTheirs: await codeOf(colleague.page.save("files", id)),
+      undeclared: await codeOf(page.save("photos", id)),
+      traversal: await codeOf(page.save("../files", id)),
+      query: await codeOf(page.save("files", `${id}?until=1`)),
+      path: await codeOf(page.save("files", `${id}/../../renew`)),
+    };
 
-    await expect(answerOf(asked)).resolves.toBe("request.forbidden");
+    expect(refused).toStrictEqual({
+      notTheirs: "file.not_found",
+      undeclared: "file.operation_denied",
+      traversal: "file.invalid",
+      query: "file.invalid",
+      path: "file.invalid",
+    });
   });
 
   it("delivers none of a download's remaining bytes once its file is deleted", async () => {

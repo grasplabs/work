@@ -4,7 +4,6 @@ import {
   appFilesPath,
   downloadNameOf,
   fileChunkHashHeader,
-  fileSavedPart,
   fileSavePart,
   fileLimits,
   isPreviewable,
@@ -12,7 +11,12 @@ import {
   typeOfBytes,
 } from "@grasp-os/shared/app-file-limits";
 import type { FileType } from "@grasp-os/shared/app-file-limits";
-import { deleteFileSchema, fileErrors } from "@grasp-os/shared/app-files";
+import {
+  deleteFileSchema,
+  fileErrors,
+  fileIdSchema,
+  fileResourceSchema,
+} from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
@@ -52,9 +56,7 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
-import { frameSecret, keepFrameSave, takeFrameSave } from "./frame-codes.ts";
 import { delivering } from "./page-delivery.ts";
-import type { FrameRun } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
@@ -69,8 +71,8 @@ import { routeMember } from "./staff-audit.ts";
 // - `POST   uploads/<file>/finish`         checks and publishes it
 // - `DELETE uploads/<file>`                cancels it
 // - `GET    files/<file>`                  what a file is
-// - `POST   files/<file>/save`             a link of one use to save it
-// - `GET    files/<file>/saved?code=…`     that link: its bytes, as an attachment
+// - `GET    files/<file>/save?…`           its bytes, as an attachment, through
+//                                          the link core signed for Grasp's page
 // - `GET    files/<file>/preview`          a previewable image's bytes
 // - `POST   files/<file>/delete`           deletes it
 //
@@ -114,17 +116,18 @@ import { routeMember } from "./staff-audit.ts";
 //   preview, by anyone but its uploader is audited, each as what it was,
 //   once a day per person and file.
 // - A file saved without the person asking, or with other bytes or
-//   another name than core's: a save is the browser's own download of a
-//   link the frame's start-up script asks for on the person's act and
-//   follows at once (page-frame.ts `save`), with nothing of the App's code
-//   on the way. The link is a code of one use (frame-codes.ts
-//   `keepFrameSave`), kept by its hash for `saveLinkMs`, bound to its
-//   App's host, the session that asked, the release's build its frame
-//   ran and this file: followed a second time, at another host, with
-//   another person's or session's cookie, for another file or too late,
-//   it saves nothing. Followed, it is the frame's own navigation, so its
-//   answer is the file as an attachment or no document at all
-//   (app-hosts.ts): nothing the frame could show in place of the App's.
+//   another name than core's: the App's frame can't download at all (its
+//   sandbox has no `allow-downloads`). Grasp's page saves, on the person's
+//   click in the frame, asking core over its own connection
+//   (pages-rpc.ts `saveFile`), which checks the person may read the file
+//   now, from the build the page opened (`requireSaveable`), and signs a
+//   link to it for 30 s (app-hosts.ts `saveAddressOf`), bound to the
+//   App's published host, the person, the session, the build, the
+//   resource and the file. The page's own hidden frame follows it; core
+//   answers it only to a frame's navigation from another origin, with
+//   the address's cookie of that same person and session, with the file
+//   as an attachment under core's name (app-hosts.ts `saveResponse`), and
+//   reads the file again as any download does.
 
 /** A file channel request, as its path names it. */
 type FileRequest =
@@ -134,8 +137,7 @@ type FileRequest =
   | {
       readonly kind: "describe" | "save" | "preview" | "delete";
       readonly file: string;
-    }
-  | { readonly kind: "saved"; readonly file: string; readonly code: string };
+    };
 
 /** Where a request is, as the path names it. */
 interface FileRoute {
@@ -184,20 +186,14 @@ const uploadRequestOf = (
 const fileRequestOf = (
   method: string,
   file: string,
-  part: string | undefined,
-  code: string | null
+  part: string | undefined
 ): FileRequest | undefined => {
   switch (`${method} ${part ?? ""}`) {
     case "GET ": {
       return { kind: "describe", file };
     }
-    case `POST ${fileSavePart}`: {
+    case `GET ${fileSavePart}`: {
       return { kind: "save", file };
-    }
-    case `GET ${fileSavedPart}`: {
-      return code === null || !segment.test(code)
-        ? undefined
-        : { kind: "saved", file, code };
     }
     case "GET preview": {
       return { kind: "preview", file };
@@ -228,7 +224,7 @@ const fileRouteOf = (url: URL, method: string): FileRoute | undefined => {
     file !== undefined &&
     index === undefined
   ) {
-    request = fileRequestOf(method, file, part, url.searchParams.get("code"));
+    request = fileRequestOf(method, file, part);
   }
   const named =
     segment.test(resource) &&
@@ -243,7 +239,6 @@ const operationOf = (request: FileRequest): FilesOperation => {
   if (
     request.kind === "describe" ||
     request.kind === "save" ||
-    request.kind === "saved" ||
     request.kind === "preview"
   ) {
     return "read";
@@ -419,6 +414,94 @@ const resolved = async (
   return { release, version: found.currentVersion, storeId, stub };
 };
 
+/**
+ * Who reads in App `app`, `person` as `read` says they are now, pinned
+ * to its release `release` of version `version`: their roles now, its
+ * schema. Asked again for each chunk of a download: refused once the
+ * session ended or is someone else's, or another release is current, or
+ * this one was revoked.
+ */
+const readerOf =
+  (
+    env: Env,
+    read: () => Promise<Identity | undefined>,
+    person: Identity,
+    app: AppId,
+    release: Release,
+    version: number
+  ) =>
+  async (): Promise<FileReader> => {
+    // The session, as it is now: a sign-out or a revoked session ends
+    // a download between chunks.
+    const now = await read();
+    if (now?.userId !== person.userId) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+    // Pinned to the release it began on: another one current, or this
+    // one revoked, delivers no more of it.
+    const found = await usableApp(env, now, app);
+    if (found.currentVersion !== version) {
+      throw versionErrors.create("version.mismatch");
+    }
+    await requireNotRevoked(env, app, version);
+    return {
+      principal: now.userId,
+      roles: await functionRoles(env, now, app),
+      schemaHash: await schemaHash(release.app.schema),
+    };
+  };
+
+/**
+ * Refuses, as a download of it would be, unless `person` may read file
+ * `file` of App `app`'s files resource `resource` now: what Grasp's page
+ * asks before it saves one (pages-rpc.ts `saveFile`). Names held to what
+ * core names them by, so neither carries a path into the link.
+ */
+export const requireSaveable = async (
+  env: Env,
+  person: Identity,
+  app: AppId,
+  named: { resource: unknown; file: unknown }
+): Promise<{ resource: string; file: string }> => {
+  const resource = fileErrors.parse(
+    "file.invalid",
+    fileResourceSchema,
+    named.resource
+  );
+  const file = fileErrors.parse("file.invalid", fileIdSchema, named.file);
+  const { release, version, storeId, stub } = await resolved(
+    env,
+    person,
+    app,
+    resource,
+    "read"
+  );
+  const reader = readerOf(
+    env,
+    async () => await Promise.resolve(person),
+    person,
+    app,
+    release,
+    version
+  );
+  await stub.fileContent(storeId, await reader(), resource, file);
+  return { resource, file };
+};
+
+/**
+ * The file `url` saves (`GET …/files/<file>/save`), if it names one:
+ * what an App's address follows a signed link to (app-hosts.ts).
+ */
+export const savedFileOf = (
+  url: URL,
+  method: string
+): { resource: string; file: string } | undefined => {
+  const route = fileRouteOf(url, method);
+  return route?.request.kind === "save"
+    ? { resource: route.resource, file: route.request.file }
+    : undefined;
+};
+
 /** What every request of the channel works with, once admitted. */
 interface Channel {
   readonly env: Env;
@@ -438,8 +521,12 @@ interface Channel {
    * longer the one the request began on, or it was revoked.
    */
   readonly reader: () => Promise<FileReader>;
-  /** A save link of `file` (`keepFrameSave`): the address its frame follows. */
-  readonly saveLink: (file: string) => Promise<string>;
+  /**
+   * Whether the request follows an address core signed for Grasp's page
+   * to save a file from (app-hosts.ts `saveResponse`): the one way to a
+   * file's bytes past a preview's; never the App's frame's own request.
+   */
+  readonly saving: boolean;
 }
 
 /**
@@ -770,14 +857,9 @@ const answer = async (
       return Response.json({ id, name, mimeType, size });
     }
     case "save": {
-      // Readable now, or no link: what refuses it says so to the App.
-      await within(
-        async () =>
-          await stub.fileContent(storeId, await reader(), resource, asked.file)
-      );
-      return Response.json({ address: await channel.saveLink(asked.file) });
-    }
-    case "saved": {
+      if (!channel.saving) {
+        throw requestErrors.create("request.not_found");
+      }
       return await contentResponse(channel, asked.file);
     }
     case "preview": {
@@ -807,44 +889,19 @@ const answer = async (
 };
 
 /**
- * What the save link `asked` reads as (`keepFrameSave`): the release's
- * build its frame ran when it asked, once its code is taken, at this
- * host, for the session that asked and this very file. Refused otherwise.
- */
-const savedRun = async (
-  env: Env,
-  caller: FrameCaller,
-  resource: string,
-  asked: { readonly file: string; readonly code: string }
-): Promise<FrameRun> => {
-  const grant = await takeFrameSave(
-    env,
-    await sha256Hex(asked.code),
-    caller.host
-  );
-  if (
-    grant === undefined ||
-    grant.userId !== caller.session.userId ||
-    grant.sessionId !== caller.session.sessionId ||
-    grant.resource !== resource ||
-    grant.file !== asked.file
-  ) {
-    throw fileErrors.create("file.not_found");
-  }
-  return { kind: "release", build: grant.build };
-};
-
-/**
  * A request of core's file channel (see the header) under
  * `appFilesPath`, for `caller`, whom
  * the App's address read from its cookie (app-hosts.ts `frameCaller`), as
- * their frame running the release's build its mark names.
+ * their frame running the release's build its mark names; or, `saving`,
+ * as Grasp's page following an address core signed for it to save a file
+ * from, from the build that address names.
  */
 export const appFileResponse = async (
   request: Request,
   env: Env,
   caller: FrameCaller,
-  requestId: string
+  requestId: string,
+  saving = false
 ): Promise<Response> => {
   const url = new URL(request.url);
   const route = fileRouteOf(url, request.method);
@@ -879,12 +936,7 @@ export const appFileResponse = async (
     } else {
       app = await admitted(env, person, caller.app);
     }
-    // A save link reads as the build its frame ran when it asked, for the
-    // session that asked, at this host, for this file, once.
-    const run =
-      asked.kind === "saved"
-        ? await savedRun(env, caller, resource, asked)
-        : caller.run;
+    const { run } = caller;
     // Only a release's page moves files: a draft's preview has none, and
     // code core didn't serve moves none, whatever the App's data.
     if (run?.kind === "draft") {
@@ -901,26 +953,6 @@ export const appFileResponse = async (
     const { release, version, storeId, stub } = await within(
       async () => await resolved(env, person, app, resource, operationOf(asked))
     );
-    const reader = async (): Promise<FileReader> => {
-      // The session, as it is now: a sign-out or a revoked session ends
-      // a download between chunks.
-      const now = await caller.read();
-      if (now?.userId !== person.userId) {
-        throw authErrors.create("auth.unauthenticated");
-      }
-      // Pinned to the release it began on: another one current, or this
-      // one revoked, delivers no more of it.
-      const found = await usableApp(env, now, app);
-      if (found.currentVersion !== version) {
-        throw versionErrors.create("version.mismatch");
-      }
-      await requireNotRevoked(env, app, version);
-      return {
-        principal: now.userId,
-        roles: await functionRoles(env, now, app),
-        schemaHash: await schemaHash(release.app.schema),
-      };
-    };
     return await answer(
       {
         env,
@@ -931,19 +963,8 @@ export const appFileResponse = async (
         staff: person.staff,
         resource,
         within,
-        reader,
-        saveLink: async (file) => {
-          const code = frameSecret();
-          await keepFrameSave(env, app, await sha256Hex(code), {
-            userId: caller.session.userId,
-            sessionId: caller.session.sessionId,
-            host: caller.host,
-            build,
-            resource,
-            file,
-          });
-          return `${appFilesPath}/${encodeURIComponent(resource)}/files/${encodeURIComponent(file)}/${fileSavedPart}?code=${code}`;
-        },
+        reader: readerOf(env, caller.read, person, app, release, version),
+        saving,
       },
       asked
     );

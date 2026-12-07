@@ -7,14 +7,13 @@ import {
   appFilesPath,
   fileChunkHashHeader,
   fileLimits,
-  fileSavePart,
 } from "@grasp-os/shared/app-file-limits";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
+import { pageBuildHeader } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
@@ -26,7 +25,13 @@ import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
-import { enteredFrame, fromOwnFrame, frameSocket } from "./page-frames.ts";
+import {
+  enteredFrame,
+  fromOwnFrame,
+  frameSocket,
+  pathOf,
+} from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // The App the files tests (app-files-*.test.ts) upload to, read and
@@ -272,12 +277,14 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 /**
  * `person`'s open page of `app`: its frame at the App's address, the
- * frame's socket to its App, and its file channel. A request the test
- * sends itself is the frame's own (`fromOwnFrame`), unless its headers
- * say otherwise; answered by core as `coreEnv` has it.
+ * frame's socket to its App, its file channel, and its saves as Grasp's
+ * page asks core for them (`save`). A request the test sends itself is
+ * the frame's own (`fromOwnFrame`), unless its headers say otherwise;
+ * answered by core as `coreEnv` has it.
  */
 export const pageOf = async (person: Person, app: string) => {
-  const own = await enteredFrame(await person.api.pages.open(app));
+  const bundle = await person.api.pages.open(app);
+  const own = await enteredFrame(bundle);
   const fetch = async (
     path: string,
     init: RequestInit,
@@ -291,33 +298,51 @@ export const pageOf = async (person: Person, app: string) => {
     // The frame's socket to its App, its calls' path.
     frame: api,
     channel: fileChannel(fetch),
+    save: async (resource: string, file: string): Promise<string> =>
+      await person.api.pages.saveFile(
+        app,
+        { artifact: bundle.artifact, version: bundle.version },
+        resource,
+        file
+      ),
   };
 };
 
 /**
- * File `file` of `resource`'s bytes, as the frame's start-up script saves
- * them (core's page-frame.ts \`save\`): a link of one use asked of its
- * App's address, then followed, answered with core's attachment. A
- * refused ask is its answer.
+ * `address`, where Grasp's page saves a file from (`PagesApi.saveFile`),
+ * followed as the page's hidden frame follows it, by `frame`'s browser:
+ * a frame's navigation from Grasp's own address, with the cookie the
+ * browser keeps for the App's address and no build's mark; `headers` may
+ * say otherwise (null: none).
  */
+export const savedFrom = async (
+  frame: AppFrame,
+  address: string,
+  headers: Record<string, string | null> = {},
+  signal?: AbortSignal
+): Promise<Response> =>
+  await fromOwnFrame(
+    frame,
+    pathOf(address),
+    signal === undefined ? {} : { signal },
+    {
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "iframe",
+      origin: null,
+      [pageBuildHeader]: null,
+      ...headers,
+    }
+  );
+
+/** File `file` of `resource`'s bytes, as Grasp's page saves them for `page`. */
 export const contentOf = async (
-  page: Pick<Page, "fetch">,
+  page: Pick<Page, "own" | "save">,
   resource: string,
   file: string,
   signal?: AbortSignal
-): Promise<Response> => {
-  const asked = await page.fetch(
-    `${appFilesPath}/${encodeURIComponent(resource)}/files/${encodeURIComponent(file)}/${fileSavePart}`,
-    { method: "POST", ...(signal === undefined ? {} : { signal }) }
-  );
-  if (!asked.ok) {
-    return asked;
-  }
-  const { address } = z
-    .object({ address: z.string() })
-    .parse(await asked.json());
-  return await page.fetch(address, signal === undefined ? {} : { signal });
-};
+): Promise<Response> =>
+  await savedFrom(page.own, await page.save(resource, file), {}, signal);
 
 /** What the browser downloaded: each file's bytes, by ID. */
 type Downloads = Map<string, Uint8Array>;

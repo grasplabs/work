@@ -7,7 +7,8 @@ import type { RpcStub } from "capnweb";
 // What a frame asks of Grasp's page around it, over the port the page
 // hands it (Cap'n Web): only what is the page's alone. Its calls, live
 // queries, streams, files and problems go to its App's own address
-// (frame-link.ts), never through the page.
+// (frame-link.ts), never through the page; a file is saved by the page,
+// which the frame can't download into (`save`).
 
 export type Theme = "light" | "dark";
 
@@ -29,6 +30,21 @@ export interface PageBridge {
    * resolves once it is open.
    */
   openLink: (resource: string, url: string) => Promise<void>;
+  /**
+   * Saves file `file` of the App's files resource `resource` to the
+   * person's device, once the person asked for it with a click in the
+   * frame: one save for each click. Resolves once the page handed it to
+   * the browser; refused with core's refusal or the page's, in the
+   * person's words.
+   */
+  save: (resource: string, file: string) => Promise<void>;
+  /**
+   * A key that renews the frame's cookie at its App's address for the
+   * person signed in on the page now (core's app-hosts.ts
+   * `renewResponse`), which the frame posts there: good only with the
+   * frame's own cookie of the same person.
+   */
+  renew: () => Promise<string>;
   /**
    * Holds the page's heartbeat on its connection to core while a call
    * waits on the frame's own socket (frame-link.ts): `onDropped` is

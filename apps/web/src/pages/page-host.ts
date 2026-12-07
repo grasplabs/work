@@ -33,6 +33,8 @@ import {
   refuseLinks,
 } from "./page-links.ts";
 import type { LinkOpener } from "./page-links.ts";
+import { fileSaves } from "./page-saves.ts";
+import type { FileSaves } from "./page-saves.ts";
 import { takeEarlyOpen } from "./preview-opens.ts";
 import type { PreviewOpening } from "./preview-opens.ts";
 import { PreviewUpdates } from "./preview-updates.ts";
@@ -356,6 +358,31 @@ export type ConfirmDecision = (
 ) => Promise<boolean>;
 
 /**
+ * What asks the page's `pages` for the frame running `bundle`'s build on
+ * the tab's `link`, its failure as the frame gets it: one core refuses
+ * for the build has the page ask core about the build at once.
+ */
+const askingFor =
+  (link: FrameLink, bundle: PageBundle, refused: (reason: Refused) => void) =>
+  async <T>(ask: (pages: Session["pages"]) => Promise<T>): Promise<T> => {
+    try {
+      const { pages } = await link.session();
+      return await ask(pages);
+    } catch (error) {
+      if (refusedForBuild(error)) {
+        void (async () => {
+          try {
+            await checkDelivery(link, bundle.app, buildOf(bundle), refused);
+          } catch {
+            // Asked again at the page's next check.
+          }
+        })();
+      }
+      throw inWords(error);
+    }
+  };
+
+/**
  * A running App's page: what is the page's alone for its frame, on the
  * tab's `link`, for the build `bundle` opened. Links open through
  * `links` (page-links.ts).
@@ -376,30 +403,12 @@ const appTarget = (
   confirm: ConfirmDecision,
   links: LinkOpener,
   opening: PageOpening,
-  acted: () => boolean
+  acted: () => boolean,
+  saves: FileSaves
 ): FrameTarget => {
   const { app } = bundle;
   const build = buildOf(bundle);
-  /** `ask` of the page's `pages`, its failure as the frame gets it. */
-  const asking = async <T>(
-    ask: (pages: Session["pages"]) => Promise<T>
-  ): Promise<T> => {
-    try {
-      const { pages } = await link.session();
-      return await ask(pages);
-    } catch (error) {
-      if (refusedForBuild(error)) {
-        void (async () => {
-          try {
-            await checkDelivery(link, app, build, refused);
-          } catch {
-            // Asked again at the page's next check.
-          }
-        })();
-      }
-      throw inWords(error);
-    }
-  };
+  const asking = askingFor(link, bundle, refused);
   return {
     decide: async (run, decision, answer) => {
       const review = await asking(
@@ -436,6 +445,8 @@ const appTarget = (
       );
     },
     openLink: links.open,
+    save: saves.save,
+    renew: async () => await renewalAt(link, bundle.frame.address),
     keepAlive: link.keepAlive,
     location: opening.location.current,
     // A new entry of the page's history only for the person's own act in
@@ -520,6 +531,8 @@ export const previewTarget = (
     ...(follow === undefined ? {} : { followUpdates: follow.followUpdates }),
     decide: refusedInPreview,
     openLink: refuseLinks,
+    save: refusedInPreview,
+    renew: async () => await renewalAt(link, bundle.frame.address),
     keepAlive: link.keepAlive,
     // Where the preview is, kept by the page beside the chat, never in its
     // address: the preview isn't the App's own page.
@@ -547,11 +560,11 @@ interface Connected {
   running?: (onState: (state: PageState) => void) => void;
 }
 
-/** What the page needs to open a frame's links (`appPage`). */
+/** What the page needs to open a frame's links and save its files (`appPage`). */
 export interface FrameLinks {
   /** Spends the person's latest act in the frame, if one is unspent. */
   acted: () => boolean;
-  /** Takes the person's click in the frame for a link, if they made one. */
+  /** Takes the person's click in the frame for a link or a save, if they made one. */
   take: () => boolean;
 }
 
@@ -739,11 +752,7 @@ const runFrame = <Bundle extends FrameCode>(
         // The person's acts in the frame over a port of their own, which
         // only the frame's bootstrap holds (frame-acts.ts).
         const actPorts = new MessageChannel();
-        const acts = frameActs(
-          actPorts.port1,
-          () => performance.now(),
-          async () => await renewalAt(link, bundle.frame.address)
-        );
+        const acts = frameActs(actPorts.port1, () => performance.now());
         // Asked for by the person in this frame: a click (activation) with
         // the frame focused, never one elsewhere on the page.
         const gesture = frameGesture(frame, {
@@ -856,9 +865,29 @@ export const appPage = (
         open: openOutside,
       }
     );
-    cleanups.push(links.close);
+    // Saved by the page, on the person's click in the frame, from where
+    // core says for the build the page opened (page-saves.ts).
+    const saves = fileSaves({
+      take,
+      address: async (resource, file) =>
+        await askingFor(
+          link,
+          bundle,
+          refused
+        )(async (pages) => await pages.saveFile(app, build, resource, file)),
+    });
+    cleanups.push(links.close, saves.close);
     return {
-      target: appTarget(bundle, link, refused, confirm, links, opening, acted),
+      target: appTarget(
+        bundle,
+        link,
+        refused,
+        confirm,
+        links,
+        opening,
+        acted,
+        saves
+      ),
       // The App's version, as the tab's one subscription of it pushes it
       // (app-versions.ts, spec 11.5): no frame asks on a timer.
       running: (setState) => {

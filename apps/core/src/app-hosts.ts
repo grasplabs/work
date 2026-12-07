@@ -1,5 +1,5 @@
 import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
-import { appFilesPath, fileSavedPart } from "@grasp-os/shared/app-file-limits";
+import { appFilesPath, fileSavePart } from "@grasp-os/shared/app-file-limits";
 import { appErrors } from "@grasp-os/shared/apps";
 import {
   fromBase64Url,
@@ -60,7 +60,7 @@ import {
   takeFrameOpen,
   takeFrameRenewal,
 } from "./frame-codes.ts";
-import type { FrameRun } from "./page-delivery.ts";
+import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import {
   forgetDocument,
   kitFileResponse,
@@ -129,16 +129,19 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 //
 // Which build is calling. The document core served for an open is handed
 // core's mark of the build it runs (`frameMarkOf`): a MAC with the
-// cookie's key over the host, the build and its version. Its start-up
-// script takes it before any of the App's code runs, and the frame sends
-// it with its socket and each request. On a published address only a
-// release's mark counts, on a draft's only a draft's. No mark is code core
-// didn't serve: on a published address it reaches only an App whose data
-// is ordinary, as any call without a build does (page-delivery.ts); on a
-// draft's address it reaches nothing. The mark holds nothing of the
-// person, so one frame replaying another tab's mark of the same App gets
-// what that frame already gets: the same person (its cookie's), the same
-// App, each call checked as that build's.
+// cookie's key over the host, the build and its version. The runtime
+// sends it with its socket and each request. On a published address only
+// a release's mark counts, on a draft's only a draft's. No mark is code
+// core didn't serve: on a published address it reaches only an App whose
+// data is ordinary, as any call without a build does (page-delivery.ts);
+// on a draft's address it reaches nothing. The mark is a label, not a
+// secret: the App's code can read it, it holds nothing of the person or
+// the session, so every person of the App gets the same mark for one
+// version, and code of an older or newer version at the same address can
+// present another version's. It names a build; it is no defence between
+// versions. What stops a revoked version is Grasp's page, which empties
+// its frame (the frontend's page-host.ts). Each call is still the
+// cookie's person's, on the App, checked as the named build's.
 //
 // The ways in, and what closes each:
 //
@@ -161,10 +164,15 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 //   cookie from before: refused at the next request (`mayUse`); a removed
 //   App has no address at all (app-removal.ts).
 // - Another App's frame, or a page of another site, asking this address:
-//   every request but a document's must be the address's own
-//   (`Sec-Fetch-Site: same-origin`); a document only through a code,
-//   and only as a frame (`Sec-Fetch-Dest: iframe`), whose policy lets
-//   only Grasp's own address frame it.
+//   every request but a document's and a saved file's must be the
+//   address's own (`Sec-Fetch-Site: same-origin`); a document only
+//   through a code, and only as a frame (`Sec-Fetch-Dest: iframe`), whose
+//   policy lets only Grasp's own address frame it; a saved file only
+//   through an address core signed for the cookie's person and session,
+//   within 30 s (`saveResponse`).
+// - The App's frame saving a file nobody asked for: its sandbox lets it
+//   download nothing; Grasp's page saves, on the person's click in the
+//   frame, through a hidden frame of its own (`saveResponse`).
 // - This address opened in a tab: sent to the App in Grasp
 //   (`topLevelAnswer`), where the person signs in if they must; nothing
 //   of the App runs outside Grasp's frame.
@@ -1144,35 +1152,163 @@ const frameRequestResponse = async (
   return await frameProblemResponse(request, env, caller, requestId);
 };
 
-/** Whether `pathname` is a save link's (`fileSavedPart`, app-file-route.ts). */
-const isSaveLink = (pathname: string, method: string): boolean =>
-  method === "GET" &&
-  pathname.startsWith(`${appFilesPath}/`) &&
-  pathname.endsWith(`/${fileSavedPart}`);
+/** How long the address a file is saved from holds: Grasp's page follows it at once. */
+export const saveMs = 30_000;
+
+/** A file of an App's files resource, as its address names it. */
+interface NamedFile {
+  readonly resource: string;
+  readonly file: string;
+}
 
 /**
- * A frame's own request (`frameRequestResponse`). A save link is followed
- * as the frame's own navigation: anything but its attachment would show
- * in place of the App's document, so a refusal of one is no answer at
- * all (`204`), and the frame stays as it was; its attachment is held to
- * `savedFilePolicy`.
+ * What the address that saves `named` signs (`macOf`), with a word of its
+ * own, so neither a cookie's nor a build's mark passes for one.
  */
-const frameOwnAnswer = async (
+const saveParts = (
+  host: string,
+  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">,
+  build: FrameBuild,
+  { resource, file }: NamedFile,
+  until: number
+): Json[] => [
+  host,
+  userId,
+  sessionId,
+  build.artifact,
+  build.version,
+  resource,
+  file,
+  until,
+  "save",
+];
+
+/**
+ * Where Grasp's page saves `named`, a file of App `app` the person may
+ * read now (pages-rpc.ts `saveFile`), for `session`, from the build the
+ * page opened: the file's own address on the App's published address
+ * (`saveResponse`), with the build, until when it holds (`saveMs`), and
+ * core's MAC over those, the host, the person and the session. Stored
+ * nowhere: it saves nothing without that person's cookie of that session
+ * at that address, and nothing after its time.
+ */
+export const saveAddressOf = async (
+  env: Env,
+  app: AppId,
+  session: Pick<FrameGrant, "userId" | "sessionId">,
+  build: FrameBuild,
+  named: NamedFile
+): Promise<string> => {
+  const { origin, host } = await appAddress(env, app, "published");
+  const until = Date.now() + saveMs;
+  const address = new URL(
+    `${appFilesPath}/${encodeURIComponent(named.resource)}/files/${encodeURIComponent(named.file)}/${fileSavePart}`,
+    origin
+  );
+  address.search = new URLSearchParams({
+    artifact: build.artifact,
+    version: String(build.version),
+    until: String(until),
+    mac: await macOf(env, saveParts(host, session, build, named, until)),
+  }).toString();
+  return address.href;
+};
+
+/** A time as a save's address writes it: ms since the epoch, in decimal. */
+const savedUntil = /^[1-9]\d{0,15}$/u;
+
+/**
+ * The build the address `url` saves `named` from (`saveAddressOf`), when
+ * core signed it for this host and `session`, and its time hasn't passed.
+ */
+const savedBuildOf = async (
+  env: Env,
+  url: URL,
+  session: Pick<FrameGrant, "userId" | "sessionId">,
+  named: NamedFile
+): Promise<FrameBuild | undefined> => {
+  const artifact = url.searchParams.get("artifact") ?? "";
+  const version = url.searchParams.get("version") ?? "";
+  const until = url.searchParams.get("until") ?? "";
+  const mac = url.searchParams.get("mac") ?? "";
+  if (
+    !artifactSchema.safeParse(artifact).success ||
+    !markedVersion.test(version) ||
+    !savedUntil.test(until) ||
+    Number(until) < Date.now()
+  ) {
+    return undefined;
+  }
+  const build = { artifact, version: Number(version) };
+  return (await macHolds(
+    env,
+    mac,
+    saveParts(url.host, session, build, named, Number(until))
+  ))
+    ? build
+    : undefined;
+};
+
+/** Who an App's address answers, and for what. */
+interface AppAt {
+  app: AppId;
+  draft: boolean;
+  host: string;
+  requestId: string;
+}
+
+/** No save: an answer with nothing in it, which the page's hidden frame shows nothing of. */
+const noSave = (): Response =>
+  new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+
+/**
+ * A file Grasp's page saves (`saveAddressOf`), at the App's published
+ * address alone: only for a frame's navigation from another origin (the
+ * page's hidden frame: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest:
+ * iframe`, never `same-origin`, which `frameNavigationAnswer` checked), with the
+ * address's cookie of the person and session the address was signed
+ * for, within its time. The answer is the file as an attachment, read as
+ * any download is (app-file-route.ts), which only Grasp's page may frame
+ * (`savedFilePolicy`: WebKit saves no attachment whose policy refuses
+ * the frame's ancestors); anything else is no answer at all (`noSave`).
+ */
+const saveResponse = async (
   env: Env,
   request: Request,
   url: URL,
-  asked: FrameRequest,
-  at: { app: AppId; draft: boolean; host: string; requestId: string }
+  { app, draft, host, requestId }: AppAt
 ): Promise<Response> => {
-  const answered = await frameRequestResponse(env, request, url, asked, at);
-  if (!isSaveLink(url.pathname, request.method)) {
-    return answered;
+  const { appFileResponse, savedFileOf } = await import("./app-file-route.ts");
+  const named = savedFileOf(url, request.method);
+  const session = await cookieSession(env, request, url.host);
+  const build =
+    draft ||
+    named === undefined ||
+    session === undefined ||
+    request.headers.get("sec-fetch-mode") !== "navigate"
+      ? undefined
+      : await savedBuildOf(env, url, session, named);
+  const caller =
+    build === undefined
+      ? undefined
+      : await frameCaller(env, request, url, { app, draft, mark: null });
+  if (build === undefined || typeof caller !== "object") {
+    log.info("app_host.save_refused", { appId: app });
+    return noSave();
   }
+  const answered = await appFileResponse(
+    request,
+    env,
+    { ...caller, run: { kind: "release", build } },
+    requestId,
+    true
+  );
   if (!answered.ok) {
-    return new Response(null, { status: 204 });
+    await answered.body?.cancel();
+    return noSave();
   }
   const attachment = new Response(answered.body, answered);
-  attachment.headers.set("content-security-policy", savedFilePolicy(at.host));
+  attachment.headers.set("content-security-policy", savedFilePolicy(host));
   return attachment;
 };
 
@@ -1227,30 +1363,54 @@ const moduleResponse = async (
 };
 
 /**
+ * What App `app`'s address answers a frame's navigation (`Sec-Fetch-Dest:
+ * iframe`): the document a frame opens with its code, the forgetting at
+ * sign-out, and a file Grasp's page saves through its hidden frame, the
+ * one navigation from another origin answered. Undefined for anything
+ * else, which is the frame's own.
+ */
+const frameNavigationAnswer = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  at: AppAt
+): Promise<Response | undefined> => {
+  if (request.headers.get("sec-fetch-dest") !== "iframe") {
+    return undefined;
+  }
+  if (url.pathname === pageOpenPath) {
+    return request.method === "GET"
+      ? await openResponse(env, request, url, at)
+      : refusal(403);
+  }
+  if (request.method !== "GET") {
+    return undefined;
+  }
+  if (url.pathname === pageSignedOutPath) {
+    return await forgetResponse(env, request, url, at.host);
+  }
+  return isOwn(request) ? undefined : await saveResponse(env, request, url, at);
+};
+
+/**
  * What App `app`'s address answers `request` for `url` (`host`: Grasp's
- * own origin): a tab sent to Grasp, the document a frame opens with its
- * code, and the frame's own requests: its modules, its socket, its
- * streams, files and problems, and its cookie renewed.
+ * own origin): a tab sent to Grasp, a frame's navigations
+ * (`frameNavigationAnswer`), and the frame's own requests: its modules,
+ * its socket, its streams, files and problems, and its cookie renewed.
  */
 const ownAnswer = async (
   env: Env,
   request: Request,
   url: URL,
-  {
-    app,
-    draft,
-    host,
-    requestId,
-  }: { app: AppId; draft: boolean; host: string; requestId: string }
+  at: AppAt
 ): Promise<Response> => {
-  const dest = request.headers.get("sec-fetch-dest");
-  if (dest === "document") {
+  const { app, draft, host, requestId } = at;
+  if (request.headers.get("sec-fetch-dest") === "document") {
     return topLevelAnswer(host, app);
   }
-  if (url.pathname === pageOpenPath && dest === "iframe") {
-    return request.method === "GET"
-      ? await openResponse(env, request, url, { app, draft, host })
-      : refusal(403);
+  const navigated = await frameNavigationAnswer(env, request, url, at);
+  if (navigated !== undefined) {
+    return navigated;
   }
   if (url.pathname === pageEnterPath || url.pathname === pageEnteredPath) {
     if (request.method !== "POST" || !isOwn(request)) {
@@ -1259,13 +1419,6 @@ const ownAnswer = async (
     return url.pathname === pageEnterPath
       ? await enterResponse(env, request, url, { app, draft })
       : await enteredResponse(env, request, url, { app, draft });
-  }
-  if (
-    url.pathname === pageSignedOutPath &&
-    dest === "iframe" &&
-    request.method === "GET"
-  ) {
-    return await forgetResponse(env, request, url, host);
   }
   if (url.pathname === pageLivePath) {
     return await liveResponse(env, request, url, { app, draft, requestId });
@@ -1281,10 +1434,9 @@ const ownAnswer = async (
   }
   const data = frameRequestOf(url.pathname, request.method);
   if (data !== undefined) {
-    return await frameOwnAnswer(env, request, url, data, {
+    return await frameRequestResponse(env, request, url, data, {
       app,
       draft,
-      host,
       requestId,
     });
   }

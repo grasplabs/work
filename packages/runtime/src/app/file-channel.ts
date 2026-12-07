@@ -4,16 +4,13 @@ import {
   isPreviewable,
 } from "@grasp-os/shared/app-file-limits";
 import type { FileDescription } from "@grasp-os/shared/app-file-limits";
-import { isPlainObject } from "@grasp-os/shared/json";
 
-import { refusal } from "./client-shared.ts";
 import { readDescription } from "./file-answers.ts";
 import { bodyOf, fileRequests } from "./file-requests.ts";
 import type { CoreFetch } from "./file-requests.ts";
 import type { FileTransport } from "./file-transport.ts";
 import { upload } from "./file-upload.ts";
 import type { UploadHooks } from "./file-upload.ts";
-import type { FrameOwn } from "./frame-link.ts";
 
 // A frame's side of core's file channel (core's app-file-route.ts), at its
 // App's own address: how the session client in the frame moves files, each
@@ -101,26 +98,15 @@ export const fileChannel = (fetch: CoreFetch, chunkMs?: number) => {
 export type FileChannel = ReturnType<typeof fileChannel>;
 
 /**
- * What a save the frame's start-up script refused fails with: core's
- * refusal as it came, with its code; without one, a lost answer.
- */
-const savedRefusal = (error: unknown): Error =>
-  isPlainObject(error) &&
-  typeof error.code === "string" &&
-  typeof error.message === "string"
-    ? refusal(error.code, error.message)
-    : new Error("The download failed.");
-
-/**
  * The session client's file transport over `channel`: a preview read only
  * for a type that may be previewed, within the preview's bound; a
- * download wholly the frame's start-up script's (`save`): one for each
- * act of the person's in the frame, its bytes and core's name for them
- * fetched, kept and saved where nothing of the page's can reach them.
+ * download Grasp's page's alone (`save`, page-bridge.ts), which the frame
+ * only asks for: the page decides whether the person asked, and saves
+ * the file where nothing of the frame's reaches it.
  */
 export const channelFiles = (
   channel: FileChannel,
-  save: FrameOwn["save"]
+  save: (resource: string, file: string) => Promise<void>
 ): FileTransport => ({
   upload: channel.upload,
   read: async (resource, file, signal) => {
@@ -142,11 +128,7 @@ export const channelFiles = (
   },
   download: async (resource, file, signal) => {
     signal?.throwIfAborted();
-    try {
-      await save(resource, file);
-    } catch (error) {
-      throw savedRefusal(error);
-    }
+    await save(resource, file);
   },
   delete: channel.delete,
 });

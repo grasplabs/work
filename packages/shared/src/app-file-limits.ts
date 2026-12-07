@@ -11,13 +11,11 @@ import { platformLimits } from "./platform-limits.ts";
 export const appFilesPath = "/_grasp/files";
 
 /**
- * A file's part a frame asks to save it at (`POST …/files/<file>/save`),
- * answered with a link of one use to its bytes, at
- * `…/files/<file>/saved?code=…`, which the frame follows to the
- * browser's own download.
+ * A file's part its bytes are saved from (`GET …/files/<file>/save`, with
+ * the link core signed for it): a frame of Grasp's page's own follows it
+ * to the browser's own download, never the App's frame.
  */
 export const fileSavePart = "save";
-export const fileSavedPart = "saved";
 
 /** The header a chunk carries its SHA-256 in, as lower-case hex. */
 export const fileChunkHashHeader = "x-grasp-chunk-sha256";
@@ -109,14 +107,6 @@ export const savedNameOf = (
  * it always encodes. So a text file named `report.html` saves as
  * `report.html.txt` and opens as text, never as what its name claims.
  */
-/**
- * Why a frame's download was refused (`file.gesture_required`): no act of
- * the person's in the frame asked for it, or that act's one download was
- * spent (the runtime's file-channel.ts).
- */
-export const unaskedDownload =
-  "A file is downloaded only when you ask for it, with a click.";
-
 export const downloadNameOf = (name: string, type: FileType): string =>
   savedNameOf(name, fileTypes[type].extensions);
 

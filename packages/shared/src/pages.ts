@@ -606,6 +606,20 @@ export interface PagesApi {
     intent: LinkIntent
   ) => Promise<LinkDecision>;
   /**
+   * Where Grasp's page saves file `file` of the App's files resource
+   * `resource` from, for the page's frame running `build`, once the
+   * person clicked to save it there (core's app-hosts.ts): an address on
+   * the App's own, signed for this person's session, this build and this
+   * file, good for 30 s. Refused as a download of the file would be;
+   * counted against their requests of the App's pages.
+   */
+  saveFile: (
+    app: string,
+    build: PageBuild,
+    resource: string,
+    file: string
+  ) => Promise<string>;
+  /**
    * Follows the App's current version for the page (spec 11.5): one
    * subscription per App a tab's frames run, shared by all of them.
    * Core pushes the version current now to `onVersion` at once, again

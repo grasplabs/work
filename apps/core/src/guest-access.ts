@@ -31,8 +31,8 @@ export const guestRpc = [
   // The live Apps shared with them, to open.
   "pages.opensApps",
   // An App's page, its version followed, how its build stands, the
-  // decisions its runs ask on the page, its frame's cookie renewed, and
-  // its links, as far as its user gets them.
+  // decisions its runs ask on the page, its frame's cookie renewed, its
+  // links and its files saved, as far as its user gets them.
   "pages.open",
   "pages.watchVersion",
   "pages.delivery",
@@ -42,6 +42,7 @@ export const guestRpc = [
   "pages.renew",
   "pages.checkLink",
   "pages.openLink",
+  "pages.saveFile",
 ] as const;
 
 /** One of `guestRpc`. */

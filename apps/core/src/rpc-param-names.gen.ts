@@ -406,6 +406,7 @@ export const rpcParamNames: ParamNames = {
     "opensApps": [],
     "renew": ["address"],
     "reviewDecision": ["app","build","run","decision","answer"],
+    "saveFile": ["app","build","resource","file"],
     "watchVersion": ["app","onVersion"],
   },
   "PendingActionsRpc": {

@@ -299,7 +299,9 @@ const activationLifetimeMs = 5000;
 /**
  * The events by which the page itself gains activation (a click or a key
  * on the page, outside every frame): a click or a key inside a frame
- * reaches the frame's own document, never the page's.
+ * reaches the frame's own document, never the page's. `click` and
+ * `auxclick` too: assistive technology clicks with no pointer event
+ * before it.
  */
 const pageActivationEvents = [
   "keydown",
@@ -307,6 +309,8 @@ const pageActivationEvents = [
   "pointerdown",
   "pointerup",
   "touchend",
+  "click",
+  "auxclick",
 ] as const;
 
 /** What a frame's gesture is read from, as the browser shows it. */

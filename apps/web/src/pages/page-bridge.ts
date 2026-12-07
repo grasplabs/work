@@ -4,6 +4,7 @@ import type {
   PageBridge,
   Theme,
 } from "@grasp-os/runtime/page";
+import { fileIdSchema, fileResourceSchema } from "@grasp-os/shared/app-files";
 import type { PreviewAt } from "@grasp-os/shared/chat";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
@@ -29,9 +30,9 @@ import { errorMessage } from "../error-words.ts";
 
 // What a page's frame reaches through its port, and nothing else: what is
 // Grasp's page's alone (a decision confirmed in its dialog, a link opened,
-// core's refusals in the person's words, where the page's address is,
-// its theme, its heartbeat while the frame's own call waits), never its
-// App's data.
+// a file saved, a key that renews the frame's cookie, core's refusals in
+// the person's words, where the page's address is, its theme, its
+// heartbeat while the frame's own call waits), never its App's data.
 // Its calls, live queries, streams, files and problems go to its App's own
 // address (runtime/src/app/frame-link.ts). Everything the frame sends is
 // untrusted.
@@ -58,6 +59,17 @@ export interface FrameTarget {
    * taken as it is called: resolves once it is open.
    */
   openLink: (resource: unknown, url: unknown) => Promise<void>;
+  /**
+   * A running App's alone: saves file `file` of the App's files resource
+   * `resource`, names the bridge checked, for the person's click in the
+   * frame, taken before anything is awaited (page-host.ts).
+   */
+  save?: (resource: string, file: string) => Promise<void>;
+  /**
+   * A key that renews the frame's cookie at its own App's address, which
+   * the target knows: never one the frame names (core's `pages.renew`).
+   */
+  renew: () => Promise<string>;
   /**
    * Holds the page's heartbeat while a call of the frame's waits on its
    * own socket (tab-link.ts `keepAlive`): `onDropped` once core no longer
@@ -263,6 +275,33 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   async openLink(resource: unknown, url: unknown): Promise<void> {
     this.#request();
     await this.#target.openLink(resource, url);
+  }
+
+  /**
+   * Saves one of the App's files for the person's click in the frame:
+   * `resource` and `file` held to what core names them by
+   * (`fileResourceSchema`, `fileIdSchema`), so neither carries a path or
+   * a query into the address the page saves from; refused for a frame
+   * whose page saves nothing (a preview's, a picture's). The person's
+   * click is the target's to take, before anything is awaited.
+   */
+  async save(resource: unknown, file: unknown): Promise<void> {
+    this.#request();
+    const { save } = this.#target;
+    const named = {
+      resource: fileResourceSchema.safeParse(resource),
+      file: fileIdSchema.safeParse(file),
+    };
+    if (save === undefined || !named.resource.success || !named.file.success) {
+      throw pageErrors.create("page.invalid");
+    }
+    await save(named.resource.data, named.file.data);
+  }
+
+  /** A key that renews the frame's cookie, counted as a request. */
+  async renew(): Promise<string> {
+    this.#request();
+    return await this.#target.renew();
   }
 
   /**

@@ -493,6 +493,29 @@ describe("a person's click in a frame, as a link takes it", () => {
     }
   });
 
+  it.each(["click", "auxclick"])(
+    "counts a %s on the page with no pointer event before it, as assistive technology makes one, for no frame",
+    (type) => {
+      const events = new EventTarget();
+      const frame = {};
+      const page = { now: 0 };
+      const gesture = frameGesture(frame, {
+        events,
+        active: () => true,
+        focused: () => frame,
+        now: () => page.now,
+      });
+      try {
+        page.now = 10_000;
+        events.dispatchEvent(new Event(type));
+        page.now += 4000;
+        expect(gesture.take()).toBeFalsy();
+      } finally {
+        gesture.close();
+      }
+    }
+  );
+
   it("counts activation for a link only while the frame has the focus", () => {
     const frame = {};
     const page: { active: boolean; focused: unknown } = {
