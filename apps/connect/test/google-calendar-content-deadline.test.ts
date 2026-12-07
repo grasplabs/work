@@ -13,14 +13,34 @@ import {
 // (calendar-items.ts): the connector's own server, called in this isolate
 // so its clock is the test's, with Calendar mocked behind `fetch`. Connect's
 // egress and the source's index aren't part of it: those are
-// google-calendar-declared-sync.test.ts's. The way it can go wrong: a read
+// google-calendar-declared-sync.test.ts's. The ways it can go wrong: a read
 // that goes on past its deadline, which connect's 30-second timeout on a
-// call would then fail whole, losing what was read.
+// call would then fail whole, losing what was read; and one that sends more
+// requests than connect's isolate may, which fails it whole the same way.
 
 const place = "owner@acme.test";
 
-/** The events Calendar was asked for, in order. */
+/** What Calendar was asked for, in order: the calendar's ID, then events'. */
 let asked: string[] = [];
+
+/** How far each event's answer moves the clock, in ms. */
+let slowness = 0;
+
+/** The connector's answer to a content read of `ids`. */
+const contentRead = async (ids: readonly string[]): Promise<unknown> => {
+  const response = await googleWorkspace.fetch(
+    new Request("https://connector.internal/mcp", {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: syncContentMethod,
+        params: { name: "calendar", arguments: { calendarId: place }, ids },
+      }),
+    })
+  );
+  return await response.json();
+};
 
 describe("reading the calendar's content for the Brain", () => {
   beforeEach(() => {
@@ -28,10 +48,14 @@ describe("reading the calendar's content for the Brain", () => {
     vi.setSystemTime(Date.parse("2026-12-07T09:00:00Z"));
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(new Request(input, init).url);
-      const id = url.pathname.split("/").at(-1) ?? "";
+      const id = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
       asked.push(id);
-      // Calendar takes the read's whole time to answer the first event.
-      vi.setSystemTime(Date.now() + syncPageLimits.millis);
+      // The person's own entry for the calendar, read before any event.
+      if (url.pathname.includes("/calendarList/")) {
+        return await Promise.resolve(Response.json({ id, primary: true }));
+      }
+      // Calendar takes the read's whole time to answer an event.
+      vi.setSystemTime(Date.now() + slowness);
       return await Promise.resolve(
         Response.json({
           id,
@@ -48,25 +72,15 @@ describe("reading the calendar's content for the Brain", () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     asked = [];
+    slowness = 0;
   });
 
   it("stops at its deadline, answering what it read and leaving the rest for the Brain to ask again", async () => {
-    const response = await googleWorkspace.fetch(
-      new Request("https://connector.internal/mcp", {
-        method: "POST",
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: syncContentMethod,
-          params: {
-            name: "calendar",
-            arguments: { calendarId: place },
-            ids: ["a", "b", "c"],
-          },
-        }),
-      })
-    );
-    expect({ answer: await response.json(), asked }).toStrictEqual({
+    slowness = syncPageLimits.millis;
+    expect({
+      answer: await contentRead(["a", "b", "c"]),
+      asked,
+    }).toStrictEqual({
       answer: {
         jsonrpc: "2.0",
         id: 1,
@@ -83,7 +97,18 @@ describe("reading the calendar's content for the Brain", () => {
           ],
         },
       },
-      asked: ["a"],
+      asked: [place, "a"],
+    });
+  });
+
+  it("reads at most 49 events a call, after the calendar's own entry, within the isolate's 50 requests", async () => {
+    const ids = Array.from({ length: 50 }, (_, index) => `e${index}`);
+    const answer = await contentRead(ids);
+    expect({ answer, asked }).toMatchObject({
+      answer: {
+        result: { contents: ids.slice(0, 49).map((id) => ({ id })) },
+      },
+      asked: [place, ...ids.slice(0, 49)],
     });
   });
 });

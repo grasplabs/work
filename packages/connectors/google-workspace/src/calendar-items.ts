@@ -50,6 +50,25 @@ const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId
  */
 const calendarPageSize = 100;
 
+/**
+ * What a page asks of each event: the fields its item takes, and the
+ * page's tokens, by Google's partial response (`fields`, "with any request
+ * that returns response data",
+ * https://developers.google.com/workspace/calendar/api/guides/performance).
+ * Whole events, descriptions and attendees included, could take a page of
+ * 100 past what connect's egress reads of one answer. Sent on every
+ * request, the listing's too: Google asks the same query of each.
+ */
+const listedFields =
+  "items(id,status,etag,updated,summary),nextPageToken,nextSyncToken";
+
+/**
+ * Events whose content one call reads: one request each, after the
+ * calendar's own entry, within the isolate's 50 requests a call. The
+ * rest are the Brain's to ask for again.
+ */
+const contentIds = 49;
+
 const CalendarEntry = v.object({
   id: v.string(),
   primary: v.boolean().nullable().optional(),
@@ -89,8 +108,18 @@ const EventSchema = v.object({
 });
 type CalendarEvent = Infer<typeof EventSchema>;
 
+/** An event as a page lists it: the fields its item takes (`listedFields`). */
+const ListedEvent = v.object({
+  id: v.string(),
+  status: v.string().nullable().optional(),
+  etag: v.string().nullable().optional(),
+  updated: v.string().nullable().optional(),
+  summary: v.string().nullable().optional(),
+});
+type Listed = Infer<typeof ListedEvent>;
+
 const EventsPage = v.object({
-  items: v.array(EventSchema).nullable().optional(),
+  items: v.array(ListedEvent).nullable().optional(),
   nextPageToken: v.string().nullable().optional(),
   nextSyncToken: v.string().nullable().optional(),
 });
@@ -101,9 +130,12 @@ const EventsPage = v.object({
  * Each is one mode's whole checkpoint; an empty or mixed one is neither.
  */
 const PositionSchema = v.union(
-  v.object({ listing: v.object({ page: v.string() }) }),
+  v.object({ listing: v.object({ page: v.string().min(1) }) }),
   v.object({
-    changes: v.object({ sync: v.string(), page: v.string().optional() }),
+    changes: v.object({
+      sync: v.string().min(1),
+      page: v.string().min(1).optional(),
+    }),
   })
 );
 type Position = Infer<typeof PositionSchema>;
@@ -199,7 +231,7 @@ const ownerOf = async (api: Api, calendarId: string): Promise<string> => {
 };
 
 /** One event as the Brain's item, its owner its one reader. */
-const itemOf = (owner: string, each: CalendarEvent) => {
+const itemOf = (owner: string, each: Listed) => {
   const updated = each.updated ?? "";
   return {
     id: each.id,
@@ -230,6 +262,7 @@ const eventsPage = async (
       path: { calendarId },
       query: {
         maxResults: calendarPageSize,
+        fields: listedFields,
         syncToken: since ?? undefined,
         pageToken: page ?? undefined,
       },
@@ -290,14 +323,33 @@ const eventsPage = async (
 };
 
 /**
+ * A value connect's egress sends as one segment of a path: no `/`, `\`,
+ * `?`, `#`, `%`, `;` or `:`, not `.`, `..` or a batch endpoint's name.
+ */
+const PathSegment = v.string().segment();
+
+/** Whether `id` can be read on its own path (`PathSegment`). */
+const isPathSegment = (id: string): boolean => {
+  const checked = PathSegment["~standard"].validate(id);
+  return !(checked instanceof Promise) && checked.issues === undefined;
+};
+
+/**
  * An event's content: its text, or none once it is cancelled or gone
  * (Google answers 404, or 410 `deleted`, for an event deleted for good).
+ * An event whose ID no path can carry has none either, unasked: `batch`
+ * is an ID Google may give (base32hex, five long) and the name of a batch
+ * endpoint, which the egress refuses; refused, it would fail the whole
+ * read, every time it is asked for.
  */
 const contentOf = async (
   api: Api,
   calendarId: string,
   id: string
 ): Promise<BrainContent> => {
+  if (!isPathSegment(id)) {
+    return { id, content: null };
+  }
   try {
     const read = await api.get(event, {
       path: { calendarId, item: id },
@@ -372,7 +424,11 @@ export const calendarItems = sync({
   },
   content: {
     routes: [`GET ${event}`],
-    read: async ({ ids, args: { place }, deadline }, api) =>
-      await contentsOf(api, place, ids, deadline),
+    // The calendar is still the person's own primary one, as each page
+    // checks, before any event of it is read.
+    read: async ({ ids, args: { place }, deadline }, api) => {
+      await ownerOf(api, place);
+      return await contentsOf(api, place, ids.slice(0, contentIds), deadline);
+    },
   },
 });
