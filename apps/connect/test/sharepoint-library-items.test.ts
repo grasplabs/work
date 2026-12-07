@@ -1,0 +1,858 @@
+import { libraryContent } from "@grasp-os/connector-microsoft-365/library-items";
+import {
+  eventsPollMethod,
+  syncModeMetaKey,
+  syncPollResultSchemaOf,
+} from "@grasp-os/runtime/connector";
+import type { Api } from "@grasp-os/runtime/connector";
+import { syncErrors } from "@grasp-os/shared/sync";
+import type { SyncItem } from "@grasp-os/shared/sync";
+import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
+
+import { nativeConnector } from "../src/bundled-connectors.ts";
+import { eventServer } from "../src/connectors.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
+import { McpError } from "../src/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync-index.ts";
+import {
+  connectAccount,
+  heldPicks,
+  mailboxAccount,
+  pauseWaitedOut,
+  someone,
+} from "./connect.ts";
+import { fakeProviders } from "./oauth-provider.ts";
+import {
+  fileIn,
+  graphHost,
+  legalDocs,
+  ownOneDrive,
+  personalSite,
+  reset,
+  salesDocs,
+  sharePoint,
+  sharePointGraph,
+  storageHost,
+} from "./sharepoint-graph.ts";
+import type { Entry } from "./sharepoint-graph.ts";
+
+// The Microsoft 365 connector's picked SharePoint libraries as the Brain's
+// items (library-items.ts), declared with `sync`, through connect's real
+// isolate and egress, against the Graph fake the native sync it replaces
+// (library-sync.ts) is tested on. What it must never do comes first: say
+// of an item anything the native sync doesn't (an ID, a version, a title,
+// a time, who changed it, its readers), so the cutover adds the Brain's
+// items again or leaves old ones behind; erase an item moved to another
+// picked library; read a OneDrive; offer another library than the native
+// sync does; read past a content read's bounds or its request budget;
+// send the token to SharePoint's storage.
+
+const providers = fakeProviders();
+const { internet, sentToGraph } = sharePointGraph();
+
+/** The native sync, and the declared one until the cutover renames it. */
+const nativeFeed = "libraries";
+const declared = "libraries-declared";
+const declaredType = `microsoft-365/${declared}`;
+
+/** A Microsoft account an admin connected for the company, both syncs' libraries picked. */
+const sharedConnection = async (picked: readonly string[] = []) => {
+  reset();
+  const admin = someone("admin");
+  const connectionId = await connectAccount(
+    providers,
+    admin,
+    mailboxAccount(),
+    { scope: "shared" }
+  );
+  if (picked.length > 0) {
+    await exports.default.pickSyncPlaces({
+      person: admin,
+      connectionId,
+      feed: nativeFeed,
+      from: await heldPicks(connectionId, nativeFeed),
+      places: [...picked],
+      audience: { kind: "everyone" },
+    });
+  }
+  return { admin, connectionId };
+};
+
+type Mode = "listing" | "changes";
+
+/**
+ * What the declared sync on `connectionId` answers a poll of `place` in
+ * `mode` from `checkpoint`, unchecked: through a fresh isolate and the
+ * egress, as connect polls it where a listener names it.
+ */
+const poll = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const [connection] = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  const connector = nativeConnector("microsoft-365");
+  const events = connector?.manifest.events ?? {};
+  const sync = Object.hasOwn(events, declared) ? events[declared] : undefined;
+  const action =
+    sync === undefined ? undefined : connector?.manifest.actions[sync.action];
+  if (
+    connection === undefined ||
+    connector === undefined ||
+    sync === undefined ||
+    action === undefined ||
+    action.resource === null
+  ) {
+    throw new Error(`No ${declared} to poll on ${connectionId}`);
+  }
+  const server = await eventServer(
+    env,
+    connection,
+    connector,
+    { action, declared: sync },
+    place,
+    2 * 1024 * 1024,
+    10_000
+  );
+  return await server.send(eventsPollMethod, {
+    name: declared,
+    arguments: { [action.resource]: place },
+    cursor: checkpoint,
+    _meta: { [syncModeMetaKey]: mode },
+  });
+};
+
+/** A Brain item as a page carries it, read as far as the tests compare it by. */
+const keptRecordSchema = z.looseObject({ id: z.string(), version: z.string() });
+type KeptRecord = z.infer<typeof keptRecordSchema>;
+
+/** One page of the declared sync, as connect takes it. */
+const page = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const read = syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
+    await poll(connectionId, place, mode, checkpoint)
+  );
+  return {
+    ...read,
+    records: read.records.map((record) => keptRecordSchema.parse(record)),
+  };
+};
+
+/** What a refusal's data says: its code, and the wait it asks for. */
+const refusalDataSchema = z.looseObject({
+  code: z.string(),
+  retryAfterSeconds: z.number().optional(),
+});
+
+/** How a poll was refused: its JSON-RPC data's code and wait. */
+const refusalOf = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  try {
+    await poll(connectionId, place, mode, checkpoint);
+  } catch (error) {
+    if (error instanceof McpError) {
+      const { code, retryAfterSeconds } = refusalDataSchema.parse(
+        error.refusal?.data
+      );
+      return { code, retryAfterSeconds };
+    }
+    throw error;
+  }
+  throw new Error("The poll was answered");
+};
+
+/** A library's items as a reader of the declared sync keeps them, and where it goes on. */
+interface Kept {
+  items: Map<string, KeptRecord>;
+  mode: Mode;
+  checkpoint: string | null;
+}
+
+const fresh = (): Kept => ({
+  items: new Map(),
+  mode: "listing",
+  checkpoint: null,
+});
+
+/**
+ * Reads `place` from where `kept` is until nothing more is due at once,
+ * keeping what the pages say as their reader does: a listing's end drops
+ * what it didn't list, changes apply their records and deletions. A
+ * listing goes on into changes. Returns the pages read.
+ */
+const readOn = async (connectionId: string, place: string, kept: Kept) => {
+  const pages: Awaited<ReturnType<typeof page>>[] = [];
+  let listed = new Map<string, KeptRecord>();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const read = await page(connectionId, place, kept.mode, kept.checkpoint);
+    pages.push(read);
+    kept.checkpoint = read.cursor;
+    if (kept.mode === "listing") {
+      for (const record of read.records) {
+        listed.set(record.id, record);
+      }
+      if (read.hasMore) {
+        continue;
+      }
+      kept.items = listed;
+      listed = new Map();
+      kept.mode = "changes";
+      return pages;
+    }
+    for (const record of read.records) {
+      kept.items.set(record.id, record);
+    }
+    for (const id of read.deleted ?? []) {
+      kept.items.delete(id);
+    }
+    if (!read.hasMore) {
+      return pages;
+    }
+  }
+};
+
+/** What the native sync on `connectionId` says of `place` from `cursor` until nothing more is due. */
+const nativeRead = async (
+  connectionId: string,
+  place: string,
+  cursor: string | null
+) => {
+  const items: SyncItem[] = [];
+  let at = cursor;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const read = await exports.default.readSyncPage({
+      connectionId,
+      feed: nativeFeed,
+      place,
+      cursor: at,
+    });
+    items.push(...read.items);
+    at = read.cursor;
+    if (!read.more) {
+      return { items, cursor: at };
+    }
+  }
+};
+
+/** A library's items as the native sync's reader keeps them: by ID, the last word on each. */
+const keptNatively = (
+  kept: Map<string, SyncItem>,
+  items: readonly SyncItem[]
+): void => {
+  for (const item of items) {
+    if (item.gone) {
+      kept.delete(item.id);
+    } else {
+      kept.set(item.id, item);
+    }
+  }
+};
+
+/**
+ * Has the declared sync's `place` on `connectionId` listened for, as a
+ * trigger's listener has core make its source, and its index hold `ids`,
+ * as a page core took would.
+ */
+const held = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+): Promise<void> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId,
+      type: declaredType,
+      resource: place,
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  const index = syncIndex(env, {
+    connectionId,
+    feed: declaredType,
+    place,
+  });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (id) => ({ id, hash: await recordHash({ id }) }))
+    ),
+    deleted: [],
+    checkpoint: "read",
+    hasMore: false,
+    leaseEnds: Date.now(),
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+};
+
+/** What connect answers core's read of `ids`' content in `place`, or the code it refused with. */
+const contentOf = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+) => {
+  try {
+    return await exports.default.readSyncContent({
+      connectionId,
+      type: declaredType,
+      place,
+      ids: [...ids],
+    });
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+};
+
+/** Each item's content, by ID, as the declared sync reads it: each held already. */
+const contentsOf = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+) => {
+  if (ids.length === 0) {
+    return new Map<string, unknown>();
+  }
+  const read = await contentOf(connectionId, place, ids);
+  if (typeof read === "string") {
+    throw new TypeError(`Content refused: ${read}`);
+  }
+  return new Map(read.contents.map(({ id, content }) => [id, content]));
+};
+
+/**
+ * Each item of a library, as the native sync's reader and the declared
+ * sync's would keep it, field by field, with its content: by ID, sorted.
+ */
+const nativeView = (kept: Map<string, SyncItem>) =>
+  [...kept.values()]
+    .flatMap((item) => (item.gone ? [] : [item]))
+    .map(
+      ({
+        id,
+        kind,
+        version,
+        changedAt,
+        title,
+        readers,
+        changedBy,
+        partOf,
+        content,
+      }) => ({
+        id,
+        kind,
+        version,
+        changedAt,
+        title,
+        readers,
+        changedBy,
+        partOf,
+        content,
+      })
+    )
+    .toSorted((one, other) => one.id.localeCompare(other.id));
+
+const declaredView = async (
+  connectionId: string,
+  place: string,
+  kept: Kept
+) => {
+  const ids = [...kept.items.keys()];
+  const contents = await contentsOf(connectionId, place, ids);
+  return [...kept.items.values()]
+    .map((record) => ({ ...record, content: contents.get(record.id) }))
+    .toSorted((one, other) => one.id.localeCompare(other.id));
+};
+
+/** A folder of `library`, with its own ID. */
+const folderIn = (
+  library: typeof salesDocs,
+  id: string,
+  name: string
+): Entry => ({
+  id,
+  name,
+  eTag: `"{${id}},1"`,
+  lastModifiedDateTime: "2026-11-10T09:00:00Z",
+  folder: { childCount: 1 },
+  parentReference: { driveId: library.id },
+});
+
+describe("the picked SharePoint libraries as the Brain's items", () => {
+  it("says of every item what the native sync says, field by field, through a listing, an edit, a deletion, moves and folders, never erasing a file moved to another library", async () => {
+    const { connectionId } = await sharedConnection([
+      salesDocs.id,
+      legalDocs.id,
+    ]);
+    const a = salesDocs;
+    const b = legalDocs;
+    // The sales library over two Graph pages: a folder, files at the top
+    // and in it, a shortcut, and an entry of another drive.
+    sharePoint.feeds[a.id] = {
+      "": {
+        entries: [
+          { id: `${a.id}-root`, name: "root", root: {}, folder: {} },
+          folderIn(a, "reports", "Reports"),
+          folderIn(a, "old", "Old"),
+          fileIn(a, "plan", { name: "Plan.docx" }),
+          fileIn(a, "q3", {
+            name: "Q3 report.xlsx",
+            parentReference: { driveId: a.id, id: "reports" },
+            file: {
+              mimeType:
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            },
+          }),
+        ],
+        end: "t1",
+        next: "p2",
+      },
+      p2: {
+        entries: [
+          fileIn(a, "contract"),
+          fileIn(a, "moving", { name: "Moving.pdf" }),
+          fileIn(a, "shortcut", { remoteItem: { id: "elsewhere" } }),
+          fileIn(b, "theirs"),
+        ],
+        end: "t1",
+      },
+      latest: { entries: [], end: "t1" },
+      "2026-11-17T10:00:00Z": { entries: [], end: "t1" },
+      t1: { entries: [], end: "t1" },
+    };
+    sharePoint.feeds[b.id] = {
+      "": {
+        entries: [
+          { id: `${b.id}-root`, name: "root", root: {}, folder: {} },
+          fileIn(b, "nda"),
+        ],
+        end: "u1",
+      },
+      latest: { entries: [], end: "u1" },
+      "2026-11-17T10:00:00Z": { entries: [], end: "u1" },
+      u1: { entries: [], end: "u1" },
+    };
+    for (const id of ["plan", "q3", "contract", "moving", "nda"]) {
+      sharePoint.contents[id] = `bytes of ${id}`;
+    }
+
+    // The first listing of each.
+    const nativeA = new Map<string, SyncItem>();
+    const nativeB = new Map<string, SyncItem>();
+    const listedA = await nativeRead(connectionId, a.id, null);
+    const listedB = await nativeRead(connectionId, b.id, null);
+    keptNatively(nativeA, listedA.items);
+    keptNatively(nativeB, listedB.items);
+    const keptA = fresh();
+    const keptB = fresh();
+    await readOn(connectionId, a.id, keptA);
+    await readOn(connectionId, b.id, keptB);
+    // Every file either library ever lists, as core takes the pages.
+    await held(connectionId, a.id, ["plan", "q3", "contract", "moving"]);
+    await held(connectionId, b.id, ["nda", "moving"]);
+    const first = {
+      a: await declaredView(connectionId, a.id, keptA),
+      b: await declaredView(connectionId, b.id, keptB),
+    };
+    expect(first).toStrictEqual({
+      a: nativeView(nativeA),
+      b: nativeView(nativeB),
+    });
+    expect(first.a.map(({ id }) => id)).toStrictEqual([
+      "contract",
+      "moving",
+      "plan",
+      "q3",
+    ]);
+
+    // An edit, a deletion, a move within the library, a move to the
+    // other picked library (the same ID there), a folder renamed and one
+    // deleted.
+    sharePoint.feeds[a.id] = {
+      ...sharePoint.feeds[a.id],
+      t1: {
+        entries: [
+          fileIn(a, "plan", {
+            name: "Plan v2.docx",
+            eTag: '"{plan},2"',
+            lastModifiedDateTime: "2026-11-18T08:30:00.123Z",
+            lastModifiedBy: {
+              user: { id: "0A6F7C3E-0000-4000-8000-000000000002" },
+            },
+          }),
+          { id: "contract", deleted: { state: "deleted" } },
+          fileIn(a, "q3", {
+            name: "Q3 report.xlsx",
+            eTag: '"{q3},2"',
+            parentReference: { driveId: a.id, id: `${a.id}-root` },
+          }),
+          fileIn(b, "moving", { name: "Moving.pdf", eTag: '"{moving},2"' }),
+          { ...folderIn(a, "reports", "Reports 2026"), eTag: '"{reports},2"' },
+          { id: "old", deleted: { state: "deleted" }, folder: {} },
+        ],
+        end: "t2",
+      },
+      t2: { entries: [], end: "t2" },
+    };
+    sharePoint.feeds[b.id] = {
+      ...sharePoint.feeds[b.id],
+      u1: {
+        entries: [
+          fileIn(b, "moving", { name: "Moving.pdf", eTag: '"{moving},2"' }),
+        ],
+        end: "u2",
+      },
+      u2: { entries: [], end: "u2" },
+    };
+    sharePoint.contents.plan = "the plan, again";
+    // Changes read in both orders of the two libraries: a move never
+    // erases the item in the library it moved to.
+    const changedB = await nativeRead(connectionId, b.id, listedB.cursor);
+    const changedA = await nativeRead(connectionId, a.id, listedA.cursor);
+    keptNatively(nativeB, changedB.items);
+    keptNatively(nativeA, changedA.items);
+    const changesA = await readOn(connectionId, a.id, keptA);
+    await readOn(connectionId, b.id, keptB);
+    const after = {
+      a: await declaredView(connectionId, a.id, keptA),
+      b: await declaredView(connectionId, b.id, keptB),
+    };
+    expect(after).toStrictEqual({
+      a: nativeView(nativeA),
+      b: nativeView(nativeB),
+    });
+    expect({
+      a: after.a.map(({ id, version }) => [id, version]),
+      b: after.b.map(({ id }) => id),
+      // Gone from the sales library: deleted, moved out, a folder.
+      deleted: changesA.flatMap(({ deleted }) => deleted ?? []).toSorted(),
+    }).toStrictEqual({
+      a: [
+        ["plan", '"{plan},2"'],
+        ["q3", '"{q3},2"'],
+      ],
+      b: ["moving", "nda"],
+      deleted: ["contract", "moving", "old"],
+    });
+  });
+
+  it("offers the libraries the native sync offers, with the same IDs, titles and sites, never a OneDrive", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    // A document library on someone's OneDrive site, beside the OneDrive.
+    sharePoint.drives[personalSite] = [
+      ownOneDrive,
+      { id: "b!own-library", name: "Forms", driveType: "documentLibrary" },
+    ];
+    const choicesOf = async (feed: string) => {
+      const read = await exports.default.syncPlaceChoices({
+        person: admin,
+        connectionId,
+        feed,
+        cursor: null,
+      });
+      return read?.choices.map(({ place, title, within }) => ({
+        place,
+        title,
+        within,
+      }));
+    };
+    const native = await choicesOf(nativeFeed);
+    await expect(choicesOf(declared)).resolves.toStrictEqual(native);
+    expect(native?.map(({ place }) => place)).toStrictEqual([
+      "b!sales-docs",
+      "b!sales-contracts",
+      "b!legal-docs",
+    ]);
+  });
+
+  it("lists a tenant of more sites than one read can take over several reads, every library once, no read past its requests", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    const sites = Array.from({ length: 60 }, (_, at) => ({
+      id: `acme.sharepoint.com,site-${at},web`,
+      displayName: `Site ${at}`,
+    }));
+    sharePoint.sitePages = [sites];
+    sharePoint.drives = Object.fromEntries(
+      sites.map(({ id }, at) => [
+        id,
+        [{ id: `b!s${at}`, name: "Documents", driveType: "documentLibrary" }],
+      ])
+    );
+    const listed: string[] = [];
+    const perRead: number[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const before = sentToGraph().length;
+      // oxlint-disable-next-line no-await-in-loop -- one read after another, each from the last one's cursor
+      const answer = await exports.default.syncPlaceChoices({
+        person: admin,
+        connectionId,
+        feed: declared,
+        cursor,
+      });
+      perRead.push(sentToGraph().length - before);
+      listed.push(...(answer?.choices ?? []).map(({ place }) => place));
+      cursor = answer?.cursor ?? null;
+      if (cursor === null || perRead.length > 10) {
+        break;
+      }
+    }
+    expect({ listed, perRead }).toStrictEqual({
+      listed: sites.map((_, at) => `b!s${at}`),
+      // A page of sites and 49 sites' libraries; then the page again and
+      // the 11 left.
+      perRead: [50, 12],
+    });
+  });
+
+  it("pages a library Graph answers more of at once than a page takes, without skipping one, and reads from when the listing began what changed meanwhile", async () => {
+    const { connectionId } = await sharedConnection();
+    const many = Array.from({ length: 150 }, (_, at) =>
+      fileIn(salesDocs, `f${at}`)
+    );
+    sharePoint.feeds[salesDocs.id] = {
+      // Graph's `$top` is a wish: 150 entries on its first page.
+      "": { entries: many, end: "t1", next: "p2" },
+      p2: { entries: [fileIn(salesDocs, "last")], end: "t1" },
+      // Taken before the listing's first page: an edit made while it went on.
+      latest: { entries: [], end: "t0" },
+      t0: {
+        entries: [fileIn(salesDocs, "f7", { eTag: '"{f7},2"' })],
+        end: "t1",
+      },
+      t1: { entries: [], end: "t1" },
+    };
+    const kept = fresh();
+    const listing = await readOn(connectionId, salesDocs.id, kept);
+    const listingCounts = listing.map(({ records, hasMore }) => [
+      records.length,
+      hasMore,
+    ]);
+    const changes = await readOn(connectionId, salesDocs.id, kept);
+    expect({
+      listingCounts,
+      kept: kept.items.size,
+      changed: changes.flatMap(({ records }) =>
+        records.map(({ id, version }) => [id, version])
+      ),
+      f7: kept.items.get("f7")?.version,
+    }).toStrictEqual({
+      listingCounts: [
+        [100, true],
+        [50, true],
+        [1, false],
+      ],
+      kept: 151,
+      changed: [["f7", '"{f7},2"']],
+      f7: '"{f7},2"',
+    });
+  });
+
+  it("starts a new listing from a delta token Graph no longer knows, and waits out a rate limit from the same checkpoint", async () => {
+    const { connectionId } = await sharedConnection();
+    const kept = fresh();
+    await readOn(connectionId, salesDocs.id, kept);
+    const caughtUp = kept.checkpoint;
+
+    sharePoint.throttledDeltas = 1;
+    const throttled = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "changes",
+      caughtUp
+    );
+    // Graph asked for 7 seconds: connect paused the connection for them.
+    await pauseWaitedOut(connectionId);
+    const waited = await page(connectionId, salesDocs.id, "changes", caughtUp);
+
+    const feeds = sharePoint.feeds[salesDocs.id] ?? {};
+    delete feeds.t1;
+    const expired = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "changes",
+      caughtUp
+    );
+    feeds.t1 = { entries: [], end: "t1" };
+    const again = fresh();
+    await readOn(connectionId, salesDocs.id, again);
+
+    expect({
+      throttled,
+      waited: waited.hasMore,
+      expired,
+      again: [...again.items.keys()],
+    }).toStrictEqual({
+      throttled: { code: "throttled", retryAfterSeconds: 7 },
+      waited: false,
+      expired: { code: "restart", retryAfterSeconds: undefined },
+      again: [`${salesDocs.id}-file`],
+    });
+  });
+
+  it("refuses a place that is someone's OneDrive before reading any of it", async () => {
+    const { connectionId } = await sharedConnection();
+    const before = sentToGraph().length;
+    const refusal = await refusalOf(
+      connectionId,
+      ownOneDrive.id,
+      "listing",
+      null
+    );
+    expect({
+      refusal,
+      asked: sentToGraph().slice(before),
+    }).toStrictEqual({
+      refusal: { code: "failed", retryAfterSeconds: undefined },
+      asked: [`/v1.0/drives/${encodeURIComponent(ownOneDrive.id)}`],
+    });
+  });
+});
+
+describe("the picked SharePoint libraries' content", () => {
+  it("reads each file through Graph's redirect to SharePoint, never sending it the token, a file past the bound or refused as none, and the others", async () => {
+    const { connectionId } = await sharedConnection();
+    const files = ["small", "huge", "refused", "gone", "folder"];
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": {
+        entries: [
+          ...["small", "huge", "refused"].map((id) => fileIn(salesDocs, id)),
+          folderIn(salesDocs, "folder", "Folder"),
+        ],
+        end: "t1",
+      },
+    };
+    sharePoint.contents.small = "small bytes";
+    sharePoint.contents.huge = "said to be large";
+    sharePoint.sizes.huge = 4 * 1024 * 1024 + 1;
+    sharePoint.contents.refused = "refused bytes";
+    sharePoint.refused.add("refused");
+    await held(connectionId, salesDocs.id, files);
+    const before = internet.sent.length;
+
+    const read = await contentOf(connectionId, salesDocs.id, files);
+    const sent = internet.sent.slice(before);
+    expect({
+      read,
+      downloads: sent
+        .filter(({ path }) => path.endsWith("/content"))
+        .map(({ path }) => path.split("/").at(-2)),
+      storage: sent
+        .filter(({ host }) => host === storageHost)
+        .map(({ path, headers }) => ({
+          path,
+          authorization: headers.authorization,
+        })),
+    }).toStrictEqual({
+      read: {
+        contents: [
+          {
+            id: "small",
+            content: {
+              type: "file",
+              contentType: "application/pdf",
+              base64: btoa("small bytes"),
+            },
+          },
+          // Over 4 MiB, as the native sync reads: never downloaded.
+          { id: "huge", content: null },
+          { id: "refused", content: null },
+          { id: "gone", content: null },
+          { id: "folder", content: null },
+        ],
+        notHeld: [],
+      },
+      downloads: ["small"],
+      storage: [{ path: "/download/small", authorization: undefined }],
+    });
+    expect(
+      sent.every(({ host }) => host === graphHost || host === storageHost)
+    ).toBeTruthy();
+  });
+
+  it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later", async () => {
+    const { connectionId } = await sharedConnection();
+    const many = Array.from({ length: 50 }, (_, at) => `f${at}`);
+    const big = ["b0", "b1", "b2"];
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": {
+        entries: [...many, ...big].map((id) => fileIn(salesDocs, id)),
+        end: "t1",
+      },
+    };
+    for (const id of many) {
+      sharePoint.contents[id] = `bytes of ${id}`;
+    }
+    // Three files of 3 MiB: each 4 MiB in base64, so two don't fit in 8.
+    for (const id of big) {
+      sharePoint.contents[id] = "x".repeat(3 * 1024 * 1024);
+    }
+    await held(connectionId, salesDocs.id, [...many, ...big]);
+
+    const manyRead = await contentOf(connectionId, salesDocs.id, many);
+    const bigRead = await contentOf(connectionId, salesDocs.id, big);
+    expect({
+      many:
+        typeof manyRead === "string"
+          ? manyRead
+          : manyRead.contents.map(({ id }) => id),
+      big:
+        typeof bigRead === "string"
+          ? bigRead
+          : bigRead.contents.map(({ id, content }) => [id, content?.type]),
+    }).toStrictEqual({
+      // Two requests a file, 50 a call.
+      many: many.slice(0, 25),
+      big: [["b0", "file"]],
+    });
+  });
+
+  it("stops at the deadline it is handed, sending nothing more", async () => {
+    const asked: string[] = [];
+    const refuse = (route: string): never => {
+      asked.push(route);
+      throw new Error("Not reached");
+    };
+    const api: Api = {
+      get: async (route: string) => await Promise.resolve(refuse(route)),
+      head: async (route: string) => await Promise.resolve(refuse(route)),
+      post: async (route: string) => await Promise.resolve(refuse(route)),
+      put: async (route: string) => await Promise.resolve(refuse(route)),
+      patch: async (route: string) => await Promise.resolve(refuse(route)),
+    };
+    const read = await libraryContent(
+      { ids: ["a", "b"], args: { place: salesDocs.id }, deadline: 0 },
+      api
+    );
+    expect({ read, asked }).toStrictEqual({ read: [], asked: [] });
+  });
+});
