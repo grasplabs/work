@@ -220,41 +220,34 @@ describe("what the interview page keeps", () => {
     });
   });
 
-  it("saves at once, kept alive, when the page is hidden, before a phone can discard it", async () => {
+  it("saves at once when the page is hidden, the normal way, and takes the answer", async () => {
     vi.useFakeTimers();
-    const sent: Sent[] = [];
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      return await never;
-    });
+    const { core, sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
+    const shown = saveStateShown();
     update((now) => withoutLine(now, 1));
-    const hidden = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    onTestFinished(() => {
-      hidden.mockRestore();
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
+    // Hidden before the change is due: a phone may discard it any moment.
+    shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([true]);
+    sent.at(0)?.land();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect({
+      sends: sent.map(({ keepalive }) => keepalive),
+      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
+      shown: shown(),
+    }).toStrictEqual({ sends: [false], kept: true, shown: "saved" });
   });
 
-  it("sends a change made while a save is on its way as the page is hidden, past that save", async () => {
+  it("sends a change made while a save is on its way after that save, as the page is hidden", async () => {
     vi.useFakeTimers();
-    const sent: Sent[] = [];
-    // The first save's answer never reaches the page.
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      return await never;
-    });
+    const { core, sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
@@ -265,60 +258,63 @@ describe("what the interview page keeps", () => {
     await vi.advanceTimersByTimeAsync(1000);
     // Their line removed while that save is on its way, then the tab goes to the background.
     update((now) => withoutLine(now, 1));
-    const hidden = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    onTestFinished(() => {
-      hidden.mockRestore();
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
+    shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
-
-    const [first, last] = sent;
+    const whileOnItsWay = sent.length;
+    sent.at(0)?.land();
+    await vi.advanceTimersByTimeAsync(1000);
+    sent.at(1)?.land();
+    await vi.advanceTimersByTimeAsync(0);
     expect({
-      sent: sent.length,
-      last: {
-        page: last?.body.page,
-        removed: JSON.stringify(last?.body.progress).includes('"removed":true'),
-      },
-    }).toStrictEqual({
-      sent: 2,
-      last: { page: { id: pageOf(first), save: 2 }, removed: true },
-    });
+      whileOnItsWay,
+      sends: sent.map(({ keepalive }) => keepalive),
+      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
+    }).toStrictEqual({ whileOnItsWay: 1, sends: [false, false], kept: true });
   });
 
-  it("sends what is kept alive once, though the page is hidden and then goes at once", async () => {
+  it("keeps saving what is said in a hidden tab, as a voice interview goes on there", async () => {
     vi.useFakeTimers();
-    const sent: Sent[] = [];
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      return await never;
-    });
+    const { core, sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
-    update((now) => ({ ...now, phase: "readback" }));
-    await vi.advanceTimersByTimeAsync(1000);
-    update((now) => withoutLine(now, 1));
-    const hidden = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    onTestFinished(() => {
-      hidden.mockRestore();
+    shownAs("hidden");
+    for (const phase of ["steps", "readback"] as const) {
+      update((now) => ({ ...now, phase }));
+      // oxlint-disable-next-line no-await-in-loop -- one line after another
+      await vi.advanceTimersByTimeAsync(1000);
+      sent.at(-1)?.land();
+      // oxlint-disable-next-line no-await-in-loop -- one line after another
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect({
+      sends: sent.map(({ keepalive }) => keepalive),
+      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
+    }).toStrictEqual({ sends: [false, false], kept: true });
+  });
+
+  it("sends what is kept alive once, though the page is hidden and then goes at once", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
     });
-    document.dispatchEvent(new Event("visibilitychange"));
+    update((now) => withoutLine(now, 1));
+    shownAs("hidden");
     window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
     expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false, true]);
   });
 
-  it("takes no answer while away, in whatever order they come, and saves once back as the farewell left it", async () => {
+  it("sends one farewell as the page goes, then acts on no answer and saves nothing, whatever comes", async () => {
     vi.useFakeTimers();
-    const { core, sent } = fakeCore(3, said);
+    const { sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
@@ -334,38 +330,21 @@ describe("what the interview page keeps", () => {
     update((now) => ({ ...now, phase: "readback" }));
     await vi.advanceTimersByTimeAsync(1000);
     update((now) => withoutLine(now, 1));
-    // Hidden with a save on its way: one farewell, kept alive.
-    shownAs("hidden");
+    window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
-    const [first, farewell] = sent;
     // The farewell lands first, then the save before it, refused.
-    farewell?.land();
-    first?.land();
+    sent.at(1)?.land();
+    sent.at(0)?.land();
+    update((now) => ({ ...now, phase: "steps" }));
     await vi.advanceTimersByTimeAsync(5000);
-    const away = {
+    expect({
       sends: sent.map(({ keepalive }) => keepalive),
       taken,
       phase: progressNow().phase,
-    };
-    shownAs("visible");
-    await vi.advanceTimersByTimeAsync(0);
-    sent.at(2)?.land();
-    await vi.advanceTimersByTimeAsync(0);
-    expect({
-      away,
-      back: sent.at(2)?.body.version,
-      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
-      taken,
-    }).toStrictEqual({
-      away: { sends: [false, true], taken: 0, phase: "readback" },
-      // From the version it knew: core takes it over its farewell.
-      back: 3,
-      kept: true,
-      taken: 0,
-    });
+    }).toStrictEqual({ sends: [false, true], taken: 0, phase: "steps" });
   });
 
-  it("saves once back though the farewell never arrived", async () => {
+  it("saves once brought back from the back/forward cache, over the farewell core kept", async () => {
     vi.useFakeTimers();
     const { core, sent } = fakeCore(3, said);
     holdInterview({
@@ -375,11 +354,37 @@ describe("what the interview page keeps", () => {
       progress: said,
     });
     update((now) => withoutLine(now, 1));
-    shownAs("hidden");
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
+    sent.at(0)?.land();
+    update((now) => ({ ...now, phase: "readback" }));
+    window.dispatchEvent(new Event("pageshow"));
+    await vi.advanceTimersByTimeAsync(0);
+    sent.at(1)?.land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect({
+      sends: sent.map(({ keepalive }) => keepalive),
+      // From the version it knew: core takes it over its farewell.
+      back: sent.at(1)?.body.version,
+      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
+    }).toStrictEqual({ sends: [true, false], back: 3, kept: true });
+  });
+
+  it("saves once brought back, though the farewell never arrived", async () => {
+    vi.useFakeTimers();
+    const { core, sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
     sent.at(0)?.lose();
     await vi.advanceTimersByTimeAsync(0);
-    shownAs("visible");
+    window.dispatchEvent(new Event("pageshow"));
     await vi.advanceTimersByTimeAsync(0);
     sent.at(1)?.land();
     await vi.advanceTimersByTimeAsync(0);
@@ -389,7 +394,7 @@ describe("what the interview page keeps", () => {
     }).toStrictEqual({ sends: 2, kept: true });
   });
 
-  it("takes the copy another tab kept while it was away, and never saves over it", async () => {
+  it("takes the copy another tab kept while it was gone, once brought back, and never saves over it", async () => {
     vi.useFakeTimers();
     const { core, sent, otherTab } = fakeCore(3, said);
     holdInterview({
@@ -405,13 +410,13 @@ describe("what the interview page keeps", () => {
       })
     );
     update((now) => withoutLine(now, 1));
-    shownAs("hidden");
+    window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
     // Another tab keeps its copy; this one's farewell arrives after, refused.
     const theirs: InterviewProgress = { ...said, phase: "steps" };
     otherTab(theirs);
     sent.at(0)?.land();
-    shownAs("visible");
+    window.dispatchEvent(new Event("pageshow"));
     await vi.advanceTimersByTimeAsync(0);
     sent.at(1)?.land();
     await vi.advanceTimersByTimeAsync(5000);
@@ -423,7 +428,7 @@ describe("what the interview page keeps", () => {
     }).toStrictEqual({ sends: 2, taken: 1, shown: "steps", core: true });
   });
 
-  it("sends nothing as it is hidden while they are to read what the interview says now", async () => {
+  it("sends nothing as the page goes while they are to read what the interview says now", async () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
@@ -445,13 +450,12 @@ describe("what the interview page keeps", () => {
       )
     );
     await vi.advanceTimersByTimeAsync(0);
-    shownAs("hidden");
     window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
     expect(sent).toHaveLength(1);
   });
 
-  it("stops when core refuses for good the save sent once back", async () => {
+  it("stops when core refuses for good the save sent once brought back", async () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
@@ -467,9 +471,9 @@ describe("what the interview page keeps", () => {
       })
     );
     update((now) => withoutLine(now, 1));
-    shownAs("hidden");
+    window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
-    shownAs("visible");
+    window.dispatchEvent(new Event("pageshow"));
     await vi.advanceTimersByTimeAsync(0);
     sent
       .at(1)
@@ -485,40 +489,6 @@ describe("what the interview page keeps", () => {
     expect({ stopped: stopped.length, sends: sent.length }).toStrictEqual({
       stopped: 1,
       sends: 2,
-    });
-  });
-
-  it("saves nothing while away, though they change something and its timer runs out, and sends only what changed as it goes", async () => {
-    vi.useFakeTimers();
-    const { sent } = fakeCore(3, said);
-    holdInterview({
-      secret: "s".repeat(43),
-      kind: "own",
-      version: 3,
-      progress: said,
-    });
-    const shown = saveStateShown();
-    update((now) => withoutLine(now, 1));
-    shownAs("hidden");
-    await vi.advanceTimersByTimeAsync(0);
-    // The conversation goes on in the hidden tab.
-    update((now) => ({ ...now, phase: "readback" }));
-    await vi.advanceTimersByTimeAsync(5000);
-    const away = sent.length;
-    // Gone: what changed since the farewell goes, once.
-    window.dispatchEvent(new Event("pagehide"));
-    window.dispatchEvent(new Event("pagehide"));
-    await vi.advanceTimersByTimeAsync(0);
-    expect({
-      away,
-      shown: shown() === "retrying",
-      sends: sent.map(({ keepalive }) => keepalive),
-      last: JSON.stringify(sent.at(-1)?.body.progress).includes('"readback"'),
-    }).toStrictEqual({
-      away: 1,
-      shown: false,
-      sends: [true, true],
-      last: true,
     });
   });
 

@@ -50,12 +50,10 @@ interface Kept {
    */
   page: { id: string; saves: number };
   /**
-   * Away (hidden or gone): its farewell went (`leave`), and nothing is
+   * Away (gone, kept for Back or not): its farewell went (`leave`), and nothing is
    * saved, nor any answer taken, until the page is back (`comeBack`).
    */
   away: boolean;
-  /** The interview as its last farewell sent it: a leave sends again only what changed since. */
-  farewell: InterviewProgress | null;
   /**
    * Which stay on the page this is: a save or an approval acts on its
    * answer only while it is the same, so none sent before the page went
@@ -364,23 +362,22 @@ export const approveWhenKept = (only?: readonly string[]): void => {
 export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 
 /**
- * The page is hidden or goes (a phone discards a tab in the background
- * without `pagehide`, iOS): what is not kept yet, or a save on its way
- * that may be cut off with it, goes now in one farewell, kept alive, as
- * the page's next save from the version it knows. Then the page is away:
- * no save is sent and no answer taken, of the farewell or of any save
- * before it, until it is back (`comeBack`). Away already, a leave sends
- * again only what changed since its farewell (a conversation going on in
- * a hidden tab). Nothing goes while they are to read what the interview
+ * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
+ * not kept yet, or a save on its way that may be cut off with it, goes
+ * now in one farewell, kept alive, as the page's next save from the
+ * version it knows. Then the page is away: no save is sent and no answer
+ * taken, of the farewell or of any save before it, until it is back
+ * (`comeBack`). Nothing goes while they are to read what the interview
  * says now: core would refuse it.
  */
 const leave = (): void => {
   const mine = kept;
-  if (mine === null || mine.gone || mine.toRead) {
-    return;
-  }
   if (
-    mine.away ? mine.progress === mine.farewell : !(mine.dirty || mine.saving)
+    mine === null ||
+    mine.gone ||
+    mine.toRead ||
+    mine.away ||
+    !(mine.dirty || mine.saving)
   ) {
     return;
   }
@@ -388,7 +385,6 @@ const leave = (): void => {
   mine.stay += 1;
   mine.again = false;
   window.clearTimeout(mine.waiting);
-  mine.farewell = mine.progress;
   void saveProgress(
     {
       action: "save",
@@ -402,11 +398,11 @@ const leave = (): void => {
 };
 
 /**
- * The page is back: what it holds is saved again, the normal way. Core
- * takes it over whatever this page's farewell or the save before it kept
- * (a later save of the same page goes on from them, `page`), or over its
- * version, when neither arrived; another tab's save meanwhile refuses it,
- * and the page takes that copy ("elsewhere").
+ * The page is back from the back/forward cache: what it holds is saved
+ * again, the normal way. Core takes it over whatever this page's farewell
+ * or the save before it kept (a later save of the same page goes on from
+ * them, `page`), or over its version, when neither arrived; another tab's
+ * save meanwhile refuses it, and the page takes that copy ("elsewhere").
  */
 const comeBack = (): void => {
   const mine = kept;
@@ -415,16 +411,19 @@ const comeBack = (): void => {
   }
   mine.away = false;
   mine.stay += 1;
-  mine.farewell = null;
   mine.dirty = true;
   void save(mine);
 };
 
-const onVisibility = (): void => {
+/**
+ * The page is hidden: it isn't gone (a voice interview goes on in a
+ * hidden tab), so it saves on as it does while shown. What isn't kept
+ * yet goes now, after any save on its way: a phone may discard a tab in
+ * the background without `pagehide` (iOS).
+ */
+const onHidden = (): void => {
   if (document.visibilityState === "hidden") {
-    leave();
-  } else {
-    comeBack();
+    keepNow();
   }
 };
 
@@ -452,7 +451,6 @@ export const holdInterview = ({
     saving: false,
     page: { id: crypto.randomUUID(), saves: 0 },
     away: false,
-    farewell: null,
     stay: 0,
     again: false,
     dirty: false,
@@ -470,8 +468,8 @@ export const holdInterview = ({
   // Brought back from the back/forward cache.
   window.removeEventListener("pageshow", comeBack);
   window.addEventListener("pageshow", comeBack);
-  document.removeEventListener("visibilitychange", onVisibility);
-  document.addEventListener("visibilitychange", onVisibility);
+  document.removeEventListener("visibilitychange", onHidden);
+  document.addEventListener("visibilitychange", onHidden);
   notify();
 };
 
@@ -483,7 +481,7 @@ export const releaseInterview = (): void => {
   kept = null;
   window.removeEventListener("pagehide", leave);
   window.removeEventListener("pageshow", comeBack);
-  document.removeEventListener("visibilitychange", onVisibility);
+  document.removeEventListener("visibilitychange", onHidden);
   notify();
 };
 
