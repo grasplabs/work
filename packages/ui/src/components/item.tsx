@@ -24,9 +24,10 @@
 //
 // In an ItemGroup each Item is a list item; an ItemSeparator between two draws the page's hairline,
 // and `separated` draws it between every two.
-// An ItemGrid lays Items out as tiles. Before its data, `loading` keeps the row's boxes: a part
-// given empty waits as a quiet placeholder of its own size. In a narrow row the actions drop under
-// the words, on the row's end edge, by the row's own width.
+// An ItemGrid lays Items out as tiles, each at least the width its `tileSize` gives. Before its
+// data, `loading` keeps the row's boxes: a part given empty waits as a quiet placeholder of its own
+// size. In a narrow row the actions drop under the words, on the row's end edge, by the row's own
+// width.
 //
 // In a side panel's card (a SidePanelSection's) an `xs` row takes the panel's rhythm: 44px, the
 // panel's smaller words, its bare icon in the accent, its ItemDetail at the row's end, and the
@@ -108,11 +109,19 @@ export interface ItemProps {
   /**
    * Where the thing it stands for is, in Stepper's words: `complete` for a choice taken or a thing
    * done. Its edge turns the success colour with a soft glow inside it, and its title is followed
-   * by the I18nProvider's word for it (`item.states.complete`, "done") for a screen reader, unless
-   * the row is a toggle button that is on (`aria-pressed`), whose state says it already. Put an
-   * ItemStatusMark in it for a mark that does not rest on colour.
+   * for a screen reader by its own word (`statusText`) or else the I18nProvider's
+   * (`item.states.complete`, "done"), which a toggle button that is on (`aria-pressed`) leaves out,
+   * as its state says it already. Put an ItemStatusMark in it for a mark that does not rest on
+   * colour.
    */
   status?: ItemStatus;
+  /**
+   * The row's own word for its `status`, said after the title in place of the I18nProvider's one
+   * ("connected", "requested"), in lower case as it follows a comma. Said on a toggle button that
+   * is on too ("Box, requested", pressed), since it says more than the pressed state does. Never
+   * shown, and not said without a `status`.
+   */
+  statusText?: string;
   /**
    * For a row that is a button (`onClick`) and turns something on and off: whether it is on, said
    * as a toggle button's state.
@@ -196,11 +205,18 @@ export interface ItemGridProps {
   "aria-labelledby"?: string;
   /**
    * At most so many tiles a row: so many wherever the grid's own width holds them at the tile's
-   * least width (`item-grid-tile`), fewer where it doesn't ("3": seven places stand three, three
+   * least width (`tileSize`), fewer where it doesn't ("3": seven places stand three, three
    * and one). By the grid's width, not the window's, so in a narrow panel the tiles are never
    * crushed. Left out, as many as fit.
    */
   columns?: 2 | 3 | 4;
+  /**
+   * The tile's least width: `default` (`item-grid-tile`, 15rem) for tiles that hold a line about
+   * them; `sm` (`item-grid-tile-sm`, 12rem) for short tiles in a narrow column, so three stand a
+   * row in a 40rem one.
+   * @default "default"
+   */
+  tileSize?: "sm" | "default";
   /** Layout only: margins, alignment and width. */
   style?: LayoutStyle;
 }
@@ -771,15 +787,17 @@ const styles = stylex.create({
     },
   },
   grid: {
+    [itemVars.tile]: sizes.itemGridTile,
     display: "grid",
     // As many as fit, never under the tile's least width, and one whole column on a narrow page.
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${sizes.itemGridTile}), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemVars.tile}), 1fr))`,
     gap: space["3"],
     width: "100%",
     margin: 0,
     padding: 0,
     listStyle: "none",
   },
+  gridTileSm: { [itemVars.tile]: sizes.itemGridTileSm },
 });
 
 // At most so many tiles a row, by the grid's own width: a column is never narrower than the grid's
@@ -787,13 +805,13 @@ const styles = stylex.create({
 // least width, so where that is wider fewer stand, as the grid's own `auto-fill` lays them out.
 const gridColumns = stylex.create({
   2: {
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${sizes.itemGridTile}, calc((100% - ${space["3"]} * 1) / 2)), 100%), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${itemVars.tile}, calc((100% - ${space["3"]} * 1) / 2)), 100%), 1fr))`,
   },
   3: {
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${sizes.itemGridTile}, calc((100% - ${space["3"]} * 2) / 3)), 100%), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${itemVars.tile}, calc((100% - ${space["3"]} * 2) / 3)), 100%), 1fr))`,
   },
   4: {
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${sizes.itemGridTile}, calc((100% - ${space["3"]} * 3) / 4)), 100%), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${itemVars.tile}, calc((100% - ${space["3"]} * 3) / 4)), 100%), 1fr))`,
   },
 });
 
@@ -829,10 +847,10 @@ const roomOf = {
 const RowSize = createContext<ItemSize>("default");
 // Whether the row waits for its data: an empty part then draws its placeholder.
 const RowLoading = createContext(false);
-// Where the thing the row stands for is, for its title's words and its ItemStatusMark.
+// Where the thing the row stands for is, for its ItemStatusMark.
 const RowStatus = createContext<ItemStatus | undefined>(undefined);
-// Whether the row is a toggle button that is on (`aria-pressed`), whose state says its status.
-const RowToggles = createContext(false);
+// Its status in words, said after its title, or nothing.
+const RowStatusWords = createContext<string | undefined>(undefined);
 // In a link or a button row: the press its title carries, stretched over the row, and the id its
 // description takes, so the press is named by the title and described by the description.
 interface Press {
@@ -1035,9 +1053,7 @@ const nameFirst = (children: ReactNode): ReactNode => {
 /** Its name, in a few words ("Spring launch"). */
 export const ItemTitle = ({ children, style }: ItemTitleProps) => {
   const dense = use(RowSize) === "xs";
-  const status = use(RowStatus);
-  const toggles = use(RowToggles);
-  const { states } = useI18n().item;
+  const said = use(RowStatusWords);
   const words = dense ? nameFirst(children) : children;
   return (
     <span
@@ -1052,8 +1068,8 @@ export const ItemTitle = ({ children, style }: ItemTitleProps) => {
         <TitleWords>
           {words}
           {/* Its status in words, after its name, as Stepper says a step's: the edge is not read. */}
-          {status !== undefined && !toggles && (
-            <span {...stylex.props(visuallyHidden)}>, {states[status]}</span>
+          {said !== undefined && (
+            <span {...stylex.props(visuallyHidden)}>, {said}</span>
           )}
         </TitleWords>
       )}
@@ -1179,25 +1195,34 @@ const lookOf = (
     style
   );
 
-/** The parts, with the row's size and whether it waits. */
+/** The parts, with the row's size, whether it waits, and its status. */
 const Parts = ({
   parts,
   size = "default",
   loading = false,
   status,
+  statusText,
   toggles,
 }: RowShape & {
   /** Whether the row's pressed state says its status: a toggle button that is on. */
   toggles: boolean;
-}) => (
-  <RowSize value={size}>
-    <RowLoading value={loading}>
-      <RowStatus value={status}>
-        <RowToggles value={toggles}>{parts}</RowToggles>
-      </RowStatus>
-    </RowLoading>
-  </RowSize>
-);
+}) => {
+  const { states } = useI18n().item;
+  // The row's own word is said always; the provider's only where no pressed state says it.
+  const generic = toggles || status === undefined ? undefined : states[status];
+  // Words of only spaces are none: they would leave a bare comma after the title.
+  const own = statusText?.trim() ?? "";
+  const said = status === undefined || own === "" ? generic : own;
+  return (
+    <RowSize value={size}>
+      <RowLoading value={loading}>
+        <RowStatus value={status}>
+          <RowStatusWords value={said}>{parts}</RowStatusWords>
+        </RowStatus>
+      </RowLoading>
+    </RowSize>
+  );
+};
 
 /** A link, a button or the caller's element: its title is the press, stretched over the row. */
 const PressRow = ({
@@ -1372,6 +1397,7 @@ export const ItemGrid = ({
   "aria-label": label,
   "aria-labelledby": labelledBy,
   columns,
+  tileSize = "default",
   style,
 }: ItemGridProps) => (
   <InList value>
@@ -1383,6 +1409,7 @@ export const ItemGrid = ({
       data-slot="item-grid"
       {...stylex.props(
         styles.grid,
+        tileSize === "sm" && styles.gridTileSm,
         columns !== undefined && gridColumns[columns],
         style
       )}

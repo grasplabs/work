@@ -1045,6 +1045,8 @@
   --damsko-form-width: 40rem;
   /* The narrowest a tile in an ItemGrid stands before its row takes one fewer: as many per row as fit. */
   --damsko-item-grid-tile: 15rem;
+  /* The narrowest a small tile in an ItemGrid stands (`tileSize="sm"`): three in a row in a 40rem column. */
+  --damsko-item-grid-tile-sm: 12rem;
   /* The narrowest a provider's tile stands in the connect block before its row takes one fewer: four in a row in a settings column. */
   --damsko-connect-tile: 11rem;
   /* A setting row's control column: one width for every row of a page, so the controls share one end edge. */

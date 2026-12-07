@@ -88,6 +88,8 @@ import type {
   ReactNode,
 } from "react";
 
+import { useHeld } from "../hooks/use-held";
+import { useClosesWhenWide, useNarrowWindow } from "../hooks/use-narrow-window";
 import { useI18n } from "../lib/i18n";
 import { ChevronLeftIcon, Icon, PanelLeftIcon } from "../lib/icons";
 import { focusRingInset, scrollbarHidden } from "../lib/styles";
@@ -101,7 +103,7 @@ import {
   size,
   space,
 } from "../lib/tokens.stylex";
-import { durations, px } from "../lib/tokens.values";
+import { durations } from "../lib/tokens.values";
 import {
   announce,
   className,
@@ -126,9 +128,6 @@ import type { TooltipProps } from "./tooltip";
 
 /** The keys that fold the sidebar and open it again: Cmd+B on a Mac, Ctrl+B elsewhere. */
 export const SIDEBAR_KEYBOARD_SHORTCUT = "mod+b";
-
-// Under the lg breakpoint the sidebar is a sheet: the page is too narrow to stand beside it.
-const MOBILE = `(width < ${px.lg}px)`;
 
 // ---- The look ------------------------------------------------------------------------------------
 
@@ -1093,15 +1092,6 @@ const watchKept = (change: () => void) => {
   };
 };
 
-const watchMobile = (change: () => void) => {
-  const query = window.matchMedia(MOBILE);
-  query.addEventListener("change", change);
-  return () => {
-    query.removeEventListener("change", change);
-  };
-};
-const onMobile = () => window.matchMedia(MOBILE).matches;
-const notOnMobile = () => false;
 const nothingKept = () => readKept();
 
 // Every provider on the page, so that only one answers the keys.
@@ -1115,45 +1105,6 @@ const answers = (element: HTMLElement | null) => {
   ].filter((each) => providers.has(each));
   const holder = all.find((each) => active !== null && each.contains(active));
   return (holder ?? all[0]) === element;
-};
-
-/** An open state, or an updater of it. */
-type OpenUpdate = boolean | ((open: boolean) => boolean);
-
-/** A value or an updater of it, applied. */
-const applied = (value: OpenUpdate, now: boolean) =>
-  typeof value === "function" ? value(now) : value;
-
-/**
- * A state the caller may keep (`given`, with its `onChange`) or leave to the provider, else
- * `fallback`; kept by the caller, the caller's is the only copy. An updater builds on the call
- * before it in the same task (two in one event apply twice, as React's setState): what was set is
- * held until the task ends, whether or not the caller took it.
- */
-const useHeld = (
-  given: boolean | undefined,
-  fallback: boolean,
-  onChange: ((now: boolean) => void) | undefined
-) => {
-  const [own, setOwn] = useState<boolean>();
-  const value = given ?? own ?? fallback;
-  const unseen = useRef<boolean | null>(null);
-  const set = (next: boolean | ((now: boolean) => boolean)) => {
-    const now = applied(next, unseen.current ?? value);
-    if (unseen.current === null) {
-      queueMicrotask(() => {
-        unseen.current = null;
-      });
-    }
-    unseen.current = now;
-    if (given === undefined) {
-      setOwn(now);
-    }
-    onChange?.(now);
-  };
-  /** The value as the next set builds on it: what was set in this task, else the drawn one. */
-  const current = () => unseen.current ?? value;
-  return [value, set, current] as const;
 };
 
 /**
@@ -1243,7 +1194,8 @@ export const SidebarProvider = ({
     () => readKept(storageKey),
     nothingKept
   );
-  const isMobile = useSyncExternalStore(watchMobile, onMobile, notOnMobile);
+  // Under the lg breakpoint the sidebar is a sheet: the page is too narrow to stand beside it.
+  const isMobile = useNarrowWindow();
   const [open, setOpen, openNow] = useHeld(
     given,
     kept ?? defaultOpen,
@@ -1252,11 +1204,16 @@ export const SidebarProvider = ({
       onOpenChange?.(now);
     }
   );
-  const [openMobile, setOpenMobile] = useHeld(
+  const [openMobile, setOpenMobile, openMobileNow] = useHeld(
     givenMobile,
     false,
     onOpenMobileChange
   );
+  // The sheet belongs to the narrow window: it closes as the window widens past it
+  // (hooks/use-narrow-window), through its own setter, so a page keeping the state hears it.
+  useClosesWhenWide(openMobileNow, () => {
+    setOpenMobile(false);
+  });
   const id = useId();
   const element = useRef<HTMLDivElement | null>(null);
 

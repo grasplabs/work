@@ -9,7 +9,6 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { FileIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -309,7 +308,11 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       title={t`Where does your company’s knowledge live?`}
     >
       <div {...stylex.props(styles.stack)}>
-        <ItemGrid aria-label={t`Where your documents live`} columns={3}>
+        <ItemGrid
+          aria-label={t`Where your documents live`}
+          columns={3}
+          tileSize="sm"
+        >
           {listed.map((source) => {
             const state = stateOfRow(source);
             const done = noted.includes(source.id) && isConnected(source);
@@ -318,6 +321,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
               <Item
                 size="sm"
                 status={state === null ? undefined : "complete"}
+                statusText={state ?? undefined}
                 key={source.id}
                 {...(done
                   ? {}
@@ -330,12 +334,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
               >
                 {logo === null ? null : <Logo src={logo} />}
                 <ItemContent>
-                  <ItemTitle>
-                    {source.name}
-                    {state === null ? null : (
-                      <span {...stylex.props(visuallyHidden)}>, {state}</span>
-                    )}
-                  </ItemTitle>
+                  <ItemTitle>{source.name}</ItemTitle>
                 </ItemContent>
               </Item>
             );
@@ -347,6 +346,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
                 size="sm"
                 aria-pressed={asked}
                 status={asked ? "complete" : undefined}
+                statusText={t`requested`}
                 key={name}
                 onClick={() => {
                   void toggleAsked(name);
@@ -355,14 +355,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
               >
                 <Logo src={logo} />
                 <ItemContent>
-                  <ItemTitle>
-                    {name}
-                    {asked ? (
-                      <span {...stylex.props(visuallyHidden)}>
-                        , {t`requested`}
-                      </span>
-                    ) : null}
-                  </ItemTitle>
+                  <ItemTitle>{name}</ItemTitle>
                 </ItemContent>
               </Item>
             );
@@ -379,6 +372,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
               <Item
                 size="sm"
                 status="complete"
+                statusText={t`requested`}
                 key={name}
                 // One that connects opens its sign-in; any other not connected, pressed again, is no
                 // longer asked for.
@@ -404,12 +398,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
                   <Logo src={integration.logo} />
                 )}
                 <ItemContent>
-                  <ItemTitle>
-                    {name}
-                    <span {...stylex.props(visuallyHidden)}>
-                      , {t`requested`}
-                    </span>
-                  </ItemTitle>
+                  <ItemTitle>{name}</ItemTitle>
                 </ItemContent>
               </Item>
             );

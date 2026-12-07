@@ -725,6 +725,7 @@ export const size = stylex.defineConsts({
   formColumn: "var(--damsko-form-column)",
   formWidth: "var(--damsko-form-width)",
   itemGridTile: "var(--damsko-item-grid-tile)",
+  itemGridTileSm: "var(--damsko-item-grid-tile-sm)",
   connectTile: "var(--damsko-connect-tile)",
   fieldControlColumn: "var(--damsko-field-control-column)",
   // Confirmation: confirmation.

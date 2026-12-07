@@ -15,11 +15,6 @@
     "since": "2026-11-26"
   },
   {
-    "path": "src/components/data-table/data-table.tsx",
-    "reason": "A row with no actions shows no actions button: its menu would open empty (Settings › Interviews lists people whose link isn't out yet, with nothing to do on them).",
-    "since": "2026-11-29"
-  },
-  {
     "path": "src/components/item.tsx",
     "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
     "since": "2026-11-28"

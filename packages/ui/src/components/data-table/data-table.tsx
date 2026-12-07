@@ -34,7 +34,7 @@ import type {
   TableState,
   Updater,
 } from "@tanstack/react-table";
-import { definePrimitive } from "@ui-sdk/core";
+import { createFocusRecovery, definePrimitive } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import {
   isValidElement,
@@ -239,9 +239,11 @@ export interface DataTableSort {
   order: "ascending" | "descending";
 }
 
-/** A grave action's question, and what it says will happen. */
+/** The question the table asks before a grave bulk action or a row's action with `confirm`. */
 export interface DataTableConfirm {
+  /** The question ("Delete this report?"). */
   title: string;
+  /** What will happen, and that it cannot be undone. */
   description: string;
 }
 
@@ -266,8 +268,14 @@ export interface DataTableAction {
 export interface DataTableRowAction {
   /** What it does ("Rename"). */
   label: string;
-  /** Does it. */
+  /** Does it; with `confirm`, once the answer is yes. */
   onSelect: () => void;
+  /**
+   * Asks first, in the table's Alert dialog, with these words: for what cannot be undone, as a
+   * grave bulk action does. Asked by the table, focus never falls to the page once the yes has
+   * taken the row away.
+   */
+  confirm?: DataTableConfirm;
 }
 
 /** What a row is called, one and many, for the count, the search and the states. */
@@ -397,7 +405,7 @@ export interface DataTableProps<Row> {
   filterable?: boolean;
   /** What can be done to the selected rows, in a bar that shows while rows are selected. */
   actions?: readonly DataTableAction[];
-  /** What can be done to one row, in a menu at its end. */
+  /** What can be done to one row, in a menu at its end; a row given none has no menu, its cell kept. */
   rowActions?: (row: Row) => readonly DataTableRowAction[];
   /**
    * Each row opens a page: its address. The lead column's words become a real link, the whole row
@@ -1297,10 +1305,10 @@ interface View<Row extends RowData> {
   unit: DataTableUnit;
 }
 
-/** What every part draws from: the view, and what a part does. */
+/** What every part draws from: the view, and what a part asks of the table. */
 interface Ctx<Row extends RowData> extends View<Row> {
-  /** Does a row's action, keeping focus in the table if the action takes the row away. */
-  onRowAction: (id: string, action: DataTableRowAction) => void;
+  /** Asks in the table's Alert dialog before an action is done. */
+  ask: (question: Asking) => void;
 }
 
 // ---- The view in a link --------------------------------------------------------------------------
@@ -1753,10 +1761,14 @@ const Selected = <Row extends RowData>({
   ctx: { model, props, words, unit },
   onAct,
   onAsk,
+  holdBar,
 }: {
   ctx: Ctx<Row>;
   onAct: (action: DataTableAction) => void;
-  onAsk: (action: DataTableAction) => void;
+  /** A grave action asks first: the action, and the button that asked. */
+  onAsk: (action: DataTableAction, from: HTMLElement) => void;
+  /** Binds the bar, so focus is given on when it leaves with focus in it. */
+  holdBar: (bar: HTMLFieldSetElement | null) => (() => void) | undefined;
 }) => {
   const count = (
     <span
@@ -1778,6 +1790,7 @@ const Selected = <Row extends RowData>({
   }
   return (
     <fieldset
+      ref={holdBar}
       aria-label={words.withChosen(unit.other)}
       {...stylex.props(styles.bulk)}
     >
@@ -1803,8 +1816,12 @@ const Selected = <Row extends RowData>({
           <Button
             key={action.label}
             variant={action.severity === "grave" ? "destructive" : "outline"}
-            onClick={() => {
-              (action.severity === "grave" ? onAsk : onAct)(action);
+            onClick={(event) => {
+              if (action.severity === "grave") {
+                onAsk(action, event.currentTarget);
+              } else {
+                onAct(action);
+              }
             }}
           >
             {content}
@@ -1828,12 +1845,14 @@ const Bar = <Row extends RowData>({
   fields,
   onAct,
   onAsk,
+  holdBar,
   onExport,
 }: {
   ctx: Ctx<Row>;
   fields: readonly DataTableFilterField[];
   onAct: (action: DataTableAction) => void;
-  onAsk: (action: DataTableAction) => void;
+  onAsk: (action: DataTableAction, from: HTMLElement) => void;
+  holdBar: (bar: HTMLFieldSetElement | null) => (() => void) | undefined;
   onExport: () => void;
 }) => {
   const { model, props, words, unit } = ctx;
@@ -1871,7 +1890,9 @@ const Bar = <Row extends RowData>({
           aria-label={words.filterLabel(label)}
         />
       )}
-      {selectable && <Selected ctx={ctx} onAct={onAct} onAsk={onAsk} />}
+      {selectable && (
+        <Selected ctx={ctx} onAct={onAct} onAsk={onAsk} holdBar={holdBar} />
+      )}
       {exportable && (
         // At the end with View beside it; where the count stands before it, the count already
         // takes the bar to its end.
@@ -2421,6 +2442,179 @@ const DataCell = <Row extends RowData>({
   );
 };
 
+/**
+ * Where an action was asked from: what asked (a row's menu button, the bar's actions), the table's
+ * root, and for a row's menu its row and the rows round it as the menu opened.
+ */
+interface Seat {
+  trigger: Element | null;
+  root: Element | null;
+  row?: {
+    element: HTMLTableRowElement;
+    rows: HTMLTableSectionElement;
+    index: number;
+  };
+}
+
+/** It can take focus now: on the page, not out of use, not inert and drawn. */
+const takes = (element: Element | null | undefined): element is HTMLElement =>
+  element instanceof HTMLElement &&
+  element.isConnected &&
+  !element.matches(":disabled, [aria-disabled=true]") &&
+  element.closest("[inert]") === null &&
+  element.checkVisibility();
+
+/** The first of a row's controls that takes focus, in the order given. */
+const controlOf = (row: Element | undefined, order: readonly string[]) =>
+  order.map((selector) => row?.querySelector(selector)).find(takes);
+
+const TARGET = "[data-row-target]";
+const MENU = "[data-row-actions] button";
+/** The row's selection box, not a checkbox of a cell's or of a detail's own. */
+const CHECK = "[data-select] [role=checkbox]";
+const BOX = "[data-slot=table-container]";
+
+/** The rows of a body that hold data: a detail open under a row is part of that row, not one. */
+const dataRows = (rows: HTMLTableSectionElement) =>
+  [...rows.rows].filter(
+    (each) => each.querySelector(":scope > td > [data-detail]") === null
+  );
+
+/**
+ * Where focus goes once an action has taken away what asked for it (UI SDK's `finalFocus`, which a
+ * menu or a dialog asks as it closes and, when focus was lost, once more a moment later; and the
+ * bar's focus recovery as the bar leaves): nothing while what asked is still there, so it goes
+ * back to it. Else, for a row's menu, its own row's target or selection box, then the row now in
+ * its place, then those after it and before it (each its target, its menu or its selection box; a
+ * detail open under a row is not a row); else the head's selection box while it is in use, the
+ * table's box while it scrolls and is a stop, and the first other control in the table's root
+ * (its search, a column's sort, View). Never the table, nor the box once it has stopped
+ * scrolling.
+ */
+const focusAfter = (seat: Seat | null): HTMLElement | undefined => {
+  if (seat === null || seat.trigger?.isConnected === true) {
+    return undefined;
+  }
+  const { row, root } = seat;
+  if (row !== undefined) {
+    const own = row.element.isConnected
+      ? controlOf(row.element, [TARGET, CHECK])
+      : undefined;
+    const now = dataRows(row.rows);
+    const order = [
+      ...now.slice(row.index),
+      ...now.slice(0, row.index).toReversed(),
+    ];
+    const nearest =
+      own ??
+      order
+        .map((each) => controlOf(each, [TARGET, MENU, CHECK]))
+        .find((control) => control !== undefined);
+    if (nearest !== undefined) {
+      return nearest;
+    }
+  }
+  const head = root?.querySelector(`thead ${CHECK}`);
+  if (takes(head)) {
+    return head;
+  }
+  // The box, while it scrolls, measured now as Table measures it (a pixel's rounding is not a
+  // scroll), and only while it is a stop: its `tabindex` follows a change in size a frame later,
+  // when Table's observer runs, so a box that has just stopped scrolling may still have one, and a
+  // box that has just begun may not have one yet.
+  const box = root?.querySelector(BOX);
+  if (
+    takes(box) &&
+    box.tabIndex >= 0 &&
+    (box.scrollWidth > box.clientWidth + 1 ||
+      box.scrollHeight > box.clientHeight + 1)
+  ) {
+    return box;
+  }
+  return [
+    ...(root?.querySelectorAll<HTMLElement>(
+      "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])"
+    ) ?? none),
+  ].find((each) => takes(each) && each.tagName !== "TABLE" && each !== box);
+};
+
+/** A row's actions menu. */
+const RowMenu = ({
+  actions,
+  name,
+  ask,
+}: {
+  actions: readonly DataTableRowAction[];
+  name: string;
+  ask: (question: Asking) => void;
+}) => {
+  const place = useRef<HTMLSpanElement>(null);
+  const seat = useRef<Seat | null>(null);
+  if (actions.length === 0) {
+    return null;
+  }
+  return (
+    <span ref={place} data-row-actions="" {...stylex.props(styles.inLine)}>
+      <DropdownMenu
+        onOpenChange={(open) => {
+          const trigger = place.current?.querySelector("button");
+          const row = place.current?.closest("tr");
+          const rows = row?.parentElement;
+          if (
+            open &&
+            trigger &&
+            row &&
+            rows instanceof HTMLTableSectionElement
+          ) {
+            seat.current = {
+              trigger,
+              root: row.closest("[data-slot=data-table]"),
+              row: {
+                element: row,
+                rows,
+                index: dataRows(rows).indexOf(row),
+              },
+            };
+          }
+        }}
+      >
+        <span {...stylex.props(styles.inRow)}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-xs" aria-label={name}>
+              <Icon icon={EllipsisIcon} />
+            </Button>
+          </DropdownMenuTrigger>
+        </span>
+        <DropdownMenuContent
+          align="end"
+          finalFocus={() => focusAfter(seat.current)}
+        >
+          {actions.map((action) => (
+            <DropdownMenuItem
+              key={action.label}
+              onSelect={() => {
+                if (action.confirm === undefined) {
+                  action.onSelect();
+                } else {
+                  ask({
+                    label: action.label,
+                    question: action.confirm,
+                    count: 1,
+                    run: action.onSelect,
+                    seat: seat.current,
+                  });
+                }
+              }}
+            >
+              {action.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  );
+};
+
 /** A row of data, and its detail under it while it is open. */
 const DataRow = <Row extends RowData>({
   ctx,
@@ -2481,47 +2675,27 @@ const DataRow = <Row extends RowData>({
             detail={detail !== undefined}
           />
         ))}
-        {props.rowActions !== undefined &&
-          props.rowActions(row.original).length === 0 && <TableCell />}
-        {props.rowActions !== undefined &&
-          props.rowActions(row.original).length > 0 && (
-            <TableCell align="end">
-              <span data-row-actions={row.id} {...stylex.props(styles.inLine)}>
-                <DropdownMenu>
-                  <span {...stylex.props(styles.inRow)}>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={words.actionsFor(name)}
-                      >
-                        <Icon icon={EllipsisIcon} />
-                      </Button>
-                    </DropdownMenuTrigger>
-                  </span>
-                  <DropdownMenuContent align="end">
-                    {props.rowActions(row.original).map((action) => (
-                      <DropdownMenuItem
-                        key={action.label}
-                        onSelect={() => {
-                          ctx.onRowAction(row.id, action);
-                        }}
-                      >
-                        {action.label}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </span>
-            </TableCell>
-          )}
+        {props.rowActions !== undefined && (
+          // A row with nothing to do keeps its cell, empty: no button that opens nothing.
+          <TableCell align="end">
+            <RowMenu
+              actions={props.rowActions(row.original)}
+              name={words.actionsFor(name)}
+              ask={ctx.ask}
+            />
+          </TableCell>
+        )}
       </TableRow>
       {detail !== undefined &&
         model.flags.expanding &&
         model.isOpen(row.id) && (
           <TableRow>
             <TableCell colSpan={model.span}>
-              <div id={detailId(row.id)} {...stylex.props(styles.detail)}>
+              <div
+                id={detailId(row.id)}
+                data-detail=""
+                {...stylex.props(styles.detail)}
+              >
                 {detail(row.original)}
               </div>
             </TableCell>
@@ -2705,51 +2879,63 @@ const Body = <Row extends RowData>({ ctx }: { ctx: Ctx<Row> }) => {
   );
 };
 
-/** The Alert dialog a grave action asks in before it is done to the selected rows. */
+/** An action the table asks about first: a grave one from the bar, or a row's with `confirm`. */
+interface Asking {
+  /** On the yes, and in the question when it has no words of its own. */
+  label: string;
+  question: DataTableAction["confirm"];
+  /** How many rows it is asked of. */
+  count: number;
+  /** Does it, once the answer is yes. */
+  run: () => void;
+  /** Where it was asked from: focus goes back there, or where the table's chooser says. */
+  seat: Seat | null;
+}
+
+/** The Alert dialog an action asks in before it is done. */
 const Confirm = <Row extends RowData>({
-  ctx: { model, words, unit },
+  ctx: { words, unit },
   asking,
+  open,
   onAnswer,
 }: {
   ctx: Ctx<Row>;
-  asking: DataTableAction | null;
+  /** What is asked, and of how many rows: kept after the answer, so the closing panel keeps its words. */
+  asking: Asking | null;
+  /** Whether it is asked now. Its content stays drawn under it, so focus has a place to go back to. */
+  open: boolean;
   onAnswer: (yes: boolean) => void;
 }) => {
-  const count = model.own.selected.length;
+  const count = asking?.count ?? 0;
   const question =
-    typeof asking?.confirm === "function"
-      ? asking.confirm(count)
-      : asking?.confirm;
+    typeof asking?.question === "function"
+      ? asking.question(count)
+      : asking?.question;
+  const label = asking?.label ?? "";
   return (
     <AlertDialog
-      open={asking !== null}
+      open={open}
       onOpenChange={(next, details) => {
         if (!next) {
           onAnswer(details.returnValue === "confirm");
         }
       }}
     >
-      {asking !== null && (
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {question?.title ??
-              words.confirm(
-                asking.label,
-                count,
-                count === 1 ? unit.one : unit.other
-              )}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {question?.description ?? words.confirmDetail}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{words.cancel}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" value="confirm">
-              {asking.label}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      )}
+      <AlertDialogContent finalFocus={() => focusAfter(asking?.seat ?? null)}>
+        <AlertDialogTitle>
+          {question?.title ??
+            words.confirm(label, count, count === 1 ? unit.one : unit.other)}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {question?.description ?? words.confirmDetail}
+        </AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{words.cancel}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" value="confirm">
+            {label}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
     </AlertDialog>
   );
 };
@@ -2759,13 +2945,6 @@ const Confirm = <Row extends RowData>({
 /** Says so, once, when the table toasts and the page has no Toaster to draw it. */
 let warned = false;
 
-/** What holds focus now, when it is an element that can take it back. */
-const focused = () =>
-  document.activeElement instanceof HTMLElement &&
-  document.activeElement !== document.body
-    ? document.activeElement
-    : null;
-
 /** A Table that sorts, searches, selects rows and pages through them. */
 export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
   const { "aria-label": label, pageSize } = props;
@@ -2773,57 +2952,30 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
   // What a row is called: the table's own, else the I18nProvider's word for a row.
   const unit = props.unit ?? words.unit;
   const { model, holder } = useDataTable(props);
-  // Focus never falls back to the page after an action. What held focus when an action was asked
-  // or done takes it back once the change is drawn. A row's action gives it to its row's actions,
-  // or, when the action took the row away, to the next row's (its target, if it opens), else the
-  // one before. If that is gone too (the bar leaves when nothing is selected any more), the head's
-  // checkbox takes it, the nearest control that is always there, else the table's own box.
-  const back = useRef<HTMLElement | null>(null);
-  const rowBack = useRef<{ id: string; ids: string[] } | null>(null);
-  const settle = useRef(false);
-  useEffect(() => {
-    if (!settle.current) {
-      return;
-    }
-    settle.current = false;
-    const was = back.current;
-    const from = rowBack.current;
-    back.current = null;
-    rowBack.current = null;
-    const root = holder.current;
-    const actionsOf = (id: string) =>
-      root?.querySelector<HTMLElement>(
-        `[data-row-actions="${CSS.escape(id)}"] button`
-      );
-    const at = from === null ? -1 : from.ids.indexOf(from.id);
-    const beside = [
-      ...(from?.ids.slice(at + 1) ?? none),
-      ...(from?.ids.slice(0, Math.max(at, 0)).toReversed() ?? none),
-    ]
-      .map(actionsOf)
-      .find((each) => each !== null && each !== undefined);
-    const next =
-      (was?.isConnected === true ? was : undefined) ??
-      (from === null ? undefined : actionsOf(from.id)) ??
-      beside?.closest("tr")?.querySelector<HTMLElement>("[data-row-target]") ??
-      beside ??
-      root?.querySelector<HTMLElement>("thead [role=checkbox]") ??
-      root?.querySelector<HTMLElement>("[data-slot=table-container][tabindex]");
-    next?.focus({ preventScroll: true });
-  });
   const view: View<Row> = { model, props, words, unit };
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  // The bar leaves with the selection, however it is cleared (an action done, Clear, the page).
+  // UI SDK's focus recovery hears whether focus is in it as it leaves, or fell to the page from
+  // it, and a microtask later gives focus where the table's chooser says; focus that was never in
+  // the bar (a press that does not focus a button, as in WebKit) is left where it is.
+  // oxlint-disable-next-line react/hook-use-state -- a ref callback made once, never replaced
+  const [holdBar] = useState(() => {
+    const recovery = createFocusRecovery({
+      fallback: () => focusAfter({ trigger: null, root: holder.current }),
+    });
+    return (bar: HTMLFieldSetElement | null) =>
+      bar === null
+        ? undefined
+        : recovery.bind(bar, { key: "bar", props: null });
+  });
   const ctx: Ctx<Row> = {
     ...view,
-    onRowAction: (id, action) => {
-      rowBack.current = {
-        id,
-        ids: model.table.getRowModel().rows.map((row) => row.id),
-      };
-      settle.current = true;
-      action.onSelect();
+    ask: (question) => {
+      setAsking(question);
+      setAskOpen(true);
     },
   };
-  const [asking, setAsking] = useState<DataTableAction | null>(null);
   const { kept, arrived } = useLoading(holder, props.loading === true);
   useView(view);
   const endRef = useEnd(view);
@@ -2840,10 +2992,6 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
 
   // Does an action to the selected rows; an undoable one says so with Undo in a Toast.
   const handleAct = (action: DataTableAction) => {
-    // Asked first (a grave action): what asked keeps its claim. Done at once: what was pressed.
-    const asked = back.current;
-    back.current = asked ?? focused();
-    settle.current = true;
     const ids = [...model.own.selected];
     const undo = action.run(ids);
     model.table.resetRowSelection(true);
@@ -2916,10 +3064,18 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
               ctx={ctx}
               fields={fields}
               onAct={handleAct}
-              onAsk={(action) => {
-                back.current = focused();
-                setAsking(action);
+              onAsk={(action, from) => {
+                ctx.ask({
+                  label: action.label,
+                  question: action.confirm,
+                  count: model.own.selected.length,
+                  run: () => {
+                    handleAct(action);
+                  },
+                  seat: { trigger: from, root: holder.current },
+                });
               }}
+              holdBar={holdBar}
               onExport={handleExport}
             />
           )}
@@ -2971,13 +3127,12 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
           <Confirm
             ctx={ctx}
             asking={asking}
+            open={askOpen}
             onAnswer={(yes) => {
-              if (yes && asking !== null) {
-                handleAct(asking);
+              if (yes) {
+                asking?.run();
               }
-              // Cancelled: focus goes back to the button that asked.
-              settle.current = true;
-              setAsking(null);
+              setAskOpen(false);
             }}
           />
         </>

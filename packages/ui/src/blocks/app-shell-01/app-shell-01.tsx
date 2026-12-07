@@ -46,13 +46,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { renderElement } from "@ui-sdk/react/primitive";
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts";
-import {
-  createContext,
-  Fragment,
-  use,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createContext, Fragment, use, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 
 import { alertVars } from "../../components/alert.stylex";
@@ -90,6 +84,8 @@ import {
   sidebarWrapperMarker,
 } from "../../components/sidebar.stylex";
 import { Skeleton } from "../../components/skeleton";
+import { useHeld } from "../../hooks/use-held";
+import { useClosesWhenWide } from "../../hooks/use-narrow-window";
 import { useI18n } from "../../lib/i18n";
 import { Icon, PanelRightIcon, SearchIcon, XIcon } from "../../lib/icons";
 import { focusRingText } from "../../lib/styles";
@@ -724,12 +720,22 @@ export interface AppShellProps
   /** One panel at the end of the page, resizable: a SidePanel, seated unframed. A Sheet on a narrow window. */
   panel?: ReactNode;
   /**
-   * Whether the panel shows, when you keep it: pass it with `onPanelOpenChange`. Unset, it shows
-   * beside a wide page and waits closed on a narrow window.
+   * Whether the panel shows beside the page, on a wide window, when you keep it: pass it with
+   * `onPanelOpenChange`. Unset, it shows.
    */
   panelOpen?: boolean;
-  /** Runs when the bar's panel button, or the panel's sheet, opens or closes the panel. */
+  /** Runs when the bar's panel button shows or hides the panel beside the page, on a wide window. */
   onPanelOpenChange?: (open: boolean) => void;
+  /**
+   * Whether the panel's sheet is open, on a narrow window, when you keep it: pass it with
+   * `onPanelOpenMobileChange`. Unset, it waits closed.
+   */
+  panelOpenMobile?: boolean;
+  /**
+   * Runs when the bar's panel button or the sheet itself opens or closes the panel's sheet, and as
+   * the window widens past the narrow width with the sheet open (it closes).
+   */
+  onPanelOpenMobileChange?: (open: boolean) => void;
   /** Above the page and its bar, across the card: a notice for the whole product, such as a Banner. */
   banner?: ReactNode;
   /**
@@ -741,31 +747,55 @@ export interface AppShellProps
 
 type ShellPageProps = Pick<
   AppShellProps,
-  "children" | "panel" | "panelOpen" | "onPanelOpenChange" | "banner"
+  | "children"
+  | "panel"
+  | "panelOpen"
+  | "onPanelOpenChange"
+  | "panelOpenMobile"
+  | "onPanelOpenMobileChange"
+  | "banner"
 >;
 
-/** The card with the page and its panel: one resizable group, a sheet on a narrow window. */
+/**
+ * The card with the page and its panel: one resizable group, a sheet on a narrow window. As the
+ * sidebar does, the panel keeps two states, one for each layout: beside the page (open at first,
+ * kept across a resize) and its sheet (closed at first). The sheet belongs to the narrow window: it
+ * never opens because the window narrowed, and it closes, through its own setter, as the window
+ * widens past it (hooks/use-narrow-window). The bar's button opens and closes the one shown.
+ */
 const ShellPage = ({
   children,
   panel,
   panelOpen,
   onPanelOpenChange,
+  panelOpenMobile,
+  onPanelOpenMobileChange,
   banner,
 }: ShellPageProps) => {
   const words = useI18n().appShell;
   const { isMobile } = useSidebar();
-  const [own, setOwn] = useState<boolean>();
   const hasPanel = panel !== undefined && panel !== null && panel !== false;
-  // Unset, open beside a wide page and closed on a narrow window, where it would cover the page.
-  const open = hasPanel && (panelOpen ?? own ?? !isMobile);
-  const setOpen = (next: boolean) => {
-    setOwn(next);
-    onPanelOpenChange?.(next);
-  };
+  const [held, setOpen] = useHeld(panelOpen, true, onPanelOpenChange);
+  const [heldMobile, setOpenMobile, openMobileNow] = useHeld(
+    panelOpenMobile,
+    false,
+    onPanelOpenMobileChange
+  );
+  const open = hasPanel && held;
+  const openMobile = hasPanel && heldMobile;
+  useClosesWhenWide(
+    () => hasPanel && openMobileNow(),
+    () => {
+      setOpenMobile(false);
+    }
+  );
+  const shown = isMobile
+    ? { open: openMobile, setOpen: setOpenMobile }
+    : { open, setOpen };
   return (
     <PanelContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
-      value={hasPanel ? { open, setOpen } : undefined}
+      value={hasPanel ? shown : undefined}
     >
       <AppShellCard banner={banner}>
         {/* One group always, the page its first panel: the panel coming and going never draws
@@ -797,7 +827,7 @@ const ShellPage = ({
           </ResizablePanelGroup>
         </div>
         {hasPanel && isMobile && (
-          <Sheet open={open} onOpenChange={setOpen}>
+          <Sheet open={openMobile} onOpenChange={setOpenMobile}>
             <SheetContent aria-label={words.pagePanel}>
               <SidePanelPlacementProvider value="sheet">
                 {panel}
