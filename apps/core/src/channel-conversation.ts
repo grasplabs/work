@@ -788,9 +788,9 @@ export class ChannelConversation extends ConversationObject {
    * everything said so far marked posted, and every memory saved whose
    * notice wasn't posted retired. A change the turn waits on that no card
    * showed can be decided nowhere else (a chat app's isn't in the Inbox):
-   * the turn stops, as its person's Stop would, which declines it, and its
-   * end says something went wrong. A stop that couldn't decline it throws,
-   * given up again at the next try (`#later`).
+   * the turn stops, as its person's Stop would, and its end declines it
+   * (`ChatHarness.#settle`) and says something went wrong. One its end
+   * couldn't decline is declined by the next check of it.
    */
   async #giveUp(): Promise<void> {
     log.error("channel.delivery_given_up", {
