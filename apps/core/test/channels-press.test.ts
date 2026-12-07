@@ -516,6 +516,38 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("a card Confirmed after its write's day ended, before connect's clock drops it, runs nothing, ends as expired, and its turn, asked after it, hears it expired and goes on", async () => {
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    await dayEnded(write?.id);
+    await lapsed(turn, confirmAction);
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
+    const card = await lastEditOf(turn);
+
+    expect({
+      carried: carried !== "",
+      mail: await mailOf(turn.mail),
+      card: card.includes(inJson(say("expired", "en"))),
+      heard: decidedHeld(turn.person.provider),
+    }).toStrictEqual({
+      carried: true,
+      mail: { calls: 0, to: [] },
+      card: true,
+      heard: [
+        {
+          id: write?.id,
+          action: "MAIL_SEND",
+          notRun:
+            "it waited past the end of the company's day, so it ended: ask for it afresh, with today's values, if it is still wanted",
+        },
+      ],
+    });
+  });
+
   it("[GRA-700 P?] a write whose day ended as its card was pressed runs nothing, and the card says it expired", async () => {
     const turn = await heldTurn(idp);
     await dayEnded(turn.press[0]?.id);

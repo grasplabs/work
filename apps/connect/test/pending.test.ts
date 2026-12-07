@@ -2001,6 +2001,32 @@ describe("a write held from a chat platform", () => {
     });
   });
 
+  it("reads as expired to the chat that held it once its day ended, before connect's clock drops it", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const midnight = Date.now() + hourMs;
+    const held = await holdFromTeams(anna, connectionId, midnight);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      ...originChat,
+      id: held.id,
+    };
+    const before = await exports.default.heldCall(chat);
+    later(hourMs + 1);
+    const after = await exports.default.heldCall(chat);
+    const left = await leftFor(connectionId);
+    expect({
+      before: { state: before.state, endsAt: before.endsAt },
+      after: { state: after.state, endsAt: after.endsAt },
+      stillHeld: left.held.map(({ id }) => id),
+    }).toStrictEqual({
+      before: { state: "waiting", endsAt: midnight },
+      after: { state: "expired", endsAt: undefined },
+      stillHeld: [held.id],
+    });
+  });
+
   it("runs nothing pressed after its day ended, is declined as expired, and is audited", async () => {
     const anna = someone();
     const connectionId = await addConnection();

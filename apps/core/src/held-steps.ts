@@ -260,10 +260,17 @@ export const connectionAnswer = async (
       ? { answer: unknownAnswer(id, "") }
       : unreadAnswer(id, "", toldState(told), told, now);
   }
+  // Expired needs nothing read: connect says so once its day ended, as
+  // the chat does should connect's clock lag its own.
+  if (
+    held.state === "expired" ||
+    (held.state === "waiting" &&
+      held.endsAt !== undefined &&
+      held.endsAt <= now)
+  ) {
+    return { answer: expired(id, held.action) };
+  }
   if (held.state === "waiting") {
-    if (held.endsAt !== undefined && held.endsAt <= now) {
-      return { answer: expired(id, held.action) };
-    }
     return { waits: held.endsAt === undefined ? {} : { until: held.endsAt } };
   }
   if (held.state === "sending") {

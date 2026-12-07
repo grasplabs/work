@@ -941,8 +941,10 @@ export const declineUnwaited = async (
 };
 
 /** Whether the held action `row` has ended unconfirmed by `now`. */
-export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
-  row.endsAt !== null && row.endsAt.getTime() <= now;
+export const hasEnded = (
+  row: Pick<HeldAction, "endsAt">,
+  now = Date.now()
+): boolean => row.endsAt !== null && row.endsAt.getTime() <= now;
 
 /**
  * Refuses (`connect.pending_expired`) confirming the held action `row`,
@@ -1269,7 +1271,7 @@ const failedReasonOf = (
  * How it stands says nothing the call read: what it answered is read
  * with a capability for the call (`heldOutcome`). One that waits names
  * when its day ends, if it does (`endsAt`): the chat that waits on it
- * wakes then.
+ * wakes then; past that, it is expired.
  */
 export const heldCall = async (
   env: Env,
@@ -1304,10 +1306,18 @@ export const heldCall = async (
     .get();
   if (waiting !== undefined) {
     const { connection, endsAt, ...call } = waiting;
-    return {
+    const shown = {
       ...call,
       ...(await shownCallOf(env, call.action, connection)),
       idempotencyKey,
+    };
+    // Past its day's end it can't be confirmed any more, whether the clock
+    // dropped it yet or not (`refuseEnded`).
+    if (hasEnded(waiting)) {
+      return { ...shown, state: "expired" };
+    }
+    return {
+      ...shown,
       state: "waiting",
       ...(endsAt === null ? {} : { endsAt: endsAt.getTime() }),
     };

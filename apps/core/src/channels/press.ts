@@ -544,7 +544,9 @@ const theirsToRun = async (
     expired,
     locale,
   }: { press: Press; expired: boolean; locale: ChannelLocale }
-): Promise<{ identity: Identity; named: StillHeld[] } | undefined> => {
+): Promise<
+  { identity: Identity; named: StillHeld[]; here: ChatRef } | undefined
+> => {
   const pressed = pressedKey(platform, event);
   if ((await state.get(pressed)) !== null) {
     await sayThere(event, "alreadyAnswered", locale);
@@ -565,7 +567,7 @@ const theirsToRun = async (
           platform,
           locale,
         });
-  if (named === null) {
+  if (here === undefined || named === null) {
     // Gone: lapsed and declined by connect's clock, or decided or changed;
     // or not theirs to press. Its conversation asks connect after what it
     // waits on, should it have heard nothing of it (a drop, a word lost).
@@ -581,7 +583,7 @@ const theirsToRun = async (
     await sayThere(event, "alreadyAnswered", locale);
     return undefined;
   }
-  return { identity, named };
+  return { identity, named, here };
 };
 
 /**
@@ -621,7 +623,7 @@ export const pressCard = async (
   if (pressed === undefined) {
     return;
   }
-  const { identity, named } = pressed;
+  const { identity, named, here } = pressed;
   // As their card lists them, whatever order the press names them in
   // (`inOrderAsked`).
   const held = named.toSorted(inOrderAsked);
@@ -640,6 +642,8 @@ export const pressCard = async (
       write.state = "notRun";
     }
     await editCard(event, shown("expired"));
+    // Its conversation asks connect after it, which says it expired.
+    await askChatAfter(env, here, userId);
     return;
   }
   // Confirm only what a card to confirm could carry (`notConfirmable`): a
