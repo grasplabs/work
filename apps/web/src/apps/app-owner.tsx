@@ -9,7 +9,15 @@ import * as stylex from "@stylexjs/stylex";
 import { usePeopleApart } from "../people/people-apart.ts";
 
 const styles = stylex.create({
-  owner: { display: "flex", flexDirection: "column", gap: space[2] },
+  // As wide as the row's control column, as a Select beside it stands.
+  owner: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[2],
+    justifySelf: "stretch",
+    width: "100%",
+  },
+  picker: { width: "100%" },
   // Why it can't be changed, and the way to read it again, on one line.
   failed: {
     display: "flex",
@@ -63,6 +71,7 @@ export const AppOwner = ({
       <Combobox
         aria-label={t({ message: "Owner", context: "who answers for an app" })}
         disabled={disabled || answerers === null}
+        style={styles.picker}
         items={people.map((person) => {
           // A namesake is told apart by the end of their ID.
           const detail = apart.hint(person);

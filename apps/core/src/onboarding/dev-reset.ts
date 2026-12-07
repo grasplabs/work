@@ -9,7 +9,7 @@ import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
 import { isLocalDevRequest } from "../router-secret.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // The onboarding started over, `POST /api/dev/onboarding/start-over`: on
 // a local stack only (`vp run dev`, the requests the router-secret check

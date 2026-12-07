@@ -79,8 +79,7 @@ export const staged = sqliteTable("staged", {
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
   /**
    * When the lease of the read that staged it ends (connect's events.ts),
-   * so an older read never replaces it; none for a page no read staged
-   * (`nextDeletions`).
+   * so an older read never replaces it.
    */
   leaseEnds: integer("lease_ends"),
 });

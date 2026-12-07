@@ -555,7 +555,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // it left the list: an erasure moves them into `erased_addresses`.
   "onboarding.left_addresses": { erased: "interview" },
   "onboarding.erased_addresses": {
-    kept: "keeps someone erased off the staff list, as keyed hashes of their addresses, by ID",
+    kept: "keeps someone erased off the staff list, as keyed hashes of their addresses, by ID, and whether their erasure found an entry by one",
   },
   "onboarding.more_voices": {
     none: "work to hear more about; who asked is the audit log's",

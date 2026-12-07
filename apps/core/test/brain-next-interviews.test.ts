@@ -2,7 +2,7 @@ import { brainOf } from "@grasp-os/brain-next/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
@@ -24,7 +24,7 @@ import {
   addOwedInterviews,
   eraseOwedOnboardingSources,
 } from "../src/onboarding/new-brain.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
@@ -59,13 +59,13 @@ import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { mockIdpWith } from "./idp.ts";
 import {
   accountOf,
-  aloneInTheStore,
   answering,
   answeringWith,
   approveAgreed,
+  eachAloneInTheStore,
   onLink,
-  participate,
   openLinkAs,
+  participate,
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
@@ -94,7 +94,7 @@ import { openRpc, signedInApi, unique } from "./sign-in.ts";
 mockIdpWith(idp);
 
 describe("interviews in the new Brain", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("are refused for any readers but their own person, so none is ever in the shared store", async () => {
     await expect(
@@ -776,7 +776,7 @@ const claimRead = async (max: string) => {
 };
 
 describe("team claims in the new Brain", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("stand for every current member of the company and nobody else, and are erased for good when one they rest on withdraws", async () => {
     const { ids, max } = await drawnTeam();

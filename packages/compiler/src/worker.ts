@@ -510,10 +510,7 @@ const closureOf = (
  * The kit's modules these import, and every kit module those import. The
  * runtime renders the pages: a page needs it for any of them.
  */
-const kitModulesFor = (
-  imported: Iterable<string>,
-  preview = false
-): string[] =>
+const kitModulesFor = (imported: Iterable<string>, preview = false): string[] =>
   preview
     ? closureOf(
         // The preview runtime loads the page runtime by name, once

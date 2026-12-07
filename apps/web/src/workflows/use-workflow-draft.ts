@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 
-// A workflow's draft as its editor shows it, for its builders
+// A workflow's draft as its page shows it, for its builders
 // (`workflowResources.draft`: its text, what keeps it from publishing, its
 // diagram): one copy, at the latest revision any read brought. The page's
-// own read, each save the editor made, and a read again each time the
-// shared draft moves past it (drafts/use-draft.ts, which core tells of
-// each write), whoever wrote it, so the Flow draws the latest.
+// own read, and a read again each time the shared draft moves past it
+// (drafts/use-draft.ts, which core tells of each write: Grasp's chat
+// writes it), so the Flow draws the latest.
 
 /** Of `held` and `next`, the one at the later revision. */
 const later = (
@@ -20,17 +20,13 @@ const later = (
 
 /**
  * Workflow `workflow`'s draft: the page's read (`loaded`), or a later one,
- * read again once the shared draft is at `revision` past it. `onDraft`
- * takes a draft the editor saved or read.
+ * read again once the shared draft is at `revision` past it.
  */
 export const useWorkflowDraft = (
   workflow: string,
   loaded: Loaded<WorkflowDraft> | undefined,
   revision: number | undefined
-): {
-  draft: WorkflowDraft | undefined;
-  onDraft: (draft: WorkflowDraft) => void;
-} => {
+): WorkflowDraft | undefined => {
   const core = useCore();
   const [held, setHeld] = useState<WorkflowDraft>();
   const read = loaded?.state === "ready" ? loaded.data : undefined;
@@ -63,10 +59,5 @@ export const useWorkflowDraft = (
       left = true;
     };
   }, [core, workflow, revision, at]);
-  return {
-    draft,
-    onDraft: (next) => {
-      setHeld((before) => later(before, next));
-    },
-  };
+  return draft;
 };

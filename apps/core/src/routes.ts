@@ -57,9 +57,7 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain-report.ts";
-import { installBuiltinsOnce } from "./builtins.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
-import { ensureClockOnce } from "./clock.ts";
 import {
   catalogLogoResponse,
   clientMetadataResponse,
@@ -78,13 +76,11 @@ import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import { pageCallRoute } from "./page-calls.ts";
-import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
 import { boundedBytes } from "./request-body.ts";
-import { rpcResponse } from "./rpc.ts";
 import {
   runFileResponse,
   runFileRouteOf,
@@ -331,11 +327,8 @@ const webhookResponse = async (
 
 /**
  * Routes a request that has passed the router-secret check (entry.ts), at
- * `url`, on an App's address if `app`. The first request an isolate
- * routes starts what each isolate does once, in the background: the
- * release's built-ins installed, the clock armed and the version recorded.
- * The frontend's page and built files, which entry.ts answers without
- * coming here, start none of them, as they need none.
+ * `url`, on an App's address if `app`: everything but the frontend's files
+ * and a browser's connection (`/rpc`), which entry.ts answers.
  */
 export const route = async (
   request: Request,
@@ -345,9 +338,6 @@ export const route = async (
   requestId: string,
   ctx: Pick<ExecutionContext, "waitUntil">
 ): Promise<Response> => {
-  installBuiltinsOnce(env, ctx);
-  ensureClockOnce(env, ctx);
-  recordPlatformUpdateOnce(env, ctx);
   const { pathname } = url;
   // An App's own address answers only what an App's frame asks
   // (app-hosts.ts), and nothing of Grasp's; nor does anything else on or
@@ -363,9 +353,6 @@ export const route = async (
     return Response.json(
       version === undefined ? { ok: true } : { ok: true, version }
     );
-  }
-  if (pathname === "/rpc") {
-    return await rpcResponse(request, env, requestId);
   }
   // The admin's alone, the probe and connect's version: anyone else's
   // request goes on as one to a path core has no route for

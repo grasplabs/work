@@ -6,6 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import {
   isValidElement,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -365,13 +366,20 @@ const BeforeTalk = ({
     setRefusal(null);
     setBefore({ at: "start" });
   };
+  // Read and set at once, unlike `asking`, which a press in the same tick
+  // still reads as before: a double click agrees once.
+  const agreeing = useRef(false);
   /** Core keeps that they take part, then they talk; or it says why not. */
   const agree = async (): Promise<void> => {
     const link = linkNow();
-    if (link === null) {
+    if (link === null || agreeing.current) {
       return;
     }
+    agreeing.current = true;
+    setAsking(true);
     const answer = await participate(link.secret);
+    agreeing.current = false;
+    setAsking(false);
     if (isRefused(answer)) {
       setRefusal(answer.message);
       return;

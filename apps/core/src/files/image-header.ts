@@ -36,13 +36,11 @@ const u24le = (view: DataView, at: number): number =>
  * a four-byte big-endian number.
  */
 const pngHeader = (bytes: Uint8Array): ImageHeader | undefined => {
-  if (
-    !(
-      holds(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) &&
-      holds(bytes, [0, 0, 0, 13, ...ascii("IHDR")], 8) &&
-      bytes.length >= 24
-    )
-  ) {
+  if (!(
+    holds(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) &&
+    holds(bytes, [0, 0, 0, 13, ...ascii("IHDR")], 8) &&
+    bytes.length >= 24
+  )) {
     return undefined;
   }
   const view = viewOf(bytes);
@@ -63,13 +61,11 @@ const pngHeader = (bytes: Uint8Array): ImageHeader | undefined => {
  * canvas's sizes less one in 24 bits.
  */
 const webpHeader = (bytes: Uint8Array): ImageHeader | undefined => {
-  if (
-    !(
-      holds(bytes, ascii("RIFF")) &&
-      holds(bytes, ascii("WEBP"), 8) &&
-      bytes.length >= 30
-    )
-  ) {
+  if (!(
+    holds(bytes, ascii("RIFF")) &&
+    holds(bytes, ascii("WEBP"), 8) &&
+    bytes.length >= 30
+  )) {
     return undefined;
   }
   const view = viewOf(bytes);
@@ -202,12 +198,10 @@ const jpegHeader = (bytes: Uint8Array): ImageHeader | undefined => {
  * little-endian numbers.
  */
 const gifHeader = (bytes: Uint8Array): ImageHeader | undefined => {
-  if (
-    !(
-      (holds(bytes, ascii("GIF87a")) || holds(bytes, ascii("GIF89a"))) &&
-      bytes.length >= 13
-    )
-  ) {
+  if (!(
+    (holds(bytes, ascii("GIF87a")) || holds(bytes, ascii("GIF89a"))) &&
+    bytes.length >= 13
+  )) {
     return undefined;
   }
   const view = viewOf(bytes);

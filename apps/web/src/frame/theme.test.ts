@@ -165,15 +165,17 @@ describe("theme.js", () => {
   });
 });
 
+/** Whether a page loaded at `address` is night before it draws. */
+const painted = (address: string) => {
+  const tab = browser();
+  tab.load(address);
+  return tab.night();
+};
+
 describe("the sign-in page's first paint", () => {
   afterEach(restoreGlobals);
 
   it("is night before the page draws, in a light theme too, but for a guest's sign-in with a code", () => {
-    const painted = (address: string) => {
-      const tab = browser();
-      tab.load(address);
-      return tab.night();
-    };
     expect({
       signIn: painted("/sign-in?returnTo=%2Fbrain"),
       trailing: painted("/Sign-In/"),

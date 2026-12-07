@@ -8,20 +8,20 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { recallAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { removalsFailingOnce } from "./brain-erasures-failing.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith as answeringWithRequests,
   approveAgreed,
+  eachAloneInTheStore,
   onLink,
   openLinkAs,
   participate,
@@ -440,7 +440,7 @@ describe(
     // Each test draws step by step, as the alarm would: the store's own
     // alarm, which agreeing and purging set, would otherwise race it for
     // the drawing and the provider's replies (`holdAlarm`).
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it.each([
       {
@@ -678,7 +678,7 @@ describe(
   "what was drawn, as a work is drawn again",
   { timeout: 120_000 },
   () => {
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("drops a work's checked difference when the work is drawn again", async () => {
       const word = sentinelOf();

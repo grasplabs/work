@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
 import { grantPermission, listPermissions } from "../src/permissions.ts";
 import { retryErasures } from "../src/person-erasure.ts";

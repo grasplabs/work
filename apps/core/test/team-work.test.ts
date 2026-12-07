@@ -1,19 +1,19 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { recallAs, recallPassagesAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { claimsAbout } from "../src/onboarding/team-claims.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
   answeringWith,
-  aloneInTheStore,
+  eachAloneInTheStore,
   onLink,
 } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -461,7 +461,7 @@ describe(
   () => {
     // The test gives the brain each team itself, step by step, with a model
     // faked: the store's own alarm, which has none, would try first.
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("shows a team of three's claim and long drawing whole: what it checks is bounded by what it reads, not by a budget", async () => {
       const reader = await colleague();

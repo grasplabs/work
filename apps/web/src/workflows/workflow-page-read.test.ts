@@ -9,11 +9,11 @@ import { coreStandIn } from "../test-core.ts";
 
 // A workflow's page, its route's loader read through the tab's real
 // connection: every read leaves at once, those of its builders and admins
-// too. Core refuses a
+// too, and the drawing of its live version beside them. Core refuses a
 // draft and kept state to someone who only uses the workflow; the page
 // reads that as none, never as the person's role changed under it, so the
 // connection doesn't ask core who they are again, and the page shows no
-// failure.
+// failure. They keep the live version's drawing, for its Steps.
 
 const workflow = "wf-invoices";
 
@@ -33,7 +33,26 @@ const refused = async (): Promise<never> => {
 };
 
 /** How many reads the page sends, besides who is signed in. */
-const pageReads = 12;
+const pageReads = 13;
+
+/** The live version as core draws it for someone who uses it. */
+const live = {
+  version: 2,
+  diagram: {
+    tasks: [
+      {
+        id: "approve",
+        pointer: "/steps/0",
+        kind: "decide",
+        label: "Approve the invoice",
+        detail: "approval",
+        guarded: false,
+        next: { kind: "continue" },
+        scopes: [],
+      },
+    ],
+  },
+};
 
 /**
  * Core answering the page's reads for someone who uses `workflow`, each
@@ -64,6 +83,7 @@ const coreFor = (open: Promise<boolean>) => {
         async () => await Promise.resolve({ id: workflow, role: "user" })
       ),
       draft: answer("draft", refused),
+      published: answer("published", async () => await Promise.resolve(live)),
       state: answer("state", refused),
       params: answer("params", async () => await Promise.resolve({})),
       runs: answer("runs", async () => await Promise.resolve([])),
@@ -155,6 +175,7 @@ describe("a workflow's page", () => {
       roleRefusals,
       whoami: asked.filter((name) => name === "whoami").length,
       draft: field("draft"),
+      published: field("published"),
       state: field("state"),
       failure: hasNotLoaded(page),
     }).toStrictEqual({
@@ -166,6 +187,7 @@ describe("a workflow's page", () => {
         "get",
         "members.list",
         "params",
+        "published",
         "runs",
         "state",
         "triggers.list",
@@ -176,6 +198,7 @@ describe("a workflow's page", () => {
       roleRefusals: 0,
       whoami: 1,
       draft: undefined,
+      published: { state: "ready", data: live },
       state: undefined,
       failure: false,
     });
