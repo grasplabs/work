@@ -61,7 +61,7 @@ import type { Column, SQL, Table } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { recordEventIfWith, recordEvents, recordEventsIf } from "./audit.ts";
+import { recordEventWith, recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
@@ -1062,18 +1062,18 @@ export const takeToSend = async (
   const {
     recorded,
     written: [claimed],
-  } = await recordEventIfWith(env, {
-    entry: decisionEvent(
+  } = await recordEventWith(
+    env,
+    [claim, db.delete(pendingActions).where(still)],
+    decisionEvent(
       person,
       "connection.action.confirmed",
       row.connectionId,
       detailOf(row),
       via
     ),
-    from: pendingActions,
-    where: still,
-    writes: [claim, db.delete(pendingActions).where(still)],
-  });
+    { from: pendingActions, where: still, read: "before" }
+  );
   if (!recorded) {
     await refuseEnded(env, person, row, via);
     await auditRefusedDecision(

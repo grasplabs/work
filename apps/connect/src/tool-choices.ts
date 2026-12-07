@@ -28,7 +28,7 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
-import { oneRow, recordEventAfter, recordEventIf } from "./audit.ts";
+import { oneRow, recordEventWith, recordEventIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import { nativeConnectors, suiteRecord } from "./bundled-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
@@ -581,7 +581,7 @@ export const allowReadTools = async (
     .returning({ tool: connectionToolChoices.tool });
   const {
     written: [rows],
-  } = await recordEventAfter(
+  } = await recordEventWith(
     env,
     [write],
     connectionEvent(person, "connection.tool.chosen", connection.id, {
@@ -964,7 +964,7 @@ export const setToolChoices = async (
       },
       setWhere: sql`${connectionToolChoices.choice} IS NOT excluded."choice"`,
     });
-  const { recorded } = await recordEventAfter(
+  const { recorded } = await recordEventWith(
     env,
     [write],
     connectionEvent(person, "connection.tool.chosen", connection.id, {
