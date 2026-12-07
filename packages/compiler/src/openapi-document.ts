@@ -573,6 +573,32 @@ const unreadable = (error: unknown, failed: string): SpecError => {
 };
 
 /**
+ * Where the YAML reader stopped in a spec it threw `error` for ("line 3,
+ * column 1"), when it says: its errors carry the position (`linePos`), and
+ * their own words are the parser's, not a person's. None where it ran out
+ * of room (`RESOURCE_EXHAUSTION`, its stack overflowed): that position is
+ * where the engine's stack ended, nothing in the spec.
+ */
+const stoppedAt = (error: unknown): string | undefined => {
+  if (!isRecord(error) || error.code === "RESOURCE_EXHAUSTION") {
+    return undefined;
+  }
+  const positions: unknown = error.linePos;
+  const start: unknown = Array.isArray(positions) ? positions[0] : undefined;
+  return isRecord(start) &&
+    typeof start.line === "number" &&
+    typeof start.col === "number"
+    ? `line ${start.line}, column ${start.col}`
+    : undefined;
+};
+
+/** What a spec that is neither JSON nor YAML is told, and where it stops. */
+const notJsonOrYaml = (where?: string): SpecError =>
+  new SpecError(
+    `The spec can't be read as JSON or YAML. Check that it is the whole spec, as it was published, and try again.${where === undefined ? "" : ` It stops making sense at ${where}.`}`
+  );
+
+/**
  * The spec in `input` as a document: upgraded to OpenAPI 3.1, every part
  * the generator reads checked, under any of `methods`' names (lowercase),
  * and every reference resolved. Throws `SpecError` for one that can't be
@@ -586,12 +612,11 @@ export const documentOf = (input: string, methods: readonly string[]): Node => {
   try {
     parsed = normalize(input);
   } catch (error) {
-    throw unreadable(error, "The spec can't be read as JSON or YAML");
+    throw outgrown(error) ?? notJsonOrYaml(stoppedAt(error));
   }
+  // Malformed JSON reads as nothing, as an empty text does.
   if (!isRecord(parsed)) {
-    throw new SpecError(
-      "The spec can't be read as JSON or YAML: it holds no object."
-    );
+    throw notJsonOrYaml();
   }
   // Read before the upgrade, which rewrites the document in place.
   const fromTwo = typeof parsed.swagger === "string";

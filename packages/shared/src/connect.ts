@@ -1815,6 +1815,30 @@ export const toolReaches = [
 export const toolReachSchema = z.enum(toolReaches);
 export type ToolReach = z.infer<typeof toolReachSchema>;
 
+/** The longest address a connector's spec may be read from. */
+export const specUrlMaxLength = 2048;
+
+/** The longest name of a spec's security scheme. */
+export const specSchemeMaxLength = 256;
+
+/** Printable ASCII without spaces: a spec scheme's name. */
+export const specSchemePattern = /^[!-~]+$/u;
+
+/**
+ * Where a connector's OpenAPI spec was read from: an absolute HTTPS URL,
+ * which a relative server in it is read against and its generated tools
+ * record (connect's build holds them to it).
+ */
+export const specUrlSchema = z
+  .url({ protocol: /^https$/u })
+  .max(specUrlMaxLength);
+
+/** The name of the security scheme a connector's spec was read for, as its generated tools record it. */
+export const specSchemeSchema = z
+  .string()
+  .max(specSchemeMaxLength)
+  .regex(specSchemePattern);
+
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`
  * is the platform's own rule, for what Grasp never does whatever a company

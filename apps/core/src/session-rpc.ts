@@ -68,6 +68,7 @@ export const sessionAreaNames = [
   "resourceBindings",
   "connections",
   "drafts",
+  "clientConnectors",
   "versions",
   "workflows",
   "workflowResources",
@@ -195,6 +196,11 @@ export const sessionAreas = (
     drafts: once(ended, async () => {
       const { DraftsRpc } = await import("./drafts-rpc.ts");
       return new DraftsRpc(env, check, closed);
+    }),
+    clientConnectors: once(ended, async () => {
+      const { ClientConnectorsRpc } =
+        await import("./client-connectors-rpc.ts");
+      return new ClientConnectorsRpc(env, check);
     }),
     versions: once(ended, async () => {
       const { VersionsRpc } = await import("./versions-rpc.ts");
@@ -399,6 +405,9 @@ export class SessionRpc
   >;
   declare readonly connections: RpcPromise<SessionArea<"connections">>;
   declare readonly drafts: RpcPromise<SessionArea<"drafts">>;
+  declare readonly clientConnectors: RpcPromise<
+    SessionArea<"clientConnectors">
+  >;
   declare readonly versions: RpcPromise<SessionArea<"versions">>;
   declare readonly workflows: RpcPromise<SessionArea<"workflows">>;
   declare readonly workflowResources: RpcPromise<
