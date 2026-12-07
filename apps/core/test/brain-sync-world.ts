@@ -12,6 +12,8 @@ import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
 import { sampleSyncControlUrl } from "./sample-sync-fake.ts";
+import { sharePointControlUrl } from "./sharepoint-libraries-fake.ts";
+import type { SharePointWorld } from "./sharepoint-libraries-fake.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import type { signedInApi } from "./sign-in.ts";
 import { routed, unique } from "./sign-in.ts";
@@ -318,6 +320,37 @@ export const connectSharedSites = async (
     .prepare("UPDATE connections SET server = 'sample-sync' WHERE id = ?")
     .bind(connection.id)
     .run();
+  ours.add(connection.id);
+  return { connectionId: connection.id, subject };
+};
+
+/** Has the Microsoft account `subject`'s SharePoint hold `world` (test/sharepoint-libraries-fake.ts). */
+export const sharePointHolds = async (
+  subject: string,
+  world: SharePointWorld
+): Promise<void> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  await providers.fetch(sharePointControlUrl, {
+    method: "POST",
+    body: JSON.stringify({ subject, sharePoint: world }),
+  });
+};
+
+/**
+ * A Microsoft 365 account `admin` connects for the company, read by the
+ * Microsoft 365 connector itself, whose SharePoint holds `world`: its
+ * connection, one of the test's own, and the account's subject.
+ */
+export const connectSharedLibraries = async (
+  admin: Person,
+  world: SharePointWorld
+): Promise<{ connectionId: string; subject: string }> => {
+  const subject = `shared-${unique()}`;
+  await sharePointHolds(subject, world);
+  const connection = await signInShared(admin, subject);
   ours.add(connection.id);
   return { connectionId: connection.id, subject };
 };
