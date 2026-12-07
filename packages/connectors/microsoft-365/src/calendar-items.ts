@@ -6,6 +6,7 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
+import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
 import { graphHost } from "./graph.ts";
 
 // A person's own Outlook calendar as the Brain's items (GRA-2311), on the
@@ -28,8 +29,12 @@ import { graphHost } from "./graph.ts";
 // (https://learn.microsoft.com/en-us/graph/api/event-delta?view=graph-rest-1.0).
 // A calendar view holds each occurrence of a recurring event as an event
 // of its own. The window is one year back and one year ahead of when the
-// listing began, kept in the checkpoint; a checkpoint whose listing began
-// more than a year ago lists again. Graph's next and delta links are never
+// listing began, kept in the checkpoint. Connect's daily relist lists the
+// window around its own start, but its end never moves the changes'
+// checkpoint (connect's sync-index.ts, `[relist]`): the changes go on in
+// the window of the listing they came from, so a checkpoint of changes
+// whose listing began more than a year ago, its window's end now past,
+// lists again. Graph's next and delta links are never
 // followed: only their `$skiptoken` or `$deltatoken` is kept, which carry
 // the window ("Microsoft Graph automatically encodes any specified
 // parameters into the token portion"), and the request is built here.
@@ -53,12 +58,6 @@ const event = `${events}/{item}`;
 
 /** A year, in ms: the window's reach either side of the listing's start. */
 const year = 365 * 24 * 60 * 60 * 1000;
-
-/**
- * Requests one call of the connector may send: what connect loads its
- * isolate with (`connectorIsolateRequests`).
- */
-const isolateRequests = 50;
 
 /**
  * How long a page goes on asking Graph, in ms: within the 10 s connect
@@ -85,6 +84,7 @@ const masterPrefer = 'IdType="ImmutableId"';
 
 /** What an event's text reads of it, when it is read on its own. */
 const eventFields = [
+  "id",
   "subject",
   "body",
   "start",
@@ -154,15 +154,11 @@ const Address = v.object({
 });
 
 /**
- * An event, or an entry of the feed: an event as it now is, or one
- * removed (https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0).
+ * An event, as its content read reads it
+ * (https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0).
  */
 const EventSchema = v.object({
   id: v.string(),
-  // An entry removed from the view: `deleted`, or `changed` out of it.
-  "@removed": v.object({ reason: v.string().nullable().optional() }).optional(),
-  changeKey: v.string().nullable().optional(),
-  lastModifiedDateTime: v.string().nullable().optional(),
   subject: v.string().nullable().optional(),
   body: v
     .object({ content: v.string().nullable().optional() })
@@ -184,8 +180,27 @@ const EventSchema = v.object({
 });
 type CalendarEvent = Infer<typeof EventSchema>;
 
+/**
+ * An entry of the feed, as a page reads it: an event as it now is, or one
+ * removed. Only what makes its item and says it is gone: the rest of an
+ * event comes whole in the feed and is dropped unread, so an event with
+ * thousands of attendees never takes a page past what a check reads
+ * (`too_large`), which would stop the sync on it for good. Its text is
+ * the content read's (`EventSchema`).
+ */
+const EntrySchema = v.object({
+  id: v.string(),
+  // An entry removed from the view: `deleted`, or `changed` out of it.
+  "@removed": v.object({ reason: v.string().nullable().optional() }).optional(),
+  changeKey: v.string().nullable().optional(),
+  lastModifiedDateTime: v.string().nullable().optional(),
+  subject: v.string().nullable().optional(),
+  isCancelled: v.boolean().nullable().optional(),
+});
+type FeedEntry = Infer<typeof EntrySchema>;
+
 const Feed = v.object({
-  value: v.array(EventSchema),
+  value: v.array(EntrySchema),
   "@odata.nextLink": v.string().optional(),
   "@odata.deltaLink": v.string().optional(),
 });
@@ -226,28 +241,34 @@ const positionOf = (checkpoint: string): Position => {
   }
   const checked = PositionSchema["~standard"].validate(parsed);
   if (checked instanceof Promise || checked.issues !== undefined) {
-    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
+    throw restart("Not a checkpoint of this sync");
   }
   return checked.value;
 };
 
 /**
- * The codes Graph names a delta or skip token it no longer takes by, as
- * Microsoft's pages list them: `syncStateNotFound` ("Delta query
- * overview", https://learn.microsoft.com/en-us/graph/delta-query-overview:
- * "a 40X-series error with error codes such as syncStateNotFound"), and
- * the resync codes of OneDrive's error codes
+ * The codes Graph names a delta or skip token it no longer takes by, in
+ * lower case, as an answer's code is matched whatever its case (Graph's
+ * own pages write one code in more than one): `syncStateNotFound` ("Delta
+ * query overview", its token duration,
+ * https://learn.microsoft.com/en-us/graph/delta-query-overview: "a
+ * 40X-series error with error codes such as syncStateNotFound");
+ * `syncStateInvalid`, the same code's twin for a token Graph can't read,
+ * which no page of Microsoft's names, kept as a token it can't read is as
+ * lost (a code never sent costs nothing); and the resync codes of
+ * OneDrive's error codes
  * (https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors)
  * and its delta's 410
  * (https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0).
  */
 const tokenGoneCodes: ReadonlySet<string> = new Set([
-  "syncStateNotFound",
-  "resyncRequired",
-  "resyncApplyDifferences",
-  "resyncUploadDifferences",
-  "resyncChangesApplyDifferences",
-  "resyncChangesUploadDifferences",
+  "syncstatenotfound",
+  "syncstateinvalid",
+  "resyncrequired",
+  "resyncapplydifferences",
+  "resyncuploaddifferences",
+  "resyncchangesapplydifferences",
+  "resyncchangesuploaddifferences",
 ]);
 
 /**
@@ -263,11 +284,17 @@ const tokenGoneCodes: ReadonlySet<string> = new Set([
 const isTokenGone = (error: unknown, fromToken: boolean): boolean =>
   fromToken &&
   error instanceof ToolError &&
-  (error.details?.code === "gone" ||
-    error.details?.code === "not_found" ||
-    (error.reason !== undefined && tokenGoneCodes.has(error.reason)));
+  (codeOf(error) === "gone" ||
+    codeOf(error) === "not_found" ||
+    (error.reason !== undefined &&
+      tokenGoneCodes.has(error.reason.toLowerCase())));
 
-/** The token a link Graph handed back carries; the link is never followed. */
+/**
+ * The token a link Graph handed back carries, only from Graph, over HTTPS;
+ * the link is never followed. Its own, not drive-delta.ts's `tokenOf`:
+ * calendarView's links carry `$skiptoken` and `$deltatoken`, never a
+ * drive delta's `token=`.
+ */
 const tokenOf = (link: string, kind: GraphToken["kind"]): GraphToken => {
   let url: URL;
   try {
@@ -276,7 +303,7 @@ const tokenOf = (link: string, kind: GraphToken["kind"]): GraphToken => {
     throw new ToolError("Graph's link isn't a URL", { code: "failed" });
   }
   const value = url.searchParams.get(`$${kind}token`) ?? "";
-  if (url.hostname !== graphHost || value === "") {
+  if (url.protocol !== "https:" || url.hostname !== graphHost || value === "") {
     throw new ToolError("Graph's link has no token", { code: "failed" });
   }
   return { kind, value };
@@ -306,9 +333,7 @@ const feedPage = async (
     });
   } catch (error) {
     if (isTokenGone(error, token !== null)) {
-      throw new ToolError("Graph no longer has the changes from there", {
-        code: "restart",
-      });
+      throw restart("Graph no longer has the changes from there");
     }
     throw error;
   }
@@ -423,8 +448,9 @@ const textOf = (each: CalendarEvent, repeats: string): string => {
 };
 
 /** Whether an entry says the event is gone: removed, or cancelled. */
-const isGone = (each: CalendarEvent): boolean =>
-  each["@removed"] !== undefined || each.isCancelled === true;
+const isGone = (each: FeedEntry | CalendarEvent): boolean =>
+  ("@removed" in each && each["@removed"] !== undefined) ||
+  each.isCancelled === true;
 
 /** The person's own Entra object ID, in lower case: their events' reader. */
 const ownerOf = async (api: Api): Promise<string> => {
@@ -440,7 +466,7 @@ const ownerOf = async (api: Api): Promise<string> => {
  * without a change key or time doesn't fit an item, which the SDK then
  * leaves out by its ID.
  */
-const itemOf = (owner: string, each: CalendarEvent) => ({
+const itemOf = (owner: string, each: FeedEntry) => ({
   id: each.id,
   kind: "event" as const,
   // Moves with every change of the event.
@@ -459,7 +485,7 @@ const itemOf = (owner: string, each: CalendarEvent) => ({
  */
 const pageOf = (
   owner: string,
-  entries: readonly CalendarEvent[],
+  entries: readonly FeedEntry[],
   changes: boolean
 ) => {
   const standing = [
@@ -513,7 +539,7 @@ interface PageRead {
 const followFeed = async (
   read: PageRead,
   at: Reading,
-  entries: readonly CalendarEvent[],
+  entries: readonly FeedEntry[],
   sent: number
 ): Promise<SyncPage<typeof brainItem>> => {
   const { owner, changes } = read;
@@ -550,7 +576,7 @@ const followFeed = async (
     };
   }
   const on = { began: at.began, token: tokenOf(next, "skip") };
-  if (sent >= isolateRequests || Date.now() >= read.until) {
+  if (sent >= requestsPerRead || Date.now() >= read.until) {
     return { ...taken, checkpoint: checkpointOf(on, changes), hasMore: true };
   }
   return await followFeed(read, on, [...entries, ...feed.value], sent + 1);
@@ -579,25 +605,41 @@ const readPage = async (
 const odataString = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 /**
+ * Why Graph may refuse a series' lookup for good, which no retry mends:
+ * the filter refused (`invalid`), nothing there (`not_found`), or an
+ * answer past what a check reads (`too_large`).
+ */
+const lookupRefusals: ReadonlySet<string> = new Set([
+  "invalid",
+  "not_found",
+  "too_large",
+]);
+
+/**
  * How the series `master` repeats, from its `recurrence`, looked up
- * through the feed's own events list by its ID. Filtering events by `id`
- * isn't documented (event-list documents `$filter`, not on which fields),
- * so a lookup Graph refuses or that finds nothing leaves the line out,
- * never the event's text: to confirm on a real tenant. A path of the
- * master's own (`/me/events/{master}`) isn't one a content read may send:
- * connect holds its `{item}` to the IDs asked for.
+ * through the events list by its ID. Filtering events by `id` isn't
+ * documented (event-list documents `$filter`, not on which fields), so a
+ * lookup Graph refuses for good or that finds nothing leaves the line
+ * out, never the event's text: to confirm on a real tenant. Any other
+ * failure (a rate limit, a lost sign-in, Graph down) fails the read, as
+ * the text it would give lacks the line until the event changes again. A
+ * path of the master's own (`/me/events/{master}`) isn't one a content
+ * read may send: connect holds its `{item}` to the IDs asked for.
  */
 const repeatsOfSeries = async (api: Api, master: string): Promise<string> => {
   try {
     const { value } = await api.get(events, {
-      query: { $filter: `id eq ${odataString(master)}`, $select: "recurrence" },
+      query: {
+        $filter: `id eq ${odataString(master)}`,
+        $select: "id,recurrence",
+      },
       headers: { prefer: masterPrefer },
       returns: Masters,
     });
     const found = value.find(({ id }) => id === master);
     return found === undefined ? "" : repeatsOf(found.recurrence);
   } catch (error) {
-    if (error instanceof ToolError) {
+    if (lookupRefusals.has(codeOf(error) ?? "")) {
       return "";
     }
     throw error;
@@ -623,14 +665,12 @@ interface ContentRead {
 }
 
 /**
- * A value connect's egress sends as one segment of a path: no `/`, `\`,
- * `?`, `#`, `%`, `;` or `:`, not `.`, `..` or a batch endpoint's name.
+ * Whether `id` can be read on its own path: connect's egress sends it as
+ * one segment (`itemId`), no `/`, `\`, `?`, `#`, `%`, `;` or `:`, not `.`,
+ * `..` or a batch endpoint's name.
  */
-const PathSegment = v.string().segment();
-
-/** Whether `id` can be read on its own path (`PathSegment`). */
 const isPathSegment = (id: string): boolean => {
-  const checked = PathSegment["~standard"].validate(id);
+  const checked = itemId["~standard"].validate(id);
   return !(checked instanceof Promise) && checked.issues === undefined;
 };
 
@@ -658,11 +698,7 @@ const contentOf = async (
       returns: EventSchema,
     });
   } catch (error) {
-    if (
-      error instanceof ToolError &&
-      (error.details?.code === "not_found" ||
-        error.details?.code === "too_large")
-    ) {
+    if (codeOf(error) === "not_found" || codeOf(error) === "too_large") {
       return { id, content: null };
     }
     throw error;
@@ -718,7 +754,7 @@ const contentsOf = async (
 export const calendarItems = sync({
   description: "The events of a person's own calendar, for the Brain",
   action: "me.calendarView.list",
-  routes: [`GET ${me}`, `GET ${delta}`, `GET ${events}`],
+  routes: [`GET ${me}`, `GET ${delta}`],
   record: brainItem,
   read: async ({ checkpoint, mode }, api) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
@@ -744,10 +780,10 @@ export const calendarItems = sync({
     return await readPage(api, position.changes, true);
   },
   content: {
-    routes: [`GET ${event}`],
+    routes: [`GET ${event}`, `GET ${events}`],
     read: async ({ ids, deadline }, api) =>
       await contentsOf(
-        { api, left: isolateRequests, room: maxReadBytes, repeats: new Map() },
+        { api, left: requestsPerRead, room: maxReadBytes, repeats: new Map() },
         ids,
         deadline
       ),

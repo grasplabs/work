@@ -38,8 +38,15 @@ let slowness = 0;
 /** Events answered with a body of this many bytes, by ID. */
 let bodies = new Map<string, number>();
 
-/** Events whose answer is more than a check reads (`valueLimits.steps`). */
+/**
+ * Events whose answer, in the feed or read on its own, is more than a
+ * check reads (`valueLimits.steps`): an attendee list that long.
+ */
 let tooComplex = new Set<string>();
+
+/** Attendees past what a check reads (`valueLimits.steps`), for `id`. */
+const attendeesOf = (id: string) =>
+  tooComplex.has(id) ? Array.from({ length: 1_000_001 }, () => null) : [];
 
 /** An event as Graph reads it, of the series `master` if one is named. */
 const eventOf = (id: string, master?: string) => ({
@@ -60,7 +67,7 @@ const graph = (url: URL): Response => {
   if (url.pathname === deltaPath) {
     const at = Number(url.searchParams.get("$skiptoken") ?? "0");
     return Response.json({
-      value: [eventOf(`e${at}`)],
+      value: [{ ...eventOf(`e${at}`), attendees: attendeesOf(`e${at}`) }],
       "@odata.nextLink": `https://graph.microsoft.com${deltaPath}?$skiptoken=${at + 1}`,
     });
   }
@@ -71,11 +78,18 @@ const graph = (url: URL): Response => {
   return Response.json({
     ...eventOf(id, `${id}-series`),
     body: { content: "x".repeat(bodies.get(id) ?? 0) },
-    attendees: tooComplex.has(id)
-      ? Array.from({ length: 1_000_001 }, () => null)
-      : [],
+    attendees: attendeesOf(id),
   });
 };
+
+const day = 24 * 60 * 60 * 1000;
+const year = 365 * day;
+
+/** The window a listing begun `at` asks for: a year either side, to the second. */
+const windowOf = (at: number): string[] => [
+  new Date(at - year).toISOString().replace(".000Z", "Z"),
+  new Date(at + year).toISOString().replace(".000Z", "Z"),
+];
 
 /** The connector's answer to one JSON-RPC request of `method`. */
 const call = async (
@@ -89,6 +103,25 @@ const call = async (
     })
   );
   return await response.json();
+};
+
+/** The window a listing's first page asks Graph for, read `at`. */
+const listAt = async (at: number): Promise<(string | null)[]> => {
+  vi.setSystemTime(at);
+  asked = [];
+  await call(eventsPollMethod, {
+    name: "calendar",
+    arguments: {},
+    cursor: null,
+    _meta: { [syncModeMetaKey]: "listing" },
+  });
+  const first = new URL(
+    `https://graph.microsoft.com${asked.find((path) => path.startsWith(deltaPath)) ?? ""}`
+  );
+  return [
+    first.searchParams.get("startDateTime"),
+    first.searchParams.get("endDateTime"),
+  ];
 };
 
 describe("how long and how far the calendar's reads for the Brain go", () => {
@@ -141,6 +174,36 @@ describe("how long and how far the calendar's reads for the Brain go", () => {
         },
       },
       feed: 2,
+    });
+  });
+
+  it("lists an event whose attendees are more than a check reads: a page reads only what makes its item", async () => {
+    tooComplex = new Set(["e0"]);
+    const answer = await call(eventsPollMethod, {
+      name: "calendar",
+      arguments: {},
+      cursor: null,
+      _meta: { [syncModeMetaKey]: "listing" },
+    });
+    // The owner's read and 49 of Graph's pages, e0 the first.
+    expect(answer).toMatchObject({
+      result: {
+        records: Array.from({ length: 49 }, (_, index) => ({
+          id: `e${index}`,
+          title: `Event e${index}`,
+        })),
+      },
+    });
+  });
+
+  it("asks a relist a day later for the window around its own start", async () => {
+    const listed = Date.parse("2026-12-07T09:00:00Z");
+    expect({
+      listing: await listAt(listed),
+      relist: await listAt(listed + day),
+    }).toStrictEqual({
+      listing: windowOf(listed),
+      relist: windowOf(listed + day),
     });
   });
 

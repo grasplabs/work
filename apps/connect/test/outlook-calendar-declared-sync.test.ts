@@ -4,6 +4,7 @@ import {
   syncModeMetaKey,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
+import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -51,8 +52,9 @@ type Event = Record<string, unknown> & { id: string };
  * entries and the delta token after them ("" the listing's start); every
  * event as Graph reads it on its own, by ID, series masters too; the most
  * entries Graph puts in a page, and whether it takes the page size asked;
- * whether it refuses a filter on events; and what it answers the next
- * request of the feed instead, once.
+ * whether it refuses a filter on events; what it answers the next
+ * request of the feed instead, once; and what it answers every lookup of
+ * a series' master instead.
  */
 const calendar: {
   feed: Record<string, { events: Event[]; end: string }>;
@@ -61,6 +63,7 @@ const calendar: {
   honoursPageSize: boolean;
   refusesFilter: boolean;
   answer: (() => Response) | undefined;
+  lookup: (() => Response) | undefined;
 } = {
   feed: {},
   events: new Map(),
@@ -68,6 +71,7 @@ const calendar: {
   honoursPageSize: true,
   refusesFilter: false,
   answer: undefined,
+  lookup: undefined,
 };
 
 /**
@@ -143,6 +147,9 @@ const filtered = (url: URL): Response => {
   if (calendar.refusesFilter) {
     return graphError(400, "ErrorInvalidUrlQueryFilter");
   }
+  if (calendar.lookup !== undefined) {
+    return calendar.lookup();
+  }
   const literal = /^id eq '(?<id>(?:[^']|'')*)'$/u.exec(
     url.searchParams.get("$filter") ?? ""
   )?.groups?.id;
@@ -209,6 +216,7 @@ const connected = async (
   calendar.honoursPageSize = true;
   calendar.refusesFilter = false;
   calendar.answer = undefined;
+  calendar.lookup = undefined;
   const person = someone();
   const account = ownAccount(person);
   const connectionId = await connectAccount(
@@ -351,6 +359,8 @@ const held = async (
     checkpoint: "held",
     hasMore: false,
     leaseEnds: Date.now(),
+    readAt: Date.now(),
+    whole: true,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -366,6 +376,19 @@ const contentOf = async (connectionId: string, ids: readonly string[]) =>
     place: "",
     ids: [...ids],
   });
+
+/** The code connect refused a content read of `ids` with. */
+const contentRefusal = async (
+  connectionId: string,
+  ids: readonly string[]
+): Promise<string | undefined> => {
+  try {
+    await contentOf(connectionId, ids);
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+  throw new Error("The content read was answered");
+};
 
 /** `each` of `items`, one after another, in their order. */
 const inTurn = async <Item, Done>(
@@ -670,10 +693,14 @@ describe("when the declared calendar sync starts over", () => {
     publish({ "": { events: [review], end: "t1" } });
     const listed = await declaredPage(connectionId, "listing", null);
     // Graph's pages name these with no status: each answered here as a
-    // 400, so the code alone says the token is gone.
+    // 400, so the code alone says the token is gone, whatever its case.
     const codes = [
       "syncStateNotFound",
+      "SyncStateNotFound",
+      "syncstatenotfound",
+      "syncStateInvalid",
       "resyncRequired",
+      "RESYNCREQUIRED",
       "resyncApplyDifferences",
       "resyncUploadDifferences",
       "resyncChangesApplyDifferences",
@@ -780,6 +807,14 @@ describe("when the declared calendar sync starts over", () => {
     calendar.answer = () => graphError(500, "ErrorInternalServerError");
     const failed = await refusalOf(connectionId, "changes", listed.cursor);
     const after = await declaredPage(connectionId, "changes", listed.cursor);
+    // A link on that isn't Graph's over HTTPS: its token is never kept.
+    calendar.answer = () =>
+      Response.json({
+        value: [review],
+        "@odata.deltaLink": `http://${graphHost}${deltaPath}?$deltatoken=t3`,
+      });
+    const plain = await refusalOf(connectionId, "changes", listed.cursor);
+    // Last: a rate limit pauses the connection.
     calendar.answer = () =>
       Response.json(
         { error: { code: "TooManyRequests" } },
@@ -789,10 +824,12 @@ describe("when the declared calendar sync starts over", () => {
     expect({
       failed,
       limited,
+      plain,
       after: after.records.map(({ id }) => id),
     }).toMatchObject({
       failed: { code: -32_603, data: { code: "failed" } },
       limited: { data: { code: "throttled" } },
+      plain: { code: -32_603, data: { code: "failed" } },
       after: ["review"],
     });
   });
@@ -803,7 +840,7 @@ describe("reading the calendar's content for the Brain", () => {
     const { connectionId } = await connected();
     // IDs no path takes: Graph documents no character set for its IDs, and
     // a batch endpoint's name.
-    const unpathed = ["a/b", "batch", "a?b", "a#b", "..", "ab"];
+    const unpathed = ["a/b", "batch", "a?b", "a#b", "..", "a\u0001b"];
     const nextWeek = event("standup-1130b", {
       type: "occurrence",
       seriesMasterId: weekly.id,
@@ -898,6 +935,36 @@ describe("reading the calendar's content for the Brain", () => {
         .filter((line) => !line.startsWith("Repeats: "))
         .join("\n")
     );
+  });
+});
+
+describe("when the calendar's content can't be read now", () => {
+  it("fails the read when Graph rate-limits or fails a series' lookup, never giving the text without its line", async () => {
+    const { connectionId } = await connected();
+    calendar.events.set(weekly.id, weekly);
+    publish({ "": { events: [standup], end: "t1" } });
+    await held(connectionId, [standup.id]);
+    const read = await contentOf(connectionId, [standup.id]);
+    const found = textsOf(read.contents);
+    calendar.lookup = () => graphError(500, "ErrorInternalServerError");
+    const failed = await contentRefusal(connectionId, [standup.id]);
+    // Last: a rate limit pauses the connection.
+    calendar.lookup = () =>
+      Response.json(
+        { error: { code: "TooManyRequests" } },
+        { status: 429, headers: { "retry-after": "1" } }
+      );
+    const limited = await contentRefusal(connectionId, [standup.id]);
+    expect({
+      repeats: found[standup.id]?.includes("Repeats: weekly"),
+      failed,
+      limited,
+    }).toStrictEqual({
+      repeats: true,
+      // Connect refuses a content read the connector failed as one code.
+      failed: "sync.provider_failed",
+      limited: "sync.provider_failed",
+    });
   });
 });
 
