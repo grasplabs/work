@@ -898,11 +898,9 @@ export const take = async (
 /**
  * Declines the held action `id` of `person`'s that nothing of core's
  * waits on any more, as the person declines one (`decide`): whether this
- * declined it. Core's `declineHeld` asks it for a step that was stopped,
- * a hold core couldn't keep, and a press on a chat's card for a call no
- * step holds (asked before an update: core refuses that press itself,
- * `agent.held_asked_before_update`, and asks this with the ID the press
- * named, approve or decline). One gone already was decided, with its
+ * declined it. Core asks it (`declineInConnect`, `declineHeld`) for a
+ * step that was stopped, a hold core couldn't keep, and a revocation or
+ * erasure of what the step's turn read. One gone already was decided, with its
  * event (its person pressed its card, its day ended, its connection was
  * disconnected, an earlier try of this declined it): this records nothing
  * of it. Another person's is refused and recorded under `person`, as
