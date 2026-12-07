@@ -19,20 +19,46 @@ const headScript = readFileSync(
   "utf-8"
 );
 
-/** Whether the head script marks the page at `pathname` as drawn outside the frame. */
-const frameless = (pathname: string): boolean => {
+/**
+ * The head script run for the page at `pathname`, with the browser's
+ * storage (nothing kept, by default) and its colour scheme: what it marks
+ * on the page's root, and whether it made the page dark.
+ */
+const headScriptAt = (
+  pathname: string,
+  {
+    storage = { getItem: () => null },
+    systemDark = false,
+  }: {
+    storage?: { getItem: (key: string) => string | null };
+    systemDark?: boolean;
+  } = {}
+) => {
   const dataset: Record<string, string> = {};
+  let dark = false;
   runInNewContext(headScript, {
-    localStorage: { getItem: () => null },
+    localStorage: storage,
     location: { pathname, search: "" },
-    matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+    matchMedia: () => Object.assign(new EventTarget(), { matches: systemDark }),
     document: Object.assign(new EventTarget(), {
-      documentElement: { dataset, classList: { toggle: () => true } },
+      documentElement: {
+        dataset,
+        classList: {
+          toggle: (name: string, on: boolean) => {
+            dark = name === "dark" ? on : dark;
+            return on;
+          },
+        },
+      },
     }),
     addEventListener: () => {},
   });
-  return dataset.frameless !== undefined;
+  return { dataset, dark };
 };
+
+/** Whether the head script marks the page at `pathname` as drawn outside the frame. */
+const frameless = (pathname: string): boolean =>
+  headScriptAt(pathname).dataset.frameless !== undefined;
 
 /** An address the route answers, its parameters filled in. */
 const addressOf = (fullPath: string): string =>
@@ -96,5 +122,30 @@ describe("the pages that show the app's empty frame first", () => {
       "/no/such/page": false,
       "/": false,
     });
+  });
+
+  it("are the same with the browser's storage blocked, the theme then following the system", () => {
+    // A browser that refuses the site's storage throws on every read.
+    const blocked = {
+      getItem: (): string | null => {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    };
+    const at = (pathname: string) => {
+      const { dataset, dark } = headScriptAt(pathname, {
+        storage: blocked,
+        systemDark: true,
+      });
+      return {
+        frameless: dataset.frameless !== undefined,
+        mode: dataset.mode,
+        theme: dataset.theme,
+        dark,
+      };
+    };
+    expect([at("/"), at("/setup")]).toStrictEqual([
+      { frameless: false, mode: "system", theme: "evergreen", dark: true },
+      { frameless: true, mode: "system", theme: "evergreen", dark: true },
+    ]);
   });
 });

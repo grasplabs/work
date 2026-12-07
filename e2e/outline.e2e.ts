@@ -80,11 +80,20 @@ for (const { name, viewport, folded } of [
     }
 
     await holdTheApp(page);
-    await page.goto("/", { waitUntil: "commit" });
-    await firstPaintStyled(page);
-    await expect(page.locator("#outline")).toBeVisible();
-    const outline = await frameIn(page, "#outline");
-    await page.unrouteAll({ behavior: "ignoreErrors" });
+    let outline: Awaited<ReturnType<typeof frameIn>>;
+    try {
+      await page.goto("/", { waitUntil: "commit" });
+      await firstPaintStyled(page);
+      const shown = page.locator("#outline");
+      await expect(shown).toBeVisible();
+      // Only a picture: out of a screen reader's reach and of the keyboard
+      // and the pointer.
+      await expect(shown).toHaveAttribute("aria-hidden", "true");
+      await expect(shown).toHaveJSProperty("inert", true);
+      outline = await frameIn(page, "#outline");
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
 
     await page.reload();
     await expect(page.locator("#root [data-slot=sidebar-inset]")).toBeVisible();
@@ -103,7 +112,11 @@ for (const { name, viewport, folded } of [
 
 test("never shows on a page drawn outside the frame", async ({ page }) => {
   await holdTheApp(page);
-  await page.goto("/sign-in", { waitUntil: "commit" });
-  await firstPaintStyled(page);
-  await expect(page.locator("#outline")).toBeHidden();
+  try {
+    await page.goto("/sign-in", { waitUntil: "commit" });
+    await firstPaintStyled(page);
+    await expect(page.locator("#outline")).toBeHidden();
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
 });

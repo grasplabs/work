@@ -80,9 +80,7 @@ export const localePreload = (): Plugin => {
   let base = "/";
   return {
     name: "grasp:locale-preload",
-    // The client's build: the outline's (outline-prerender.ts) has no page.
-    apply: (_config, { command, isSsrBuild }) =>
-      command === "build" && isSsrBuild !== true,
+    apply: "build",
     configResolved: (config) => {
       ({ base } = config);
     },

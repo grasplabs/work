@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -156,12 +157,22 @@ export const outlinePrerender = (): {
         // Drawn open, the outline needs nothing else.
         const fold = `try{if(!document.documentElement.hasAttribute("data-frameless")&&localStorage.getItem(${JSON.stringify(drawn.foldKey)})==="false"){${drawn.foldScript}}}catch(e){}`;
         // The head script with it, minified as the build minifies, named
-        // by what it now holds.
-        const { code } = await minify(
+        // by what it now holds. Code that does not minify fails the build:
+        // `minify` then gives empty code and its errors, never a throw.
+        const source =
+          typeof theme.source === "string"
+            ? theme.source
+            : Buffer.from(theme.source).toString("utf-8");
+        const { code, errors } = await minify(
           "theme.js",
-          `${String(theme.source)};\n${fold}\n`,
+          `${source};\n${fold}\n`,
           { module: false }
         );
+        if (errors.length > 0) {
+          throw new Error(
+            `outline-prerender: the head script does not minify:\n${errors.map(({ codeframe, message }) => codeframe ?? message).join("\n")}`
+          );
+        }
         const headWithFold = this.getFileName(
           this.emitFile({ type: "asset", name: "theme.js", source: code })
         );
