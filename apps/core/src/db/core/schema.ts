@@ -2817,6 +2817,15 @@ export const connectionBrainErasures = sqliteTable(
  * brain-sync.ts `hideUnpickedPlaces`). And how many of its reads in a
  * row its source rate limited (`throttled`), by which the next one waits
  * longer: raised with the wait it sets, back to 0 when a read gets through.
+ *
+ * A source of a connector's declared sync of Brain items (brain-sync.ts
+ * `applyBrainPages`) is read by connect, which keeps where it stands:
+ * here it has no cursor, is never due, and keeps the sequence of the
+ * last of its pages core applied (`sequence`, null for a native sync's),
+ * by which a page older than one applied is dropped; and no kind, as
+ * each of its items says its own (`kind` null). Its listing is open
+ * (`listingOpen`) only from the cut-over that moved its place from a
+ * native sync until connect's first listing of it ends.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2844,13 +2853,14 @@ export const brainSyncSources = sqliteTable(
     relistAt: timestamp("relist_at").notNull(),
     relistSince: timestamp("relist_since"),
     leavesOwed: integer("leaves_owed", { mode: "boolean" }).notNull(),
-    kind: text({ enum: ["mail", "file", "event"] }).notNull(),
+    kind: text({ enum: ["mail", "file", "event"] }),
     dropped: integer({ mode: "boolean" }).notNull(),
     relistCatchUp: integer("relist_catch_up", { mode: "boolean" }).notNull(),
     seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
     throttled: integer().notNull().default(0),
+    sequence: integer(),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
@@ -2944,6 +2954,27 @@ export const brainSyncCatchUps = sqliteTable(
       columns: [table.connectionId, table.feed, table.place, table.itemId],
     }),
   ]
+);
+
+/**
+ * The places of a shared connection's sync an admin last picked, as core
+ * hid what they no longer name (brain-sync.ts `hideUnpickedPlaces`): the
+ * version of the picks (connect's, one up with each save; a save that
+ * lands late, after a newer one, changes nothing) and the places, as a
+ * JSON array. What starts a source of a declared sync at a place: core
+ * keeps a place's row only while this names it, checked in the statement
+ * that adds the row, so a page read before an un-pick never makes the
+ * place readable again.
+ */
+export const brainSyncPicks = sqliteTable(
+  "brain_sync_picks",
+  {
+    connectionId: text("connection_id").notNull(),
+    feed: text().notNull(),
+    version: integer().notNull(),
+    places: text().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.feed] })]
 );
 
 /**

@@ -9,6 +9,11 @@ import type {
   BrainSyncPhase,
 } from "@grasp-os/shared/brain-report";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
+import {
+  brainConnectionsMax,
+  connectorEventsTakeMax,
+} from "@grasp-os/shared/connect";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
@@ -16,8 +21,15 @@ import {
   sourceReaderSchema,
 } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
-import { ownPlace, placesListing, syncErrors } from "@grasp-os/shared/sync";
+import {
+  ownPlace,
+  placesListing,
+  syncErrors,
+  syncFeedSchema,
+  syncItemSchema,
+} from "@grasp-os/shared/sync";
 import type {
+  SyncContent,
   SyncItem,
   SyncPage,
   SyncPlaces,
@@ -25,6 +37,10 @@ import type {
 } from "@grasp-os/shared/sync";
 import { uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
+import {
+  connectorEventSchema,
+  recordsChangedSchema,
+} from "@grasp-os/shared/workflows";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
 import { and, asc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
@@ -34,6 +50,7 @@ import type {
   SQLiteTable,
   SQLiteUpdateSetSource,
 } from "drizzle-orm/sqlite-core";
+import { z } from "zod";
 
 import {
   auditedBatch,
@@ -57,6 +74,7 @@ import {
   brainSyncCatchUps,
   brainSyncDisconnects,
   brainSyncItems,
+  brainSyncPicks,
   brainSyncSources,
   connectionAudiences,
   connectionBrainErasures,
@@ -554,6 +572,21 @@ const textOf = async (
   return sourceTextProblem(text) === undefined ? text : undefined;
 };
 
+/**
+ * An item a page names: there, as it now is, or gone, named by its ID
+ * alone (a declared sync's deletions name no kind).
+ */
+type PageItem = Extract<SyncItem, { gone: false }> | { gone: true; id: string };
+
+/**
+ * What applying a page reads of it: its items, and whether more of its
+ * listing follow (a listing that ends sweeps what it didn't name).
+ */
+interface Applicable {
+  items: readonly PageItem[];
+  more: boolean;
+}
+
 /** What a run holds while it applies a page. */
 interface Applying {
   env: Env;
@@ -575,9 +608,11 @@ interface Applying {
    * What the page is: one read from a cursor (`page`), a names-only
    * listing (`names`: IDs and versions, no content), or the items a
    * names-only listing found unknown or changed, fetched in full
-   * (`catchUp`, those asked for in `asked`).
+   * (`catchUp`, those asked for in `asked`); or a page of a connector's
+   * declared sync of Brain items, which connect read (`declared`:
+   * `applyBrainPages`).
    */
-  mode: "page" | "names" | "catchUp";
+  mode: "page" | "names" | "catchUp" | "declared";
   asked: string[];
   /**
    * The page's counters as stored, this read's included: as the claimed
@@ -603,10 +638,11 @@ interface Applying {
 /**
  * Whether `applying`'s page is part of a listing: the relist's, or the
  * changes' own after a restart (or the first), each until its first page
- * with nothing more.
+ * with nothing more. A declared sync's page says itself which it is
+ * (`applyBrainPage`).
  */
-const isListing = ({ source, stream }: Applying): boolean =>
-  stream === "relist" || source.listingOpen;
+const isListing = ({ source, stream, mode }: Applying): boolean =>
+  stream === "relist" || (source.listingOpen && mode !== "declared");
 
 /** That a disconnect closed `connectionId` for the sync, as SQL. */
 const closed = (connectionId: SQL | string): SQL =>
@@ -1005,7 +1041,7 @@ const nextKey = async (applying: Applying, row: Item): Promise<Item> => {
  */
 const unnamedParts = (
   applying: Applying,
-  page: SyncPage,
+  page: Applicable,
   rows: ReadonlyMap<string, Item>
 ): { out: Item[]; dropped: Item[]; kept: Item[] } => {
   const named = new Map(page.items.map((item) => [item.id, item]));
@@ -1018,7 +1054,12 @@ const unnamedParts = (
       continue;
     }
     if (!parent.gone) {
-      (parent.content === null ? kept : dropped).push(row);
+      // A declared sync's page names only what changed: a part it leaves
+      // out is unchanged, never one its item no longer has.
+      (parent.content === null || applying.mode === "declared"
+        ? kept
+        : dropped
+      ).push(row);
     } else if (row.place === applying.source.place) {
       // Only in the place it is in: a gone elsewhere says nothing of it.
       out.push(row);
@@ -1279,7 +1320,7 @@ const add = async (
  */
 const rowsOf = async (
   applying: Applying,
-  items: readonly SyncItem[]
+  items: readonly PageItem[]
 ): Promise<Map<string, Item>> => {
   const { db, budget, source } = applying;
   if (items.length === 0) {
@@ -1317,7 +1358,7 @@ const rowsOf = async (
  */
 const bringBack = async (
   applying: Applying,
-  page: SyncPage,
+  page: Applicable,
   rows: Map<string, Item>,
   kept: readonly Item[]
 ): Promise<void> => {
@@ -1398,7 +1439,7 @@ const sweep = async (applying: Applying): Promise<void> => {
  */
 const noteCatchUps = async (
   applying: Applying,
-  page: SyncPage,
+  page: Applicable,
   rows: ReadonlyMap<string, Item>
 ): Promise<void> => {
   const { write, budget, source } = applying;
@@ -1441,7 +1482,7 @@ const noteCatchUps = async (
  */
 const applyRemovals = async (
   applying: Applying,
-  page: SyncPage,
+  page: Applicable,
   rows: Map<string, Item>,
   parts: { out: readonly Item[]; dropped: readonly Item[] }
 ): Promise<void> => {
@@ -1499,7 +1540,7 @@ const applyRemovals = async (
  */
 const applyAdds = async (
   applying: Applying,
-  page: SyncPage,
+  page: Applicable,
   rows: ReadonlyMap<string, Item>
 ): Promise<void> => {
   const { budget, source } = applying;
@@ -1539,7 +1580,7 @@ const applyAdds = async (
  * names-only listing, what it found not held noted to fetch; then, at the
  * end of a listing, what it didn't name erased.
  */
-const apply = async (applying: Applying, page: SyncPage): Promise<void> => {
+const apply = async (applying: Applying, page: Applicable): Promise<void> => {
   const { write, budget, source } = applying;
   const rows = await rowsOf(applying, page.items);
   const parts = unnamedParts(applying, page, rows);
@@ -1692,7 +1733,7 @@ const recordSteps = async (applying: Applying): Promise<void> => {
  */
 const replayedSteps = async (
   applying: Applying,
-  page: SyncPage
+  page: Applicable
 ): Promise<void> => {
   const { db, budget, source, readAt } = applying;
   if (!applying.replay) {
@@ -1746,22 +1787,19 @@ const replayedSteps = async (
 };
 
 /**
- * Moves the source's cursor past `page`, once it is applied, in one batch
- * with the page's one event (if it did anything): its counters reset,
- * the listing closed at its first page with nothing more, due again at
- * once while there is more, and its lease given up.
+ * The end of every page's apply: the source's row as `moved` says (where
+ * its next page reads on from), its counters reset, its lease given up,
+ * in one batch with what the page fetched (`fetched`, a catch-up's) and
+ * the page's one event, if it did anything.
  */
-const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
+const settle = async (
+  applying: Applying,
+  page: Applicable,
+  cursorMoved: Partial<typeof brainSyncSources.$inferInsert>,
+  fetched?: ReturnType<Writes["delete"]>
+): Promise<void> => {
   const { env, db, write, outbox, budget, source, counts } = applying;
   const now = Date.now();
-  const cursorMoved =
-    applying.stream === "changes"
-      ? {
-          cursor: page.cursor,
-          listingOpen: source.listingOpen && page.more,
-          dueAt: new Date(page.more ? now : now + pollMs),
-        }
-      : await relistMoved(applying, page, now);
   const moved = write
     .update(
       brainSyncSources,
@@ -1782,14 +1820,6 @@ const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
     )
     .returning({ leaseId: brainSyncSources.leaseId });
   const did = counts.added + counts.changed + counts.removed + applying.skipped;
-  // Before the cursor moves, which gives up the lease that fences it.
-  const fetched =
-    applying.mode === "catchUp"
-      ? write.delete(
-          brainSyncCatchUps,
-          sql`${brainSyncCatchUps.connectionId} = ${source.connectionId} AND ${brainSyncCatchUps.feed} = ${source.feed} AND ${brainSyncCatchUps.place} = ${source.place} AND ${inList(brainSyncCatchUps.itemId, coveredOf(applying, page))}`
-        )
-      : undefined;
   // The page's one event, only if the cursor moved (`changes()`).
   const event = outboxedEventWhere(
     outbox,
@@ -1812,6 +1842,34 @@ const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
   }
   heldAfter(committed);
   await recordSteps(applying);
+};
+
+/**
+ * Moves the source's cursor past `page`, once it is applied, in one batch
+ * with the page's one event (if it did anything): its counters reset,
+ * the listing closed at its first page with nothing more, due again at
+ * once while there is more, and its lease given up.
+ */
+const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
+  const { write, source } = applying;
+  const now = Date.now();
+  const cursorMoved =
+    applying.stream === "changes"
+      ? {
+          cursor: page.cursor,
+          listingOpen: source.listingOpen && page.more,
+          dueAt: new Date(page.more ? now : now + pollMs),
+        }
+      : await relistMoved(applying, page, now);
+  // Before the cursor moves, which gives up the lease that fences it.
+  const fetched =
+    applying.mode === "catchUp"
+      ? write.delete(
+          brainSyncCatchUps,
+          sql`${brainSyncCatchUps.connectionId} = ${source.connectionId} AND ${brainSyncCatchUps.feed} = ${source.feed} AND ${brainSyncCatchUps.place} = ${source.place} AND ${inList(brainSyncCatchUps.itemId, coveredOf(applying, page))}`
+        )
+      : undefined;
+  await settle(applying, page, cursorMoved, fetched);
 };
 
 /**
@@ -2313,7 +2371,7 @@ const sourceStatement = (
 ) =>
   insert(
     brainSyncSources,
-    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL, 0`,
+    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL, 0, NULL`,
     of.personId === null
       ? sql`NOT ${closed(of.connectionId)}`
       : sql`NOT ${closed(of.connectionId)} AND NOT ${erasureBegan(of.personId)}`
@@ -2588,15 +2646,35 @@ export const hideUnpickedPlaces = async (
   }
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  await db.batch(
-    droppedExcept(
+  const kept = JSON.stringify(picks);
+  const newest = sql`EXISTS (SELECT 1 FROM ${brainSyncPicks} WHERE ${brainSyncPicks.connectionId} = ${connectionId} AND ${brainSyncPicks.feed} = ${feed} AND ${brainSyncPicks.version} = ${version} AND ${brainSyncPicks.places} = ${kept})`;
+  await db.batch([
+    // The picks, unless a newer save's are here already.
+    db
+      .insert(brainSyncPicks)
+      .values({ connectionId, feed, version, places: kept })
+      .onConflictDoUpdate({
+        target: [brainSyncPicks.connectionId, brainSyncPicks.feed],
+        set: { version, places: kept },
+        setWhere: sql`${brainSyncPicks.version} < ${version}`,
+      }),
+    // A declared sync's places they no longer name, only for the newest
+    // picks: no page applies to them from now on (`takeBrainSource`).
+    db
+      .update(brainSyncSources)
+      .set({ dropped: true, leaseId: null, leaseUntil: null })
+      .where(
+        sql`${brainSyncSources.connectionId} = ${connectionId} AND ${brainSyncSources.feed} = ${feed} AND ${brainSyncSources.sequence} IS NOT NULL AND ${brainSyncSources.dropped} = 0
+          AND ${brainSyncSources.place} NOT IN (SELECT value FROM json_each(${kept})) AND ${newest}`
+      ),
+    ...droppedExcept(
       db,
       { connectionId, feed },
       picks,
       crypto.randomUUID(),
       version
-    )
-  );
+    ),
+  ]);
 };
 
 /**
@@ -2632,6 +2710,17 @@ const dropErasedPlaces = async (
     // oxlint-disable-next-line no-await-in-loop -- one connection at a time
     await db.batch(droppedExcept(db, of, [], token));
   }
+  // A declared sync's places of such a connection, in one statement: they
+  // have no listing, and stay picked (`brainSyncPicks`), so once an admin
+  // chooses an audience again, connect lists them again from the start.
+  spend(budget, 1);
+  await db
+    .update(brainSyncSources)
+    .set({ dropped: true, leaseId: null, leaseUntil: null })
+    .where(
+      sql`${brainSyncSources.sequence} IS NOT NULL AND ${brainSyncSources.personId} IS NULL AND ${brainSyncSources.dropped} = 0
+        AND EXISTS (SELECT 1 FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${brainSyncSources.connectionId} AND ${connectionBrainErasures.erasing} = 1)`
+    );
 };
 
 /** The readers `source`'s person's own store adds with, or the shared store's. */
@@ -2852,6 +2941,8 @@ const claimNext = async (
       sql`rowid = (SELECT rowid FROM ${brainSyncSources} AS due
         WHERE (due.due_at <= ${now} OR due.relist_at <= ${now})
           AND due.dropped = 0
+          -- Never a declared sync's: connect reads it (\`applyBrainPages\`).
+          AND due.sequence IS NULL
           AND (due.lease_until IS NULL OR due.lease_until <= ${now})
           AND NOT ${closed(sql`due.connection_id`)}
           AND (due.person_id IS NOT NULL OR (${audienced(sql`due.connection_id`)}))
@@ -2940,6 +3031,9 @@ export const closeSyncOfDisconnect = async (
     db
       .delete(brainSyncCatchUps)
       .where(eq(brainSyncCatchUps.connectionId, connectionId)),
+    db
+      .delete(brainSyncPicks)
+      .where(eq(brainSyncPicks.connectionId, connectionId)),
   ]);
 };
 
@@ -3144,6 +3238,528 @@ const completeSyncErasures = async (
   }
 };
 
+// The Brain's pages of connectors' declared syncs of Brain items
+// (GRA-2311): connect reads them, a page a poll, at the places its rules
+// let it on the connections core names (connect's events.ts
+// `syncBrainSources`), and keeps each in the Brain's own lane of its
+// outbox; core takes them (`takeBrainPages`), reads the content of what
+// they name by ID (connect's `readSyncContent`, which serves only what a
+// page the Brain's lane holds names), applies each page as a native
+// page is applied (`apply`, its source's row its fence and its record),
+// and only then settles it (`ackBrainPages`), whose ack of a page's last
+// event commits the page at connect. Only shared connections for now,
+// each place one an admin picked. The ways it can go wrong, and what
+// stops each:
+//
+// - A reader wider than the source allows: a place picked on a shared
+//   connection is read by its group alone, whatever its items' readers
+//   say (`planOf`), as a native sync's is, and only while it is picked
+//   and the connection's audience holds (`audienced`).
+// - Another connection's page applied to this one's place: a page applies
+//   only through the row of its own connection, sync and place, taken by
+//   this run in a statement that checks the connection is still one the
+//   Brain reads (`takeBrainSource`), and every write of it is fenced by
+//   that row (`writesOf`). Connect names the connection, the sync and the
+//   place of every event itself.
+// - A place added after it was un-picked: a place's row is added only in
+//   a statement that finds the place among the picks core hid by last
+//   (`brainSyncPicks`, `addBrainSource`); an un-pick that lands after the
+//   add drops the row, in the statement that records the picks
+//   (`hideUnpickedPlaces`).
+// - An item kept past its removal: a page's deletions are applied as a
+//   native page's gone items are (held for a move only where a native
+//   page's would be, `holds`), each item's parts with it
+//   (`unnamedParts`). Connect tells only what changed against its own
+//   index, its deletions included, so a later listing of a kept index
+//   names only what changed and takes nothing out here; but its index
+//   starts empty at the cut-over, which knows nothing the native sync
+//   kept and the place lost since its last read. So the cut-over opens a
+//   listing on each place it moves, and connect's first listing, ending,
+//   takes out what it didn't name (`sweep`), as a native relist does,
+//   unless it named nothing at all, which an outage answers as readily as
+//   an empty place (connect's declared-syncs.ts). An un-pick, an admin's
+//   erase and a disconnect erase as they do for a native sync's places.
+// - A page applied twice, or after a newer one: the row keeps the
+//   sequence of the last page applied, set in the batch that ends the
+//   page; a page of that sequence or older is settled without a write.
+//   Within a page, each item's row says what is done (`add`, `leave`).
+// - A page acked but not applied, or a crash between the two: a page is
+//   acked only once its batch is written; one taken and not acked is
+//   taken again and applied again, which changes nothing done.
+
+/** The sync a declared sync's type names, `<connector>/<sync>`: its name, as core keeps its feed. */
+const feedOfType = (type: string): string | undefined => {
+  const at = type.indexOf("/");
+  const feed = syncFeedSchema.safeParse(at === -1 ? "" : type.slice(at + 1));
+  return feed.success ? feed.data : undefined;
+};
+
+/** A record of a declared sync of Brain items: an item without its content. */
+const brainRecordSchema = syncItemSchema.options[0]
+  .omit({ content: true, gone: true })
+  .strict();
+
+/**
+ * A part of a page of a declared sync of Brain items, as its event carries
+ * it (`records.changed`), with which of its source's streams it was read
+ * from (`stream`) and, for a listing's, whether more of the listing
+ * follow (`more`).
+ */
+const brainPageSchema = recordsChangedSchema.extend({
+  records: z.array(brainRecordSchema),
+  stream: z.enum(["listing", "changes", "deletions"]),
+  more: z.boolean(),
+});
+
+/** A page of a declared sync's source, its parts as taken so far. */
+interface BrainPage {
+  connectionId: string;
+  type: string;
+  feed: string;
+  place: string;
+  owner: string | null;
+  sequence: number;
+  parts: number;
+  stream: "listing" | "changes" | "deletions";
+  more: boolean;
+  /** Each part's event's ID at connect, by its part. */
+  events: Map<number, string>;
+  records: z.infer<typeof brainRecordSchema>[];
+  deleted: string[];
+}
+
+/** The events `taken` carries, as pages, and the IDs of those core can't read. */
+const pagesOf = (
+  taken: readonly OutboxedConnectorEvent[]
+): { pages: BrainPage[]; unreadable: string[] } => {
+  const pages = new Map<string, BrainPage>();
+  const unreadable: string[] = [];
+  for (const { id, event } of taken) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(event);
+    } catch {
+      parsed = undefined;
+    }
+    const read = connectorEventSchema.safeParse(parsed);
+    const payload = brainPageSchema.safeParse(read.data?.payload);
+    const feed = read.success ? feedOfType(read.data.type) : undefined;
+    if (!read.success || !payload.success || feed === undefined) {
+      unreadable.push(id);
+      continue;
+    }
+    const { connection, type, resource = "", owner } = read.data;
+    const key = JSON.stringify([
+      connection,
+      type,
+      resource,
+      payload.data.sequence,
+    ]);
+    const page: BrainPage = pages.get(key) ?? {
+      connectionId: connection,
+      type,
+      feed,
+      place: resource,
+      owner,
+      sequence: payload.data.sequence,
+      parts: payload.data.parts,
+      stream: payload.data.stream,
+      more: payload.data.more,
+      events: new Map(),
+      records: [],
+      deleted: [],
+    };
+    if (!page.events.has(payload.data.part)) {
+      page.events.set(payload.data.part, id);
+      page.records.push(...payload.data.records);
+      page.deleted.push(...payload.data.deleted);
+    }
+    pages.set(key, page);
+  }
+  return { pages: [...pages.values()], unreadable };
+};
+
+/**
+ * The connections the Brain reads declared syncs of, as core names them
+ * to connect: each shared connection with an audience, none whose records
+ * an erasure is erasing or a disconnect closed. Connect stops reading any
+ * it no longer names.
+ */
+const brainConnections = async (
+  db: Database,
+  budget: Budget
+): Promise<string[]> => {
+  spend(budget, 1);
+  const rows = await db
+    .select({ connectionId: connectionAudiences.connectionId })
+    .from(connectionAudiences)
+    .where(
+      sql`${audienced(sql`${connectionAudiences.connectionId}`)} AND NOT ${closed(sql`${connectionAudiences.connectionId}`)}`
+    )
+    .orderBy(connectionAudiences.connectionId)
+    .limit(brainConnectionsMax + 1);
+  if (rows.length > brainConnectionsMax) {
+    log.warn("brain.sync.connections_over", { most: brainConnectionsMax });
+  }
+  return rows
+    .slice(0, brainConnectionsMax)
+    .map(({ connectionId }) => connectionId);
+};
+
+/** The row of `page`'s source, as SQL. */
+const brainSourceOf = (page: BrainPage): SQL =>
+  sql`${brainSyncSources.connectionId} = ${page.connectionId} AND ${brainSyncSources.feed} = ${page.feed} AND ${brainSyncSources.place} = ${page.place}`;
+
+/**
+ * Takes the row of `page`'s source for this run (`leaseId`), unless
+ * another run holds it, the place was dropped (an un-pick, an erase), or
+ * the connection is no longer one the Brain may keep anything of: closed
+ * by a disconnect, or without an audience (`audienced`).
+ */
+const takeBrainSource = async (
+  db: Database,
+  budget: Budget,
+  page: BrainPage,
+  leaseId: string
+): Promise<Source | undefined> => {
+  const now = Date.now();
+  spend(budget, 1);
+  const [taken] = await db
+    .update(brainSyncSources)
+    .set({ leaseId, leaseUntil: new Date(now + leaseMs) })
+    .where(
+      sql`${brainSourceOf(page)} AND ${brainSyncSources.sequence} IS NOT NULL AND ${brainSyncSources.dropped} = 0
+        AND (${brainSyncSources.leaseUntil} IS NULL OR ${brainSyncSources.leaseUntil} <= ${now})
+        AND NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}`
+    )
+    .returning();
+  return taken;
+};
+
+/**
+ * Adds the row of `page`'s source, never due (connect reads it), only
+ * where its place is among the picks core hid by last (`brainSyncPicks`),
+ * no disconnect closed its connection and it has an audience: a page read
+ * before an un-pick never brings the place back. One there already, a
+ * dropped one too, stays as it is.
+ */
+const addBrainSource = async (
+  env: Env,
+  db: Database,
+  budget: Budget,
+  page: BrainPage
+): Promise<void> => {
+  spend(budget, 1);
+  const [owner] = await env.CONNECT.connectionOwners([page.connectionId]);
+  if (owner === undefined || owner.ownerUserId !== null) {
+    return;
+  }
+  spend(budget, 1);
+  await db
+    .insert(brainSyncSources)
+    .select(
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0, 0
+        WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}
+          AND EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
+            WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND picked.value = ${page.place})`
+    )
+    .onConflictDoNothing();
+};
+
+/**
+ * The content of each of `page`'s records the Brain doesn't hold at its
+ * version (`rows`), by ID, read from connect a request's worth of IDs at
+ * a time: null for one with none readable, or one connect no longer
+ * holds (deleted since). Undefined when connect answered none of what was
+ * asked: the page waits.
+ */
+const contentsOf = async (
+  env: Env,
+  budget: Budget,
+  page: BrainPage,
+  rows: ReadonlyMap<string, Item>
+): Promise<Map<string, SyncContent | null> | undefined> => {
+  const contents = new Map<string, SyncContent | null>();
+  let wanted: string[] = [];
+  for (const record of page.records) {
+    const row = rows.get(record.id);
+    const held =
+      row !== undefined &&
+      row.store !== null &&
+      // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
+      row.marker === (await markerOf(record));
+    if (!held) {
+      wanted.push(record.id);
+    }
+  }
+  while (wanted.length > 0) {
+    const asked = wanted.slice(0, connectorIsolateRequests);
+    spend(budget, 1);
+    // oxlint-disable-next-line no-await-in-loop -- a request's worth at a time
+    const read = await env.CONNECT.readSyncContent({
+      connectionId: page.connectionId,
+      type: page.type,
+      place: page.place,
+      ids: asked,
+    });
+    for (const { id, content } of read.contents) {
+      contents.set(id, content);
+    }
+    for (const id of read.notHeld) {
+      contents.set(id, null);
+    }
+    if (!asked.some((id) => contents.has(id))) {
+      return undefined;
+    }
+    wanted = wanted.filter((id) => !contents.has(id));
+  }
+  return contents;
+};
+
+/** Whether the listing under way at `applying`'s place named anything it holds. */
+const listedAny = async ({
+  db,
+  budget,
+  source,
+}: Applying): Promise<boolean> => {
+  spend(budget, 1);
+  const named = await db
+    .select({ itemId: brainSyncItems.itemId })
+    .from(brainSyncItems)
+    .where(
+      sql`${itemsOfPlace(source)} AND ${brainSyncItems.listing} = ${source.listing} AND ${brainSyncItems.store} IS NOT NULL`
+    )
+    .limit(1);
+  return named.length > 0;
+};
+
+/**
+ * Applies `page` to the Brain through its source's row, which this run
+ * took (`source`): unless it is one applied already (its sequence), any
+ * erase a stopped run left first, then its deletions and changes, its
+ * adds with their content, and, where the listing the cut-over opened
+ * ends, what it didn't name taken out; then the row moved past it, in one batch with its one
+ * event. Whether it is applied; false when its content waits.
+ */
+const applyBrainPage = async (
+  env: Env,
+  db: Database,
+  budget: Budget,
+  page: BrainPage,
+  source: Source,
+  leaseId: string
+): Promise<boolean> => {
+  const write = pageWritesOf(db, source, leaseId);
+  const applying: Applying = {
+    env,
+    db,
+    outbox: db,
+    write,
+    source,
+    budget,
+    readAt: new Date(),
+    skipped: 0,
+    // A listing's items are the Brain's archive, a change's recent.
+    stream: page.stream === "listing" ? "relist" : "changes",
+    mode: "declared",
+    asked: [],
+    counts: {
+      added: source.added,
+      changed: source.changed,
+      removed: source.removed,
+    },
+    steps: [],
+    stepped: new Set(),
+    replay: source.added + source.changed + source.removed > 0,
+  };
+  if (page.sequence <= (source.sequence ?? 0)) {
+    await write.update(
+      brainSyncSources,
+      { leaseId: null, leaseUntil: null },
+      brainSourceOf(page)
+    );
+    return true;
+  }
+  await finishOwedLeaves(applying);
+  if (source.leavesOwed) {
+    await finishHeldRemovals(applying);
+  }
+  // The listing the cut-over opened (the migration that moved the place
+  // here) ends with connect's first listing's last page, or, if that
+  // page told nothing and so was never sent, with the first page after
+  // it. Whether it named anything is read before a page of changes names
+  // more.
+  const listingEnds =
+    source.listingOpen && (page.stream !== "listing" || !page.more);
+  const listedFirst =
+    listingEnds && page.stream !== "listing"
+      ? await listedAny(applying)
+      : undefined;
+  const contents = await contentsOf(
+    env,
+    budget,
+    page,
+    await rowsOf(
+      applying,
+      page.records.map(({ id }) => ({ gone: true, id }))
+    )
+  );
+  if (contents === undefined) {
+    return false;
+  }
+  const applicable: Applicable = {
+    items: [
+      ...page.deleted.map((id) => ({ gone: true as const, id })),
+      ...page.records.map((record) => ({
+        ...record,
+        gone: false as const,
+        content: contents.get(record.id) ?? null,
+      })),
+    ],
+    // What it didn't name is swept below, not by `apply`.
+    more: true,
+  };
+  await apply(applying, applicable);
+  // A listing that named nothing may be an outage's: it takes nothing out.
+  if (listingEnds && (listedFirst ?? (await listedAny(applying)))) {
+    await sweep(applying);
+  }
+  await settle(applying, applicable, {
+    sequence: page.sequence,
+    listingOpen: source.listingOpen && !listingEnds,
+  });
+  return true;
+};
+
+/**
+ * Applies the page `page`, if its connection is one the Brain reads:
+ * through its source's row, taken for this run, added first if it has
+ * none (`addBrainSource`), given up again however the page ends. Whether
+ * it is applied.
+ */
+const applyTaken = async (
+  env: Env,
+  db: Database,
+  budget: Budget,
+  page: BrainPage,
+  named: ReadonlySet<string>,
+  leaseId: string
+): Promise<boolean> => {
+  if (!named.has(page.connectionId)) {
+    return false;
+  }
+  let source = await takeBrainSource(db, budget, page, leaseId);
+  if (source === undefined) {
+    await addBrainSource(env, db, budget, page);
+    source = await takeBrainSource(db, budget, page, leaseId);
+  }
+  if (source === undefined) {
+    return false;
+  }
+  try {
+    const applied = await applyBrainPage(
+      env,
+      db,
+      budget,
+      page,
+      source,
+      leaseId
+    );
+    if (!applied) {
+      await pageWritesOf(db, source, leaseId).update(
+        brainSyncSources,
+        { leaseId: null, leaseUntil: null },
+        brainSourceOf(page)
+      );
+    }
+    return applied;
+  } catch (error) {
+    // Given up, never left held until its lease runs out.
+    await pageWritesOf(db, source, leaseId).update(
+      brainSyncSources,
+      {
+        leaseId: null,
+        leaseUntil: null,
+        ...(stoppedFor(error, "budget")
+          ? {}
+          : { lastError: "sync.failed", lastErrorAt: new Date() }),
+      },
+      brainSourceOf(page)
+    );
+    throw error;
+  }
+};
+
+/**
+ * Takes what connect read of the declared syncs of Brain items on the
+ * connections the Brain reads (`brainConnections`), applies each page
+ * (`applyBrainPage`), and settles what it took: a page applied, or one
+ * applied already, as done; one whose source has no row the Brain may
+ * keep anything through, whose content waits, or that failed, as failed,
+ * taken again later; one core can't read, or of a person's connection,
+ * as rejected. A page of which not every part is taken yet waits for the
+ * next take. Until no page is left, or `budget` is spent: what was
+ * applied is settled first.
+ */
+const applyBrainPages = async (
+  env: Env,
+  db: Database,
+  budget: Budget,
+  leaseId: string
+): Promise<void> => {
+  const connections = await brainConnections(db, budget);
+  spend(budget, 1);
+  await env.CONNECT.syncBrainSources(connections);
+  const named = new Set(connections);
+  for (;;) {
+    spend(budget, 1);
+    // oxlint-disable-next-line no-await-in-loop -- a take after each ack
+    const taken = await env.CONNECT.takeBrainPages();
+    const { pages, unreadable } = pagesOf(taken);
+    const done: string[] = [];
+    const failed: string[] = [];
+    let stopped: SyncStoppedError | undefined;
+    for (const page of pages) {
+      if (page.events.size < page.parts || stopped !== undefined) {
+        continue;
+      }
+      const ids = [...page.events.values()];
+      if (page.owner !== null) {
+        unreadable.push(...ids);
+        continue;
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        const applied = await applyTaken(env, db, budget, page, named, leaseId);
+        (applied ? done : failed).push(...ids);
+      } catch (error) {
+        if (error instanceof SyncStoppedError && error.why === "budget") {
+          stopped = error;
+          continue;
+        }
+        log.warn("brain.sync.page_failed", {
+          connectionId: page.connectionId,
+          errorName: errorName(error),
+        });
+        failed.push(...ids);
+      }
+    }
+    if (done.length + failed.length + unreadable.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- a take after each ack
+      await env.CONNECT.ackBrainPages({ done, failed, rejected: unreadable });
+    }
+    if (stopped !== undefined) {
+      throw stopped;
+    }
+    if (
+      done.length + failed.length + unreadable.length === 0 ||
+      taken.length < connectorEventsTakeMax
+    ) {
+      return;
+    }
+  }
+};
+
 /**
  * One run of native sync on core's clock: owed erasures first, then the
  * sources connect lists, then pages of the sources due, each claimed in
@@ -3160,6 +3776,7 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
     await refreshSources(env, db, budget);
     await dropErasedPlaces(db, budget, leaseId);
     await completeDroppedPlaces(env, db, budget, leaseId);
+    await applyBrainPages(env, db, budget, leaseId);
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one source at a time
       const claimed = await claimNext(db, budget, leaseId);
