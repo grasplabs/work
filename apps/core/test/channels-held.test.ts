@@ -3,7 +3,7 @@ import {
   codeSubjectSchema,
   heldContextSchema,
 } from "@grasp-os/shared/permissions";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -1664,6 +1664,97 @@ describe(
         waiting: 0,
         sent: 0,
       });
+    });
+  }
+);
+
+/**
+ * Connect as everything core reaches it by: its read of a held call
+ * (`heldCall`) kept until `release`, as one slow to answer is; every other
+ * call as it is. Connect again as it was at the test's end.
+ */
+const connectHoldingHeldCall = () => {
+  const read = { asked: 0, open: false };
+  const { CONNECT: connect } = env;
+  Reflect.set(
+    env,
+    "CONNECT",
+    new Proxy(connect, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        if (typeof value !== "function") {
+          return value;
+        }
+        return async (...args: unknown[]): Promise<unknown> => {
+          if (name === "heldCall") {
+            read.asked += 1;
+            while (!read.open) {
+              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+              await scheduler.wait(10);
+            }
+          }
+          return await Reflect.apply(value, target, args);
+        };
+      },
+    })
+  );
+  const release = () => {
+    read.open = true;
+    Reflect.set(env, "CONNECT", connect);
+  };
+  onTestFinished(release);
+  return { read, release };
+};
+
+describe(
+  "a Teams card of a change whose conversation restarted before it was posted",
+  setUpTime,
+  () => {
+    it("is posted by delivery's next try though the conversation, set up again, was still asking connect after the change as it tried: Cancel declines it, nothing is sent", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail } = await mailing((send) => [
+        saying("It waits for you.", send({ to: "ben@acme.test", subject })),
+        says("The mail was not sent."),
+      ]);
+      const { conversation } = person.teams;
+      const { letGo } = await throttles(conversation, subject);
+      const { settled } = await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await refusedIn(conversation, subject);
+      // Set up again after a restart, its step asks connect after the
+      // change, which answers only once the test lets it.
+      const { read, release } = connectHoldingHeldCall();
+      await restart(await conversationObject(person));
+      // A stub of its own: one to an object that restarted stays broken.
+      const object = await conversationObject(person);
+      await letGo();
+      // Delivery's next try, as its alarm comes, while connect still holds
+      // the read.
+      vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+      try {
+        vi.setSystemTime(Date.now() + 61_000);
+        await runDurableObjectAlarm(object);
+      } finally {
+        vi.useRealTimers();
+      }
+      const { asked } = read;
+      release();
+      await retriedUntil(object, async () => {
+        await expect(postedWith(conversation, subject)).resolves.toBeTruthy();
+      });
+      const card = await lastCard(conversation);
+      await post(
+        pressOn(person.teams, await pressFor(person, card), cancelAction)
+      );
+      await carriedOn(conversation, card, "The mail was not sent.");
+      await settled();
+
+      expect({
+        asked: asked > 0,
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ asked: true, waiting: 0, sent: 0 });
     });
   }
 );
