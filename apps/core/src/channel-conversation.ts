@@ -613,7 +613,8 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Posts the cards of the writes the turn holds (the turn of its latest
    * code run, which holds them) that no card of it showed yet, each marked
-   * shown once the platform took it. A write still waiting from before is
+   * shown once the platform took it; one it never will stops the turn. A
+   * write still waiting from before is
    * on the next turn's card again (`heldCards`), so it is never left
    * without one. A card warns of mail its writes were held after
    * (`ChatCodeRuns.mailed`), whichever turn's card it is.
@@ -647,8 +648,13 @@ export class ChannelConversation extends ConversationObject {
     );
     for (const { card, writes } of cards) {
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      await this.#sent(thread, card, locale, true);
-      // Refused too: the same card would be refused again.
+      if (!(await this.#sent(thread, card, locale, false))) {
+        // Never taken, and decided nowhere else: the turn stops, which
+        // declines it, and its end says something went wrong (`#giveUp`).
+        // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
+        await this.conversation.abort();
+        return;
+      }
       this.#write(() => {
         const shown = this.#heldShown(turn.turnId).filter((id) =>
           waiting.includes(id)

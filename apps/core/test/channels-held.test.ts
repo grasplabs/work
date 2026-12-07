@@ -1616,3 +1616,54 @@ describe(
     });
   }
 );
+
+describe(
+  "a Teams card of a change its step waits on that Teams never takes",
+  setUpTime,
+  () => {
+    it("stops the turn when Teams refuses the card of the change its step waits on for what it says: the change is declined, nothing is sent, and the thread says once that something went wrong", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail } = await mailing((send) => [
+        saying("It waits for you.", send({ to: "ben@acme.test", subject })),
+      ]);
+      const { conversation } = person.teams;
+      // Refused for what it says (400): the same card would be refused again.
+      await failsOnce(conversation, subject, 400);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await refusedIn(conversation, subject);
+      const object = await conversationObject(person);
+      const line = say("failed", "en");
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+          await expect(timesSaid(conversation, line)).resolves.toBeGreaterThan(
+            0
+          );
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const delivery = await deliverySettled(object);
+
+      expect({
+        delivery,
+        said: await timesSaid(conversation, line),
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        delivery: null,
+        said: 1,
+        shown: false,
+        waiting: 0,
+        sent: 0,
+      });
+    });
+  }
+);
