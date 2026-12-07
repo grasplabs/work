@@ -3316,6 +3316,19 @@ export interface ConnectApi
    */
   connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
+   * Whether connect would listen for event `type` on `part` of connection
+   * `connectionId` (null: all of it): the connection reports the type,
+   * and the type's events may come from that part, by connect's own rule
+   * of what each type reads (a mailbox, a drive). Core asks it as a
+   * trigger or an approval names a part, so neither is accepted where
+   * connect would never listen.
+   */
+  listensOn: (
+    connectionId: string,
+    type: string,
+    part: string | null
+  ) => Promise<boolean>;
+  /**
    * The connector events due for delivery: the oldest whose triggers
    * haven't started, at most `connectorEventsTakeMax`, then as many at
    * most whose routing core put off (`triggered`), each connection's

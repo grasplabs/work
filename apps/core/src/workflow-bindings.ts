@@ -345,8 +345,9 @@ const requireSourceServes = async (
  * serves a contract taking `types` from a connection: workflow `id`'s own
  * active grant on a connection that is connected and reports each type,
  * on a part of it exactly as the type has its events (the whole
- * connection, a part, or either), allowing the read action whose data
- * each type carries. What connect said, which it then listens by: the
+ * connection, a part, or either) and one connect listens on for it
+ * (`ConnectApi.listensOn`), allowing the read action whose data each type
+ * carries. What connect said, which it then listens by: the
  * personal connection's owner, and each type's read action.
  */
 const requireConnectionServes = async (
@@ -388,6 +389,14 @@ const requireConnectionServes = async (
     if (!allowed.includes(heard.action)) {
       throw invalid(
         `target.permissionId: The grant doesn't allow ${heard.action}, which reads what ${type} carries.`
+      );
+    }
+    // What part each type's events come from is connect's to say (a
+    // mailbox, a drive): one it would never listen on wakes no wait.
+    // oxlint-disable-next-line no-await-in-loop -- a contract takes a few types
+    if (!(await env.CONNECT.listensOn(held.objectId, type, held.resource))) {
+      throw invalid(
+        `target.permissionId: ${type} events don't come from the part of the connection the grant is on.`
       );
     }
     actions[type] = heard.action;

@@ -186,6 +186,13 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   it live, still hands it. A take handed
 //   is marked so (`handed_at`), and never let go after, so a later wait
 //   never takes it again, and a wait handed one event takes no other. A
+//   take holds its wait from the insert that makes it, while it is being
+//   handed too: no other event's take, live or kept, deletes it (a
+//   delivery still handing it would hand the wait a second event). One a
+//   hand-off left behind, core cut off past it, holds the wait for that
+//   event, handed as it is delivered again, or until the sweep deletes
+//   it a day on (`sweepEventWaits`), as long as connect keeps one it put
+//   off to deliver again. A
 //   wait refused for a reason that can't change (`waitRefusals`, its run
 //   ended) goes in the batch that audits its refusal, so no delivery
 //   tries it again; one refused for the event's own reason keeps waiting,
@@ -195,7 +202,7 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   `waitsPerDeliveryAgain` once a run took it, tried to or refused it.
 //   Waits that can never take it are passed over in the query that finds
 //   them: those handed it or refusing it, a wait holding another event
-//   (handed it, or a take of a kept one), and a run's other wait once one
+//   (handed it, or taking it), and a run's other wait once one
 //   of its waits took it. The rest go the untried first, then the least
 //   recently tried (`event_waits.tried_at`, marked when a hand-off comes
 //   to nothing it could keep, its run unreadable or not admitting the
@@ -1145,40 +1152,19 @@ const auditedIfFull = async (env: Env, origin: string): Promise<void> => {
 };
 
 /**
- * Deletes the take at `wait` of an event that isn't kept, other than
- * `except`, never handed: one left by a hand-off that never finished
- * (`handedLive` lets go of each it doesn't hand), which would otherwise
- * hold the wait from every event after it. A handed one holds the wait:
- * it took its event.
- */
-const unkeptTakesDeleted = (
-  db: DrizzleD1Database,
-  wait: { runId: string; step: string },
-  except?: string
-) =>
-  db.delete(keptEventTakes).where(
-    and(
-      eq(keptEventTakes.runId, wait.runId),
-      eq(keptEventTakes.step, wait.step),
-      except === undefined
-        ? undefined
-        : sql`${keptEventTakes.eventId} <> ${except}`,
-      isNull(keptEventTakes.handedAt),
-      sql`NOT EXISTS (SELECT 1 FROM ${keptEvents}
-          WHERE ${keptEvents.id} = ${keptEventTakes.eventId})`
-    )
-  );
-
-/**
  * Records that `wait` takes event `eventId` (kept or not), only while
  * `requires` holds, in the one conditional insert that records it, and
  * only if its run took it at no other wait and the wait took no other
  * kept event: `taken` when this wait has it (now, or from a try before),
  * `elsewhere` when its run or the wait took another, `denied` when
- * `requires` didn't hold. A take of an event that isn't kept holds the
- * wait only while it is handed (`handedLive` lets it go after): one a
- * hand-off that never finished left behind is deleted in the same batch,
- * so it never keeps the wait from the next event.
+ * `requires` didn't hold. Any take at the wait holds it from the insert
+ * that makes it (one take a wait, `kept_event_takes_wait`), one in flight
+ * too: a take of an event that isn't kept is let go once its hand-off
+ * comes to anything but handing it or trying again (`handedLive`), and
+ * one a hand-off that never finished left behind holds the wait until
+ * that event is delivered again and handed, or the sweep deletes it
+ * (`sweepEventWaits`). Never deleted for another event's take: its
+ * delivery may still be handing it, and the wait would take two.
  */
 const takes = async (
   env: Env,
@@ -1187,16 +1173,13 @@ const takes = async (
   requires: SQL
 ): Promise<"taken" | "elsewhere" | "denied"> => {
   const db = drizzle(env.DB);
-  await db.batch([
-    unkeptTakesDeleted(db, wait, eventId),
-    db
-      .insert(keptEventTakes)
-      .select(
-        sql`SELECT ${eventId}, ${wait.runId}, ${wait.step}, ${Date.now()}, NULL
-          WHERE ${requires}`
-      )
-      .onConflictDoNothing(),
-  ]);
+  await db
+    .insert(keptEventTakes)
+    .select(
+      sql`SELECT ${eventId}, ${wait.runId}, ${wait.step}, ${Date.now()}, NULL
+        WHERE ${requires}`
+    )
+    .onConflictDoNothing();
   const found = await db
     .select({ eventId: keptEventTakes.eventId, step: keptEventTakes.step })
     .from(keptEventTakes)
@@ -1354,10 +1337,10 @@ const handedLive = async (
   const outcome = await handed(env, run, wait, taken);
   if (!keeps) {
     // Handed, its take holds the wait (`handed_at`), so no other event is
-    // handed to it after; one to try again stays, unhanded, so the same
-    // delivery again tries this wait after those it never tried
-    // (`routeEvent`) and hands it again, until another event's take at
-    // the wait deletes it (`unkeptTakesDeleted`); otherwise it goes.
+    // handed to it after; one to try again stays, unhanded, holding the
+    // wait, so the same delivery again tries this wait after those it
+    // never tried (`routeEvent`) and hands it (`takes`); otherwise it
+    // goes.
     if (outcome !== "taken" && outcome !== "retry") {
       await released(env, event.same, wait.runId);
     }
@@ -1583,15 +1566,12 @@ const waitingFor = async (
             AND ${keptEventTakes.runId} = ${eventWaits.runId}
             AND (${keptEventTakes.handedAt} IS NOT NULL
               OR ${keptEventTakes.step} <> ${eventWaits.step}))`,
-        // A wait that holds another event: handed it, or took it kept
+        // A wait that holds another event, handed or being handed
         // (`takes`), so it takes this one never.
         sql`NOT EXISTS (SELECT 1 FROM ${keptEventTakes}
           WHERE ${keptEventTakes.runId} = ${eventWaits.runId}
             AND ${keptEventTakes.step} = ${eventWaits.step}
-            AND ${keptEventTakes.eventId} <> ${event.same}
-            AND (${keptEventTakes.handedAt} IS NOT NULL
-              OR EXISTS (SELECT 1 FROM ${keptEvents}
-                WHERE ${keptEvents.id} = ${keptEventTakes.eventId})))`,
+            AND ${keptEventTakes.eventId} <> ${event.same})`,
         // A wait that refused it, for a reason of its own (`refused`).
         notRefusedSql(
           event.same,
@@ -1898,7 +1878,9 @@ const claimsMax = claimTries + 64;
  * holding, its connection not stopped included: `takingSql`), recorded
  * in one conditional insert (`kept_event_takes`): the one it took already
  * if it did (a try of its step again, or handed live), so it takes at
- * most one; none when there is none. Other runs take it all the same.
+ * most one; none when there is none, or the wait holds an event it
+ * couldn't keep, a delivery handing it (`takes`). Other runs take it all
+ * the same.
  */
 const claimKept = async (
   env: Env,
@@ -1917,30 +1899,27 @@ const claimKept = async (
   if (typeof requires === "string") {
     return undefined;
   }
-  await db.batch([
-    unkeptTakesDeleted(db, { runId, step: wait.step }),
-    db
-      .insert(keptEventTakes)
-      .select(
-        sql`SELECT event.id, ${runId}, ${wait.step}, ${now}, NULL
-        FROM ${keptEvents} AS event
-        JOIN ${keptEventKeys} AS keyed ON keyed.event_id = event.id
-        WHERE event.origin = ${origin}
-          AND ${inList(sql`event.event_type`, types)}
-          AND keyed.match_hash = ${keyHash}
-          AND event.expires_at > ${now}
-          AND event.stamped_run IS NOT ${runId}
-          AND ${originLiveSql(origin)}
-          AND ${notRefusedSql(sql`event.id`, sql`${runId}`, sql`${wait.step}`)}
-          AND NOT ${inList(sql`event.id`, passed)}
-          AND ${requires}
-          AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes} AS taken
-            WHERE taken.event_id = event.id AND taken.run_id = ${runId})
-        ORDER BY event.received_at, event.id
-        LIMIT 1`
-      )
-      .onConflictDoNothing(),
-  ]);
+  await db
+    .insert(keptEventTakes)
+    .select(
+      sql`SELECT event.id, ${runId}, ${wait.step}, ${now}, NULL
+      FROM ${keptEvents} AS event
+      JOIN ${keptEventKeys} AS keyed ON keyed.event_id = event.id
+      WHERE event.origin = ${origin}
+        AND ${inList(sql`event.event_type`, types)}
+        AND keyed.match_hash = ${keyHash}
+        AND event.expires_at > ${now}
+        AND event.stamped_run IS NOT ${runId}
+        AND ${originLiveSql(origin)}
+        AND ${notRefusedSql(sql`event.id`, sql`${runId}`, sql`${wait.step}`)}
+        AND NOT ${inList(sql`event.id`, passed)}
+        AND ${requires}
+        AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes} AS taken
+          WHERE taken.event_id = event.id AND taken.run_id = ${runId})
+      ORDER BY event.received_at, event.id
+      LIMIT 1`
+    )
+    .onConflictDoNothing();
   const [claimed] = await db
     .select({ event: keptEvents })
     .from(keptEventTakes)

@@ -53,6 +53,7 @@ import type {
   SealedRunMemory,
 } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
@@ -1061,6 +1062,46 @@ describe(
         leftAfterSweep: 0,
         status: 202,
         full: keptPerSource,
+      });
+    });
+
+    it("hands a wait one of two events it can't keep that come at once", async () => {
+      const paying = await paymentWorkflow();
+      await keptRows(paying.source.id, keptPerSource, { fresh: true });
+      const runId = await waitingRun(paying, "INV-1");
+      const run = await callingRunOf(env, paying.workflow.id, runId);
+      if (run === undefined) {
+        throw new Error(`Run ${runId} isn't live`);
+      }
+      await enterMatchWait(
+        env,
+        {
+          run,
+          step: "awaitPaid",
+          binding: "payments",
+          types: [paid],
+          matchHash: await matchHashOf("/invoice", "INV-1"),
+        },
+        Date.now() + 3_600_000
+      );
+      // The second comes once the first's delivery took the wait for it
+      // and read that it did, before it hands it.
+      let second = 0;
+      const handing = interleaving(
+        { pattern: /^select .* from "kept_event_takes" where/u, bound: runId },
+        async () => {},
+        async () => {
+          second = await send(paying.source, invoice("INV-1"));
+        }
+      );
+      const first = await send(paying.source, invoice("INV-1"), {
+        coreEnv: handing,
+      });
+
+      expect({ first, second, inbox: await inboxOf(runId) }).toStrictEqual({
+        first: 202,
+        second: 202,
+        inbox: ["INV-1"],
       });
     });
 

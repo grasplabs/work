@@ -449,12 +449,20 @@ const listenedOf = (type: string): Listened | undefined => {
 };
 
 /**
+ * Whether `listened`'s sources may be `resource` of a connection (null:
+ * all of it): exactly as the type has its sources (the whole connection,
+ * a part, or either), a part only of the kind the type reads.
+ */
+const fitsSource = (listened: Listened, resource: string | null): boolean =>
+  resource === null
+    ? listened.resource !== "required"
+    : listened.resource !== "none" && listened.isSource(resource);
+
+/**
  * Whether `listener` may have connect listen on `connection` for its
  * type: one not disconnected, shared or its own, that reports the type;
  * where the listener's permission allows the type's own read action; and
- * on a part of the connection exactly as the type has its sources (the
- * whole connection, a part, or either), a part only of the kind the type
- * reads.
+ * on a part of the connection its sources may be (`fitsSource`).
  */
 const mayListen = (
   listener: EventListener,
@@ -467,9 +475,7 @@ const mayListen = (
     connection.ownerUserId === listener.owner) &&
   listened.reports(connection) &&
   listener.action === listened.action &&
-  (listener.resource === null
-    ? listened.resource !== "required"
-    : listened.resource !== "none" && listened.isSource(listener.resource));
+  fitsSource(listened, listener.resource);
 
 /**
  * `column IN (...ids)`, the IDs bound as one JSON parameter however many
@@ -523,6 +529,38 @@ export const connectionEvents = async (
           ]
         : [];
     }
+  );
+};
+
+/**
+ * Whether connect would listen for `type` on `part` of connection
+ * `connectionId` (null: all of it), as a listener there that it allows
+ * otherwise (`ConnectApi.listensOn`): the connection reports the type, and
+ * its sources may be that part (`fitsSource`, as `mayListen` asks). False
+ * for anything connect doesn't know.
+ */
+export const listensOn = async (
+  env: Env,
+  connectionId: unknown,
+  type: unknown,
+  part: unknown
+): Promise<boolean> => {
+  const id = connectionIdSchema.safeParse(connectionId);
+  if (
+    !id.success ||
+    typeof type !== "string" ||
+    (part !== null && typeof part !== "string")
+  ) {
+    return false;
+  }
+  const listened = listenedOf(type);
+  const found = await connectionsOf(env.DB, [id.data]);
+  const connection = found.get(id.data);
+  return (
+    listened !== undefined &&
+    connection !== undefined &&
+    listened.reports(connection) &&
+    fitsSource(listened, part)
   );
 };
 

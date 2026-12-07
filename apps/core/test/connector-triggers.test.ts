@@ -797,6 +797,33 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
+  it("refuse a part of a connection its event never comes from", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    // A trigger on new files in `part` of the connection.
+    const onFilesIn = async (part: string) =>
+      await outcome(
+        createTriggerResource(env, admin, {
+          kind: "connector",
+          workflowId: workflow.id,
+          config: {
+            connection: { connectionId: shared, resource: part },
+            event: "m365.file.created",
+            input: mapping,
+          },
+        })
+      );
+
+    expect({
+      aMailbox: await onFilesIn("mailbox-ben"),
+      aDrive: await onFilesIn("b!drive-ben"),
+    }).toStrictEqual({
+      aMailbox: "workflow.resource_invalid",
+      aDrive: "ok",
+    });
+  });
+
   it("say a trigger no longer hears once its connection reports its event otherwise, never when connect can't say", async () => {
     const admin = await person("admin");
     const workflow = await filing(admin);

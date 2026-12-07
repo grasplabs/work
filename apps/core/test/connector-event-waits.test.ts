@@ -73,6 +73,7 @@ import {
   outboxOf,
   ownOutbox,
 } from "./connector-outbox.ts";
+import type { Settlement } from "./connector-outbox.ts";
 import { countingQueries } from "./counting-queries.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdp } from "./idp.ts";
@@ -420,14 +421,15 @@ const reachesWait = async (
   { workflow }: MailWorkflow,
   runId: string,
   conversation: string,
-  step = "awaitMail"
+  step = "awaitMail",
+  on: Env = env
 ): Promise<void> => {
   const run = await callingRunOf(env, workflow.id, runId);
   if (run === undefined) {
     throw new Error(`Run ${runId} isn't live`);
   }
   await enterMatchWait(
-    env,
+    on,
     {
       run,
       step,
@@ -477,6 +479,34 @@ const keptCount = async (connectionId: string): Promise<number> => {
     .bind(`connection:${JSON.stringify([connectionId, null])}`)
     .first<{ count: number }>();
   return row?.count ?? 0;
+};
+
+/**
+ * `count` more kept events of connection `connectionId`'s whole account,
+ * of `owner`'s if given, as many deliveries would leave them.
+ */
+const keptRowsOf = async (
+  connectionId: string,
+  count: number,
+  owner: string | null = null
+): Promise<void> => {
+  await env.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO kept_events (id, origin, event_type, data, received_at, expires_at, action, owner_id)
+      SELECT ? || i, ?, ?, CASE WHEN ? IS NULL THEN '{}' END, ?, ?, ?, ? FROM n`
+  )
+    .bind(
+      count,
+      `filler-${unique()}-`,
+      `connection:${JSON.stringify([connectionId, null])}`,
+      received,
+      owner,
+      Date.now(),
+      Date.now() + 3_600_000,
+      readAction,
+      owner
+    )
+    .run();
 };
 
 /** The `field` of each audit event of `action` on `target`. */
@@ -949,7 +979,7 @@ describe("waits on a connection's events", () => {
     }).toStrictEqual({ early: [], another: ["conv-1"], looping: [] });
   });
 
-  it("hands the next event it couldn't keep to a wait whose hand-off was cut off past its take, and the cut-off one delivered again to it no more: one wait, one event", async () => {
+  it("keeps a wait whose hand-off was cut off past its take for the cut-off event, handed it as it is delivered again, never the next one it couldn't keep: one wait, one event", async () => {
     const admin = await person("admin");
     const mailing = await mailWorkflow(admin, await connection());
     const origin = `connection:${JSON.stringify([mailing.connectionId, null])}`;
@@ -989,8 +1019,49 @@ describe("waits on a connection's events", () => {
 
     expect({ broken, next, again: await inboxOf(runId) }).toStrictEqual({
       broken: "triggered",
-      next: ["conv-1"],
+      next: [],
       again: ["conv-1"],
+    });
+  });
+
+  it("hands a wait one event when it claims a kept one while a delivery of one it couldn't keep is handing it that one", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    // Kept before the connection filled: the wait's to claim.
+    await delivered(mail(mailing.connectionId, "conv-1"));
+    await keptRowsOf(mailing.connectionId, keptPerSource);
+    const runId = await waitingRun(mailing, "conv-1");
+    const took = Promise.withResolvers<null>();
+    const claimed = Promise.withResolvers<null>();
+    // A mail it can't keep comes as the wait is registered: its delivery
+    // takes the wait for it and reads that it did, and the wait claims
+    // what was kept before that delivery hands it its mail.
+    const handing = interleaving(
+      { pattern: /^select .* from "kept_event_takes" where/u, bound: runId },
+      async () => {},
+      async () => {
+        took.resolve(null);
+        await claimed.promise;
+      }
+    );
+    let delivering: Promise<Settlement> | undefined;
+    const registering = interleaving(
+      { pattern: /^insert into "event_waits"/u, bound: runId },
+      async () => {},
+      async () => {
+        delivering = delivered(mail(mailing.connectionId, "conv-1"), {
+          on: handing,
+        });
+        await took.promise;
+      }
+    );
+    await reachesWait(mailing, runId, "conv-1", "awaitMail", registering);
+    claimed.resolve(null);
+    const settled = await delivering;
+
+    expect({ settled, inbox: await inboxOf(runId) }).toStrictEqual({
+      settled: "done",
+      inbox: ["conv-1"],
     });
   });
 
@@ -1042,34 +1113,6 @@ const payloadIn = async (
   await workspace(env, personalWorkspaceId(owner.userId)).keptEventPayload(
     await keptIdOf(connectionId, eventId)
   );
-
-/**
- * `count` more kept events of connection `connectionId`'s whole account,
- * of `owner`'s if given, as many deliveries would leave them.
- */
-const keptRowsOf = async (
-  connectionId: string,
-  count: number,
-  owner: string | null = null
-): Promise<void> => {
-  await env.DB.prepare(
-    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-      INSERT INTO kept_events (id, origin, event_type, data, received_at, expires_at, action, owner_id)
-      SELECT ? || i, ?, ?, CASE WHEN ? IS NULL THEN '{}' END, ?, ?, ?, ? FROM n`
-  )
-    .bind(
-      count,
-      `filler-${unique()}-`,
-      `connection:${JSON.stringify([connectionId, null])}`,
-      received,
-      owner,
-      Date.now(),
-      Date.now() + 3_600_000,
-      readAction,
-      owner
-    )
-    .run();
-};
 
 describe("what a connection's kept events are", () => {
   const idp = mockIdp();
@@ -1925,9 +1968,10 @@ describe("approving a wait on a connection's events", () => {
   /** What approving `target` for a fresh mail workflow of `admin`'s is refused with. */
   const approving = async (
     admin: Identity,
-    target: (workflowId: string) => unknown
+    target: (workflowId: string) => unknown,
+    contract?: string
   ): Promise<unknown> => {
-    const contract = await mailContract(admin);
+    const taking = contract ?? (await mailContract(admin));
     const workflow = await createWorkflowResource(
       env,
       admin,
@@ -1939,7 +1983,7 @@ describe("approving a wait on a connection's events", () => {
       workflow.id,
       JSON.stringify({
         $schema: workflowSchemaUrl,
-        permissions: { events: { mail: { contract } } },
+        permissions: { events: { mail: { contract: taking } } },
         steps: [],
       })
     );
@@ -1954,16 +1998,21 @@ describe("approving a wait on a connection's events", () => {
     );
   };
 
-  /** The workflow's grant on `connectionId`, allowing `actions`. */
+  /** The workflow's grant on `connectionId` (its part `resource`, if given), allowing `actions`. */
   const grantOn = async (
     admin: Identity,
     workflowId: string,
     connectionId: string,
-    actions = [readAction]
+    actions = [readAction],
+    resource?: string
   ) =>
     await granted(admin, {
       subject: { type: "workflow", workflowId },
-      object: { type: "connection", connectionId },
+      object: {
+        type: "connection",
+        connectionId,
+        ...(resource === undefined ? {} : { resource }),
+      },
       actions,
     });
 
@@ -2009,6 +2058,42 @@ describe("approving a wait on a connection's events", () => {
       source: "workflow.binding_invalid",
       none: "workflow.binding_invalid",
       reading: "fulfilled",
+    });
+  });
+
+  it("refuses a grant on a part of the connection its events never come from", async () => {
+    const admin = await person("admin");
+    const shared = await connection();
+    const files = `files-${unique()}`;
+    await publishCatalogContract(env, admin, {
+      key: files,
+      kind: "event",
+      events: {
+        "m365.file.created": {
+          data: JSON.stringify(v.object({ name: v.string() }).descriptor),
+          browser: false,
+          ingress: "connector",
+        },
+      },
+    });
+    // On `part` of the connection, allowing the read new files carry.
+    const onPart = (part: string) => async (id: string) => ({
+      kind: "event",
+      permissionId: await grantOn(
+        admin,
+        id,
+        shared,
+        ["drives.items.children.list"],
+        part
+      ),
+    });
+
+    expect({
+      aMailbox: await approving(admin, onPart("inbox"), files),
+      aDrive: await approving(admin, onPart("b!drive-1"), files),
+    }).toStrictEqual({
+      aMailbox: "workflow.binding_invalid",
+      aDrive: "fulfilled",
     });
   });
 
