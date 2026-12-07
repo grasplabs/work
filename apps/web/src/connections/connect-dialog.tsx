@@ -874,7 +874,10 @@ const NativeConnect = ({
           onStart={() => {
             void start();
           }}
-          retries={!withKey}
+          // A key, or the company's client, is made into something of its
+          // own by the start: tried again while the first is under way, it
+          // would be turned down as a change the first one made.
+          retries={!withKey && !entered.needed}
         >
           {withKey ? t`Connect ${app}` : t`Sign in to ${app}`}
         </MainAction>
