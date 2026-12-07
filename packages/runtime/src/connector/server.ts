@@ -34,6 +34,7 @@ import {
   providerReasonIn,
   stampMetaKey,
   stampPattern,
+  syncContentMethod,
   syncMethod,
   syncPlacesMethod,
 } from "./protocol.ts";
@@ -245,6 +246,11 @@ export interface ServedEvent {
   readonly description: JsonObject;
   /** Polls it with an `events/poll` request's params, as connect sent them. */
   poll: (params: JsonObject) => Promise<PollAnswer>;
+  /**
+   * A sync of Brain items' read of content, with a `syncContentMethod`
+   * request's params, as connect sent them: none for any other.
+   */
+  readonly content?: (params: JsonObject) => Promise<PollAnswer>;
 }
 
 /** What connect sends beside a call's input, in its `_meta`. */
@@ -642,6 +648,36 @@ export const serveConnector = (
     return refusal(id, code, message, data);
   };
 
+  /** Answers `syncContentMethod`: a sync of Brain items' content. */
+  const respondWithPlaces = async (
+    id: Id,
+    params: JsonObject
+  ): Promise<Response> => {
+    const found = syncOf(params);
+    if (found === undefined || found.manifest.places === "own") {
+      return refusal(id, invalidParams, "No such sync with places");
+    }
+    return answer(id, await found.places(params));
+  };
+
+  const respondWithContent = async (
+    id: Id,
+    params: JsonObject
+  ): Promise<Response> => {
+    const { name } = params;
+    const content =
+      typeof name === "string" ? events.get(name)?.content : undefined;
+    if (content === undefined) {
+      return refusal(id, eventErrorCodes.notFound, "No such sync of content");
+    }
+    const read = await content(params);
+    if ("result" in read) {
+      return answer(id, read.result);
+    }
+    const { code, message, data } = read.error;
+    return refusal(id, code, message, data);
+  };
+
   /** Answers `declarationMethod` with what it declares, if it is declared. */
   const respondWithShapes = (id: Id): Response =>
     shapes === undefined
@@ -726,12 +762,11 @@ export const serveConnector = (
       case eventsPollMethod: {
         return await respondToEvents(id, method, params);
       }
+      case syncContentMethod: {
+        return await respondWithContent(id, params);
+      }
       case syncPlacesMethod: {
-        const found = syncOf(params);
-        if (found === undefined || found.manifest.places === "own") {
-          return refusal(id, invalidParams, "No such sync with places");
-        }
-        return answer(id, await found.places(params));
+        return await respondWithPlaces(id, params);
       }
       default: {
         return refusal(id, methodNotFound, "No such method");

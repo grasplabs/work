@@ -3,7 +3,6 @@ import {
   syncContentSchema,
   syncCursorSchema,
   syncItemKindSchema,
-  syncItemLimits,
   syncItemSchema,
   syncPageSchema,
   syncPlacesSchema,
@@ -18,11 +17,11 @@ import type {
   SyncPlaces,
   SyncReader,
 } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
-import { maxContentBytes } from "./content.ts";
+import { syncPageLimits } from "./event.ts";
 import {
-  connectorIsolateRequests,
   syncManifestSchema,
   syncNameSchema,
   syncParamsSchema,
@@ -66,28 +65,6 @@ export const syncFailureSchema = z.strictObject({
   reason: z.string().regex(providerReason).optional(),
 });
 export type SyncFailure = z.infer<typeof syncFailureSchema>;
-
-/**
- * What one page may take, so it fits what connect gives a connector's
- * isolate and reads of its answer:
- *
- * - `requests`: every request a connector's isolate may send
- *   (`connectorIsolateRequests`, which connect's isolate is loaded with).
- *   Nothing else in a sync's isolate sends any.
- * - `contentBytes`: its items' content together, as JSON, the same bound a
- *   tool's file read has (`maxContentBytes`, half of the 16 MiB connect
- *   reads, for the rest of the page). A file larger than a tool reads
- *   (`maxReadBytes`) comes without content.
- * - `millis`: how long after it started a page stops taking more, half of
- *   the 30 s connect waits for a connector's answer (`callTimeoutMs`), the
- *   rest for loading the isolate and answering. A request still under way
- *   then is given up, so a page always answers in time with what it has.
- */
-export const syncPageLimits = {
-  requests: connectorIsolateRequests,
-  contentBytes: maxContentBytes,
-  millis: 15_000,
-} as const;
 
 /** A connector's answer to `syncMethod`: a page, or why there is none. */
 export const syncResultSchema = z.union([

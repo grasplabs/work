@@ -17,6 +17,13 @@ export {
 } from "@grasp-os/shared/poll-limits";
 
 /**
+ * Requests a connector's isolate may send per call, every one through
+ * connect's egress: the limit connect loads each isolate with
+ * (connect's connector-isolate.ts).
+ */
+export const connectorIsolateRequests = 50;
+
+/**
  * Tool `_meta` key: the name of the one input property that selects the
  * resource (a mailbox, a calendar) a call of the tool acts on.
  */
@@ -355,6 +362,21 @@ export const syncModeMetaKey = "grasp-os/sync-mode";
 export const syncModes = ["listing", "changes"] as const;
 
 /**
+ * The JSON-RPC method connect asks a sync of Brain items (event.ts
+ * `brainItem`) for the content of records it listed by: params `name` (the
+ * sync), `arguments` (its place, as a poll's), and `ids`. Only a sync that
+ * declares `content` answers it.
+ */
+export const syncContentMethod = "grasp-os/sync-content";
+
+/**
+ * The path parameter a sync of Brain items' content route names an item
+ * by (`{item}`), which connect's egress holds to the IDs a content read
+ * asks for.
+ */
+export const contentItemParameter = "item";
+
+/**
  * Most bytes (UTF-8) of an event's cursor, and of a sync's checkpoint,
  * which goes as its cursor: room for a serialised position. Opaque to
  * everyone but its connector, which reads it back on the next poll.
@@ -441,12 +463,13 @@ const isValueAllowed = (
  * takes one non-empty value that decodes to plain text: no path of its own
  * (`..`, a slash), nothing a server could read as a delimiter, and no
  * percent sign to decode again. Where `values` names a parameter, its
- * value must decode to exactly that (the resource a capability names).
+ * value must decode to exactly that (the resource a capability names),
+ * or to one of its values (the items a content read asks for).
  */
 export const pathMatches = (
   template: string,
   pathname: string,
-  values: Readonly<Record<string, string>> = {}
+  values: Readonly<Record<string, string | readonly string[]>> = {}
 ): boolean => {
   const expected = template.split("/");
   const actual = pathname.split("/");
@@ -473,7 +496,10 @@ export const pathMatches = (
       return (
         decoded !== undefined &&
         isValueAllowed(decoded, prefix, suffix) &&
-        (bound === undefined || decoded === bound)
+        (bound === undefined ||
+          (typeof bound === "string"
+            ? decoded === bound
+            : bound.includes(decoded)))
       );
     })
   );
