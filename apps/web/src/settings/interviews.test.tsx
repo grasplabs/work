@@ -518,7 +518,7 @@ describe("Settings › Interviews", () => {
     }).toStrictEqual({ failed: true, counted: true });
   });
 
-  it("says where the interviews stand: who talked, the day, the close and how near Grasp's go is", async () => {
+  it("says where the interviews stand: who talked, the day and the close, and nothing of a go", async () => {
     await shown(fakeOf());
     const text = pageText();
 
@@ -527,8 +527,8 @@ describe("Settings › Interviews", () => {
       leads: text.includes("Team leads talked2 of 3"),
       day: text.includes("Day3 of 5"),
       closes: text.includes("Closes Nov 27, 2026"),
-      known: text.includes("Grasp knows75%"),
-      go: text.includes("Grasp opens from 80%"),
+      known: text.includes("Grasp knows"),
+      go: text.includes("Grasp opens from"),
       bars: [...document.querySelectorAll('[role="progressbar"]')]
         .map((bar) => bar.getAttribute("aria-label"))
         .filter(
@@ -539,9 +539,9 @@ describe("Settings › Interviews", () => {
       leads: true,
       day: true,
       closes: true,
-      known: true,
-      go: true,
-      bars: ["Colleagues talked", "Grasp knows"],
+      known: false,
+      go: false,
+      bars: ["Colleagues talked"],
     });
   });
 
@@ -1046,7 +1046,7 @@ describe("Settings › Interviews", () => {
     }).toStrictEqual({ all: ["Ada Lund"], calm: true, table: null });
   });
 
-  it("shows the plan's facts and the way to the campaign page", async () => {
+  it("shows the plan's facts, and no way to a campaign page", async () => {
     await shown(fakeOf());
     const activity = groupText("Activity");
 
@@ -1055,13 +1055,13 @@ describe("Settings › Interviews", () => {
       last: activity.includes("Last dayNov 27, 2026"),
       links: activity.includes("LinksEmailed by Grasp, from mail.grasp.test"),
       reminder: activity.includes("Grasp’s reminderOnce, after 3 working days"),
-      way: found("a", "Open the campaign page").getAttribute("href"),
+      way: document.querySelector('a[href*="step=listening"]'),
     }).toStrictEqual({
       first: true,
       last: true,
       links: true,
       reminder: true,
-      way: "/setup?step=listening",
+      way: null,
     });
   });
 

@@ -152,10 +152,10 @@ export interface SharePoint {
   /** How many of the next delta reads Graph rate limits (429). */
   throttledDeltas: number;
   /**
-   * How Graph answers a delta token it no longer knows, by token: a 410
-   * naming `resyncChangesApplyDifferences` where unset.
+   * How Graph answers a delta token it no longer knows, by token: its
+   * status, and its error page, or no body at all without one.
    */
-  gone: Record<string, { status: number; error: Record<string, unknown> }>;
+  gone: Record<string, { status: number; error?: Record<string, unknown> }>;
 }
 
 export const sharePoint: SharePoint = {
@@ -294,7 +294,9 @@ const deltaPage = (driveId: string, url: URL): Response => {
   const token = url.searchParams.get("token") ?? "";
   const gone = sharePoint.gone[token];
   if (gone !== undefined) {
-    return Response.json({ error: gone.error }, { status: gone.status });
+    return gone.error === undefined
+      ? new Response(null, { status: gone.status })
+      : Response.json({ error: gone.error }, { status: gone.status });
   }
   const at = sharePoint.feeds[driveId]?.[token];
   if (at === undefined) {

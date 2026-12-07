@@ -147,6 +147,14 @@ import { pausedWait } from "./tokens.ts";
 //   characters. Its changes go as parts, each within that by
 //   construction (a record is at most 16 KiB), in the page's order, in
 //   one batch, and the index commits the page once.
+// - A part larger than a run's input may be. A trigger's run gets what
+//   its mapping takes of a part, and a run's input is at most 128 KiB of
+//   UTF-8 (core's `functionArgsBytes`): a start past it is refused for
+//   good, and the part's records are lost to that trigger. Within 64 Ki
+//   characters, a part of text outside ASCII is up to some 192 KiB of
+//   UTF-8, so parts are cut by their UTF-8 bytes, at most
+//   `maxEventPayloadLength` of them: never more characters than bytes, so
+//   within what core takes of an event too, and half a run's input.
 // - A listing that goes round, its checkpoints coming back: the index
 //   refuses the page (`cycle`), and the source fails at once.
 // - A listing whose page keeps failing: once its source failed
@@ -185,30 +193,36 @@ import { pausedWait } from "./tokens.ts";
 //   is another event). Staged only by a read whose lease ends no sooner
 //   than the one that staged the page staged now, as a records page.
 
-/**
- * The most characters of a part's JSON around its records and IDs: the
- * widest sequence, and part numbers no wider than a page's records and
- * IDs, as each part holds one at least.
- */
-const partBaseLength = JSON.stringify({
-  sequence: Number.MAX_SAFE_INTEGER,
-  part: 2 * maxPollEvents,
-  parts: 2 * maxPollEvents,
-  records: [],
-  deleted: [],
-}).length;
+/** The bytes of `text` as UTF-8: what a part is measured in. */
+const utf8Length = (text: string): number =>
+  new TextEncoder().encode(text).byteLength;
 
 /**
- * The most characters a record takes in a part, with its comma: its JSON
- * is at most `maxEventDataBytes` of UTF-8 (the runtime's check), and no
- * character of JSON takes fewer bytes than the UTF-16 units it counts.
+ * The most bytes of a part's JSON around its records and IDs: the widest
+ * sequence, and part numbers no wider than a page's records and IDs, as
+ * each part holds one at least. All ASCII.
+ */
+const partBaseLength = utf8Length(
+  JSON.stringify({
+    sequence: Number.MAX_SAFE_INTEGER,
+    part: 2 * maxPollEvents,
+    parts: 2 * maxPollEvents,
+    records: [],
+    deleted: [],
+  })
+);
+
+/**
+ * The most bytes a record takes in a part, with its comma: its JSON is at
+ * most `maxEventDataBytes` of UTF-8 (the runtime's check).
  */
 const recordLengthMax = maxEventDataBytes + 1;
 
 /**
- * The most characters a deleted ID takes in a part: at most
- * `maxEventIdLength` UTF-16 units, each escaped at worst as six (a
- * control character's `\u` and four digits), its quotes and its comma.
+ * The most bytes a deleted ID takes in a part: at most `maxEventIdLength`
+ * UTF-16 units, each at worst six bytes of JSON (a control character's
+ * `\u` and four digits; any other unit takes three at most), its quotes
+ * and its comma.
  */
 const idLengthMax = 6 * maxEventIdLength + 3;
 
@@ -343,15 +357,15 @@ export const syncPositionOf = async (
 
 /**
  * `changes` as the payloads of one page, `sequence`: as many parts as keep
- * each within `maxEventPayloadLength` as JSON, each record and ID in one
- * of them, in order, each checked as core reads it.
+ * each within `maxEventPayloadLength` bytes of UTF-8 JSON, each record and
+ * ID in one of them, in order, each checked as core reads it.
  */
 const partsOf = (
   sequence: number,
   changes: Pick<RecordsChanged, "records" | "deleted">
 ): RecordsChanged[] => {
   // Each part is at most its base and its records' and IDs' JSON, a
-  // comma each.
+  // comma each, all counted in bytes.
   let current: Pick<RecordsChanged, "records" | "deleted"> = {
     records: [],
     deleted: [],
@@ -360,7 +374,7 @@ const partsOf = (
   let length = partBaseLength;
   /** The part `item` goes in: the last, or a new one where it wouldn't fit. */
   const partFor = (item: Json): typeof current => {
-    const size = JSON.stringify(item).length + 1;
+    const size = utf8Length(JSON.stringify(item)) + 1;
     if (
       length + size > maxEventPayloadLength &&
       current.records.length + current.deleted.length > 0
@@ -731,8 +745,17 @@ export const pageOfEvent = (eventId: string): string =>
 //   begun. A connector made from a URL declares none.
 // - A read reaching past the sync: the isolate's egress lets through only
 //   the read action's routes, the sync's own and its content routes, the
-//   read action's resource bound to the place and `{item}` to the IDs
-//   read (`contentServer`).
+//   read action's resource bound to the place where a route names it
+//   (where none does, the connector's code alone holds it there, as the
+//   runtime's `ownRouteProblem` says), `{item}` in those routes to the
+//   IDs read, and a content route's `{item}` and the parts of an ID
+//   (`content.itemId`) bound together to one ID read, never one ID's part
+//   with another's, nor a part of no ID read (`contentServer`).
+// - A free parameter reaching past the item: only the one the sync
+//   declares (`content.free`), as a content route's last segment, under
+//   parameters all bound to one ID read: a child of that item, such as an
+//   attachment of a message read (Gmail's, whose ID changes on every
+//   read), never under the place alone, nor a container.
 // - A read past a page's bounds: at most `syncPageLimits.requests` IDs,
 //   each once, or the request is refused whole; the answer checked again
 //   as outside input (`syncContentResultSchemaOf`: only the IDs read, each

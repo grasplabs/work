@@ -6,6 +6,7 @@ import {
   duration,
   font,
   media,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -63,6 +64,13 @@ const styles = stylex.create({
   },
   // The header's controls: one quiet family, one gap.
   end: { display: "flex", alignItems: "center", gap: space["1"] },
+  // Over the texture, the mark and the controls stand on a soft patch of the page's own ground, so
+  // no dot lies behind them and their words keep their contrast, the red of an alarm too.
+  clear: {
+    borderRadius: radius.full,
+    backgroundColor: colors.background,
+    boxShadow: `0 0 ${space["4"]} ${space["3"]} ${colors.background}`,
+  },
   tool: { display: "inline-flex" },
   // The website's mark, as the sign-in page has it.
   brand: {
@@ -84,22 +92,19 @@ const styles = stylex.create({
     gridRow: "2",
     height: { default: "6rem", [media.sm]: "8rem" },
   },
-  // Damsko's calm dither, as the page header's banner draws it: mint light from the top, seen
-  // through the system's one pixel (a 2px square in every 3px), at the banner's faint strength, on
-  // the page's own ground. Decoration: hidden from assistive tech, never moves, not drawn in forced
-  // colours.
+  // The calm dither: mint light falling from the top, seen through the system's one pixel (a 2px
+  // square in every 3px), at the texture's faint strength, on the ground under it. Decoration:
+  // hidden from assistive tech, never moves, not drawn in forced colours.
   texture: {
     position: "absolute",
     inset: 0,
     zIndex: -1,
     pointerEvents: "none",
     opacity: size.textureStrength,
-    // Through the pixel, and away from the header's mark and its controls at either end: its dots
-    // never lie behind anything there (Ruben: never through a component).
-    maskImage: `${pixel.mask}, linear-gradient(to right, transparent 96px, black 220px, black calc(100% - 460px), transparent calc(100% - 320px))`,
-    maskSize: "3px 3px, 100% 100%",
-    maskRepeat: "repeat, no-repeat",
-    maskComposite: "intersect",
+    // Through the pixel, edge to edge, the same at every width: the header's on a phone as on a
+    // desktop, and the suggested time's on its card.
+    maskImage: pixel.mask,
+    maskSize: "3px 3px",
     display: { default: "block", [media.forcedColors]: "none" },
     backgroundImage: `linear-gradient(to bottom, ${colors.mint}, transparent 95%)`,
   },
@@ -126,8 +131,13 @@ const styles = stylex.create({
     position: "relative",
     zIndex: 2,
   },
-  // Over a surface rather than behind it: above its fill, never catching a press.
-  over: { zIndex: 1 },
+  // On a surface (an Item): over its fill, under its words, in its own corner. Painted in the
+  // surface's order rather than behind it, so the words that follow it must stand above it.
+  onSurface: {
+    zIndex: "auto",
+    borderRadius: "inherit",
+    cornerShape: "inherit",
+  },
   main: {
     position: "relative",
     display: "flex",
@@ -181,9 +191,16 @@ const Appearance = () => {
   );
 };
 
-/** The calm dither laid over a surface (the suggested reminder time): the header's touch, nothing new. */
+/**
+ * The calm dither on a surface (the suggested reminder time): the header's touch, nothing new.
+ * Its surface's first child, in its corner, over its fill. The words after it need a layer of their
+ * own to stand above it: on an Item, its ItemContent's `zIndex: 0` (start.tsx).
+ */
 export const DitherOver = () => (
-  <span aria-hidden="true" {...stylex.props(styles.texture, styles.over)} />
+  <span
+    aria-hidden="true"
+    {...stylex.props(styles.texture, styles.onSurface)}
+  />
 );
 
 /**
@@ -221,10 +238,12 @@ export const Frame = ({
       </div>
       <header {...stylex.props(styles.header)}>
         {/* Grasp's mark alone: "Grasp" is its name. */}
-        <span {...stylex.props(styles.brand)}>
+        <span
+          {...stylex.props(styles.brand, pose === undefined && styles.clear)}
+        >
           <Icon icon={GraspLogo} label="Grasp" />
         </span>
-        <div {...stylex.props(styles.end)}>
+        <div {...stylex.props(styles.end, pose === undefined && styles.clear)}>
           {/* Its own box, so the guide's light can find it (guide.tsx). */}
           {language ? (
             <span data-guide="language" {...stylex.props(styles.tool)}>

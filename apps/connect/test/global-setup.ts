@@ -206,7 +206,9 @@ const withSuiteDeals = (file: string): void => {
   if (deals === undefined) {
     throw new Error("The sample-deals connector wasn't built");
   }
-  const { signIn, ...manifest } = deals.manifest;
+  // It signs in as the suite does, through Microsoft's connections: not
+  // with the key the sample CRM takes.
+  const { signIn: _ownSignIn, ...manifest } = deals.manifest;
   built.push({
     manifest: {
       ...manifest,

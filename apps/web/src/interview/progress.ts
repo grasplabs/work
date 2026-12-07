@@ -109,6 +109,9 @@ export const ticked = (
   };
 };
 
+/** The interview's one budget, in minutes, said the same everywhere. */
+export const budgetMinutes = 20;
+
 /** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
 const mostMinutes = 240;
 

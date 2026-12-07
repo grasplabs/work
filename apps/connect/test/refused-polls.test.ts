@@ -1,5 +1,4 @@
 import type { CompanyToolClass, EventListener } from "@grasp-os/shared/connect";
-import { connectErrors } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -12,6 +11,7 @@ import {
   auditEvents,
   classesNow,
   connectAccount,
+  outcome,
   ownAccount,
   someone,
 } from "./connect.ts";
@@ -109,7 +109,10 @@ const connected = async (scopes: readonly string[]) => {
 type Connected = Awaited<ReturnType<typeof connected>>;
 
 /** A trigger of the connection's person on pipeline `pipeline`'s deals, a sync. */
-const dealsSync = ({ id, person }: Connected, pipeline = "1"): EventListener => ({
+const dealsSync = (
+  { id, person }: Connected,
+  pipeline = "1"
+): EventListener => ({
   type: `${suiteDeals}/pipeline.deals`,
   connection: id,
   resource: pipeline,
@@ -279,12 +282,7 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
     refusing = false;
     const connection = await connected(readOwn);
     const listeners = [dealsSync(connection)];
-    const refusal = await exports.default
-      .syncEventSources(listeners)
-      .then(
-        () => "taken",
-        (error: unknown) => connectErrors.codeOf(error) ?? String(error)
-      );
+    const refusal = await outcome(exports.default.syncEventSources(listeners));
     await sync(listeners);
 
     expect({

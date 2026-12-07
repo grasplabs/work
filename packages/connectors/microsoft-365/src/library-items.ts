@@ -16,7 +16,16 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { drive, graphHost, nextOf, positionOf } from "./graph.ts";
+import {
+  codeOf,
+  driveContent,
+  itemId,
+  requestsPerRead,
+  restart,
+  tokenOf,
+} from "./drive-delta.ts";
+import type { DriveFiles } from "./drive-delta.ts";
+import { drive, nextOf, positionOf } from "./graph.ts";
 
 // A shared connection's picked SharePoint document libraries, as the
 // Brain's items (GRA-1759): each library an admin picked is a place, read
@@ -68,10 +77,11 @@ import { drive, graphHost, nextOf, positionOf } from "./graph.ts";
 // mirrored, so none are read (sparing SharePoint's 5 resource units a
 // permissions call costs), and every item's readers are null.
 //
-// Content is read by ID (`content`), through the read action's own routes:
-// the item, for its size and type, then its download, which Graph answers
-// with a redirect to the file on SharePoint that connect's egress follows
-// once without the token (files.ts `drives.items.content.download`).
+// Content is read by ID (`content`, drive-delta.ts), through the read
+// action's own routes: the item, for its size and type, then its
+// download, which Graph answers with a redirect to the file on SharePoint
+// that connect's egress follows once without the token (files.ts
+// `drives.items.content.download`).
 // Connect's egress binds `{item}` to the IDs asked for, and the place to
 // `{drive}`; an item Graph says is now in another drive, or in none, has
 // no content here, never another library's bytes.
@@ -107,48 +117,6 @@ const libraryType = "documentLibrary";
  * its page size (`$top`), which it may not keep to.
  */
 const pageSize = 100;
-
-/**
- * Every request one call of the connector may send (connect's
- * `connectorIsolateRequests`): a content read counts its own.
- */
-const requestsPerRead = 50;
-
-/**
- * The largest file whose content is read: what a tool reads
- * (`maxReadBytes`), as library-sync.ts read, so no file has content after
- * the cutover that it hadn't before.
- */
-const maxFileBytes = 4 * 1024 * 1024;
-
-/**
- * The content one read answers together, as JSON (`syncPageLimits
- * .contentBytes`): a file that would take it past this is left for the
- * Brain to ask for again.
- */
-const maxReadBytes = 8 * 1024 * 1024;
-
-/** What a file's content takes as JSON besides its base64: its ID, type, keys. */
-const contentOverheadBytes = 1024;
-
-/** The content type of a file Graph names none for. */
-const unknownType = "application/octet-stream";
-
-/**
- * Graph's codes for a delta token it no longer knows (410 Gone): the
- * delta page's two, and the error page's (`resyncRequired`, its code for
- * that, and two detailed ones,
- * https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors).
- * The SDK's API passes on an error's code, not its status, so a 410 that
- * names none of them fails the page rather than starting a new listing.
- */
-const resyncCodes: ReadonlySet<string> = new Set([
-  "resyncRequired",
-  "resyncApplyDifferences",
-  "resyncUploadDifferences",
-  "resyncChangesApplyDifferences",
-  "resyncChangesUploadDifferences",
-]);
 
 const Library = v.object({
   id: v.string(),
@@ -198,26 +166,6 @@ const DeltaPage = v.object({
 });
 type Feed = Infer<typeof DeltaPage>;
 
-/** A file as its content is read: its size and type, what it is and where. */
-const Item = v.object({
-  size: v.number().min(0).nullable().optional(),
-  file: v
-    .object({ mimeType: v.string().nullable().optional() })
-    .nullable()
-    .optional(),
-  remoteItem: facet,
-  deleted: facet,
-  parentReference: v
-    .object({ driveId: v.string().nullable().optional() })
-    .nullable()
-    .optional(),
-});
-
-const itemFields = "size,file,remoteItem,deleted,parentReference";
-
-/** An ID a path can carry as `{item}`: the egress's own rule for a segment. */
-const itemId = v.string().segment();
-
 /**
  * Where a page of Graph's was split: the entry the next sync page starts
  * at (`at`), and the key of the one before it (`key`).
@@ -234,7 +182,7 @@ type SplitAt = Infer<typeof Split>;
 const Checkpoint = v.union(
   v.object({
     listing: v.object({
-      token: v.string().nullable(),
+      token: v.string().min(1).nullable(),
       began: v.string().min(1),
       after: Split.nullable(),
     }),
@@ -247,10 +195,6 @@ const Checkpoint = v.union(
   })
 );
 type Position = Infer<typeof Checkpoint>;
-
-/** Starts a new listing: the checkpoint isn't one to go on from. */
-const restart = (why: string): ToolError =>
-  new ToolError(why, { code: "restart" });
 
 /**
  * The position `checkpoint` names: one it can't read, or doesn't recognise
@@ -269,53 +213,6 @@ const checkpointPosition = (checkpoint: string): Position => {
   }
   return checked.value;
 };
-
-/**
- * The token at the end of a delta link's path, as Graph writes it:
- * `delta(token='…')` or `delta(token=…)`, percent-encoded as the link has
- * it.
- */
-const pathToken = /\/delta\(token=(?<quote>'?)(?<token>[^')/]+)\k<quote>\)$/u;
-
-/**
- * The token a delta link's whole query carries, as Graph writes it:
- * `delta?(token='…')`, the URL's parser having written its quotes as
- * `%27` (as it writes one the token holds).
- */
-const queryToken = /^\?\(token=(?<quote>(?:%27)?)(?<token>[^)]+?)\k<quote>\)$/u;
-
-/**
- * The delta token of a link Graph handed back, in each form the delta
- * page's examples write it (above) or as `?token=…`; only from Graph, over
- * HTTPS. The link itself is never followed.
- */
-const tokenOf = (link: string): string => {
-  let token: string | null = null;
-  try {
-    const url = new URL(link);
-    if (url.protocol === "https:" && url.hostname === graphHost) {
-      const quoted =
-        pathToken.exec(url.pathname)?.groups?.token ??
-        queryToken.exec(url.search)?.groups?.token;
-      token =
-        quoted === undefined
-          ? url.searchParams.get("token")
-          : decodeURIComponent(quoted);
-    }
-  } catch {
-    throw new ToolError("Graph's delta link can't be read", {
-      code: "failed",
-    });
-  }
-  if (token === null || token === "") {
-    throw new ToolError("Graph's delta link has no token", { code: "failed" });
-  }
-  return token;
-};
-
-/** The code of a ToolError, if `error` is one. */
-const codeOf = (error: unknown): string | undefined =>
-  error instanceof ToolError ? error.details?.code : undefined;
 
 /**
  * That `place` is a document library the account can open: its drive, of
@@ -348,37 +245,60 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
   }
 };
 
-/** One Graph page of the library's delta feed from `token` (none: from the start). */
+/**
+ * One Graph page of the library's delta feed from `token` (none: from the
+ * start), failing as Graph answers.
+ */
+const deltaOf = async (
+  api: Api,
+  place: string,
+  token: string | null
+): Promise<Feed> =>
+  await api.get(deltaRoute, {
+    path: { drive: place },
+    query: {
+      token: token ?? undefined,
+      $select: entryFields,
+      $top: pageSize,
+    },
+    returns: DeltaPage,
+  });
+
+/**
+ * One Graph page of the library's delta feed from `token` (none: from the
+ * start), starting a new listing where Graph no longer knows the token.
+ */
 const feedPage = async (
   api: Api,
   place: string,
   token: string | null
 ): Promise<Feed> => {
   try {
-    return await api.get(deltaRoute, {
-      path: { drive: place },
-      query: {
-        token: token ?? undefined,
-        $select: entryFields,
-        $top: pageSize,
-      },
-      returns: DeltaPage,
-    });
+    return await deltaOf(api, place, token);
   } catch (error) {
-    const reason = error instanceof ToolError ? error.reason : undefined;
-    if (
-      (reason !== undefined && resyncCodes.has(reason)) ||
-      (codeOf(error) === "not_found" && token !== null)
-    ) {
+    // Graph answers a delta token it no longer knows with a 410 Gone, the
+    // SDK's `gone`, whatever code it names: the delta page documents
+    // `resyncChangesApplyDifferences` and `resyncChangesUploadDifferences`
+    // on it; the errors page names `resyncRequired`,
+    // `resyncApplyDifferences` and `resyncUploadDifferences` with no
+    // status, and none of them on another. A 404 to a token says the same.
+    // Without a token, as the rest of a listing's first page reads, there
+    // is none to have lost: the page fails, and is read again from there.
+    const code = codeOf(error);
+    if (token !== null && (code === "gone" || code === "not_found")) {
       throw restart("Graph no longer knows the library's delta token");
     }
     throw error;
   }
 };
 
-/** The library's latest delta token: where a listing's changes go on. */
+/**
+ * The library's latest delta token: where a listing's changes go on.
+ * `latest` is no token the listing kept, so Graph's refusal of it fails
+ * the page as Graph answered.
+ */
 const latestToken = async (api: Api, place: string): Promise<string> => {
-  const feed = await feedPage(api, place, "latest");
+  const feed = await deltaOf(api, place, "latest");
   const link = feed["@odata.deltaLink"];
   if (link === undefined) {
     throw new ToolError("Graph's latest delta has no link", { code: "failed" });
@@ -493,14 +413,16 @@ const listed = async (
   // A listing says what there is: what is gone is left out.
   const { records } = said(place, entries);
   const next = feed["@odata.nextLink"];
+  const end = next ?? feed["@odata.deltaLink"];
   // A page with neither link is cut short: ending the listing there would
-  // erase every item it didn't reach.
-  if (next === undefined && feed["@odata.deltaLink"] === undefined) {
+  // erase every item it didn't reach. So is a last page whose delta link
+  // carries no token, though the listing's changes go on from `began`.
+  if (end === undefined) {
     throw new ToolError("Graph's delta page has no link on", {
       code: "failed",
     });
   }
-  const nextToken = next === undefined ? null : tokenOf(next);
+  const onward = tokenOf(end);
   /** Where the listing goes on: in this Graph page, its next, or its changes. */
   const goOn = (checkpoint: Position) => ({
     records,
@@ -510,10 +432,10 @@ const listed = async (
   if (rest !== null) {
     return goOn({ listing: { token, began, after: rest } });
   }
-  if (nextToken === null) {
+  if (next === undefined) {
     return goOn({ changes: { token: began, after: null } });
   }
-  return goOn({ listing: { token: nextToken, began, after: null } });
+  return goOn({ listing: { token: onward, began, after: null } });
 };
 
 /** A page of `place`'s changes since `token`. */
@@ -552,132 +474,17 @@ const changed = async (
   };
 };
 
-/** Base64's length for `size` bytes. */
-const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
-
-/** A file's item, as its read found it. */
-type FoundItem = Infer<typeof Item>;
-
-/**
- * Whether `item` is a file of `place` with content to read: a file, no
- * shortcut, not deleted, in this library's drive (one moved to another
- * drive under the same ID, or named in no drive, could be another's
- * bytes), neither empty nor past `maxFileBytes`.
- */
-const isReadableIn = (place: string, item: FoundItem): boolean => {
-  const size = item.size ?? 0;
-  const inDrive = item.parentReference?.driveId;
-  return (
-    item.file !== undefined &&
-    item.file !== null &&
-    (item.remoteItem === undefined || item.remoteItem === null) &&
-    (item.deleted === undefined || item.deleted === null) &&
-    typeof inDrive === "string" &&
-    inDrive.toLowerCase() === place.toLowerCase() &&
-    size > 0 &&
-    size <= maxFileBytes
-  );
-};
+/** The picked library `place`, as its content is read. */
+const libraryFiles = (place: string): DriveFiles => ({
+  driveId: place,
+  routes: { item: itemRoute, content: contentRoute },
+  path: { drive: place },
+});
 
 /**
- * The bytes of the file `id` of `place`, or null where there are none to
- * read: gone, blocked from download, or past what connect's egress reads
- * of one answer (`too_large`), whatever Graph said of its size.
- */
-const downloadOf = async (
-  api: Api,
-  place: string,
-  id: string
-): Promise<Uint8Array | null> => {
-  try {
-    // Graph redirects to the file on SharePoint, which the egress follows.
-    return await api.get(contentRoute, {
-      path: { drive: place, item: id },
-      as: "bytes",
-    });
-  } catch (error) {
-    const code = codeOf(error);
-    if (
-      code === "not_found" ||
-      code === "access_denied" ||
-      code === "too_large"
-    ) {
-      return null;
-    }
-    throw error;
-  }
-};
-
-/**
- * The content of the file `id` of `place`, or null where none is
- * readable (an ID no path can carry, not a file, a shortcut, deleted, in
- * another drive or in none, empty, past `maxFileBytes` as Graph says or
- * as connect's egress finds, one Graph no longer has, or one whose
- * download it refuses); "later" where it would take the read past `room`
- * bytes or past `deadline`; and the requests it took. A refusal of the
- * item itself fails the read: the SDK can't tell a 401 (the token
- * revoked, Conditional Access) from a 403, and the item's metadata is the
- * delta's, which the account reads; a file blocked for download alone is
- * refused at its download.
- */
-const contentOf = async (
-  api: Api,
-  place: string,
-  id: string,
-  { room, deadline }: { room: number; deadline: number }
-): Promise<{
-  content: BrainContent["content"] | "later";
-  requests: number;
-}> => {
-  const named = itemId["~standard"].validate(id);
-  if (named instanceof Promise || named.issues !== undefined) {
-    return { content: null, requests: 0 };
-  }
-  let item: FoundItem;
-  try {
-    item = await api.get(itemRoute, {
-      path: { drive: place, item: id },
-      query: { $select: itemFields },
-      returns: Item,
-    });
-  } catch (error) {
-    if (codeOf(error) === "not_found") {
-      return { content: null, requests: 1 };
-    }
-    throw error;
-  }
-  if (!isReadableIn(place, item)) {
-    return { content: null, requests: 1 };
-  }
-  if (
-    base64Length(item.size ?? 0) + contentOverheadBytes > room ||
-    Date.now() >= deadline
-  ) {
-    return { content: "later", requests: 1 };
-  }
-  const bytes = await downloadOf(api, place, id);
-  if (bytes === null || bytes.byteLength > maxFileBytes) {
-    return { content: null, requests: 2 };
-  }
-  // Larger than Graph said: left for a read with room for it.
-  if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
-    return { content: "later", requests: 2 };
-  }
-  return {
-    content: {
-      type: "file",
-      contentType: item.file?.mimeType ?? unknownType,
-      base64: toBase64(bytes),
-    },
-    requests: 2,
-  };
-};
-
-/**
- * The content of `ids`, one file at a time, in order, while time,
- * requests and room last: a file takes up to two requests. The IDs left
- * out are the Brain's to ask for again. Exported for connect's test of
- * its deadline alone, which the isolate sets itself and no test can pass.
+ * The content of `ids` (drive-delta.ts `driveContent`), with every
+ * request of the call left for it. Exported for connect's test of its
+ * deadline alone, which the isolate sets itself and no test can pass.
  */
 export const libraryContent = async (
   {
@@ -686,28 +493,12 @@ export const libraryContent = async (
     deadline,
   }: { ids: readonly string[]; args: { place: string }; deadline: number },
   api: Api
-): Promise<BrainContent[]> => {
-  const read: BrainContent[] = [];
-  let requests = requestsPerRead;
-  let room = maxReadBytes;
-  for (const id of ids) {
-    if (Date.now() >= deadline || requests < 2) {
-      break;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one file after another, within the read's room
-    const each = await contentOf(api, args.place, id, { room, deadline });
-    if (each.content === "later") {
-      break;
-    }
-    read.push({ id, content: each.content });
-    requests -= each.requests;
-    room -=
-      each.content?.type === "file"
-        ? each.content.base64.length + contentOverheadBytes
-        : contentOverheadBytes;
-  }
-  return read;
-};
+): Promise<BrainContent[]> =>
+  await driveContent(api, libraryFiles(args.place), {
+    ids,
+    deadline,
+    requests: requestsPerRead,
+  });
 
 /** A place the engine takes, as library-sync.ts's choices were (`syncPlaceSchema`). */
 const placePattern = /^[^/\\?#%;:\p{Cc}]+$/u;

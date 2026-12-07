@@ -29,11 +29,15 @@ import {
   isEventTimestamp,
   isPlacesCursor,
   isSyncPlace,
+  freeRouteIssue,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   maxEventCursorBytes,
   maxEventDataBytes,
   maxEventIdLength,
   maxPollEvents,
   maxRetryAfterSeconds,
+  ownRouteProblem,
   pathParameters,
   contentItemParameter,
   placeName,
@@ -44,6 +48,7 @@ import {
   syncReadMillis,
   utf8Bytes,
 } from "./protocol.ts";
+import type { OwnRouteProblem } from "./protocol.ts";
 import {
   contractSchemaOf,
   issuesText,
@@ -979,7 +984,15 @@ export interface SyncDeclaration<
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
    * connector's hosts. With a place, each names the action's resource as
    * its only path parameter (`{board}`), which connect's egress holds to
-   * the place, as it holds the action's. Without one, they name none, and
+   * the place, as it holds the action's. Where the action has routes and
+   * none of them names its resource in the path (a vendor that takes it
+   * in the query, as Google Drive takes a shared drive), the action's own
+   * code holds it there: its routes need not name it, name no other path
+   * parameter, and one that leaves it out stays on the hosts the action's
+   * routes are on. The egress then ties such a route to neither the place
+   * nor the action's paths: the sync's code holds it to the place, and
+   * the manifest is what whoever reviews or approves the connector relies
+   * on. Without a place, they name none, and
    * nothing ties them to what the action reads: they are any reads on the
    * connector's hosts, which its manifest shows whoever reviews or
    * approves the connector.
@@ -1029,11 +1042,31 @@ export interface ContentDeclaration<Place extends PlaceSchema | undefined> {
    * Reads of its own besides its action's routes and the sync's own, GETs
    * and HEADs, such as a message's body or a file's download:
    * `"GET /files/{item}/content"`. Each may name the item as `{item}`,
-   * which connect's egress holds to the IDs asked for, and the place's
-   * parameter, which it holds to the place; a route of a sync with a
-   * place names at least one of them. No other parameter.
+   * which connect's egress holds to the IDs asked for, the parts of an ID
+   * `itemId` names, and the place's parameter, which it holds to the
+   * place; a route of a sync with a place names at least one of them. No
+   * other parameter.
    */
   routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * The shapes its item IDs come in, each splitting an ID into parts a
+   * route may name: `["{message}", "{message}/{attachment}"]`. Parts are
+   * joined by `/` or `:`, which no part holds, and no two shapes split the
+   * same ID. Connect's egress binds a request's `{item}` and parts
+   * together, to one ID asked for: never one ID's message with another's
+   * attachment. An ID no shape splits is read by `{item}` alone.
+   */
+  itemId?: readonly string[];
+  /**
+   * A path parameter a route may name as its last segment, under `{item}`
+   * or parts of an ID alone, which takes any value: a child of the item
+   * read whose ID the read looks up from the vendor, as Gmail's attachment
+   * ID, which changes on every read, is looked up through its message:
+   * `"GET /users/me/messages/{message}/attachments/{attachment}"` with
+   * `free: "attachment"`. It reaches any child of an item asked for, never
+   * anything else.
+   */
+  free?: string;
   /**
    * For one of `routes`, the hosts its answer may redirect to
    * (`*.<host>`), which connect's egress follows once, without the token:
@@ -1278,10 +1311,12 @@ const listingOf = <
 /**
  * A sync of Brain items' content routes (`ContentDeclaration.routes`), with
  * their redirects: GETs and HEADs on the connector's hosts, delivering to
- * nobody, each naming no path parameter but `{item}` and the place's,
- * and, for a sync with a place, at least one of them, so connect's egress
- * holds each to the place or to the IDs asked for. Throws for one that
- * isn't, and for redirects of a route it doesn't declare, or of a HEAD.
+ * nobody, each naming no path parameter but `{item}`, the parts of an ID
+ * (`itemId`) and the place's, and, for a sync with a place, at least one
+ * of them, so connect's egress holds each to the place or to the IDs
+ * asked for. Throws for one that isn't, for item ID shapes that can't
+ * split an ID one way, and for redirects of a route it doesn't declare,
+ * or of a HEAD.
  */
 const contentRoutesOf = (
   connector: EventConnector,
@@ -1289,11 +1324,40 @@ const contentRoutesOf = (
   content: ContentDeclaration<PlaceSchema | undefined>
 ): Route[] => {
   const { resource } = connector.read;
-  if (resource === contentItemParameter) {
+  if (content.itemId?.length === 0) {
     throw new Error(
-      `${name}: its read action's resource is named {${contentItemParameter}}, which content routes name an item by`
+      `${name}: its itemId declares no shape of item ID: leave it out where an ID is read whole`
     );
   }
+  const shapesIssue = itemIdTemplatesIssue(content.itemId ?? []);
+  if (shapesIssue !== undefined) {
+    throw new Error(`${name}: ${shapesIssue}`);
+  }
+  const parts = itemIdPartNames(content.itemId ?? []);
+  if (
+    resource !== undefined &&
+    [contentItemParameter, ...parts].includes(resource)
+  ) {
+    throw new Error(
+      `${name}: its read action's resource is named {${resource}}, which content routes name an item or its part by`
+    );
+  }
+  const { free } = content;
+  if (
+    free !== undefined &&
+    (!/^[A-Za-z_]\w*$/u.test(free) ||
+      [contentItemParameter, ...parts, resource].includes(free))
+  ) {
+    throw new Error(
+      `${name}: its free parameter is {${free}}, which isn't a parameter's name or is bound already`
+    );
+  }
+  const held = [
+    contentItemParameter,
+    ...parts,
+    ...(resource === undefined ? [] : [resource]),
+  ];
+  const bound = new Set([...held, ...(free === undefined ? [] : [free])]);
   const texts: readonly string[] = content.routes ?? [];
   const redirects = content.redirects ?? {};
   for (const text of Object.keys(redirects)) {
@@ -1316,22 +1380,47 @@ const contentRoutesOf = (
         `${name}: content is read on its own, so its routes may not deliver to people, as ${text} does`
       );
     }
-    const bound = [
-      contentItemParameter,
-      ...(resource === undefined ? [] : [resource]),
-    ];
     const parameters = pathParameters(path);
     if (
-      parameters.some((each) => !bound.includes(each)) ||
+      parameters.some((each) => !bound.has(each)) ||
       (resource !== undefined && parameters.length === 0)
     ) {
       throw new Error(
-        `${name}: connect's egress holds a content route's {${bound.join("} and {")}} alone, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+        `${name}: connect's egress holds a content route's {${held.join("} and {")}} alone${free === undefined ? "" : `, with its free parameter {${free}} last under them`}, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+      );
+    }
+    const freeIssue =
+      free === undefined ? undefined : freeRouteIssue(path, free, parts);
+    if (freeIssue !== undefined) {
+      throw new Error(
+        `${name}: ${text} ${freeIssue}, so its value would reach past an item asked for`
       );
     }
     const hosts = Object.hasOwn(redirects, text) ? redirects[text] : undefined;
     return hosts === undefined ? route : { ...route, redirects: [...hosts] };
   });
+};
+
+/**
+ * Throws where one of `routes`, a content read's own, overlaps one of
+ * `reads`, its read action's or its sync's: connect's egress tries those
+ * first, so a request both could match goes by theirs, without the
+ * content route's redirects. A content read can send such a request
+ * anyway: its read action's route allows it.
+ */
+const refuseShadowed = (
+  name: string,
+  routes: readonly Route[],
+  reads: readonly Route[]
+): void => {
+  for (const route of routes) {
+    const shadow = reads.find((read) => routesOverlap(route, read));
+    if (shadow !== undefined) {
+      throw new Error(
+        `${name}: its content route ${route.method} ${route.path} overlaps ${shadow.method} ${shadow.path}, a route of its read action or its own, which connect's egress would take in its place, without its redirects`
+      );
+    }
+  }
 };
 
 /**
@@ -1374,11 +1463,30 @@ const servedContent =
     });
   };
 
+/** Why a sync's own route `text` is refused (`ownRouteProblem`), in words. */
+const ownRouteWords = (
+  problem: OwnRouteProblem,
+  resource: string | undefined,
+  text: string
+): string => {
+  if (resource === undefined) {
+    return `its read action has no resource to hold a path parameter to, so its own routes name none, as ${text} does`;
+  }
+  const words: Readonly<Record<OwnRouteProblem, string>> = {
+    parameter: `connect's egress binds no path parameter of a sync's own routes but its read action's {${resource}}, which ${text} names another of`,
+    place: `its read action is held to its ${resource}, so each of its own routes names {${resource}} and no other path parameter, which ${text} doesn't`,
+    unrouted: `its read action sends no request, so nothing shows where it reads its ${resource}: each of its own routes names {${resource}}, which ${text} doesn't`,
+    host: `its read action names its ${resource} in none of its routes' paths, so its own routes that leave {${resource}} out stay on the hosts its routes are on, which ${text} doesn't`,
+  };
+  return words[problem];
+};
+
 /**
  * A sync's own routes (`SyncDeclaration.routes`): GETs and HEADs on the
- * connector's hosts, delivering to nobody, each naming its read action's
- * resource and no other path parameter, or none where it has none. Throws
- * for one that isn't.
+ * connector's hosts, delivering to nobody, each as `ownRouteProblem`
+ * allows: naming no path parameter but its read action's resource, and
+ * naming it unless every route of the action leaves it out of the path,
+ * then on the action's hosts. Throws for one that isn't.
  */
 const syncRoutesOf = (
   connector: EventConnector,
@@ -1386,6 +1494,12 @@ const syncRoutesOf = (
   texts: readonly string[]
 ): Route[] => {
   const { resource } = connector.read;
+  const read = {
+    resource,
+    routes: connector.read.routes.map((text) =>
+      routeOf(text, connector.hosts, connector.base)
+    ),
+  };
   return texts.map((text) => {
     const route = routeOf(text, connector.hosts, connector.base);
     const { method, path } = route;
@@ -1399,21 +1513,9 @@ const syncRoutesOf = (
         `${name}: a sync runs on its own, so its routes may not deliver to people, as ${text} does`
       );
     }
-    // Connect's egress binds only the read action's resource to a value:
-    // any other parameter would take anything.
-    const parameters = pathParameters(path);
-    if (resource === undefined && parameters.length > 0) {
-      throw new Error(
-        `${name}: its read action has no resource to hold a path parameter to, so its own routes name none, as ${text} does`
-      );
-    }
-    if (
-      resource !== undefined &&
-      (parameters.length === 0 || parameters.some((each) => each !== resource))
-    ) {
-      throw new Error(
-        `${name}: its read action is held to its ${resource}, so each of its own routes names {${resource}} and no other path parameter, which ${text} doesn't`
-      );
+    const problem = ownRouteProblem(read, route);
+    if (problem !== undefined) {
+      throw new Error(`${name}: ${ownRouteWords(problem, resource, text)}`);
     }
     return route;
   });
@@ -1491,12 +1593,14 @@ const builtSync = <
     ids,
     fit: carriesItems ? fitBrainItem : (each) => each,
   };
-  const listing = listingOf(connector, name, declaration, [
+  const readRoutes = [
     ...connector.read.routes.map((text) =>
       routeOf(text, connector.hosts, connector.base)
     ),
     ...own,
-  ]);
+  ];
+  refuseShadowed(name, contentRoutes, readRoutes);
+  const listing = listingOf(connector, name, declaration, readRoutes);
   return builtDeclared(connector, name, {
     kind: "sync",
     answers: "record",
@@ -1512,7 +1616,17 @@ const builtSync = <
             record: "brainItem",
             ...(content === undefined
               ? {}
-              : { content: { routes: contentRoutes } }),
+              : {
+                  content: {
+                    routes: contentRoutes,
+                    ...(content.itemId === undefined
+                      ? {}
+                      : { itemId: [...content.itemId] }),
+                    ...(content.free === undefined
+                      ? {}
+                      : { free: content.free }),
+                  },
+                }),
           },
         }
       : {}),
@@ -1558,7 +1672,10 @@ const builtSync = <
  * where that tool has no resource or none where it has one, whose record
  * isn't a strict object with a required string `id`, or one of whose own
  * routes writes, delivers to people, is on no host of the connector's,
- * or names a path parameter other than the place's, or not the place's.
+ * names a path parameter other than the place's, or leaves the place out
+ * where `ownRouteProblem` refuses it: where a route of the action names
+ * it in the path, where the action has no route, or on a host none of
+ * the action's routes is on.
  */
 export const sync = <
   const Item extends AnySchema,

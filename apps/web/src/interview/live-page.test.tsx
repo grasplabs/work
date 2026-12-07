@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import { partFunction } from "@grasp-os/shared/interview-voice";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -25,7 +26,8 @@ import {
 import { z } from "zod";
 
 import type { OpenSession } from "./api.ts";
-import { holdInterview, releaseInterview } from "./kept.ts";
+import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import { noteFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 
@@ -46,6 +48,22 @@ import { InterviewPage } from "./page.tsx";
 // - Time away counted twice: an outage both as time held and as a gap
 //   between turns, so coming back rewound the minutes; what they typed
 //   meanwhile counting as a turn the same way.
+//
+// Stephen's check-ins (loop.ts `checkInAfterTurn`,
+// @grasp-os/shared/interview-check-in), where the interview stands against
+// his checklist, told as a turn lands. The ways they can fail, tried here:
+//
+// - A check-in told twice, on a render or when the conversation drops and
+//   opens again, or saying the mark it is for, not the minutes used.
+// - One that waits for their next turn when his own line passed the mark.
+// - The one as he leaves for the last part read from the part he goes to,
+//   so what he passed by is never named.
+// - His pass over the other areas of their work, or the area he named
+//   with a fact, kept with the interview, which the release before reads
+//   strictly.
+// - One told once the minutes are over (also before the page said so),
+//   while he sums up (also back after a drop in his summary), or when they
+//   came back to add something to an interview they agreed to.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -115,6 +133,19 @@ class AgentSocket extends EventTarget {
     this.answer({
       type: "agent_response",
       agent_response_event: { agent_response: text, event_id: 1 },
+    });
+  }
+
+  /** The agent calls the page's client tool `tool`. */
+  calls(tool: string, parameters: object): void {
+    this.answer({
+      type: "client_tool_call",
+      client_tool_call: {
+        tool_name: tool,
+        tool_call_id: `toolu_${crypto.randomUUID()}`,
+        parameters,
+        expects_response: true,
+      },
     });
   }
 
@@ -227,6 +258,39 @@ const twoMinutesTimes = async (times: number): Promise<void> => {
     await twoMinutes();
     await twoMinutesTimes(times - 1);
   }
+};
+
+/** They type `text`, and he answers. */
+const turn = async (text: string): Promise<void> => {
+  await types(text);
+  await says("And then?");
+};
+
+/** He calls one of his tools with `parameters`. */
+const calls = async (tool: string, parameters: object): Promise<void> => {
+  await act(async () => {
+    open().calls(tool, parameters);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+/** Every check-in he was told, in every conversation, in turn. */
+const checkIns = (): string[] =>
+  sockets.flatMap((socket) =>
+    socket.updates().filter((update) => update.startsWith("Check-in:"))
+  );
+
+/** The first line of each check-in: the minutes used. */
+const minutesTold = (): string[] =>
+  checkIns().map((each) => each.split("\n")[0] ?? "");
+
+/** The conversation drops, and opens again by itself a few seconds on. */
+const dropsAndOpensAgain = async (): Promise<void> => {
+  await act(async () => {
+    open().close(1006, "gone");
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  await says("Sorry, we were cut off. Where were we?");
 };
 
 /** How often he was told, in every conversation, that the time is up: on its own, or as one opened. */
@@ -391,93 +455,221 @@ describe("the interview page in its live conversation", () => {
     vi.unstubAllGlobals();
   });
 
-  it("counts a conversation that never pauses all the way, and tells him once that the time is up", async () => {
-    await opened(underWay);
-    await twoMinutesTimes(6);
-    const atTwelve = countdown();
-    await twoMinutesTimes(5);
-    expect({ atTwelve, timeUp: toldTimeUp() }).toStrictEqual({
-      atTwelve: "7:58",
-      timeUp: 1,
+  describe("its clock", () => {
+    it("counts a conversation that never pauses all the way, and tells him once that the time is up", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(6);
+      const atTwelve = countdown();
+      await twoMinutesTimes(5);
+      expect({ atTwelve, timeUp: toldTimeUp() }).toStrictEqual({
+        atTwelve: "7:58",
+        timeUp: 1,
+      });
+    });
+
+    it("counts an outage once, and its countdown never goes back: ten minutes talking, ten minutes core opened none while they typed, and back at ten", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(5);
+      const beforeDrop = countdown();
+      await dropsWithCoreDown();
+      await after(6 * minute);
+      await types("Are you still there?");
+      await after(4 * minute);
+      const held = countdown();
+      core.down = false;
+      // They press to go on.
+      await act(async () => {
+        goOn();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const back = countdown();
+      await says("Sorry, we were cut off. Where were we?");
+      await after(1000);
+      expect({
+        shown: [beforeDrop, held, back, countdown()],
+        told: core.minutesTold.map(Math.round),
+        ran: ranBefore(),
+      }).toStrictEqual({
+        shown: ["9:58", "9:58", "9:58", "9:57"],
+        told: [0, 10],
+        ran: 10,
+      });
+    });
+
+    it("tells him the minutes that ran before when it opens again by itself, after it dropped and the browser was offline ten minutes", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(5);
+      await act(async () => {
+        open().close(1006, "gone");
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await goes(false);
+      await after(10 * minute);
+      await goes(true);
+      await says("Sorry, we were cut off. Where were we?");
+      expect({ rejoined: sockets.length, ran: ranBefore() }).toStrictEqual({
+        rejoined: 2,
+        ran: 10,
+      });
+    });
+
+    it("counts an outage once when they pause in it: ten minutes talking, eight down, a pause, and back at ten", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(5);
+      await dropsWithCoreDown();
+      await after(8 * minute);
+      await press("Pause");
+      await after(minute);
+      core.down = false;
+      await press("Continue");
+      await says("Welcome back. Ready to continue?");
+      expect({
+        told: core.minutesTold.map(Math.round),
+        shown: countdown(),
+      }).toStrictEqual({ told: [0, 10], shown: "9:57" });
+    });
+
+    it("tells him once that the time is up when it opens again on one over its minutes", async () => {
+      await opened(
+        {
+          ...underWay,
+          phase: "readback",
+          wants: "readback",
+          startedAt: now - 21 * minute,
+        },
+        { paused: true }
+      );
+      await press("Continue");
+      await says("Welcome back. Here is what I have.");
+      await after(3000);
+      expect(toldTimeUp()).toBe(1);
     });
   });
 
-  it("counts an outage once, and its countdown never goes back: ten minutes talking, ten minutes core opened none while they typed, and back at ten", async () => {
-    await opened(underWay);
-    await twoMinutesTimes(5);
-    const beforeDrop = countdown();
-    await dropsWithCoreDown();
-    await after(6 * minute);
-    await types("Are you still there?");
-    await after(4 * minute);
-    const held = countdown();
-    core.down = false;
-    // They press to go on.
-    await act(async () => {
-      goOn();
-      await vi.advanceTimersByTimeAsync(0);
+  describe("Stephen's check-ins", () => {
+    it("tells him once past 5, 10 and 15 minutes, as a turn lands, with the minutes really used, through a dropped conversation, and nothing once the time is up", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(5);
+      await dropsAndOpensAgain();
+      await twoMinutesTimes(6);
+      await calls(partFunction, { part: "you" });
+      expect({
+        told: minutesTold(),
+        rejoined: sockets.length > 1,
+        timeUp: toldTimeUp(),
+      }).toStrictEqual({
+        told: [
+          "Check-in: 6 of 20 minutes used.",
+          "Check-in: 10 of 20 minutes used.",
+          "Check-in: 16 of 20 minutes used.",
+        ],
+        rejoined: true,
+        timeUp: 1,
+      });
     });
-    const back = countdown();
-    await says("Sorry, we were cut off. Where were we?");
-    await after(1000);
-    expect({
-      shown: [beforeDrop, held, back, countdown()],
-      told: core.minutesTold.map(Math.round),
-      ran: ranBefore(),
-    }).toStrictEqual({
-      shown: ["9:58", "9:58", "9:58", "9:57"],
-      told: [0, 10],
-      ran: 10,
-    });
-  });
 
-  it("tells him the minutes that ran before when it opens again by itself, after it dropped and the browser was offline ten minutes", async () => {
-    await opened(underWay);
-    await twoMinutesTimes(5);
-    await act(async () => {
-      open().close(1006, "gone");
-      await vi.advanceTimersByTimeAsync(0);
+    it("tells him on his own line once it passed a mark, not an exchange later", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(2);
+      await after(1.2 * minute);
+      await says("Take your time.");
+      expect(minutesTold()).toStrictEqual(["Check-in: 5 of 20 minutes used."]);
     });
-    await goes(false);
-    await after(10 * minute);
-    await goes(true);
-    await says("Sorry, we were cut off. Where were we?");
-    expect({ rejoined: sockets.length, ran: ranBefore() }).toStrictEqual({
-      rejoined: 2,
-      ran: 10,
+
+    it("tells him where it stands as he leaves for the last part, from the part he leaves, and keeps neither that pass nor the areas", async () => {
+      await opened(underWay);
+      await turn("I check the invoices in Exact.");
+      await calls(noteFunction, {
+        facts: [
+          {
+            tag: "task",
+            text: "You check the invoices in Exact.",
+            record: "Check the invoices in Exact.",
+            quote: "check the invoices in Exact",
+            area: "Invoices",
+          },
+        ],
+        changes: [],
+      });
+      await twoMinutes();
+      await twoMinutes();
+      await after(2 * minute);
+      await turn("And I plan the week on Mondays.");
+      // Another area of their work, only named.
+      await calls(noteFunction, {
+        facts: [
+          {
+            tag: "task",
+            text: "You plan the week on Mondays.",
+            record: "Plan the week on Mondays.",
+            quote: "plan the week on Mondays",
+            area: "Planning",
+          },
+        ],
+        changes: [],
+      });
+      await calls(partFunction, { part: "others" });
+      await after(minute);
+      await calls(partFunction, { part: "you" });
+      await calls(partFunction, { part: "you" });
+      const [, last] = checkIns();
+      expect({
+        told: minutesTold(),
+        areas: last?.split("\n")[1],
+        // His pass over the other areas was open as he left it: still named.
+        otherAreasNamed:
+          last?.includes("the other areas of their work") ?? false,
+        phase: progressNow().phase,
+        kept: progressNow().facts.map((fact) => Object.keys(fact).toSorted()),
+      }).toStrictEqual({
+        told: [
+          "Check-in: 6 of 20 minutes used.",
+          "Check-in: 7 of 20 minutes used.",
+        ],
+        areas:
+          'Work areas written down so far: "Invoices" (1 fact), "Planning" (1 fact).',
+        otherAreasNamed: true,
+        phase: "you",
+        kept: [
+          ["id", "record", "share", "tag", "text"],
+          ["id", "record", "share", "tag", "text"],
+        ],
+      });
     });
-  });
 
-  it("counts an outage once when they pause in it: ten minutes talking, eight down, a pause, and back at ten", async () => {
-    await opened(underWay);
-    await twoMinutesTimes(5);
-    await dropsWithCoreDown();
-    await after(8 * minute);
-    await press("Pause");
-    await after(minute);
-    core.down = false;
-    await press("Continue");
-    await says("Welcome back. Ready to continue?");
-    expect({
-      told: core.minutesTold.map(Math.round),
-      shown: countdown(),
-    }).toStrictEqual({ told: [0, 10], shown: "9:57" });
-  });
+    it("tells him nothing while he sums up, also back after the conversation dropped in his summary", async () => {
+      await opened(underWay);
+      await twoMinutes();
+      await calls(partFunction, { part: "readback" });
+      await twoMinutes();
+      await dropsAndOpensAgain();
+      await twoMinutesTimes(3);
+      expect(checkIns()).toStrictEqual([]);
+    });
 
-  it("tells him once that the time is up when it opens again on one over its minutes", async () => {
-    await opened(
-      {
+    it("tells him nothing when they came back to add something to an interview they agreed to", async () => {
+      await opened({
         ...underWay,
-        phase: "readback",
-        wants: "readback",
-        startedAt: now - 21 * minute,
-      },
-      { paused: true }
-    );
-    await press("Continue");
-    await says("Welcome back. Here is what I have.");
-    await after(3000);
-    expect(toldTimeUp()).toBe(1);
+        adding: true,
+        addedAt: underWay.lines.length,
+      });
+      await twoMinutesTimes(3);
+      await calls(partFunction, { part: "you" });
+      expect(checkIns()).toStrictEqual([]);
+    });
+
+    it("tells him nothing once the minutes have run out, even in the moment before the page says so", async () => {
+      // Almost 20 minutes passed before this conversation: his first line, past 15, is a check-in's.
+      await opened({ ...underWay, startedAt: now - 20 * minute + 2300 });
+      const before = checkIns().length;
+      // Half a second on, the 20 minutes are over; the countdown says so at its next second.
+      await after(500);
+      await calls(partFunction, { part: "you" });
+      expect({ before, after: checkIns().length }).toStrictEqual({
+        before: 1,
+        after: 1,
+      });
+    });
   });
 
   it("tells him once that the time is up when it opens again on one over its minutes, also when the first try to open failed", async () => {
