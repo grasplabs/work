@@ -2943,6 +2943,37 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("ends no stretch of failing with a page of changes whose commit failed, telling nothing again, and counts on from the limit", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    for (let read = 0; read < syncFailedLimit; read += 1) {
+      later(60 * 60_000);
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+    }
+    // Its daily read: Pipedrive answers a page of changes with nothing
+    // new, and its commit fails.
+    const { poll_at: due } = await theSource(id);
+    vi.setSystemTime(due);
+    const failing = steeredIndexes({
+      commit: () => {
+        throw new Error("The index couldn't commit");
+      },
+    });
+    await sync([listener], failing);
+    const after = await theSource(id);
+    expect({
+      after: after.failures,
+      told: await failedAudited(),
+    }).toStrictEqual({
+      after: syncFailedLimit + 1,
+      told: [["connection.events.failed", { type, failures: 48 }]],
+    });
+  });
+
   it("counts nothing against a key replaced while a read with the old one was out, the source failing, and reads it at once", async () => {
     const { id, person, listener } = await connected();
     putEach(1, 3);

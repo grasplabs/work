@@ -1038,7 +1038,7 @@ const lostEntryOf = (
  * on its changes (declared-syncs.ts `stillFailed`). So such a stretch is
  * told once (`failSyncRead`), however often its listing runs.
  */
-const endsStretch = (sync: KeptPage | undefined): boolean =>
+const endsStretch = (sync: Pick<KeptPage, "stream"> | undefined): boolean =>
   sync === undefined || sync.stream === "changes";
 
 /**
@@ -1046,7 +1046,9 @@ const endsStretch = (sync: KeptPage | undefined): boolean =>
  * more (`failing_told_at` cleared) once it ended (`endsStretch`), else as
  * it was.
  */
-const toldKept = (sync: KeptPage | undefined): { failingToldAt?: null } =>
+const toldKept = (
+  sync: Pick<KeptPage, "stream"> | undefined
+): { failingToldAt?: null } =>
   endsStretch(sync) ? { failingToldAt: null } : {};
 
 /**
@@ -1057,7 +1059,9 @@ const toldKept = (sync: KeptPage | undefined): { failingToldAt?: null } =>
  * however often its listing is given up or finishes. A listing's pages
  * that fail now and then, below the limit, count afresh after each page.
  */
-const failuresKept = (sync: KeptPage | undefined): number | SQL =>
+const failuresKept = (
+  sync: Pick<KeptPage, "stream"> | undefined
+): number | SQL =>
   endsStretch(sync)
     ? 0
     : sql`CASE WHEN ${eventSources.failures} >= ${failedLimit} THEN ${eventSources.failures} ELSE 0 END`;
@@ -1226,8 +1230,11 @@ const keepRead = async (
     .update(eventSources)
     .set({
       cursor: found.cursor,
-      failures: failuresKept(sync),
-      ...toldKept(sync),
+      // A sync's page with no events is committed after this, and its
+      // stretch of failing ends only once it is (`readSyncSource`).
+      ...(sync !== undefined && events.length === 0
+        ? {}
+        : { failures: failuresKept(sync), ...toldKept(sync) }),
       ...(found.hasMore ? {} : { readAt }),
       ...nextPollOf(found.hasMore, sync, events.length > 0, done.getTime()),
       ...quietEnded(source, sync, events.length),
@@ -1681,7 +1688,9 @@ export const signedInSources = (
   return db
     .update(eventSources)
     .set({
-      pollAt: now,
+      // Due now, but never the very time it had: a read whose lease ends
+      // now would still hold it.
+      pollAt: sql`CASE WHEN ${eventSources.pollAt} = ${now.getTime()} THEN ${now.getTime() - 1} ELSE ${now.getTime()} END`,
       failures: 0,
       failingToldAt: null,
       quiet: 0,
@@ -1916,6 +1925,11 @@ const readSyncSource = async (
     await db
       .update(eventSources)
       .set({
+        // Its stretch of failing ends only with the commit: a page that
+        // never committed, or whose commit failed, ended nothing.
+        ...(committed
+          ? { failures: failuresKept(read), ...toldKept(read) }
+          : {}),
         // Caught up only on a page that ends nothing and begins nothing: a
         // finished listing may have left deletions to send, and its
         // changes come next; a page that left a record out lists again.
