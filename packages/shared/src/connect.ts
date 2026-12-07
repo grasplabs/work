@@ -3202,11 +3202,11 @@ export interface ConnectApi
   declineAction: (request: DeclineAction) => Promise<void>;
   /**
    * Declines a held action of `person`'s that nothing of core's waits on
-   * any more (a stopped step, a hold core couldn't keep), recorded as
-   * `declineAction` records it: whether this declined it. One already
-   * gone was decided, and recorded, meanwhile: this records nothing of
-   * it. Another person's is refused, and recorded, as `declineAction`
-   * refuses it.
+   * any more (a stopped step, a hold core couldn't keep, a press on a
+   * chat's card for a call no step holds), recorded as `declineAction`
+   * records it: whether this declined it. One already gone was decided,
+   * and recorded, meanwhile: this records nothing of it. Another person's
+   * is refused, and recorded, as `declineAction` refuses it.
    */
   declineUnwaited: (request: HeldRequest) => Promise<boolean>;
   /**

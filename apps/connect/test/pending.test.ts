@@ -708,6 +708,31 @@ describe("a side effect from chat", () => {
       { action: "connection.call", actor: "agent", outcome: "held" },
       { action: "connection.action.declined", actor: "person", outcome: null },
     ]);
+    // The one decline, whole: by Anna, of her held action.
+    const made: unknown = expect.any(String);
+    expect(
+      events.filter(({ action }) => action === "connection.action.declined")
+    ).toStrictEqual([
+      {
+        id: made,
+        at: made,
+        source: "connect",
+        actor: { type: "person", userId: anna.userId },
+        action: "connection.action.declined",
+        target: { type: "connection", id: connectionId },
+        provenance: [],
+        detail: {
+          pendingActionId: held.id,
+          action: "mail.send",
+          resource: null,
+          subjectType: "agent",
+          subjectId: "agent-chat",
+          onBehalfOf: anna.userId,
+          mode: "interactive",
+          inputHash: held.inputHash,
+        },
+      },
+    ]);
   });
 
   it("nothing of core's waits on any more, and that its person decides as core declines it, stays as they decided it, recorded as theirs alone", async () => {
