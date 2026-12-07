@@ -66,7 +66,7 @@ import type {
 } from "../onboarding/setup.ts";
 import { smoothly } from "../onboarding/smoothly.ts";
 import { StepVoice } from "../onboarding/step-voice.tsx";
-import { signInErrorSearch } from "../sign-in-errors.ts";
+import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 import { useCore } from "../use-core.ts";
 
 /** The suites whose directory the company step offers, in order. */
@@ -418,7 +418,8 @@ export const Route = createFileRoute("/setup")({
       throw redirect({
         to: "/sign-in",
         search: {
-          returnTo: location.pathname,
+          // The step too (`?step=`), not only the setup: back on the one they opened.
+          returnTo: returnPathOf(location.pathname, location.searchStr),
           ...signInErrorSearch(location.search),
         },
       });

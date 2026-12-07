@@ -105,3 +105,20 @@ export const useRefresh = (): (() => Promise<void>) => {
     await router.invalidate({ sync: true });
   };
 };
+
+/**
+ * Reads core again (`refresh`) with `busy` on for as long as it takes, and
+ * off again however the read ends: a read that fails leaves no button busy
+ * for good.
+ */
+export const refreshWhileBusy = async (
+  refresh: () => Promise<void>,
+  busy: (on: boolean) => void
+): Promise<void> => {
+  busy(true);
+  try {
+    await refresh();
+  } finally {
+    busy(false);
+  }
+};
