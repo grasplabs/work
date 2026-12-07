@@ -160,8 +160,9 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
 
 /**
  * Takes core's answer to the page's save `save`, of `sent`, whether it
- * came first or after a later one's: its version only ever moves on, and
- * what core is known to hold only from the latest answered.
+ * came first or after a later one's: the version moves on only with a
+ * save core kept or a copy it holds from elsewhere, and what core is
+ * known to hold only from the latest answered.
  */
 const settleSave = (
   mine: Kept,
@@ -170,12 +171,12 @@ const settleSave = (
   answer: SaveAnswer
 ): void => {
   mine.failed = 0;
-  const latest = save > mine.answered;
-  if (latest) {
-    mine.answered = save;
-  }
-  mine.version = Math.max(mine.version, answer.version);
   if (answer.saved) {
+    const latest = save > mine.answered;
+    if (latest) {
+      mine.answered = save;
+    }
+    mine.version = Math.max(mine.version, answer.version);
     if (latest && !mine.approving) {
       mine.held = sent;
     }
@@ -186,15 +187,17 @@ const settleSave = (
     }
     return;
   }
+  if (save < mine.page.saves) {
+    // A later save of this page's went after it: that one's answer says
+    // how it stands. This one changes nothing here, its version neither:
+    // a copy kept elsewhere meanwhile refuses the later one too, and is
+    // taken then.
+    return;
+  }
+  mine.version = answer.version;
   if (answer.progress === null) {
     // Nothing kept to go on from: this copy is kept on top.
     mine.dirty = true;
-    return;
-  }
-  if (save < mine.page.saves) {
-    // A later save of this page's own went on from it, no copy from
-    // elsewhere: that one's answer says how it stands, and what changed
-    // since goes with the next.
     return;
   }
   // Another copy went on meanwhile: that one is the interview now.
@@ -207,21 +210,39 @@ const settleSave = (
   }
 };
 
-const saveOnce = async (mine: Kept): Promise<void> => {
+/**
+ * Sends the interview as it is now, and takes what core answers: by the
+ * save loop (`save`), and kept alive as the page is hidden or goes
+ * (`sendLatest`), one way for both.
+ */
+const saveOnce = async (
+  mine: Kept,
+  { keepalive = false }: { keepalive?: boolean } = {}
+): Promise<void> => {
   mine.dirty = false;
   const sent = mine.progress;
   const page = nextSave(mine);
-  const answer = await saveProgress({
-    action: "save",
-    secret: mine.secret,
-    version: mine.version,
-    progress: sent,
-    page,
-  });
+  if (keepalive) {
+    mine.keptAlive = sent;
+  }
+  const answer = await saveProgress(
+    {
+      action: "save",
+      secret: mine.secret,
+      version: mine.version,
+      progress: sent,
+      page,
+    },
+    { keepalive }
+  );
   if (kept !== mine || mine.gone) {
     return;
   }
   if (isRefused(answer)) {
+    // Never arrived: sent kept alive again as the page goes.
+    if (mine.keptAlive === sent) {
+      mine.keptAlive = null;
+    }
     const passing =
       answer.status === 0 || answer.status === 429 || answer.status >= 500;
     if (passing) {
@@ -387,40 +408,23 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 
 /**
  * The interview as it is now goes at once, kept alive, past any save on
- * its way, whose answer it doesn't wait for. A save of the page's may
- * have landed already, its answer lost or on its way, and moved the
- * version on past this page's: this one goes on from it, as core takes
- * the page's later saves (`page`). Counted too, so a page brought back
- * from the back/forward cache goes on from it.
+ * its way, whose answer it doesn't wait for (`saveOnce`): a save of the
+ * page's may have landed already, its answer lost or on its way, and
+ * core takes the page's later saves over it (`page`). Its answer is taken
+ * as any save's; a retry it asks for goes once nothing else is on its way.
  */
 const sendLatest = (mine: Kept): void => {
-  const sent = mine.progress;
-  if (mine.keptAlive === sent) {
+  if (mine.keptAlive === mine.progress) {
     return;
   }
-  mine.keptAlive = sent;
-  mine.dirty = false;
-  const page = nextSave(mine);
   void (async () => {
-    const answer = await saveProgress(
-      {
-        action: "save",
-        secret: mine.secret,
-        version: mine.version,
-        progress: sent,
-        page,
-      },
-      { keepalive: true }
-    );
-    if (kept !== mine || mine.gone) {
-      return;
+    await saveOnce(mine, { keepalive: true });
+    if (kept === mine && !mine.gone && !mine.saving && mine.failed > 0) {
+      window.clearTimeout(mine.waiting);
+      mine.waiting = window.setTimeout(() => {
+        void save(mine);
+      }, retryAfter(mine.failed));
     }
-    if (isRefused(answer)) {
-      // The page stayed: it goes with the next save.
-      mine.dirty = true;
-      return;
-    }
-    settleSave(mine, page.save, sent, answer);
   })();
 };
 

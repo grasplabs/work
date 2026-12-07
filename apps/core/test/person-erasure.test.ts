@@ -1924,6 +1924,27 @@ describe("erasing a person", () => {
     });
   });
 
+  it("forgets that an erasure found an entry by an address once it is released and kept out for someone else", async () => {
+    const store = onboardingStore(env);
+    const hash = await sha256Hex(`released-${unique()}`);
+    const before = `erased-${unique()}`;
+    const now = `erased-${unique()}`;
+    // Found by the erasure before, then released by an admin.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO erased_addresses (hash, user_id, released, matched) VALUES (?, ?, 1, 1)",
+        hash,
+        before
+      );
+    });
+    // Another account's erasure, by an address that hashes the same.
+    await store.eraseEntries(now, hash);
+    expect({
+      before: await store.matchedBefore(hash, before),
+      now: await store.matchedBefore(hash, now),
+    }).toStrictEqual({ before: false, now: false });
+  });
+
   it("warns that a person wasn't on the list, though the erasure that found nobody waited on the voice's lines first", async () => {
     await holdAlarm();
     const admin = await signedInApi(idp, "admin");

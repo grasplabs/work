@@ -7426,7 +7426,9 @@ export class Onboarding extends CoreObject {
           .values({ hash, userId, released: false })
           .onConflictDoUpdate({
             target: erasedAddresses.hash,
-            set: { userId, released: false },
+            // Kept out for someone else now: whether an entry was found by
+            // it was the one before's (`matchedBefore`).
+            set: { userId, released: false, matched: false },
           })
           .run();
       }
