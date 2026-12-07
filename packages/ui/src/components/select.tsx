@@ -61,7 +61,7 @@ import {
 } from "../lib/tokens.stylex";
 // UI SDK places a popup in pixels: popup-gap and popup-gutter, as the generator writes them.
 import { popup } from "../lib/tokens.values";
-import { className, isInvalid, warnUnnamed } from "../lib/utils";
+import { assignRef, className, isInvalid, warnUnnamed } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import { iconVars, motionVars } from "../lib/vars.stylex";
 import { selectPopupMarker } from "./select.stylex";
@@ -178,7 +178,9 @@ export interface SelectTriggerProps {
   id?: string;
   /**
    * Its tooltip, under a resting pointer and on keyboard focus, as Button's: what it chooses, for
-   * a select among a bar's tools that shows only its value. Left out, none.
+   * a select among a bar's tools that shows only its value. Words that are its `aria-label` show it
+   * and are not read again. Left out, none. Never to say why a disabled select can't be used: the
+   * keyboard can't reach it there, so say why in the field's description.
    */
   tooltip?: ReactNode;
   /** The `id` of the words that describe it, when no FieldDescription does. */
@@ -653,11 +655,7 @@ const Closed = ({
   }, []);
   const both = (element: HTMLButtonElement | null) => {
     trigger.current = element;
-    if (typeof ref === "function") {
-      ref(element);
-    } else if (ref) {
-      ref.current = element;
-    }
+    assignRef(ref, element);
   };
 
   return (

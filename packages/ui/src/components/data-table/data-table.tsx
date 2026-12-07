@@ -95,7 +95,13 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import type { CheckedState } from "../checkbox";
-import { DataTablePlaceholders, dataTableBox } from "../data-table-skeleton";
+import { DataTableSkeletonRows } from "../data-table-skeleton";
+import type {
+  DataTableSkeletonColumn,
+  DataTableSkeletonProps,
+  DataTableSkeletonSort,
+  DataTableSkeletonUnit,
+} from "../data-table-skeleton";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -200,8 +206,9 @@ export interface DataTableColumn<Row> {
   /** Its name can be pressed to sort the rows by it, and again to turn the order over. @default false */
   sortable?: boolean;
   /**
-   * Its shape while the table is `loading`: `person` waits as a person's cell does, a picture's
-   * circle and two lines (a name and its email), so the row stands as tall as it will.
+   * Its shape while the table is `loading`, and in DataTableSkeleton: `person` waits as a person's
+   * cell does, a picture's circle and two lines (a name and its email), so the row stands as tall
+   * as it will.
    * @default "line"
    */
   skeleton?: "line" | "person";
@@ -268,6 +275,30 @@ export interface DataTableUnit {
   one: string;
   other: string;
 }
+
+// DataTableSkeleton declares its own types, so installing it brings none of the table. These hold
+// them to the table's: the column's fields the skeleton reads, the sort and the unit are the same
+// types (readonly and all), and every prop the two share, `rowActions` too, takes what the table's
+// takes, whatever its rows. A change to either that the other does not share does not compile.
+type Equal<A, B> =
+  (<T>(value: T) => T extends A ? 1 : 2) extends <T>(
+    value: T
+  ) => T extends B ? 1 : 2
+    ? true
+    : false;
+type Holds<Check extends true> = Check;
+// oxlint-disable-next-line no-unused-vars -- a check the compiler runs; nothing reads it
+type SkeletonAgrees = [
+  Holds<
+    Equal<
+      Pick<DataTableColumn<unknown>, keyof DataTableSkeletonColumn>,
+      DataTableSkeletonColumn
+    >
+  >,
+  Holds<Equal<DataTableSort, DataTableSkeletonSort>>,
+  Holds<Equal<DataTableUnit, DataTableSkeletonUnit>>,
+  Holds<DataTableProps<never> extends DataTableSkeletonProps ? true : false>,
+];
 
 /** What the table says in its rows' place: an Empty's own words, picture and way on. */
 export interface DataTableEmptyState {
@@ -439,6 +470,9 @@ const endLine = (color: string, side: "left" | "right") =>
   `linear-gradient(to ${side}, ${color} ${size.lineStrong}, transparent ${size.lineStrong})`;
 
 const styles = stylex.create({
+  root: { display: "grid", gap: space[3], width: "100%", minWidth: 0 },
+  // The table's own box, which keeps its last height while rows are on their way.
+  hold: { minWidth: 0 },
   keeps: (height: string) => ({ minHeight: height }),
   // A control's height whether or not rows are selected, so the table under it never moves.
   bar: {
@@ -2505,27 +2539,16 @@ const Placeholders = <Row extends RowData>({
   ctx: Ctx<Row>;
   count: number;
 }) => (
-  <DataTablePlaceholders
-    columns={model.shown.map((column) => {
+  <DataTableSkeletonRows
+    columns={model.shown.flatMap((column) => {
       const meta = model.columnOf(column.id);
-      return {
-        id: column.id,
-        header: meta?.header ?? column.id,
-        align: meta?.align,
-        hideBelow: meta?.hideBelow,
-        skeleton: meta?.skeleton,
-        pin: model.pinOf(column.id),
-      };
+      return meta === undefined ? [] : [meta];
     })}
     count={count}
-    before={
-      props.selectable === true && (
-        <TableCell pin={model.selectPin}>
-          <span {...stylex.props(styles.pick)} />
-        </TableCell>
-      )
-    }
-    after={props.rowActions !== undefined && <TableCell />}
+    selectable={props.selectable === true}
+    rowActions={props.rowActions !== undefined}
+    pinOf={model.pinOf}
+    selectPin={model.selectPin}
   />
 );
 
@@ -2884,7 +2907,7 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
       ref: holder,
       "aria-label": label,
       "aria-busy": props.loading === true ? true : undefined,
-      ...stylex.props(dataTableBox.root, props.style),
+      ...stylex.props(styles.root, props.style),
       children: (
         <>
           <output {...stylex.props(visuallyHidden)}>{status}</output>
@@ -2902,7 +2925,7 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
           )}
           <div
             {...stylex.props(
-              dataTableBox.hold,
+              styles.hold,
               kept !== null && styles.keeps(`${String(kept)}px`)
             )}
           >

@@ -350,7 +350,11 @@ const styles = stylex.create({
     flexGrow: 1,
     minWidth: 0,
     // Beside an inset sidebar it is a card on the sidebar's ground, from the lg breakpoint: the
-    // same room on every side, folded or open, and a line inside its edge, with no lift.
+    // same room on every side, folded or open, and a hairline edge, with no lift. The edge is the
+    // card's own border, as a floating sidebar's is: what the card holds stands inside it, so a line
+    // across the card (a bar's rule, a handle, a panel's divider) meets the edge and never crosses
+    // it, at any pixel ratio or zoom, and forced colours keep it.
+    boxSizing: "border-box",
     backgroundColor: {
       default: colors.background,
       [stylex.when.anySibling('[data-variant="inset"]', sidebarMarker)]: {
@@ -365,6 +369,30 @@ const styles = stylex.create({
         [media.lg]: size.sidebarCardGap,
       },
     },
+    borderWidth: {
+      default: null,
+      [stylex.when.anySibling('[data-variant="inset"]', sidebarMarker)]: {
+        default: null,
+        [media.lg]: size.hairline,
+      },
+    },
+    borderStyle: {
+      default: null,
+      [stylex.when.anySibling('[data-variant="inset"]', sidebarMarker)]: {
+        default: null,
+        [media.lg]: "solid",
+      },
+    },
+    borderColor: {
+      default: null,
+      [stylex.when.anySibling('[data-variant="inset"]', sidebarMarker)]: {
+        default: null,
+        [media.lg]: {
+          default: colors.sidebarCardBorder,
+          [FORCED]: "CanvasText",
+        },
+      },
+    },
     borderRadius: {
       default: null,
       [stylex.when.anySibling('[data-variant="inset"]', sidebarMarker)]: {
@@ -373,25 +401,6 @@ const styles = stylex.create({
       },
     },
     cornerShape: radius.shape,
-    // The line is a layer over what the card holds, so no bar's ground inside covers it.
-    "::after": {
-      content: {
-        default: null,
-        [stylex.when.anySibling('[data-variant="inset"]', sidebarMarker)]: {
-          default: null,
-          [media.lg]: '""',
-        },
-      },
-      position: "absolute",
-      inset: 0,
-      borderRadius: "inherit",
-      cornerShape: "inherit",
-      boxShadow: {
-        default: `inset 0 0 0 ${size.hairline} ${colors.sidebarCardBorder}`,
-        [FORCED]: `inset 0 0 0 ${size.hairline} CanvasText`,
-      },
-      pointerEvents: "none",
-    },
   },
 
   // The head: the room above the first row, then what it holds, a hair above the rows.

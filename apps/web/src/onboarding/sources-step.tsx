@@ -306,7 +306,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             return (
               <Item
                 size="sm"
-                done={state !== null}
+                status={state === null ? undefined : "complete"}
                 key={source.id}
                 {...(done
                   ? {}
@@ -334,7 +334,8 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             return (
               <Item
                 size="sm"
-                done={asked}
+                aria-pressed={asked}
+                status={asked ? "complete" : undefined}
                 key={name}
                 onClick={() => {
                   void toggleAsked(name);
@@ -361,7 +362,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             return (
               <Item
                 size="sm"
-                done
+                status="complete"
                 key={name}
                 {...(toConnect === undefined
                   ? {}

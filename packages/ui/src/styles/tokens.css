@@ -451,6 +451,10 @@
   --damsko-dialog-width: 30rem;
   /* A full dialog: a chart or a table opened in full, as wide as a page's column. */
   --damsko-dialog-width-full: 64rem;
+  /* A large command palette's width (CommandDialog `size="lg"`): a picker that is a page's one question, wider than a dialog. */
+  --damsko-command-width-lg: 40rem;
+  /* A large command palette's height, fixed whatever its list shows, so the panel holds still while someone types; less when the window has less room. */
+  --damsko-command-height-lg: 32rem;
   /* The least room between a dialog and the edges of the window; on a phone, above the sheet. */
   --damsko-dialog-gutter: 24px;
   /* The shade over the page behind a dialog: the page stays in view, out of reach. */
@@ -969,7 +973,7 @@
   --damsko-sidebar-secondary-foreground: light-dark(oklch(0.52 0 0), oklch(0.72 0 0));
   /* A mark quieter than the rows' words: the chevrons at the end of a person's row. */
   --damsko-sidebar-tertiary-foreground: light-dark(oklch(0.64 0 0), oklch(0.6 0 0));
-  /* The line drawn inside the page card's edge, round every corner; the card has no lift. */
+  /* The page card's edge beside an inset sidebar: a hairline border, round every corner, which every line inside the card meets; the card has no lift. */
   --damsko-sidebar-card-border: light-dark(oklch(0 0 0 / 0.1), oklch(1 0 0 / 0.1));
   /* Sidebar: sidebar sizes. */
   /* The room between two rows. */

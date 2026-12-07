@@ -6509,6 +6509,11 @@ msgid "Don’t let it hold you up, you can set it up later in Settings."
 msgstr "Que no te frene, puedes configurarlo más tarde en Ajustes."
 
 #: src/frame/ui-words.tsx
+msgctxt "a row's status, after its name"
+msgid "done"
+msgstr "hecho"
+
+#: src/frame/ui-words.tsx
 msgctxt "a step's state"
 msgid "done"
 msgstr "hecho"

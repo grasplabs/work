@@ -531,6 +531,8 @@ export const size = stylex.defineConsts({
   // Dialog: dialog.
   dialogWidth: "var(--damsko-dialog-width)",
   dialogWidthFull: "var(--damsko-dialog-width-full)",
+  commandWidthLg: "var(--damsko-command-width-lg)",
+  commandHeightLg: "var(--damsko-command-height-lg)",
   dialogGutter: "var(--damsko-dialog-gutter)",
   dialogFromScale: "var(--damsko-dialog-from-scale)",
   dialogFromShift: "var(--damsko-dialog-from-shift)",

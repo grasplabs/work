@@ -70,22 +70,10 @@ export const isThemeId = (value: unknown): value is ThemeId =>
   themeIds.some((id) => id === value);
 
 /** The icon button's sizes: Button's own. */
-type ThemeToggleSize = "xs" | "sm" | "default" | "lg";
+export type ThemeToggleSize = "xs" | "sm" | "default" | "lg";
 
 /** What every ThemeToggle takes, whatever its variant. */
 interface ThemeToggleBase {
-  /**
-   * The icon button's size, under Button's names and at Button's heights: `xs` 28px, `sm` 32px,
-   * `default` 36px, `lg` 44px. Beside a Button or a Select of the same size it is as tall.
-   * @default "default"
-   */
-  size?: ThemeToggleSize;
-  /**
-   * The icon button's tooltip, under a resting pointer and on keyboard focus, as Button's. Left
-   * out, it shows its name: where it is and where a press takes it. `false` shows none; words show
-   * those.
-   */
-  tooltip?: ReactNode;
   /** The chosen mode. */
   mode: ThemeMode;
   /** Called with the mode a person or an agent chose; the caller applies and keeps it. */
@@ -117,22 +105,47 @@ interface ThemeToggleBase {
   style?: LayoutStyle;
 }
 
-/**
- * A segmented control or an icon button, named by its `aria-label`.
- * @when segmented or icon
- */
+/** A segmented control or an icon button: named by its `aria-label`, not a heading. */
 interface ThemeToggleNamed extends ThemeToggleBase {
-  /**
-   * `segmented` for a header or a menu; `icon` where there is no room; `picker` on a settings page.
-   * @default "segmented"
-   */
-  variant?: "segmented" | "icon";
   /**
    * Its name, said with the choice: the name of the group of modes.
    * @default "Theme" (I18nProvider themeToggle.label)
    */
   "aria-label"?: string;
   heading?: never;
+}
+
+/**
+ * A segmented control, named by its `aria-label`.
+ * @when segmented
+ */
+interface ThemeToggleSegmented extends ThemeToggleNamed {
+  /**
+   * `segmented` for a header or a menu; `icon` where there is no room; `picker` on a settings page.
+   * @default "segmented"
+   */
+  variant?: "segmented";
+  size?: never;
+  tooltip?: never;
+}
+
+/**
+ * An icon button, named by where it is and where a press takes it.
+ * @when icon
+ */
+interface ThemeToggleIcon extends ThemeToggleNamed {
+  variant: "icon";
+  /**
+   * Its size, under Button's names and at Button's heights: `xs` 28px, `sm` 32px, `default` 36px,
+   * `lg` 44px. Beside a Button or a Select of the same size it is as tall.
+   * @default "default"
+   */
+  size?: ThemeToggleSize;
+  /**
+   * Its tooltip, under a resting pointer and on keyboard focus, as Button's. Left out, it shows its
+   * name: where it is and where a press takes it. `false` shows none; words show those.
+   */
+  tooltip?: ReactNode;
 }
 
 /**
@@ -147,10 +160,15 @@ interface ThemeTogglePicker extends ThemeToggleBase {
    */
   heading?: string;
   "aria-label"?: never;
+  size?: never;
+  tooltip?: never;
 }
 
 /** Every prop a ThemeToggle takes. */
-export type ThemeToggleProps = ThemeToggleNamed | ThemeTogglePicker;
+export type ThemeToggleProps =
+  | ThemeToggleSegmented
+  | ThemeToggleIcon
+  | ThemeTogglePicker;
 
 const REDUCED = media.reducedMotion;
 const FORCED = media.forcedColors;
@@ -192,6 +210,8 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
     WebkitTapHighlightColor: "transparent",
+    // A tap presses at once: no wait for a second tap's zoom, as Button's.
+    touchAction: "manipulation",
   },
   // Button's corner at each size: the one corner, capped at half the height.
   iconXs: {
@@ -212,7 +232,9 @@ const styles = stylex.create({
     borderRadius: `min(${radius.xl}, calc(${size.controlDefault} / 2))`,
     cornerShape: radius.shape,
   },
+  // Button's icon-lg: a larger icon in the larger box.
   iconLg: {
+    [iconVars.size]: size.iconDefault,
     width: size.controlLg,
     height: size.controlLg,
     borderRadius: `min(${radius.xl}, calc(${size.controlLg} / 2))`,

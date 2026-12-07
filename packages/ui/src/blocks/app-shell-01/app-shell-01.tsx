@@ -134,8 +134,8 @@ const styles = stylex.create({
   // What the page holds, laid over the SidebarInset's box: the inset is as tall as the shell (the
   // window's height, or the frame's), never as tall as the page, so the page scrolls inside it and
   // its bar stays. The card's own ground at every width: beside the sidebar, and filling the window
-  // on a phone. A layer of its own, so the line inside the card's edge stands over all of it, the
-  // page's bar too.
+  // on a phone. A layer of its own. It fills the card inside its edge (the card's border, from lg),
+  // cut to the edge's inner curve: the card's corner less the hairline.
   frame: {
     position: "absolute",
     inset: 0,
@@ -144,7 +144,10 @@ const styles = stylex.create({
     flexDirection: "column",
     overflow: "clip",
     backgroundColor: colors.sidebarCard,
-    borderRadius: "inherit",
+    borderRadius: {
+      default: "inherit",
+      [media.lg]: `max(0px, calc(${radius.md} - ${size.hairline}))`,
+    },
     cornerShape: "inherit",
   },
   // Across the card's top a banner Alert is a band: no corner of its own (alertVars). Under a panel
