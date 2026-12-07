@@ -15,8 +15,11 @@ import {
 // egress and the source's index aren't part of it: those are
 // google-calendar-declared-sync.test.ts's. The ways it can go wrong: a read
 // that goes on past its deadline, which connect's 30-second timeout on a
-// call would then fail whole, losing what was read; and one that sends more
-// requests than connect's isolate may, which fails it whole the same way.
+// call would then fail whole, losing what was read; one that sends more
+// requests than connect's isolate may, which fails it whole the same way;
+// one that reads on past what a read answers (`syncPageLimits
+// .contentBytes`), holding events it can't answer; and one event too large
+// to read failing every other event of the read, on every retry.
 
 const place = "owner@acme.test";
 
@@ -25,6 +28,12 @@ let asked: string[] = [];
 
 /** How far each event's answer moves the clock, in ms. */
 let slowness = 0;
+
+/** Events answered with a description of this many bytes, by ID. */
+let described = new Map<string, number>();
+
+/** Events whose answer is more than a check reads (`valueLimits.steps`). */
+let tooComplex = new Set<string>();
 
 /** The connector's answer to a content read of `ids`. */
 const contentRead = async (ids: readonly string[]): Promise<unknown> => {
@@ -61,8 +70,12 @@ describe("reading the calendar's content for the Brain", () => {
           id,
           status: "confirmed",
           summary: `Event ${id}`,
+          description: "x".repeat(described.get(id) ?? 0),
           start: { date: "2026-12-08" },
           end: { date: "2026-12-09" },
+          attendees: tooComplex.has(id)
+            ? Array.from({ length: 1_000_001 }, () => null)
+            : [],
         })
       );
     });
@@ -73,6 +86,8 @@ describe("reading the calendar's content for the Brain", () => {
     vi.useRealTimers();
     asked = [];
     slowness = 0;
+    described = new Map();
+    tooComplex = new Set();
   });
 
   it("stops at its deadline, answering what it read and leaving the rest for the Brain to ask again", async () => {
@@ -109,6 +124,48 @@ describe("reading the calendar's content for the Brain", () => {
         result: { contents: ids.slice(0, 49).map((id) => ({ id })) },
       },
       asked: [place, ...ids.slice(0, 49)],
+    });
+  });
+
+  it("stops at the first event that doesn't fit what a read answers, and answers none for one that alone takes more", async () => {
+    // Three of these fill a read but for a few bytes, so with "a" and "b"
+    // the third, read, is left for the Brain to ask again, and "d" is never
+    // read; "huge" alone takes more than a read answers.
+    const third = Math.floor(syncPageLimits.contentBytes / 3);
+    described = new Map([
+      ["a", third],
+      ["b", third],
+      ["c", third],
+      ["d", third],
+      ["huge", syncPageLimits.contentBytes],
+    ]);
+    const filled = await contentRead(["a", "b", "c", "d"]);
+    const filledAsked = asked;
+    asked = [];
+    const huge = await contentRead(["huge", "a"]);
+    expect({
+      filled,
+      filledAsked,
+      huge,
+      hugeAsked: asked,
+    }).toMatchObject({
+      filled: { result: { contents: [{ id: "a" }, { id: "b" }] } },
+      filledAsked: [place, "a", "b", "c"],
+      huge: { result: { contents: [{ id: "huge", content: null }] } },
+      hugeAsked: [place, "huge"],
+    });
+  });
+
+  it("answers none for an event too large to read, and reads the others", async () => {
+    tooComplex = new Set(["many"]);
+    await expect(contentRead(["a", "many", "b"])).resolves.toMatchObject({
+      result: {
+        contents: [
+          { id: "a", content: { type: "text" } },
+          { id: "many", content: null },
+          { id: "b", content: { type: "text" } },
+        ],
+      },
     });
   });
 });

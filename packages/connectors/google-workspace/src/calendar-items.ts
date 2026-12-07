@@ -6,7 +6,8 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { apisHost } from "./google.ts";
+import { calendarArg } from "./calendar.ts";
+import { apisHost, checkAddressed } from "./google.ts";
 
 // A person's own calendar as the Brain's items (GRA-2311), on the declared
 // sync: every event in it, then what changed and what was cancelled, each
@@ -68,6 +69,20 @@ const listedFields =
  * rest are the Brain's to ask for again.
  */
 const contentIds = 49;
+
+/**
+ * What an event's read asks of it: the fields `EventSchema` reads.
+ * https://developers.google.com/workspace/calendar/api/guides/performance
+ */
+const eventFields =
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,organizer(email,displayName),attendees(email,displayName)";
+
+/**
+ * The content one read answers together, as JSON (`syncPageLimits
+ * .contentBytes`): an event that would take it past this is left for the
+ * Brain to ask for again.
+ */
+const maxReadBytes = 8 * 1024 * 1024;
 
 const CalendarEntry = v.object({
   id: v.string(),
@@ -156,18 +171,21 @@ const positionOf = (checkpoint: string): Position => {
 };
 
 /**
- * The reasons Google gives a 410 for a sync token it no longer takes
- * (https://developers.google.com/workspace/calendar/api/guides/errors):
- * `fullSyncRequired`. `updatedMinTooLongAgo` is the answer to an
- * `updatedMin`, which this sync never sends. Any other failure fails the
- * page. The SDK's `api` gives the vendor's reason, not the status.
+ * Whether Google no longer takes the sync or page token the read sent: a
+ * 410, the SDK's `gone`, with the reason Google gives it for a token it no
+ * longer takes, `fullSyncRequired`
+ * (https://developers.google.com/workspace/calendar/api/guides/errors).
+ * `updatedMinTooLongAgo` answers an `updatedMin`, which this sync never
+ * sends; `deleted` is a 410 of an event, not a token. A read that sent no
+ * token, a listing's first page, has none to have lost: it fails, and is
+ * read again from there, never a listing started over and over. Any other
+ * failure fails the page.
  */
-const tokenGoneReasons: ReadonlySet<string> = new Set(["fullSyncRequired"]);
-
-const isTokenGone = (error: unknown): boolean =>
+const isTokenGone = (error: unknown, sentToken: boolean): boolean =>
+  sentToken &&
   error instanceof ToolError &&
-  error.reason !== undefined &&
-  tokenGoneReasons.has(error.reason);
+  error.details?.code === "gone" &&
+  error.reason === "fullSyncRequired";
 
 // The event's text, as the native sync writes it (`whenOf`, `personOf`,
 // `line`, `textOf`): a copy of calendar-sync.ts's, which GRA-2311's
@@ -217,8 +235,11 @@ const textOf = (each: CalendarEvent): string =>
  * case, once Google says it is the person's own primary calendar.
  */
 const ownerOf = async (api: Api, calendarId: string): Promise<string> => {
+  // An address, as a calendar tool takes one, never Google's alias.
+  checkAddressed("calendarId", calendarId);
   const entry = await api.get(calendarEntry, {
     path: { calendarId },
+    query: { fields: "id,primary" },
     returns: CalendarEntry,
   });
   const owner = entry.id.toLowerCase();
@@ -269,7 +290,7 @@ const eventsPage = async (
       returns: EventsPage,
     });
   } catch (error) {
-    if (isTokenGone(error)) {
+    if (isTokenGone(error, since !== null || page !== null)) {
       throw new ToolError("Calendar no longer has the changes from there", {
         code: "restart",
       });
@@ -353,6 +374,7 @@ const contentOf = async (
   try {
     const read = await api.get(event, {
       path: { calendarId, item: id },
+      query: { fields: eventFields },
       returns: EventSchema,
     });
     return {
@@ -363,9 +385,13 @@ const contentOf = async (
           : { type: "text", text: textOf(read) },
     };
   } catch (error) {
+    // Gone for good (404, or a 410 `deleted`), or past what connect's
+    // egress reads of one answer, which no retry mends.
     if (
       error instanceof ToolError &&
-      (error.details?.code === "not_found" || error.reason === "deleted")
+      (error.details?.code === "not_found" ||
+        error.details?.code === "too_large" ||
+        (error.details?.code === "gone" && error.reason === "deleted"))
     ) {
       return { id, content: null };
     }
@@ -373,23 +399,40 @@ const contentOf = async (
   }
 };
 
+/** What `content` takes of a read's answer: its bytes as JSON. */
+const bytesOf = (content: BrainContent["content"]): number =>
+  new TextEncoder().encode(JSON.stringify(content)).byteLength;
+
 /**
  * The content of `ids`, one event at a time, in order, until `deadline`
- * (ms since the epoch): an event takes one request. The IDs left out are
- * the Brain's to ask for again.
+ * (ms since the epoch) or the read's `room` in bytes: an event takes one
+ * request. One that doesn't fit what is left ends the read, unless it is
+ * the first, which alone takes more than a read answers and so has none.
+ * The IDs left out are the Brain's to ask for again.
  */
 const contentsOf = async (
   api: Api,
   calendarId: string,
   ids: readonly string[],
-  deadline: number
+  { deadline, room, first }: { deadline: number; room: number; first: boolean }
 ): Promise<BrainContent[]> => {
   const [id, ...rest] = ids;
   if (id === undefined || Date.now() >= deadline) {
     return [];
   }
   const read = await contentOf(api, calendarId, id);
-  return [read, ...(await contentsOf(api, calendarId, rest, deadline))];
+  const size = bytesOf(read.content);
+  if (size > room) {
+    return first ? [{ id, content: null }] : [];
+  }
+  return [
+    read,
+    ...(await contentsOf(api, calendarId, rest, {
+      deadline,
+      room: room - size,
+      first: false,
+    })),
+  ];
 };
 
 /**
@@ -399,7 +442,7 @@ const contentsOf = async (
 export const calendarItems = sync({
   description: "The events of a person's own calendar, for the Brain",
   action: "calendar.calendars.events.list",
-  place: v.string().segment(),
+  place: calendarArg,
   routes: [`GET ${calendarEntry}`],
   record: brainItem,
   read: async ({ checkpoint, mode, args: { place } }, api) => {
@@ -428,7 +471,11 @@ export const calendarItems = sync({
     // checks, before any event of it is read.
     read: async ({ ids, args: { place }, deadline }, api) => {
       await ownerOf(api, place);
-      return await contentsOf(api, place, ids.slice(0, contentIds), deadline);
+      return await contentsOf(api, place, ids.slice(0, contentIds), {
+        deadline,
+        room: maxReadBytes,
+        first: true,
+      });
     },
   },
 });
