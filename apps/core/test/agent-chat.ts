@@ -24,6 +24,7 @@ import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { BuildApi } from "../src/agent-builds.ts";
+import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
 import type { AgentConversation } from "../src/agent-conversation.ts";
 import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
@@ -1308,5 +1309,7 @@ export const buildingApisIn = async (
   return {
     build: new BuildApi(env, scope),
     workflowBuild: new WorkflowBuildApi(env, scope),
+    connectorBuild: new ConnectorBuildApi(env, scope),
+    scope,
   };
 };

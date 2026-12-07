@@ -3,7 +3,13 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, connectWith, heldPicks, someone } from "./connect.ts";
+import {
+  auditEvents,
+  classesNow,
+  connectWith,
+  heldPicks,
+  someone,
+} from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
@@ -140,20 +146,23 @@ describe("which syncs a workflow's listener has connect read", () => {
 
   it("reads a pipeline's deals where a trigger listens, and never its notes, the Brain's items, starting and recording nothing for them", async () => {
     const crm = await connected("sample-deals", "shared");
-    await exports.default.syncEventSources([
-      listener(
-        crm,
-        "sample-deals/pipeline.deals",
-        "pipelines.deals.list",
-        "p1"
-      ),
-      listener(
-        crm,
-        "sample-deals/pipeline.notes",
-        "pipelines.deals.list",
-        "p1"
-      ),
-    ]);
+    await exports.default.syncEventSources({
+      listeners: [
+        listener(
+          crm,
+          "sample-deals/pipeline.deals",
+          "pipelines.deals.list",
+          "p1"
+        ),
+        listener(
+          crm,
+          "sample-deals/pipeline.notes",
+          "pipelines.deals.list",
+          "p1"
+        ),
+      ],
+      classesOn: classesNow.classes,
+    });
     expect({
       sources: await sources(),
       recorded: await listening(),
@@ -173,9 +182,10 @@ describe("which syncs a workflow's listener has connect read", () => {
     )
       .bind(crypto.randomUUID(), crm, type, now, now, now)
       .run();
-    await exports.default.syncEventSources([
-      listener(crm, type, "pipelines.deals.list", "p1"),
-    ]);
+    await exports.default.syncEventSources({
+      listeners: [listener(crm, type, "pipelines.deals.list", "p1")],
+      classesOn: classesNow.classes,
+    });
     expect({
       sources: await sources(),
       recorded: await listening(),
@@ -189,10 +199,10 @@ describe("which syncs a workflow's listener has connect read", () => {
     const personal = await connected("sample-places", "personal");
     const shared = await connected("sample-places", "shared");
     await pickSites(shared, ["s1"]);
-    await exports.default.syncEventSources([
-      ...onEachPlaceKind(personal),
-      ...onEachPlaceKind(shared),
-    ]);
+    await exports.default.syncEventSources({
+      listeners: [...onEachPlaceKind(personal), ...onEachPlaceKind(shared)],
+      classesOn: classesNow.classes,
+    });
     // In the order `sources` reads them, by connection, type and place.
     await expect(sources()).resolves.toStrictEqual(
       [
@@ -211,12 +221,21 @@ describe("which syncs a workflow's listener has connect read", () => {
       listener(shared, "sample-places/sites", "sites.items.list", "s2"),
     ];
     await pickSites(shared, ["s1"]);
-    await exports.default.syncEventSources(listeners);
+    await exports.default.syncEventSources({
+      listeners,
+      classesOn: classesNow.classes,
+    });
     const picked = await sources();
     await pickSites(shared, []);
-    await exports.default.syncEventSources(listeners);
+    await exports.default.syncEventSources({
+      listeners,
+      classesOn: classesNow.classes,
+    });
     const unpicked = await sources();
-    await exports.default.syncEventSources(listeners);
+    await exports.default.syncEventSources({
+      listeners,
+      classesOn: classesNow.classes,
+    });
     expect({
       picked,
       unpicked,
@@ -261,9 +280,12 @@ describe("which syncs a workflow's listener has connect read", () => {
         return typeof own === "function" ? own.bind(db) : own;
       },
     });
-    await connectWith({ DB: racing }).syncEventSources([
-      listener(shared, "sample-places/sites", "sites.items.list", "s1"),
-    ]);
+    await connectWith({ DB: racing }).syncEventSources({
+      listeners: [
+        listener(shared, "sample-places/sites", "sites.items.list", "s1"),
+      ],
+      classesOn: classesNow.classes,
+    });
     expect({
       unpicked,
       sources: await sources(),
@@ -273,11 +295,12 @@ describe("which syncs a workflow's listener has connect read", () => {
 
   it("never reads a sync of listed places at what isn't one place of the account, starting and recording nothing for it", async () => {
     const personal = await connected("sample-places", "personal");
-    await exports.default.syncEventSources(
-      ["inbox", "a/b", "..", "own", "c:d"].map((place) =>
+    await exports.default.syncEventSources({
+      listeners: ["inbox", "a/b", "..", "own", "c:d"].map((place) =>
         listener(personal, "sample-places/folders", "folders.items.list", place)
-      )
-    );
+      ),
+      classesOn: classesNow.classes,
+    });
     expect({
       sources: await sources(),
       recorded: await listening(),
@@ -290,10 +313,13 @@ describe("which syncs a workflow's listener has connect read", () => {
   it("never reads a sync whose read reaches others, on either connection, starting and recording nothing for it", async () => {
     const personal = await connected("sample-places", "personal");
     const shared = await connected("sample-places", "shared");
-    await exports.default.syncEventSources([
-      listener(personal, "sample-places/receipts", "receipts.list"),
-      listener(shared, "sample-places/receipts", "receipts.list"),
-    ]);
+    await exports.default.syncEventSources({
+      listeners: [
+        listener(personal, "sample-places/receipts", "receipts.list"),
+        listener(shared, "sample-places/receipts", "receipts.list"),
+      ],
+      classesOn: classesNow.classes,
+    });
     expect({
       sources: await sources(),
       recorded: await listening(),

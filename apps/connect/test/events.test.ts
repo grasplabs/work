@@ -22,6 +22,7 @@ import { accessTokenFor } from "../src/tokens.ts";
 import {
   addConnection,
   auditEvents,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -130,7 +131,10 @@ const listener = (
 };
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
-  await exports.default.syncEventSources(listeners);
+  await exports.default.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 const sourcesSchema = z.array(
@@ -468,7 +472,12 @@ describe("connector events", () => {
     const { action: _action, ...unsaid } = listener(outlook);
 
     await expect(
-      outcome(exports.default.syncEventSources([listener(outlook), unsaid]))
+      outcome(
+        exports.default.syncEventSources({
+          listeners: [listener(outlook), unsaid],
+          classesOn: [],
+        })
+      )
     ).resolves.toBe("connect.invalid");
     await expect(sources()).resolves.toStrictEqual([]);
   });
@@ -1434,8 +1443,10 @@ describe("connector events", () => {
     await expect(
       outcome(exports.default.ackConnectorEvents({ done: ["x"], failed: [] }))
     ).resolves.toBe("connect.invalid");
-    await expect(outcome(exports.default.syncEventSources([{}]))).resolves.toBe(
-      "connect.invalid"
-    );
+    await expect(
+      outcome(
+        exports.default.syncEventSources({ listeners: [{}], classesOn: [] })
+      )
+    ).resolves.toBe("connect.invalid");
   });
 });

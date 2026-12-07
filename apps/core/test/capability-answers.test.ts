@@ -109,6 +109,41 @@ const flowSource = JSON.stringify({
   steps: [],
 });
 
+/** A vendor's spec of one deal's route, as JSON text, for a connector made from it. */
+const dealsSpec = JSON.stringify({
+  openapi: "3.1.0",
+  info: { title: "Deals", version: "1" },
+  servers: [{ url: "https://api.example.test/v1" }],
+  paths: {
+    "/deals/{id}": {
+      get: {
+        operationId: "getDeal",
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: { type: "integer" },
+          },
+        ],
+        responses: { "200": { description: "The deal." } },
+      },
+    },
+  },
+});
+
+/**
+ * The module that exports a connector made from {@link dealsSpec}, as an
+ * agent may first write it: without its sign-in, which its check names,
+ * so the problems it answers are read too.
+ */
+const dealsConnector = `import { defineConnector } from "@grasp-os/sdk/connector";
+
+import { base, hosts, openapi, tools } from "./tools.gen.ts";
+
+export default defineConnector({ name: "deals", title: "Deals", hosts, base, openapi, tools });
+`;
+
 /** The code that calls every capability the chat's code may call, each named with how it ended. */
 const everyCodeCall = ({
   app,
@@ -170,6 +205,12 @@ const everyCodeCall = ({
   const test = await ok("workflowBuildStartTest", () => tools.workflowBuildStartTest({ workflow: ${q(flow)}, revision: defined.revision, args: { who: "Ada" }, fixtures: {} }));
   // A script can't wait: how the test run stands, whatever that is now.
   await ok("workflowBuildTestRun", () => tools.workflowBuildTestRun({ workflow: ${q(flow)}, run: test.runId }), ({ status }) => ["starting", "running", "completed"].includes(status));
+  const connector = await ok("connectorBuildFromSpec", () => tools.connectorBuildFromSpec({ title: "Deals", spec: ${q(dealsSpec)}, url: "https://api.example.test/openapi.json", reach: "company" }), ({ ok }) => ok === true);
+  await ok("connectorBuildCreate", () => tools.connectorBuildCreate({ title: "Stock" }));
+  await ok("connectorBuildList", () => tools.connectorBuildList(), some);
+  const connectorDraft = await ok("connectorBuildFiles", () => tools.connectorBuildFiles({ connector: connector.connector.id }), ({ files }) => "tools.gen.ts" in files);
+  await ok("connectorBuildWrite", () => tools.connectorBuildWrite({ connector: connector.connector.id, revision: connectorDraft.revision, changes: { "connector.ts": ${q(dealsConnector)} } }));
+  await ok("connectorBuildCheck", () => tools.connectorBuildCheck({ connector: connector.connector.id }), ({ problems }) => some(problems));
   await ok("workflowBuildRequestPermission", () => tools.workflowBuildRequestPermission({ workflow: ${q(flow)}, request: { object: { type: "connection", connectionId: ${q(shared)} }, actions: ["mail.search"], binding: "MAIL" } }));
   const selected = await ok("skillsSelect", () => tools.skillsSelect({ task: ${q(`File ${skill} receipts`)} }));
   await ok("skillsRead", () => tools.skillsRead({ skill: selected.skills[0] }));

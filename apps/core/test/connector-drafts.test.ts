@@ -318,7 +318,7 @@ describe("a client connector's draft", () => {
     });
   });
 
-  it("keeps checkpoints its builders restore and discard, and has no check, publish or versions yet", async () => {
+  it("keeps checkpoints its builders restore and discard, and has no publish or versions yet", async () => {
     const ada = await builder();
     const subject = await connectorOf(ada.by);
     const { drafts, versions } = ada.api;
@@ -338,7 +338,6 @@ describe("a client connector's draft", () => {
       })),
       restored: afterRestore,
       discarded: await drafts.files(subject),
-      check: await outcome(drafts.check(subject)),
       publish: await outcome(drafts.publish(subject, revision)),
       versions: await versions.list(subject),
       version: await outcome(versions.get(subject, 1)),
@@ -349,7 +348,6 @@ describe("a client connector's draft", () => {
       ],
       restored: { "src/connector.ts": source("first") },
       discarded: {},
-      check: "draft.invalid",
       publish: "draft.invalid",
       versions: [],
       version: "connector.version_not_found",
