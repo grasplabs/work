@@ -502,12 +502,16 @@ export class ChannelConversation extends ConversationObject {
       const upTo = this.conversation.shownUpTo();
       let more = false;
       if (state !== "running") {
+        const from = this.#posted().after;
         await this.#postSaid(state === "settled", upTo, where, thread);
-        // Short of all that was said (the rest of a long answer cut short,
-        // or a failed question's line): what follows is due next.
+        // Moved on, short of all that was said (the rest of a long answer
+        // cut short, or a failed question's line): what follows is due
+        // next. One stopped before a question of a turn that goes on waits
+        // for that turn's end.
+        const posted = this.#posted().after;
         more =
-          (this.#posted().after ?? 0) <
-          (await this.conversation.transcript.lastId());
+          posted !== from &&
+          (posted ?? 0) < (await this.conversation.transcript.lastId());
         // Cards that can't go now hold back nothing that follows the
         // answer: tried again after it.
         let held: { error: unknown } | undefined;
