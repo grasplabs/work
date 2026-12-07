@@ -240,11 +240,12 @@
       "store_id": "account-secrets-store",
       "secret_name": "ELEVENLABS_API_KEY",
     },
-    // The directory's own OAuth apps at Google and Microsoft, for the
-    // onboarding's staff import (connect's src/providers.ts), which every
-    // organization's connect gets as shared secrets (src/deploy/context.ts).
-    // Optional, as the AI keys above: until they're in the store, no
-    // organization can connect its directory.
+    // The onboarding's own OAuth apps at Google and Microsoft, the
+    // directory's for its staff import and the documents' for picking
+    // files in Drive and SharePoint (connect's src/providers.ts), which
+    // every organization's connect gets as shared secrets
+    // (src/deploy/context.ts). Optional, as the AI keys above: until an
+    // app's are in the store, no organization can connect what it's for.
     {
       "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
       "store_id": "account-secrets-store",
@@ -264,6 +265,26 @@
       "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
       "store_id": "account-secrets-store",
       "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+    },
+    {
+      "binding": "GOOGLE_DOCUMENTS_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DOCUMENTS_CLIENT_ID",
+    },
+    {
+      "binding": "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+    },
+    {
+      "binding": "MICROSOFT_DOCUMENTS_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_ID",
+    },
+    {
+      "binding": "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
     },
     // The Discord webhook the deployer's alerts go to (src/alerts/senders.ts),
     // which names the channel and is its credential: the deployer's alone,
@@ -451,6 +472,26 @@
           "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
           "store_id": "account-secrets-store",
           "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DOCUMENTS_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DOCUMENTS_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DOCUMENTS_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DOCUMENTS_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_SECRET_STAGING",
         },
         {
           "binding": "DISCORD_ALERTS_WEBHOOK",
