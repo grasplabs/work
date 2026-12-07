@@ -86,17 +86,6 @@ describe("how long Grasp worked", () => {
     ]);
   });
 
-  it("says nothing for the question Grasp still works on", () => {
-    const messages = [
-      asked(1, "2026-10-08T09:00:00.000Z"),
-      answer(2, "2026-10-08T09:00:03.000Z"),
-      asked(3, "2026-10-08T09:10:00.000Z"),
-      answer(4, "2026-10-08T09:10:05.000Z", true),
-    ];
-    const turns = turnsOf(messages);
-    expect([...workedFor(turns, turns.at(-1))]).toStrictEqual([[2, 3000]]);
-  });
-
   it("says nothing under a tenth of a second, nor for a question with no answer", () => {
     const messages = [
       asked(1, "2026-10-08T09:00:00.000Z"),

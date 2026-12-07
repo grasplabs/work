@@ -73,19 +73,17 @@ export const workedMs = ({
 };
 
 /**
- * How long Grasp worked on each question it is done with, in
- * milliseconds, by the ID of the question's first reply: the line over
- * that reply says it. The question it still works on (`unfinished`) has
- * no time yet.
+ * How long Grasp worked on each question, in milliseconds, by the ID of
+ * the question's first reply: the line over that reply says it. The
+ * question it still works on counts up to its last reply kept, so its
+ * line only ever grows: the same run going on after a change it held was
+ * decided starts from what it worked before the wait.
  */
-export const workedFor = (
-  turns: readonly Turn[],
-  unfinished?: Turn
-): Map<number, number> => {
+export const workedFor = (turns: readonly Turn[]): Map<number, number> => {
   const worked = new Map<number, number>();
   for (const turn of turns) {
     const [first] = turn.replies;
-    const ms = turn === unfinished ? undefined : workedMs(turn);
+    const ms = workedMs(turn);
     if (first !== undefined && ms !== undefined) {
       worked.set(first.id, ms);
     }

@@ -754,7 +754,7 @@ describe(ChatThread, () => {
     ]);
   });
 
-  it("says Thought while its words arrive, then how long it worked once they are kept", async () => {
+  it("says how long it worked up to its last kept reply while its words arrive, then all of it once they are kept", async () => {
     const first: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -793,8 +793,99 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Thought",
+      writing: "Thought for 5s",
       saved: "Thought for 9s",
+    });
+  });
+
+  it("never says it worked less as the same run answers after its person decided a change it held: what it worked before the wait, then with the answer, never the wait", async () => {
+    const held: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [
+        {
+          callId: "call-1",
+          code: "return 1;",
+          description: "Putting the call-back in your calendar",
+        },
+      ],
+      tools: [],
+      reasoning: { text: "Put it in.", ms: 2000 },
+      end: "done",
+      at: "2026-10-27T09:00:09.000Z",
+    };
+    // Core keeps the step's result as it holds the change.
+    const result: ChatMessage = {
+      id: 3,
+      role: "result",
+      callId: "call-1",
+      text: '{"pending":{"id":"held"}}',
+      failed: false,
+      at: "2026-10-27T09:00:09.000Z",
+    };
+    const shownWith = async (
+      messages: readonly ChatMessage[],
+      partial: ChatPartial | null,
+      decided: ReadonlyMap<string, HeldStatus>
+    ): Promise<string | undefined> => {
+      act(() => {
+        root?.unmount();
+      });
+      document.body.replaceChildren();
+      await thread(
+        messages,
+        partial,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        decided
+      );
+      return firstStep().line;
+    };
+    // Decided, its run still parked; then the same run answers the next
+    // morning, its words arriving; then they are kept.
+    const parked = await shownWith(
+      [asked, held, result],
+      null,
+      new Map([["call-1", "done"]])
+    );
+    const answering = await shownWith(
+      [asked, held, result],
+      { text: "Done: it's in", code: [], tools: [], reasoning: "" },
+      new Map()
+    );
+    const answered = await shownWith(
+      [
+        asked,
+        held,
+        result,
+        {
+          id: 4,
+          role: "assistant",
+          text: "Done: it's in your calendar.",
+          code: [],
+          tools: [],
+          end: "done",
+          durationMs: 3800,
+          at: "2026-10-28T08:14:04.000Z",
+        },
+      ],
+      null,
+      new Map()
+    );
+
+    expect({ parked, answering, answered }).toStrictEqual({
+      parked: "Thought for 9s",
+      answering: "Thought for 9s",
+      answered: "Thought for 13s",
     });
   });
 

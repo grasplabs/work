@@ -977,7 +977,7 @@ const progressOf = (
       ? signOf({ partial: shown, replies, ran: (id) => results.has(id) })
       : undefined,
     step: (shown ?? replies.at(-1))?.code.at(-1),
-    worked: workedFor(turns, current),
+    worked: workedFor(turns),
   };
 };
 
