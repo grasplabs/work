@@ -111,14 +111,27 @@ const pinPath = path.join(ui, "damsko.json");
 const localChangesPath = path.join(ui, "local-changes.json");
 const noticePath = path.join(ui, "LICENSE");
 
+/**
+ * This process's environment less what a package manager that started it set (Corepack's root,
+ * npm's and pnpm's own variables), for a command in another repository that must pick its own.
+ */
+const ownShell = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => name !== "COREPACK_ROOT" && !/^(?:npm|pnpm)_/iu.test(name)
+    )
+  );
+
 const run = async (
   command: string,
   args: readonly string[],
   cwd: string,
-  quiet = false
+  quiet = false,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<string> => {
   const child = spawn(command, args, {
     cwd,
+    env,
     stdio: ["ignore", quiet ? "pipe" : "inherit", quiet ? "pipe" : "inherit"],
   });
   let output = "";
@@ -222,7 +235,16 @@ const installInto =
   (pin: Pin, damsko: string) =>
   async (stage: string): Promise<void> => {
     const site = path.join(path.dirname(damsko), "site");
-    await run("pnpm", ["install", "--frozen-lockfile"], damsko);
+    // As from a shell of its own: run through this repository's scripts (`vp run`), the
+    // environment says which pnpm started it (Corepack's, at this repository's pin), and the pnpm
+    // in Damsko's checkout then refuses to switch to Damsko's own pin.
+    await run(
+      "pnpm",
+      ["install", "--frozen-lockfile"],
+      damsko,
+      false,
+      ownShell()
+    );
     await run("node", ["scripts/registry-dist.ts", site], damsko);
     const workspace = path.dirname(path.dirname(stage));
     copyFileSync(
