@@ -116,16 +116,17 @@ const erasedTables = Object.values(schema).filter(
 //   checkpoint stays where it was, and what changed meanwhile is read
 //   once the listing finished.
 // - A listing that never finishes (a page that fails the same way each
-//   time), which would hold the changes back for good; erasing is no way
-//   out, as it forgets what core has without telling core.
-//   `abandonListing(at)` drops the listing's checkpoint and moves the page
-//   committed last on, so its late pages are stale: a listing refused as
-//   `cycle`, and one whose source failed too often in a row (the caller
-//   bounds it), are given up so; a `restart` gives the listing up the
-//   same way. What it saw stays at its generation, as do the changes read
-//   after it, and nothing is deleted; the next listing opens a newer one
-//   and, finished, tombstones exactly what it didn't see, whichever
-//   listing or change saw it before.
+//   time, maybe for the cursor it reads from), which holds the changes
+//   back; erasing is no way out, as it forgets what core has without
+//   telling core. `abandonListing(at)` drops the listing's checkpoint and
+//   moves the page committed last on, so its late pages are stale and the
+//   next listing starts from the start, with a fresh cursor: a listing
+//   refused as `cycle`, and one whose source failed too often in a row
+//   (the caller bounds it), are given up so; a `restart` gives the listing
+//   up the same way. What it saw stays at its generation, as do the
+//   changes read after it, and nothing is deleted; the next listing opens
+//   a newer one and, finished, tombstones exactly what it didn't see,
+//   whichever listing or change saw it before.
 // - A commit landing twice, or late. Only the staged page commits; the
 //   page committed last is kept, so the same commit sent again is
 //   answered as made and changes nothing; any other page is stale. The
@@ -154,9 +155,12 @@ const erasedTables = Object.values(schema).filter(
 //   brought. A listing that saw no record finishes, so the changes read
 //   on from where it ends, but deletes nothing: what the index holds
 //   stays at its generation until a listing that sees a record finishes
-//   without it. Only an empty listing is caught: one that saw some
-//   records but left out one it couldn't name deletes that record, and
-//   the next listing that sees it brings it back.
+//   without it. What changed between the changes' checkpoint before it
+//   and its start is never read: the commit says how many records it
+//   kept (`EmptyListingFinished`), for the caller to audit, as the trace
+//   of a gap it can't close. Only an empty listing is caught: one that
+//   saw some records but left out one it couldn't name deletes that
+//   record, and the next listing that sees it brings it back.
 // - A record without a hash. Refused with its page: a null hash marks a
 //   deletion in the staged page, and only the object writes one.
 // - Dying half-way. Each commit is one transaction: after a restart the
@@ -268,12 +272,29 @@ export interface DeletionPage {
 }
 
 /**
- * What a commit did: committed the staged page, or committed a listing's
- * last page and so finished the listing (`finished`), found it committed
- * already (the same commit again, which says no more), or refused a page
- * that isn't staged or no longer fits where the index is (`Refusal`).
+ * A listing that saw no record finished while the index holds `held`
+ * records, all kept: the changes read on from where it ends, so any made
+ * between the checkpoint before it and its start may never be read.
  */
-export type CommitOutcome = "committed" | "finished" | "replayed" | Refusal;
+export interface EmptyListingFinished {
+  finished: "empty";
+  held: number;
+}
+
+/**
+ * What a commit did: committed the staged page, or committed a listing's
+ * last page and so finished the listing (`finished`, or, for one that saw
+ * nothing over records the index holds, `EmptyListingFinished`), found it
+ * committed already (the same commit again, which says no more), or
+ * refused a page that isn't staged or no longer fits where the index is
+ * (`Refusal`).
+ */
+export type CommitOutcome =
+  | "committed"
+  | "finished"
+  | EmptyListingFinished
+  | "replayed"
+  | Refusal;
 
 /** A sync source: a connection, one of its connector's syncs, and a place in it. */
 export interface IndexSource {
@@ -457,14 +478,20 @@ const holdsTombstones = (tx: Tx, skipped = 0): boolean =>
   tx.get(sql`SELECT 1 FROM ${tombstones} LIMIT 1 OFFSET ${skipped}`) !==
   undefined;
 
+/** How many records the index holds. */
+const heldCount = (tx: Tx): number =>
+  tx.get<{ count: number }>(sql`SELECT count(*) AS count FROM ${records}`)
+    ?.count ?? 0;
+
 /**
  * Commits a staged records page; `finished` when it finished a listing.
- * A listing that saw no record deletes nothing (see the threat model).
+ * A listing that saw no record deletes nothing (see the threat model),
+ * and says how many records it kept (`EmptyListingFinished`), if any.
  */
 const commitRecords = (
   tx: Tx,
   page: typeof staged.$inferSelect & { stream: IndexStream }
-): "committed" | "finished" => {
+): "committed" | "finished" | EmptyListingFinished => {
   const current = stateOf(tx);
   let { generation, seen } = current;
   if (page.stream === "listing" && page.from === null) {
@@ -507,7 +534,11 @@ const commitRecords = (
     })
     .where(eq(state.id, 1))
     .run();
-  return finishes ? "finished" : "committed";
+  if (!finishes) {
+    return "committed";
+  }
+  const held = seen === 0 ? heldCount(tx) : 0;
+  return held > 0 ? { finished: "empty", held } : "finished";
 };
 
 /** One sync source's index of what core has of it. */
@@ -705,7 +736,8 @@ export class SyncIndex extends DurableObject<Env> {
       if (page === undefined) {
         return stateOf(tx).committed === pageId ? "replayed" : "stale";
       }
-      let outcome: "committed" | "finished" = "committed";
+      let outcome: "committed" | "finished" | EmptyListingFinished =
+        "committed";
       if (page.stream === "deletions") {
         tx.run(
           sql`DELETE FROM ${tombstones} WHERE id IN (SELECT id FROM ${stagedRecords})`

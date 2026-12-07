@@ -831,10 +831,14 @@ describe("a sync source's index", () => {
       index,
       await listing(index, [], { checkpoint: "p2", last: false })
     );
-    await apply(
+    const last = await stage(
       index,
       await listing(index, [], { checkpoint: "c0", last: true })
     );
+    // Finished, with how many records it kept.
+    await expect(commitEach(index, [last.pageId])).resolves.toStrictEqual([
+      { finished: "empty", held: 2 },
+    ]);
     await expect(
       Promise.all([
         index().checkpoint("listing"),

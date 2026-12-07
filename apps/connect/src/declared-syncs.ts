@@ -125,14 +125,24 @@ import type {
 //   one batch, and the index commits the page once.
 // - A listing that goes round, its checkpoints coming back: the index
 //   refuses the page (`cycle`), and the source fails at once.
-// - A listing that never ends because its pages keep failing, holding the
-//   changes back: once its source failed `failedLimit` times in a row
-//   (events.ts), the failure that reaches it counted, the read gives the
-//   listing up (`abandonFailedListing`), deleting nothing. The source then
-//   reads its changes, or, with none to read on from or its place lost,
-//   lists from the start.
-// - A listing that saw nothing, as an outage or a broken token answers
-//   one: it finishes and deletes nothing (sync-index.ts).
+// - A listing whose page keeps failing: once its source failed
+//   `failedLimit` times in a row (events.ts), each failure counted gives
+//   the listing up (`abandonFailedListing`), deleting nothing, and the
+//   source lists from the start again, with a fresh cursor, which helps
+//   when the failure is tied to the listing's cursor. A listing runs only
+//   while the source lost its place or has no changes to read on from,
+//   and giving up changes neither, so its changes stay held back until a
+//   listing finishes. That stretch of failing is told once: the pages read
+//   again up to the one that fails don't count its failures afresh
+//   (events.ts `failuresKept`). A listing that fails for a broken token is
+//   given up so too, and once the token is fixed the whole listing is
+//   read again from the start, not resumed.
+// - A listing that saw nothing: as an outage or a token that lost its
+//   scope answers one, it may be no listing at all. It finishes and
+//   deletes nothing (sync-index.ts), and the changes read on from where
+//   it ends, so what changed between the checkpoint before it and its
+//   start is never read; the audit log records it (events.ts
+//   `settleCommitted`).
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
 //   turns what it didn't see into deletions. One that left out a record
@@ -198,6 +208,8 @@ const idOf = (record: Record<string, Json>): string => {
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
+  /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
+  stream: IndexStream | "deletions";
   /** The page's `records.changed` events: none when nothing changed. */
   events: ReadEvent[];
   /** The IDs of the records it changed and deleted, for the audit log. */
@@ -441,6 +453,7 @@ const deletionsRead = async (
     hasMore: page.hasMore,
   });
   return {
+    stream: "deletions",
     events: eventsOf(digest, page.pageId, page.sequence, {
       records: [],
       deleted: page.deleted,
@@ -578,6 +591,7 @@ export const readSyncPage = async (
     ? eventsOf(read, staged.pageId, staged.sequence, { records, deleted })
     : [];
   return {
+    stream: mode,
     events,
     provenance: [...staged.changed, ...staged.deleted],
     changed: staged.changed.length,
@@ -616,9 +630,9 @@ export const discardPage = async (
 /**
  * Gives up the listing a read of `source` that began at `began` was
  * reading, once its source failed too often in a row (events.ts): it
- * deletes nothing, and the source reads its changes, or lists from the
- * start. Gives up nothing of a newer read's listing (`stale`), nor when
- * none is under way.
+ * deletes nothing, and the source lists from the start again. Gives up
+ * nothing of a newer read's listing (`stale`), nor when none is under
+ * way.
  */
 export const abandonFailedListing = async (
   env: Env,
