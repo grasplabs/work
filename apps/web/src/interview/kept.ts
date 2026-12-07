@@ -91,6 +91,8 @@ let showingSaving: number | undefined;
 const listeners = new Set<() => void>();
 /** Told when the copy kept elsewhere took the place of this one. */
 const takers = new Set<() => void>();
+/** Told, with core's words, when nothing more is kept from here (`onRefusedForGood`). */
+const stoppers = new Set<(message: string) => void>();
 
 const notify = (): void => {
   for (const listener of listeners) {
@@ -172,6 +174,9 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     } else {
       mine.gone = true;
       setSaveState({ state: "refused", message: answer.message });
+      for (const stopper of stoppers) {
+        stopper(answer.message);
+      }
     }
     return;
   }
@@ -462,6 +467,20 @@ export const onTaken = (taker: () => void): (() => void) => {
   takers.add(taker);
   return () => {
     takers.delete(taker);
+  };
+};
+
+/**
+ * Tells `stopper`, with core's words, once core refuses to keep anything
+ * more for good (interviews paused, sign-in expired, the interview
+ * closed): the conversation stops then, as nothing said in it is kept.
+ */
+export const onRefusedForGood = (
+  stopper: (message: string) => void
+): (() => void) => {
+  stoppers.add(stopper);
+  return () => {
+    stoppers.delete(stopper);
   };
 };
 

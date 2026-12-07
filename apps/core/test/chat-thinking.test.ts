@@ -6,13 +6,13 @@ import {
   nameKey,
 } from "@grasp-os/shared/thinking";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolverOf, showThinking } from "../src/agent-thinking.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, onLink } from "./interview-link.ts";
+import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
 import type { Answer } from "./model-provider.ts";
 import {
   intake,
@@ -294,7 +294,7 @@ const steps = (said: string, teamId: string) => [
 ];
 
 describe("show_thinking in a chat", slow, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("is never offered in a chat others share: a shared thread's turn names no claim of the brain", async () => {
     const ids = await teamInTheBrain();
