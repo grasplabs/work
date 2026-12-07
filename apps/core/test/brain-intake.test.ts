@@ -4,13 +4,18 @@ import { rosterSchema } from "@grasp-os/shared/onboarding";
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { namedIn } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, onLink } from "./interview-link.ts";
+import {
+  answering,
+  answeringWith,
+  eachAloneInTheStore,
+  onLink,
+} from "./interview-link.ts";
 import {
   agree,
   eightTeam,
@@ -49,6 +54,8 @@ import {
 // - A drawing written over when the work is drawn again.
 // - What a record rests on lost, so deleting an interview can't find it.
 // - Someone else adding, or squatting on, the onboarding's own records.
+// - A provider that is down or limiting calls: a team's intake tried again
+//   every minute for as long as it lasts, or dropped after half an hour.
 // - What someone said, approved or not, on their team's interviews'
 //   source: it has no transcript, for members, admins and Grasp's staff
 //   alike.
@@ -129,7 +136,7 @@ describe(
   () => {
     // The test draws and gives the brain each team itself, with a model
     // faked: the store's own alarm, which has none, would try first.
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("is the team, one source, its statements and the drawn workflow, read by every member, and no record names a person", async () => {
       const store = onboardingStore(env);
@@ -397,6 +404,126 @@ describe(
         // many were left.
         twoWithdrew: [],
       });
+    });
+
+    it("tries a team's intake again while the provider is down as a map is: soon at first, then every six hours for two days, then not until the team agrees to something new", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      const minuteMs = 60_000;
+      const hourMs = 60 * minuteMs;
+      /** Longer than a try takes here, whose failure the next wait counts from. */
+      const triedWithinMs = minuteMs;
+      // The waits between tries: a drawing's, then a map's longer tail.
+      const waits = [
+        minuteMs,
+        5 * minuteMs,
+        30 * minuteMs,
+        ...Array.from({ length: 8 }, () => 6 * hourMs),
+      ];
+      const due = `brain:${ids.team}`;
+      /**
+       * Whether this team's intake is taken at `at`, every call refused as
+       * a provider that is down refuses it. Teams earlier tests left come
+       * due too as the clock moves on by days: each is taken in its turn,
+       * as the alarm takes them, before this one's.
+       */
+      const intakeAt = async (at: number): Promise<boolean> => {
+        const { result } = await answeringWith(
+          () => ({ status: 503 }),
+          async () => {
+            for (let round = 0; round < 5; round += 1) {
+              // oxlint-disable-next-line no-await-in-loop -- one team at a time, as the alarm takes them
+              const took = await store.intakeNext(at);
+              if (took === null || took === due) {
+                return took;
+              }
+            }
+            return null;
+          }
+        );
+        return result === due;
+      };
+      let at = Date.now();
+      const tried = [await intakeAt(at)];
+      const early: boolean[] = [];
+      for (const wait of waits) {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        early.push(await intakeAt(at + wait - 1));
+        // The wait counts from when the try failed, a moment after it began.
+        at += wait + triedWithinMs;
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        tried.push(await intakeAt(at));
+      }
+      const givenUp = await intakeAt(at + 7 * 24 * hourMs);
+      expect({ tried, early, givenUp }).toStrictEqual({
+        tried: Array.from({ length: waits.length + 1 }, () => true),
+        early: waits.map(() => false),
+        givenUp: false,
+      });
+    });
+
+    it("gives a team's intake up once every try was cut off with the alarm before it could fail, asking no model again", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      const due = `brain:${ids.team}`;
+      // What twelve tries cut off with the alarm (15 minutes) left: each
+      // its claim, counted, and nothing more, as none got to fail.
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO draw_failures (item, tries, after) VALUES (?, 12, ?) ON CONFLICT (item) DO UPDATE SET tries = 12, after = excluded.after",
+          due,
+          new Date(Date.now() - 1).toISOString()
+        );
+      });
+      const cutOff = await intake(ids);
+      // Given up: not due again, though the model would answer now.
+      const later = await intake(ids);
+      expect({
+        gave: cutOff.gave,
+        asked: cutOff.requests.length,
+        later: later.gave,
+      }).toStrictEqual({ gave: due, asked: 0, later: null });
+    });
+
+    it("gives a team's intake afresh when its people agree to something new, though its last try was cut off with every try used", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      // The twelfth try, cut off with the alarm a moment ago: its claim
+      // stands for twenty minutes, every try counted.
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO draw_failures (item, tries, after) VALUES (?, 12, ?) ON CONFLICT (item) DO UPDATE SET tries = 12, after = excluded.after",
+          `brain:${ids.team}`,
+          new Date(Date.now() + 20 * 60_000).toISOString()
+        );
+      });
+      // Mia adds something and agrees again: the work is drawn anew.
+      await agree(
+        ids.mia,
+        [
+          fact("i1", "system", "Tickets arrive in Zendesk."),
+          fact("i3", "step", "Closes the ticket once answered."),
+        ],
+        1
+      );
+      await answering(
+        [fiveToldReply(ids, "Close the ticket.")],
+        async () => await store.drawNext()
+      );
+      const afresh = await intake(ids);
+      expect({
+        gave: afresh.gave,
+        asked: afresh.requests.length > 0,
+      }).toStrictEqual({ gave: `brain:${ids.team}`, asked: true });
     });
 
     it("asks no model for a team that can't show its results: nobody but its lead told it, switched off, or switched on again but waiting for the admin", async () => {
