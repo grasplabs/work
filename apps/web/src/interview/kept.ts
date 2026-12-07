@@ -3,6 +3,7 @@ import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
+import { reportError } from "../error-reports.ts";
 import { approveFacts, isRefused, saveProgress } from "./api.ts";
 import { freshProgress } from "./progress.ts";
 
@@ -391,9 +392,15 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
  */
 const leave = (): void => {
   // What still holds something of theirs puts it in first (the voice
-  // conversation, `beforeLeave`), so it is in the farewell.
-  for (const hook of leaving) {
-    hook();
+  // conversation, `beforeLeave`), so it is in the farewell. One that
+  // fails holds up neither the others nor the farewell, and is reported.
+  // Each may let go of itself as it is asked: asked from a copy.
+  for (const hook of new Set(leaving)) {
+    try {
+      hook();
+    } catch (error) {
+      void reportError("uncaught", error);
+    }
   }
   const mine = kept;
   if (mine === null) {
@@ -450,9 +457,12 @@ const comeBack = (): void => {
  * the background without `pagehide` (iOS).
  */
 const onHidden = (): void => {
+  // A save or approval on its way sends what follows it as soon as it is
+  // answered: asked again now, that would wait between two saves.
   if (
     document.visibilityState === "hidden" &&
     kept !== null &&
+    kept.saving !== kept.stay &&
     (kept.dirty || kept.approving)
   ) {
     void save(kept);

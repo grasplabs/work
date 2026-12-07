@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import {
   approveWhenKept,
+  beforeLeave,
   forgetInterview,
   holdInterview,
   keepNow,
@@ -1097,6 +1098,65 @@ describe("what the interview page keeps", () => {
     shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
     expect(actions(sent)).toStrictEqual(["approve", "approve"]);
+  });
+
+  it("approves right after the save on its way, though the page was hidden meanwhile", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, agreed);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: agreed,
+    });
+    hashingAtOnce();
+    update((now) => ({ ...now, phase: "result" }));
+    approveWhenKept();
+    await sentCount(sent, 1);
+    shownAs("hidden");
+    sent.at(0)?.land();
+    // Well within the wait between two saves: the approval waits for
+    // nothing once that save is kept.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(actions(sent)).toStrictEqual(["save", "approve"]);
+  });
+
+  it("sends its farewell as the page goes and asks what else holds something, though one of those fails, and reports the failure", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    onTestFinished(
+      beforeLeave(() => {
+        throw new Error("The conversation could not end.");
+      })
+    );
+    let asked = 0;
+    onTestFinished(
+      beforeLeave(() => {
+        asked += 1;
+      })
+    );
+    update((now) => withoutLine(now, 1));
+    pageHides();
+    await vi.advanceTimersByTimeAsync(0);
+    expect({
+      asked,
+      farewell: sent
+        .filter(({ body }) => body.action === "save")
+        .map(({ keepalive }) => keepalive),
+      reported: sent
+        .filter(({ body }) => body.kind === "uncaught")
+        .map(({ body }) => body.message),
+    }).toStrictEqual({
+      asked: 1,
+      farewell: [true],
+      reported: ["The conversation could not end."],
+    });
   });
 
   it("shows no save under way for a change made after the page went", async () => {

@@ -820,24 +820,34 @@ export const joinLive = async (
   // before its farewell (kept.ts `beforeLeave`), so what the loop keeps
   // of the conversation as it ends (their last words, his line cut off)
   // goes in it; and on the page's own `pagehide` too, where nothing keeps
-  // the interview. Once, whichever asks first.
+  // the interview. Once, whichever asks first: then neither asks again.
   let gone = false;
+  const listening = new AbortController();
+  let unhook: (() => void) | null = null;
+  /** Asked no more: the page went, or the conversation was closed. */
+  const notAskedAgain = (): void => {
+    unhook?.();
+    listening.abort();
+  };
   const onPageHide = (): void => {
     if (gone) {
       return;
     }
     gone = true;
+    notAskedAgain();
     void live.close();
     void tellClosed();
     on.ended();
   };
-  const unhook = beforeLeave(onPageHide);
-  window.addEventListener("pagehide", onPageHide, { once: true });
+  unhook = beforeLeave(onPageHide);
+  window.addEventListener("pagehide", onPageHide, {
+    once: true,
+    signal: listening.signal,
+  });
   return {
     ...live,
     close: async () => {
-      unhook();
-      window.removeEventListener("pagehide", onPageHide);
+      notAskedAgain();
       await live.close();
       await tellClosed();
     },
