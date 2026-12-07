@@ -521,31 +521,34 @@ const isReadableIn = (place: string, id: string, found: FoundFile): boolean =>
   found.id === id && isHeld(place, found);
 
 /**
- * The reasons Drive refuses a file's download or export for as long as the
- * file stays as it is
+ * The reasons a refused download is known to pass, or to be no refusal of
+ * the file at all
  * (https://developers.google.com/workspace/drive/api/guides/handle-errors):
- * its owner blocked downloads (`cannotDownloadFile`) or exports
- * (`cannotExportFile`), it is too large to export
- * (`exportSizeLimitExceeded`), it has no bytes to download
- * (`fileNotDownloadable`), or the account may not read it
- * (`insufficientFilePermissions`). Any other refusal (a 401 `authError`,
- * the file's `downloadQuotaExceeded`) passes, and fails the read.
+ * the file's download quota (`downloadQuotaExceeded`), a token Google no
+ * longer takes (a 401's `authError`, or the newer APIs' `UNAUTHENTICATED`)
+ * and one without the scope (`insufficientPermissions`,
+ * `ACCESS_TOKEN_SCOPE_INSUFFICIENT`), which hold for every file alike.
+ * Each fails the read, which is tried again. Drive's rate limits come as
+ * `throttled` already (`googleErrors.isThrottled`), and fail it too.
  */
-const fileRefusals: ReadonlySet<string> = new Set([
-  "cannotDownloadFile",
-  "cannotExportFile",
-  "exportSizeLimitExceeded",
-  "fileNotDownloadable",
-  "insufficientFilePermissions",
+const passingRefusals: ReadonlySet<string> = new Set([
+  "downloadQuotaExceeded",
+  "authError",
+  "UNAUTHENTICATED",
+  "insufficientPermissions",
+  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
 ]);
 
 /**
  * The bytes of the file `id`, as `how` reads them, or null where there are
- * none to read: gone, refused for the file itself (`fileRefusals`), or
- * past what connect's egress reads of one answer (`too_large`), whatever
- * Drive said of its size. Any other failure, a rate limit or a refusal
- * that may pass, fails the read, which is tried again: a null would keep
- * the file without content until it changes.
+ * none to read: gone, past what connect's egress reads of one answer
+ * (`too_large`) whatever Drive said of its size, or its download refused
+ * for a reason not known to pass (`passingRefusals`): its owner blocked
+ * downloads (`cannotDownloadFile`), it is too large to export
+ * (`exportSizeLimitExceeded`), or a reason Google may add. Such a file has
+ * no content until its version moves, and a refusal of one file never
+ * fails the files read with it, on every try. A refusal that names no
+ * reason fails the read: it can't be told from a token refused.
  */
 const downloadOf = async (
   api: Api,
@@ -574,7 +577,7 @@ const downloadOf = async (
       (code === "access_denied" &&
         error instanceof ToolError &&
         error.reason !== undefined &&
-        fileRefusals.has(error.reason))
+        !passingRefusals.has(error.reason))
     ) {
       return null;
     }

@@ -949,7 +949,7 @@ describe("the picked shared drives as the Brain's items", () => {
 });
 
 describe("the picked shared drives' content", () => {
-  it("reads a stored file's bytes, a document as text and a spreadsheet as a workbook, and none for a form, a folder, a file past the bound, one blocked from download, one too large to export or text that isn't UTF-8, downloading none of the first three", async () => {
+  it("reads a stored file's bytes, a document as text and a spreadsheet as a workbook, and none for a form, a folder, a file past the bound, one blocked from download, one too large to export, one refused for a reason not known to pass or text that isn't UTF-8, downloading none of the first three and reading on past each", async () => {
     const { connectionId } = await sharedConnection();
     google.files = [
       fileIn(sales.id, "price-list"),
@@ -960,6 +960,7 @@ describe("the picked shared drives' content", () => {
       fileIn(sales.id, "huge", { size: String(4 * 1024 * 1024 + 1) }),
       fileIn(sales.id, "blocked"),
       fileIn(sales.id, "ledger", { mimeType: sheetType }),
+      fileIn(sales.id, "novel"),
       fileIn(sales.id, "garbled", { mimeType: docType }),
       // Listed, its bytes gone by the time they are asked for.
       fileIn(sales.id, "emptied"),
@@ -973,12 +974,15 @@ describe("the picked shared drives' content", () => {
       huge: "said to be large",
       blocked: "blocked bytes",
       ledger: "PK ledger",
+      novel: "novel bytes",
     };
     google.rawContents.garbled = new Uint8Array([0xff, 0xfe, 0x41]);
-    // Refused for as long as the file stays as it is.
+    // Refused for as long as the file stays as it is, and for a reason
+    // Google might add: none of them known to pass.
     google.downloadRefusals = {
       blocked: { status: 403, reason: "cannotDownloadFile" },
       ledger: { status: 403, reason: "exportSizeLimitExceeded" },
+      novel: { status: 403, reason: "someReasonGoogleAdds" },
     };
     const ids = google.files.map(({ id }) => id);
     await held(connectionId, sales.id, ids);
@@ -1007,6 +1011,7 @@ describe("the picked shared drives' content", () => {
         huge: null,
         blocked: null,
         ledger: null,
+        novel: null,
         garbled: null,
         emptied: null,
       },
@@ -1016,6 +1021,7 @@ describe("the picked shared drives' content", () => {
         "forecast",
         "blocked",
         "ledger",
+        "novel",
         "garbled",
         "emptied",
       ],
@@ -1098,7 +1104,7 @@ describe("the picked shared drives' content", () => {
     });
   });
 
-  it("fails a read whose file Drive refuses as a whole, one Drive rate limits at a download, and one whose download Drive refuses for a while, then reads the same files", async () => {
+  it("fails a read whose file Drive refuses as a whole, one Drive rate limits at a download, and one whose download Drive refuses for a reason known to pass or names none, then reads the same files", async () => {
     const { connectionId } = await sharedConnection();
     salesOf(["first", "refused", "last"]);
     await held(connectionId, sales.id, ["first", "refused", "last"]);
@@ -1110,8 +1116,9 @@ describe("the picked shared drives' content", () => {
     google.throttledDownloads = 1;
     const throttled = await contentOf(connectionId, sales.id, ids);
     await pauseWaitedOut(connectionId);
-    // Neither says the file has no content: its download quota passes, and
-    // so does a refused token, once connected again.
+    // None says the file has no content: its download quota passes, a
+    // refused token too once connected again, and a token without the
+    // scope refuses every file alike.
     google.downloadRefusals.refused = {
       status: 403,
       reason: "downloadQuotaExceeded",
@@ -1119,15 +1126,33 @@ describe("the picked shared drives' content", () => {
     const quota = await contentOf(connectionId, sales.id, ids);
     google.downloadRefusals.refused = { status: 401, reason: "authError" };
     const unauthorized = await contentOf(connectionId, sales.id, ids);
+    google.downloadRefusals.refused = {
+      status: 403,
+      reason: "insufficientPermissions",
+    };
+    const unscoped = await contentOf(connectionId, sales.id, ids);
+    // One that names no reason can't be told from a token refused.
+    google.downloadRefusals.refused = { status: 401 };
+    const unnamed = await contentOf(connectionId, sales.id, ids);
     google.downloadRefusals = {};
     const allowed = answeredOf(await contentOf(connectionId, sales.id, ids));
-    expect({ refused, throttled, quota, unauthorized, allowed }).toStrictEqual({
+    expect({
+      refused,
+      throttled,
+      quota,
+      unauthorized,
+      unscoped,
+      unnamed,
+      allowed,
+    }).toStrictEqual({
       refused: "sync.provider_failed",
       // A content read's failure is the vendor's, whichever: the Brain
       // asks again.
       throttled: "sync.provider_failed",
       quota: "sync.provider_failed",
       unauthorized: "sync.provider_failed",
+      unscoped: "sync.provider_failed",
+      unnamed: "sync.provider_failed",
       allowed: ids.map((id) => [id, "file"]),
     });
   });

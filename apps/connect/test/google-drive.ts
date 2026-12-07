@@ -123,8 +123,8 @@ export interface Google {
   aliases: Record<string, string>;
   /** IDs of drives and files whose every read Google refuses (403). */
   refused: Set<string>;
-  /** How Google refuses a file's download alone, by ID: its status and reason. */
-  downloadRefusals: Record<string, { status: number; reason: string }>;
+  /** How Google refuses a file's download alone, by ID: its status and reason, if it names one. */
+  downloadRefusals: Record<string, { status: number; reason?: string }>;
   /** IDs of files whose download Google answers with a redirect to another host. */
   redirected: Set<string>;
   /**
