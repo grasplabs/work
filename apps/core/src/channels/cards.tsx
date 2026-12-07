@@ -492,16 +492,17 @@ export interface HeldWriteView {
 export type ReadCheck = { read: "mail" } | { read: "record"; where: string };
 
 /**
- * A press that a connection's pause refused before connect took a write:
- * that write and every one after it on the card (`waiting`) still wait, to
- * confirm again in `minutes`, the pause's time left, on a new card, or,
- * where none could be posted (`newCard` false), by asking again.
+ * A press refused at a write before anything of it was taken: that write
+ * and every one after it on the card (`waiting`) still wait, to confirm
+ * again on a new card, or, where none could be posted (`newCard` false),
+ * by asking again. A connection's pause refused it, to confirm again in
+ * `minutes`, the pause's time left; or its conversation couldn't check
+ * it just now (`unchecked`).
  */
-export interface Paused {
-  waiting: number;
-  minutes: number;
-  newCard: boolean;
-}
+export type Paused = { waiting: number; newCard: boolean } & (
+  | { minutes: number }
+  | { unchecked: true }
+);
 
 /** How a press ended, by the line said once at the foot of the card. */
 export type PressLine = Extract<
@@ -673,7 +674,13 @@ const outcomeLine = (
       ? `${say(outcome, locale)} ${say("nothingAfter", locale)}`
       : say(outcome, locale);
   }
-  const { waiting, minutes, newCard } = outcome;
+  const { waiting, newCard } = outcome;
+  if ("unchecked" in outcome) {
+    return newCard
+      ? say("uncheckedNewCard", locale)
+      : say("uncheckedAskAgain", locale);
+  }
+  const { minutes } = outcome;
   if (!newCard) {
     return waiting === 1
       ? say("pausedOneAskAgain", locale)

@@ -260,6 +260,8 @@ const outcomes: PressOutcome[] = [
   { waiting: 2, minutes: 60, newCard: true },
   { waiting: 1, minutes: 1, newCard: false },
   { waiting: 2, minutes: 1, newCard: false },
+  { waiting: 1, newCard: true, unchecked: true },
+  { waiting: 2, newCard: false, unchecked: true },
 ];
 
 /** The chat apps an answer goes to, each made inert its own way. */

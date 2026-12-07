@@ -73,10 +73,11 @@ import type { ChannelLocale } from "./words.ts";
 //   stop at the first that fails, or whose outcome is unknown: the rest
 //   are declined, nothing after runs, and the card says so, whether the
 //   one that stopped it was a connection's write or an App's. One a
-//   connection's pause refused before connect took it still waits, with
-//   the rest: the card says so, and a new card, pressed on its own, offers
-//   exactly those again. Connect checks the pause again once it has taken
-//   one (its credential read); that one failed, as any other.
+//   connection's pause refused before connect took it, or its conversation
+//   couldn't check just now, still waits, with the rest: the card says so,
+//   and a new card, pressed on its own, offers exactly those again, each
+//   checked again as it runs. Connect checks the pause again once it has
+//   taken one (its credential read); that one failed, as any other.
 // - [GRA-700 P?] The platform giving up and resending. The door answers at
 //   once; the writes run after, as the request's background work, and the
 //   card is edited in place as each ends.
@@ -370,20 +371,22 @@ const stopLineOf = (error: unknown): PressLine => {
 };
 
 /**
- * How confirmed write `write` that failed ended, as its card shows it. A
- * connection's write its pause refused before connect took it
- * (`connect.rate_limited`, not `wasTaken`) still waits, to confirm again
- * in the `minutes` the pause has left, as connect said them. One that
- * lapsed or changed meanwhile ran nothing, which the card says only when
- * no write before it on the card ran (`ranBefore`); else it says the
- * press stopped there.
+ * How confirmed write `write` that failed ended, as its card shows it. One
+ * refused before anything of it was taken still waits, to confirm again:
+ * a connection's write its pause refused before connect took it
+ * (`connect.rate_limited`, not `wasTaken`), in the `minutes` the pause has
+ * left, as connect said them; or one its conversation couldn't check just
+ * now (`agent.erasure_unchecked`, refused before connect or the App was
+ * asked). One that lapsed or changed meanwhile ran nothing, which the card
+ * says only when no write before it on the card ran (`ranBefore`); else it
+ * says the press stopped there.
  */
 const failedAs = (
   error: unknown,
   write: StillHeld,
   ranBefore: boolean
 ):
-  | { state: "held"; minutes: number }
+  | { state: "held"; again: { minutes: number } | { unchecked: true } }
   | { state: Exclude<WriteState, "held">; outcome: PressLine } => {
   const code = connectErrors.codeOf(error);
   if (code === "connect.rate_limited" && !wasTaken(error) && "held" in write) {
@@ -392,11 +395,16 @@ const failedAs = (
       : undefined;
     return {
       state: "held",
-      minutes:
-        typeof seconds === "number"
-          ? Math.max(Math.ceil(seconds / secondsInMinute), 1)
-          : 1,
+      again: {
+        minutes:
+          typeof seconds === "number"
+            ? Math.max(Math.ceil(seconds / secondsInMinute), 1)
+            : 1,
+      },
     };
+  }
+  if (agentErrors.codeOf(error) === "agent.erasure_unchecked") {
+    return { state: "held", again: { unchecked: true } };
   }
   if (code === "connect.outcome_unknown") {
     return { state: "unknown", outcome: "unknownOutcome" };
@@ -695,7 +703,7 @@ export const pressCard = async (
         // oxlint-disable-next-line no-await-in-loop -- once, then out
         await editCard(
           event,
-          shown({ waiting: waiting.length, minutes: ended.minutes, newCard })
+          shown({ waiting: waiting.length, newCard, ...ended.again })
         );
         return;
       }
