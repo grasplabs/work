@@ -232,12 +232,9 @@ const joinedTo = async (
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    if (
-      !(
-        agents[0]?.heard.some(({ type }) => type === "contextual_update") ??
-        false
-      )
-    ) {
+    if (!(
+      agents[0]?.heard.some(({ type }) => type === "contextual_update") ?? false
+    )) {
       throw new Error("Not joined yet");
     }
   });

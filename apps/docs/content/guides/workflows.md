@@ -95,9 +95,9 @@ Grasp checks every start's args against the workflow's, so a start the workflow 
 `useWorkflow` starts and follows a run from a Page. It shows the run of its latest start, or the run you give it by ID, and updates as the run goes on:
 
 ```tsx src/routes/index.tsx
-import { useQuery, useWorkflow } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Spinner } from "@grasp-os/app-kit/components/spinner";
+import { useQuery, useWorkflow } from "@grasp-os/sdk/react";
 import { api, workflows } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 

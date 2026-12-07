@@ -9,6 +9,8 @@ export default defineProject({
   // Fails the suite when it isn't running in workerd, then starts the
   // store before each file's tests (test/warm-store.ts).
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     setupFiles: ["../../scripts/assert-workerd.ts", "./test/warm-store.ts"],
     // One after another, as listed: the runtime's check reports before
     // warm-store.ts fails on its `cloudflare:` import.

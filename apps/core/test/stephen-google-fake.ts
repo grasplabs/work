@@ -168,7 +168,6 @@ export const stephenGoogleFake = () => {
   };
 
   /** A drive file's metadata, as `fields` asks for it. */
-  // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const metadataOfFile = (drive: string, file: File) => ({
     id: file.id,
     name: file.name,
