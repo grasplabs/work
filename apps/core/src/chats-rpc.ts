@@ -870,12 +870,16 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   /**
    * What a question is about, as core finds it: an App or a workflow the
    * person builds, by its name; refused, as anywhere, for one they don't,
-   * or an archived App, which nothing changes.
+   * or an archived App, which nothing changes. Not a client connector,
+   * which no page asks about.
    */
   async #subjectOf(
     person: Identity,
     { kind, id }: Subject
   ): Promise<{ kind: SubjectKind; id: string; name: string }> {
+    if (kind === "connector") {
+      throw agentErrors.create("agent.invalid_request");
+    }
     const found =
       kind === "app"
         ? await editableApp(this.#env, person, id)

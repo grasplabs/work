@@ -19,6 +19,7 @@ import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
+import { writeConnectorDraft } from "./client-connectors.ts";
 import { draftToldSchema } from "./draft-followers.ts";
 import type { PreviewTold } from "./draft-followers.ts";
 import { draftFollowed } from "./durable-objects.ts";
@@ -32,7 +33,7 @@ import {
 import { callbackFor, isStub } from "./page-callbacks.ts";
 import {
   check as checkDraft,
-  kinds,
+  draftKinds,
   objectDrafted,
   outdatedLive,
   publish,
@@ -45,9 +46,9 @@ import { watchEnds } from "./socket-watchers.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
 
-// A signed-in person's `drafts` (GRA-1665): each App's and workflow's one
-// draft (drafts.ts), which every builder of it and their chats' agents
-// share. Only a builder of the subject reads, follows or changes it,
+// A signed-in person's `drafts` (GRA-1665): each App's, workflow's and
+// client connector's one draft (drafts.ts), which every builder of it and
+// their chats' agents share. Only a builder of the subject reads, follows or changes it,
 // checked at every call; each write lands only over the revision the
 // person read (`draft.conflict` once another write landed), and is
 // audited as theirs. Every change tells every page that follows the
@@ -149,7 +150,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     { kind, id }: Subject
   ): Promise<boolean> {
     try {
-      await kinds[kind][may](this.#env, await this.#check(), id);
+      await draftKinds[kind][may](this.#env, await this.#check(), id);
       return true;
     } catch (error) {
       if (isExpectedError(error)) {
@@ -224,7 +225,9 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       if (kind === "workflow") {
         throw draftErrors.create("draft.invalid");
       }
-      return await writeAppDraft(this.#env, by, id, over, changes);
+      return kind === "app"
+        ? await writeAppDraft(this.#env, by, id, over, changes)
+        : await writeConnectorDraft(this.#env, by, id, over, changes);
     });
   }
 
@@ -292,7 +295,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       );
       const found = {
         kind,
-        id: await kinds[kind].readable(this.#env, by, id),
+        id: await draftKinds[kind].readable(this.#env, by, id),
       };
       if (!isStub(onTold)) {
         throw pageErrors.create("page.invalid");
@@ -398,7 +401,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   async check(subject: Subject): Promise<DraftCheck> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
-      return await checkDraft(this.#env, kinds[kind], by, id);
+      return await checkDraft(this.#env, draftKinds[kind], by, id);
     });
   }
 
@@ -411,7 +414,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       const { kind, id } = subjectOf(subject);
       return await publish(
         this.#env,
-        kinds[kind],
+        draftKinds[kind],
         by,
         id,
         draftErrors.parse("draft.invalid", revisionSchema, revision)

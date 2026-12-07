@@ -156,8 +156,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // They go with the App (its preview's discard, app-removal.ts) and 30
   // to 31 days after they were last read (the build cache's daily sweep);
   // an organisation's deletion deletes its bucket.
-  // An App's or a workflow's draft in its own object (draft-store.ts),
-  // the company's; erased with the App or workflow, never with a person.
+  // An App's, a workflow's or a client connector's draft in its own
+  // object (draft-store.ts), the company's; erased with its subject,
+  // never with a person.
   "draftStore.draft": { company: "drafts of Apps and workflows they wrote" },
   "draftStore.checkpoints": {
     company: "drafts of Apps and workflows they wrote",
@@ -309,6 +310,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.business_stores": { company: "stores they created" },
   "core.workflow_resources": { company: "workflows they own" },
+  // A client connector: who made it and who deleted it, the company's
+  // record as its audit events are; its draft is its object's, the
+  // draft store's below.
+  "core.client_connectors": { company: "connectors they built" },
   "core.workflow_resource_versions": { company: "versions they wrote" },
   "core.workflow_resource_members": { company: "who has a role in a workflow" },
   "core.trigger_resources": { company: "triggers they own" },
@@ -808,6 +813,7 @@ export const reviewedPersonColumns: Readonly<
   "core.brain_uploads": ["uploaded_by"],
   "core.business_stores": ["closing_owner", "owner_id"],
   "core.channel_accounts": ["platform_user_id", "user_id"],
+  "core.client_connectors": ["created_by", "deleted_by"],
   "core.channel_conversations": ["user_id"],
   "core.channel_threads": ["user_id"],
   "core.channel_links": ["email_hash", "platform_user_id", "used_by"],

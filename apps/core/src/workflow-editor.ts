@@ -17,7 +17,7 @@ import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
 import { draftWatch } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
-import type { Drafted } from "./object-drafts.ts";
+import type { Drafted, Publishable } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import { workflowDiagram } from "./workflow-diagram.ts";
@@ -111,7 +111,7 @@ export const liveOf = (workflow: {
 });
 
 /** Workflow `id`'s draft object, with `live` read of it. */
-export const draftedAt = (env: Env, id: string, live: Live): Drafted => {
+export const draftedAt = (env: Env, id: string, live: Live): Publishable => {
   const subject = { kind: "workflow" as const, id };
   return {
     subject,
@@ -132,7 +132,7 @@ export const workflowDrafted = async (
   env: Env,
   by: Acting,
   input: unknown
-): Promise<Drafted> => {
+): Promise<Publishable> => {
   const workflow = await requireWorkflowRole(env, by, input, "builder");
   return draftedAt(env, workflow.id, liveOf(workflow));
 };

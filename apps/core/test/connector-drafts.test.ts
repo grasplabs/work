@@ -1,0 +1,247 @@
+import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import type { Subject } from "@grasp-os/shared/subject";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  connectorDrafted,
+  createClientConnector,
+  deleteClientConnector,
+} from "../src/client-connectors.ts";
+import { connectorDraft } from "../src/durable-objects.ts";
+import { writeToObject } from "../src/object-drafts.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { mockIdp } from "./idp.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
+
+// A client connector's draft, kept in its own object (connector-draft.ts)
+// and read and written through `drafts` as an App's is, from its threat
+// model: only the company's builders read or write it; an App's or a
+// workflow's draft is never reached as a connector's, nor a connector's
+// as theirs; a deleted connector's draft is erased, and a write read
+// before its deletion lands nothing. Each test makes its own people and
+// connectors.
+
+const idp = mockIdp();
+
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+/** `person` as core's own functions take who acts. */
+const identityOf = ({ userId }: Person, role: Role): Identity => ({
+  userId,
+  email: `${userId}@acme.test`,
+  name: "Person",
+  role,
+  teams: [],
+  staff: false,
+  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+});
+
+/** A builder, signed in, with their API and who they are to core. */
+const builder = async () => {
+  const signed = await signedInApi(idp, "builder");
+  return { ...signed, by: identityOf(signed, "builder") };
+};
+
+/** A connector of `by`'s, titled after the test. */
+const connectorOf = async (by: Identity): Promise<Subject> => {
+  const { id } = await createClientConnector(env, by, `Warehouse ${unique()}`);
+  return { kind: "connector", id };
+};
+
+/** How many rows `table` of connector `id`'s draft object holds. */
+const rowsOf = async (
+  id: string,
+  table: "draft" | "checkpoints" | "blobs"
+): Promise<number> =>
+  await runInDurableObject(connectorDraft(env, id), (_object, state) => {
+    const [row] = state.storage.sql
+      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+      .toArray();
+    return row?.n ?? 0;
+  });
+
+/** A connector's source as an agent writes it. */
+const source = (tool: string): string =>
+  `import { defineConnector } from "@grasp-os/sdk/connector";\n\nexport default defineConnector({ tools: { ${JSON.stringify(tool)}: {} } });\n`;
+
+/**
+ * An OpenAPI document of `bytes` bytes, all ASCII: the same operation
+ * listed again under ever new paths, as a large vendor's spec lists
+ * hundreds.
+ */
+const openApiOf = (bytes: number): string => {
+  const head =
+    "openapi: 3.1.0\ninfo:\n  title: Warehouse\n  version: 1.0.0\npaths:\n";
+  const lines = [head];
+  let { length } = head;
+  for (let path = 0; length < bytes; path += 1) {
+    const operation = `  /v1/stock/${path}:\n    get:\n      operationId: getStock${path}\n      responses:\n        "200":\n          description: The stock level of one product.\n`;
+    lines.push(operation);
+    length += operation.length;
+  }
+  return lines.join("").slice(0, bytes);
+};
+
+describe("a client connector's draft", () => {
+  it("is written and read back by a builder through drafts, as an App's is", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    const { drafts } = ada.api;
+
+    const empty = await drafts.files(subject);
+    const written = await drafts.write(subject, 0, {
+      "src/connector.ts": source("stock.get"),
+    });
+    const second = await drafts.write(subject, written.revision, {
+      "src/connector.ts": source("stock.list"),
+      "README.txt": "Stock levels.\n",
+    });
+    const stale = await outcome(
+      drafts.write(subject, written.revision, { "README.txt": "Lost.\n" })
+    );
+
+    expect({
+      id: /^cc_[\da-f]{32}$/u.test(subject.id),
+      empty,
+      written: { base: written.base, changed: written.changed },
+      second: { revision: second.revision, changed: second.changed },
+      stale,
+      files: await drafts.files(subject),
+      draft: await drafts.get(subject),
+    }).toMatchObject({
+      id: true,
+      empty: {},
+      written: { base: null, changed: ["src/connector.ts"] },
+      second: { revision: 2, changed: ["README.txt", "src/connector.ts"] },
+      stale: "draft.conflict",
+      files: {
+        "src/connector.ts": source("stock.list"),
+        "README.txt": "Stock levels.\n",
+      },
+      draft: { subject, base: null, revision: 2 },
+    });
+  });
+
+  it("takes a vendor's 1.06 MB OpenAPI document as one file, read back whole", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    // 1.06 MiB, more than 1.06 MB: an App's draft takes 200,000
+    // characters a file.
+    const spec = openApiOf(Math.ceil(1.06 * 1024 * 1024));
+
+    await ada.api.drafts.write(subject, 0, { "openapi.yaml": spec });
+    const files = await ada.api.drafts.files(subject);
+
+    expect({
+      bytes: new TextEncoder().encode(files["openapi.yaml"]).byteLength,
+      same: files["openapi.yaml"] === spec,
+    }).toStrictEqual({ bytes: 1_111_491, same: true });
+  });
+
+  it("is refused to someone who doesn't build, from making one to reading and writing it", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    await ada.api.drafts.write(subject, 0, { "src/connector.ts": source("a") });
+    const user = await signedInApi(idp, "user");
+
+    expect({
+      create: await outcome(
+        createClientConnector(env, identityOf(user, "user"), "Mine")
+      ),
+      files: await outcome(user.api.drafts.files(subject)),
+      get: await outcome(user.api.drafts.get(subject)),
+      write: await outcome(
+        user.api.drafts.write(subject, 1, { "src/connector.ts": source("b") })
+      ),
+      unchanged: await ada.api.drafts.files(subject),
+    }).toStrictEqual({
+      create: "role.forbidden",
+      files: "role.forbidden",
+      get: "role.forbidden",
+      write: "role.forbidden",
+      unchanged: { "src/connector.ts": source("a") },
+    });
+  });
+
+  it("is never an App's or a workflow's draft, nor theirs a connector's", async () => {
+    const ada = await builder();
+    const connector = await connectorOf(ada.by);
+    await ada.api.drafts.write(connector, 0, {
+      "src/connector.ts": source("a"),
+    });
+    const app = await ada.api.apps.create({ name: `Desk ${unique()}` });
+    const workflow = await createWorkflowResource(
+      env,
+      ada.by,
+      `flow-${unique()}`
+    );
+    const { drafts } = ada.api;
+
+    expect({
+      appAsConnector: await outcome(
+        drafts.files({ kind: "connector", id: app.id })
+      ),
+      workflowAsConnector: await outcome(
+        drafts.write({ kind: "connector", id: workflow.id }, 0, {
+          "src/connector.ts": source("b"),
+        })
+      ),
+      connectorAsApp: await outcome(
+        drafts.files({ kind: "app", id: connector.id })
+      ),
+      connectorAsWorkflow: await outcome(
+        drafts.files({ kind: "workflow", id: connector.id })
+      ),
+      connector: await drafts.files(connector),
+    }).toStrictEqual({
+      appAsConnector: "connector.not_found",
+      workflowAsConnector: "connector.not_found",
+      connectorAsApp: "app.not_found",
+      connectorAsWorkflow: "workflow.resource_unavailable",
+      connector: { "src/connector.ts": source("a") },
+    });
+  });
+
+  it("is erased once its connector is deleted: a write read before lands nothing", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    await ada.api.drafts.write(subject, 0, {
+      "src/connector.ts": source("internal.example"),
+    });
+    const before = await connectorDrafted(env, ada.by, subject.id);
+
+    await deleteClientConnector(env, ada.by, subject.id);
+    const late = await outcome(
+      writeToObject(before, ada.by, {
+        revision: 1,
+        changes: { "src/connector.ts": source("late") },
+      })
+    );
+    const erased = await env.DB.prepare(
+      "SELECT draft_erased_at IS NOT NULL AS erased FROM client_connectors WHERE id = ?"
+    )
+      .bind(subject.id)
+      .first<{ erased: number }>();
+
+    expect({
+      late,
+      read: await outcome(ada.api.drafts.files(subject)),
+      again: await outcome(deleteClientConnector(env, ada.by, subject.id)),
+      rows: await Promise.all([
+        rowsOf(subject.id, "draft"),
+        rowsOf(subject.id, "checkpoints"),
+        rowsOf(subject.id, "blobs"),
+      ]),
+      erased: erased?.erased,
+    }).toStrictEqual({
+      late: "draft.conflict",
+      read: "connector.not_found",
+      again: "connector.not_found",
+      rows: [0, 0, 0],
+      erased: 1,
+    });
+  });
+});
