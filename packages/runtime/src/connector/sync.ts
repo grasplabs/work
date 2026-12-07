@@ -28,12 +28,7 @@ import {
   syncPlacesParamsSchema,
 } from "./manifest.ts";
 import type { Route, SyncManifest } from "./manifest.ts";
-import {
-  egressTooLargeMessage,
-  placeName,
-  providerReason,
-  providerReasonIn,
-} from "./protocol.ts";
+import { placeName, providerReason, providerReasonIn } from "./protocol.ts";
 import { ToolError } from "./server.ts";
 
 // How a native connector reads a source for native sync (GRA-1758): one
@@ -603,14 +598,6 @@ export const fillPage = async <Entry>({
   }
   return { items, at: { after: last, late: null }, done: true };
 };
-
-/**
- * Whether a read failed because its answer is larger than connect's egress
- * reads of one (`egressTooLargeMessage`), and nothing else: a connection
- * dropped while it came is another failure, to try again.
- */
-export const isTooLarge = (error: unknown): boolean =>
-  error instanceof Error && error.message === egressTooLargeMessage;
 
 /**
  * Sends one GET and reads its whole answer before `deadline` (ms since the
