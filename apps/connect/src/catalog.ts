@@ -4,6 +4,7 @@ import {
   catalogGroupOf,
   catalogLogoUrl,
   catalogToolsRequestSchema,
+  clientConnectorIdSchema,
   composioToolkitSchema,
   connectErrors,
   connectionErrors,
@@ -18,7 +19,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { eq, sql } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -33,10 +34,16 @@ import {
   networkAddressOf,
   storedManifest,
 } from "./connector-providers.ts";
-import { connectors, connectorVersions } from "./db/schema.ts";
+import {
+  clientConnectors,
+  connectors,
+  connectorVersions,
+} from "./db/schema.ts";
 
 // The catalog: what an admin can connect. The native providers come from
-// this release (src/providers.ts and their connectors' manifests); Composio's
+// this release (src/providers.ts and their connectors' manifests), beside
+// the client's own connectors that have a live version
+// (client-connectors.ts), which connect runs as it runs its own; Composio's
 // toolkits from Composio's API, with connect's key. Each entry is marked with
 // who carries out its actions, and so who holds its tokens: connect
 // (`native`) or Composio's cloud (`composio`). What Composio lists is kept
@@ -45,13 +52,16 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 
 /**
  * The connector that carries out the actions of `provider`, an app the
- * catalog lists (`listedRecord`): a suite, or an app that signs in with a
- * login.
+ * catalog lists (`listedRecord`): a suite, an app that signs in with a
+ * login, or a client's connector, by its live version (`connectorFor`).
  */
 const listedConnector = async (
   env: Env,
   provider: string
 ): Promise<Connector | undefined> => {
+  if (clientConnectorIdSchema.safeParse(provider).success) {
+    return await connectorFor(env, provider);
+  }
   const server = listedRecord(provider)?.server;
   return server === undefined ? undefined : await connectorFor(env, server);
 };
@@ -159,6 +169,46 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
       description: null,
       ...signInOf(record),
     }));
+};
+
+/**
+ * The client connectors the company's builders made in Grasp
+ * (client-connectors.ts), each while it has a live version that runs
+ * (`connectorFor`, the same lookup its calls go by: one withdrawn, never
+ * approved, or whose kept version doesn't run isn't listed), by title, as
+ * that version declares it. An admin connects one for the organization
+ * alone, with an API key (`companyBuilt`).
+ */
+const clientEntries = async (env: Env): Promise<CatalogEntry[]> => {
+  const rows = await drizzle(env.DB)
+    .select({ id: clientConnectors.id })
+    .from(clientConnectors)
+    .where(isNotNull(clientConnectors.liveVersion));
+  const live = await Promise.all(
+    rows.map(async ({ id }) => {
+      const connector = await connectorFor(env, id);
+      return connector === undefined
+        ? []
+        : [{ id, manifest: connector.manifest }];
+    })
+  );
+  return live
+    .flat()
+    .map(({ id, manifest }): CatalogEntry => ({
+      source: "native",
+      id,
+      companyBuilt: true,
+      name: manifest.title ?? id,
+      ...shownAs(manifest.catalog),
+      toolCount: Object.keys(manifest.actions).length,
+      logo: null,
+      description: null,
+      auth: "key",
+    }))
+    .toSorted(
+      (one, other) =>
+        one.name.localeCompare(other.name) || one.id.localeCompare(other.id)
+    );
 };
 
 /**
@@ -560,7 +610,11 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
 
 /** The catalog, as `ConnectApi.catalog` describes it. */
 export const catalog = async (env: Env): Promise<Catalog> => {
-  const own = [...(await nativeEntries(env)), ...(await connectorEntries(env))];
+  const own = [
+    ...(await nativeEntries(env)),
+    ...(await clientEntries(env)),
+    ...(await connectorEntries(env)),
+  ];
   const key = composioKey(env);
   if (key === undefined) {
     return { entries: own, composio: "off" };

@@ -32,6 +32,7 @@ export const connectionEvent = (
     | "connector.version.proposed"
     | "connector.version.approved"
     | "connector.version.withdrawn"
+    | "connector.spec.fetched"
     | "connection.tool.chosen",
   connectionId: string | undefined,
   detail: Record<string, AuditDetailValue>
@@ -119,6 +120,7 @@ export const auditRefusal = async (
     | "connector.version.proposed"
     | "connector.version.approved"
     | "connector.version.withdrawn"
+    | "connector.spec.fetched"
     | "connection.tool.chosen",
   detail: Record<string, AuditDetailValue>,
   connectionId?: string

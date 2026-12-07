@@ -31,6 +31,9 @@ import type {
   ConnectApi,
   ConnectCall,
   ProposedConnectorVersion,
+  CheckedConnectorDraft,
+  ClientConnectorVersions,
+  FetchedConnectorSpec,
   ConnectionOwner,
   ConnectorToolView,
   ConnectionToolChoice,
@@ -121,6 +124,8 @@ import { channelFetch } from "./channels.ts";
 import { requireClassRights } from "./class-rights.ts";
 import {
   approveConnectorVersion,
+  checkConnectorDraft,
+  clientConnectorVersions,
   proposeConnectorVersion,
   withdrawConnectorVersion,
 } from "./client-connectors.ts";
@@ -133,6 +138,7 @@ import {
   toolkitKeyFields,
 } from "./composio-connections.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
+import { fetchConnectorSpec } from "./connector-specs.ts";
 import {
   actionShape,
   connectionTools,
@@ -690,6 +696,20 @@ export default class Connect
 
   async withdrawConnectorVersion(request: unknown): Promise<void> {
     await withdrawConnectorVersion(this.env, request);
+  }
+
+  async checkConnectorDraft(request: unknown): Promise<CheckedConnectorDraft> {
+    return await checkConnectorDraft(this.env, request);
+  }
+
+  async clientConnectorVersions(
+    request: unknown
+  ): Promise<ClientConnectorVersions> {
+    return await clientConnectorVersions(this.env, request);
+  }
+
+  async fetchConnectorSpec(request: unknown): Promise<FetchedConnectorSpec> {
+    return await fetchConnectorSpec(this.env, request);
   }
 
   async webhookPost(post: unknown): Promise<WebhookOutcome> {

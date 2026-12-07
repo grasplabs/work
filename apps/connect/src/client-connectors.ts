@@ -4,23 +4,38 @@ import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
   approveConnectorVersionSchema,
+  checkConnectorDraftSchema,
+  clientConnectorVersionsSchema,
   connectionErrors,
   connectorCodeMaxLength,
   proposeConnectorVersionSchema,
+  toolClassOf,
   withdrawConnectorVersionSchema,
 } from "@grasp-os/shared/connect";
 import type {
+  CheckedConnectorDraft,
+  ClientConnectorVersions,
   ConnectionPerson,
+  ConnectorVersionManifest,
   ProposedConnectorVersion,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { issuesOf } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { canBuild, isAdmin, roleErrors } from "@grasp-os/shared/roles";
-import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { z } from "zod";
 
 import { oneRow, recordEventIf } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
@@ -71,6 +86,12 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   per version, in an isolate that reaches nothing, and what is kept is
 //   the only one an approval, the connector's tools and its egress ever
 //   go by.
+// - A check of a draft that disagrees with proposing it: both go by the
+//   one function (`draftManifestOrIssues`); a check stores and audits
+//   nothing, so it is no way to write a version or flood the log.
+// - A version's page showing its code, or anything secret: its read gives
+//   what the version declares and its code's hash, never its code; a
+//   manifest holds no credential (the manifest's schema).
 // - Two proposals at once: the number is taken in the insert itself, one
 //   above the connector's highest, behind a unique index.
 // - An act retried after its answer was lost: answered as done, with no
@@ -130,7 +151,7 @@ const encoder = new TextEncoder();
  * an install that names no runtime) is not Cloudflare, as `workerd` isn't
  * (GRA-2352): this fails closed.
  */
-const clientConnectorsRun = (env: Env): boolean =>
+export const clientConnectorsRun = (env: Env): boolean =>
   env.RUNTIME_PROFILE === "cloudflare";
 
 /**
@@ -220,6 +241,165 @@ const manifestOrIssues = (
     return { issues: [issues.manifestTooLarge] };
   }
   return { manifest: read.data };
+};
+
+/**
+ * The manifest client connector `id`'s built `code` answers, held to the
+ * schema and v1's rules, or the issues that keep it from being proposed:
+ * what proposing goes by, and what a check of a draft answers, so the two
+ * never disagree. The code is checked before it runs at all, then read in
+ * an isolate that reaches nothing.
+ */
+export const draftManifestOrIssues = async (
+  env: Env,
+  id: string,
+  code: string
+): Promise<{ manifest: ConnectorManifest } | { issues: string[] }> => {
+  const inCode = codeIssues(code);
+  if (inCode.length > 0) {
+    return { issues: inCode };
+  }
+  return manifestOrIssues(await manifestIn(env.LOADER, code), id);
+};
+
+/**
+ * Judges client connector draft `request` names as proposing it would
+ * (`draftManifestOrIssues`), for a builder or an admin: the issues a
+ * proposal of it would be refused for, none when it would be kept, but
+ * for a hash shared with another version's code, which only a kept
+ * version can clash with. Stores nothing and records nothing; a refusal
+ * of the person or the deployment is thrown as proposing's is.
+ */
+export const checkConnectorDraft = async (
+  env: Env,
+  request: unknown
+): Promise<CheckedConnectorDraft> => {
+  const { person, id, code } = connectionErrors.parse(
+    "connection.invalid",
+    checkConnectorDraftSchema,
+    request
+  );
+  if (!canBuild(person.role)) {
+    throw roleErrors.create("role.forbidden");
+  }
+  if (!clientConnectorsRun(env)) {
+    throw connectionErrors.create("connection.client_connectors_unavailable");
+  }
+  const read = await draftManifestOrIssues(env, id, code);
+  return { issues: "issues" in read ? read.issues : [] };
+};
+
+/** What a client's version records it was built from (its provenance). */
+const clientProvenanceSchema = z.object({
+  from: z.literal("client"),
+  compiler: z.string(),
+  draftRevision: z.int(),
+  sourceTreeSha256: z.string(),
+});
+
+/**
+ * What `manifest`, kept with a version of connector `id`, declares, as its
+ * page shows it; null for one this release no longer reads, which doesn't
+ * run (`liveClientConnector`).
+ */
+const declaredBy = (
+  manifest: unknown,
+  id: string
+): ConnectorVersionManifest | null => {
+  const read = manifestOrIssues(manifest, id);
+  if ("issues" in read) {
+    return null;
+  }
+  const { title, hosts, credentialHosts, actions } = read.manifest;
+  return {
+    title: title ?? null,
+    hosts: [...hosts],
+    credentialHosts: [...credentialHosts],
+    tools: Object.entries(actions).map(([name, action]) => ({
+      name,
+      class: toolClassOf(action),
+    })),
+  };
+};
+
+/**
+ * Client connector `id`'s versions, newest first, its live one and its
+ * revision, read as one state, for a builder or an admin
+ * (`ConnectApi.clientConnectorVersions`): what each declares and its
+ * code's hash, never its code.
+ */
+export const clientConnectorVersions = async (
+  env: Env,
+  request: unknown
+): Promise<ClientConnectorVersions> => {
+  const { person, id } = connectionErrors.parse(
+    "connection.invalid",
+    clientConnectorVersionsSchema,
+    request
+  );
+  if (!canBuild(person.role)) {
+    throw roleErrors.create("role.forbidden");
+  }
+  const db = drizzle(env.DB);
+  // One batch, one transaction: the pointer and the versions as one state.
+  const [[connector], rows] = await db.batch([
+    db
+      .select({
+        liveVersion: clientConnectors.liveVersion,
+        revision: clientConnectors.revision,
+      })
+      .from(clientConnectors)
+      .where(eq(clientConnectors.id, id)),
+    db
+      .select({
+        id: connectorVersions.id,
+        number: connectorVersions.number,
+        status: connectorVersions.status,
+        codeSha256: connectorVersions.codeSha256,
+        manifest: connectorVersions.manifest,
+        provenance: connectorVersions.provenance,
+        approvedBy: connectorVersions.approvedBy,
+        approvedAt: connectorVersions.approvedAt,
+        createdBy: connectorVersions.createdBy,
+        createdAt: connectorVersions.createdAt,
+      })
+      .from(connectorVersions)
+      .where(
+        and(
+          eq(connectorVersions.connector, id),
+          isNotNull(connectorVersions.number)
+        )
+      )
+      .orderBy(desc(connectorVersions.number)),
+  ]);
+  const versions = rows.map((row) => {
+    if (row.number === null || row.status === null || row.codeSha256 === null) {
+      throw new Error("Expected a client version");
+    }
+    const { draftRevision, sourceTreeSha256 } = clientProvenanceSchema.parse(
+      row.provenance
+    );
+    return {
+      id: row.id,
+      number: row.number,
+      status: row.status,
+      proposedBy: row.createdBy,
+      proposedAt: row.createdAt.toISOString(),
+      approvedBy: row.approvedBy,
+      approvedAt: row.approvedAt?.toISOString() ?? null,
+      codeSha256: row.codeSha256,
+      draftRevision,
+      sourceTreeSha256,
+      manifest: declaredBy(row.manifest, id),
+    };
+  });
+  return {
+    liveNumber:
+      versions.find(({ id: version }) => version === connector?.liveVersion)
+        ?.number ?? null,
+    revision: connector?.revision ?? 0,
+    versions,
+  };
 };
 
 /**
@@ -386,11 +566,13 @@ const isRetry = (
 
 /**
  * Keeps a version of client connector `id` that a builder or an admin
- * proposes: core built `code` from its draft. Connect checks the person
- * first, then the code before it loads it (no import as it runs, within a
- * D1 row), then reads its manifest in an isolate that reaches nothing and
- * holds it to v1's rules (`rulesBroken`), refusing each problem with an
- * issue that says what to change. Its hash is computed here. The
+ * proposes: core built `code` from its draft, at the draft's revision and
+ * source tree its provenance records. Connect checks the person first,
+ * then the code as a check of the draft does (`draftManifestOrIssues`:
+ * before it loads it, no import as it runs and within a D1 row; then its
+ * manifest, read in an isolate that reaches nothing, held to v1's rules),
+ * refusing each problem with an issue that says what to change. Its hash
+ * is computed here. The
  * connector is written with its first version, and the version as
  * proposed, numbered one above its connector's highest in the same
  * statement, with its event. The version, its number, its hash and its
@@ -399,7 +581,7 @@ const isRetry = (
  * One rule for the same code proposed again: each version has one
  * proposer. The same person gets that version back, whatever it is now
  * (a retry after a lost answer, or the same build again), with no second
- * event. Anyone else is refused (`connection.connector_version_exists`,
+ * event, and the draft revision and source tree its first proposal named. Anyone else is refused (`connection.connector_version_exists`,
  * with its number): that version is there to approve, and the proposer
  * alone may take it back.
  */
@@ -407,11 +589,12 @@ export const proposeConnectorVersion = async (
   env: Env,
   request: unknown
 ): Promise<ProposedConnectorVersion> => {
-  const { person, id, code, compiler } = connectionErrors.parse(
-    "connection.invalid",
-    proposeConnectorVersionSchema,
-    request
-  );
+  const { person, id, code, compiler, draftRevision, sourceTreeSha256 } =
+    connectionErrors.parse(
+      "connection.invalid",
+      proposeConnectorVersionSchema,
+      request
+    );
   const action = "connector.version.proposed";
   const detail = { connector: id };
   if (!canBuild(person.role)) {
@@ -440,12 +623,7 @@ export const proposeConnectorVersion = async (
       detail,
       connectionErrors.create("connection.invalid", { issues: found })
     );
-  // Before its code runs at all.
-  const inCode = codeIssues(code);
-  if (inCode.length > 0) {
-    return await invalid(inCode);
-  }
-  const read = manifestOrIssues(await manifestIn(env.LOADER, code), id);
+  const read = await draftManifestOrIssues(env, id, code);
   if ("issues" in read) {
     return await invalid(read.issues);
   }
@@ -460,6 +638,8 @@ export const proposeConnectorVersion = async (
       version,
       codeSha256,
       compiler,
+      draftRevision,
+      sourceTreeSha256,
       outcome: "ok",
     }),
     // Counted before the insert, in its transaction: the number it takes.
@@ -482,7 +662,12 @@ export const proposeConnectorVersion = async (
           source: sql`NULL`,
           code: sql`${code}`,
           manifest: sql`${JSON.stringify(read.manifest)}`,
-          provenance: sql`${JSON.stringify({ from: "client", compiler })}`,
+          provenance: sql`${JSON.stringify({
+            from: "client",
+            compiler,
+            draftRevision,
+            sourceTreeSha256,
+          })}`,
           number: nextNumberOf(id),
           status: sql`'proposed'`,
           codeSha256: sql`${codeSha256}`,

@@ -299,7 +299,13 @@ export const connectorVersions = sqliteTable(
     provenance: text({ mode: "json" })
       .$type<
         | { generatedBy: "platform"; from: "url"; compiler: string }
-        | { from: "client"; compiler: string }
+        | {
+            from: "client";
+            compiler: string;
+            /** The draft's revision and source tree core built it from. */
+            draftRevision: number;
+            sourceTreeSha256: string;
+          }
       >()
       .notNull(),
     /** A client version's number among its connector's, from 1. */

@@ -514,12 +514,38 @@ export const addBuiltConnectorSchema = z.strictObject({
 });
 export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
 
+/** A SHA-256, in hex. */
+const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
+
+/**
+ * A client connector's draft as core built it, to judge as a proposal of
+ * it would be (`ConnectApi.checkConnectorDraft`): its connector's ID and
+ * the one ES module the compiler's `connector` target built.
+ */
+export const checkConnectorDraftSchema = z.strictObject({
+  person: connectionPersonSchema,
+  id: clientConnectorIdSchema,
+  code: z.string().min(1).max(connectorCodeMaxLength),
+});
+export type CheckConnectorDraft = z.input<typeof checkConnectorDraftSchema>;
+
+/**
+ * What proposing a draft would refuse it for, each as an issue (`path:
+ * message`) that says what to change; none when a proposal of it would be
+ * kept. Repeats nothing of its code or its manifest.
+ */
+export interface CheckedConnectorDraft {
+  issues: string[];
+}
+
 /**
  * A version of a client connector core proposes (`ConnectApi.
  * proposeConnectorVersion`): its connector's ID, the one ES module the
- * compiler's `connector` target built, and that compiler's version. No
- * source: the draft in core keeps it, and what an admin approves is what
- * the code declares, which connect reads from it itself.
+ * compiler's `connector` target built, that compiler's version, and what
+ * it was built from: the draft's revision and the hash of its source tree,
+ * as core keeps them. No source: the draft in core keeps it, and what an
+ * admin approves is what the code declares, which connect reads from it
+ * itself.
  */
 export const proposeConnectorVersionSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -527,6 +553,10 @@ export const proposeConnectorVersionSchema = z.strictObject({
   code: z.string().min(1).max(connectorCodeMaxLength),
   /** The compiler's version (`compilerVersion`). */
   compiler: z.string().min(1).max(64),
+  /** The revision of the draft it was built from, as core numbers them. */
+  draftRevision: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+  /** The SHA-256 (hex) of that draft's source tree, as core hashes it. */
+  sourceTreeSha256: sha256Schema,
 });
 export type ProposeConnectorVersion = z.input<
   typeof proposeConnectorVersionSchema
@@ -571,7 +601,7 @@ const connectorVersionRefSchema = z.strictObject({
  * since, is not approved.
  */
 export const approveConnectorVersionSchema = connectorVersionRefSchema.extend({
-  codeSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  codeSha256: sha256Schema,
 });
 export type ApproveConnectorVersion = z.input<
   typeof approveConnectorVersionSchema
@@ -582,6 +612,80 @@ export const withdrawConnectorVersionSchema = connectorVersionRefSchema;
 export type WithdrawConnectorVersion = z.input<
   typeof withdrawConnectorVersionSchema
 >;
+
+/** A client connector, to list its versions (`ConnectApi.clientConnectorVersions`). */
+export const clientConnectorVersionsSchema = z.strictObject({
+  person: connectionPersonSchema,
+  id: clientConnectorIdSchema,
+});
+export type ClientConnectorVersionsRequest = z.input<
+  typeof clientConnectorVersionsSchema
+>;
+
+/**
+ * What a version declares, as kept with it and approved: the hosts it
+ * reaches, those its key goes to, and its tools by name, each with its
+ * class (`toolClassOf`).
+ */
+export interface ConnectorVersionManifest {
+  title: string | null;
+  hosts: string[];
+  credentialHosts: string[];
+  tools: { name: string; class: Exclude<ToolClass, "never"> }[];
+}
+
+/**
+ * One version of a client connector, as its page shows it: never its code.
+ * `approvedBy` and `approvedAt` name the last approval, kept once it is
+ * withdrawn; `draftRevision` and `sourceTreeSha256`, what core built it
+ * from, as its first proposal said.
+ */
+export interface ConnectorVersionView {
+  id: string;
+  number: number;
+  status: (typeof connectorVersionStatuses)[number];
+  proposedBy: string;
+  proposedAt: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  codeSha256: string;
+  draftRevision: number;
+  sourceTreeSha256: string;
+  /** What it declares; null for one this release no longer reads, which doesn't run. */
+  manifest: ConnectorVersionManifest | null;
+}
+
+/**
+ * A client connector's versions, newest first, the number of its live one
+ * (`null` for none), and its revision, which every approval and
+ * withdrawal names: a connector nobody proposed a version of has none, at
+ * revision 0.
+ */
+export interface ClientConnectorVersions {
+  liveNumber: number | null;
+  revision: number;
+  versions: ConnectorVersionView[];
+}
+
+/**
+ * Most bytes of a spec connect fetches for core
+ * (`ConnectApi.fetchConnectorSpec`): what core's connector generator
+ * takes.
+ */
+export const connectorSpecMaxBytes = 16 * 1024 * 1024;
+
+/** A spec's address, for connect to fetch (`ConnectApi.fetchConnectorSpec`). */
+export const fetchConnectorSpecSchema = z.strictObject({
+  person: connectionPersonSchema,
+  url: z.url().max(2048),
+});
+export type FetchConnectorSpec = z.input<typeof fetchConnectorSpecSchema>;
+
+/** A spec as fetched: its text, and the media type it was served as. */
+export interface FetchedConnectorSpec {
+  text: string;
+  contentType: string | null;
+}
 
 /** Starts connecting an account through OAuth. */
 export const startConnectionSchema = z.strictObject({
@@ -1586,6 +1690,14 @@ export interface CatalogEntry {
    * where people connect it: any public host can draw a sign-in page.
    */
   signInHost?: string;
+  /**
+   * Set on a connector the company's builders made in Grasp (a client
+   * connector, `cc_` and its ID), listed while an admin approved a version
+   * of it: an admin connects it for the organization alone, with an API
+   * key (`auth: "key"`, `ConnectionsApi.connectWithKey`'s `key`, scope
+   * `shared`). Its tools are its live version's (`catalogTools`).
+   */
+  companyBuilt?: true;
   /**
    * For a native app that signs in with a login (`auth.login`), the fields
    * it asks for, by the names its connector declares, and the one of them
@@ -3022,6 +3134,29 @@ export interface ConnectApi
     request: WithdrawConnectorVersion
   ) => Promise<void>;
   /**
+   * Judges a client connector's draft as proposing it would, for a builder
+   * or an admin, storing and auditing nothing: the issues a proposal of
+   * it would be refused for, none when it would be kept.
+   */
+  checkConnectorDraft: (
+    request: CheckConnectorDraft
+  ) => Promise<CheckedConnectorDraft>;
+  /**
+   * A client connector's versions, its live one and its revision, for a
+   * builder or an admin: what each declares, never its code.
+   */
+  clientConnectorVersions: (
+    request: ClientConnectorVersionsRequest
+  ) => Promise<ClientConnectorVersions>;
+  /**
+   * Fetches a spec by its address, for a builder or an admin: over https
+   * from a public host, following no redirect, at most
+   * `connectorSpecMaxBytes`; audited once, with its host.
+   */
+  fetchConnectorSpec: (
+    request: FetchConnectorSpec
+  ) => Promise<FetchedConnectorSpec>;
+  /**
    * The stored choice of each tool of each connection to a connector or a
    * native suite in `connectionIds` (at most `connectionOwnersMax`), by
    * connection, then tool (GRA-2383); `blocked` for a tool an admin
@@ -3540,6 +3675,19 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.client_connectors_unavailable":
     "Connectors built in Grasp can't be used in this installation yet. Contact Grasp support.",
+  /**
+   * A spec's address must be an https URL with a name, not an IP address,
+   * that leads only to public internet addresses, and carry no sign-in.
+   */
+  "connection.spec_address_refused":
+    "Grasp can't fetch a spec from this address. Use a public web address that starts with https://, not an IP address, with no user name or password in it.",
+  /**
+   * The spec's server didn't give it: its details say why (`reason`:
+   * `unreachable`, `timeout`, `redirect`, `status`, `content_type`,
+   * `too_large` or `unreadable`).
+   */
+  "connection.spec_unavailable":
+    "Grasp couldn't fetch a spec from this address. Check that it opens without signing in and without redirecting, and that it is a JSON or YAML file of at most 16 MiB.",
 });
 
 /** Which App's held actions of which binding to drop. */

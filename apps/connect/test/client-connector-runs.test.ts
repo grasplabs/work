@@ -6,7 +6,10 @@ import { z } from "zod";
 import builtProbe from "#test-client-probe-connector";
 
 import type Connect from "../src/index.ts";
-import { clientConnectorPlaceholders } from "./client-connector-placeholders.ts";
+import {
+  builtFrom,
+  clientConnectorPlaceholders,
+} from "./client-connector-placeholders.ts";
 import { systemOfItsOwn } from "./company-network-fake.ts";
 import {
   agentFor,
@@ -179,6 +182,7 @@ const propose = async (id: string, title?: string) =>
     id,
     code: probeCode(id, title),
     compiler: "test",
+    ...builtFrom,
   });
 
 /** `admin` approves `version` of connector `id`, from a page loaded now. */
@@ -419,6 +423,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       id,
       code: withPrefix(id, "Acme probe, again", "Token "),
       compiler: "test",
+      ...builtFrom,
     });
     const revision = await revisionOf(id);
     await choose(connection.id, "items.list", "read");
@@ -678,6 +683,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       id,
       code: rawProbeCode(id),
       compiler: "test",
+      ...builtFrom,
     });
     await approve(someone("admin"), id, proposed);
     const { connection, secret } = await connectTo(id);

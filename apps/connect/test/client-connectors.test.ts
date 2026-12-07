@@ -2,7 +2,7 @@ import {
   manifestMethod,
   mcpProtocolVersion,
 } from "@grasp-os/runtime/connector";
-import { connectionErrors } from "@grasp-os/shared/connect";
+import { catalogGroupOf, connectionErrors } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -13,6 +13,7 @@ import { z } from "zod";
 import builtCode from "#test-client-connector";
 
 import {
+  builtFrom,
   clientConnectorHost,
   clientConnectorPlaceholders,
 } from "./client-connector-placeholders.ts";
@@ -110,6 +111,7 @@ const manifestOf = async (id: string): Promise<Record<string, unknown>> => {
     id: scratch,
     code: clientCode(scratch),
     compiler: "test",
+    ...builtFrom,
   });
   const manifest = await keptManifestOf(scratch);
   return manifestRecord.parse(
@@ -217,6 +219,7 @@ const propose = async (
     id,
     code,
     compiler: "test",
+    ...builtFrom,
   });
 
 /**
@@ -329,7 +332,7 @@ describe("a client connector's versions", () => {
         status: "proposed",
         source: null,
         createdBy: builder.userId,
-        provenance: { from: "client", compiler: "test" },
+        provenance: { from: "client", compiler: "test", ...builtFrom },
       })),
       // Nothing is live until an admin approves, and nothing was decided.
       live: null,
@@ -342,6 +345,7 @@ describe("a client connector's versions", () => {
           version: proposed[0]?.id,
           codeSha256: firstHash,
           compiler: "test",
+          ...builtFrom,
           number: 1,
           outcome: "ok",
         },
@@ -492,6 +496,7 @@ describe("a client connector's versions", () => {
               id,
               code,
               compiler: "test",
+              ...builtFrom,
             })
         ),
         // oxlint-disable-next-line no-await-in-loop -- one deployment at a time
@@ -1582,6 +1587,285 @@ describe("a client connector's versions", () => {
       revision: 1,
       emptied: 2,
       numbers: [1, 2],
+    });
+  });
+});
+
+// What core asks of a client connector beside its versions' acts, from
+// the threat model in src/client-connectors.ts: a check of a draft that
+// disagrees with proposing it, or stores or records anything; a version's
+// page showing its code, or showing it to someone who doesn't build; what
+// a version was built from lost; and the catalog listing a connector that
+// doesn't run.
+/** `person` checks `code` as a draft of connector `id`, on `via`. */
+const check = async (
+  person: ConnectionPerson,
+  id: string,
+  code: string,
+  via = connect
+) => await via.checkConnectorDraft({ person, id, code });
+
+/** Connector `id`'s versions as `person`'s page reads them. */
+const read = async (person: ConnectionPerson, id: string) =>
+  await connect.clientConnectorVersions({ person, id });
+
+/** A time as a version's page shows it. */
+const isoTime: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/u);
+
+/** What the tests' client connector declares, titled `title`. */
+const declared = (title: string) => ({
+  title,
+  hosts: [clientConnectorHost],
+  credentialHosts: [clientConnectorHost],
+  tools: [{ name: "items.list", class: "read-own" }],
+});
+
+/** How many events `events` gives now. */
+const recordedCount = async (
+  events: () => Promise<unknown[]>
+): Promise<number> => {
+  const all = await events();
+  return all.length;
+};
+
+describe("a client connector, as core checks, shows and lists it", () => {
+  const { events } = auditEvents();
+
+  it("judges a draft as proposing it would, refusals and code it keeps alike, storing and recording nothing", async () => {
+    const builder = someone("builder");
+    const id = clientConnectorId();
+    const manifest = await manifestOf(id);
+    const signIn = z
+      .looseObject({ account: z.looseObject({}) })
+      .parse(manifest.signIn);
+    const code = clientCode(id);
+    const drafts = [
+      `import "node:fs";\n${code}`,
+      `${code}\n// ${"é".repeat(600 * 1024)}`,
+      "export default {};",
+      answering({ ...manifest, name: "google", provider: "google" }),
+      answering({
+        ...manifest,
+        signIn: {
+          ...signIn,
+          account: { ...signIn.account, email: "/email" },
+        },
+      }),
+      code,
+    ];
+    const recordedBefore = await recordedCount(events);
+
+    const checked = [];
+    for (const draft of drafts) {
+      // oxlint-disable-next-line no-await-in-loop -- one check at a time
+      checked.push(await check(builder, id, draft));
+    }
+    const afterChecks = {
+      kept: await versionsOf(id),
+      connector: await liveOf(id),
+      recorded: (await recordedCount(events)) - recordedBefore,
+    };
+    const proposed = [];
+    for (const draft of drafts) {
+      proposed.push(
+        // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
+        await errorOf(async () => await propose(builder, id, draft))
+      );
+    }
+
+    const proposalIssues = proposed.map((outcome) =>
+      outcome.code === "kept" ? [] : outcome.details?.issues
+    );
+
+    expect({
+      afterChecks,
+      checked: checked.map(({ issues }) => issues),
+      refused: checked.map(({ issues }) => issues.length > 0),
+      kept: await numbersOf(id),
+    }).toStrictEqual({
+      afterChecks: { kept: [], connector: undefined, recorded: 0 },
+      checked: proposalIssues,
+      // All but the last, which proposing keeps.
+      refused: drafts.map((_draft, index) => index < drafts.length - 1),
+      kept: [1],
+    });
+  });
+
+  it("checks a draft only for someone who builds, where client connectors run, recording neither refusal", async () => {
+    const id = clientConnectorId();
+    const code = clientCode(id);
+
+    const refusals = [
+      await refusalOf(async () => await check(someone("user"), id, code)),
+      await refusalOf(
+        async () =>
+          await check(
+            someone("builder"),
+            id,
+            code,
+            connectWith({ RUNTIME_PROFILE: "workerd" })
+          )
+      ),
+    ];
+
+    expect({ refusals, recorded: await events() }).toStrictEqual({
+      refusals: ["role.forbidden", "connection.client_connectors_unavailable"],
+      recorded: [],
+    });
+  });
+
+  it("shows a builder or an admin each version, newest first, with what it declares and was built from, its live one and its revision, never its code", async () => {
+    const builder = someone("builder");
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    const first = clientCode(id);
+    const second = clientCode(id, "Acme CRM, again");
+    const one = await connect.proposeConnectorVersion({
+      person: builder,
+      id,
+      code: first,
+      compiler: "test",
+      draftRevision: 4,
+      sourceTreeSha256: "a".repeat(64),
+    });
+    await approve(admin, id, one);
+    const two = await connect.proposeConnectorVersion({
+      person: builder,
+      id,
+      code: second,
+      compiler: "test",
+      draftRevision: 5,
+      sourceTreeSha256: "b".repeat(64),
+    });
+    // The same code again from a later draft: the version its first
+    // proposal made, built from what that one said.
+    await connect.proposeConnectorVersion({
+      person: builder,
+      id,
+      code: second,
+      compiler: "test",
+      draftRevision: 6,
+      sourceTreeSha256: "c".repeat(64),
+    });
+    const twoShown = {
+      id: two.id,
+      number: 2,
+      status: "proposed",
+      proposedBy: builder.userId,
+      proposedAt: isoTime,
+      approvedBy: null,
+      approvedAt: null,
+      codeSha256: two.codeSha256,
+      draftRevision: 5,
+      sourceTreeSha256: "b".repeat(64),
+      manifest: declared("Acme CRM, again"),
+    };
+    const oneShown = (status: string) => ({
+      id: one.id,
+      number: 1,
+      status,
+      proposedBy: builder.userId,
+      proposedAt: isoTime,
+      approvedBy: admin.userId,
+      approvedAt: isoTime,
+      codeSha256: one.codeSha256,
+      draftRevision: 4,
+      sourceTreeSha256: "a".repeat(64),
+      manifest: declared("Acme CRM"),
+    });
+
+    const shown = {
+      builder: await read(builder, id),
+      admin: await read(admin, id),
+    };
+    await withdraw(admin, id, 1);
+    const withdrawn = await read(builder, id);
+
+    expect({
+      shown,
+      withdrawn,
+      member: await refusalOf(async () => await read(someone("user"), id)),
+      none: await read(builder, clientConnectorId()),
+    }).toStrictEqual({
+      shown: {
+        builder: {
+          liveNumber: 1,
+          revision: 1,
+          versions: [twoShown, oneShown("approved")],
+        },
+        admin: {
+          liveNumber: 1,
+          revision: 1,
+          versions: [twoShown, oneShown("approved")],
+        },
+      },
+      // Who approved it last stays, once it is withdrawn.
+      withdrawn: {
+        liveNumber: null,
+        revision: 2,
+        versions: [twoShown, oneShown("withdrawn")],
+      },
+      member: "role.forbidden",
+      none: { liveNumber: null, revision: 0, versions: [] },
+    });
+  });
+
+  it("lists a client connector while it has a live version, as the company's own, connected with a key, its tools its live version's; not one never approved, withdrawn, or where it doesn't run", async () => {
+    const admin = someone("admin");
+    const builder = someone("builder");
+    const [waiting, live, withdrawnId] = [
+      clientConnectorId(),
+      clientConnectorId(),
+      clientConnectorId(),
+    ];
+    await propose(builder, waiting);
+    await approve(
+      admin,
+      live,
+      await propose(builder, live, clientCode(live, "Acme CRM, listed"))
+    );
+    await approve(admin, withdrawnId, await propose(builder, withdrawnId));
+    await withdraw(admin, withdrawnId, 1);
+    const ours = new Set([waiting, live, withdrawnId]);
+    /** The catalog's entries of this test's connectors, on `via`. */
+    const listed = async (via = connect) => {
+      const { entries } = await via.catalog();
+      return entries.filter(({ id }) => ours.has(id));
+    };
+
+    expect({
+      listed: await listed(),
+      tools: await connect.catalogTools({ source: "native", id: live }),
+      waitingTools: await errorOf(
+        async () =>
+          await connect.catalogTools({ source: "native", id: waiting })
+      ),
+      onPrem: await listed(connectWith({ RUNTIME_PROFILE: "workerd" })),
+    }).toStrictEqual({
+      listed: [
+        {
+          source: "native",
+          id: live,
+          companyBuilt: true,
+          name: "Acme CRM, listed",
+          categories: [],
+          group: catalogGroupOf([]),
+          toolCount: 1,
+          logo: null,
+          description: null,
+          auth: "key",
+        },
+      ],
+      tools: [
+        {
+          name: "items.list",
+          description: "Lists the items",
+          inputs: [],
+          readOnly: true,
+        },
+      ],
+      waitingTools: { code: "connect.catalog_entry_not_found" },
+      onPrem: [],
     });
   });
 });

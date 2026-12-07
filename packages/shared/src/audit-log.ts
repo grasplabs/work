@@ -70,6 +70,9 @@ const typeRules: readonly {
   { action: "connector.version.proposed", type: "config" },
   { action: "connector.version.approved", type: "config" },
   { action: "connector.version.withdrawn", type: "config" },
+  // A spec fetched by its address for a client connector's draft, by its
+  // host alone.
+  { action: "connector.spec.fetched", type: "read" },
   // An admin, or a personal connection's owner, choosing what one of its
   // tools may do in chats: Never, Read or Write (GRA-2383).
   { action: "connection.tool.chosen", type: "config" },
