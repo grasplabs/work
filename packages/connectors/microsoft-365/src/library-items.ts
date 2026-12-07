@@ -134,22 +134,6 @@ const contentOverheadBytes = 1024;
 /** The content type of a file Graph names none for. */
 const unknownType = "application/octet-stream";
 
-/**
- * Graph's codes for a delta token it no longer knows (410 Gone): the
- * delta page's two, and the error page's (`resyncRequired`, its code for
- * that, and two detailed ones,
- * https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors).
- * The SDK's API passes on an error's code, not its status, so a 410 that
- * names none of them fails the page rather than starting a new listing.
- */
-const resyncCodes: ReadonlySet<string> = new Set([
-  "resyncRequired",
-  "resyncApplyDifferences",
-  "resyncUploadDifferences",
-  "resyncChangesApplyDifferences",
-  "resyncChangesUploadDifferences",
-]);
-
 const Library = v.object({
   id: v.string(),
   driveType: v.string().nullable().optional(),
@@ -348,37 +332,60 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
   }
 };
 
-/** One Graph page of the library's delta feed from `token` (none: from the start). */
+/**
+ * One Graph page of the library's delta feed from `token` (none: from the
+ * start), failing as Graph answers.
+ */
+const deltaOf = async (
+  api: Api,
+  place: string,
+  token: string | null
+): Promise<Feed> =>
+  await api.get(deltaRoute, {
+    path: { drive: place },
+    query: {
+      token: token ?? undefined,
+      $select: entryFields,
+      $top: pageSize,
+    },
+    returns: DeltaPage,
+  });
+
+/**
+ * One Graph page of the library's delta feed from `token` (none: from the
+ * start), starting a new listing where Graph no longer knows the token.
+ */
 const feedPage = async (
   api: Api,
   place: string,
   token: string | null
 ): Promise<Feed> => {
   try {
-    return await api.get(deltaRoute, {
-      path: { drive: place },
-      query: {
-        token: token ?? undefined,
-        $select: entryFields,
-        $top: pageSize,
-      },
-      returns: DeltaPage,
-    });
+    return await deltaOf(api, place, token);
   } catch (error) {
-    const reason = error instanceof ToolError ? error.reason : undefined;
-    if (
-      (reason !== undefined && resyncCodes.has(reason)) ||
-      (codeOf(error) === "not_found" && token !== null)
-    ) {
+    // Graph answers a delta token it no longer knows with a 410 Gone, the
+    // SDK's `gone`, whatever code it names: the delta page documents
+    // `resyncChangesApplyDifferences` and `resyncChangesUploadDifferences`
+    // on it; the errors page names `resyncRequired`,
+    // `resyncApplyDifferences` and `resyncUploadDifferences` with no
+    // status, and none of them on another. A 404 to a token says the same.
+    // Without a token, as the rest of a listing's first page reads, there
+    // is none to have lost: the page fails, and is read again from there.
+    const code = codeOf(error);
+    if (token !== null && (code === "gone" || code === "not_found")) {
       throw restart("Graph no longer knows the library's delta token");
     }
     throw error;
   }
 };
 
-/** The library's latest delta token: where a listing's changes go on. */
+/**
+ * The library's latest delta token: where a listing's changes go on.
+ * `latest` is no token the listing kept, so Graph's refusal of it fails
+ * the page as Graph answered.
+ */
 const latestToken = async (api: Api, place: string): Promise<string> => {
-  const feed = await feedPage(api, place, "latest");
+  const feed = await deltaOf(api, place, "latest");
   const link = feed["@odata.deltaLink"];
   if (link === undefined) {
     throw new ToolError("Graph's latest delta has no link", { code: "failed" });
