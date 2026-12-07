@@ -606,6 +606,130 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
+  it("answers a second tab's Approve as decided already when it found the change waiting but went on only once the first tab's was sent and its agent read it: sent once, and an Approve the Inbox sends again is answered the same", async () => {
+    const { person, mail, chat } = await setUp(
+      sendStep(mails.slice(0, 1)),
+      says("Sent.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const one = await waitingOne(person, chat.chat.id);
+    // The second tab's press reads the change as waiting in connect, and
+    // goes on only once the test lets it. Told by flags, never a promise:
+    // the press runs in a context of its own.
+    const gate = { reached: false, released: false };
+    const { CONNECT: connect } = env;
+    Reflect.set(
+      env,
+      "CONNECT",
+      new Proxy(connect, {
+        get: (target, name): unknown => {
+          const value: unknown = Reflect.get(target, name);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (name !== "pendingAction") {
+            return (...args: unknown[]): unknown =>
+              Reflect.apply(value, target, args);
+          }
+          return async (...args: unknown[]): Promise<unknown> => {
+            const found: unknown = await Reflect.apply(value, target, args);
+            // Only the first read, the second tab's, waits.
+            if (!gate.reached) {
+              gate.reached = true;
+              while (!gate.released) {
+                // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+                await scheduler.wait(10);
+              }
+            }
+            return found;
+          };
+        },
+      })
+    );
+    onTestFinished(() => {
+      gate.released = true;
+      Reflect.set(env, "CONNECT", connect);
+    });
+    const secondTab = person.api.chats.decide(chat.chat.id, [approve(one)]);
+    await vi.waitFor(
+      () => {
+        expect(gate.reached).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const firstTab = await person.api.chats.decide(chat.chat.id, [
+      approve(one),
+    ]);
+    // The run that waited goes on: its agent reads that it was sent.
+    const answer = await endOf(chat, asked);
+    gate.released = true;
+    const second = await secondTab;
+    // The Inbox's Approve sent again, its first answer lost on its way.
+    const again = await settledOutcome(
+      person.api.pendingActions.confirm(one.id, one.inputHash)
+    );
+    const shown = await heldStepOf(person.api.chats, chat.chat.id);
+
+    expect({
+      firstTab: firstTab.decided,
+      second: second.decided,
+      again,
+      answer,
+      held: decidedHeld(chat.provider),
+      notes: await decidedNotesKept(chat),
+      shown: shown?.calls.map(({ id, state }) => ({ id, state })),
+      sent: await mail.did(),
+    }).toStrictEqual({
+      firstTab: [{ id: one.id, outcome: "decided" }],
+      second: [{ id: one.id, outcome: "duplicate" }],
+      again: "connect.pending_not_found",
+      answer: "Sent.",
+      held: [{ id: one.id, action: "mail.send", output: answered }],
+      notes: 1,
+      shown: [{ id: one.id, state: "done" }],
+      sent: { calls: 1, sent: mails.slice(0, 1) },
+    });
+  });
+
+  it("shows an Approve whose send went out with no answer as of unknown outcome once its agent read it, on its card read afresh and in the Inbox, and answers a second Approve as decided already", async () => {
+    const { person, mail, chat } = await setUpWith(
+      ["lost"],
+      sendStep(mails.slice(0, 1)),
+      says("I can't tell whether it went out.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const one = await waitingOne(person, chat.chat.id);
+    const pressed = await person.api.chats.decide(chat.chat.id, [approve(one)]);
+    await endOf(chat, asked);
+    // Pressed again, as from a second tab, once its agent read it.
+    const again = await person.api.chats.decide(chat.chat.id, [approve(one)]);
+    // As a page reloaded, or opened in another tab, reads it.
+    const reloaded = await heldStepOf(person.api.chats, chat.chat.id);
+    const { items } = await person.api.waiting.list();
+
+    expect({
+      pressed: pressed.decided,
+      again: again.decided,
+      reloaded: reloaded?.calls.map(({ id, state }) => ({ id, state })),
+      inbox: items.flatMap((item): string[] => {
+        if (item.kind === "heldWrite") {
+          return [`waiting ${item.action.id}`];
+        }
+        return item.kind === "unknownOutcome" &&
+          item.outcome.key.connectionId === mail.id
+          ? [`unknown ${item.outcome.key.action}`]
+          : [];
+      }),
+      calls: await sentCalls(mail),
+    }).toStrictEqual({
+      pressed: [{ id: one.id, outcome: "unknown" }],
+      again: [{ id: one.id, outcome: "duplicate" }],
+      reloaded: [{ id: one.id, state: "unknown" }],
+      inbox: ["unknown mail.send"],
+      calls: 1,
+    });
+  });
+
   it("answers a decision with the change from which its pages are sent it, which a restart never takes back, and goes on after it", async () => {
     const { person, chat } = await setUp(
       sendStep(mails.slice(0, 1)),

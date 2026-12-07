@@ -565,6 +565,25 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("a press once its turn went on past the decision, the agent having read it, runs nothing more and says the card was answered", async () => {
+    const turn = await heldTurn(idp);
+    const press = pressOn(turn.person.teams, turn);
+    await post(press);
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    // Only then: Teams sends the press again, and the person presses again.
+    await post(press);
+    await post(pressOn(turn.person.teams, turn));
+    expect({
+      mail: await mailOf(turn.mail),
+      lines: await linesAfterCard(turn),
+      waiting: await waitingOf(turn.person),
+    }).toStrictEqual({
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      lines: [say("alreadyAnswered", "en")],
+      waiting: [],
+    });
+  });
+
   it("[GRA-700 P?] a card whose write changed or went since it was shown runs nothing", async () => {
     const changed = await heldTurn(idp);
     const [write] = changed.press;

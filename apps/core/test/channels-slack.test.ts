@@ -1687,6 +1687,81 @@ describe("a linked person's memory in Slack", () => {
 const warnsOfMail = (card?: { texts: string[] }) =>
   card?.texts.some((text) => text.includes(say("checkMail", "en")));
 
+describe("a linked person's held write in Slack, pressed again", () => {
+  it("is sent once on Confirm: Slack sending the press again, and a press once its turn went on past the decision, run nothing more and say the card was answered", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const binding = bindingOf("MAIL");
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND"],
+      binding,
+    });
+    const { slackUser } = await linkedPerson();
+    const answered = "It went out.";
+    await fakeProvider(
+      codeStep(
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Agenda" })} }); return "held";`
+      ),
+      says(answered)
+    );
+    const message = messageFrom(slackUser);
+    message.event.text = "Mail ben@acme.test the agenda.";
+    await post(message, { caught: false });
+    const { channel } = message.event;
+    const held = await slackSawIn(channel);
+    const card = held.find(
+      ({ method, fields }) =>
+        method === "chat.postMessage" &&
+        JSON.stringify(fields).includes(confirmAction)
+    );
+    const press = pressFrom(slackUser, {
+      channel,
+      value: card === undefined ? "" : (slackCardOf(card.fields).confirm ?? ""),
+    });
+    await post(press, { form: true });
+    // Its turn goes on with the decision, its agent reading it: its answer.
+    await vi.waitFor(
+      async () => {
+        expect(JSON.stringify(await slackSawIn(channel))).toContain(answered);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // Only then: Slack sends the press again, and the person presses again.
+    await post(press, { form: true });
+    await post({ ...press, trigger_id: `trigger-${unique()}` }, { form: true });
+    const all = await slackSawIn(channel);
+    const after = all.slice(held.length);
+    const { calls } = await mail.did();
+
+    expect({
+      card: card !== undefined,
+      calls,
+      answers: after.filter(({ fields }) =>
+        JSON.stringify(fields).includes(answered)
+      ).length,
+      // What was said besides the answer and the offer to connect their
+      // own Microsoft 365, which a turn's answer may come with.
+      said: after.flatMap(({ method, fields }) =>
+        method === "chat.postMessage" &&
+        typeof fields.text === "string" &&
+        fields.text !== answered &&
+        fields.text !== say("connectOwn", "en")
+          ? [fields.text]
+          : []
+      ),
+    }).toStrictEqual({
+      card: true,
+      calls: 1,
+      answers: 1,
+      said: [say("alreadyAnswered", "en")],
+    });
+  });
+});
+
 describe("a linked person's held write in Slack, on a paused connection", () => {
   it("is offered again on a new card, which warns of the mail the turn read", async () => {
     const admin = await signedInApi(idp, "admin");
