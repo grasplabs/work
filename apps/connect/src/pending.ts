@@ -64,7 +64,8 @@ import { recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor, manifestsFor } from "./connector-lookup.ts";
+import type { Manifests } from "./connector-lookup.ts";
 import {
   connections,
   erasedPeople,
@@ -154,7 +155,7 @@ export const shownConnection = {
   serverKind: connections.serverKind,
   server: connections.server,
   // A URL-made connector's title, as its version's manifest says it, for
-  // a connection to it; a built-in's is its manifest's, as `connectorFor`
+  // a connection to it; a built-in's is its manifest's, as `manifestFor`
   // finds it (`reachedName`).
   // Every column names its table: `connectors` has a `server` and an `id`
   // too, which the subquery would otherwise read.
@@ -190,18 +191,18 @@ const shownValue = (value: Json): string | string[] => {
  * The files a held call attaches (GRA-887), by digest: those its input
  * names, if it is a native action that takes files; nothing for any other
  * call; `unreadable` for an input that doesn't name them as the
- * platform's schema has them, which can't be confirmed.
+ * platform's schema has them, which can't be confirmed. Its connector's
+ * manifest is read from `manifests`, which looks each up once.
  */
 export const heldFilesOf = async (
-  env: Env,
+  manifests: Manifests,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
 ): Promise<AttachmentEntry[] | "unreadable" | undefined> => {
   if (connection?.serverKind !== "native") {
     return undefined;
   }
-  const connector = await connectorFor(env, connection.server);
-  const manifest = connector?.manifest;
+  const manifest = await manifests(connection.server);
   if (
     manifest?.provider !== connection.provider ||
     !Object.hasOwn(manifest.actions, call.action) ||
@@ -220,22 +221,22 @@ export const heldFilesOf = async (
 
 /**
  * The held call as its tool describes it: only a native connector's tool
- * does, in the manifest `connectorFor` finds: the release's, ours and
- * reviewed, or a client's connector's live version, its builder's words,
- * which an admin approved. The values are the stored input's own, so the
- * person reads what will run; whatever a Composio server says of its
- * tools is never shown as a description.
+ * does, in the manifest `manifests` finds (connector-lookup.ts
+ * `manifestFor`): the release's, ours and reviewed, or a client's
+ * connector's live version, its builder's words, which an admin approved.
+ * The values are the stored input's own, so the person reads what will
+ * run; whatever a Composio server says of its tools is never shown as a
+ * description.
  */
 export const descriptionOf = async (
-  env: Env,
+  manifests: Manifests,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
 ): Promise<ActionDescription | undefined> => {
   if (connection?.serverKind !== "native") {
     return undefined;
   }
-  const connector = await connectorFor(env, connection.server);
-  const manifest = connector?.manifest;
+  const manifest = await manifests(connection.server);
   if (
     manifest?.provider !== connection.provider ||
     !Object.hasOwn(manifest.actions, call.action)
@@ -252,7 +253,7 @@ export const descriptionOf = async (
   }
   const held: Readonly<Record<string, Json | undefined>> = input;
   const shown = new Set(describe.fields.map((field) => field.input));
-  const files = await heldFilesOf(env, call, connection);
+  const files = await heldFilesOf(manifests, call, connection);
   return {
     title: describe.title,
     fields: describe.fields.flatMap((field) => {
@@ -363,7 +364,7 @@ export const reachedName = async (
 ): Promise<string> => {
   const connector =
     connection.serverKind === "connector"
-      ? await connectorFor(env, connection.server)
+      ? await manifestFor(env, connection.server)
       : undefined;
   return (
     connector?.manifest.title ??
@@ -386,8 +387,14 @@ export const nameOf = async (
     : `${name} (${connection.accountName})`;
 };
 
+/**
+ * What `row` shows its person, its connector's manifest read from
+ * `manifests`: a list's, which looks each connector up once for all its
+ * rows.
+ */
 const summaryOf = async (
   env: Env,
+  manifests: Manifests,
   {
     row,
     connection,
@@ -398,8 +405,8 @@ const summaryOf = async (
 ): Promise<PendingAction> => {
   const call = callOf(row);
   const [description, attachments, connectionName] = await Promise.all([
-    descriptionOf(env, call, connection),
-    heldFilesOf(env, call, connection),
+    descriptionOf(manifests, call, connection),
+    heldFilesOf(manifests, call, connection),
     nameOf(env, connection),
   ]);
   const visits = visitsOf(row);
@@ -999,7 +1006,10 @@ export const listPendingActions = async (
     )
     .orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))
     .limit(listLimit);
-  return await Promise.all(rows.map(async (row) => await summaryOf(env, row)));
+  const manifests = manifestsFor(env);
+  return await Promise.all(
+    rows.map(async (row) => await summaryOf(env, manifests, row))
+  );
 };
 
 /**
@@ -1025,7 +1035,9 @@ export const pendingActionFor = async (
       )
     )
     .get();
-  return held === undefined ? null : await summaryOf(env, held);
+  return held === undefined
+    ? null
+    : await summaryOf(env, manifestsFor(env), held);
 };
 
 /**

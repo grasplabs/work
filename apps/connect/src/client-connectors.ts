@@ -122,8 +122,13 @@ import {
 // - A tool choice outliving the version whose tool it chose: approving a
 //   version clears its connections' choices of tools it doesn't declare,
 //   in the approval's transaction (`choicesNotIn`), and a choice made with
-//   one version's tools is written only while that version is live
-//   (tool-choices.ts `serverAsRead`).
+//   one version's tools is written only at the connector's revision they
+//   were read at (tool-choices.ts `toolsAsRead`). A withdrawal keeps the
+//   choices, so that approving again loses none (`withdrawConnectorVersion`).
+// - A list of many held actions reading a version's code, up to a MiB,
+//   once a row: what runs none of the code reads the manifest alone
+//   (`liveClientManifest`), each connector once a list (connector-lookup.ts
+//   `manifestsFor`); only a call reads and hashes the code it runs.
 // - A call weighed after it ran by a version that is no longer live: what
 //   its vendor's refusal means is read from the tool the call found
 //   (call.ts `refusedForRights`), and what a write's outcome is from what
@@ -255,12 +260,49 @@ export interface RefusedVersion {
 }
 
 /**
+ * The version a client connector's pointer names, joined only while it is
+ * an approved version of that connector: the live one, read with its
+ * connector in one statement.
+ */
+const liveJoin = and(
+  eq(connectorVersions.id, clientConnectors.liveVersion),
+  eq(connectorVersions.connector, clientConnectors.id),
+  eq(connectorVersions.status, "approved")
+);
+
+/**
+ * The kept manifest `text` of connector `id`'s live version `version`,
+ * held to the schema and v1's rules again; refused as `manifest_refused`,
+ * logged naming the version alone, when it isn't JSON or no longer keeps
+ * them.
+ */
+const keptManifestOf = (
+  id: string,
+  version: string,
+  text: string
+): { manifest: ConnectorManifest } | RefusedVersion => {
+  let kept: unknown;
+  try {
+    kept = JSON.parse(text);
+  } catch {
+    kept = undefined;
+  }
+  const read = manifestOrIssues(kept, id);
+  if ("issues" in read) {
+    log.error("client_connector.manifest_refused", { version });
+    return { refused: "manifest_refused", version };
+  }
+  return read;
+};
+
+/**
  * Connector `id`'s live version, as connect runs it: its kept manifest
  * and code, and its ID as its build. None while it has no live version,
  * or where client connectors don't run (`clientConnectorsRun`). Refused
  * when what is kept isn't what was approved (`VersionRefusal`), logged
  * as an error naming the version alone, and audited by the call it
- * refuses (call.ts).
+ * refuses (call.ts). Only a call reads it, to run the code: everything
+ * else reads the manifest alone (`liveClientManifest`).
  */
 export const liveClientConnector = async (
   env: Env,
@@ -273,8 +315,6 @@ export const liveClientConnector = async (
   if (!clientConnectorsRun(env)) {
     return undefined;
   }
-  // One statement: the pointer, and the version it points to while that
-  // is still an approved version of this connector.
   const live = await drizzle(env.DB)
     .select({
       version: connectorVersions.id,
@@ -284,14 +324,7 @@ export const liveClientConnector = async (
       codeSha256: connectorVersions.codeSha256,
     })
     .from(clientConnectors)
-    .innerJoin(
-      connectorVersions,
-      and(
-        eq(connectorVersions.id, clientConnectors.liveVersion),
-        eq(connectorVersions.connector, clientConnectors.id),
-        eq(connectorVersions.status, "approved")
-      )
-    )
+    .innerJoin(connectorVersions, liveJoin)
     .where(eq(clientConnectors.id, id))
     .get();
   if (live === undefined) {
@@ -305,18 +338,56 @@ export const liveClientConnector = async (
     log.error("client_connector.code_changed", { version: live.version });
     return { refused: "code_changed", version: live.version };
   }
-  let kept: unknown;
-  try {
-    kept = JSON.parse(live.manifest);
-  } catch {
-    kept = undefined;
+  const read = keptManifestOf(id, live.version, live.manifest);
+  return "refused" in read
+    ? read
+    : { manifest: read.manifest, code: live.code, release: live.version };
+};
+
+/**
+ * Connector `id`'s live version as what runs none of its code reads it
+ * (a held action's description, a contract, its tools to choose, its
+ * provider): its kept manifest, its ID, and the connector's revision,
+ * which moves with every change of what is live, all in one statement.
+ * Its code, up to a MiB, is neither read nor hashed: a list of many
+ * actions reads a version as often as it shows one, and only what runs
+ * the code needs it to be the code approved (`liveClientConnector`).
+ * The manifest is the one kept with the approved version, which 0056's
+ * triggers keep from changing, and is held to the schema and v1's rules
+ * again. None, or refused, as `liveClientConnector` says.
+ */
+export const liveClientManifest = async (
+  env: Env,
+  id: string
+): Promise<
+  | { manifest: ConnectorManifest; release: string; revision: number }
+  | RefusedVersion
+  | undefined
+> => {
+  if (!clientConnectorsRun(env)) {
+    return undefined;
   }
-  const read = manifestOrIssues(kept, id);
-  if ("issues" in read) {
-    log.error("client_connector.manifest_refused", { version: live.version });
-    return { refused: "manifest_refused", version: live.version };
+  const live = await drizzle(env.DB)
+    .select({
+      version: connectorVersions.id,
+      revision: clientConnectors.revision,
+      manifest: sql<string>`${connectorVersions.manifest}`,
+    })
+    .from(clientConnectors)
+    .innerJoin(connectorVersions, liveJoin)
+    .where(eq(clientConnectors.id, id))
+    .get();
+  if (live === undefined) {
+    return undefined;
   }
-  return { manifest: read.manifest, code: live.code, release: live.version };
+  const read = keptManifestOf(id, live.version, live.manifest);
+  return "refused" in read
+    ? read
+    : {
+        manifest: read.manifest,
+        release: live.version,
+        revision: live.revision,
+      };
 };
 
 type VersionAction =
@@ -707,11 +778,20 @@ export const approveConnectorVersion = async (
  * while the connector is at the revision the person's page showed.
  * Withdrawing the live version leaves the connector with none until an
  * admin approves one: nothing falls back to an older one, which may be
- * what was wrong. Its connections' tool choices stay: with no live version
- * nothing runs or can be chosen (tool-choices.ts `serverAsRead`), and the
- * version approved next clears those of tools it doesn't declare, as any
- * approval does, so a tool both declare keeps its choice, as a tool that
- * changes in place under its name does. All in one transaction with its event, which records
+ * what was wrong.
+ *
+ * Its connections' tool choices are left as they are, on purpose: a
+ * withdrawal is undone by approving a version again, and that should not
+ * lose them. While none is live nothing runs and nothing can be chosen
+ * (tool-choices.ts `toolsAsRead`). The version approved next clears the
+ * choices of the tools it doesn't declare, as any approval does; a tool
+ * it declares under a name the withdrawn version used keeps that tool's
+ * choice, even when it is a different tool, as a tool that changes in
+ * place under its name does. Such a choice never lets more through than
+ * the tool now declares: a Read runs only while the tool only reads, and
+ * a Write is held for its person (tool-choices.ts `asChosen`).
+ *
+ * All in one transaction with its event, which records
  * what it was withdrawn from (`madeFrom`). The same withdrawal retried
  * after its answer was lost is done, with no second event (`isRetry`).
  */

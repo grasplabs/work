@@ -25,8 +25,8 @@ import { z } from "zod";
 import { listedRecord, listedRecords } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
-import { connectorFor } from "./connector-lookup.ts";
-import type { Connector } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
+import type { ConnectorManifestOf } from "./connector-lookup.ts";
 import {
   builtIns,
   manifestOf,
@@ -51,9 +51,9 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 const listedConnector = async (
   env: Env,
   provider: string
-): Promise<Connector | undefined> => {
+): Promise<ConnectorManifestOf | undefined> => {
   const server = listedRecord(provider)?.server;
-  return server === undefined ? undefined : await connectorFor(env, server);
+  return server === undefined ? undefined : await manifestFor(env, server);
 };
 
 /**
@@ -125,7 +125,7 @@ const signInOf = (
 /**
  * The apps the catalog lists (`listedRecords`: the release's suites and
  * its apps that sign in with a login), as their connectors, each found by
- * `connectorFor`, declare them: by title, as their manifests show them
+ * `manifestFor`, declare them: by title, as their manifests show them
  * (`shownAs`), and how each signs in (`signInOf`). They carry no
  * description: the web words the suites in each of its languages, by their
  * ids. The app that reaches the most comes first (the most tools, then by
@@ -135,7 +135,7 @@ const signInOf = (
 const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
   const apps = await Promise.all(
     listedRecords().map(async (record) => {
-      const connector = await connectorFor(env, record.server);
+      const connector = await manifestFor(env, record.server);
       return connector === undefined
         ? []
         : [{ record, manifest: connector.manifest }];
