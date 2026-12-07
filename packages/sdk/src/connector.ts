@@ -33,6 +33,7 @@ export type {
   EventDeclaration,
   EventOccurrence,
   EventPoll,
+  ExtraGrantDeclaration,
   IdTokenDeclaration,
   Infer,
   InferInput,

@@ -36,6 +36,7 @@ export type {
   ConnectorDeclaration,
   ConnectorTool,
   DefinedConnector,
+  ExtraGrantDeclaration,
   IdTokenDeclaration,
   LoginDeclaration,
   McpDeclaration,
@@ -195,6 +196,7 @@ export {
 export {
   accountLookupSchema,
   endpointHost,
+  extraGrantNames,
   keyHeaderSchema,
   loginPlaceholderOf,
   openIdScopes,
@@ -216,6 +218,8 @@ export {
 export type {
   AccountLookup,
   DeclaredRights,
+  ExtraGrant,
+  ExtraGrantName,
   IdTokenCheck,
   LoginSignIn,
   SignIn,

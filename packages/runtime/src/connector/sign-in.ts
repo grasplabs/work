@@ -55,6 +55,14 @@ import { hostPattern, hostTemplateOf } from "./hosts.ts";
 //   renewal requiring only what every consent asks for.
 // - A prefix a token answer may put on its scopes, stripped from its start
 //   only, and never one of its own scopes' starts.
+// - Extra grants, by the platform's names for them (`extraGrantNames`):
+//   read-only admin connections apart from the suite's own, each with a
+//   client of its own that connect finds by the grant's provider ID, never
+//   by a name the record gives. Each asks for exactly its scopes, keeps
+//   only a token granted no more, is shared only and takes no calls; only
+//   the directory's signs in for any organization (EG1 to EG7, here in
+//   test/connector/sign-in.node.test.ts and in connect's
+//   test/directory.test.ts).
 
 /** Where a pinned sign-in puts the organization's tenant. */
 const tenantPlaceholder = "{tenant}";
@@ -366,6 +374,60 @@ const rightsScopes = ({
     : [...sharedMailbox.read, ...sharedMailbox.reach]),
 ];
 
+/**
+ * The extra grants a suite's sign-in may declare, by the platform's name
+ * for what reads with them: the organization's directory, and the
+ * documents its admin picks from. Connect knows them by these names alone,
+ * and which suites' grants core reads is the platform's to say.
+ */
+export const extraGrantNames = ["directory", "documents"] as const;
+export type ExtraGrantName = (typeof extraGrantNames)[number];
+
+/** A tenant a flow for any organization signs in at: a fixed path segment, or none. */
+const openTenantSchema = z.string().regex(/^[a-z0-9-]{0,63}$/u);
+
+/**
+ * An extra grant of a suite's sign-in: a read-only admin connection apart
+ * from the suite's own, with a client of its own, signing in as the suite
+ * does (its endpoints, tenant, account check and scope names). It asks for
+ * `scopes`, exactly, and a token granted anything beyond them, or short of
+ * `requires`, is refused. Its connections are shared ones only, and take
+ * no connector calls: only the platform's own reads use them.
+ *
+ * `anyTenant`, the directory's only: how a flow for any organization signs
+ * in, at the tenant `at` of the suite's endpoints, with `params` instead of
+ * the suite's where it names them; the organization its tokens are then
+ * for is the ID token's `claim`, a tenant of the suite's kind.
+ */
+const extraGrantSchema = z
+  .strictObject({
+    scopes: z
+      .array(scopeSchema)
+      .min(1)
+      .max(64)
+      .refine(
+        (scopes) =>
+          new Set(scopes.map((scope) => scope.toLowerCase())).size ===
+          scopes.length,
+        "A scope twice"
+      ),
+    requires: scopeListSchema.min(1),
+    anyTenant: z
+      .strictObject({
+        at: openTenantSchema,
+        claim: claimNameSchema,
+        authorizationParams: z
+          .record(paramNameSchema, z.string().min(1).max(256))
+          .optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ scopes, requires }) => requires.every((scope) => scopes.includes(scope)),
+    "What a grant requires is among its scopes"
+  );
+export type ExtraGrant = z.output<typeof extraGrantSchema>;
+
 /** A display name, as the catalog will show it. */
 const appNameSchema = z.string().min(1).max(64);
 
@@ -428,12 +490,57 @@ const oauth2SignInSchema = z
      * doesn't fit its template connects nothing.
      */
     hostsFrom: z.record(z.string().max(253), pointerSchema).optional(),
+    /** A suite's extra grants, by name (`extraGrantSchema`). */
+    extraGrants: z
+      .partialRecord(z.enum(extraGrantNames), extraGrantSchema)
+      .optional(),
   })
   .refine(
-    ({ scopes, scopeSeparator }) =>
-      scopes.every((scope) => !scope.includes(scopeSeparator)),
+    ({ scopes, scopeSeparator, extraGrants = {} }) =>
+      [
+        ...scopes,
+        ...Object.values(extraGrants).flatMap((each) => each.scopes),
+      ].every((scope) => !scope.includes(scopeSeparator)),
     // Joined, it would be two scopes at the app, and not the ones checked.
     "A scope can't hold the separator it is joined with"
+  )
+  .refine(
+    ({ tenant, extraGrants }) =>
+      extraGrants === undefined || tenant !== undefined,
+    // An admin's grant of the organization's own: only a suite has one.
+    "Only a pinned sign-in has extra grants"
+  )
+  .refine(
+    ({ extraGrants = {} }) =>
+      Object.values(extraGrants).every(({ scopes }) =>
+        scopes.includes("openid")
+      ),
+    // Its account is read from the ID token, as the suite's.
+    "An extra grant asks for the openid scope"
+  )
+  .refine(
+    ({ extraGrants = {} }) =>
+      Object.entries(extraGrants).every(
+        ([name, { anyTenant }]) =>
+          anyTenant === undefined || name === "directory"
+      ),
+    // The directory reads another company's people for that company; the
+    // documents are only ever the organization's own.
+    "Only the directory's grant signs in for any organization"
+  )
+  .refine(
+    ({ tenant, authorizationEndpoint, tokenEndpoint, extraGrants = {} }) =>
+      Object.values(extraGrants).every(
+        ({ anyTenant }) =>
+          anyTenant === undefined ||
+          tenant === undefined ||
+          (!tenantKinds[tenant].test(anyTenant.at) &&
+            [authorizationEndpoint, tokenEndpoint].every((each) =>
+              isEndpoint(withTenant(each, anyTenant.at))
+            ))
+      ),
+    // Never an organization's tenant, which a pinned flow names.
+    "A flow for any organization signs in at no organization's tenant, on the same endpoints"
   )
   .refine(
     ({ idToken, hostsFrom }) =>
@@ -535,10 +642,13 @@ const oauth2SignInSchema = z
     "With rights, a renewal requires only what its sign-in asks for"
   )
   .refine(
-    ({ scopes, scopePrefix }) =>
+    ({ scopes, scopePrefix, extraGrants = {} }) =>
       scopePrefix === undefined ||
       (scopePrefix.endsWith("/") &&
-        scopes.every(
+        [
+          ...scopes,
+          ...Object.values(extraGrants).flatMap((each) => each.scopes),
+        ].every(
           (scope) => !scope.toLowerCase().startsWith(scopePrefix.toLowerCase())
         )),
     // Stripped, it would make one scope another's name.

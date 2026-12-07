@@ -69,6 +69,7 @@ import type {
 import type {
   AccountLookup,
   DeclaredRights,
+  ExtraGrantName,
   IdTokenCheck,
   SignInInput,
   TenantKind,
@@ -419,10 +420,35 @@ export type OAuth2Declaration = {
   hostsFrom?: Readonly<Record<string, string>>;
   /** How connect reads the account's own mail addresses as it connects. */
   addresses?: AddressesDeclaration;
+  /**
+   * A suite's extra grants (a pinned sign-in's only), by the platform's
+   * name for what reads with them (`directory`, `documents`).
+   */
+  extraGrants?: Partial<Record<ExtraGrantName, ExtraGrantDeclaration>>;
 } & (
   | { account: AccountDeclaration; idToken?: never }
   | { idToken: IdTokenDeclaration; account?: never }
 );
+
+/**
+ * A read-only admin connection apart from the suite's own, with a client
+ * of its own, signing in as the suite does: it asks for `scopes`, exactly,
+ * and a token granted more, or short of `requires`, is refused. It is
+ * shared only and takes no connector calls. `anyTenant`, the directory's
+ * only: a flow for any organization signs in at the tenant `at` of the
+ * suite's endpoints, with `params` instead of the suite's where given, and
+ * is for the organization the ID token's `claim` names.
+ */
+export interface ExtraGrantDeclaration {
+  /** Each scope it asks for, and what it allows. */
+  scopes: Readonly<Record<string, string>>;
+  requires: readonly string[];
+  anyTenant?: {
+    at: string;
+    claim: string;
+    params?: Readonly<Record<string, string>>;
+  };
+}
 
 /**
  * How a sign-in reads the account's own mail addresses, which connect runs
@@ -483,6 +509,7 @@ export const auth = Object.freeze({
     scopeAliases,
     hosts,
     addresses,
+    extraGrants,
     ...rest
   }: OAuth2Declaration & Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
     ...(hosts === undefined ? {} : { hosts }),
@@ -505,6 +532,34 @@ export const auth = Object.freeze({
                 scope,
                 [...aliases],
               ])
+            ),
+          }),
+      ...(extraGrants === undefined
+        ? {}
+        : {
+            extraGrants: Object.fromEntries(
+              Object.entries(extraGrants).map(
+                ([name, { scopes: asked, requires, anyTenant }]) => [
+                  name,
+                  {
+                    scopes: Object.keys(asked),
+                    requires: [...requires],
+                    ...(anyTenant === undefined
+                      ? {}
+                      : {
+                          anyTenant: {
+                            at: anyTenant.at,
+                            claim: anyTenant.claim,
+                            ...(anyTenant.params === undefined
+                              ? {}
+                              : {
+                                  authorizationParams: { ...anyTenant.params },
+                                }),
+                          },
+                        }),
+                  },
+                ]
+              )
             ),
           }),
       ...rest,

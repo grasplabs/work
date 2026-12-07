@@ -633,3 +633,152 @@ describe("a record pinned to a tenant, as a suite's", () => {
     ).toBeFalsy();
   });
 });
+
+/** A suite's directory grant, as the suites declare theirs. */
+const directoryGrant = {
+  scopes: ["openid", "email", "Directory.Read"],
+  requires: ["Directory.Read"],
+  anyTenant: { at: "organizations", claim: "tid" },
+};
+
+/** A suite's documents grant. */
+const documentsGrant = {
+  scopes: ["openid", "email", "Files.Read"],
+  requires: ["Files.Read"],
+};
+
+describe("a suite's extra grants", () => {
+  it("takes a suite's directory and documents grants as they are", () => {
+    expect(
+      signInSchema.parse({
+        ...pinned,
+        extraGrants: { directory: directoryGrant, documents: documentsGrant },
+      })
+    ).toMatchObject({
+      extraGrants: { directory: directoryGrant, documents: documentsGrant },
+    });
+    // Google's: any organization at no tenant, with its own parameters.
+    expect(
+      accepts({
+        authorizationEndpoint: "https://accounts.example.test/o/oauth2/v2/auth",
+        tokenEndpoint: "https://oauth2.example.test/token",
+        authorizationParams: { hd: "{tenant}", prompt: "consent" },
+        tenant: "domain",
+        idToken: { ...pinned.idToken, claims: { hd: "{tenant}" } },
+        extraGrants: {
+          directory: {
+            ...directoryGrant,
+            anyTenant: {
+              at: "",
+              claim: "hd",
+              authorizationParams: { prompt: "select_account consent" },
+            },
+          },
+        },
+      })
+    ).toBeTruthy();
+  });
+
+  it("EG2: only a suite's sign-in has them, and a connector serving an MCP server has none", () => {
+    const grants = { extraGrants: { documents: documentsGrant } };
+    expect(
+      signInSchema.safeParse({
+        ...oauth2,
+        scopes: ["openid", "read"],
+        ...grants,
+      }).success
+    ).toBeFalsy();
+    expect(
+      connectorManifestSchema.safeParse(
+        manifest({
+          name: "tracker",
+          provider: "tracker",
+          title: "Tracker",
+          signIn: { ...pinned, ...grants },
+          scopes: [],
+          hosts: [],
+          credentialHosts: [],
+          mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
+        })
+      ).success
+    ).toBeFalsy();
+  });
+
+  it("EG3: asks for its sign-in and requires only what it asks for, each scope once, none holding the separator or the prefix", () => {
+    expect(
+      [
+        { ...documentsGrant, scopes: ["email", "Files.Read"] },
+        { ...documentsGrant, requires: ["Files.ReadWrite"] },
+        { ...documentsGrant, requires: [] },
+        { ...documentsGrant, scopes: [...documentsGrant.scopes, "files.read"] },
+        { ...documentsGrant, scopes: [...documentsGrant.scopes, "Files Read"] },
+        { ...documentsGrant, scopes: [] },
+      ].filter((documents) => accepts({ extraGrants: { documents } }))
+    ).toStrictEqual([]);
+    expect(
+      accepts({
+        scopePrefix: "https://api.example.test/",
+        extraGrants: {
+          documents: {
+            ...documentsGrant,
+            scopes: [...documentsGrant.scopes, "https://api.example.test/All"],
+          },
+        },
+      })
+    ).toBeFalsy();
+  });
+
+  it("EG5: names only a grant the platform knows, and nothing else: no client, variable or flag of its own", () => {
+    expect(
+      [
+        { mail: documentsGrant },
+        { hr: documentsGrant },
+        { documents: { ...documentsGrant, client: "OTHER_CLIENT_ID" } },
+        { documents: { ...documentsGrant, sharedOnly: false } },
+        { documents: { ...documentsGrant, server: "microsoft-365" } },
+      ].filter((extraGrants) => accepts({ extraGrants }))
+    ).toStrictEqual([]);
+  });
+
+  it("EG7: only the directory's signs in for any organization, never at an organization's tenant, nor with what connect sets", () => {
+    expect(
+      [
+        {
+          documents: { ...documentsGrant, anyTenant: directoryGrant.anyTenant },
+        },
+        // A tenant of the suite's kind: a pinned flow's.
+        {
+          directory: {
+            ...directoryGrant,
+            anyTenant: {
+              at: "11111111-1111-4111-8111-111111111111",
+              claim: "tid",
+            },
+          },
+        },
+        // Not one path segment.
+        {
+          directory: {
+            ...directoryGrant,
+            anyTenant: { at: "../other", claim: "tid" },
+          },
+        },
+        {
+          directory: {
+            ...directoryGrant,
+            anyTenant: { at: "x", claim: "iss" },
+          },
+        },
+        {
+          directory: {
+            ...directoryGrant,
+            anyTenant: {
+              ...directoryGrant.anyTenant,
+              authorizationParams: { redirect_uri: "https://elsewhere.test" },
+            },
+          },
+        },
+      ].filter((extraGrants) => accepts({ extraGrants }))
+    ).toStrictEqual([]);
+  });
+});

@@ -5,19 +5,27 @@ import {
   tenantKinds,
   withTenant,
 } from "@grasp-os/runtime/connector";
-import type { AccountLookup, IdTokenCheck } from "@grasp-os/runtime/connector";
+import type {
+  AccountLookup,
+  ExtraGrantName,
+  IdTokenCheck,
+} from "@grasp-os/runtime/connector";
 import { appProviderSchema } from "@grasp-os/shared/connect";
-import { directoryProviderSchema } from "@grasp-os/shared/directory";
-import type { DirectoryProvider } from "@grasp-os/shared/directory";
-import { placesProviderSchema } from "@grasp-os/shared/document-places";
-import type { PlacesProvider } from "@grasp-os/shared/document-places";
+import {
+  directoryProviderSchema,
+  directorySuiteOf,
+} from "@grasp-os/shared/directory";
+import {
+  placesProviderSchema,
+  placesSuiteOf,
+} from "@grasp-os/shared/document-places";
 import { hrProviderSchema } from "@grasp-os/shared/hr";
 import type { HrProvider } from "@grasp-os/shared/hr";
 import { isRecord } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { appRecord } from "./bundled-connectors.ts";
+import { appRecord, suiteRecord } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { publicOutbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
@@ -55,8 +63,9 @@ import type { LoginAnswer } from "./session-login.ts";
 // AP10 to AP18). Accounts outside the organization can't be connected,
 // personal ones included.
 //
-// The directory's and the documents' read-only admin connections sign in
-// as their suite's record says, each with a client of its own.
+// The directory's and the documents' read-only admin connections are
+// the extra grants a suite's record declares (`extraGrantProvider`): each
+// signs in as its suite's record says, with a client of its own.
 
 /** The client credentials of Grasp's app at a provider. */
 export interface OAuthClientCredentials {
@@ -773,220 +782,102 @@ const tenantClaim = (
 };
 
 /**
- * A suite's sign-in, as its connector declares it (`provider`'s record):
- * the directory's and the documents' connections to it sign in the same
- * way, each with a client of its own. None while the release has no such
- * connector, and then neither of them.
+ * The variable of the deployment's environment that holds `part` of the
+ * client of the extra grant `provider`, named after that provider's ID
+ * alone (`<ID>_CLIENT_ID`, `<ID>_CLIENT_SECRET`, the ID in capitals with
+ * `_` for `-`): connect resolves only the extra grants core reads
+ * (`providerFor`), so a record names no variable, and none but theirs is
+ * read.
  */
-const suiteSignIn = (provider: string): OAuthProviderConfig | undefined => {
-  const record = appRecord(provider);
+const grantClientPart = (
+  env: Env,
+  provider: string,
+  part: "ID" | "SECRET"
+): string | undefined => {
+  const value: unknown = Reflect.get(
+    env,
+    `${provider.toUpperCase().replaceAll("-", "_")}_CLIENT_${part}`
+  );
+  return typeof value === "string" ? value : undefined;
+};
+
+/**
+ * The extra grant `name` the release's suite `suite` declares
+ * (runtime/connector's `extraGrants`), as the provider `id`: it signs in
+ * as the suite's record says, with a client of its own
+ * (`grantClientPart`), so a grant of its own; it asks for exactly its
+ * scopes and keeps only a token granted no more and all it requires; it is
+ * shared only; and it has no connector (its `server` is its own ID, which
+ * no connector of a release can take), so no call ever runs on its token.
+ * None while the release has no such suite, or its record no such grant.
+ */
+const extraGrantProvider = (
+  suite: string,
+  name: ExtraGrantName,
+  id: string
+): OAuthProviderConfig | undefined => {
+  const record = suiteRecord(suite);
+  const signIn = record?.signIn;
   const config = record === undefined ? undefined : appProvider(record);
-  return config?.kind === "oauth" ? config : undefined;
-};
-
-const microsoft365 = suiteSignIn("microsoft");
-const googleWorkspace = suiteSignIn("google");
-
-/** Google's directory, read-only: its users, and nothing of Gmail or Drive. */
-const googleDirectoryScope =
-  "https://www.googleapis.com/auth/admin.directory.user.readonly";
-
-/**
- * The directory's read-only admin connection to Google's directory
- * (GRA-369), through the Admin SDK, which only a Workspace admin's account
- * reads. It has an OAuth client of its own (`GOOGLE_DIRECTORY_CLIENT_*`):
- * Google revokes the whole grant of an account and client whichever of
- * its tokens is revoked, so disconnecting it can never disconnect the
- * same admin's Gmail. Google names the sign-in scopes by their full URIs
- * in its answer.
- */
-const googleDirectory: OAuthProviderConfig | undefined = googleWorkspace && {
-  ...googleWorkspace,
-  id: "google-directory",
-  // A client of its own (below), so a grant of its own.
-  accountWideGrant: "google-directory",
-  server: "google-directory",
-  scopes: ["openid", "email", "profile", googleDirectoryScope],
-  granted: {
-    allowed: new Set([
-      "openid",
-      "email",
-      "profile",
-      "https://www.googleapis.com/auth/userinfo.email",
-      "https://www.googleapis.com/auth/userinfo.profile",
-      googleDirectoryScope,
-    ]),
-    required: [googleDirectoryScope],
-  },
-  sharedOnly: true,
-  // Another company's Workspace, for its people only: any account, whose
-  // hosted domain (`hd`, never a personal account's) is the tenant. The
-  // sign-in its connector declares stays held to the domain the flow names.
-  authorizationParams: (tenant) =>
-    tenant === ""
-      ? { access_type: "offline", prompt: "select_account consent" }
-      : googleWorkspace.authorizationParams(tenant),
-  openTenant: {
-    at: "",
-    of: ({ idToken }) => tenantClaim(idToken, "hd", "domain"),
-  },
-  client: (env) =>
-    credentials(
-      env.GOOGLE_DIRECTORY_CLIENT_ID,
-      env.GOOGLE_DIRECTORY_CLIENT_SECRET
-    ),
-};
-
-/** What the directory's Microsoft connection reads Graph with, and only that. */
-const microsoftDirectoryScopes = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-  // Everyone's department, job title and manager: `User.ReadBasic.All`
-  // holds names and addresses only.
-  "User.Read.All",
-  // The groups an admin maps to teams, and their members, nested groups'
-  // included (GRA-2056, directory-groups.ts): asked of every company when
-  // it connects, so mapping a group never needs a second consent.
-  // `GroupMember.ReadBasic.All` reads members only, not the groups
-  // themselves, which a search and a group's properties need.
-  "Group.ReadBasic.All",
-] as const;
-
-/**
- * The directory's read-only admin connection to Entra (GRA-369), for the
- * onboarding to know who works where. It signs in with an Entra app
- * registration of its own (`MICROSOFT_DIRECTORY_CLIENT_*`), since Entra
- * puts every scope a person ever granted an app into each token for it,
- * and a token granted anything beyond these scopes, or short of the read,
- * is refused.
- */
-const microsoftDirectory: OAuthProviderConfig | undefined = microsoft365 && {
-  ...microsoft365,
-  id: "microsoft-directory",
-  // No connector: its connection takes no calls, only core's read uses it.
-  server: "microsoft-directory",
-  scopes: microsoftDirectoryScopes,
-  granted: {
-    allowed: new Set(
-      microsoftDirectoryScopes.map((scope) => scope.toLowerCase())
-    ),
-    required: ["User.Read.All", "Group.ReadBasic.All"],
-  },
-  sharedOnly: true,
-  // Another company's tenant, for its people only: Entra's sign-in for
-  // work accounts of any organization, the tenant the ID token's `tid`
-  // names. The sign-in its connector declares, and the documents', stay
-  // held to the tenant the flow names.
-  openTenant: {
-    at: "organizations",
-    of: ({ idToken }) => tenantClaim(idToken, "tid", "guid"),
-  },
-  client: (env) =>
-    credentials(
-      env.MICROSOFT_DIRECTORY_CLIENT_ID,
-      env.MICROSOFT_DIRECTORY_CLIENT_SECRET
-    ),
-};
-
-/** The directory's connections, by provider. */
-const directoryProviders: Readonly<
-  Partial<Record<DirectoryProvider, OAuthProviderConfig>>
-> = {
-  "microsoft-directory": microsoftDirectory,
-  "google-directory": googleDirectory,
-};
-
-/** Google Drive, read-only: its files, and nothing of Gmail or the calendar. */
-const googleDocumentsScope = "https://www.googleapis.com/auth/drive.readonly";
-
-/**
- * The documents' read-only admin connection to Google Drive (GRA-370). It
- * has an OAuth client of its own (`GOOGLE_DOCUMENTS_CLIENT_*`), for the
- * directory's reason: Google revokes the whole grant of an account and
- * client whichever of its tokens is revoked, so disconnecting it never
- * disconnects the same admin's Gmail. Google's Picker, which grants only
- * the files picked (`drive.file`), would need the token in the browser,
- * and tokens stay in connect; so the folders are listed here, read-only.
- */
-const googleDocuments: OAuthProviderConfig | undefined = googleWorkspace && {
-  ...googleWorkspace,
-  id: "google-documents",
-  // A client of its own (below), so a grant of its own.
-  accountWideGrant: "google-documents",
-  server: "google-documents",
-  scopes: ["openid", "email", "profile", googleDocumentsScope],
-  granted: {
-    allowed: new Set([
-      "openid",
-      "email",
-      "profile",
-      "https://www.googleapis.com/auth/userinfo.email",
-      "https://www.googleapis.com/auth/userinfo.profile",
-      googleDocumentsScope,
-    ]),
-    required: [googleDocumentsScope],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.GOOGLE_DOCUMENTS_CLIENT_ID,
-      env.GOOGLE_DOCUMENTS_CLIENT_SECRET
-    ),
-};
-
-/** What the documents' Microsoft connection reads with, and only that. */
-const microsoftDocumentsScopes = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-  // The files the admin can open, in OneDrive and SharePoint, read only.
-  "Files.Read.All",
-  // The SharePoint sites they can open, to list them as places.
-  "Sites.Read.All",
-] as const;
-
-/**
- * The documents' read-only admin connection to SharePoint and OneDrive
- * (GRA-370), for the onboarding's documents step: the admin picks files
- * there instead of downloading and dropping them. As the directory's, it
- * signs in with an Entra app registration of its own
- * (`MICROSOFT_DOCUMENTS_CLIENT_*`), since Entra puts every scope a person
- * ever granted an app into each token for it; a token granted anything
- * beyond these scopes, a write among them, or short of the reads, is
- * refused. Delegated: it opens what the admin who connected it can open,
- * and nothing more.
- */
-const microsoftDocuments: OAuthProviderConfig | undefined = microsoft365 && {
-  ...microsoft365,
-  id: "microsoft-documents",
-  // No connector: its connection takes no calls, only core's reads use it.
-  server: "microsoft-documents",
-  scopes: microsoftDocumentsScopes,
-  granted: {
-    allowed: new Set(
-      microsoftDocumentsScopes.map((scope) => scope.toLowerCase())
-    ),
-    required: ["Files.Read.All", "Sites.Read.All"],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
-      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET
-    ),
-};
-
-/** The documents' connections, by provider. */
-const placesProviders: Readonly<
-  Partial<Record<PlacesProvider, OAuthProviderConfig>>
-> = {
-  "microsoft-documents": microsoftDocuments,
-  "google-documents": googleDocuments,
+  if (
+    signIn?.kind !== "oauth2" ||
+    signIn.tenant === undefined ||
+    config?.kind !== "oauth"
+  ) {
+    return undefined;
+  }
+  const grant = signIn.extraGrants?.[name];
+  if (grant === undefined) {
+    return undefined;
+  }
+  const { tenant: kind, scopeAliases = {}, scopePrefix } = signIn;
+  const { anyTenant } = grant;
+  // What the suite's consent asks for at a renewal is the suite's alone.
+  const { renewalRequires: _suites, accountWideGrant, ...suiteConfig } = config;
+  return {
+    ...suiteConfig,
+    id,
+    server: id,
+    ...(accountWideGrant === undefined ? {} : { accountWideGrant: id }),
+    scopes: grant.scopes,
+    granted: {
+      // Its scopes, and the other names a token answer may give them.
+      allowed: new Set(
+        grant.scopes
+          .flatMap((scope) => [
+            scope,
+            ...(Object.hasOwn(scopeAliases, scope)
+              ? (scopeAliases[scope] ?? [])
+              : []),
+          ])
+          .map((each) => rightKey(each, scopePrefix))
+      ),
+      required: grant.requires,
+    },
+    sharedOnly: true,
+    ...(anyTenant === undefined
+      ? {}
+      : {
+          authorizationParams: (each: string) =>
+            each === anyTenant.at && anyTenant.authorizationParams !== undefined
+              ? Object.fromEntries(
+                  Object.entries(anyTenant.authorizationParams).map(
+                    ([param, value]) => [param, withTenant(value, each)]
+                  )
+                )
+              : config.authorizationParams(each),
+          openTenant: {
+            at: anyTenant.at,
+            of: ({ idToken }: TokenSet) =>
+              tenantClaim(idToken, anyTenant.claim, kind),
+          },
+        }),
+    client: (env) =>
+      credentials(
+        grantClientPart(env, id, "ID"),
+        grantClientPart(env, id, "SECRET")
+      ),
+  };
 };
 
 /**
@@ -996,11 +887,15 @@ const placesProviders: Readonly<
 export const providerFor = (id: string): ProviderConfig | undefined => {
   const directory = directoryProviderSchema.safeParse(id);
   if (directory.success) {
-    return directoryProviders[directory.data];
+    return extraGrantProvider(
+      directorySuiteOf(directory.data),
+      "directory",
+      id
+    );
   }
   const places = placesProviderSchema.safeParse(id);
   if (places.success) {
-    return placesProviders[places.data];
+    return extraGrantProvider(placesSuiteOf(places.data), "documents", id);
   }
   const hr = hrProviderSchema.safeParse(id);
   if (hr.success) {
