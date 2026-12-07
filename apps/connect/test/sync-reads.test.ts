@@ -5046,7 +5046,7 @@ describe("a sync connect reads where a listener names it", () => {
   });
 
   it("[relist] tells core once what a relist didn't see when connect stopped right after its last page's commit, and again under the same event IDs when that page's commit was lost", async () => {
-    const { listener } = await listedThenDue(150);
+    const { id, listener } = await listedThenDue(150);
     purge(140);
     await pollsOf(listener, 2);
     const stoppedAfterCommit = steeredIndexes({
@@ -5063,8 +5063,8 @@ describe("a sync connect reads where a listener names it", () => {
     later();
     await sync([listener]);
     const again = await delivered();
-    later();
-    const rest = await pollsOf(listener, 2);
+    // Its quiet polls back off on from where they were before the relist.
+    const rest = await duePollsOf(id, listener, 2);
     expect({
       told: [told(first), told(again)],
       sameKeys: sameKeys(again, first),
