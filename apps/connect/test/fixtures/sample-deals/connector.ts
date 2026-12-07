@@ -7,15 +7,22 @@
  * connector is, for connect's event tests to listen for
  * (test/declared-events.test.ts). And a sync held to one pipeline, which
  * reads a change feed of its own, for connect's egress to hold to its
- * place whatever the sync's code sends (test/declared-syncs.test.ts).
+ * place whatever the sync's code sends (test/declared-syncs.test.ts), one
+ * on a read that takes its pipeline in the query, whose own feed leaves
+ * the pipeline out of its path, and a sync of Brain items whose content
+ * connect holds to the items asked for; and a sync that reads on from its
+ * change feed's token and starts over when the app answers that the token
+ * is gone.
  */
 import {
   auth,
+  brainItem,
   defineConnector,
   event,
   page,
   sync,
   tool,
+  ToolError,
   v,
 } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
@@ -220,6 +227,123 @@ const Probe = v.object({ id: v.string(), status: v.number().integer() });
  */
 const Probes = v.object({ probe: v.array(v.string()) });
 
+/** A record of a pipeline's change feed, which its syncs here never answer. */
+const FeedRecord = v.object({ id: v.string() });
+
+/** The page of a pipeline's change feed after `token`: none, and the next token. */
+const feedAfter = async (api: Api, pipeline: string, token: string | null) => {
+  const { token: next } = await api.get("/pipelines/{pipeline}/changes", {
+    path: { pipeline },
+    query: { token: token ?? undefined },
+    returns: v.object({ token: v.string() }),
+  });
+  return { records: [], checkpoint: next, hasMore: false };
+};
+
+/**
+ * The pipeline's probing sync's read (`pipeline.deals`, `searched.deals`):
+ * from null, `first` through the SDK's `api`; from a checkpoint of
+ * `Probes`, each request it names fetched past the SDK, as code that skips
+ * it could, answered with how each went.
+ */
+const probed = async (
+  checkpoint: string | null,
+  first: () => Promise<string>
+) => {
+  if (checkpoint === null) {
+    return {
+      records: [{ id: await first(), status: 200 }],
+      checkpoint: "read",
+      hasMore: false,
+    };
+  }
+  const checked = Probes["~standard"].validate(JSON.parse(checkpoint));
+  if (checked.issues !== undefined) {
+    throw new Error("Not a probe");
+  }
+  const records = await Promise.all(
+    checked.value.probe.map(async (probe) => {
+      const [method, path] = probe.startsWith("POST ")
+        ? ["POST", probe.slice("POST ".length)]
+        : ["GET", probe];
+      const response = await fetch(
+        `https://${sampleDealsHost}${path}`,
+        method === "POST" ? { method, body: "{}" } : {}
+      );
+      await response.body?.cancel();
+      return { id: probe, status: response.status };
+    })
+  );
+  return { records, checkpoint: "probed", hasMore: false };
+};
+
+/** A note's text, as the app answers it. */
+const NoteText = v.object({ text: v.string() });
+
+/** A note's part, as the app answers it: the ID it is downloaded by now. */
+const NotePart = v.object({ download: v.string() });
+
+/**
+ * The text of the note or attachment `id` in pipeline `place`, read as the
+ * notes sync's content reads it, `asked` the IDs read with it (above).
+ */
+const noteText = async (
+  api: Api,
+  place: string,
+  id: string,
+  asked: readonly string[]
+) => {
+  if (id === "odd;one") {
+    return await api.get("/notes/{note}/attachments/{attachment}", {
+      path: { note: "n1", attachment: "a1" },
+      returns: NoteText,
+    });
+  }
+  const [inNote = "", part] = id.split(":");
+  if (part !== undefined) {
+    // Gmail's way: the part's attachment ID changes on every read, so it
+    // is looked up through its note, then downloaded by it.
+    const { download } = await api.get("/notes/{note}/parts/{part}", {
+      path: { note: inNote, part },
+      returns: NotePart,
+    });
+    return await api.get("/notes/{note}/downloads/{download}", {
+      path: { note: part === "elsewhere" ? "n9" : inNote, download },
+      returns: NoteText,
+    });
+  }
+  const [note = "", attachment] = id.split("/");
+  if (attachment !== undefined) {
+    const next = asked[asked.indexOf(id) + 1]?.split("/")[1];
+    return await api.get("/notes/{note}/attachments/{attachment}", {
+      path: {
+        note,
+        attachment: attachment === "crossed" ? (next ?? "") : attachment,
+      },
+      returns: NoteText,
+    });
+  }
+  if (id === "summed" || id === "oversummed") {
+    return await api.get("/pipelines/{pipeline}/notes/{item}/summary", {
+      path: { pipeline: place, item: id === "summed" ? id : "secret" },
+      returns: NoteText,
+    });
+  }
+  if (id.startsWith("file-")) {
+    return await api.get("/notes/{item}/file", {
+      path: { item: id },
+      returns: NoteText,
+    });
+  }
+  return await api.get("/pipelines/{pipeline}/notes/{item}", {
+    path: {
+      pipeline: id === "astray" ? `${place}0` : place,
+      item: id === "sneak" ? "secret" : id,
+    },
+    returns: NoteText,
+  });
+};
+
 const wonPayload = v.object({
   id: v.number().integer(),
   title: v.string(),
@@ -237,6 +361,7 @@ export default defineConnector({
       url: `https://${sampleDealsHost}/api/v2/users/me`,
       id: "/data/id",
     },
+    ownReader: "subject",
   }),
   tools: {
     "deals.list": tool({
@@ -259,7 +384,12 @@ export default defineConnector({
       readOnly: true,
       reach: "company",
       resource: "pipeline",
-      routes: ["GET /pipelines/{pipeline}/deals"],
+      // Its notes' summaries too: a content read of the pipeline's notes
+      // may send them, `{item}` bound to the notes it reads.
+      routes: [
+        "GET /pipelines/{pipeline}/deals",
+        "GET /pipelines/{pipeline}/notes/{item}/summary",
+      ],
       args: { pipeline: v.string().segment(), ...listArgs },
       returns: page(Deal),
       handler: async ({ pipeline, ...query }, api) => {
@@ -268,6 +398,24 @@ export default defineConnector({
           pipeline,
           query
         );
+        return { items: data, next: more.next_cursor };
+      },
+    }),
+    // A pipeline's deals, the pipeline named in the query: no route names
+    // it in the path, so the egress can't hold it, and the code does.
+    "deals.search.list": tool({
+      description: "Searches a pipeline's deals",
+      readOnly: true,
+      reach: "company",
+      resource: "pipeline",
+      routes: ["GET /deals/search"],
+      args: { pipeline: v.string().segment(), term: v.string().optional() },
+      returns: page(Deal),
+      handler: async ({ pipeline, term }, api) => {
+        const { data, additional_data: more } = await api.get("/deals/search", {
+          query: { pipeline_id: pipeline, term },
+          returns: DealsAnswer,
+        });
         return { items: data, next: more.next_cursor };
       },
     }),
@@ -316,37 +464,112 @@ export default defineConnector({
       place: v.string().segment(),
       routes: ["GET /pipelines/{pipeline}/changes"],
       record: Probe,
-      read: async ({ checkpoint, args: { place } }, api) => {
-        if (checkpoint === null) {
+      read: async ({ checkpoint, args: { place } }, api) =>
+        await probed(checkpoint, async () => {
           await api.get("/pipelines/{pipeline}/changes", {
             path: { pipeline: place },
           });
-          return {
-            records: [
-              { id: `/api/v2/pipelines/${place}/changes`, status: 200 },
-            ],
-            checkpoint: "read",
-            hasMore: false,
-          };
+          return `/api/v2/pipelines/${place}/changes`;
+        }),
+    }),
+    // On a read that takes its pipeline in the query, as Google Drive
+    // takes a shared drive: its own feed leaves the pipeline out of the
+    // path, which only its code holds it to, and its summary names it,
+    // which connect's egress binds to the place.
+    "searched.deals": sync({
+      description: "A pipeline's deals, read through a feed of the search",
+      action: "deals.search.list",
+      place: v.string().segment(),
+      routes: ["GET /deals/feed", "GET /pipelines/{pipeline}/summary"],
+      record: Probe,
+      read: async ({ checkpoint, args: { place } }, api) =>
+        await probed(checkpoint, async () => {
+          await api.get("/deals/feed", { query: { pipeline_id: place } });
+          return `/api/v2/deals/feed?pipeline_id=${place}`;
+        }),
+    }),
+    // A pipeline's change feed, read on from the token the app answered
+    // last. The app answers 410 for a token it has forgotten: the sync
+    // starts over then, and fails on any other answer
+    // (test/declared-syncs.test.ts).
+    "pipeline.feed": sync({
+      description: "A pipeline's changes, read on from its feed's token",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: FeedRecord,
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        if (mode === "listing") {
+          return { records: [], checkpoint: "first", hasMore: false };
         }
-        const checked = Probes["~standard"].validate(JSON.parse(checkpoint));
-        if (checked.issues !== undefined) {
-          throw new Error("Not a probe");
+        try {
+          return await feedAfter(api, place, checkpoint);
+        } catch (error) {
+          if (error instanceof ToolError && error.details?.code === "gone") {
+            throw new ToolError("The pipeline's changes from there are gone", {
+              code: "restart",
+            });
+          }
+          throw error;
         }
-        const records = await Promise.all(
-          checked.value.probe.map(async (probe) => {
-            const [method, path] = probe.startsWith("POST ")
-              ? ["POST", probe.slice("POST ".length)]
-              : ["GET", probe];
-            const response = await fetch(
-              `https://${sampleDealsHost}${path}`,
-              method === "POST" ? { method, body: "{}" } : {}
-            );
-            await response.body?.cancel();
-            return { id: probe, status: response.status };
-          })
-        );
-        return { records, checkpoint: "probed", hasMore: false };
+      },
+    }),
+    // The same feed, read by a sync that doesn't catch the app's 410: its
+    // page fails as `gone`, which the runtime doesn't turn into a restart
+    // for it (test/declared-syncs.test.ts).
+    "pipeline.history": sync({
+      description: "A pipeline's changes, failing when its token is gone",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: FeedRecord,
+      read: async ({ checkpoint, mode, args: { place } }, api) =>
+        mode === "listing"
+          ? { records: [], checkpoint: "first", hasMore: false }
+          : await feedAfter(api, place, checkpoint),
+    }),
+    // A pipeline's notes, as the Brain's items, and their attachments,
+    // `<note>/<attachment>`: content read by item in the pipeline, as a
+    // file the app redirects to its storage for, or as an attachment by
+    // its note's and its own ID. Some reach past what they were asked for,
+    // which connect's egress holds (test/declared-syncs.test.ts): `sneak`
+    // reads the note `secret`, `astray` its own note in another pipeline,
+    // and an attachment `crossed`, under its own note, the attachment the
+    // next ID asked for names. A note's part, `<note>:<part>`, is
+    // downloaded by the ID its note gives it on that read (`download`, the
+    // free parameter), `elsewhere` under a note nobody asked for;
+    // `odd;one`, an ID no shape splits, reads an attachment of note n1;
+    // and `summed` its summary through the read action's own route,
+    // `oversummed` the summary of `secret` there.
+    "pipeline.notes": sync({
+      description: "A pipeline's notes",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      record: brainItem,
+      read: async () =>
+        await Promise.resolve({
+          records: [],
+          checkpoint: "read",
+          hasMore: false,
+        }),
+      content: {
+        routes: [
+          "GET /pipelines/{pipeline}/notes/{item}",
+          "GET /notes/{item}/file",
+          "GET /notes/{note}/attachments/{attachment}",
+          "GET /notes/{note}/parts/{part}",
+          "GET /notes/{note}/downloads/{download}",
+        ],
+        redirects: { "GET /notes/{item}/file": ["*.files.sample-deals.test"] },
+        itemId: ["{note}", "{note}/{attachment}", "{note}:{part}"],
+        free: "download",
+        read: async ({ ids, args: { place } }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await noteText(api, place, id, ids);
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
       },
     }),
   },

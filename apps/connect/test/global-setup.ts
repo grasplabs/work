@@ -11,6 +11,10 @@ import type { Fixtures } from "@grasp-os/runtime/connector";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
+import {
+  clientConnectorHost,
+  clientConnectorPlaceholders,
+} from "./client-connector-placeholders.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
@@ -259,6 +263,74 @@ const writeUrlConnector = async (): Promise<void> => {
   );
 };
 
+/**
+ * A connector a client built in Grasp, as core builds it from its draft,
+ * its ID and title placeholders (client-connector-placeholders.ts), each
+ * replaced by what a test proposes. Signs in with an API key and reads
+ * one list: what v1 lets a client's connector be. Built once, with the
+ * `connector` target.
+ */
+export const testClientConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/client-connector.js"
+);
+
+const writeClientConnector = async (): Promise<void> => {
+  const { connectorBuilder } =
+    await import("@grasp-os/compiler/build-connectors");
+  const { mcpConnectorEntry } =
+    await import("@grasp-os/compiler/connector-source");
+  const { id, title } = clientConnectorPlaceholders;
+  const host = clientConnectorHost;
+  const source = `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+
+const Items = v.object({ items: v.array(v.object({ id: v.string() })) });
+
+export default defineConnector({
+  name: ${JSON.stringify(id)},
+  title: ${JSON.stringify(title)},
+  hosts: [${JSON.stringify(host)}],
+  auth: auth.apiKey({
+    hosts: [${JSON.stringify(host)}],
+    header: "x-api-key",
+    account: { url: "https://${host}/me", id: "/id" },
+  }),
+  tools: {
+    "items.list": tool({
+      description: "Lists the items",
+      readOnly: true,
+      reach: "own",
+      routes: ["GET ${host}/items"],
+      args: {},
+      returns: Items,
+      handler: async (_args, api) =>
+        await api.get("${host}/items", { returns: Items }),
+    }),
+  },
+});
+`;
+  const built = await (
+    await connectorBuilder()
+  )({
+    entry: mcpConnectorEntry,
+    read: (file) => (file === mcpConnectorEntry ? source : undefined),
+  });
+  if (!built.ok) {
+    throw new Error(built.refusals.join("\n"));
+  }
+  for (const placeholder of [id, title]) {
+    if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
+      throw new Error(
+        `${placeholder} isn't in the built code once, as written`
+      );
+    }
+  }
+  writeFileSync(
+    testClientConnectorFile,
+    `export default ${JSON.stringify(built.code)};\n`
+  );
+};
+
 /** What a live recording run records, as the build below writes it for the setup. */
 const recordingFile = path.join(
   import.meta.dirname,
@@ -309,6 +381,7 @@ const buildTestConnectors = async (): Promise<void> => {
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);
   await writeUrlConnector();
+  await writeClientConnector();
   writeFileSync(recordingFile, JSON.stringify(recorded));
 };
 

@@ -6,10 +6,15 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { Locator } from "vite-plus/test/browser";
 
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "../src/components/input-otp.tsx";
 import {
   Sidebar,
   SidebarContent,
@@ -501,6 +506,49 @@ describe("the UI kit", () => {
         Object.defineProperty(Document.prototype, "cookie", cookie);
       }
     }
+  });
+
+  // input-otp widens its input 40 px past the field's row for a password
+  // manager's badge as the field takes focus (and 2 and 5 s later),
+  // wherever the page has 40 px of room beside it: its check for a badge
+  // finds one on any page, badge or not, as the field lets the pointer
+  // through to its input. The kit's field never widens: widened on a
+  // desktop, it scrolled a phone-width page sideways once the page
+  // narrowed, until input-otp's next check.
+  it("input-otp stays inside its row after focus, and inside a phone's page", async () => {
+    await page.viewport(desktop.width, desktop.height);
+    // input-otp's timers from its mount on, on the test's clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
+    let widened: number;
+    try {
+      render("input-otp", () => (
+        <InputOTP maxLength={6} aria-label="Code">
+          <InputOTPGroup>
+            {[0, 1, 2, 3, 4, 5].map((index) => (
+              <InputOTPSlot key={index} index={index} />
+            ))}
+          </InputOTPGroup>
+        </InputOTP>
+      ));
+      const input = page.getByRole("textbox", { name: "Code" }).element();
+      if (input instanceof HTMLElement) {
+        input.focus();
+      }
+      expect(document.activeElement).toBe(input);
+      await vi.advanceTimersByTimeAsync(6000);
+      const fieldRight =
+        input.parentElement?.getBoundingClientRect().right ?? 0;
+      widened = input.getBoundingClientRect().right - fieldRight;
+    } finally {
+      vi.useRealTimers();
+    }
+    await page.viewport(phone.width, phone.height);
+    expect({
+      widened,
+      sideways:
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    }).toStrictEqual({ widened: 0, sideways: 0 });
   });
 
   it("questionnaire finishes with its onSubmit though nothing submits a form, as in an App's frame", async () => {

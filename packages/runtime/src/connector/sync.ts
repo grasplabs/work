@@ -3,7 +3,6 @@ import {
   syncContentSchema,
   syncCursorSchema,
   syncItemKindSchema,
-  syncItemLimits,
   syncItemSchema,
   syncPageSchema,
   syncPlacesSchema,
@@ -18,9 +17,10 @@ import type {
   SyncPlaces,
   SyncReader,
 } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
-import { maxContentBytes } from "./content.ts";
+import { syncPageLimits } from "./event.ts";
 import {
   syncManifestSchema,
   syncNameSchema,
@@ -28,14 +28,7 @@ import {
   syncPlacesParamsSchema,
 } from "./manifest.ts";
 import type { Route, SyncManifest } from "./manifest.ts";
-import {
-  connectorIsolateRequests,
-  egressTooLargeMessage,
-  placeName,
-  providerReason,
-  providerReasonIn,
-  syncReadMillis,
-} from "./protocol.ts";
+import { placeName, providerReason, providerReasonIn } from "./protocol.ts";
 import { ToolError } from "./server.ts";
 
 // How a native connector reads a source for native sync (GRA-1758): one
@@ -68,28 +61,6 @@ export const syncFailureSchema = z.strictObject({
   reason: z.string().regex(providerReason).optional(),
 });
 export type SyncFailure = z.infer<typeof syncFailureSchema>;
-
-/**
- * What one page may take, so it fits what connect gives a connector's
- * isolate and reads of its answer:
- *
- * - `requests`: every request a connector's isolate may send
- *   (`connectorIsolateRequests`, which connect's isolate is loaded with).
- *   Nothing else in a sync's isolate sends any.
- * - `contentBytes`: its items' content together, as JSON, the same bound a
- *   tool's file read has (`maxContentBytes`, half of the 16 MiB connect
- *   reads, for the rest of the page). A file larger than a tool reads
- *   (`maxReadBytes`) comes without content.
- * - `millis`: how long after it started a page stops taking more, half of
- *   the 30 s connect waits for a connector's answer (`callTimeoutMs`), the
- *   rest for loading the isolate and answering. A request still under way
- *   then is given up, so a page always answers in time with what it has.
- */
-export const syncPageLimits = {
-  requests: connectorIsolateRequests,
-  contentBytes: maxContentBytes,
-  millis: syncReadMillis,
-} as const;
 
 /** A connector's answer to `syncMethod`: a page, or why there is none. */
 export const syncResultSchema = z.union([
@@ -627,14 +598,6 @@ export const fillPage = async <Entry>({
   }
   return { items, at: { after: last, late: null }, done: true };
 };
-
-/**
- * Whether a read failed because its answer is larger than connect's egress
- * reads of one (`egressTooLargeMessage`), and nothing else: a connection
- * dropped while it came is another failure, to try again.
- */
-export const isTooLarge = (error: unknown): boolean =>
-  error instanceof Error && error.message === egressTooLargeMessage;
 
 /**
  * Sends one GET and reads its whole answer before `deadline` (ms since the

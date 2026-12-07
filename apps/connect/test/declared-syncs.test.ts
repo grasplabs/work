@@ -1,22 +1,27 @@
 import {
   eventsPollMethod,
   syncModeMetaKey,
+  syncPageLimits,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections } from "../src/db/schema.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
+import { eraseIndexOf } from "../src/declared-syncs.ts";
 import { McpError } from "../src/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { callTool, toolError } from "./tool-calls.ts";
 
 // A sync a release's connector declares, served as its events are and
 // marked as one: Pipedrive's deals (fixtures/pipedrive/deals-sync.ts),
@@ -98,17 +103,115 @@ const dealsPage = (query: URLSearchParams): Response => {
   });
 };
 
+/** How many times the sample CRM read each note's part, by `<note>/<part>`. */
+const partReads = new Map<string, number>();
+
+/**
+ * The sample CRM's answer for a note's part at `path`, if it is one: the
+ * ID the part is downloaded by, another on every read as Gmail's
+ * attachment IDs are, and its download by the latest read's ID only.
+ */
+const partAnswer = (path: string): Response | undefined => {
+  const part =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/parts\/(?<part>[^/]+)$/u.exec(
+      path
+    )?.groups;
+  if (part !== undefined) {
+    const key = `${part.note}/${part.part}`;
+    const read = (partReads.get(key) ?? 0) + 1;
+    partReads.set(key, read);
+    return Response.json({ download: `${part.part}-${read}` });
+  }
+  const download =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/downloads\/(?<part>[^/-]+)-(?<read>\d+)$/u.exec(
+      path
+    )?.groups;
+  if (download === undefined) {
+    return undefined;
+  }
+  return partReads.get(`${download.note}/${download.part}`) ===
+    Number(download.read)
+    ? Response.json({ text: `Part ${download.part} of ${download.note}` })
+    : Response.json({ error: "No such download" }, { status: 404 });
+};
+
+/** The sample CRM's answer for a note, its summary or an attachment, if `pathname` names one. */
+const noteAnswer = (pathname: string): Response | undefined => {
+  const summary =
+    /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)\/summary$/u.exec(pathname)
+      ?.groups?.id;
+  if (summary !== undefined) {
+    return Response.json({ text: `Summary of ${summary}` });
+  }
+  const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
+    pathname
+  )?.groups?.id;
+  if (note !== undefined) {
+    return Response.json({ text: `Note ${note}` });
+  }
+  const attached =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/attachments\/(?<attachment>[^/]+)$/u.exec(
+      pathname
+    )?.groups;
+  if (attached !== undefined) {
+    return Response.json({
+      text: `Attachment ${attached.attachment} of ${attached.note}`,
+    });
+  }
+  return undefined;
+};
+
+/** Where the sample CRM keeps its notes' files, which it redirects to. */
+const notesStorage = "dl.files.sample-deals.test";
+
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
 const { sent } = fakeInternet((_request, url) => {
   // The sample CRM (fixtures/sample-deals): its account lookup, and
   // whatever its pipeline sync reads.
   if (url.hostname === sampleDealsHost) {
+    // A note's text, its summary or an attachment, and a note's file,
+    // which the app redirects to its storage for.
+    const noted = noteAnswer(url.pathname);
+    if (noted !== undefined) {
+      return noted;
+    }
+    const part = partAnswer(url.pathname);
+    if (part !== undefined) {
+      return part;
+    }
+    const file = /^\/api\/v2\/notes\/(?<id>[^/]+)\/file$/u.exec(url.pathname)
+      ?.groups?.id;
+    if (file !== undefined) {
+      return Response.redirect(`https://${notesStorage}/${file}`, 302);
+    }
+    // Pipeline 9 was deleted, and 8 too, which the app answers without
+    // saying more.
+    if (url.pathname === "/api/v2/pipelines/9/deals") {
+      return Response.json({ error: { code: "deleted" } }, { status: 410 });
+    }
+    if (url.pathname === "/api/v2/pipelines/8/deals") {
+      return new Response(null, { status: 410 });
+    }
+    // A change feed's token: the app has forgotten `forgotten`, fails on
+    // `broken`, and answers any other with the next.
+    const token = url.searchParams.get("token");
+    if (url.pathname.endsWith("/changes") && token !== null) {
+      if (token === "forgotten") {
+        return new Response(null, { status: 410 });
+      }
+      return token === "broken"
+        ? new Response(null, { status: 500 })
+        : Response.json({ token: `after-${token}` });
+    }
     return Response.json(
       url.pathname === "/api/v2/users/me"
         ? { data: { id: `crm-${(accounts += 1)}` } }
         : {}
     );
+  }
+  if (url.hostname === notesStorage) {
+    return Response.json({ text: `Stored ${url.pathname.slice(1)}` });
   }
   if (url.hostname !== host) {
     return new Response("Taken");
@@ -382,9 +485,470 @@ describe("a declared sync", () => {
     });
   });
 
+  it("sends a sync whose read takes its place in the query on its own route without the place, binds one that names it to the place, and refuses any other, at the egress", async () => {
+    const id = await crmConnected();
+    const searched = {
+      id,
+      connector: "sample-deals",
+      sync: "searched.deals",
+      place: "7",
+    };
+    const pageOf = async (cursor: string | null) => {
+      const mode: "listing" | "changes" =
+        cursor === null ? "listing" : "changes";
+      return syncPollResultSchemaOf({ mode, cursor }).parse(
+        await pollSync(searched, mode, cursor)
+      );
+    };
+    // Through the SDK's API: its own route, the place in the query.
+    const read = await pageOf(null);
+    // Past it, as code that skips the SDK could.
+    const probed = await pageOf(
+      JSON.stringify({
+        probe: [
+          "/api/v2/deals/feed?pipeline_id=7",
+          "/api/v2/pipelines/7/summary",
+          "/api/v2/pipelines/8/summary",
+          "/api/v2/deals/search?pipeline_id=7",
+          "/api/v2/deals/other",
+          "/api/v2/pipelines/7/deals",
+        ],
+      })
+    );
+    expect({
+      read: read.records,
+      probed: probed.records,
+      sent: sent
+        .filter(({ host: to }) => to === sampleDealsHost)
+        .map(({ method, path }) => `${method} ${path}`)
+        .filter((each) => !each.includes("/users/me"))
+        .toSorted(),
+    }).toStrictEqual({
+      read: [{ id: "/api/v2/deals/feed?pipeline_id=7", status: 200 }],
+      probed: [
+        // Its own route without the place: only its code held it.
+        { id: "/api/v2/deals/feed?pipeline_id=7", status: 200 },
+        // Its own route naming the place, to the place.
+        { id: "/api/v2/pipelines/7/summary", status: 200 },
+        // The same, to another place: the egress binds it.
+        { id: "/api/v2/pipelines/8/summary", status: 403 },
+        // Its action's route.
+        { id: "/api/v2/deals/search?pipeline_id=7", status: 200 },
+        // Routes neither it nor its action declares: another tool's too.
+        { id: "/api/v2/deals/other", status: 403 },
+        { id: "/api/v2/pipelines/7/deals", status: 403 },
+      ],
+      sent: [
+        "GET /api/v2/deals/feed?pipeline_id=7",
+        "GET /api/v2/deals/feed?pipeline_id=7",
+        "GET /api/v2/deals/search?pipeline_id=7",
+        "GET /api/v2/pipelines/7/summary",
+      ],
+    });
+  });
+
   it("isn't offered as an event a trigger can listen for", async () => {
     const { id } = await connected();
     const offered = await exports.default.connectionEvents(id);
     expect(offered.map(({ type }) => type)).toStrictEqual([]);
+  });
+});
+
+// A vendor's answer that what was asked for is gone for good (HTTP 410),
+// as connector code sees it through the SDK's `api`: a code of its own,
+// apart from not found and from any other failure, so a sync can start
+// over on it, which the runtime never does by itself.
+describe("a vendor's answer that something is gone", () => {
+  it("fails a tool's call as gone, naming the vendor's own code if it gave one", async () => {
+    const person = someone("admin");
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider: "sample-deals",
+      scope: "shared",
+      key: "a-deals-key",
+    });
+    const listed = async (pipeline: string) =>
+      await toolError(
+        callTool(
+          { id: connectionId, person },
+          "pipelines.deals.list",
+          { pipeline },
+          { resource: pipeline }
+        )
+      );
+    expect({
+      named: await listed("9"),
+      plain: await listed("8"),
+    }).toStrictEqual({
+      named: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item (deleted)",
+        },
+      },
+      plain: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item",
+        },
+      },
+    });
+  });
+
+  it("lets a sync start over when its checkpoint's token is gone, fail the page on any other failure, and fail it as gone where it doesn't catch that", async () => {
+    const id = await crmConnected();
+    const answerTo = async (sync: string, checkpoint: string) => {
+      const feed = { id, connector: "sample-deals", sync, place: "7" };
+      try {
+        const { cursor } = syncPollResultSchemaOf({
+          mode: "changes",
+          cursor: checkpoint,
+        }).parse(await pollSync(feed, "changes", checkpoint));
+        return cursor;
+      } catch (error) {
+        if (error instanceof McpError) {
+          return error.refusal;
+        }
+        throw error;
+      }
+    };
+    expect({
+      known: await answerTo("pipeline.feed", "first"),
+      forgotten: await answerTo("pipeline.feed", "forgotten"),
+      broken: await answerTo("pipeline.feed", "broken"),
+      // A sync that doesn't take the app's 410 for a restart: the page
+      // fails as gone, never a restart the sync didn't ask for.
+      uncaught: await answerTo("pipeline.history", "forgotten"),
+    }).toStrictEqual({
+      known: "after-first",
+      forgotten: { code: -32_603, data: { code: "restart" } },
+      broken: { code: -32_603, data: { code: "failed" } },
+      uncaught: { code: -32_603, data: { code: "gone" } },
+    });
+  });
+});
+
+// A sync of Brain items' content (declared-syncs.ts `readSyncContent`),
+// read for core by ID: the sample CRM's notes of a pipeline. The ways it
+// can go wrong first: content read for a note the sync never listed, or
+// listed in another pipeline, or in one no longer synced; a read reaching
+// a note it wasn't asked for, another pipeline, or one ID's note with
+// another's attachment, past the egress; a sync
+// that carries no Brain items, or isn't the release's; more IDs than a
+// page may request.
+
+const notes = "sample-deals/pipeline.notes";
+
+/**
+ * Has connection `id`'s notes of pipeline `place` listened for, as a
+ * trigger's listener has core make its source, and its index hold `ids`
+ * for that source, through its own stage and commit, as the listing's one
+ * page read there would, once core took it. The source's ID.
+ */
+const listed = async (
+  id: string,
+  place: string,
+  ids: readonly string[]
+): Promise<string> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId: id,
+      type: notes,
+      resource: place,
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  // The source listened for there, made now or before.
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, id),
+        eq(eventSources.type, notes),
+        eq(eventSources.resource, place)
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
+  const index = syncIndex(env, { connectionId: id, feed: notes, place });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    source: source.id,
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (each) => ({ id: each, hash: await recordHash({ each }) }))
+    ),
+    deleted: [],
+    checkpoint: "read",
+    hasMore: false,
+    leaseEnds: Date.now(),
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+  return source.id;
+};
+
+/** What connect answers core's read of `ids` of `type` in `place`, or the code it refused with. */
+const contentOf = async (
+  connectionId: string,
+  ids: readonly string[],
+  { type = notes, place = "7" }: { type?: string; place?: string } = {}
+) => {
+  try {
+    return await exports.default.readSyncContent({
+      connectionId,
+      type,
+      place,
+      ids: [...ids],
+    });
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+};
+
+/** The requests for notes that left connect, as sent. */
+const noteRequests = (): string[] =>
+  sent
+    .filter(
+      ({ host: to, path }) => to === notesStorage || path.includes("/notes")
+    )
+    .map(({ host: to, path }) => `${to}${path}`);
+
+describe("a sync of Brain items' content", () => {
+  it("reads nothing for a source whose index was erased as it stopped, and for one picked again at the place only what that one listed", async () => {
+    const id = await crmConnected();
+    const first = await listed(id, "7", ["a", "b"]);
+    const before = noteRequests().length;
+    // Stopping: its index erased first, its row not yet gone.
+    await eraseIndexOf(env, {
+      id: first,
+      connectionId: id,
+      type: notes,
+      resource: "7",
+    });
+    const stopping = await contentOf(id, ["a", "b"]);
+    // Stopped, then picked again: another source at the place, which
+    // listed only b.
+    await drizzle(env.DB)
+      .delete(eventSources)
+      .where(eq(eventSources.id, first));
+    await listed(id, "7", ["b"]);
+    const again = await contentOf(id, ["a", "b"]);
+    expect({
+      stopping,
+      again,
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      stopping: "sync.not_found",
+      again: {
+        contents: [{ id: "b", content: { type: "text", text: "Note b" } }],
+        notHeld: ["a"],
+      },
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/b`],
+    });
+  });
+
+  it("reads the notes the sync listed, by item in their pipeline, and a file through its redirect to the app's storage", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a", "file-1"]);
+    const before = sent.length;
+    await expect(contentOf(id, ["a", "file-1"])).resolves.toStrictEqual({
+      contents: [
+        { id: "a", content: { type: "text", text: "Note a" } },
+        { id: "file-1", content: { type: "text", text: "Stored file-1" } },
+      ],
+      notHeld: [],
+    });
+    expect(
+      sent.slice(before).map(({ host: to, path }) => `${to}${path}`)
+    ).toStrictEqual([
+      `${sampleDealsHost}/api/v2/pipelines/7/notes/a`,
+      `${sampleDealsHost}/api/v2/notes/file-1/file`,
+      `${notesStorage}/file-1`,
+    ]);
+  });
+
+  it("answers a note the sync never listed as not held, unread, beside the listed ones it reads", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a"]);
+    const before = noteRequests().length;
+    expect({
+      mixed: await contentOf(id, ["b", "a"]),
+      none: await contentOf(id, ["b", "c"]),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      mixed: {
+        contents: [{ id: "a", content: { type: "text", text: "Note a" } }],
+        notHeld: ["b"],
+      },
+      none: { contents: [], notHeld: ["b", "c"] },
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/a`],
+    });
+  });
+
+  it("refuses another pipeline, none, or one no longer synced, sending nothing", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a"]);
+    await listed(id, "8", ["a"]);
+    const before = noteRequests().length;
+    const refused = {
+      elsewhere: await contentOf(id, ["a"], { place: "9" }),
+      noPlace: await contentOf(id, ["a"], { place: "" }),
+    };
+    // No trigger listens for the notes any more: core drops their sources.
+    await exports.default.syncEventSources([]);
+    expect({
+      ...refused,
+      dropped: await contentOf(id, ["a"], { place: "8" }),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      elsewhere: "sync.not_found",
+      noPlace: "sync.invalid",
+      dropped: "sync.not_found",
+      sent: [],
+    });
+  });
+
+  it("holds the item and the pipeline at the egress to those asked for, whatever the sync's code reads", async () => {
+    const id = await crmConnected();
+    // All listed: `sneak` reads `secret`, which it wasn't asked for,
+    // `astray` reads its own note in another pipeline, and `odd;one`, which
+    // no shape splits into parts, reads an attachment of note n1. Through
+    // the read action's own route, `summed` reads its own summary and
+    // `oversummed` the summary of `secret`.
+    await listed(id, "7", [
+      "sneak",
+      "secret",
+      "astray",
+      "odd;one",
+      "n1/a1",
+      "summed",
+      "oversummed",
+    ]);
+    const before = noteRequests().length;
+    expect({
+      sneak: await contentOf(id, ["sneak"]),
+      astray: await contentOf(id, ["astray"]),
+      unsplit: await contentOf(id, ["odd;one"]),
+      summed: await contentOf(id, ["summed"]),
+      oversummed: await contentOf(id, ["oversummed"]),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      sneak: "sync.provider_failed",
+      astray: "sync.provider_failed",
+      unsplit: "sync.provider_failed",
+      summed: {
+        contents: [
+          {
+            id: "summed",
+            content: { type: "text", text: "Summary of summed" },
+          },
+        ],
+        notHeld: [],
+      },
+      oversummed: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/summed/summary`],
+    });
+  });
+
+  it("reads an attachment by its note's ID and its own, and never one ID's note with another's attachment", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["n1/a1", "n1/crossed", "n2/a2"]);
+    const before = noteRequests().length;
+    const read = await contentOf(id, ["n1/a1"]);
+    // `n1/crossed` asks for note n1's attachment a2, which is n2's: each
+    // part was asked for, never the two together.
+    const crossed = await contentOf(id, ["n1/crossed", "n2/a2"]);
+    expect({
+      read,
+      crossed,
+      sent: noteRequests()
+        .slice(before)
+        .filter((each) => each.includes("/notes/n1/")),
+    }).toStrictEqual({
+      read: {
+        contents: [
+          {
+            id: "n1/a1",
+            content: { type: "text", text: "Attachment a1 of n1" },
+          },
+        ],
+        notHeld: [],
+      },
+      crossed: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/notes/n1/attachments/a1`],
+    });
+  });
+
+  it("downloads a part by the ID its note gives it on that read, and never under a note not asked for", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["n3:p1", "n3:elsewhere", "n9"]);
+    const before = noteRequests().length;
+    const first = await contentOf(id, ["n3:p1"]);
+    const again = await contentOf(id, ["n3:p1"]);
+    // `n3:elsewhere` looks its part up under n3, then downloads under n9,
+    // a note it wasn't asked for, though the index holds it.
+    const elsewhere = await contentOf(id, ["n3:elsewhere"]);
+    const part = {
+      contents: [
+        { id: "n3:p1", content: { type: "text", text: "Part p1 of n3" } },
+      ],
+      notHeld: [],
+    };
+    expect({
+      first,
+      again,
+      elsewhere,
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      first: part,
+      again: part,
+      elsewhere: "sync.provider_failed",
+      sent: [
+        `${sampleDealsHost}/api/v2/notes/n3/parts/p1`,
+        `${sampleDealsHost}/api/v2/notes/n3/downloads/p1-1`,
+        `${sampleDealsHost}/api/v2/notes/n3/parts/p1`,
+        `${sampleDealsHost}/api/v2/notes/n3/downloads/p1-2`,
+        `${sampleDealsHost}/api/v2/notes/n3/parts/elsewhere`,
+      ],
+    });
+  });
+
+  it("reads only a release's sync that carries Brain items, and no more notes than a page may request, each once", async () => {
+    const id = await crmConnected();
+    const many = Array.from(
+      { length: syncPageLimits.requests + 1 },
+      (_, at) => `note-${at}`
+    );
+    await listed(id, "7", many);
+    expect({
+      deals: await contentOf(id, ["a"], {
+        type: "sample-deals/pipeline.deals",
+      }),
+      fromUrl: await contentOf(id, ["a"], {
+        type: `mcp_${"0".repeat(32)}/pipeline.notes`,
+      }),
+      other: await contentOf(id, ["a"], { type: "pipedrive/deals", place: "" }),
+      tooMany: await contentOf(id, many),
+      twice: await contentOf(id, ["note-1", "note-1"]),
+    }).toStrictEqual({
+      deals: "sync.not_found",
+      fromUrl: "sync.not_found",
+      other: "sync.not_found",
+      tooMany: "sync.invalid",
+      twice: "sync.invalid",
+    });
   });
 });

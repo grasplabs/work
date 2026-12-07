@@ -3096,8 +3096,8 @@ msgid "And over here on the right, you’ll find the transcript. You can read ev
 msgstr "En hier rechts zie je het transcript. Daar lees je alles terug, en je kunt iets aanpassen of weghalen als je dat wilt."
 
 #: src/interview/guide.tsx
-msgid "And with this one, you mute your microphone for a moment, whenever you need to."
-msgstr "En met deze zet je je microfoon even op stil, wanneer je dat nodig hebt."
+msgid "And with the button right next to it, you mute your microphone for a moment, whenever you need to."
+msgstr "En met de knop ernaast zet je je microfoon even op stil, wanneer je dat nodig hebt."
 
 #: src/onboarding/people-add.tsx
 msgid "anna@example.com, tom@example.com"
@@ -14567,12 +14567,12 @@ msgid "Randomize"
 msgstr "Willekeurig"
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press here."
-msgstr "Liever typen? Klik hier."
+msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
+msgstr "Liever typen? Klik op de knop die onderaan je scherm is aangegeven, dan schrijf je je antwoorden in plaats daarvan. Het werkt allebei even goed."
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press this button, and you can write your answers instead. Both work just as well."
-msgstr "Liever typen? Klik op deze knop, dan schrijf je je antwoorden in plaats daarvan. Het werkt allebei even goed."
+msgid "Rather type? Press here."
+msgstr "Liever typen? Klik hier."
 
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
@@ -18984,6 +18984,10 @@ msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één k
 #: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
+
+#: src/inbox/items.ts
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het elk uur opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -23478,6 +23482,7 @@ msgid "Your company’s name"
 msgstr "De naam van je bedrijf"
 
 #: src/error-words.ts
+#: src/inbox/items.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "De instellingen van je bedrijf voor deze dienst staan niet toe dat Grasp hem leest. Opnieuw koppelen helpt niet. Vraag wie hem in je bedrijf beheert om Grasp toe te staan."
 

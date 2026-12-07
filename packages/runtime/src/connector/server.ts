@@ -35,6 +35,7 @@ import {
   providerReasonIn,
   stampMetaKey,
   stampPattern,
+  syncContentMethod,
   syncMethod,
   syncPlacesMethod,
 } from "./protocol.ts";
@@ -79,8 +80,12 @@ export interface ToolChange {
  * no connection fixes (`VendorErrors.isServiceOff`); `org_blocked` is the
  * company's own settings at the provider refusing Grasp a service, which
  * no connection fixes either: whoever manages the provider at the company
- * does (`VendorErrors.isOrgBlocked`). `restart` is a
- * sync's read's alone (event.ts `sync`): its checkpoint can never be read
+ * does (`VendorErrors.isOrgBlocked`). `gone` is the provider answering
+ * that what was asked for is gone for good (HTTP 410), where `not_found`
+ * is its 404: one item it deleted, or a whole sync's change token it
+ * expired. Only the connector can tell which, by the provider's own code
+ * (`ToolError.reason`), so nothing turns `gone` into `restart` for it.
+ * `restart` is a sync's read's alone (event.ts `sync`): its checkpoint can never be read
  * again (the vendor expired its change token), so its caller starts a new
  * listing from null. Anywhere else it says only that the call failed
  * (`outsideSync`).
@@ -96,6 +101,7 @@ export type ToolErrorCode =
   | "service_off"
   | "org_blocked"
   | "not_found"
+  | "gone"
   | "failed"
   | "too_large"
   | "not_text"
@@ -246,6 +252,11 @@ export interface ServedEvent {
   readonly description: JsonObject;
   /** Polls it with an `events/poll` request's params, as connect sent them. */
   poll: (params: JsonObject) => Promise<PollAnswer>;
+  /**
+   * A sync of Brain items' read of content, with a `syncContentMethod`
+   * request's params, as connect sent them: none for any other.
+   */
+  readonly content?: (params: JsonObject) => Promise<PollAnswer>;
   /**
    * Reads a sync's places once with a `placesMethod` request's params, as
    * connect sent them: refused for one that lists none.
@@ -661,6 +672,37 @@ export const serveConnector = (
     return refusal(id, code, message, data);
   };
 
+  /** Answers `syncPlacesMethod`: a native sync's places. */
+  const respondWithPlaces = async (
+    id: Id,
+    params: JsonObject
+  ): Promise<Response> => {
+    const found = syncOf(params);
+    if (found === undefined || found.manifest.places === "own") {
+      return refusal(id, invalidParams, "No such sync with places");
+    }
+    return answer(id, await found.places(params));
+  };
+
+  /** Answers `syncContentMethod`: a sync of Brain items' content. */
+  const respondWithContent = async (
+    id: Id,
+    params: JsonObject
+  ): Promise<Response> => {
+    const { name } = params;
+    const content =
+      typeof name === "string" ? events.get(name)?.content : undefined;
+    if (content === undefined) {
+      return refusal(id, eventErrorCodes.notFound, "No such sync of content");
+    }
+    const read = await content(params);
+    if ("result" in read) {
+      return answer(id, read.result);
+    }
+    const { code, message, data } = read.error;
+    return refusal(id, code, message, data);
+  };
+
   /** Answers `declarationMethod` with what it declares, if it is declared. */
   const respondWithShapes = (id: Id): Response =>
     shapes === undefined
@@ -744,12 +786,11 @@ export const serveConnector = (
       case accountAddressesMethod: {
         return await respondWithAddresses(id);
       }
+      case syncContentMethod: {
+        return await respondWithContent(id, params);
+      }
       case syncPlacesMethod: {
-        const found = syncOf(params);
-        if (found === undefined || found.manifest.places === "own") {
-          return refusal(id, invalidParams, "No such sync with places");
-        }
-        return answer(id, await found.places(params));
+        return await respondWithPlaces(id, params);
       }
       default: {
         return refusal(id, methodNotFound, "No such method");

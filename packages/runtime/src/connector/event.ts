@@ -15,23 +15,31 @@ import type {
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText } from "./api.ts";
+import { brainItem, fitBrainItem, fitContents } from "./brain-item.ts";
+import type { BrainContent } from "./brain-item.ts";
 import { isClosed } from "./closed-schema.ts";
+import { maxContentBytes } from "./content.ts";
 import type { EventManifest, PlacesManifest, Route } from "./manifest.ts";
 import {
+  connectorIsolateRequests,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
-  connectorIsolateRequests,
   isPlacesCursor,
   isSyncPlace,
+  freeRouteIssue,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   maxEventCursorBytes,
   maxEventDataBytes,
   maxEventIdLength,
   maxPollEvents,
   maxRetryAfterSeconds,
+  ownRouteProblem,
   pathParameters,
+  contentItemParameter,
   placeName,
   routesOverlap,
   syncEventMetaKey,
@@ -40,6 +48,7 @@ import {
   syncReadMillis,
   utf8Bytes,
 } from "./protocol.ts";
+import type { OwnRouteProblem } from "./protocol.ts";
 import {
   contractSchemaOf,
   issuesText,
@@ -54,6 +63,28 @@ import type {
   ToolErrorDetails,
 } from "./server.ts";
 import { isDeliveringPath } from "./tool-rules.ts";
+
+/**
+ * What one page of a sync may take, and one read of its content, so it
+ * fits what connect gives a connector's isolate and reads of its answer:
+ *
+ * - `requests`: every request a connector's isolate may send
+ *   (`connectorIsolateRequests`, which connect's isolate is loaded with).
+ *   Nothing else in a sync's isolate sends any.
+ * - `contentBytes`: its items' content together, as JSON, the same bound a
+ *   tool's file read has (`maxContentBytes`, half of the 16 MiB connect
+ *   reads, for the rest of the page). A file larger than a tool reads
+ *   (`maxReadBytes`) comes without content.
+ * - `millis`: how long after it started a page stops taking more, half of
+ *   the 30 s connect waits for a connector's answer (`callTimeoutMs`), the
+ *   rest for loading the isolate and answering. A request still under way
+ *   then is given up, so a page always answers in time with what it has.
+ */
+export const syncPageLimits = {
+  requests: connectorIsolateRequests,
+  contentBytes: maxContentBytes,
+  millis: syncReadMillis,
+} as const;
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
@@ -342,6 +373,16 @@ const answerOf = (
   };
 };
 
+/**
+ * How a sync's records are read: its `record`, the schema of its `id`
+ * (`ids`), and how each is fitted before it is checked (`fit`).
+ */
+interface RecordReader {
+  record: AnySchema;
+  ids: AnySchema;
+  fit: (each: unknown) => unknown;
+}
+
 /** A record a sync's read answered, checked: its ID and its value. */
 interface CheckedRecord {
   id: string;
@@ -436,11 +477,12 @@ const readRecord = (
  * deleted ID that isn't one is left out alone too. The answer's `_meta`
  * counts every record left out (`droppedEventsMetaKey`), and names those
  * whose ID could be read (`droppedIdsMetaKey`), which their reader keeps
- * as it has them.
+ * as it has them. Each record is fitted first (`fit`: a Brain item's,
+ * `fitBrainItem`), so a part of it that doesn't fit never leaves out the
+ * whole of it.
  */
 const pageOf = (
-  record: AnySchema,
-  ids: AnySchema,
+  { record, ids, fit }: RecordReader,
   answer: unknown,
   mode: SyncMode,
   from: string | null
@@ -466,8 +508,18 @@ const pageOf = (
   // doesn't fit. Every index is read, a hole too, as `answerOf` reads an
   // event's.
   const last = new Map<string, JsonObject | undefined>();
-  for (const { id, value } of Array.from(records, (each: unknown) =>
-    readRecord(record, ids, each)
+  for (const { id, value } of Array.from(
+    records,
+    (each: unknown): { id?: string; value?: JsonObject } => {
+      let fitted: unknown;
+      try {
+        fitted = fit(each);
+      } catch {
+        // One that throws as it is read is left out, unnamed.
+        return {};
+      }
+      return readRecord(record, ids, fitted);
+    }
   )) {
     if (id === undefined) {
       unnamed += 1;
@@ -538,6 +590,22 @@ interface DeclaredKind<Args extends ValueShape> {
       args: ObjectOutput<Args>;
       cursor: string | null;
     },
+    api: Api
+  ) => Promise<PollAnswer>;
+  /**
+   * What its manifest says of a sync besides: that its records are Brain
+   * items (`record`), and that it answers their content (`content`).
+   */
+  marks?: Pick<EventManifest, "record" | "content">;
+  /** The requests a content read may send besides a poll's. */
+  contentRoutes?: readonly Route[];
+  /**
+   * A sync of Brain items' read of its records' content, its arguments
+   * checked, with a poll's API and its content routes: its answer,
+   * checked too.
+   */
+  content?: (
+    request: { params: JsonObject; args: ObjectOutput<Args> },
     api: Api
   ) => Promise<PollAnswer>;
 }
@@ -615,10 +683,27 @@ const builtDeclared = <Args extends ValueShape>(
       payload: contractSchemaOf(payloadSchema),
     },
     ...(isSync ? { sync: true, routes: [...declared.routes] } : {}),
+    ...declared.marks,
     ...(declared.listing === undefined
       ? {}
       : { places: declared.listing.manifest }),
   };
+  /** The arguments `params` give, checked; or the refusal of them. */
+  const argsOf = (
+    params: JsonObject
+  ): { args: ObjectOutput<Args> } | { error: RpcError } => {
+    const parsed = args["~standard"].validate(params.arguments ?? {});
+    return parsed.issues === undefined
+      ? { args: parsed.value }
+      : refused(
+          invalidParams,
+          `Invalid arguments: ${issuesText(parsed.issues)}`
+        );
+  };
+  /** An API held to the read action's routes, a sync's own, and `more`. */
+  const apiNow = (more: readonly Route[] = []): Api =>
+    apiFor(connector, [...routes, ...more], kind === "sync" ? "sync" : "tool")
+      .api;
   const poll = async (params: JsonObject): Promise<PollAnswer> => {
     const option = unsupportedOptions.find(
       (each) => params[each] !== undefined
@@ -630,13 +715,10 @@ const builtDeclared = <Args extends ValueShape>(
         { option }
       );
     }
-    const { arguments: given = {}, cursor = null } = params;
-    const parsed = args["~standard"].validate(given);
-    if (parsed.issues !== undefined) {
-      return refused(
-        invalidParams,
-        `Invalid arguments: ${issuesText(parsed.issues)}`
-      );
+    const { cursor = null } = params;
+    const given = argsOf(params);
+    if ("error" in given) {
+      return given;
     }
     if (cursor !== null && !isCursor(cursor)) {
       return refused(
@@ -644,14 +726,23 @@ const builtDeclared = <Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null ${declared.fromNull}`
       );
     }
-    const { api } = apiFor(
-      connector,
-      routes,
-      kind === "sync" ? "sync" : "tool"
-    );
-    return await declared.poll({ params, args: parsed.value, cursor }, api);
+    return await declared.poll({ params, args: given.args, cursor }, apiNow());
   };
+  const { content } = declared;
   return {
+    ...(content === undefined
+      ? {}
+      : {
+          content: async (params: JsonObject): Promise<PollAnswer> => {
+            const given = argsOf(params);
+            return "error" in given
+              ? given
+              : await content(
+                  { params, args: given.args },
+                  apiNow(declared.contentRoutes)
+                );
+          },
+        }),
     name,
     manifest,
     description: {
@@ -740,6 +831,9 @@ const servedOnce =
         return built().description;
       },
       poll: async (params) => await built().poll(params),
+      get content() {
+        return built().content;
+      },
       places: async (params) => await built().places(params),
     };
   };
@@ -890,7 +984,15 @@ export interface SyncDeclaration<
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
    * connector's hosts. With a place, each names the action's resource as
    * its only path parameter (`{board}`), which connect's egress holds to
-   * the place, as it holds the action's. Without one, they name none, and
+   * the place, as it holds the action's. Where the action has routes and
+   * none of them names its resource in the path (a vendor that takes it
+   * in the query, as Google Drive takes a shared drive), the action's own
+   * code holds it there: its routes need not name it, name no other path
+   * parameter, and one that leaves it out stays on the hosts the action's
+   * routes are on. The egress then ties such a route to neither the place
+   * nor the action's paths: the sync's code holds it to the place, and
+   * the manifest is what whoever reviews or approves the connector relies
+   * on. Without a place, they name none, and
    * nothing ties them to what the action reads: they are any reads on the
    * connector's hosts, which its manifest shows whoever reviews or
    * approves the connector.
@@ -922,7 +1024,92 @@ export interface SyncDeclaration<
     },
     api: Api
   ) => Promise<SyncPage<Item>>;
+  /**
+   * For a sync of Brain items (`record: brainItem`) alone: how the Brain
+   * reads the content of records it listed, by their IDs
+   * (`ContentDeclaration`).
+   */
+  content?: ContentDeclaration<Place>;
 }
+
+/**
+ * How a sync of Brain items reads its records' content. Connect asks only
+ * for records the source's index holds (those the sync listed and core
+ * took), at most `syncPageLimits.requests` at a time.
+ */
+export interface ContentDeclaration<Place extends PlaceSchema | undefined> {
+  /**
+   * Reads of its own besides its action's routes and the sync's own, GETs
+   * and HEADs, such as a message's body or a file's download:
+   * `"GET /files/{item}/content"`. Each may name the item as `{item}`,
+   * which connect's egress holds to the IDs asked for, the parts of an ID
+   * `itemId` names, and the place's parameter, which it holds to the
+   * place; a route of a sync with a place names at least one of them. No
+   * other parameter.
+   */
+  routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * The shapes its item IDs come in, each splitting an ID into parts a
+   * route may name: `["{message}", "{message}/{attachment}"]`. Parts are
+   * joined by `/` or `:`, which no part holds, and no two shapes split the
+   * same ID. Connect's egress binds a request's `{item}` and parts
+   * together, to one ID asked for: never one ID's message with another's
+   * attachment. An ID no shape splits is read by `{item}` alone.
+   */
+  itemId?: readonly string[];
+  /**
+   * A path parameter a route may name as its last segment, under `{item}`
+   * or parts of an ID alone, which takes any value: a child of the item
+   * read whose ID the read looks up from the vendor, as Gmail's attachment
+   * ID, which changes on every read, is looked up through its message:
+   * `"GET /users/me/messages/{message}/attachments/{attachment}"` with
+   * `free: "attachment"`. It reaches any child of an item asked for, never
+   * anything else.
+   */
+  free?: string;
+  /**
+   * For one of `routes`, the hosts its answer may redirect to
+   * (`*.<host>`), which connect's egress follows once, without the token:
+   * a download whose vendor answers with a link to its storage.
+   */
+  redirects?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The content of `ids`: answer each with its text or file, or null
+   * where none is readable. The server keeps only the IDs asked for, each
+   * once, and their content together within `syncPageLimits.contentBytes`:
+   * the first alone past it is answered with none, the rest past it left
+   * out, for the Brain to ask again. Stop taking more at `deadline` (ms
+   * since the epoch).
+   */
+  read: (
+    request: {
+      ids: readonly string[];
+      args: SyncArgs<Place>;
+      deadline: number;
+    },
+    api: Api
+  ) => Promise<readonly BrainContent[]>;
+}
+
+/**
+ * The IDs a content read asks for (`syncContentMethod`'s `ids`), each read
+ * with the record's `id` schema (`ids`): from one to
+ * `syncPageLimits.requests`, each once. Undefined for anything else.
+ */
+const askedIds = (ids: AnySchema, given: unknown): string[] | undefined => {
+  if (
+    !Array.isArray(given) ||
+    given.length === 0 ||
+    given.length > syncPageLimits.requests
+  ) {
+    return undefined;
+  }
+  const asked = Array.from(given, (each: unknown) => idIn(ids, each));
+  const named = asked.filter((each) => each !== undefined);
+  return named.length === asked.length && new Set(named).size === named.length
+    ? named
+    : undefined;
+};
 
 /**
  * `value` as a place of a sync whose place is `place`: a place connect
@@ -1121,6 +1308,242 @@ const listingOf = <
   };
 };
 
+/**
+ * A sync of Brain items' content routes (`ContentDeclaration.routes`), with
+ * their redirects: GETs and HEADs on the connector's hosts, delivering to
+ * nobody, each naming no path parameter but `{item}`, the parts of an ID
+ * (`itemId`) and the place's, and, for a sync with a place, at least one
+ * of them, so connect's egress holds each to the place or to the IDs
+ * asked for. Throws for one that isn't, for item ID shapes that can't
+ * split an ID one way, and for redirects of a route it doesn't declare,
+ * or of a HEAD.
+ */
+const contentRoutesOf = (
+  connector: EventConnector,
+  name: string,
+  content: ContentDeclaration<PlaceSchema | undefined>
+): Route[] => {
+  const { resource } = connector.read;
+  if (content.itemId?.length === 0) {
+    throw new Error(
+      `${name}: its itemId declares no shape of item ID: leave it out where an ID is read whole`
+    );
+  }
+  const shapesIssue = itemIdTemplatesIssue(content.itemId ?? []);
+  if (shapesIssue !== undefined) {
+    throw new Error(`${name}: ${shapesIssue}`);
+  }
+  const parts = itemIdPartNames(content.itemId ?? []);
+  if (
+    resource !== undefined &&
+    [contentItemParameter, ...parts].includes(resource)
+  ) {
+    throw new Error(
+      `${name}: its read action's resource is named {${resource}}, which content routes name an item or its part by`
+    );
+  }
+  const { free } = content;
+  if (
+    free !== undefined &&
+    (!/^[A-Za-z_]\w*$/u.test(free) ||
+      [contentItemParameter, ...parts, resource].includes(free))
+  ) {
+    throw new Error(
+      `${name}: its free parameter is {${free}}, which isn't a parameter's name or is bound already`
+    );
+  }
+  const held = [
+    contentItemParameter,
+    ...parts,
+    ...(resource === undefined ? [] : [resource]),
+  ];
+  const bound = new Set([...held, ...(free === undefined ? [] : [free])]);
+  const texts: readonly string[] = content.routes ?? [];
+  const redirects = content.redirects ?? {};
+  for (const text of Object.keys(redirects)) {
+    if (!texts.includes(text) || !text.startsWith("GET ")) {
+      throw new Error(
+        `${name}: "${text}": content's redirects are for its own GET routes`
+      );
+    }
+  }
+  return texts.map((text) => {
+    const route = routeOf(text, connector.hosts, connector.base);
+    const { method, path } = route;
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(
+        `${name}: content only reads, so its routes are GETs and HEADs, which ${text} isn't`
+      );
+    }
+    if (isDeliveringPath(path)) {
+      throw new Error(
+        `${name}: content is read on its own, so its routes may not deliver to people, as ${text} does`
+      );
+    }
+    const parameters = pathParameters(path);
+    if (
+      parameters.some((each) => !bound.has(each)) ||
+      (resource !== undefined && parameters.length === 0)
+    ) {
+      throw new Error(
+        `${name}: connect's egress holds a content route's {${held.join("} and {")}} alone${free === undefined ? "" : `, with its free parameter {${free}} last under them`}, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+      );
+    }
+    const freeIssue =
+      free === undefined ? undefined : freeRouteIssue(path, free, parts);
+    if (freeIssue !== undefined) {
+      throw new Error(
+        `${name}: ${text} ${freeIssue}, so its value would reach past an item asked for`
+      );
+    }
+    const hosts = Object.hasOwn(redirects, text) ? redirects[text] : undefined;
+    return hosts === undefined ? route : { ...route, redirects: [...hosts] };
+  });
+};
+
+/**
+ * Throws where one of `routes`, a content read's own, overlaps one of
+ * `reads`, its read action's or its sync's: connect's egress tries those
+ * first, so a request both could match goes by theirs, without the
+ * content route's redirects. A content read can send such a request
+ * anyway: its read action's route allows it.
+ */
+const refuseShadowed = (
+  name: string,
+  routes: readonly Route[],
+  reads: readonly Route[]
+): void => {
+  for (const route of routes) {
+    const shadow = reads.find((read) => routesOverlap(route, read));
+    if (shadow !== undefined) {
+      throw new Error(
+        `${name}: its content route ${route.method} ${route.path} overlaps ${shadow.method} ${shadow.path}, a route of its read action or its own, which connect's egress would take in its place, without its redirects`
+      );
+    }
+  }
+};
+
+/**
+ * A sync of Brain items' `content`, as its server answers it: the IDs
+ * asked for checked (`askedIds`), its handler's answer fitted to what may
+ * leave the isolate (brain-item.ts `fitContents`).
+ */
+const servedContent =
+  <Place extends PlaceSchema | undefined>(
+    content: ContentDeclaration<Place>,
+    ids: AnySchema,
+    placeArgsOf: (given: ObjectOutput<ValueShape>) => SyncArgs<Place>
+  ): NonNullable<DeclaredKind<ValueShape>["content"]> =>
+  async ({ params, args: given }, api) => {
+    const asked = askedIds(ids, params.ids);
+    if (asked === undefined) {
+      return refused(
+        invalidParams,
+        `Content is asked for by the IDs of 1 to ${syncPageLimits.requests} records, each once`
+      );
+    }
+    let answer: unknown;
+    try {
+      answer = await content.read(
+        {
+          ids: asked,
+          args: placeArgsOf(given),
+          deadline: Date.now() + syncPageLimits.millis,
+        },
+        api
+      );
+    } catch (error) {
+      return pollFailure(error, false);
+    }
+    return checkedAnswer("sync", () => {
+      const contents = fitContents(asked, answer, syncPageLimits.contentBytes);
+      return contents === undefined
+        ? undefined
+        : { resultType: "complete", contents };
+    });
+  };
+
+/** Why a sync's own route `text` is refused (`ownRouteProblem`), in words. */
+const ownRouteWords = (
+  problem: OwnRouteProblem,
+  resource: string | undefined,
+  text: string
+): string => {
+  if (resource === undefined) {
+    return `its read action has no resource to hold a path parameter to, so its own routes name none, as ${text} does`;
+  }
+  const words: Readonly<Record<OwnRouteProblem, string>> = {
+    parameter: `connect's egress binds no path parameter of a sync's own routes but its read action's {${resource}}, which ${text} names another of`,
+    place: `its read action is held to its ${resource}, so each of its own routes names {${resource}} and no other path parameter, which ${text} doesn't`,
+    unrouted: `its read action sends no request, so nothing shows where it reads its ${resource}: each of its own routes names {${resource}}, which ${text} doesn't`,
+    host: `its read action names its ${resource} in none of its routes' paths, so its own routes that leave {${resource}} out stay on the hosts its routes are on, which ${text} doesn't`,
+  };
+  return words[problem];
+};
+
+/**
+ * A sync's own routes (`SyncDeclaration.routes`): GETs and HEADs on the
+ * connector's hosts, delivering to nobody, each as `ownRouteProblem`
+ * allows: naming no path parameter but its read action's resource, and
+ * naming it unless every route of the action leaves it out of the path,
+ * then on the action's hosts. Throws for one that isn't.
+ */
+const syncRoutesOf = (
+  connector: EventConnector,
+  name: string,
+  texts: readonly string[]
+): Route[] => {
+  const { resource } = connector.read;
+  const read = {
+    resource,
+    routes: connector.read.routes.map((text) =>
+      routeOf(text, connector.hosts, connector.base)
+    ),
+  };
+  return texts.map((text) => {
+    const route = routeOf(text, connector.hosts, connector.base);
+    const { method, path } = route;
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(
+        `${name}: a sync only reads, so its own routes are GETs and HEADs, which ${text} isn't`
+      );
+    }
+    if (isDeliveringPath(path)) {
+      throw new Error(
+        `${name}: a sync runs on its own, so its routes may not deliver to people, as ${text} does`
+      );
+    }
+    const problem = ownRouteProblem(read, route);
+    if (problem !== undefined) {
+      throw new Error(`${name}: ${ownRouteWords(problem, resource, text)}`);
+    }
+    return route;
+  });
+};
+
+/**
+ * What a sync's kept record's `id` is read with, and so every ID a page
+ * names: its record's required string `id`. Throws for a record without
+ * one; one that isn't an object is refused as such (`builtDeclared`).
+ */
+const recordIdsOf = (name: string, record: AnySchema): AnySchema => {
+  const { descriptor } = record;
+  const id =
+    descriptor.kind === "object" && Object.hasOwn(descriptor.fields, "id")
+      ? descriptor.fields.id
+      : undefined;
+  if (
+    descriptor.kind === "object" &&
+    (id === undefined ||
+      id.kind !== "string" ||
+      id.nullable ||
+      id.presence !== "required")
+  ) {
+    throw new Error(`${name}: a sync's record has a required string \`id\``);
+  }
+  return id === undefined ? v.string() : schemaOf(id);
+};
+
 /** A declared sync as the runtime's server serves it, built whole. */
 const builtSync = <
   Item extends AnySchema,
@@ -1137,63 +1560,47 @@ const builtSync = <
       `${name}: its read action has no resource, so the sync takes no place`
     );
   }
-  // One that isn't an object is refused as such (`builtDeclared`).
-  const { descriptor } = record;
-  const id =
-    descriptor.kind === "object" && Object.hasOwn(descriptor.fields, "id")
-      ? descriptor.fields.id
-      : undefined;
-  if (
-    descriptor.kind === "object" &&
-    (id === undefined ||
-      id.kind !== "string" ||
-      id.nullable ||
-      id.presence !== "required")
-  ) {
-    throw new Error(`${name}: a sync's record has a required string \`id\``);
-  }
-  // What a kept record's `id` is read with, and so every ID a page names.
-  const ids = id === undefined ? v.string() : schemaOf(id);
-  const own = (declaration.routes ?? []).map((text) => {
-    const route = routeOf(text, connector.hosts, connector.base);
-    const { method, path } = route;
-    if (method !== "GET" && method !== "HEAD") {
-      throw new Error(
-        `${name}: a sync only reads, so its own routes are GETs and HEADs, which ${text} isn't`
-      );
-    }
-    if (isDeliveringPath(path)) {
-      throw new Error(
-        `${name}: a sync runs on its own, so its routes may not deliver to people, as ${text} does`
-      );
-    }
-    // Connect's egress binds only the read action's resource to a value:
-    // any other parameter would take anything.
-    const parameters = pathParameters(path);
-    if (resource === undefined && parameters.length > 0) {
-      throw new Error(
-        `${name}: its read action has no resource to hold a path parameter to, so its own routes name none, as ${text} does`
-      );
-    }
-    if (
-      resource !== undefined &&
-      (parameters.length === 0 || parameters.some((each) => each !== resource))
-    ) {
-      throw new Error(
-        `${name}: its read action is held to its ${resource}, so each of its own routes names {${resource}} and no other path parameter, which ${text} doesn't`
-      );
-    }
-    return route;
-  });
+  const ids = recordIdsOf(name, record);
+  const own = syncRoutesOf(connector, name, declaration.routes ?? []);
   const shape: ValueShape =
     resource === undefined || place === undefined ? {} : { [resource]: place };
   const args = v.object(shape);
-  const listing = listingOf(connector, name, declaration, [
+  /** The place a read's checked arguments give, as its handler takes it. */
+  const placeArgsOf = (given: ObjectOutput<ValueShape>): SyncArgs<Place> => {
+    const placed = resource === undefined ? undefined : given[resource];
+    // SAFETY: a sync with a place takes it as a required string argument
+    // (`builtDeclared`), so `placed` is its string; one without takes none.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    return (
+      typeof placed === "string" ? { place: placed } : {}
+    ) as SyncArgs<Place>;
+  };
+  // Who may read a Brain item is the connector's word: only a release's
+  // connector says it (manifest.ts), and each item is fitted so a reader
+  // that doesn't fit is dropped alone (brain-item.ts).
+  const declared: AnySchema = record;
+  const carriesItems = declared === brainItem;
+  const { content } = declaration;
+  if (content !== undefined && !carriesItems) {
+    throw new Error(
+      `${name}: only a sync of Brain items (record: brainItem) answers content`
+    );
+  }
+  const contentRoutes =
+    content === undefined ? [] : contentRoutesOf(connector, name, content);
+  const reader: RecordReader = {
+    record,
+    ids,
+    fit: carriesItems ? fitBrainItem : (each) => each,
+  };
+  const readRoutes = [
     ...connector.read.routes.map((text) =>
       routeOf(text, connector.hosts, connector.base)
     ),
     ...own,
-  ]);
+  ];
+  refuseShadowed(name, contentRoutes, readRoutes);
+  const listing = listingOf(connector, name, declaration, readRoutes);
   return builtDeclared(connector, name, {
     kind: "sync",
     answers: "record",
@@ -1203,6 +1610,30 @@ const builtSync = <
     payload: record,
     fromNull: "from the start",
     routes: own,
+    ...(carriesItems
+      ? {
+          marks: {
+            record: "brainItem",
+            ...(content === undefined
+              ? {}
+              : {
+                  content: {
+                    routes: contentRoutes,
+                    ...(content.itemId === undefined
+                      ? {}
+                      : { itemId: [...content.itemId] }),
+                    ...(content.free === undefined
+                      ? {}
+                      : { free: content.free }),
+                  },
+                }),
+          },
+        }
+      : {}),
+    contentRoutes,
+    ...(content === undefined
+      ? {}
+      : { content: servedContent(content, ids, placeArgsOf) }),
     ...(listing === undefined ? {} : { listing }),
     poll: async ({ params, args: given, cursor }, api) => {
       const meta = isRecord(params._meta) ? params._meta : {};
@@ -1219,17 +1650,10 @@ const builtSync = <
           "Changes go on from a checkpoint: a sync starts from null with a listing"
         );
       }
-      const placed = resource === undefined ? undefined : given[resource];
-      // SAFETY: a sync with a place takes it as a required string argument
-      // (`builtDeclared`), so `placed` is its string; one without takes none.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      const placeArgs = (
-        typeof placed === "string" ? { place: placed } : {}
-      ) as SyncArgs<Place>;
       let answer: unknown;
       try {
         answer = await declaration.read(
-          { checkpoint: cursor, mode, args: placeArgs },
+          { checkpoint: cursor, mode, args: placeArgsOf(given) },
           api
         );
       } catch (error) {
@@ -1237,9 +1661,7 @@ const builtSync = <
         // would start over.
         return pollFailure(error, cursor !== null);
       }
-      return checkedAnswer("sync", () =>
-        pageOf(record, ids, answer, mode, cursor)
-      );
+      return checkedAnswer("sync", () => pageOf(reader, answer, mode, cursor));
     },
   });
 };
@@ -1250,7 +1672,10 @@ const builtSync = <
  * where that tool has no resource or none where it has one, whose record
  * isn't a strict object with a required string `id`, or one of whose own
  * routes writes, delivers to people, is on no host of the connector's,
- * or names a path parameter other than the place's, or not the place's.
+ * names a path parameter other than the place's, or leaves the place out
+ * where `ownRouteProblem` refuses it: where a route of the action names
+ * it in the path, where the action has no route, or on a host none of
+ * the action's routes is on.
  */
 export const sync = <
   const Item extends AnySchema,
