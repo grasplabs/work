@@ -58,12 +58,13 @@ import {
   abandonFailedListing,
   commitTakenPage,
   discardPage,
+  eraseIndexOf,
   pageOfEvent,
   pagePartsMax,
   readSyncPage,
   syncPositionOf,
 } from "./declared-syncs.ts";
-import type { SyncRead } from "./declared-syncs.ts";
+import type { NotStaged, SyncRead } from "./declared-syncs.ts";
 import { declaredTypeSeparator } from "./declared-types.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
@@ -126,7 +127,8 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // sync's source keeps no cursor here, is never primed, and reads its next
 // page only once core took the one before, the deletions a finished
 // listing found going to core the same way, a page of them a poll, before
-// it reads on. It is read, as any source,
+// it reads on; one that ends takes its index and its waiting pages with it
+// (`stopSource`). It is read, as any source,
 // only while the outbox has room for a read (`eventsPerRead`), never less
 // than the most parts a page is written as (declared-syncs.ts
 // `pagePartsMax`), each an event like any other.
@@ -208,6 +210,24 @@ const unprimedSql = (): SQL =>
 /** The type `type` names, if it is one of connect's own. */
 const kindOf = (type: string): EventKind | undefined =>
   Object.hasOwn(kinds, type) ? kinds[type] : undefined;
+
+/**
+ * Whether a source of `type` may have a sync index (sync-index.ts): any
+ * of a declared type (its type has the separator), sync or event, of this
+ * release or not; never one of connect's own types, which no release
+ * declares. Never this release's manifest: a sync a release no longer
+ * declares, or declares again as an event, still has the index its
+ * sources wrote, until each is erased.
+ *
+ * So a declared event's source counts too. Stopping one erases an index
+ * it never had (creating an object that holds only its counters and
+ * the source, erased), and drops its waiting events, counted in the audit
+ * event's `dropped`, which before stayed for core to deliver: a source
+ * stops only once no trigger may listen there any more (its trigger gone
+ * or moved, its connection disconnected, its owner erased).
+ */
+export const mayHoldIndex = (type: string): boolean =>
+  type.includes(declaredTypeSeparator);
 
 /** Most pages one read goes through. */
 const readMaxPages = 5;
@@ -576,9 +596,71 @@ const sourceEntry = (
 });
 
 /**
+ * Stops `source`, which no listener wants any more: its connection
+ * disconnected or gone, or no trigger listening at its place. A source
+ * that may have a sync index (`mayHoldIndex`) ends with it, its waiting
+ * pages with it, in this order, each step safe to die after:
+ *
+ * 1. Takes the source's lease from any read of it in flight (as
+ *    `takeSource` does, a value that read's lease isn't): what that read
+ *    would keep, count or schedule is written only while its lease holds,
+ *    in the statement that writes it (`keepRead`, `failRead`), so it
+ *    writes nothing from here on, and no read starts on it for a lease.
+ * 2. Erases its index for it (declared-syncs.ts `eraseIndexOf`), which
+ *    refuses every write of it from then on, in the write's transaction.
+ * 3. Removes it, its events waiting in the outbox (their count is the
+ *    audit event's `dropped`) and its row, in one batch with its
+ *    `connection.events.stopped`, only while the row is there.
+ *
+ * Its row lists the index to erase until the end: dying before 3 leaves
+ * it, for the next sync to stop again, the erase changing nothing the
+ * second time, and an erase that fails leaves everything as it was, the
+ * lease aside, and throws. Never the other way round: a row gone before
+ * its erase would leave an index nothing lists. Events core took before
+ * the batch are core's: their ack commits nothing (`syncSourcesOf` finds
+ * no row; an index refuses a page it erased).
+ */
+const stopSource = async (env: Env, source: EventSource): Promise<void> => {
+  const db = drizzle(env.DB);
+  const own = eq(eventSources.id, source.id);
+  const indexed = mayHoldIndex(source.type);
+  if (indexed) {
+    await db
+      .update(eventSources)
+      .set({
+        pollAt: sql`max(${eventSources.pollAt} + 1, ${Date.now() + readLeaseMs})`,
+      })
+      .where(own);
+    await eraseIndexOf(env, source);
+  }
+  const waiting = sql`${sourceOfEventSql} = ${source.id}`;
+  await recordEventIf(
+    env,
+    sourceEntry("connection.events.stopped", source),
+    {
+      from: eventSources,
+      where: own,
+      ...(indexed
+        ? {
+            counted: {
+              dropped: sql`SELECT count(*) FROM ${connectorEvents} WHERE ${waiting}`,
+            },
+          }
+        : {}),
+    },
+    [
+      ...(indexed ? [db.delete(connectorEvents).where(waiting)] : []),
+      db.delete(eventSources).where(own),
+    ]
+  );
+};
+
+/**
  * Starts listening where the listeners want it and connect doesn't yet,
- * and stops where no listener is left, each recorded in the audit log
- * exactly when it happens.
+ * and stops where no listener is left (`stopSource`), each recorded in
+ * the audit log exactly when it happens. A source that can't be stopped
+ * now (its index unreachable) stays, for the next sync, and the others
+ * go on.
  */
 const reconcile = async (
   env: Env,
@@ -609,13 +691,15 @@ const reconcile = async (
       kept.add(key);
       continue;
     }
-    // oxlint-disable-next-line no-await-in-loop -- one change at a time, each audited
-    await recordEventIf(
-      env,
-      sourceEntry("connection.events.stopped", source),
-      { from: eventSources, where: eq(eventSources.id, source.id) },
-      [db.delete(eventSources).where(eq(eventSources.id, source.id))]
-    );
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one change at a time, each audited
+      await stopSource(env, source);
+    } catch (error) {
+      log.error("events.source_stop_failed", {
+        type: source.type,
+        ...errorFields(error),
+      });
+    }
   }
   const now = new Date();
   for (const [key, source] of wanted) {
@@ -1516,6 +1600,32 @@ const foundAgain = (at: number): { lostAt: SQL } => ({
 });
 
 /**
+ * Answers a sync's page staged for nothing (`notStaged`): a source whose
+ * index was erased for it ended, though it is still listed (a sync that
+ * stopped it died before removing it, while another still listened
+ * there), so it is stopped now, and started afresh, as another source, by
+ * the next sync that wants it; one whose connection is gone or whose
+ * owner's erasure began is left as it is; any other is due again
+ * (`dueAgain`).
+ */
+const refusedPage = async (
+  env: Env,
+  source: EventSource,
+  notStaged: NotStaged,
+  dueAgain: PromiseLike<unknown>
+): Promise<void> => {
+  log.warn("events.sync_page_refused", {
+    type: source.type,
+    outcome: notStaged,
+  });
+  if (notStaged === "erased") {
+    await stopSource(env, source);
+  } else if (notStaged !== "gone") {
+    await dueAgain;
+  }
+};
+
+/**
  * When a sync's source whose page had nothing to tell is read next: once
  * it `caughtUp` (committed, nothing more to read), after one more quiet
  * poll, waiting longer (`quietWaitMs`); otherwise at once.
@@ -1544,7 +1654,8 @@ const nextQuietPoll = (
  * once core took them all. A page with none is committed here once its
  * keeping wrote, the source leased until then. A page staged for nothing
  * (the index refused it, or the connection's owner's erasure began) keeps
- * nothing; one whose keeping wrote nothing (the source dropped, the
+ * nothing, and a source whose index was erased for it is stopped
+ * (`stopSource`); one whose keeping wrote nothing (the source dropped, the
  * erasure begun since, another page of it still in the outbox) is never
  * committed. Once its last page is committed, a listing that began
  * because the source lost its place gives it back (`foundAgain`). A
@@ -1605,13 +1716,7 @@ const readSyncSource = async (
       return 0;
     }
     if ("notStaged" in read) {
-      log.warn("events.sync_page_refused", {
-        type: source.type,
-        outcome: read.notStaged,
-      });
-      if (read.notStaged !== "erased") {
-        await dueAgain;
-      }
+      await refusedPage(env, source, read.notStaged, dueAgain);
       return 0;
     }
     const wrote = await keepRead(
@@ -2293,7 +2398,10 @@ export const ackConnectorEvents = async (
   );
   const db = drizzle(env.DB);
   const now = Date.now();
-  const changes: GuardedChange[] = [];
+  // Each with its statements as a list, which the retry joins below.
+  const changes: (GuardedChange & {
+    writes: Extract<GuardedChange["writes"], readonly unknown[]>;
+  })[] = [];
   const doneRows = await outboxedRows(env.DB, done);
   const refusedRows = await outboxedRows(env.DB, rejected);
   const failedRows = await outboxedRows(env.DB, failed);

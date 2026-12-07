@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "74a6dc1c-8003-4293-8e87-f47a416edeb1",
+  "id": "5ed99310-0eb5-4b4e-a1db-543e79e9c422",
   "prevId": "38df0aa0-fcb8-4d61-b273-c5c48cf59120",
   "tables": {
     "ai_provider_keys": {
@@ -224,6 +224,52 @@
         }
       },
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "client_connectors": {
+      "name": "client_connectors",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "live_version": {
+          "name": "live_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "client_connectors_live_version_connector_versions_id_fk": {
+          "name": "client_connectors_live_version_connector_versions_id_fk",
+          "tableFrom": "client_connectors",
+          "tableTo": "connector_versions",
+          "columnsFrom": [
+            "live_version"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -1137,7 +1183,7 @@
           "name": "source",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "code": {
@@ -1161,6 +1207,41 @@
           "notNull": true,
           "autoincrement": false
         },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "code_sha256": {
+          "name": "code_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -1177,18 +1258,32 @@
         }
       },
       "indexes": {
-        "connector_versions_connector_idx": {
-          "name": "connector_versions_connector_idx",
+        "connector_versions_number_idx": {
+          "name": "connector_versions_number_idx",
           "columns": [
-            "connector"
+            "connector",
+            "number"
           ],
-          "isUnique": false
+          "isUnique": true
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "connector_versions_kind_check": {
+          "name": "connector_versions_kind_check",
+          "value": "(number IS NULL) = (status IS NULL) AND (number IS NULL) = (code_sha256 IS NULL) AND (number IS NULL) = (source IS NOT NULL)"
+        },
+        "connector_versions_status_check": {
+          "name": "connector_versions_status_check",
+          "value": "status IN ('proposed', 'approved', 'withdrawn')"
+        },
+        "connector_versions_approval_check": {
+          "name": "connector_versions_approval_check",
+          "value": "(approved_by IS NULL) = (approved_at IS NULL) AND CASE status WHEN 'approved' THEN approved_by IS NOT NULL WHEN 'proposed' THEN approved_by IS NULL ELSE 1 END"
+        }
+      }
     },
     "connectors": {
       "name": "connectors",
@@ -1421,19 +1516,11 @@
           "name": "poll_at",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "failures": {
           "name": "failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "quiet": {
-          "name": "quiet",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
