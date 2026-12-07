@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections } from "../src/db/schema.ts";
-import { pollIntervalMs } from "../src/events.ts";
+import { failedLimit, inactiveWaitMs, pollIntervalMs } from "../src/events.ts";
 import {
   auditEvents,
   classesNow,
@@ -31,15 +31,23 @@ import { fakeProviders } from "./oauth-provider.ts";
 // connecting again can't help; marking for a class that is off, which
 // would ask again on every poll; marking a provider not asked by class
 // for a read; marking twice, or recording twice, for two refused sources;
-// a refusal not counted as the source's failure; and a marked
-// connection's sources read on.
+// a refusal that marked counted as the source's failure, which can park
+// it a day past connecting again and tell of it as failing; the
+// connection's other sources read and failed once it is marked or
+// stopped; a connection connected again marked by a late refusal; and a
+// marked connection's sources read on.
 
 const providers = fakeProviders();
 
-/** Whether the app refuses the connection's access; otherwise it answers. */
-let refusing = true;
+/**
+ * How the app answers a read: refusing the connection's access, failing
+ * for its own reasons, or with what it holds.
+ */
+let answering: "refused" | "broken" | "data" = "refused";
+/** What happens as the app takes the next read, before it answers: once. */
+let duringRead: (() => Promise<void>) | undefined;
 
-const internet = fakeInternet((_request, url) => {
+const internet = fakeInternet(async (_request, url) => {
   if (url.hostname !== sampleDealsHost) {
     return new Response("Taken");
   }
@@ -47,11 +55,17 @@ const internet = fakeInternet((_request, url) => {
   if (url.pathname === "/api/v2/users/me") {
     return Response.json({ data: { id: `account-${crypto.randomUUID()}` } });
   }
-  if (refusing) {
+  const during = duringRead;
+  duringRead = undefined;
+  await during?.();
+  if (answering === "refused") {
     return Response.json(
       { success: false, error: "Forbidden" },
       { status: 403 }
     );
+  }
+  if (answering === "broken") {
+    return Response.json({ success: false }, { status: 500 });
   }
   return url.pathname.endsWith("/changes")
     ? Response.json({ token: "next" })
@@ -182,9 +196,50 @@ const later = (ms = pollIntervalMs): void => {
   vi.setSystemTime(Date.now() + ms);
 };
 
+/** Connecting `connection`'s account again, with Read company's rights too. */
+const connectAgain = async ({ person }: Connected): Promise<void> => {
+  await connectAccount(
+    providers,
+    person,
+    {
+      ...ownAccount(person),
+      granted: grantOf([...signIn, ...readOwn, ...readCompany]),
+    },
+    { classes: ["read-own", "read-company"] }
+  );
+};
+
+/**
+ * `connection` marked for connecting again by something other than this
+ * sync's reads (a refused tool call, another sync): as a mark leaves it,
+ * its tokens gone.
+ */
+const markedElsewhere = async ({ id }: Connected): Promise<void> => {
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+    ).bind(id),
+    env.DB.prepare(
+      "DELETE FROM connection_tokens WHERE connection_id = ?"
+    ).bind(id),
+  ]);
+};
+
+/** What the audit log told of the connection's sources failing. */
+const told = async (): Promise<string[]> => {
+  const events = await audit.events();
+  return events
+    .map(({ action }) => action)
+    .filter(
+      (action) =>
+        action === "connection.events.failed" ||
+        action === "connection.events.refused"
+    );
+};
+
 describe("a declared poll the vendor refuses for the connection's access", () => {
   it("marks a connection whose grant lacks the sync's rights for connecting again, once, and reads it no more", async () => {
-    refusing = true;
+    answering = "refused";
     const connection = await connected(readOwn);
     const listeners = [dealsSync(connection)];
     await sync(listeners);
@@ -201,14 +256,15 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
     }).toStrictEqual({
       status: "needs_reauth",
       marks: [{ provider: "microsoft", reason: "scopes_missing" }],
-      failures: [1],
+      // Waiting for its connection, not failing.
+      failures: [0],
       read: 1,
       readAfter: 1,
     });
   });
 
   it("leaves a connection whose grant holds the sync's rights active, counting the refusal", async () => {
-    refusing = true;
+    answering = "refused";
     const connection = await connected([...readOwn, ...readCompany]);
     await sync([dealsSync(connection)]);
 
@@ -220,7 +276,7 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
   });
 
   it("never marks a connection for a class that is off, which connecting again wouldn't give", async () => {
-    refusing = true;
+    answering = "refused";
     const connection = await connected(readOwn);
     // As a company has them until an admin changes them: Read company off.
     await sync([dealsSync(connection)], classesNow.classes);
@@ -233,21 +289,28 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
   });
 
   it("marks a connection once for two of its sources refused in one sync", async () => {
-    refusing = true;
+    answering = "refused";
     const connection = await connected(readOwn);
     await sync([dealsSync(connection, "1"), dealsSync(connection, "2")]);
 
     expect({
       status: await statusOf(connection),
       marks: await marks(),
+      // The other waits for its connection, unread: neither failed.
+      failures: await failuresOf(connection),
+      read: appReads(),
+      told: await told(),
     }).toStrictEqual({
       status: "needs_reauth",
       marks: [{ provider: "microsoft", reason: "scopes_missing" }],
+      failures: [0, 0],
+      read: 1,
+      told: [],
     });
   });
 
   it("marks a connection whose grant lacks a declared event's rights as its first poll is refused", async () => {
-    refusing = true;
+    answering = "refused";
     const connection = await connected(readOwn);
     await sync([dealWon(connection)]);
 
@@ -258,12 +321,97 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
     }).toStrictEqual({
       status: "needs_reauth",
       marks: [{ provider: "microsoft", reason: "scopes_missing" }],
-      failures: [1],
+      failures: [0],
     });
   });
 
-  it("never marks a connection to a provider that doesn't ask for rights by class, for a refused read", async () => {
-    refusing = true;
+  it("marks a connection whose grant lacks a declared event's rights as a read after its first poll is refused", async () => {
+    answering = "data";
+    const connection = await connected(readOwn);
+    await sync([dealWon(connection)]);
+    later();
+    answering = "refused";
+    await sync([dealWon(connection)]);
+
+    expect({
+      status: await statusOf(connection),
+      marks: await marks(),
+      failures: await failuresOf(connection),
+    }).toStrictEqual({
+      status: "needs_reauth",
+      marks: [{ provider: "microsoft", reason: "scopes_missing" }],
+      failures: [0],
+    });
+  });
+
+  it("keeps a source whose refusal marked its connection waiting as the connection does, never told as failing, and reads it once connected again", async () => {
+    answering = "broken";
+    const connection = await connected(readOwn);
+    const listeners = [dealsSync(connection)];
+    for (let failed = 1; failed < failedLimit; failed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one sync after another
+      await sync(listeners);
+      later(24 * 60 * 60_000);
+    }
+    answering = "refused";
+    await sync(listeners);
+    const marked = {
+      status: await statusOf(connection),
+      failures: await failuresOf(connection),
+    };
+    await connectAgain(connection);
+    answering = "data";
+    const before = appReads();
+    later(inactiveWaitMs);
+    await sync(listeners);
+
+    expect({
+      marked,
+      told: await told(),
+      status: await statusOf(connection),
+      readAgain: appReads() - before,
+    }).toStrictEqual({
+      marked: { status: "needs_reauth", failures: [failedLimit - 1] },
+      told: [],
+      status: "active",
+      readAgain: 1,
+    });
+  });
+
+  it("waits, never failing, for a connection marked elsewhere while the sync reads its other source", async () => {
+    answering = "data";
+    const connection = await connected(readOwn);
+    duringRead = async () => {
+      await markedElsewhere(connection);
+    };
+    await sync([dealsSync(connection, "1"), dealsSync(connection, "2")]);
+
+    expect({
+      failures: await failuresOf(connection),
+      read: appReads(),
+      told: await told(),
+    }).toStrictEqual({ failures: [0, 0], read: 1, told: [] });
+  });
+
+  it("leaves a connection connected again before a late refusal of a read sent with its old grant", async () => {
+    answering = "refused";
+    const connection = await connected(readOwn);
+    duringRead = async () => {
+      // An earlier refusal marked it, and the person connected it again.
+      await markedElsewhere(connection);
+      await connectAgain(connection);
+    };
+    await sync([dealsSync(connection)]);
+
+    expect({
+      status: await statusOf(connection),
+      marks: await marks(),
+      failures: await failuresOf(connection),
+    }).toStrictEqual({ status: "active", marks: [], failures: [1] });
+  });
+
+  it("never marks a connection that signs in with an API key, for a refused read", async () => {
+    answering = "refused";
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
       person,
@@ -285,7 +433,7 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
   });
 
   it("takes who listens with the classes on, and refuses who listens alone", async () => {
-    refusing = false;
+    answering = "data";
     const connection = await connected(readOwn);
     const listeners = [dealsSync(connection)];
     const refusal = await outcome(exports.default.syncEventSources(listeners));

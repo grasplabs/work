@@ -260,7 +260,7 @@ const connectorShareMs = pollTimeoutMs;
 /** How long a read holds its source, so no other reads it at once. */
 const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
-const inactiveWaitMs = 15 * 60_000;
+export const inactiveWaitMs = 15 * 60_000;
 /** Most sources one sync reads. */
 const readsPerSync = 25;
 /**
@@ -1473,26 +1473,25 @@ const failRead = async (
  * and that class is on for anyone (`classesOn`, as core sent it), which
  * connecting again then gives. A class switched off is never marked for:
  * connecting again wouldn't give its rights, and each poll would ask
- * again. Connect's own types (`readAs` none) are never marked here. The
- * failed read is counted all the same (`failRead`); once the connection
- * is marked, its sources wait as an inactive connection's do (`pollDue`).
- * A marking that fails is logged, and the read's failure still counted.
+ * again. Connect's own types (`readAs` none) are never marked here.
+ * Whether it marked the connection now: a marking that fails is logged,
+ * and the read's failure then counted as any other.
  */
 const markIfRefusedForRights = async (
   env: Env,
   { listened, source, connection }: PolledSource,
   error: unknown,
   classesOn: readonly CompanyToolClass[]
-): Promise<void> => {
+): Promise<boolean> => {
   if (
     !(error instanceof SourceError) ||
     !error.accessDenied ||
     listened.readAs === undefined
   ) {
-    return;
+    return false;
   }
   try {
-    await markIfGrantLacks(env, connection.id, {
+    return await markIfGrantLacks(env, connection.id, {
       ...listened.readAs,
       classesOn,
     });
@@ -1501,7 +1500,52 @@ const markIfRefusedForRights = async (
       type: source.type,
       ...errorFields(markError),
     });
+    return false;
   }
+};
+
+/**
+ * What a sync weighs a refused poll by: the classes core says are on
+ * (`markIfRefusedForRights`), and the connections this sync found
+ * stopped, by a refusal it marked or a read refused as inactive
+ * (`waitedForConnection`), whose other sources it no longer reads.
+ */
+interface Refusals {
+  classesOn: readonly CompanyToolClass[];
+  stopped: Set<string>;
+}
+
+/**
+ * Whether a source's failed read was its connection's, not its own: the
+ * connection stopped being active since this sync listed it
+ * (`connect.connection_inactive`), or the vendor refused the poll for
+ * rights connecting again gives and the connection is marked for that
+ * now (`markIfRefusedForRights`). Such a source waits as an inactive
+ * connection's does (`pollDue`), while its read still holds it (`held`),
+ * and nothing is counted or told of it: a failure would wait the
+ * connection out longer than connecting again takes, and tell of it as
+ * the source's. The connection's other sources due in this sync wait
+ * with it, unread (`Refusals.stopped`).
+ */
+const waitedForConnection = async (
+  env: Env,
+  polled: PolledSource,
+  error: unknown,
+  refusals: Refusals,
+  held: SQL
+): Promise<boolean> => {
+  const stopped =
+    connectErrors.codeOf(error) === "connect.connection_inactive" ||
+    (await markIfRefusedForRights(env, polled, error, refusals.classesOn));
+  if (!stopped) {
+    return false;
+  }
+  refusals.stopped.add(polled.connection.id);
+  await drizzle(env.DB)
+    .update(eventSources)
+    .set({ pollAt: new Date(Date.now() + inactiveWaitMs) })
+    .where(held);
+  return true;
 };
 
 /** A source being polled, as it is read: how it is listened for, and on which connection. */
@@ -1524,7 +1568,7 @@ const readSource = async (
   connection: Connection,
   room: number,
   budget: RequestBudget,
-  classesOn: readonly CompanyToolClass[]
+  refusals: Refusals
 ): Promise<number | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1559,15 +1603,18 @@ const readSource = async (
         .where(eq(eventSources.id, source.id));
       return null;
     }
-    if (await waitedOutPause(env, source, error)) {
+    if (
+      (await waitedOutPause(env, source, error)) ||
+      (await waitedForConnection(
+        env,
+        { listened, source, connection },
+        error,
+        refusals,
+        heldBy(source)
+      ))
+    ) {
       return 0;
     }
-    await markIfRefusedForRights(
-      env,
-      { listened, source, connection },
-      error,
-      classesOn
-    );
     await failRead(env, source, error);
     return 0;
   }
@@ -1670,7 +1717,7 @@ const readSyncSource = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget,
-  classesOn: readonly CompanyToolClass[]
+  refusals: Refusals
 ): Promise<number | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1769,13 +1816,16 @@ const readSyncSource = async (
       await dueAgain;
       return null;
     }
-    if (!(await waitedOutPause(env, source, error, leased))) {
-      await markIfRefusedForRights(
+    if (
+      !(await waitedOutPause(env, source, error, leased)) &&
+      !(await waitedForConnection(
         env,
         { listened, source, connection },
         error,
-        classesOn
-      );
+        refusals,
+        leased
+      ))
+    ) {
       await failSyncRead(env, source, error, leased, began);
     }
     return 0;
@@ -1794,7 +1844,7 @@ const readDue = async (
   connection: Connection,
   room: number,
   budget: RequestBudget,
-  classesOn: readonly CompanyToolClass[]
+  refusals: Refusals
 ): Promise<number | null> =>
   listened.sync === undefined
     ? await readSource(
@@ -1804,16 +1854,9 @@ const readDue = async (
         connection,
         room,
         budget,
-        classesOn
+        refusals
       )
-    : await readSyncSource(
-        env,
-        listened,
-        source,
-        connection,
-        budget,
-        classesOn
-      );
+    : await readSyncSource(env, listened, source, connection, budget, refusals);
 
 /** Most sources one sync primes. */
 const primesPerSync = 25;
@@ -1853,7 +1896,7 @@ const primeSource = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget,
-  classesOn: readonly CompanyToolClass[]
+  refusals: Refusals
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1903,13 +1946,16 @@ const primeSource = async (
         .where(eq(eventSources.id, source.id));
       return false;
     }
-    if (!(await waitedOutPause(env, source, error))) {
-      await markIfRefusedForRights(
+    if (
+      !(await waitedOutPause(env, source, error)) &&
+      !(await waitedForConnection(
         env,
         { listened, source, connection },
         error,
-        classesOn
-      );
+        refusals,
+        heldBy(source)
+      ))
+    ) {
       await failRead(env, source, error, primeMaxWaitMs);
     }
     return true;
@@ -2049,7 +2095,9 @@ const dueSources = async (
  * the rest of the sync to the others. It polls none of `skipped`: the
  * sources this sync's reconcile meant to stop and couldn't, which the
  * next sync stops again. A poll the vendor refuses is weighed against
- * `classesOn`, the classes core says are on (`markIfRefusedForRights`).
+ * `classesOn`, the classes core says are on (`markIfRefusedForRights`);
+ * once a read finds its connection stopped, the connection's other
+ * sources wait as an inactive connection's do (`waitedForConnection`).
  */
 const pollDue = async (
   env: Env,
@@ -2067,6 +2115,7 @@ const pollDue = async (
   const shares = connectorShares();
   const places: Places = { prime: primesPerSync, read: readsPerSync };
   const polled: string[] = [...skipped];
+  const refusals: Refusals = { classesOn, stopped: new Set() };
   let due = await dueSources(env.DB, places, reading, polled, []);
   for (let next = due.shift(); next !== undefined; next = due.shift()) {
     const { source, connection, place } = next;
@@ -2083,7 +2132,11 @@ const pollDue = async (
     polled.push(source.id);
     const started = Date.now();
     try {
-      if (listened === undefined || connection.status !== "active") {
+      if (
+        listened === undefined ||
+        connection.status !== "active" ||
+        refusals.stopped.has(connection.id)
+      ) {
         // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
         await db
           .update(eventSources)
@@ -2102,7 +2155,7 @@ const pollDue = async (
             source,
             connection,
             budget,
-            classesOn
+            refusals
           ))
         ) {
           log.info("events.budget_spent", { left: budget.left });
@@ -2120,7 +2173,7 @@ const pollDue = async (
           connection,
           room,
           budget,
-          classesOn
+          refusals
         );
         if (kept === null) {
           log.warn("events.read_stopped", { room, left: budget.left });
