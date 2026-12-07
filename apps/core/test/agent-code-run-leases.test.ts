@@ -2,6 +2,7 @@ import piDurable from "@earendil-works/pi-durable/package.json" with { type: "js
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { codeRuntime, sourceHash } from "../src/code-mode.ts";
@@ -43,6 +44,23 @@ import { outcome, signedInApi } from "./sign-in.ts";
 const idp = mockIdp();
 
 const { newChat, heldChat } = chatsWith(idp);
+
+/** Connect, as the chat's object reaches it, that can't be reached to decline a held call. */
+const declineUnreachable = (connect: Env["CONNECT"]): Env["CONNECT"] =>
+  new Proxy(connect, {
+    get: (target, name): unknown => {
+      if (name === "declineUnwaited") {
+        return async (): Promise<never> => {
+          await Promise.resolve();
+          throw new Error("Connect is out of reach");
+        };
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
 
 /**
  * Waits until `done` says so, polled: a test and an object can't settle
@@ -410,6 +428,67 @@ describe("chat agent code run leases", () => {
         reason: "agent.run_revoked",
       });
     });
+  });
+
+  it("stops a run that held a change for its person as revoked when a permission it ran on is revoked before it ends, though connect can't be reached to decline the change: it still waits, never sent", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        // The send held for the person, and a search under way beside it.
+        `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }).catch(() => null)]); return pending?.id ?? null;`
+      ),
+      says("Not reached.")
+    );
+    const permission = await requestGranted(idp, admin, {
+      subject: chat.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send", "mail.search"],
+      binding: "MAIL",
+    });
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CONNECT: declineUnreachable(env.CONNECT),
+    });
+    let stopped: string;
+    try {
+      const asked = outcome(
+        chat.ask("Send Ben the mail, then find his reply.")
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(mail.holding()).resolves.toBeTruthy();
+          await expect(inboxHeld(person)).resolves.toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await admin.api.permissions.revoke(permission);
+      await mail.release();
+      stopped = await asked;
+    } finally {
+      await restore();
+    }
+    const waiting = await inboxHeld(person);
+
+    expect({
+      stopped,
+      requests: chat.provider.requests.length,
+      statuses: await codeStatuses(chat.stub, chat.chat.id),
+      sent: await mail.did(),
+      waiting: waiting.map(({ action }) => action),
+      notes: decidedNotes(chat.provider),
+    }).toStrictEqual({
+      stopped: "agent.history_revoked",
+      requests: 1,
+      statuses: ["revoked"],
+      sent: { calls: 0, sent: [] },
+      waiting: ["mail.send"],
+      notes: [],
+    });
+    await turnEnded(chat);
   });
 
   it("declines what a run held for its person when its end can't read revocations, and records the run as unchecked", async () => {

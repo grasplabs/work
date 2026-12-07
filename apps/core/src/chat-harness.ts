@@ -2640,10 +2640,23 @@ export class ChatHarness {
       if (await mustWithhold(this.#conversation, new Set(withheld), context)) {
         this.#stopped = "history_revoked";
         await this.#halt();
+        await this.#heldWithheld(withheld);
       }
     } catch (error) {
       this.#stopped = stopOf(error);
       await this.#halt();
+    }
+  }
+
+  /**
+   * Declines the write the chat waits on (`revoked`) when the run that
+   * held it is among `withheld`, the runs its guard found reading what the
+   * chat may no longer read: never sent on its person's yes.
+   */
+  async #heldWithheld(withheld: readonly string[]): Promise<void> {
+    const held = this.#write.get();
+    if (held !== undefined && withheld.includes(held.runId)) {
+      await this.revoked(held.step);
     }
   }
 
@@ -3301,25 +3314,27 @@ export class ChatHarness {
 
   /**
    * Declines the write the chat waits on, held by code step `step`, as a
-   * permission it rests on was revoked: as far as its holder can be
-   * reached now, else it waits as it was, and its holder refuses it on its
-   * person's yes, as it rests on the permission no longer. Declined, no
-   * change is left for its person to decide, and the run that waited on
-   * it answers nothing more: it stops as revoked (`#endOf`), which says
-   * why, as a turn its guard stopped does.
+   * permission it rests on was revoked, or what it read erased: as far as
+   * its holder can be reached now, else it waits as it was, and its
+   * person's yes to it is refused (agent-conversation.ts `heldChecked`).
+   * Declined, or not reached, the run that held it answers nothing more:
+   * it stops as revoked (`#endOf`), which says why, as a turn its guard
+   * stopped does. Decided already, its run reads how, and its guard stops
+   * it then, with what its person sent meanwhile placed.
    */
   async revoked(step: string): Promise<void> {
     const held = this.#write.get();
     if (held?.step !== step) {
       return;
     }
+    let ends = true;
     try {
       await this.#decline(held);
+      ends = this.#write.get()?.id !== held.id;
     } catch {
-      // Logged as it failed (`#decline`).
-      return;
+      // Logged as it failed (`#decline`): it ends here all the same.
     }
-    if (this.#write.get()?.id !== held.id && this.#active === held.turnId) {
+    if (ends && this.#active === held.turnId) {
       this.#stop("history_revoked");
     }
   }

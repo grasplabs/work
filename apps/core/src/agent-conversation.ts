@@ -1838,7 +1838,10 @@ export class AgentConversation {
    *   erased, and a request blanked is not the one they were shown. Its
    *   held workflow starts were withdrawn just before (`startsWithdrawn`,
    *   held-starts.ts `withdrawHeldStarts`), and its agent is told of
-   *   those too.
+   *   those too;
+   * - the write to a connection the chat waits on, declined as far as
+   *   connect can be reached, the run that waits on it stopped
+   *   (`#heldRevoked`); else its person's yes is refused (`heldChecked`).
    */
   #dropErasedCopies(
     erased: readonly string[],
@@ -1848,7 +1851,7 @@ export class AgentConversation {
       const kept = this.#erasedCounted();
       const fresh = erased.filter((source) => !kept.includes(source));
       if (fresh.length === 0) {
-        return [];
+        return null;
       }
       this.#ctx.storage.kv.put(erasedSourcesKey, [...kept, ...fresh]);
       this.runs.dropTrace();
@@ -1856,14 +1859,19 @@ export class AgentConversation {
         this.#outboxEntry(entry);
       });
     });
-    if (withdrawn.length === 0 && startsWithdrawn.length === 0) {
+    const held = this.write.get();
+    if (withdrawn !== null && held !== undefined) {
+      this.#ctx.waitUntil(this.#heldRevoked(held.runId));
+    }
+    const appWrites = withdrawn ?? [];
+    if (appWrites.length === 0 && startsWithdrawn.length === 0) {
       return;
     }
     this.deliverAudit();
     this.#bump("held");
     // Told after: a check before a turn's model request comes here too,
     // and the turn waits on it then.
-    this.#ctx.waitUntil(this.#noteWithdrawn(withdrawn, startsWithdrawn));
+    this.#ctx.waitUntil(this.#noteWithdrawn(appWrites, startsWithdrawn));
   }
 
   /**
@@ -3040,6 +3048,37 @@ export class AgentConversation {
       await harness.askAfterHeld();
     });
     this.#bump("held");
+  }
+
+  /**
+   * Refuses `personId`'s yes to the write `id` the chat waits on, and what
+   * it would send to its card, unless the run that held it
+   * (`pending_write.runId`) read nothing the chat may no longer read, as
+   * its turn's guard checks it (`#guardOf`): a permission it read with
+   * revoked, or what it read erased. Then the write is declined, as far
+   * as connect can be reached, and the run that waits on it stopped
+   * (`#heldRevoked`), and the yes refused (`permission.denied`); refused
+   * unchecked (`agent.erasure_unchecked`) while that can't be read. One
+   * the chat doesn't wait on has no run of it to check: connect decides.
+   */
+  async heldChecked(personId: string, id: string): Promise<void> {
+    await this.ownedBy(personId);
+    const held = this.write.get();
+    if (held?.id !== id) {
+      return;
+    }
+    let guard: TurnGuard;
+    try {
+      guard = await this.#guardOf(personId);
+    } catch {
+      // Logged as it failed (`#guardOf`).
+      throw agentErrors.create("agent.erasure_unchecked");
+    }
+    if (guard.stop === undefined && !guard.withheld.includes(held.runId)) {
+      return;
+    }
+    await this.#heldRevoked(held.runId);
+    throw permissionErrors.create("permission.denied");
   }
 
   /**

@@ -1248,9 +1248,14 @@ describe(
       const person = await memberAnsweredBy(
         idp,
         await fakeProvider(
+          // The read in one step, the send held in the next, which read
+          // nothing.
+          codeStep(
+            `return await ${call(reads, "mail.search", { query: "invoices" })};`
+          ),
           saying(
             "It waits for you.",
-            `await ${call(reads, "mail.search", { query: "invoices" })}; await ${call(sends, "MAIL_SEND", ben)}; return "held";`
+            `await ${call(sends, "MAIL_SEND", ben)}; return "held";`
           ),
           says(answered)
         )
@@ -1261,8 +1266,9 @@ describe(
       );
       const card = await lastCard(conversation);
       // The read's permission goes, and the conversation's object restarts:
-      // its guard stops the run that waited as it is set up again, declining
-      // nothing, so the change still waits with no run parked on it.
+      // its guard stops the run that waited as it is set up again. The step
+      // that held the change read nothing, so it still waits, with no run
+      // parked on it.
       await admin.api.permissions.revoke(readGrant);
       await restart(await conversationObject(person));
       const object = await conversationObject(person);

@@ -1394,6 +1394,12 @@ export class ChatSession extends ConversationObject {
         if (ids.size === 0) {
           return [];
         }
+        // Never listed with what the run that held it may no longer
+        // read: declined then, and refused unchecked.
+        for (const id of ids) {
+          // oxlint-disable-next-line no-await-in-loop -- one write waits
+          await conversation.heldChecked(userId, id);
+        }
         const actions = await heldInGrasp(env, await identity());
         return actions.flatMap((action) =>
           ids.has(action.id) ? [{ kind: "action", item: action }] : []

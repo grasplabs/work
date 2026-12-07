@@ -37,6 +37,7 @@ import {
   chatObjectOf,
   chatOf,
   codeStep,
+  conversationIn,
   decidedHeld,
   decidedTurnEnded,
   openTestRun,
@@ -62,6 +63,7 @@ import {
 import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, heldStartsIn } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import {
@@ -1643,6 +1645,79 @@ describe("what a chat shows of what it read from the Brain", () => {
         after: true,
         afterConfirmed: "ok",
         writtenAfter: [later],
+      });
+    }
+  );
+
+  it(
+    "declines a change to a connection its script held for its person, quoting a source it read, once that source is erased: found as the chat is read again, before any card is, the run that waited stops, and nothing is sent",
+    slow,
+    async () => {
+      const quoted = word();
+      const marker = word();
+      const person = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const mail = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const asked = { question: quoted, budget: { tokens: 800 } };
+      // The code mails Ben what it recalled: the change quotes the source.
+      const chats = await personalChatsOf(
+        person.userId,
+        codeStep(
+          `const pack = await tools.brainRecall(${JSON.stringify(asked)}); const subject = pack.items.map(({ text }) => text).join(" ").slice(0, 200); return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject } })).pending?.id ?? null;`
+        ),
+        says("Answered.")
+      );
+      await requestGranted(idp, admin, {
+        subject: chats.agent,
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["mail.send"],
+        binding: "MAIL",
+      });
+      const { chat, ask } = await chats.newChat();
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`${quoted} ${marker}`, readers);
+      await brainWorkedNow();
+      await ask("Mail Ben what you find.");
+      const {
+        held: [held],
+      } = await waitingStep(person, chat.id);
+      const object = () => chatObjectOf(chats.stub, chat.id);
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      // Read again with no card open: its history, a page further back.
+      await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(object())).resolves.toBeUndefined();
+          await expect(
+            runInDurableObject(
+              object(),
+              (instance) => conversationIn(instance).write.get() ?? null
+            )
+          ).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const { decided: pressed } = await person.api.chats.decide(chat.id, [
+        {
+          id: held?.id ?? "",
+          decision: "approve",
+          inputHash: held?.inputHash ?? "",
+        },
+      ]);
+
+      expect({
+        // Its card showed what it quotes while it waited.
+        before: JSON.stringify(held?.input ?? null).includes(marker),
+        pressed,
+        waiting: await inboxHeld(person),
+        sent: await mail.did(),
+      }).toStrictEqual({
+        before: true,
+        pressed: [{ id: held?.id, outcome: "duplicate" }],
+        waiting: [],
+        sent: { calls: 0, sent: [] },
       });
     }
   );

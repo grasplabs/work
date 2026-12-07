@@ -135,6 +135,10 @@ export abstract class ConversationObject extends CoreObject {
     await this.conversation.askAfterHeld(...args);
   }
 
+  async heldChecked(...args: Parameters<AgentConversation["heldChecked"]>) {
+    await this.conversation.heldChecked(...args);
+  }
+
   async draftWritten(...args: Parameters<AgentConversation["draftWritten"]>) {
     await this.conversation.draftWritten(...args);
   }

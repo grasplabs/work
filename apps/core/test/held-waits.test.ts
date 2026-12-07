@@ -2154,75 +2154,133 @@ describe(
         });
       }
     );
+  }
+);
 
-    it.each(waysOut)(
-      "is refused after its guard stopped the run that waited, a permission its script read with revoked, declining nothing, the page showing the change waiting on its card with no line and no Continue, nothing asked; then its person %s, and the same message is answered",
-      async (_, way, sent) => {
-        const question = "Did Ben get it?";
-        const { person, admin, chat, mail, readA } = await readThenSend(
-          says("Answered.")
-        );
-        const asked = await chat.ask("Send Ben the mail.");
-        const held = await waitingOne(person, chat.chat.id);
-        await revokedAs(admin, readA);
-        // Its object restarts, and its guard stops the run as it is set up
-        // again: what it read from A is no longer its to read.
-        await restartObject(chatObjectOf(chat.stub, chat.chat.id));
-        await vi.waitFor(
-          async () => {
-            await expect(
-              runInDurableObject(
-                chatObjectOf(chat.stub, chat.chat.id),
-                async (instance) => await conversationIn(instance).activeTurn()
-              )
-            ).resolves.toBeUndefined();
-          },
-          { timeout: 20_000, interval: 50 }
-        );
-        const [turn] = await turnRecordsOf(chat.chat.id, 1);
-        const stop = {
-          outcome: asked.outcome,
-          code: turn?.code,
-          waits:
-            (await runInDurableObject(
-              chatObjectOf(chat.stub, chat.chat.id),
-              (instance) => conversationIn(instance).write.get()?.id
-            )) ?? null,
-        };
-        // As its person's page shows it now: the card waits with its
-        // answers. The stop came as the run was set up again, with no page
-        // asking, so no line says why, and Continue isn't offered.
-        const page = await pageOf(person, chat.chat.id);
-        const shown = await followed(person, chat.chat.id);
-        await vi.waitFor(() => {
-          expect(shown.updates).toBeGreaterThan(0);
-          expect(page.step).not.toBeNull();
-        });
-        const seen = {
-          stopped: shown.stopped?.code ?? null,
-          cutOff: shown.cutOff,
-          card: page.step?.states,
-        };
-        const refused = await sentWhileWaiting(person, chat, question);
-        const stopped = await endedAs(person, chat, held, way);
-        const next = await chat.ask(question);
+/** The write chat `chat` waits on, by its ID, as its own object holds it; none for none. */
+const chatWaitsOnNow = async (chat: SetUp["chat"]): Promise<string | null> =>
+  (await runInDurableObject(
+    chatObjectOf(chat.stub, chat.chat.id),
+    (instance) => conversationIn(instance).write.get()?.id
+  )) ?? null;
 
-        expect({
-          stop,
-          seen,
-          refused,
-          stopped,
-          answer: next.answer,
-          sent: await sentCalls(mail),
-        }).toStrictEqual({
-          stop: { outcome: "waiting", code: "history_revoked", waits: held.id },
-          seen: { stopped: null, cutOff: false, card: ["waiting"] },
-          refused: refusedWhileWaiting(held),
-          stopped: way === "stop" ? { dropped: [] } : null,
-          answer: "Answered.",
-          sent,
-        });
-      }
-    );
+/**
+ * Waits until chat `chat` runs no turn, its object open, and waits on no
+ * write.
+ */
+const settledUnheld = async (chat: SetUp["chat"]): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      await expect(
+        runInDurableObject(
+          chatObjectOf(chat.stub, chat.chat.id),
+          async (instance) => await conversationIn(instance).activeTurn()
+        )
+      ).resolves.toBeUndefined();
+      await expect(chatWaitsOnNow(chat)).resolves.toBeNull();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+describe(
+  "a change whose script read what its chat may no longer read while it waits",
+  setUpTime,
+  () => {
+    it("is declined, never sent, as its person approves it once a permission its script read with was revoked: they are told why, the run that waited stops, and the next message is answered", async () => {
+      const { person, admin, chat, mail, readA } = await readThenSend(
+        says("Answered.")
+      );
+      await chat.ask("Send Ben the mail.");
+      const held = await waitingOne(person, chat.chat.id);
+      await revokedAs(admin, readA);
+      const { decided: pressed } = await person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+      await settledUnheld(chat);
+      const [turn] = await turnRecordsOf(chat.chat.id, 1);
+      const next = await chat.ask("Did Ben get it?");
+
+      expect({
+        pressed,
+        code: turn?.code,
+        waiting: await heldIds(person),
+        answer: next.answer,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        pressed: [
+          { id: held.id, outcome: "refused", reason: "permission.denied" },
+        ],
+        code: "history_revoked",
+        waiting: [],
+        answer: "Answered.",
+        sent: 0,
+      });
+    });
+
+    it("shows its card without what it would send once a permission its script read with was revoked, and declines it: the run that waited stops, nothing is sent, and the next message is answered", async () => {
+      const { person, admin, chat, mail, readA } = await readThenSend(
+        says("Answered.")
+      );
+      await chat.ask("Send Ben the mail.");
+      const held = await waitingOne(person, chat.chat.id);
+      await revokedAs(admin, readA);
+      // A page opened now.
+      const read = waitingOf(
+        await waitsOf(person.api.chats, chat.chat.id),
+        "action"
+      );
+      await settledUnheld(chat);
+      const { decided: pressed } = await person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+      const next = await chat.ask("Did Ben get it?");
+
+      expect({
+        card:
+          "refused" in read
+            ? read.refused.code
+            : read.found.map(({ action }) => action),
+        pressed,
+        waiting: await heldIds(person),
+        answer: next.answer,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        card: "permission.denied",
+        pressed: [{ id: held.id, outcome: "duplicate" }],
+        waiting: [],
+        answer: "Answered.",
+        sent: 0,
+      });
+    });
+
+    it("is declined as its guard stops the run that waited on it, set up again after a restart once a permission its script read with was revoked: nothing is sent, and the next message is answered", async () => {
+      const { person, admin, chat, mail, readA } = await readThenSend(
+        says("Answered.")
+      );
+      const asked = await chat.ask("Send Ben the mail.");
+      await waitingOne(person, chat.chat.id);
+      await revokedAs(admin, readA);
+      // Its object restarts, and its guard stops the run as it is set up
+      // again: what it read from A is no longer its to read.
+      await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+      await settledUnheld(chat);
+      const [turn] = await turnRecordsOf(chat.chat.id, 1);
+      const next = await chat.ask("Did Ben get it?");
+
+      expect({
+        outcome: asked.outcome,
+        code: turn?.code,
+        waiting: await heldIds(person),
+        answer: next.answer,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        outcome: "waiting",
+        code: "history_revoked",
+        waiting: [],
+        answer: "Answered.",
+        sent: 0,
+      });
+    });
   }
 );

@@ -97,11 +97,35 @@ const tellChat = async (
 };
 
 /**
+ * Refuses the held action `held` of a chat for `userId` while the chat
+ * can't say the run that held it read nothing the chat may no longer
+ * read, and declines it once it says it did (`ConversationObject.heldChecked`).
+ */
+const heldChecked = async (
+  env: Env,
+  held: PendingAction,
+  userId: string
+): Promise<void> => {
+  if (held.context.type !== "chat") {
+    return;
+  }
+  const { workspaceId, chatId } = held.context;
+  await callObject(async () => {
+    await conversation(env, { workspaceId, chatId }).heldChecked(
+      userId,
+      held.id
+    );
+  });
+};
+
+/**
  * Runs the held action connect found (`held`) for `identity`, its person,
  * with the input they were shown (`request.inputHash`): refused like any
  * call once the App's or agent's permission is gone, its context is
  * gone, or the person has left, and the action keeps waiting
- * (unless its binding is stale). What `confirmPendingAction` runs.
+ * (unless its binding is stale). A chat's is refused, and declined, once
+ * the run that held it read what the chat may no longer read
+ * (`heldChecked`). What `confirmPendingAction` runs.
  */
 export const confirmHeld = async (
   env: Env,
@@ -115,6 +139,7 @@ export const confirmHeld = async (
   }
 ): Promise<ConnectResult> => {
   const { person } = request;
+  await heldChecked(env, held, identity.userId);
   let capability: string;
   try {
     // A binding connect can no longer read is refused, never skipped.
