@@ -10,7 +10,8 @@
  * place whatever the sync's code sends (test/declared-syncs.test.ts), and
  * a sync of Brain items whose content connect holds to the items asked for,
  * and one whose details it holds to the items of the page
- * (test/sync-details.test.ts).
+ * (test/sync-details.test.ts); and a sync that reads on from its change
+ * feed's token and starts over when the app answers that the token is gone.
  */
 import {
   auth,
@@ -271,6 +272,12 @@ const noteText = async (
       returns: NoteText,
     });
   }
+  if (id === "summed" || id === "oversummed") {
+    return await api.get("/pipelines/{pipeline}/notes/{item}/summary", {
+      path: { pipeline: place, item: id === "summed" ? id : "secret" },
+      returns: NoteText,
+    });
+  }
   if (id.startsWith("file-")) {
     return await api.get("/notes/{item}/file", {
       path: { item: id },
@@ -406,7 +413,12 @@ export default defineConnector({
       readOnly: true,
       reach: "company",
       resource: "pipeline",
-      routes: ["GET /pipelines/{pipeline}/deals"],
+      // Its notes' summaries too: a content read of the pipeline's notes
+      // may send them, `{item}` bound to the notes it reads.
+      routes: [
+        "GET /pipelines/{pipeline}/deals",
+        "GET /pipelines/{pipeline}/notes/{item}/summary",
+      ],
       args: { pipeline: v.string().segment(), ...listArgs },
       returns: page(Deal),
       handler: async ({ pipeline, ...query }, api) => {
@@ -496,6 +508,37 @@ export default defineConnector({
         return { records, checkpoint: "probed", hasMore: false };
       },
     }),
+    // A pipeline's change feed, read on from the token the app answered
+    // last. The app answers 410 for a token it has forgotten: the sync
+    // starts over then, and fails on any other answer
+    // (test/declared-syncs.test.ts).
+    "pipeline.feed": sync({
+      description: "A pipeline's changes, read on from its feed's token",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: v.object({ id: v.string() }),
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        if (mode === "listing") {
+          return { records: [], checkpoint: "first", hasMore: false };
+        }
+        try {
+          const { token } = await api.get("/pipelines/{pipeline}/changes", {
+            path: { pipeline: place },
+            query: { token: checkpoint ?? undefined },
+            returns: v.object({ token: v.string() }),
+          });
+          return { records: [], checkpoint: token, hasMore: false };
+        } catch (error) {
+          if (error instanceof ToolError && error.details?.code === "gone") {
+            throw new ToolError("The pipeline's changes from there are gone", {
+              code: "restart",
+            });
+          }
+          throw error;
+        }
+      },
+    }),
     // A pipeline's notes, as the Brain's items, and their attachments,
     // `<note>/<attachment>`: content read by item in the pipeline, as a
     // file the app redirects to its storage for, or as an attachment by
@@ -505,8 +548,10 @@ export default defineConnector({
     // and an attachment `crossed`, under its own note, the attachment the
     // next ID asked for names. A note's part, `<note>:<part>`, is
     // downloaded by the ID its note gives it on that read (`download`, the
-    // free parameter), `elsewhere` under a note nobody asked for; and
-    // `odd;one`, an ID no shape splits, reads an attachment of note n1.
+    // free parameter), `elsewhere` under a note nobody asked for;
+    // `odd;one`, an ID no shape splits, reads an attachment of note n1;
+    // and `summed` its summary through the read action's own route,
+    // `oversummed` the summary of `secret` there.
     "pipeline.notes": sync({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",

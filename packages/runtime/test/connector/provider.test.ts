@@ -173,7 +173,7 @@ describe("a provider's failed answer", () => {
 
   it("says a write a server error answered is of unknown outcome, and one it refused failed", async () => {
     const outcomes = await Promise.all(
-      [500, 502, 504, 400, 404, 409].map(async (status) => {
+      [500, 502, 504, 400, 404, 410, 409].map(async (status) => {
         answers(errorBody("somethingWrong", status));
         const { code, notPerformed, outcomeUnknown } = await failureOf("PATCH");
         return { status, code, notPerformed, outcomeUnknown };
@@ -211,6 +211,12 @@ describe("a provider's failed answer", () => {
         outcomeUnknown: false,
       },
       {
+        status: 410,
+        code: "gone",
+        notPerformed: false,
+        outcomeUnknown: false,
+      },
+      {
         status: 409,
         code: "invalid",
         notPerformed: false,
@@ -232,7 +238,7 @@ describe("a provider's failed answer", () => {
 
   it("gets a code by its status, naming the provider's code but never its message", async () => {
     const outcomes = await Promise.all(
-      [401, 404, 400, 409, 422, 500].map(async (status) => {
+      [401, 404, 410, 400, 409, 422, 500].map(async (status) => {
         answers(errorBody("somethingWrong", status));
         const { code, message, notPerformed } = await failureOf();
         return { status, code, message, notPerformed };
@@ -249,6 +255,12 @@ describe("a provider's failed answer", () => {
         status: 404,
         code: "not_found",
         message: "Example has no such item (somethingWrong)",
+        notPerformed: false,
+      },
+      {
+        status: 410,
+        code: "gone",
+        message: "Example no longer has this item (somethingWrong)",
         notPerformed: false,
       },
       {
