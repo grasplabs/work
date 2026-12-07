@@ -75,6 +75,7 @@ import {
   brainSyncDisconnects,
   brainSyncItems,
   brainSyncPicks,
+  brainSyncSequences,
   brainSyncSources,
   connectionAudiences,
   connectionBrainErasures,
@@ -1787,16 +1788,41 @@ const replayedSteps = async (
 };
 
 /**
+ * Keeps `page`'s sequence as the last applied of its source, fenced by
+ * the lease `write` holds (`brainSyncSequences`): never lowered.
+ */
+const sequenceWrite = (
+  write: Writes,
+  page: { connectionId: string; feed: string; place: string; sequence: number }
+) =>
+  write
+    .insert(
+      brainSyncSequences,
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${page.sequence}`
+    )
+    .onConflictDoUpdate({
+      target: [
+        brainSyncSequences.connectionId,
+        brainSyncSequences.feed,
+        brainSyncSequences.place,
+      ],
+      set: { sequence: page.sequence },
+      setWhere: sql`${brainSyncSequences.sequence} < ${page.sequence}`,
+    });
+
+/**
  * The end of every page's apply: the source's row as `moved` says (where
  * its next page reads on from), its counters reset, its lease given up,
- * in one batch with what the page fetched (`fetched`, a catch-up's) and
- * the page's one event, if it did anything.
+ * in one batch with what else marks the page done (`fetched`: what a
+ * catch-up fetched, or the sequence of a declared sync's page), written
+ * while the lease that fences it is still this read's, and the page's one
+ * event, if it did anything.
  */
 const settle = async (
   applying: Applying,
   page: Applicable,
   cursorMoved: Partial<typeof brainSyncSources.$inferInsert>,
-  fetched?: ReturnType<Writes["delete"]>
+  fetched?: ReturnType<Writes["delete"]> | ReturnType<typeof sequenceWrite>
 ): Promise<void> => {
   const { env, db, write, outbox, budget, source, counts } = applying;
   const now = Date.now();
@@ -2371,7 +2397,7 @@ const sourceStatement = (
 ) =>
   insert(
     brainSyncSources,
-    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL, 0, NULL`,
+    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL, 0`,
     of.personId === null
       ? sql`NOT ${closed(of.connectionId)}`
       : sql`NOT ${closed(of.connectionId)} AND NOT ${erasureBegan(of.personId)}`
@@ -2664,7 +2690,7 @@ export const hideUnpickedPlaces = async (
       .update(brainSyncSources)
       .set({ dropped: true, leaseId: null, leaseUntil: null })
       .where(
-        sql`${brainSyncSources.connectionId} = ${connectionId} AND ${brainSyncSources.feed} = ${feed} AND ${brainSyncSources.sequence} IS NOT NULL AND ${brainSyncSources.dropped} = 0
+        sql`${brainSyncSources.connectionId} = ${connectionId} AND ${brainSyncSources.feed} = ${feed} AND ${brainSyncSources.kind} IS NULL AND ${brainSyncSources.dropped} = 0
           AND ${brainSyncSources.place} NOT IN (SELECT value FROM json_each(${kept})) AND ${newest}`
       ),
     ...droppedExcept(
@@ -2718,7 +2744,7 @@ const dropErasedPlaces = async (
     .update(brainSyncSources)
     .set({ dropped: true, leaseId: null, leaseUntil: null })
     .where(
-      sql`${brainSyncSources.sequence} IS NOT NULL AND ${brainSyncSources.personId} IS NULL AND ${brainSyncSources.dropped} = 0
+      sql`${brainSyncSources.kind} IS NULL AND ${brainSyncSources.personId} IS NULL AND ${brainSyncSources.dropped} = 0
         AND EXISTS (SELECT 1 FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${brainSyncSources.connectionId} AND ${connectionBrainErasures.erasing} = 1)`
     );
 };
@@ -2864,6 +2890,10 @@ const eraseDroppedPlace = async (
       brainSyncCatchUps,
       sql`${brainSyncCatchUps.connectionId} = ${source.connectionId} AND ${brainSyncCatchUps.feed} = ${source.feed} AND ${brainSyncCatchUps.place} = ${source.place}`
     ),
+    write.delete(
+      brainSyncSequences,
+      sql`${brainSyncSequences.connectionId} = ${source.connectionId} AND ${brainSyncSequences.feed} = ${source.feed} AND ${brainSyncSequences.place} = ${source.place}`
+    ),
     write.delete(brainSyncSources, sourceRowOf(source, source.place)),
   ]);
 };
@@ -2942,7 +2972,7 @@ const claimNext = async (
         WHERE (due.due_at <= ${now} OR due.relist_at <= ${now})
           AND due.dropped = 0
           -- Never a declared sync's: connect reads it (\`applyBrainPages\`).
-          AND due.sequence IS NULL
+          AND due.kind IS NOT NULL
           AND (due.lease_until IS NULL OR due.lease_until <= ${now})
           AND NOT ${closed(sql`due.connection_id`)}
           AND (due.person_id IS NOT NULL OR (${audienced(sql`due.connection_id`)}))
@@ -3034,6 +3064,9 @@ export const closeSyncOfDisconnect = async (
     db
       .delete(brainSyncPicks)
       .where(eq(brainSyncPicks.connectionId, connectionId)),
+    db
+      .delete(brainSyncSequences)
+      .where(eq(brainSyncSequences.connectionId, connectionId)),
   ]);
 };
 
@@ -3428,7 +3461,7 @@ const takeBrainSource = async (
     .update(brainSyncSources)
     .set({ leaseId, leaseUntil: new Date(now + leaseMs) })
     .where(
-      sql`${brainSourceOf(page)} AND ${brainSyncSources.sequence} IS NOT NULL AND ${brainSyncSources.dropped} = 0
+      sql`${brainSourceOf(page)} AND ${brainSyncSources.kind} IS NULL AND ${brainSyncSources.dropped} = 0
         AND (${brainSyncSources.leaseUntil} IS NULL OR ${brainSyncSources.leaseUntil} <= ${now})
         AND NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}`
     )
@@ -3458,7 +3491,7 @@ const addBrainSource = async (
   await db
     .insert(brainSyncSources)
     .select(
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0, 0
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
         WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}
           AND EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
             WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND picked.value = ${page.place})`
@@ -3572,7 +3605,14 @@ const applyBrainPage = async (
     stepped: new Set(),
     replay: source.added + source.changed + source.removed > 0,
   };
-  if (page.sequence <= (source.sequence ?? 0)) {
+  spend(budget, 1);
+  const [applied] = await db
+    .select({ sequence: brainSyncSequences.sequence })
+    .from(brainSyncSequences)
+    .where(
+      sql`${brainSyncSequences.connectionId} = ${page.connectionId} AND ${brainSyncSequences.feed} = ${page.feed} AND ${brainSyncSequences.place} = ${page.place}`
+    );
+  if (page.sequence <= (applied?.sequence ?? 0)) {
     await write.update(
       brainSyncSources,
       { leaseId: null, leaseUntil: null },
@@ -3584,11 +3624,11 @@ const applyBrainPage = async (
   if (source.leavesOwed) {
     await finishHeldRemovals(applying);
   }
-  // The listing the cut-over opened (the migration that moved the place
-  // here) ends with connect's first listing's last page, or, if that
-  // page told nothing and so was never sent, with the first page after
-  // it. Whether it named anything is read before a page of changes names
-  // more.
+  // The listing the cut-over opened (migration 0331, which moved the
+  // place here) ends with connect's first listing of the place, whose
+  // last page connect always tells, a part of no records if need be: no
+  // later page of another stream comes before it. Whether it named
+  // anything is read before such a page names more.
   const listingEnds =
     source.listingOpen && (page.stream !== "listing" || !page.more);
   const listedFirst =
@@ -3624,10 +3664,12 @@ const applyBrainPage = async (
   if (listingEnds && (listedFirst ?? (await listedAny(applying)))) {
     await sweep(applying);
   }
-  await settle(applying, applicable, {
-    sequence: page.sequence,
-    listingOpen: source.listingOpen && !listingEnds,
-  });
+  await settle(
+    applying,
+    applicable,
+    { listingOpen: source.listingOpen && !listingEnds },
+    sequenceWrite(write, page)
+  );
   return true;
 };
 

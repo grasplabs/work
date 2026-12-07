@@ -1,3 +1,4 @@
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import {
@@ -11,14 +12,18 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { completeOwedErasures } from "../src/shared-reads.ts";
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-next-leaks-harness.ts";
 import {
+  claimStatement,
   connectSharedLibraries,
   finds,
   idp,
   later,
   markerOf,
+  overlappingRun,
   ownSourcesOnly,
   parkWorkerSources,
   pollMs,
@@ -29,13 +34,14 @@ import {
   syncOn,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { sharePointListedAt } from "./sharepoint-libraries-fake.ts";
 import type {
   LibraryEntry,
   SharePointWorld,
 } from "./sharepoint-libraries-fake.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -74,20 +80,87 @@ const pick = async (
 };
 
 /**
- * Runs the sync until what the libraries hold now is read: core's clock a
- * poll on each time, and connect's own sources due as its minute passes.
+ * One run of the sync on `given`, as core's clock runs it a poll after the
+ * last, with connect's own sources of `connectionId` due as its minute
+ * passes.
  */
+const runOnce = async (
+  connectionId: string,
+  given: Env = env
+): Promise<void> => {
+  await connectDb()
+    .prepare("UPDATE event_sources SET poll_at = 0 WHERE connection_id = ?")
+    .bind(connectionId)
+    .run();
+  later(pollMs);
+  await syncOn(given);
+};
+
+/** Runs the sync until what the libraries hold now is read. */
 const settle = async (connectionId: string): Promise<void> => {
   for (let run = 0; run < 4; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
-    await connectDb()
-      .prepare("UPDATE event_sources SET poll_at = 0 WHERE connection_id = ?")
-      .bind(connectionId)
-      .run();
-    later(pollMs);
-    // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
-    await syncOn(env);
+    await runOnce(connectionId);
   }
+};
+
+/** Connect's calls the sync makes, as a test may answer them instead. */
+interface ConnectCalls {
+  takeBrainPages: () => Promise<OutboxedConnectorEvent[]>;
+  ackBrainPages: (request: unknown) => Promise<void>;
+}
+
+/** Core's env with connect's calls `calls` names answered by them, the rest by connect. */
+const connectWith = (calls: Partial<ConnectCalls>): Env => {
+  const connect = new Proxy(env.CONNECT, {
+    get: (target, key) => {
+      const call: unknown =
+        typeof key === "string" ? Reflect.get(calls, key) : undefined;
+      if (call !== undefined) {
+        return call;
+      }
+      const value: unknown = Reflect.get(target, key);
+      // An RPC stub's method, called on the stub: never its `bind`, which
+      // the stub would take for a method of connect's.
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  return { ...env, CONNECT: connect };
+};
+
+/**
+ * Core's env whose next take of the Brain's pages that holds one of
+ * `connectionId`'s runs `meanwhile` before core applies what it took: a
+ * page connect read before what `meanwhile` does, landing after it.
+ */
+const lateAfter = (
+  connectionId: string,
+  meanwhile: () => Promise<void>
+): Env => {
+  let ran = false;
+  return connectWith({
+    takeBrainPages: async () => {
+      const taken = await env.CONNECT.takeBrainPages();
+      if (!ran && taken.some(({ event }) => event.includes(connectionId))) {
+        ran = true;
+        // The admin acts now, not at the run's clock.
+        vi.useRealTimers();
+        await meanwhile();
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      }
+      return taken;
+    },
+  });
+};
+
+/** The counts of each page the sync applied of `connectionId`, in order. */
+const appliedOf = async (connectionId: string) => {
+  const events = await syncEvents(connectionId);
+  return events
+    .filter(({ action }) => action === "brain.sync.applied")
+    .map(({ detail }) => detail);
 };
 
 /** What the sync holds of `connectionId`'s files, by file. */
@@ -141,9 +214,12 @@ const asNativeKeptIt = async (): Promise<void> => {
       `INSERT INTO brain_sync_sources (${columns.join(", ")}) SELECT ${columns.map((column) => listingRow[column] ?? column).join(", ")} FROM brain_sync_sources WHERE feed = ? GROUP BY connection_id`
     ).bind(feed),
     env.DB.prepare(
-      "UPDATE brain_sync_sources SET sequence = NULL, kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0 WHERE feed = ? AND place <> ':places'"
+      "UPDATE brain_sync_sources SET kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0 WHERE feed = ? AND place <> ':places'"
     ).bind(feed),
     env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(feed),
+    env.DB.prepare("DELETE FROM brain_sync_sequences WHERE feed = ?").bind(
+      feed
+    ),
   ]);
   // Connect reads for the Brain only what core names: naming none stops
   // its sources and erases their indexes, as at the cut-over, where the
@@ -151,14 +227,17 @@ const asNativeKeptIt = async (): Promise<void> => {
   await env.CONNECT.syncBrainSources([]);
 };
 
-/** Runs the statements of core's migration 0330 that move the libraries' rows. */
+/**
+ * Runs core's migration that moves the libraries' rows to connect's sync
+ * (`*_libraries_cut_over.sql`), as the tests applied it.
+ */
 const cutOver = async (): Promise<void> => {
   const migrations = z
     .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
     .parse(testBinding("CORE_MIGRATIONS"));
-  const moving = (
-    migrations.find(({ name }) => name.startsWith("0330_"))?.queries ?? []
-  ).filter((query) => query.includes("'libraries'"));
+  const moving =
+    migrations.find(({ name }) => name.endsWith("_libraries_cut_over.sql"))
+      ?.queries ?? [];
   expect(moving.length).toBeGreaterThan(0);
   await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
@@ -222,6 +301,83 @@ const worldOf = (
     contents,
   };
 };
+
+/**
+ * An admin's shared connection with one library, `docs`, picked, holding
+ * a plan and notes, read by `member`'s team: not read yet.
+ */
+const pickedLibrary = async () => {
+  const [admin, member] = await Promise.all([
+    signedInApi(idp, "admin"),
+    signedInApi(idp, "user"),
+  ]);
+  const teamId = await newTeam(member.userId);
+  const docs = `b!docs-${unique()}`;
+  const [plan, notes] = [markerOf(), markerOf()];
+  const [planId, notesId] = [`plan-${unique()}`, `notes-${unique()}`];
+  const [planText, notesText] = [`The plan: ${plan}`, `The notes: ${notes}`];
+  const contents = { [planId]: planText, [notesId]: notesText };
+  const files = [
+    fileIn(docs, planId, planText),
+    fileIn(docs, notesId, notesText),
+  ];
+  const { connectionId, subject } = await connectSharedLibraries(
+    admin,
+    worldOf({ [docs]: files }, contents)
+  );
+  await chooseAudience(admin.api, connectionId, { kind: "team", teamId });
+  await pick(admin, connectionId, [docs]);
+  return {
+    admin,
+    member,
+    teamId,
+    docs,
+    plan,
+    notes,
+    planId,
+    notesId,
+    contents,
+    files,
+    connectionId,
+    subject,
+  };
+};
+
+type PickedLibrary = Awaited<ReturnType<typeof pickedLibrary>>;
+
+/** `library`'s notes changed at the source, in its delta from `t1`: what they now hold. */
+const notesChanged = async (library: PickedLibrary): Promise<string> => {
+  const changed = markerOf();
+  const text = `The notes, again: ${changed}`;
+  const world = worldOf(
+    { [library.docs]: library.files },
+    { ...library.contents, [library.notesId]: text }
+  );
+  const pages = world.feeds[library.docs] ?? {};
+  pages.t1 = {
+    entries: [fileIn(library.docs, library.notesId, text, 2)],
+    end: "t2",
+  };
+  pages.t2 = { entries: [], end: "t2" };
+  await sharePointHolds(library.subject, world);
+  return changed;
+};
+
+/** Whether `library`'s member finds each of `markers`. */
+const foundBy = async (
+  library: PickedLibrary,
+  markers: Record<string, string>
+): Promise<Record<string, boolean>> =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(markers).map(
+        async ([name, marker]): Promise<[string, boolean]> => [
+          name,
+          await finds(library.member.userId, marker),
+        ]
+      )
+    )
+  );
 
 describe("a shared connection's picked SharePoint libraries in the Brain", () => {
   beforeAll(parkWorkerSources, setUpTime.timeout);
@@ -446,9 +602,14 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       const told = await syncEvents(connectionId);
 
       // The deployment before the cut-over, the old file deleted from the
-      // library after the native sync last read it.
+      // library after the native sync last read it. Connect's first
+      // listing ends on a page of nothing, which it still tells.
       await asNativeKeptIt();
-      await sharePointHolds(subject, worldOf({ [docs]: files }, contents));
+      const cutWorld = worldOf({ [docs]: files }, contents);
+      const docsFeed = cutWorld.feeds[docs] ?? {};
+      docsFeed[""] = { entries: [rootOf(docs), ...files], next: "rest" };
+      docsFeed.rest = { entries: [], end: "t1" };
+      await sharePointHolds(subject, cutWorld);
       await cutOver();
       await settle(connectionId);
 
@@ -492,6 +653,281 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
             },
           ],
         },
+      });
+    }
+  );
+
+  it(
+    "applies a page taken again after a run stopped before its ack without changing anything, and reads on once it is acked",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, plan, notes } = library;
+      const stopped = connectWith({
+        ackBrainPages: async () => {
+          await Promise.reject(new Error("The run stopped before its ack"));
+        },
+      });
+      const stoppedRuns = [
+        await outcome(runOnce(connectionId, stopped)),
+        await outcome(runOnce(connectionId, stopped)),
+      ];
+      const atStop = await versionsOf(connectionId);
+      await settle(connectionId);
+      const taken = await versionsOf(connectionId);
+      const changed = await notesChanged(library);
+      await settle(connectionId);
+
+      expect({
+        stoppedRuns: stoppedRuns.map((run) => run === "ok"),
+        atStop: atStop.length,
+        sameAfterTakenAgain: taken,
+        found: await foundBy(library, { plan, notes, changed }),
+        applied: await appliedOf(connectionId),
+      }).toStrictEqual({
+        stoppedRuns: [false, false],
+        atStop: 2,
+        sameAfterTakenAgain: atStop,
+        found: { plan: true, notes: false, changed: true },
+        applied: [
+          { feed, added: 2, changed: 0, removed: 0, skipped: 0 },
+          { feed, added: 0, changed: 1, removed: 0, skipped: 0 },
+        ],
+      });
+    }
+  );
+
+  it(
+    "changes nothing for a page older than one applied, taken again late",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, notes } = library;
+      const kept: OutboxedConnectorEvent[] = [];
+      await runOnce(
+        connectionId,
+        connectWith({
+          takeBrainPages: async () => {
+            const taken = await env.CONNECT.takeBrainPages();
+            kept.push(
+              ...taken.filter(({ event }) => event.includes(connectionId))
+            );
+            return taken;
+          },
+        })
+      );
+      await settle(connectionId);
+      const changed = await notesChanged(library);
+      await settle(connectionId);
+      const before = await versionsOf(connectionId);
+      // The listing's page again, after the change that followed it.
+      await runOnce(
+        connectionId,
+        connectWith({
+          takeBrainPages: async () => [
+            ...kept,
+            ...(await env.CONNECT.takeBrainPages()),
+          ],
+        })
+      );
+
+      expect({
+        kept: kept.length > 0,
+        held: await versionsOf(connectionId),
+        found: await foundBy(library, { notes, changed }),
+        applied: await appliedOf(connectionId),
+      }).toStrictEqual({
+        kept: true,
+        held: before,
+        found: { notes: false, changed: true },
+        applied: [
+          { feed, added: 2, changed: 0, removed: 0, skipped: 0 },
+          { feed, added: 0, changed: 1, removed: 0, skipped: 0 },
+        ],
+      });
+    }
+  );
+
+  it(
+    "applies each page once when another run takes it while one applies it",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, plan, notes } = library;
+      await runOnce(
+        connectionId,
+        interleaving(
+          { pattern: claimStatement, bound: connectionId },
+          overlappingRun
+        )
+      );
+      await settle(connectionId);
+      const held = await heldOf(connectionId);
+
+      expect({
+        found: await foundBy(library, { plan, notes }),
+        held: held.map(({ generation, store }) => ({ generation, store })),
+        applied: await appliedOf(connectionId),
+      }).toStrictEqual({
+        found: { plan: true, notes: true },
+        held: [
+          { generation: 1, store: "shared" },
+          { generation: 1, store: "shared" },
+        ],
+        applied: [{ feed, added: 2, changed: 0, removed: 0, skipped: 0 }],
+      });
+    }
+  );
+
+  it(
+    "erases an un-picked library, and a page read before the un-pick never brings any of it back",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { admin, connectionId, plan, notes } = library;
+      await settle(connectionId);
+      const before = await foundBy(library, { plan, notes });
+      const changed = await notesChanged(library);
+      await runOnce(
+        connectionId,
+        lateAfter(connectionId, async () => {
+          await pick(admin, connectionId, []);
+        })
+      );
+      await settle(connectionId);
+      const held = await heldOf(connectionId);
+
+      expect({
+        before,
+        after: await foundBy(library, { plan, notes, changed }),
+        held: held.filter(({ store }) => store !== null),
+        sources: await env.DB.prepare(
+          "SELECT count(*) AS count FROM brain_sync_sources WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first("count"),
+      }).toStrictEqual({
+        before: { plan: true, notes: true },
+        after: { plan: false, notes: false, changed: false },
+        held: [],
+        sources: 0,
+      });
+    }
+  );
+
+  it(
+    "erases what a library synced when an admin erases what the Brain kept, a late page brings none of it back, and the next audience has it read again from nothing",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { admin, connectionId, teamId, plan, notes } = library;
+      await settle(connectionId);
+      const before = await foundBy(library, { plan, notes });
+      const changed = await notesChanged(library);
+      await runOnce(
+        connectionId,
+        lateAfter(connectionId, async () => {
+          await admin.api.connections.eraseBrainReads(connectionId);
+        })
+      );
+      await settle(connectionId);
+      await completeOwedErasures(env);
+      await settle(connectionId);
+      await completeOwedErasures(env);
+      const erased = await foundBy(library, { plan, notes, changed });
+      await chooseAudience(admin.api, connectionId, { kind: "team", teamId });
+      await settle(connectionId);
+
+      expect({
+        before,
+        erased,
+        readAgain: await foundBy(library, { plan, notes, changed }),
+      }).toStrictEqual({
+        before: { plan: true, notes: true },
+        erased: { plan: false, notes: false, changed: false },
+        readAgain: { plan: true, notes: false, changed: true },
+      });
+    }
+  );
+
+  it(
+    "erases what a library synced when its connection is disconnected, and a late page brings none of it back",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { admin, connectionId, plan, notes } = library;
+      await settle(connectionId);
+      const before = await foundBy(library, { plan, notes });
+      const changed = await notesChanged(library);
+      await runOnce(
+        connectionId,
+        lateAfter(connectionId, async () => {
+          await admin.api.connections.disconnect(connectionId);
+          await drainAuditOutboxes(env);
+        })
+      );
+      await settle(connectionId);
+
+      expect({
+        before,
+        after: await foundBy(library, { plan, notes, changed }),
+        held: await heldOf(connectionId),
+        closed: await env.DB.prepare(
+          "SELECT erasing, erased FROM brain_sync_disconnects WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first(),
+      }).toStrictEqual({
+        before: { plan: true, notes: true },
+        after: { plan: false, notes: false, changed: false },
+        held: [],
+        // Both files erased.
+        closed: { erasing: 0, erased: 2 },
+      });
+    }
+  );
+
+  it(
+    "keeps what a relist of the library finds unchanged, taking out only what connect says the relist didn't see",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, docs, files, planId, plan, notes } = library;
+      await settle(connectionId);
+      const before = await versionsOf(connectionId);
+      // The library's delta link no longer answers (410), so connect lists
+      // it again from the start over the index it keeps; the notes went
+      // meanwhile, and the listing ends on a page of nothing.
+      const [planFile] = files;
+      await sharePointHolds(library.subject, {
+        ...worldOf({ [docs]: files }, library.contents),
+        feeds: {
+          [docs]: {
+            "": {
+              entries: [rootOf(docs), ...(planFile ? [planFile] : [])],
+              next: "rest",
+            },
+            rest: { entries: [], end: "t2" },
+            latest: { entries: [], end: "t2" },
+            [sharePointListedAt]: { entries: [], end: "t2" },
+            t2: { entries: [], end: "t2" },
+          },
+        },
+      });
+      await settle(connectionId);
+      const after = await versionsOf(connectionId);
+
+      expect({
+        plan: after.find(({ itemId }) => itemId === planId),
+        found: await foundBy(library, { plan, notes }),
+        applied: await appliedOf(connectionId),
+      }).toStrictEqual({
+        plan: before.find(({ itemId }) => itemId === planId),
+        found: { plan: true, notes: false },
+        applied: [
+          { feed, added: 2, changed: 0, removed: 0, skipped: 0 },
+          { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
+        ],
       });
     }
   );

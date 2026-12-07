@@ -2820,10 +2820,10 @@ export const connectionBrainErasures = sqliteTable(
  *
  * A source of a connector's declared sync of Brain items (brain-sync.ts
  * `applyBrainPages`) is read by connect, which keeps where it stands:
- * here it has no cursor, is never due, and keeps the sequence of the
- * last of its pages core applied (`sequence`, null for a native sync's),
- * by which a page older than one applied is dropped; and no kind, as
- * each of its items says its own (`kind` null). Its listing is open
+ * here it has no cursor, is never due, and no kind, as each of its items
+ * says its own (`kind` null, which no native sync's source has); the
+ * sequence of the last of its pages core applied is kept beside it
+ * (`brainSyncSequences`). Its listing is open
  * (`listingOpen`) only from the cut-over that moved its place from a
  * native sync until connect's first listing of it ends.
  */
@@ -2860,7 +2860,6 @@ export const brainSyncSources = sqliteTable(
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
     throttled: integer().notNull().default(0),
-    sequence: integer(),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
@@ -2975,6 +2974,26 @@ export const brainSyncPicks = sqliteTable(
     places: text().notNull(),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.feed] })]
+);
+
+/**
+ * The sequence of the last page core applied of each source of a declared
+ * sync (brain-sync.ts `applyBrainPage`), by its place's row in
+ * `brainSyncSources`, written in the batch that ends the page and gone
+ * with that row: a page of that sequence or older changes nothing. None
+ * before the first page is applied.
+ */
+export const brainSyncSequences = sqliteTable(
+  "brain_sync_sequences",
+  {
+    connectionId: text("connection_id").notNull(),
+    feed: text().notNull(),
+    place: text().notNull(),
+    sequence: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
+  ]
 );
 
 /**

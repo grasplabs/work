@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5527872b-0698-4340-b077-d38adb0cb2b0",
+  "id": "36a91e12-ca8e-4118-9400-f6cb839b091f",
   "prevId": "76c3a56b-421b-4b7e-b1aa-eadfd4d5c4bd",
   "tables": {
     "access_revocations": {
@@ -3776,6 +3776,53 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "brain_sync_sequences": {
+      "name": "brain_sync_sequences",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "feed": {
+          "name": "feed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "place": {
+          "name": "place",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "brain_sync_sequences_connection_id_feed_place_pk": {
+          "columns": [
+            "connection_id",
+            "feed",
+            "place"
+          ],
+          "name": "brain_sync_sequences_connection_id_feed_place_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "brain_sync_sources": {
       "name": "brain_sync_sources",
       "columns": {
@@ -3989,13 +4036,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
