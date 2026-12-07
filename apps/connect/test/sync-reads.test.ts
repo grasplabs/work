@@ -4699,6 +4699,8 @@ describe("a sync connect reads where a listener names it", () => {
       await exports.default.ackConnectorEvents({
         done: [],
         failed: [],
+        triggered: [],
+        expired: [],
         rejected: taken.map((event) => event.id),
       });
       later();

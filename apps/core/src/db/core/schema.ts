@@ -4006,8 +4006,12 @@ export const keptEvents = sqliteTable(
  * taken kept, and when it was handed to the run (`handed_at`), so a take
  * that was handed is never let go for a later wait of the run. Until it
  * is handed, only its holder hands it or lets it go (`holder`, while
- * `held_until` is ahead). Deleted with its event, or past a day for one
- * never kept.
+ * `held_until` is ahead), and once it was sent to the run (`sent_at`),
+ * which may then have it, no other event's hand-off deletes it. What
+ * makes a wait take one event is its run's object, not this table
+ * (event-waits.ts `handed`): this saves hand-offs that would come to
+ * nothing and routes kept events. Deleted with its event while nobody
+ * holds it and its wait is gone, or past a day once its event is.
  */
 export const keptEventTakes = sqliteTable(
   "kept_event_takes",
@@ -4021,6 +4025,8 @@ export const keptEventTakes = sqliteTable(
     holder: text(),
     /** Until when its holder holds it; null once the holder is done with it. */
     heldUntil: timestamp("held_until"),
+    /** When a hand-off first sent it to its run's inbox: its run may have it from then on. */
+    sentAt: timestamp("sent_at"),
   },
   (table) => [
     primaryKey({ columns: [table.eventId, table.runId] }),

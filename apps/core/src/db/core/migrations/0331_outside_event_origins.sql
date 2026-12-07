@@ -47,6 +47,7 @@ ALTER TABLE `kept_event_takes` ADD `handed_at` integer;--> statement-breakpoint
 UPDATE `kept_event_takes` SET `handed_at` = `taken_at`;--> statement-breakpoint
 ALTER TABLE `kept_event_takes` ADD `holder` text;--> statement-breakpoint
 ALTER TABLE `kept_event_takes` ADD `held_until` integer;--> statement-breakpoint
+ALTER TABLE `kept_event_takes` ADD `sent_at` integer;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `event_listen` text;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_by` text;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_at` integer;

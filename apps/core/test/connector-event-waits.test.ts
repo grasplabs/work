@@ -1121,12 +1121,25 @@ describe("waits on a connection's events", () => {
         await took.promise;
       }
     );
-    await reachesWait(mailing, runId, "conv-1", "awaitMail", registering);
+    // The claim meets the delivery's take held: its step is tried again.
+    const entering = await outcomeOf(
+      reachesWait(mailing, runId, "conv-1", "awaitMail", registering)
+    );
     claimed.resolve(null);
     const settled = await delivering;
+    const again = await outcomeOf(
+      reachesWait(mailing, runId, "conv-1", "awaitMail")
+    );
 
-    expect({ settled, inbox: await inboxOf(runId) }).toStrictEqual({
+    expect({
+      entering,
+      settled,
+      again,
+      inbox: await inboxOf(runId),
+    }).toStrictEqual({
+      entering: "failed",
       settled: "done",
+      again: "fulfilled",
       inbox: ["conv-1"],
     });
   });
@@ -1628,7 +1641,16 @@ describe("a personal connection's kept events", () => {
     const owner = await person("admin");
     const mailing = await personalMail(owner);
     const runId = await waitingRun(mailing, "conv-1");
-    const event = mail(mailing.connectionId, "conv-1", { owner: owner.userId });
+    const titled = (subject: string) =>
+      mail(mailing.connectionId, "conv-1", {
+        owner: owner.userId,
+        payload: {
+          conversationId: "conv-1",
+          subject,
+          from: { address: "customer@outside.test" },
+        },
+      });
+    const event = titled("cut off");
     // Core dies once D1 kept it, before the owner's object did.
     const cut = interleaving(
       { pattern: /^insert into "kept_events"/u, bound: owner.userId },
@@ -1666,16 +1688,13 @@ describe("a personal connection's kept events", () => {
       },
       Date.now() + 3_600_000
     );
-    const handed = await inboxOf(runId);
-    // Its next wait takes the next mail, not the one it was handed.
+    const handed = await subjectsOf(runId);
     await reachesWait(mailing, runId, "conv-1", "awaitMailAgain");
-    await delivered(
-      mail(mailing.connectionId, "conv-1", { owner: owner.userId })
-    );
+    await delivered(titled("next"));
 
-    expect({ handed, next: await inboxOf(runId) }).toStrictEqual({
+    expect({ handed, next: await subjectsOf(runId) }).toStrictEqual({
       handed: [],
-      next: ["conv-1", "conv-1"],
+      next: ["cut off", "next"],
     });
   });
 
