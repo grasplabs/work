@@ -123,17 +123,21 @@ const confirm = async (
     inputHash = held.inputHash,
     signed = {},
     call = {},
+    via,
   }: {
     authority?: Authority;
     inputHash?: string;
     signed?: Signed;
     call?: Partial<Call>;
+    /** The chat platform it was pressed on, if not Grasp's own app. */
+    via?: string;
   } = {}
 ): Promise<ConnectResult> =>
   await exports.default.confirmAction({
     person,
     id: held.id,
     inputHash,
+    via,
     capability: await signedAs(authority, {
       connectionId: held.connectionId,
       resource: held.resource ?? undefined,
@@ -2048,6 +2052,31 @@ describe("a write held from a chat platform", () => {
       },
       // The second press finds nothing: refused as for any action gone.
     ]);
+  });
+
+  it("records a press after its day ended as made on the chat platform it was pressed on", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const held = await holdFromTeams(anna, connectionId, Date.now() + hourMs);
+    later(hourMs + 1);
+    const pressed = await outcome(confirm(anna, held, { via: "teams" }));
+    const events = await audit.events();
+    const byAnna = { type: "person", userId: anna.userId, via: "teams" };
+    expect({
+      pressed,
+      decided: events
+        .filter(
+          ({ target, action }) =>
+            target?.id === connectionId && action !== "connection.call"
+        )
+        .map(({ action, actor }) => ({ action, actor })),
+    }).toStrictEqual({
+      pressed: "connect.pending_expired",
+      decided: [
+        { action: "connection.action.expired", actor: byAnna },
+        { action: "connection.action.confirm_refused", actor: byAnna },
+      ],
+    });
   });
 
   it("is declined as expired by connect's clock once its day ended, pressed or not", async () => {

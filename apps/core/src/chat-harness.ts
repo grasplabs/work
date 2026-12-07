@@ -3257,12 +3257,11 @@ export class ChatHarness {
    */
   async #decline(held: PendingWriteRow): Promise<void> {
     const request = await this.#requestNow();
-    let declined: string | undefined;
+    let declined: boolean;
     try {
       declined =
-        request === undefined
-          ? undefined
-          : await declineInConnect(this.#env, request.scope.personId, held.id);
+        request !== undefined &&
+        (await declineInConnect(this.#env, request.scope.personId, held.id));
     } catch (error) {
       log.warn("chat.held_decline_failed", {
         chatSession: this.#name,
@@ -3270,7 +3269,7 @@ export class ChatHarness {
       });
       throw agentErrors.create("agent.held_not_cancelled");
     }
-    if (declined === undefined) {
+    if (!declined) {
       await this.#react(held.id);
       return;
     }

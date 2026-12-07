@@ -1028,7 +1028,7 @@ export default class Connect
     const { capability, person, id, inputHash, via, attachments } = parsed.data;
     const held = await heldFor(this.env, person, id, "confirm", via);
     // Its day over: declined as expired, whatever the press carries.
-    await refuseEnded(this.env, person, held);
+    await refuseEnded(this.env, person, held, via);
     const call = callOf(held);
     let claims: CapabilityClaims | undefined;
     try {

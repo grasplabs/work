@@ -947,13 +947,15 @@ export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
 /**
  * Refuses (`connect.pending_expired`) confirming the held action `row`,
  * whose day ended: it is declined as expired there and then, by its
- * person's press, with its event, and its refused confirmation recorded.
- * It runs nothing, whatever else the press carries.
+ * person's press (on chat platform `via`, if not Grasp's own app), with
+ * its event, and its refused confirmation recorded. It runs nothing,
+ * whatever else the press carries.
  */
 export const refuseEnded = async (
   env: Env,
   person: ConnectionPerson,
-  row: HeldAction
+  row: HeldAction,
+  via?: ChatPlatform
 ): Promise<void> => {
   if (!hasEnded(row)) {
     return;
@@ -962,10 +964,13 @@ export const refuseEnded = async (
   await deleteWith(
     env,
     row,
-    decisionEvent(person, "connection.action.expired", row.connectionId, {
-      ...detailOf(row),
-      reason: "expired",
-    }),
+    decisionEvent(
+      person,
+      "connection.action.expired",
+      row.connectionId,
+      { ...detailOf(row), reason: "expired" },
+      via
+    ),
     "expired"
   );
   await auditRefusedDecision(
@@ -974,7 +979,8 @@ export const refuseEnded = async (
     "confirm",
     row.id,
     "connect.pending_expired",
-    row
+    row,
+    via
   );
   throw connectErrors.create("connect.pending_expired");
 };
@@ -1069,7 +1075,7 @@ export const takeToSend = async (
     writes: [claim, db.delete(pendingActions).where(still)],
   });
   if (!recorded) {
-    await refuseEnded(env, person, row);
+    await refuseEnded(env, person, row, via);
     await auditRefusedDecision(
       env,
       person,

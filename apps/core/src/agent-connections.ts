@@ -897,8 +897,8 @@ export const heldReadOf = async (
 /**
  * Declines the held action `id` in connect for `personId`, a member, as
  * nothing waits on it any more (its person stopped, or a permission it
- * rests on went): its action, or `undefined` when it no longer waited
- * (decided, or being carried out). Through `declineUnwaited`, never
+ * rests on went): whether this declined it, false when it no longer
+ * waited (decided, or being carried out). Through `declineUnwaited`, never
  * `declineAction`: one its person decided meanwhile stays as they decided
  * it, and connect records no refusal nobody received. Throws when connect
  * can't be reached, or they are no longer a member, for whom nothing is
@@ -908,19 +908,12 @@ export const declineInConnect = async (
   env: Env,
   personId: string,
   id: string
-): Promise<string | undefined> => {
+): Promise<boolean> => {
   const decider = await memberOf(env, personId);
   if (decider === null) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  const held = await env.CONNECT.pendingAction({ person: decider.person, id });
-  if (
-    held === null ||
-    !(await env.CONNECT.declineUnwaited({ person: decider.person, id }))
-  ) {
-    return undefined;
-  }
-  return held.action;
+  return await env.CONNECT.declineUnwaited({ person: decider.person, id });
 };
 
 /**
