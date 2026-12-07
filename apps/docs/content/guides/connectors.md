@@ -1045,15 +1045,18 @@ Who may read an item is the connector's word, so the connector's own server fits
 
 `content` (only on a sync of Brain items) reads the content of items the sync listed. It is an object:
 
-- `routes`: the requests it may send besides `read`'s, GETs and HEADs on the connector's hosts. Each names `{item}`, the ID of an item asked for, the place's parameter (the tool's `resource`), or both, and no other path parameter. A sync with a place may name `{item}` alone, as on a vendor whose download path names only the file. Connect's egress binds `{item}` to the IDs asked for and the place's parameter to the sync's place, so a read can't reach another item or another place.
+- `routes`: the requests it may send besides `read`'s, GETs and HEADs on the connector's hosts. A path names no parameter but `{item}` and the place's parameter (the tool's `resource`), and on a sync with a place each names at least one of them. Connect's egress binds `{item}` to the IDs being read and the place's parameter to the sync's place. So every request a content read sends stays in the sync's place, and one on a content route that names `{item}` reaches only the items being read. A content read can also send the tool's routes and the sync's own, which reach any item in the place. On a sync without a place, a content route that names no parameter reaches its one path, with any query.
 - `redirects`: for one of its GET routes, the hosts its answer may redirect to, as `*.<host>`, as a tool's [`redirects`](#tools) are: a download whose vendor answers with a link to its storage. Connect's egress follows one such redirect itself, without the token.
-- `read({ ids, args, deadline }, api)`: answers a list of `{ id, content }`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null` where none is readable. Its `api` is held to the tool's routes, the sync's own and `routes`. It should stop taking more at `deadline` (milliseconds since the epoch).
+- `read({ ids, args, deadline }, api)`: answers a list of `{ id, content }`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null` where none is readable. Its `api` is held to the tool's routes, the sync's own and `routes`. `deadline` (milliseconds since the epoch) is 15 seconds after the read began: stop taking more then, and leave the IDs not read yet out of the answer. Connect's own bound is its 30-second timeout on a call, past which the read fails whole.
 
-Connect asks only for items the source's index holds, those the sync listed and core took: an ID it never listed is refused, before anything is sent. One read asks for at most 50 IDs, each once, as many as a page may send requests. The server keeps only the IDs asked for, each once, and their content together within 8 MiB as JSON: the first alone past that is answered with `null`, and the rest past it are left out, for the Brain to ask for again.
+Connect reads only items the source's index holds, those the sync listed and core took, and only while a trigger still listens for the source. An ID the index doesn't hold, because core hasn't taken its page yet or the item was deleted since, isn't read: connect answers it as not held, beside the content of the others. One read asks for at most 50 IDs, each once, and like any call of the connector it sends at most 50 requests: a read that sends more than one request per ID should count them and stop before it runs out. The server keeps only the IDs asked for, each once, and their content together within 8 MiB as JSON: the first alone past that is answered with `null`, and the rest past it are left out, for the Brain to ask for again.
 
 ```ts brain-items.ts
 import { brainItem, sync, toBase64, v } from "@grasp-os/sdk/connector";
 import type { Api, BrainContent } from "@grasp-os/sdk/connector";
+
+/** Every request one call of the connector may send. */
+const requestsPerCall = 50;
 
 const File = v.object({
   id: v.string(),
@@ -1068,14 +1071,20 @@ const FilesPage = v.object({
   next: v.string().nullable(),
 });
 
-/** The content of the file `id`: its text, or the file itself. */
-const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
+/**
+ * The content of the file `id`, its text or the file itself, and the
+ * requests it took.
+ */
+const contentOf = async (
+  api: Api,
+  id: string
+): Promise<{ read: BrainContent; requests: number }> => {
   const { text } = await api.get("/v1/files/{item}/text", {
     path: { item: id },
     returns: v.object({ text: v.string().nullable() }),
   });
   if (text !== null) {
-    return { id, content: { type: "text", text } };
+    return { read: { id, content: { type: "text", text } }, requests: 1 };
   }
   // The vendor answers with a redirect to its storage, which `redirects` allows.
   const bytes = await api.get("/v1/files/{item}/download", {
@@ -1083,12 +1092,15 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
     as: "bytes",
   });
   return {
-    id,
-    content: {
-      type: "file",
-      contentType: "application/octet-stream",
-      base64: toBase64(bytes),
+    read: {
+      id,
+      content: {
+        type: "file",
+        contentType: "application/octet-stream",
+        base64: toBase64(bytes),
+      },
     },
+    requests: 2,
   };
 };
 
@@ -1122,8 +1134,21 @@ export const files = sync({
   content: {
     routes: ["GET /v1/files/{item}/text", "GET /v1/files/{item}/download"],
     redirects: { "GET /v1/files/{item}/download": ["*.storage.files.example"] },
-    read: async ({ ids }, api) =>
-      await Promise.all(ids.map(async (id) => await contentOf(api, id))),
+    // One file at a time, in order, while time and requests last: a file
+    // takes up to two. The IDs left out are the Brain's to ask for again.
+    read: async ({ ids, deadline }, api) => {
+      const read: BrainContent[] = [];
+      let left = requestsPerCall;
+      for (const id of ids) {
+        if (Date.now() >= deadline || left < 2) {
+          break;
+        }
+        const each = await contentOf(api, id);
+        read.push(each.read);
+        left -= each.requests;
+      }
+      return read;
+    },
   },
 });
 ```

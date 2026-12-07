@@ -13,7 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections } from "../src/db/schema.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { someone } from "./connect.ts";
@@ -414,22 +414,37 @@ describe("a declared sync", () => {
 // A sync of Brain items' content (declared-syncs.ts `readSyncContent`),
 // read for core by ID: the sample CRM's notes of a pipeline. The ways it
 // can go wrong first: content read for a note the sync never listed, or
-// listed in another pipeline; a read reaching a note it wasn't asked for
-// past the egress; a sync that carries no Brain items, or isn't the
-// release's; more IDs than a page may request.
+// listed in another pipeline, or in one no longer synced; a read reaching
+// a note it wasn't asked for, or another pipeline, past the egress; a sync
+// that carries no Brain items, or isn't the release's; more IDs than a
+// page may request.
 
 const notes = "sample-deals/pipeline.notes";
 
 /**
- * Has the index of connection `id`'s notes of pipeline `place` hold
- * `ids`, through its own stage and commit, as the listing's one page read
- * there would, once core took it.
+ * Has connection `id`'s notes of pipeline `place` listened for, as a
+ * trigger's listener has core make its source, and its index hold `ids`,
+ * through its own stage and commit, as the listing's one page read there
+ * would, once core took it.
  */
 const listed = async (
   id: string,
   place: string,
   ids: readonly string[]
 ): Promise<void> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId: id,
+      type: notes,
+      resource: place,
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
   const index = syncIndex(env, { connectionId: id, feed: notes, place });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
@@ -481,10 +496,13 @@ describe("a sync of Brain items' content", () => {
     const id = await crmConnected();
     await listed(id, "7", ["a", "file-1"]);
     const before = sent.length;
-    await expect(contentOf(id, ["a", "file-1"])).resolves.toStrictEqual([
-      { id: "a", content: { type: "text", text: "Note a" } },
-      { id: "file-1", content: { type: "text", text: "Stored file-1" } },
-    ]);
+    await expect(contentOf(id, ["a", "file-1"])).resolves.toStrictEqual({
+      contents: [
+        { id: "a", content: { type: "text", text: "Note a" } },
+        { id: "file-1", content: { type: "text", text: "Stored file-1" } },
+      ],
+      notHeld: [],
+    });
     expect(
       sent.slice(before).map(({ host: to, path }) => `${to}${path}`)
     ).toStrictEqual([
@@ -494,35 +512,65 @@ describe("a sync of Brain items' content", () => {
     ]);
   });
 
-  it("refuses a note the sync never listed, or listed in another pipeline, sending nothing", async () => {
+  it("answers a note the sync never listed as not held, unread, beside the listed ones it reads", async () => {
     const id = await crmConnected();
     await listed(id, "7", ["a"]);
     const before = noteRequests().length;
     expect({
-      unlisted: await contentOf(id, ["a", "b"]),
-      elsewhere: await contentOf(id, ["a"], { place: "8" }),
-      noPlace: await contentOf(id, ["a"], { place: "" }),
+      mixed: await contentOf(id, ["b", "a"]),
+      none: await contentOf(id, ["b", "c"]),
       sent: noteRequests().slice(before),
     }).toStrictEqual({
-      unlisted: "sync.invalid",
-      elsewhere: "sync.invalid",
+      mixed: {
+        contents: [{ id: "a", content: { type: "text", text: "Note a" } }],
+        notHeld: ["b"],
+      },
+      none: { contents: [], notHeld: ["b", "c"] },
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/a`],
+    });
+  });
+
+  it("refuses another pipeline, none, or one no longer synced, sending nothing", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a"]);
+    await listed(id, "8", ["a"]);
+    const before = noteRequests().length;
+    const refused = {
+      elsewhere: await contentOf(id, ["a"], { place: "9" }),
+      noPlace: await contentOf(id, ["a"], { place: "" }),
+    };
+    // No trigger listens for the notes any more: core drops their sources.
+    await exports.default.syncEventSources([]);
+    expect({
+      ...refused,
+      dropped: await contentOf(id, ["a"], { place: "8" }),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      elsewhere: "sync.not_found",
       noPlace: "sync.invalid",
+      dropped: "sync.not_found",
       sent: [],
     });
   });
 
-  it("holds the item at the egress to the notes asked for, whatever the sync's code reads", async () => {
+  it("holds the item and the pipeline at the egress to those asked for, whatever the sync's code reads", async () => {
     const id = await crmConnected();
-    // Both listed: `sneak` reads `secret`, which it wasn't asked for.
-    await listed(id, "7", ["sneak", "secret"]);
+    // All listed: `sneak` reads `secret`, which it wasn't asked for, and
+    // `astray` reads its own note in another pipeline.
+    await listed(id, "7", ["sneak", "secret", "astray"]);
     const before = noteRequests().length;
-    await expect(contentOf(id, ["sneak"])).resolves.toBe(
-      "sync.provider_failed"
-    );
-    expect(noteRequests().slice(before)).toStrictEqual([]);
+    expect({
+      sneak: await contentOf(id, ["sneak"]),
+      astray: await contentOf(id, ["astray"]),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      sneak: "sync.provider_failed",
+      astray: "sync.provider_failed",
+      sent: [],
+    });
   });
 
-  it("reads only a release's sync that carries Brain items, and no more notes than a page may request", async () => {
+  it("reads only a release's sync that carries Brain items, and no more notes than a page may request, each once", async () => {
     const id = await crmConnected();
     const many = Array.from(
       { length: syncPageLimits.requests + 1 },
@@ -538,11 +586,13 @@ describe("a sync of Brain items' content", () => {
       }),
       other: await contentOf(id, ["a"], { type: "pipedrive/deals", place: "" }),
       tooMany: await contentOf(id, many),
+      twice: await contentOf(id, ["note-1", "note-1"]),
     }).toStrictEqual({
       deals: "sync.not_found",
       fromUrl: "sync.not_found",
       other: "sync.not_found",
       tooMany: "sync.invalid",
+      twice: "sync.invalid",
     });
   });
 });

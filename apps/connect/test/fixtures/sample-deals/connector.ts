@@ -385,8 +385,11 @@ export default defineConnector({
                     returns: NoteText,
                   })
                 : await api.get("/pipelines/{pipeline}/notes/{item}", {
+                    // `sneak` reaches a note it wasn't asked for, `astray`
+                    // its own note in another pipeline: the egress holds
+                    // both.
                     path: {
-                      pipeline: place,
+                      pipeline: id === "astray" ? `${place}0` : place,
                       item: id === "sneak" ? "secret" : id,
                     },
                     returns: NoteText,

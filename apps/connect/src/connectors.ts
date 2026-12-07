@@ -427,20 +427,31 @@ export const contentServer = async (
   resource: string | null,
   ids: readonly string[]
 ): Promise<NativeMcpServer> =>
-  await isolateServer(env, connection, connector, {
-    callId: `content-${crypto.randomUUID()}`,
-    routes: [
-      ...action.routes,
-      ...(declared.routes ?? []),
-      ...(declared.content?.routes ?? []),
-    ],
-    values: {
-      ...(action.resource === null || resource === null
-        ? {}
-        : { [action.resource]: resource }),
-      [contentItemParameter]: [...ids],
+  await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: `content-${crypto.randomUUID()}`,
+      routes: [
+        ...action.routes,
+        ...(declared.routes ?? []),
+        ...(declared.content?.routes ?? []),
+      ],
+      values: {
+        ...(action.resource === null || resource === null
+          ? {}
+          : { [action.resource]: resource }),
+        [contentItemParameter]: [...ids],
+      },
     },
-  });
+    // A page's content (8 MiB of JSON, `syncPageLimits.contentBytes`) with
+    // room to spare; and connect's hard bound on the read, twice the
+    // deadline the SDK hands it (`syncPageLimits.millis`), the rest for
+    // loading the isolate and answering.
+    nativeResponseBytes,
+    callTimeoutMs
+  );
 
 /**
  * The server for one native sync page of `connector` (sync.ts), in a
