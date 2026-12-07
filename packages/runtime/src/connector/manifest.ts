@@ -21,6 +21,7 @@ import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   connectorIsolateRequests,
   contentItemParameter,
+  freeRouteIssue,
   itemIdPartNames,
   itemIdTemplatesIssue,
   droppedEventsMetaKey,
@@ -463,8 +464,9 @@ export const eventManifestSchema = z
      * A sync of Brain items answers its records' content
      * (`syncContentMethod`), sending its read action's routes, its own,
      * and these: GETs and HEADs, a GET maybe following a redirect, each
-     * naming no path parameter but `{item}`, which connect's egress holds
-     * to the IDs asked for, and the action's resource.
+     * naming no path parameter but `{item}` and an ID's parts, which
+     * connect's egress holds together to one ID asked for, the action's
+     * resource, and its free parameter, last, under bound ones.
      */
     content: z
       .strictObject({
@@ -491,6 +493,11 @@ export const eventManifestSchema = z
               context.addIssue({ code: "custom", message: issue });
             }
           }),
+        /** Its free parameter (event.ts `ContentDeclaration`). */
+        free: z
+          .string()
+          .regex(/^[A-Za-z_]\w*$/u)
+          .optional(),
       })
       .optional(),
   })
@@ -1107,10 +1114,12 @@ export const connectorManifestSchema = z
           ? (actions[action]?.resource ?? null)
           : null;
         const parts = itemIdPartNames(content?.itemId ?? []);
+        const free = content?.free;
         const bound = new Set([
           contentItemParameter,
           ...parts,
           ...(resource === null ? [] : [resource]),
+          ...(free === undefined ? [] : [free]),
         ]);
         return (
           (resource === null ||
@@ -1128,7 +1137,30 @@ export const connectorManifestSchema = z
     // asks for, and the resource to the place: a route with another
     // parameter would reach anything there, and one of a place without
     // any of them anything in it.
-    `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID and their read action's resource, and one of them where it has a resource`
+    `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content }) => {
+        const free = content?.free;
+        if (free === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const parts = itemIdPartNames(content?.itemId ?? []);
+        return (
+          ![contentItemParameter, ...parts, resource].includes(free) &&
+          (content?.routes ?? []).every(
+            ({ path }) => freeRouteIssue(path, free, parts) === undefined
+          )
+        );
+      }),
+    // The egress lets a free parameter take any value, so only where it
+    // names a child of an item read: last, under that item's own bound
+    // parameters (`freeRouteIssue`), never a name they bind.
+    `A content route names its free parameter once, as its last segment, under {${contentItemParameter}} or an item ID's parts alone; and it is none of those, nor the read action's resource`
   )
   .refine(
     ({ actions }) =>

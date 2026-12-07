@@ -215,11 +215,18 @@ const egressPropsSchema = z.strictObject({
    */
   values: z.record(z.string(), z.string()),
   /**
-   * Path parameters bound together, one row each (`pathMatches`): a sync
-   * of Brain items' `{item}` and its ID's parts, one row per ID a content
-   * read asks for (declared-syncs.ts `readSyncContent`).
+   * A content read's own routes (declared-syncs.ts `readSyncContent`),
+   * each request bound to `values` and the rest of its path parameters to
+   * one of `rows` together, or `free` (`pathMatches`): one row per ID the
+   * read asks for, its `{item}` and its parts.
    */
-  rows: z.array(z.record(z.string(), z.string())).optional(),
+  joint: z
+    .strictObject({
+      routes: z.array(routeSchema),
+      rows: z.array(z.record(z.string(), z.string())).min(1),
+      free: z.string().min(1).optional(),
+    })
+    .optional(),
   /**
    * The connection's credential, for this call only: its access token as
    * a bearer token, or an app's API key in the header its record names.
@@ -288,17 +295,22 @@ const refuse = (
 
 /** The route the request is for, on `host` as declared, if the call declares it. */
 const routeFor = (
-  { routes, values, rows }: Pick<EgressProps, "routes" | "values" | "rows">,
+  { routes, values, joint }: Pick<EgressProps, "routes" | "values" | "joint">,
   method: string,
   host: string,
   url: URL
-): Route | undefined =>
-  routes.find(
-    (route) =>
-      route.method === method &&
-      route.host === host &&
-      pathMatches(route.path, url.pathname, values, rows)
+): Route | undefined => {
+  const on = (route: Route) => route.method === method && route.host === host;
+  return (
+    routes.find(
+      (route) => on(route) && pathMatches(route.path, url.pathname, values)
+    ) ??
+    joint?.routes.find(
+      (route) =>
+        on(route) && pathMatches(route.path, url.pathname, values, joint)
+    )
   );
+};
 
 /** Redirects a route's `redirects` hosts may be followed for. */
 const followedStatuses: ReadonlySet<number> = new Set([

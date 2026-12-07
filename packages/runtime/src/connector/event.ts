@@ -27,6 +27,7 @@ import {
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
+  freeRouteIssue,
   itemIdPartNames,
   itemIdTemplatesIssue,
   maxEventCursorBytes,
@@ -964,6 +965,16 @@ export interface ContentDeclaration<Place extends PlaceSchema | undefined> {
    */
   itemId?: readonly string[];
   /**
+   * A path parameter a route may name as its last segment, under `{item}`
+   * or parts of an ID alone, which takes any value: a child of the item
+   * read whose ID the read looks up from the vendor, as Gmail's attachment
+   * ID, which changes on every read, is looked up through its message:
+   * `"GET /users/me/messages/{message}/attachments/{attachment}"` with
+   * `free: "attachment"`. It reaches any child of an item asked for, never
+   * anything else.
+   */
+  free?: string;
+  /**
    * For one of `routes`, the hosts its answer may redirect to
    * (`*.<host>`), which connect's egress follows once, without the token:
    * a download whose vendor answers with a link to its storage.
@@ -1036,10 +1047,21 @@ const contentRoutesOf = (
       `${name}: its read action's resource is named {${resource}}, which content routes name an item or its part by`
     );
   }
+  const { free } = content;
+  if (
+    free !== undefined &&
+    (!/^[A-Za-z_]\w*$/u.test(free) ||
+      [contentItemParameter, ...parts, resource].includes(free))
+  ) {
+    throw new Error(
+      `${name}: its free parameter is {${free}}, which isn't a parameter's name or is bound already`
+    );
+  }
   const bound = [
     contentItemParameter,
     ...parts,
     ...(resource === undefined ? [] : [resource]),
+    ...(free === undefined ? [] : [free]),
   ];
   const texts: readonly string[] = content.routes ?? [];
   const redirects = content.redirects ?? {};
@@ -1070,6 +1092,13 @@ const contentRoutesOf = (
     ) {
       throw new Error(
         `${name}: connect's egress holds a content route's {${bound.join("} and {")}} alone, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+      );
+    }
+    const freeIssue =
+      free === undefined ? undefined : freeRouteIssue(path, free, parts);
+    if (freeIssue !== undefined) {
+      throw new Error(
+        `${name}: ${text} ${freeIssue}, so its value would reach past an item asked for`
       );
     }
     const hosts = Object.hasOwn(redirects, text) ? redirects[text] : undefined;
@@ -1255,6 +1284,9 @@ const builtSync = <
                     ...(content.itemId === undefined
                       ? {}
                       : { itemId: [...content.itemId] }),
+                    ...(content.free === undefined
+                      ? {}
+                      : { free: content.free }),
                   },
                 }),
           },

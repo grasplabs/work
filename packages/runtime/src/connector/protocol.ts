@@ -586,12 +586,53 @@ const isValueAllowed = (
 };
 
 /**
- * Path parameters bound together, one row each: a request's values of the
- * names in `rows` must all be those of one row, never one from each of
- * two (a sync of Brain items' `{item}` and its ID's parts, each row one
- * ID a content read asks for: `contentRowsOf`).
+ * How a sync of Brain items' content routes are bound (`pathMatches`):
+ * each path parameter a request names is the place (bound by `values`),
+ * the route's free parameter, or one of `rows`, all together: the values
+ * of one row, never one from each of two. Each row is the `{item}` and
+ * parts of an ID a content read asks for (`contentRowsOf`).
  */
-export type BoundRows = readonly Readonly<Record<string, string>>[];
+export interface JointBinding {
+  rows: readonly Readonly<Record<string, string>>[];
+  /**
+   * The parameter a route may name as its last segment, under parameters
+   * all bound to one row, taking any value (`ContentDeclaration.free`).
+   */
+  free?: string;
+}
+
+/**
+ * Why a content route can't name `free`, a sync's free parameter, if it
+ * can't: only once, as its last segment, a child of what its other
+ * parameters name, each `{item}` or one of `parts`, bound to an asked ID.
+ * Not beside the place alone, which would reach anything in it.
+ */
+export const freeRouteIssue = (
+  path: string,
+  free: string,
+  parts: readonly string[]
+): string | undefined => {
+  const parameters = pathParameters(path);
+  const others = parameters.filter((name) => name !== free);
+  if (others.length === parameters.length) {
+    return undefined;
+  }
+  if (
+    parameters.length - others.length > 1 ||
+    path.split("/").at(-1) !== `{${free}}`
+  ) {
+    return `names {${free}} other than once, as its last segment`;
+  }
+  if (
+    others.length === 0 ||
+    !others.every(
+      (name) => name === contentItemParameter || parts.includes(name)
+    )
+  ) {
+    return `names {${free}} under a parameter that isn't an item ID or its part`;
+  }
+  return undefined;
+};
 
 /**
  * The decoded values a URL's path (as `URL.pathname` gives it: dot
@@ -650,26 +691,42 @@ const pathValues = (
 
 /**
  * Whether a URL's path is one the template allows (`pathValues`), its
- * parameters bound to `values`, and those `rows` name all bound to one
- * row: a request naming two IDs' parts at once, each asked for, is
- * refused.
+ * parameters bound to `values`, and, for a content route (`joint`), every
+ * other parameter bound to one of its rows, together, or its free
+ * parameter, last and under row-bound ones (`freeRouteIssue`, checked
+ * again here). A request naming two IDs' parts at once, each asked for,
+ * or a part of no ID asked for, is refused.
  */
 export const pathMatches = (
   template: string,
   pathname: string,
   values: Readonly<Record<string, string>> = {},
-  rows: BoundRows = []
+  joint?: JointBinding
 ): boolean => {
   const given = pathValues(template, pathname, values);
   if (given === undefined) {
     return false;
   }
-  const named = new Set(rows.flatMap((row) => Object.keys(row)));
-  const joint = [...given].filter(([name]) => named.has(name));
+  if (joint === undefined) {
+    return true;
+  }
+  const { rows, free } = joint;
+  const bound = [...given].filter(
+    ([name]) => !Object.hasOwn(values, name) && name !== free
+  );
+  if (
+    free !== undefined &&
+    given.has(free) &&
+    (bound.length === 0 ||
+      pathParameters(template).filter((name) => name === free).length !== 1 ||
+      template.split("/").at(-1) !== `{${free}}`)
+  ) {
+    return false;
+  }
   return (
-    joint.length === 0 ||
+    bound.length === 0 ||
     rows.some((row) =>
-      joint.every(
+      bound.every(
         ([name, value]) => Object.hasOwn(row, name) && row[name] === value
       )
     )
