@@ -33,7 +33,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import { wasTaken } from "@grasp-os/shared/connect";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
-import { isExpectedError } from "@grasp-os/shared/errors";
+import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -358,6 +358,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   readonly #check: SessionCheck;
   /** This connection's watches, each until it's released. */
   readonly #watches = new Set<Disposable>();
+  /** Aborted once the connection closes. */
+  readonly #closed: AbortSignal;
   /**
    * The chats a call on this connection is starting now (`ChatStart`),
    * each until that call is done, by ID: a call about one of them that
@@ -379,6 +381,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     this.#env = env;
     this.#check = check;
     this.#stillOpen = stillOpenWhile(check);
+    this.#closed = closed;
     closed.addEventListener("abort", () => {
       for (const watch of this.#watches) {
         watch[Symbol.dispose]();
@@ -1201,6 +1204,12 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       this.#watches.delete(page);
       following?.[Symbol.dispose]();
     });
+    // A watch that passed its check and waited meanwhile: the connection
+    // closed, and let go of every watch it had.
+    if (this.#closed.aborted) {
+      page[Symbol.dispose]();
+      throw authErrors.create("auth.unauthenticated");
+    }
     this.#watches.add(page);
     /** Why core let go of it by itself, once it did. */
     const ended: { by: "displaced" | null } = { by: null };

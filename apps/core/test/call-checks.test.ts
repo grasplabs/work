@@ -6,10 +6,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { checkedInCall, noteCall } from "../src/call-context.ts";
 import { PageFrameRpc } from "../src/pages-rpc.ts";
-import { SessionRpc } from "../src/session-rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole, whoami } from "./sign-in.ts";
-import { callWaitMs, targetMethods } from "./target-methods.ts";
+import { callWaitMs, sessionMethods, targetMethods } from "./target-methods.ts";
+import type { TargetMethod } from "./target-methods.ts";
 
 // Every call a connection carries checks the session again as it answers
 // (call-context.ts): the one place it happens, around every method of
@@ -46,20 +46,17 @@ const endingCheck = (person: Identity) => {
  * and names those that read the session and still answered.
  */
 const answeredAfterTheEnd = async (
-  connect: (check: () => Promise<Identity>) => object,
-  path: string,
+  connect: (check: () => Promise<Identity>) => Promise<TargetMethod[]>,
   person: Identity
 ): Promise<{ called: number; answered: string[] }> => {
-  const names = targetMethods(
-    connect(async () => await Promise.resolve(person)),
-    path
-  ).map(({ name }) => name);
+  const methods = await connect(async () => await Promise.resolve(person));
+  const names = methods.map(({ name }) => name);
   const answered: string[] = [];
   for (const name of names) {
     const { check, state } = endingCheck(person);
-    const call = targetMethods(connect(check), path).find(
-      (method) => method.name === name
-    )?.call;
+    // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+    const connected = await connect(check);
+    const call = connected.find((method) => method.name === name)?.call;
     // oxlint-disable-next-line no-await-in-loop -- one call at a time
     const settled = await Promise.race([
       outcome(Promise.resolve().then(() => call?.())),
@@ -100,30 +97,25 @@ describe("a call over a connection", () => {
     const identity = await whoami(cookie);
 
     const session = await answeredAfterTheEnd(
-      (check) =>
-        new SessionRpc(
-          env,
-          check,
-          crypto.randomUUID(),
-          new AbortController().signal
-        ),
-      "session",
+      async (check) => await sessionMethods(check),
       identity
     );
     const frame = await answeredAfterTheEnd(
-      (check) =>
-        new PageFrameRpc({
-          env,
-          check,
-          userId: identity.userId,
-          app: appIdSchema.parse(crypto.randomUUID()),
-          lease: undefined,
-          // SAFETY: never reached: the App doesn't exist, so nothing
-          // follows a query.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-          queries: {} as never,
-        }),
-      "frame",
+      async (check) =>
+        await targetMethods(
+          new PageFrameRpc({
+            env,
+            check,
+            userId: identity.userId,
+            app: appIdSchema.parse(crypto.randomUUID()),
+            lease: undefined,
+            // SAFETY: never reached: the App doesn't exist, so nothing
+            // follows a query.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            queries: {} as never,
+          }),
+          "frame"
+        ),
       identity
     );
 
