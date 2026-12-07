@@ -489,41 +489,53 @@ describe(
   () => {
     afterAll(removeFolders);
 
-    it("refuses one named, signing in or reached as only a connector made from a URL is", async () => {
+    it("takes a registered client each company enters, and refuses one named or reached as only a connector made from a URL is", async () => {
       const url = '"https://mcp.tracker.test/mcp"';
       const urlOnly =
-        "is named or signs in as only a connector made from a URL does";
-      const [dcr, idNamed, client, inside] = await Promise.allSettled([
-        buildServed(served("tracker", `{ url: ${url}, registration: "dcr" }`)),
-        buildServed(
-          served(
-            `mcp_${"a".repeat(32)}`,
-            `{ url: ${url}, registration: "dcr" }`
-          )
-        ),
-        buildServed(
-          served("tracker", `{ url: ${url}, registration: "client" }`)
-        ),
-        buildServed(
-          served(
-            "tracker",
-            '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
-          )
-        ),
-      ]);
+        "is named or reached as only a connector made from a URL is";
+      const [dcr, client, secretWritten, idNamed, inside] =
+        await Promise.allSettled([
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "dcr" }`)
+          ),
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "client" }`)
+          ),
+          // A client's secret has no place in a release's source.
+          buildServed(
+            served(
+              "tracker",
+              `{ url: ${url}, registration: "client", clientId: "grasp", clientSecret: "s3cret" }`
+            )
+          ),
+          buildServed(
+            served(
+              `mcp_${"a".repeat(32)}`,
+              `{ url: ${url}, registration: "dcr" }`
+            )
+          ),
+          buildServed(
+            served(
+              "tracker",
+              '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
+            )
+          ),
+        ]);
       const refusedWith = (result: PromiseSettledResult<void>) =>
         result.status === "rejected" && result.reason instanceof Error
           ? result.reason.message.includes(urlOnly)
           : result.status;
       expect({
         dcr: dcr.status,
+        client: client.status,
+        secretWritten: secretWritten.status,
         idNamed: refusedWith(idNamed),
-        client: refusedWith(client),
         inside: refusedWith(inside),
       }).toStrictEqual({
         dcr: "fulfilled",
+        client: "fulfilled",
+        secretWritten: "rejected",
         idNamed: true,
-        client: true,
         inside: true,
       });
     });

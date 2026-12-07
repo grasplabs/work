@@ -56,6 +56,7 @@ import { sortTools, startingChoice } from "./permissions/model.ts";
 import type { SortedTool } from "./permissions/model.ts";
 import { TrustLine, useTallyWords } from "./permissions/parts.tsx";
 import { PermissionChoice } from "./permissions/permission-choice.tsx";
+import { RedirectAddress } from "./redirect-address.tsx";
 import { SupportDetails, supportOfError } from "./support-details.tsx";
 import type { Support } from "./support-details.tsx";
 import { allowedOf, toolRules } from "./tool-choices.ts";
@@ -96,7 +97,8 @@ export const goTo = (started: { url: string } | undefined): void => {
  * a native suite's (`suite`) or a connector made from a URL for anyone, a
  * Composio toolkit, a connector reached through the company network and a
  * native app that signs in with a login for admins (connect takes only a
- * shared connection there, which only admins make).
+ * shared connection there, which only admins make), and a built-in that
+ * needs the company's client for admins, who enter it.
  */
 export const canConnect = (
   integration: Integration,
@@ -107,7 +109,8 @@ export const canConnect = (
   }
   if (
     integration.companyNetwork !== undefined ||
-    integration.login !== undefined
+    integration.login !== undefined ||
+    integration.clientNeeded === true
   ) {
     return isAdmin(identity.role);
   }
@@ -463,6 +466,101 @@ const KeyEntry = ({
   );
 };
 
+/**
+ * The client a company registered at the vendor of a built-in that needs
+ * one (`clientNeeded`), as an admin types it: what is typed, whether its
+ * ID is still missing, and what the sign-in's start sends. Only an
+ * admin's: connect refuses one from anyone else.
+ */
+const useEnteredClient = (
+  integration: Pick<Integration, "clientNeeded">,
+  identity: Pick<Identity, "role">
+) => {
+  const [id, setId] = useState("");
+  const [secret, setSecret] = useState("");
+  const needed = integration.clientNeeded === true && isAdmin(identity.role);
+  const typedId = id.trim();
+  return {
+    needed,
+    id,
+    secret,
+    handleId: setId,
+    handleSecret: setSecret,
+    missing: needed && typedId === "",
+    sent: needed
+      ? {
+          client: {
+            id: typedId,
+            ...(secret === "" ? {} : { secret }),
+          },
+        }
+      : {},
+  };
+};
+type EnteredClient = ReturnType<typeof useEnteredClient>;
+
+/**
+ * The client a company registered at the vendor of a built-in that needs
+ * one, as an admin enters it while connecting it: the redirect URL to
+ * register first, then the client's ID and secret. Nothing otherwise.
+ */
+const ClientEntry = ({
+  app,
+  disabled,
+  entered,
+  onSubmit,
+}: {
+  app: string;
+  disabled: boolean;
+  entered: EnteredClient;
+  onSubmit: () => void;
+}) => {
+  const { t } = useLingui();
+  if (!entered.needed) {
+    return null;
+  }
+  return (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled && !entered.missing) {
+          onSubmit();
+        }
+      }}
+      {...stylex.props(styles.body)}
+    >
+      <RedirectAddress />
+      <Field>
+        <FieldLabel>{t`Client ID`}</FieldLabel>
+        <Input
+          autoComplete="off"
+          disabled={disabled}
+          onValueChange={entered.handleId}
+          required
+          spellCheck={false}
+          value={entered.id}
+        />
+        <FieldDescription>
+          {t`The client ID ${app} shows for the app you registered.`}
+        </FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>{t`Client secret`}</FieldLabel>
+        <SecretInput
+          disabled={disabled}
+          onValueChange={entered.handleSecret}
+          spellCheck={false}
+          value={entered.secret}
+        />
+        <FieldDescription>
+          {t`Grasp keeps it sealed and never shows it again.`}
+        </FieldDescription>
+      </Field>
+    </form>
+  );
+};
+
 /** Whether every field of `fields` that is needed has something typed in it. */
 const filledIn = (
   fields: readonly ToolkitKeyField[],
@@ -587,6 +685,7 @@ const NativeConnect = ({
   );
   const [key, setKey] = useState("");
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const entered = useEnteredClient(integration, identity);
   const fields = login === undefined ? undefined : loginFields(login);
   const formId = useId();
   const withKey = integration.auth === "key";
@@ -631,6 +730,7 @@ const NativeConnect = ({
             provider: integration.id,
             scope,
             returnTo,
+            ...entered.sent,
           })
     );
   };
@@ -650,6 +750,9 @@ const NativeConnect = ({
     }
     if (login !== undefined) {
       return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant.`;
+    }
+    if (entered.needed) {
+      return t`${app} signs in through an app your company registers with ${app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects ${app} then signs in through it.`;
     }
     return withKey
       ? t`Through ${app}'s own MCP server, which carries out what you allow. Grasp keeps the access in your deployment, and your workflows can use it once it is connected.`
@@ -679,7 +782,7 @@ const NativeConnect = ({
           busy={busy}
           disabled={
             fields === undefined
-              ? withKey && key === ""
+              ? (withKey && key === "") || entered.missing
               : !filledIn(fields, values)
           }
           form={fields === undefined ? undefined : formId}
@@ -703,6 +806,14 @@ const NativeConnect = ({
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
+      <ClientEntry
+        app={app}
+        disabled={busy}
+        entered={entered}
+        onSubmit={() => {
+          void start();
+        }}
+      />
       {fields === undefined && withKey ? (
         <KeyEntry
           disabled={busy}

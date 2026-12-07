@@ -73,6 +73,7 @@ import {
   providerConfigFor,
   serverStands,
 } from "./connector-providers.ts";
+import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
 import {
   connections,
   connectionTokens,
@@ -239,6 +240,25 @@ const mayManage = (
   scope: ConnectionScope
 ): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
 
+/**
+ * Whether `person` may start a connection of `scope`, with the client
+ * they `entered` for a built-in: a company's client is for its admins
+ * alone to enter.
+ */
+const mayStart = (
+  person: ConnectionPerson,
+  scope: ConnectionScope,
+  entered: EnteredClient | undefined
+): boolean =>
+  mayManage(person, scope) && (entered === undefined || isAdmin(person.role));
+
+/** The client `person` entered, if they entered one, with them. */
+const enteredBy = (
+  person: ConnectionPerson,
+  client: EnteredClient | undefined
+): EnteredBy | undefined =>
+  client === undefined ? undefined : { person, client };
+
 interface Ready {
   provider: OAuthProviderConfig;
   client: OAuthClientCredentials;
@@ -309,13 +329,14 @@ export const startConnection = async (
     returnTo,
     classes,
     sharedMailbox,
+    client: entered,
     ...rest
   } = connectionErrors.parse(
     "connection.invalid",
     startConnectionSchema,
     request
   );
-  if (!mayManage(person, scope)) {
+  if (!mayStart(person, scope, entered)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
       scope,
@@ -327,7 +348,7 @@ export const startConnection = async (
   if (new URL(origin).origin !== origin) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
-  await prepareBuiltIn(env, providerId, origin);
+  await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.

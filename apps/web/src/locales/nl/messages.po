@@ -175,6 +175,10 @@ msgstr "{app} is gekoppeld"
 msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
+msgstr "{app} meldt aan via een app die je bedrijf bij {app} registreert. Registreer er een met de redirect-URL hieronder en vul de client-ID en het geheim in: iedereen die {app} koppelt, meldt zich daarna via die app aan."
+
 #: src/connections/revocations-by-hand.tsx
 msgid "{app}, {whose}'s own"
 msgstr "{app}, eigen account van {whose}"
@@ -2484,6 +2488,10 @@ msgstr "Bestanden of foto's toevoegen"
 #: src/apps/indexes-view.tsx
 msgid "Add index"
 msgstr "Index toevoegen"
+
+#: src/connections/redirect-address.tsx
+msgid "Add it to the app you registered, as its redirect URL."
+msgstr "Voeg hem toe aan de app die je hebt geregistreerd, als redirect-URL."
 
 #: src/apps/field-editor.tsx
 msgid "Add option"
@@ -4883,9 +4891,17 @@ msgstr "Gewist"
 msgid "Click or drop a picture."
 msgstr "Klik of sleep een afbeelding hierheen."
 
+#: src/connections/connect-dialog.tsx
+msgid "Client ID"
+msgstr "Client-ID"
+
 #: src/connections/add-connector.tsx
 msgid "Client ID (optional)"
 msgstr "Client-ID (optioneel)"
+
+#: src/connections/connect-dialog.tsx
+msgid "Client secret"
+msgstr "Clientgeheim"
 
 #: src/connections/add-connector.tsx
 msgid "Client secret (optional)"
@@ -5534,6 +5550,10 @@ msgstr "Kopieer het bericht"
 #: src/frame/ui-words.tsx
 msgid "Copy the output"
 msgstr "Uitvoer kopiëren"
+
+#: src/connections/redirect-address.tsx
+msgid "Copy the redirect URL"
+msgstr "Redirect-URL kopiëren"
 
 #: src/shown-once.tsx
 msgid "Copy the secret"
@@ -7873,6 +7893,10 @@ msgid "Find what was last agreed with them, and what is still open."
 msgstr "Zoek wat het laatst met hen is afgesproken, en wat nog openstaat."
 
 #: src/connections/descriptions.ts
+msgid "Find, create and edit designs in Canva."
+msgstr "Zoek, maak en bewerk ontwerpen in Canva."
+
+#: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
 msgstr "Zoek, maak en wijzig issues en projecten in Linear."
 
@@ -8704,6 +8728,7 @@ msgid "Grasp itself"
 msgstr "Grasp zelf"
 
 #: src/connections/add-connector.tsx
+#: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp bewaart het verzegeld en toont het nooit meer."
 
@@ -14869,6 +14894,10 @@ msgstr "Antwoord weglakken"
 msgid "Redact this answer?"
 msgstr "Dit antwoord weglakken?"
 
+#: src/connections/redirect-address.tsx
+msgid "Redirect URL"
+msgstr "Redirect-URL"
+
 #: src/frame/ui-words.tsx
 msgid "Redone"
 msgstr "Opnieuw gedaan"
@@ -18516,6 +18545,10 @@ msgstr "De chat kon niet worden hernoemd. Probeer het opnieuw."
 #: src/workflows/business-process.tsx
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "De controles, beoordelingen en vastleggingen die de toezichthouder van je verwacht."
+
+#: src/connections/connect-dialog.tsx
+msgid "The client ID {app} shows for the app you registered."
+msgstr "De client-ID die {app} toont voor de app die je hebt geregistreerd."
 
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."

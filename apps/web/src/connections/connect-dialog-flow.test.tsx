@@ -338,6 +338,67 @@ describe("connecting a connector whose server takes a key", () => {
   });
 });
 
+describe("connecting a built-in that signs in with the company's own client", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  const [needing] = integrationsOf(
+    [{ ...entry("connector", "canva", "Canva"), clientNeeded: true as const }],
+    []
+  );
+
+  it("asks an admin for the client registered at the vendor, shows the redirect URL to register, and sends the client with the sign-in", async () => {
+    const asked: unknown[] = [];
+    await opened(needing, {
+      start: async (request: unknown): Promise<{ url: string }> => {
+        asked.push(request);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    const redirect = document.body.textContent?.includes(
+      `${window.location.origin}/api/connections/callback`
+    );
+    const before = button("Sign in to Canva")?.disabled;
+    const inputsOf = [...document.querySelectorAll("input")];
+    await type(
+      inputsOf.find((input) => input.type !== "password") ?? null,
+      " acme-grasp "
+    );
+    await type(
+      document.querySelector('input[type="password"]'),
+      "acme-grasp-secret"
+    );
+    await press(button("Sign in to Canva"));
+    expect({ redirect, before, asked }).toStrictEqual({
+      redirect: true,
+      before: true,
+      asked: [
+        {
+          provider: "canva",
+          scope: "personal",
+          returnTo: "/connectors/connector:canva",
+          client: { id: "acme-grasp", secret: "acme-grasp-secret" },
+        },
+      ],
+    });
+  });
+
+  it("is connected by an admin alone until the company's client is in", () => {
+    const member: Identity = { ...admin, role: "user" };
+    const [ready] = integrationsOf([entry("connector", "canva", "Canva")], []);
+    expect({
+      admin: needing === undefined ? false : canConnect(needing, admin),
+      member: needing === undefined ? true : canConnect(needing, member),
+      afterwards: ready === undefined ? false : canConnect(ready, member),
+    }).toStrictEqual({ admin: true, member: false, afterwards: true });
+  });
+});
+
 /**
  * Each input of the form, by its label: as typed, or hidden, and what the
  * browser may fill in.

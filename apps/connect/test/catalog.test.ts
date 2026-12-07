@@ -132,10 +132,12 @@ describe("the catalog", () => {
       ["native", "sample-cookie-expiry", "Sample cookie ERP with an expiry"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
+      ["connector", "canva", "Canva"],
       ["connector", "linear", "Linear"],
       ["connector", "notion", "Notion"],
       ["connector", "sentry", "Sentry"],
       ["connector", "sample-tracker", "Sample tracker"],
+      ["connector", "sample-chat", "Sample chat"],
       ["composio", "hubspot", "HubSpot"],
       ["composio", "linear", "Linear"],
       ["composio", "acme_erp", "Acme ERP"],
@@ -191,11 +193,13 @@ describe("the catalog", () => {
       ["sample-cookie", null, undefined, "Other"],
       ["sample-cookie-expiry", null, undefined, "Other"],
       ["sample-tenant", null, undefined, "Other"],
+      ["canva", null, [], "Design and media", ["Design"]],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
       ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
       ["sentry", null, [], "Developer tools", ["Error monitoring"]],
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
+      ["sample-chat", null, [], "Chat"],
       [
         "hubspot",
         "HubSpot is a CRM platform for marketing, sales and service.",
@@ -273,10 +277,12 @@ describe("the catalog", () => {
       ["sample-cookie", "key"],
       ["sample-cookie-expiry", "key"],
       ["sample-tenant", "managed"],
+      ["canva", "managed"],
       ["linear", "managed"],
       ["notion", "managed"],
       ["sentry", "managed"],
       ["sample-tracker", "key"],
+      ["sample-chat", "managed"],
       ["hubspot", "managed"],
       ["linear", "key"],
       ["acme_erp", "own"],
@@ -355,7 +361,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 10]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 12]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -368,7 +374,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 10,
+      entries: 12,
       readPastCap: false,
       readAll: false,
     });

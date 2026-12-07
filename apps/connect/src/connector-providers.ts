@@ -6,20 +6,24 @@ import type {
   ConnectorManifest,
   McpManifest,
 } from "@grasp-os/runtime/connector";
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   connectErrors,
   connectionErrors,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq, exists, inArray, isNull, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { recordEventIf } from "./audit.ts";
+import { oneRow, recordEventIf } from "./audit.ts";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
+import { connectionEvent } from "./connection-audit.ts";
 import {
   connectionTokens,
   connectionToolChoices,
@@ -205,6 +209,12 @@ export const isDuplicate = (error: unknown): boolean =>
 export const secretContext = (id: string, issuer: string | null): string =>
   `connector:${id}\n${issuer ?? ""}`;
 
+/** A client an admin entered: the ID its vendor issued, and its secret. */
+export interface EnteredClient {
+  id: string;
+  secret?: string | undefined;
+}
+
 /**
  * What connector `id` keeps of the sign-in of its server at `server`:
  * learned from the server (mcp-discovery.ts), and the client connect
@@ -216,7 +226,7 @@ export const signInRow = async (
   id: string,
   server: URL,
   origin: string,
-  entered?: { id: string; secret?: string | undefined }
+  entered?: EnteredClient
 ) => {
   const signIn = await discoverSignIn(server);
   const client = await clientFor(signIn, origin, entered);
@@ -261,12 +271,129 @@ export const keyRow = (header: string) =>
 /** Who a built-in's row says made it: the release, never a person. */
 const builtInCreator = "release";
 
+/** A client an admin entered for a built-in, and the admin. */
+export interface EnteredBy {
+  person: ConnectionPerson;
+  client: EnteredClient;
+}
+
+/**
+ * The built-in named `id`, if this release has one, refused with
+ * `connection.invalid` when a client is `entered` for anything but a
+ * built-in that takes one.
+ */
+const builtInTaking = (
+  id: string,
+  entered: EnteredBy | undefined
+): BuiltIn | undefined => {
+  const found = builtIn(id);
+  if (entered !== undefined && found?.mcp.registration !== "client") {
+    throw connectionErrors.create("connection.invalid");
+  }
+  return found;
+};
+
+/**
+ * The sign-in a built-in's row is made or moved with: a key's header, or
+ * the server's sign-in learned there, with the client `entered`, or else
+ * one connect registers, for the deployment at `origin`. One that takes
+ * a client the company registered throws `connection.client_required`
+ * without one.
+ */
+const builtInState = async (
+  env: Env,
+  { name, mcp }: BuiltIn,
+  origin: string | undefined,
+  entered: EnteredBy | undefined
+) => {
+  const { registration } = mcp;
+  if (typeof registration === "object") {
+    return keyRow(registration.header);
+  }
+  if (registration === "client" && entered === undefined) {
+    throw connectionErrors.create("connection.client_required");
+  }
+  const vault = await vaultFor(env);
+  if (vault === undefined || origin === undefined) {
+    throw connectionErrors.create("connection.provider_unavailable");
+  }
+  return await signInRow(
+    vault,
+    name,
+    new URL(mcp.url),
+    new URL(origin).origin,
+    entered?.client
+  );
+};
+
+/**
+ * Writes a built-in's first row, with its sign-in `state`, unless another
+ * connection's came first: with an admin's client `entered`, its event in
+ * the same transaction, recorded only with the row it makes.
+ */
+const firstRow = async (
+  env: Env,
+  { name, mcp }: BuiltIn,
+  state: Awaited<ReturnType<typeof builtInState>>,
+  entered: EnteredBy | undefined
+): Promise<void> => {
+  const insert = drizzle(env.DB)
+    .insert(connectors)
+    .values({
+      id: name,
+      ...serverColumns(mcp.url),
+      ...state,
+      createdBy: builtInCreator,
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing({ target: connectors.id });
+  if (entered === undefined) {
+    const written = await insert;
+    if (written.meta.changes > 0) {
+      log.info("connect.built_in_prepared", {
+        connector: name,
+        ...(state.registration !== null && {
+          registration: state.registration,
+        }),
+      });
+    }
+    return;
+  }
+  await recordEventIf(
+    env,
+    connectionEvent(entered.person, "connector.client_entered", undefined, {
+      connector: name,
+      host: new URL(mcp.url).host,
+    }),
+    {
+      from: oneRow,
+      where: sql`NOT EXISTS (SELECT 1 FROM ${connectors} WHERE ${connectors.id} = ${name})`,
+    },
+    [insert]
+  );
+};
+
+/** Who moves a built-in: the release, or the admin who entered its client. */
+const moverOf = (
+  entered: EnteredBy | undefined
+): { actor: AuditActor; detail: Record<string, boolean> } =>
+  entered === undefined
+    ? { actor: { type: "system" }, detail: {} }
+    : { actor: actorOf(entered.person), detail: { clientEntered: true } };
+
 /**
  * Makes or moves the row of built-in `id` before someone connects it, so
  * its sign-in is the one of the server its manifest names now: a key's
  * header, or the server's sign-in learned and connect registered there
  * for the deployment at `origin`, as for a server an admin adds. Nothing
  * for any other connector, or one whose row is for that server already.
+ *
+ * One that signs in with a client each company registers at its vendor
+ * (`registration: "client"`) is registered nowhere: its row is made or
+ * moved only with the client an admin `entered`, its secret sealed, and
+ * the event says who; without one, it throws `connection.client_required`.
+ * A client entered where the row holds the server already is not used:
+ * the one kept stands, as another admin's entered at once would.
  *
  * Its connections were made with the sign-in it moves from, so they move
  * with it in one write: each still active must be connected again, and
@@ -286,9 +413,10 @@ const builtInCreator = "release";
 export const prepareBuiltIn = async (
   env: Env,
   id: string,
-  origin?: string
+  origin?: string,
+  entered?: EnteredBy
 ): Promise<void> => {
-  const found = builtIn(id);
+  const found = builtInTaking(id, entered);
   if (found === undefined) {
     return;
   }
@@ -304,21 +432,7 @@ export const prepareBuiltIn = async (
   ) {
     return;
   }
-  let state: ReturnType<typeof keyRow> | Awaited<ReturnType<typeof signInRow>>;
-  if (header === null) {
-    const vault = await vaultFor(env);
-    if (vault === undefined || origin === undefined) {
-      throw connectionErrors.create("connection.provider_unavailable");
-    }
-    state = await signInRow(
-      vault,
-      id,
-      new URL(mcp.url),
-      new URL(origin).origin
-    );
-  } else {
-    state = keyRow(header);
-  }
+  const state = await builtInState(env, found, origin, entered);
   const db = drizzle(env.DB);
   const prepared = {
     connector: id,
@@ -328,19 +442,7 @@ export const prepareBuiltIn = async (
   };
   try {
     if (row === undefined) {
-      const written = await db
-        .insert(connectors)
-        .values({
-          id,
-          ...serverColumns(mcp.url),
-          ...state,
-          createdBy: builtInCreator,
-          createdAt: new Date(),
-        })
-        .onConflictDoNothing({ target: connectors.id });
-      if (written.meta.changes > 0) {
-        log.info("connect.built_in_prepared", prepared);
-      }
+      await firstRow(env, found, state, entered);
       return;
     }
     // A row found is moved only from the state it was found in, and its
@@ -381,13 +483,14 @@ export const prepareBuiltIn = async (
     // the company's admins to revoke there by hand (revocations-by-hand.ts).
     // The event comes first in the move's transaction, its counts over the
     // rows the move then changes.
+    const mover = moverOf(entered);
     const moved = await recordEventIf(
       env,
       {
-        actor: { type: "system" },
+        actor: mover.actor,
         action: "connector.moved",
         target: { type: "connector", id },
-        detail: { connector: id, from: row.url, url: mcp.url },
+        detail: { connector: id, from: row.url, url: mcp.url, ...mover.detail },
       },
       {
         from: connectors,

@@ -26,6 +26,7 @@ export const connectionEvent = (
     | "connection.tools.removed"
     | "connection.sync_places"
     | "connector.added"
+    | "connector.client_entered"
     | "connector.tools.changed"
     | "connector.tool.blocked"
     | "connector.tool.unblocked"

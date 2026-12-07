@@ -56,6 +56,12 @@ export interface Integration {
    */
   companyNetwork?: string;
   /**
+   * Set while it needs the client the company registered at its vendor
+   * (`CatalogEntry.clientNeeded`): only an admin connects it then,
+   * entering that client.
+   */
+  clientNeeded?: true;
+  /**
    * For a native app that signs in with a login, its fields by name and
    * the one that names the account (`CatalogEntry.login`): only admins
    * connect it, shared.
@@ -142,6 +148,7 @@ export const integrationsOf = (
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),
+    ...(entry.clientNeeded === true && { clientNeeded: true }),
     ...(entry.login === undefined ? {} : { login: entry.login }),
     listed: true,
     connections: of(entry.source, entry.id),

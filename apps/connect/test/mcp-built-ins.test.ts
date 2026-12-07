@@ -1,5 +1,8 @@
 import { mcpServerKey } from "@grasp-os/runtime/connector";
-import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  connectionCallbackPath,
+} from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -24,13 +27,17 @@ import {
   someone,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
+import { sampleChatOrigin } from "./fixtures/sample-mcp-client-connector.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
+import { linearMcpFake } from "./linear-mcp-fake.ts";
+import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
   admin,
   generatedConnector,
   chatAgent,
   confirmHeld,
   connectLinear,
+  dns,
   linearItself,
   keyServer,
   mcpInternet,
@@ -168,10 +175,18 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const { entries } = await exports.default.catalog();
     expect(
       entries.filter(
-        ({ source, id }) => source === "connector" && id !== "sample-tracker"
+        ({ source, id }) => source === "connector" && !id.startsWith("sample-")
       )
     ).toStrictEqual(
       [
+        {
+          id: "canva",
+          name: "Canva",
+          group: "Design and media",
+          categories: ["Design"],
+          // Registered by each company at Canva: none yet.
+          clientNeeded: true,
+        },
         {
           id: "linear",
           name: "Linear",
@@ -1215,6 +1230,162 @@ const issuesOf = ({ output }: { output: string }) =>
       hasNextPage: z.boolean(),
     })
     .parse(JSON.parse(output));
+
+/** The vendor's server, which registers no clients itself. */
+const chatServer = (): LinearMcpFake => {
+  const server = linearMcpFake(sampleChatOrigin);
+  servers.set(server.origin, async (request) => await server.handle(request));
+  dns.set(new URL(server.origin).hostname, ["34.120.10.3"]);
+  return server;
+};
+
+/** The client the company registered at the vendor for its deployment. */
+const registered = (server: LinearMcpFake) => {
+  const client = { id: "acme-grasp", secret: "acme-grasp-secret" };
+  server.registrations.push({
+    clientId: client.id,
+    clientSecret: client.secret,
+    clientName: "Acme's Grasp",
+    redirectUris: [`${clientOrigin}${connectionCallbackPath}`],
+    grantTypes: ["authorization_code", "refresh_token"],
+    responseTypes: ["code"],
+    tokenEndpointAuthMethod: "client_secret_basic",
+    applicationType: "web",
+  });
+  return client;
+};
+
+/** Whether the catalog says it needs the company's client now. */
+const clientNeeded = async (): Promise<boolean | undefined> => {
+  const { entries } = await exports.default.catalog();
+  return entries.find(({ id }) => id === "sample-chat")?.clientNeeded;
+};
+
+/** Starts `person`'s sign-in, with the client they entered, if any. */
+const startChat = async (
+  person: ReturnType<typeof someone>,
+  client?: { id: string; secret?: string }
+): Promise<string> => {
+  const { url } = await exports.default.startConnection({
+    person,
+    provider: "sample-chat",
+    scope: "personal",
+    origin: clientOrigin,
+    returnTo: "/connectors",
+    ...(client === undefined ? {} : { client }),
+  });
+  return url;
+};
+
+/** Finishes `person`'s sign-in at `server` that `url` started. */
+const finishChat = async (
+  server: LinearMcpFake,
+  person: ReturnType<typeof someone>,
+  url: string
+): Promise<string> => {
+  const { code, state, iss } = server.consent(url);
+  const { connectionId } = await exports.default.finishConnection({
+    ...classesNow,
+    person,
+    state,
+    code,
+    iss,
+  });
+  return connectionId;
+};
+
+describe("a built-in serving its vendor's MCP server with a client each company registers", () => {
+  it("says what to enter until an admin connects it with the company's client, which everyone then signs in through", async () => {
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    const before = {
+      needed: await clientNeeded(),
+      member: await outcome(startChat(anna)),
+      memberWithClient: await outcome(startChat(anna, client)),
+      admin: await outcome(startChat(ada)),
+    };
+    const adas = await finishChat(server, ada, await startChat(ada, client));
+    const annasUrl = new URL(await startChat(anna));
+    const annas = await finishChat(server, anna, annasUrl.href);
+    const read = await callAs(chatAgent(anna), {
+      connectionId: annas,
+      action: "list_issues",
+      input: {},
+    });
+    const events = await audit.events();
+    expect({
+      before,
+      connected: [adas, annas].every((id) => id !== ""),
+      needed: await clientNeeded(),
+      annasClient: annasUrl.searchParams.get("client_id"),
+      // Signed in with the client the company registered, its secret
+      // sent to the token endpoint: no other was registered there.
+      registrations: server.registrations.map(({ clientId }) => clientId),
+      tokens: server.tokens.size,
+      read: read.output.includes("ENG-1"),
+      entered: events
+        .filter(({ action }) => action === "connector.client_entered")
+        .map(({ actor, detail }) => ({ actor, detail })),
+    }).toStrictEqual({
+      before: {
+        needed: true,
+        member: "connection.client_required",
+        memberWithClient: "role.forbidden",
+        admin: "connection.client_required",
+      },
+      connected: true,
+      needed: undefined,
+      annasClient: client.id,
+      registrations: [client.id],
+      tokens: 2,
+      read: true,
+      entered: [
+        {
+          actor: { type: "person", userId: ada.userId },
+          detail: { connector: "sample-chat", host: "mcp.sample-chat.test" },
+        },
+      ],
+    });
+  });
+
+  it("takes no client for a built-in whose server registers Grasp itself, and keeps the first of two clients entered at once", async () => {
+    const server = chatServer();
+    const client = registered(server);
+    const [first, second] = [someone("admin"), someone("admin")];
+    const refused = await outcome(
+      exports.default.startConnection({
+        person: first,
+        provider: "linear",
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+        client,
+      })
+    );
+    const started = await Promise.all([
+      outcome(startChat(first, client)),
+      outcome(startChat(second, { id: "another-client", secret: "other" })),
+    ]);
+    const kept = await rowsOf("sample-chat");
+    const events = await audit.events();
+    const entered = events.filter(
+      ({ action }) => action === "connector.client_entered"
+    );
+    expect({
+      refused,
+      started,
+      kept: kept.map(({ client_id }) => client_id),
+      entered: entered.length,
+    }).toStrictEqual({
+      refused: "connection.invalid",
+      started: ["ok", "ok"],
+      kept: [expect.stringMatching(/^(?:acme-grasp|another-client)$/u)],
+      entered: 1,
+    });
+  });
+});
 
 describe("Linear's list_issues, called as a chat's model calls it", () => {
   it("answers with no filter, by a team its first answer named, and its largest page", async () => {

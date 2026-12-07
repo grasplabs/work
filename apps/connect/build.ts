@@ -1164,15 +1164,16 @@ export const buildConnectors = async (
   }));
   for (const { entry, manifest, declared, code } of reads) {
     // A connector made from a URL goes by its ID; one of the release, by a
-    // name of its own, with a client nobody enters for it, and with a
-    // server inside no one company's network.
+    // name of its own, with a server inside no one company's network. One
+    // that signs in with a registered client (`registration: "client"`)
+    // takes the one each company's admin enters, kept as its state: its
+    // manifest has no field for a client, so none is written into it.
     if (
       urlConnectorIdSchema.safeParse(manifest.name).success ||
-      manifest.mcp?.registration === "client" ||
       manifest.mcp?.network !== undefined
     ) {
       throw new Error(
-        `${entry} is named or signs in as only a connector made from a URL does`
+        `${entry} is named or reached as only a connector made from a URL is`
       );
     }
     // One serving its vendor's MCP server has no tools of its own.

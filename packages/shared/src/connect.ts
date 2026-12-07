@@ -282,7 +282,7 @@ export const connectorKeyHeaderSchema = z
   );
 
 /** The client a server's vendor issued for Grasp, as an admin enters it. */
-const connectorClientSchema = z.strictObject({
+export const connectorClientSchema = z.strictObject({
   id: z.string().min(1).max(512),
   secret: z.string().min(1).max(4096).optional(),
 });
@@ -557,6 +557,14 @@ export const startConnectionSchema = z.strictObject({
    * mailboxes' rights too. Absent from a core that predates it: not asked.
    */
   sharedMailbox: z.boolean().optional(),
+  /**
+   * For a built-in that signs in with a client each company registers
+   * (`registration: "client"`), the one an admin entered, on its first
+   * connection in the deployment or once a release moved its server
+   * (`CatalogEntry.clientNeeded`): kept as the connector's state, its
+   * secret sealed. Only an admin gives one; any other start takes none.
+   */
+  client: connectorClientSchema.optional(),
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
@@ -1122,6 +1130,12 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     provider: string;
     scope: ConnectionScope;
     returnTo?: string;
+    /**
+     * An admin's client for a built-in that needs one
+     * (`CatalogEntry.clientNeeded`): the ID its vendor issued the company,
+     * and its secret, if it has one.
+     */
+    client?: { id: string; secret?: string };
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
@@ -1497,6 +1511,14 @@ export interface CatalogEntry {
    */
   companyNetwork?: string;
 
+  /**
+   * For a built-in that signs in with a client each company registers at
+   * its vendor (`registration: "client"`), while the deployment has none
+   * for the server it names now: an admin enters it as they connect it
+   * (`ConnectionsApi.start`'s `client`), and nobody else can connect it
+   * before that.
+   */
+  clientNeeded?: true;
   /**
    * For a native one, or a connector whose server signs in with OAuth,
    * the host its sign-in page is on (its authorization endpoint's), shown

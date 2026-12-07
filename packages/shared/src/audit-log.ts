@@ -59,6 +59,9 @@ const typeRules: readonly {
   { action: "connection.connect", type: "config" },
   // An admin adding a connector by its MCP server's URL (GRA-1375).
   { action: "connector.added", type: "config" },
+  // An admin entering the client their company registered for a built-in
+  // that signs in with one (`registration: "client"`).
+  { action: "connector.client_entered", type: "config" },
   // A connector's server changing a connection's tool list (counts of
   // tools added, removed and changed), and an admin blocking one of its
   // tools or letting it through again (GRA-2347).

@@ -495,6 +495,12 @@ describe("the catalog", () => {
         auth: "key",
       },
       {
+        entry: "connector:canva",
+        description: null,
+        group: "Design and media",
+        auth: "managed",
+      },
+      {
         entry: "connector:linear",
         description: null,
         group: "Projects and tasks",
@@ -883,6 +889,7 @@ describe("offering catalog entries", () => {
         "microsoft:true",
         "google:false",
         "sample-login:true",
+        "canva:true",
         "linear:true",
         "notion:true",
         "sentry:true",
@@ -898,6 +905,7 @@ describe("offering catalog entries", () => {
       anna: [
         "native:microsoft",
         "native:sample-login",
+        "connector:canva",
         "connector:linear",
         "connector:notion",
         "connector:sentry",
@@ -1001,6 +1009,7 @@ describe("offering catalog entries", () => {
       "native:microsoft",
       "native:google",
       "native:sample-login",
+      "connector:canva",
       "connector:linear",
       "connector:notion",
       "connector:sentry",

@@ -90,10 +90,12 @@ describe("a catalog entry's logo", () => {
       "native:sample-tenant": null,
       // The built-ins serving their vendors' MCP servers, the tests' own
       // too, have none: the web draws theirs.
+      "connector:canva": null,
       "connector:linear": null,
       "connector:notion": null,
       "connector:sentry": null,
       "connector:sample-tracker": null,
+      "connector:sample-chat": null,
       "composio:hubspot": catalogLogoUrl("composio", "hubspot"),
       "composio:linear": catalogLogoUrl("composio", "linear"),
       // Not on Composio's logo host over https, or no address at all.
