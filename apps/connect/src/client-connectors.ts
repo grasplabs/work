@@ -25,7 +25,12 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { oneRow, recordEventIf } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { manifestIn, releaseNamed } from "./connector-isolate.ts";
-import { clientConnectors, connectorVersions } from "./db/schema.ts";
+import {
+  clientConnectors,
+  connections,
+  connectionToolChoices,
+  connectorVersions,
+} from "./db/schema.ts";
 
 // A client's connectors (GRA-1378, GRA-2455): connector code a client's
 // builders write in Grasp, which core builds and proposes here as a
@@ -109,10 +114,24 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 // - Its account lookup taken as proof of a person's own account: it is
 //   connected for the organization alone (`clientProviderOf`'s
 //   `sharedOnly`), a person's own connection refused before its key is
-//   sent anywhere.
+//   sent anywhere, and that refusal audited.
+// - A key one version's lookup took kept for another version, or for
+//   none: the connection is written only while the version whose sign-in
+//   checked it is still live, in the same statement (oauth.ts
+//   `flowStands`), and its event names that version.
+// - A tool choice outliving the version whose tool it chose: approving a
+//   version clears its connections' choices of tools it doesn't declare,
+//   in the approval's transaction (`choicesNotIn`), and a choice made with
+//   one version's tools is written only while that version is live
+//   (tool-choices.ts `serverAsRead`).
+// - A call weighed after it ran by a version that is no longer live: what
+//   its vendor's refusal means is read from the tool the call found
+//   (call.ts `refusedForRights`), and what a write's outcome is from what
+//   went out and what its vendor answered, not from what its code said
+//   (connectors.ts `takenAsSaid`).
 // - A call an auditor can't tie to the code that ran it: each call's
 //   audit event names the version that ran it, the claiming one for a
-//   repeat, and why a version kept wasn't run (index.ts
+//   repeat or a recovery, and why a version kept wasn't run (index.ts
 //   `versionAudited`).
 
 /**
@@ -260,7 +279,8 @@ export const liveClientConnector = async (
     .select({
       version: connectorVersions.id,
       code: connectorVersions.code,
-      manifest: connectorVersions.manifest,
+      // As kept, parsed below: text that isn't JSON is refused, not thrown.
+      manifest: sql<string>`${connectorVersions.manifest}`,
       codeSha256: connectorVersions.codeSha256,
     })
     .from(clientConnectors)
@@ -285,7 +305,13 @@ export const liveClientConnector = async (
     log.error("client_connector.code_changed", { version: live.version });
     return { refused: "code_changed", version: live.version };
   }
-  const read = manifestOrIssues(live.manifest, id);
+  let kept: unknown;
+  try {
+    kept = JSON.parse(live.manifest);
+  } catch {
+    kept = undefined;
+  }
+  const read = manifestOrIssues(kept, id);
   if ("issues" in read) {
     log.error("client_connector.manifest_refused", { version: live.version });
     return { refused: "manifest_refused", version: live.version };
@@ -348,6 +374,15 @@ const liveNumberOf = (id: string): SQL =>
 /** Connector `id`'s live version, as a value: null while it has none. */
 const liveVersionOf = (id: string): SQL =>
   sql`(SELECT ${clientConnectors.liveVersion} FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id})`;
+
+/**
+ * The choices of tools on connector `id`'s connections that its version
+ * `version` doesn't declare, as SQL (tool-choices.ts): what approving it
+ * clears, so a tool a version dropped never comes back with a later
+ * version's tool of its name already chosen.
+ */
+const choicesNotIn = (id: string, version: string): SQL =>
+  sql`${connectionToolChoices.connectionId} IN (SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.server} = ${id}) AND ${connectionToolChoices.tool} NOT IN (SELECT "action"."key" FROM ${connectorVersions}, json_each(${connectorVersions.manifest}, '$.actions') AS "action" WHERE ${connectorVersions.id} = ${version})`;
 
 /** Whether connector `id` is at revision `revision`. */
 const isAtRevision = (id: string, revision: number): SQL =>
@@ -541,8 +576,10 @@ export const proposeConnectorVersion = async (
  * approved before (an older one, to go back to it) or withdrawn, while
  * its code is still the code whose full hash the admin was shown, and the
  * connector is still at the revision their page showed. The version live
- * before stays approved, superseded. Its event names who proposed it
- * beside who approved it, and what it was approved from (`madeFrom`).
+ * before stays approved, superseded. Its connections' choices of tools
+ * it doesn't declare are cleared in the same transaction (`choicesNotIn`),
+ * and counted. Its event names who proposed it beside who approved it,
+ * and what it was approved from (`madeFrom`).
  * The same approval retried after its answer was lost is done, with no
  * second event (`isRetry`).
  *
@@ -612,9 +649,10 @@ export const approveConnectorVersion = async (
       counted: {
         proposedBy: sql`${connectorVersions.createdBy}`,
         ...madeFrom(id),
+        choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesNotIn(id, version)}`,
       },
     },
-    // Both writes go by whether the approval was recorded: the first
+    // Every write goes by whether the approval was recorded: the first
     // changes what `approvable` reads.
     (approved) => [
       // The status first: a live version is an approved one (0056's
@@ -634,6 +672,9 @@ export const approveConnectorVersion = async (
           revision: sql`${clientConnectors.revision} + 1`,
         })
         .where(and(eq(clientConnectors.id, id), approved)),
+      db
+        .delete(connectionToolChoices)
+        .where(and(choicesNotIn(id, version), approved)),
     ]
   );
   if (recorded) {
@@ -666,7 +707,11 @@ export const approveConnectorVersion = async (
  * while the connector is at the revision the person's page showed.
  * Withdrawing the live version leaves the connector with none until an
  * admin approves one: nothing falls back to an older one, which may be
- * what was wrong. All in one transaction with its event, which records
+ * what was wrong. Its connections' tool choices stay: with no live version
+ * nothing runs or can be chosen (tool-choices.ts `serverAsRead`), and the
+ * version approved next clears those of tools it doesn't declare, as any
+ * approval does, so a tool both declare keeps its choice, as a tool that
+ * changes in place under its name does. All in one transaction with its event, which records
  * what it was withdrawn from (`madeFrom`). The same withdrawal retried
  * after its answer was lost is done, with no second event (`isRetry`).
  */
