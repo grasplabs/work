@@ -36,6 +36,7 @@ import {
   parameterSegment,
   pathParameters,
   readAs,
+  routesOverlap,
   utf8Bytes,
 } from "./protocol.ts";
 import type { syncModes } from "./protocol.ts";
@@ -414,6 +415,36 @@ const requiresText = (
 };
 
 /**
+ * How a declared sync's places are found, each read as a source of its
+ * own (event.ts `SyncDeclaration.places`, `choices`): `listed`, places of
+ * the connection's own account the sync lists itself (a mailbox's
+ * folders); `picked`, places of a shared connection an admin picks from
+ * those it offers (shared drives, document libraries). Its `routes` are
+ * the only requests a listing sends: reads, GETs and HEADs following no
+ * redirect, never one that delivers to people. Nothing binds their path
+ * parameters, so each takes any one segment; the connector's own checks
+ * keep them off every request its sync reads a place with.
+ */
+export const placesManifestSchema = z
+  .strictObject({
+    kind: z.enum(["listed", "picked"]),
+    routes: z.array(routeSchema).min(1).max(maxRoutes),
+  })
+  .refine(
+    ({ routes }) =>
+      routes.every(
+        ({ method, redirects }) =>
+          (method === "GET" || method === "HEAD") && redirects === undefined
+      ),
+    "A listing of places only reads: its routes are GETs and HEADs, following no redirect"
+  )
+  .refine(
+    ({ routes }) => !routes.some(({ path }) => isDeliveringPath(path)),
+    "A sync runs on its own, so its listing's routes may not deliver to people"
+  );
+export type PlacesManifest = z.infer<typeof placesManifestSchema>;
+
+/**
  * An event a connector declares (MCP's Events extension, SEP-3415), as
  * connect decides by it: what it says happened, the connector's read-only
  * action (tool) whose permission carries it, and its arguments and data
@@ -434,7 +465,9 @@ const requiresText = (
  * and those. Its permission is still its action's. Where the action has
  * no resource, they name no parameter, and nothing ties them to what the
  * action reads: they are any reads on the connector's hosts that this
- * manifest shows whoever reviews or approves the connector.
+ * manifest shows whoever reviews or approves the connector. A sync with a
+ * place may say how its places are found (`places`), each then read as a
+ * source of its own.
  */
 export const eventManifestSchema = z
   .strictObject({
@@ -500,6 +533,7 @@ export const eventManifestSchema = z
           .optional(),
       })
       .optional(),
+    places: placesManifestSchema.optional(),
   })
   .refine(
     ({ sync, record }) => record === undefined || sync === true,
@@ -508,6 +542,10 @@ export const eventManifestSchema = z
   .refine(
     ({ record, content }) => content === undefined || record === "brainItem",
     "Only a sync of Brain items answers content"
+  )
+  .refine(
+    ({ sync, places }) => places === undefined || sync === true,
+    "Only a sync lists places"
   )
   .refine(
     ({ sync, contract }) =>
@@ -1025,10 +1063,48 @@ export const connectorManifestSchema = z
         ...Object.values(syncs),
         ...Object.values(events),
         ...Object.values(events).flatMap(({ content }) => content ?? []),
+        ...Object.values(events).flatMap(({ places }) => places ?? []),
       ].every(({ routes = [] }) =>
         routes.every(({ host }) => hosts.includes(host))
       ),
     "Every route's host must be one of the connector's hosts"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(
+        ({ action, places }) =>
+          places === undefined ||
+          (Object.hasOwn(actions, action) && actions[action]?.resource !== null)
+      ),
+    // Each place is read as the action's resource, bound by connect's
+    // egress: a sync without one has a single source, the whole of it.
+    "A sync lists places only where it takes one, its read action's resource"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], places }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (places?.routes ?? []).every(
+          (listed) => !reads.some((read) => routesOverlap(listed, read))
+        );
+      }),
+    // Nothing binds a listing's path parameters, so connect's egress lets
+    // each take any one segment: one that could match a request the sync
+    // reads a place with would read inside any place.
+    "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares"
+  )
+  .refine(
+    ({ syncs = {}, events = {} }) =>
+      Object.entries(events).every(
+        ([name, { places }]) =>
+          places === undefined ||
+          (syncNameSchema.safeParse(name).success &&
+            !Object.hasOwn(syncs, name))
+      ),
+    // Connect and core name a sync's places, and an admin's picks of them,
+    // by the sync's name alone (shared sync.ts `syncFeedSchema`), a native
+    // sync's or a declared one's: one name is one sync.
+    "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name"
   )
   .refine(
     ({ actions }) =>
@@ -1110,11 +1186,16 @@ export const connectorManifestSchema = z
   .refine(
     ({ actions, events = {} }) =>
       Object.values(events).every(({ action, content }) => {
+        // Only content routes name `{item}`: an event without any may read
+        // with an action whose resource is named so.
+        if (content === undefined) {
+          return true;
+        }
         const resource = Object.hasOwn(actions, action)
           ? (actions[action]?.resource ?? null)
           : null;
-        const parts = itemIdPartNames(content?.itemId ?? []);
-        const free = content?.free;
+        const parts = itemIdPartNames(content.itemId ?? []);
+        const { free } = content;
         const bound = new Set([
           contentItemParameter,
           ...parts,
@@ -1124,7 +1205,7 @@ export const connectorManifestSchema = z
         return (
           (resource === null ||
             ![contentItemParameter, ...parts].includes(resource)) &&
-          (content?.routes ?? []).every(({ path }) => {
+          content.routes.every(({ path }) => {
             const parameters = pathParameters(path);
             return (
               parameters.every((each) => bound.has(each)) &&

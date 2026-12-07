@@ -289,6 +289,68 @@ describe("a sync of Brain items' definition", () => {
     );
   });
 
+  it("leaves {item} to a read action's resource where its sync reads no content", () => {
+    const Ids = v.object({ ids: v.array(v.string()) });
+    const withItems = defineConnector({
+      name: "folders",
+      title: "Folders",
+      hosts: [host],
+      auth: auth.apiKey({
+        header: "x-api-token",
+        account: { url: `https://${host}/me`, id: "/id" },
+      }),
+      tools: {
+        "items.docs.list": tool({
+          description: "Lists an item's documents",
+          readOnly: true,
+          reach: "company",
+          resource: "item",
+          routes: ["GET /items/{item}/docs"],
+          args: { item: v.string() },
+          returns: Ids,
+          handler: async ({ item: each }, api) =>
+            await api.get("/items/{item}/docs", {
+              path: { item: each },
+              returns: Ids,
+            }),
+        }),
+      },
+      events: {
+        docs: sync({
+          description: "An item's documents",
+          action: "items.docs.list",
+          place: v.string(),
+          record: v.object({ id: v.string() }),
+          read: async () =>
+            await Promise.resolve({
+              records: [],
+              checkpoint: "c",
+              hasMore: false,
+            }),
+        }),
+      },
+    });
+    expect(
+      connectorManifestSchema.safeParse(withItems.manifest).error
+    ).toBeUndefined();
+    const manifest = structuredClone(withItems.manifest);
+    const docs = manifest.events?.docs;
+    expect(docs).toBeDefined();
+    if (docs !== undefined) {
+      docs.record = "brainItem";
+      docs.content = {
+        routes: [{ method: "GET", host, path: "/items/{item}/text" }],
+      };
+    }
+    expect(
+      connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said)
+    ).toContain(
+      "Content routes name no path parameter but {item}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource"
+    );
+  });
+
   it("splits its item IDs by the shapes it declares, each one way only, and its routes name no part they don't give", () => {
     const attachments = withShapes(["{doc}", "{doc}/{attachment}"]);
     expect(attachments.manifest.events?.docs?.content).toMatchObject({
@@ -551,6 +613,22 @@ describe("a Brain item's content", () => {
       { id: "a", content: null },
       { id: "b", content: { type: "text", text: "Beta" } },
     ]);
+    // The none the first is answered with takes its bytes too: content
+    // filling the whole page after it is left out, so connect takes it.
+    const filling = "x".repeat(
+      syncPageLimits.contentBytes -
+        JSON.stringify({ type: "text", text: "" }).length
+    );
+    const { result: filled } = await contentOf(
+      answering([
+        { id: "a", content: { type: "text", text: whole } },
+        { id: "b", content: { type: "text", text: filling } },
+      ]),
+      ["a", "b"]
+    );
+    expect(
+      syncContentResultSchemaOf(["a", "b"]).parse(filled).contents
+    ).toStrictEqual([{ id: "a", content: null }]);
     const { result: rest } = await contentOf(
       answering([
         { id: "a", content: { type: "text", text: half } },
