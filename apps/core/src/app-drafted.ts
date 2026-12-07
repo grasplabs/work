@@ -17,7 +17,7 @@ import type { DraftState, Live, Who } from "./draft-store.ts";
 import type { DraftWriter } from "./drafts.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { stateOfObject, writeToObject } from "./object-drafts.ts";
-import type { DraftObject, Drafted } from "./object-drafts.ts";
+import type { DraftObject, Publishable } from "./object-drafts.ts";
 
 // Core's side of an App's draft, kept in the App's own object
 // (app-preview.ts, the store draft-store.ts): who may read or write it,
@@ -117,7 +117,10 @@ const objectOf = (env: Env, id: AppId): DraftObject => {
 };
 
 /** App `id`'s draft, with what is live of it read now. */
-export const appDraftedAt = async (env: Env, id: AppId): Promise<Drafted> => ({
+export const appDraftedAt = async (
+  env: Env,
+  id: AppId
+): Promise<Publishable> => ({
   subject: { kind: "app", id },
   live: await liveOf(env, id),
   object: () => objectOf(env, id),
@@ -135,7 +138,7 @@ export const appDrafted = async (
   by: Acting,
   input: unknown,
   { writes }: { writes: boolean }
-): Promise<Drafted> => {
+): Promise<Publishable> => {
   const { id } = writes
     ? await editableApp(env, by, input)
     : await appFor(env, by, input, "builder");

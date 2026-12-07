@@ -3,8 +3,11 @@ import { dayOf } from "@grasp-os/shared/admin/org-record";
 import type { OnboardingView, PlanInput } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import { noContext } from "@grasp-os/shared/onboarding-context";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
+import type { Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import * as stylex from "@stylexjs/stylex";
 import {
   RouterProvider,
   createMemoryHistory,
@@ -15,9 +18,17 @@ import { datePattern, parseDate } from "@ui-sdk/react/date";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { TopErrorBar } from "../frame/top-error.tsx";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { dateLocale } from "./date-locale.ts";
 import { firstChoice, todayInUtc } from "./send-plan.ts";
 import { SetupStepBody } from "./setup-steps.tsx";
@@ -137,14 +148,17 @@ const shown = async (
     given = data,
     reread,
     on = today,
+    messages = {},
   }: {
     step?: ShownStep;
     given?: SetupData;
     reread?: Promise<unknown>;
     on?: string;
+    /** The page's catalog: none reads the English in the code. */
+    messages?: Messages;
   } = {}
 ): Promise<{ saved: PlanInput[]; confirmed: () => number }> => {
-  i18n.loadAndActivate({ locale: language, messages: {} });
+  i18n.loadAndActivate({ locale: language, messages });
   browserIn(browser);
   const saved: PlanInput[] = [];
   let confirms = 0;
@@ -788,4 +802,138 @@ describe("the team step's first day, on the device's clock", () => {
       });
     }
   );
+});
+
+/** The voice refused, as when it can't be reached: no line goes out to be spoken. */
+const voiceRefused = (): void => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        await Promise.resolve(
+          Response.json(
+            { code: "speech.failed", message: "Not here" },
+            { status: 503 }
+          )
+        )
+    )
+  );
+};
+
+/** `given` with no team's lead marked: every team taking part, nobody leading it. */
+const leaderless = (given: SetupData): SetupData => ({
+  ...given,
+  view: {
+    ...given.view,
+    roster: {
+      teams: (given.view.roster?.teams ?? []).map((team) => ({
+        ...team,
+        lead: null,
+      })),
+      people: given.view.roster?.people ?? [],
+    },
+  },
+});
+
+/** What "What happens next" says under the plan. */
+const summary = (): string =>
+  document.querySelector("output")?.textContent?.trim() ?? "";
+
+describe("the team step's next, with no lead marked", () => {
+  beforeEach(voiceRefused);
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    planDraft.keep("forgotten", firstChoice(today));
+    vi.unstubAllGlobals();
+  });
+
+  it("says everyone taking part gets their link on the day, never that leads go first", async () => {
+    await shown("en", ["en-GB"], { given: leaderless(data) });
+    const everyone = summary();
+    await press("Ops");
+    const held = summary();
+    expect({ everyone, held }).toStrictEqual({
+      everyone: "Everyone taking part gets their link on 24 Nov at 9:00.",
+      held: "Everyone taking part in 1 team gets their link on 24 Nov at 9:00. Ops gets no link yet.",
+    });
+  });
+
+  it("still says the leads go first where a team that goes has one", async () => {
+    await shown("en", ["en-GB"]);
+    expect(summary()).toBe(
+      "Leads get their link on 24 Nov at 9:00. Everyone else right after their lead has talked to me."
+    );
+  });
+});
+
+// The classes StyleX gives a Lead mark resting quieter, and one hidden under a pointer that hovers:
+// atomic, so the same whichever file asks for them.
+const resting = stylex.create({
+  quiet: { opacity: 0.6 },
+  hidden: { opacity: { default: null, [media.hover]: { default: 0 } } },
+});
+const quietClass = stylex.props(resting.quiet).className ?? "";
+const hiddenClass = stylex.props(resting.hidden).className ?? "";
+
+/** One team of one, Ana, with no lead marked. */
+const justAna: SetupData = {
+  ...data,
+  view: {
+    ...view,
+    roster: {
+      teams: [{ id: "sales", name: "Sales", lead: null, does: "", off: false }],
+      people: (view.roster?.people ?? []).filter(({ id }) => id === "ana"),
+    },
+  },
+};
+
+describe("the leads step's list", () => {
+  beforeEach(voiceRefused);
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    vi.unstubAllGlobals();
+  });
+
+  it("counts who takes part in Dutch as one person or many, and calls a lead a teamleider throughout", async () => {
+    await shown("nl", ["nl-NL"], {
+      step: "leads",
+      given: justAna,
+      messages: dutch,
+    });
+    const text = document.body.textContent ?? "";
+    expect({
+      one: text.includes("1 van 1 doet mee"),
+      many: text.includes("1 van 1 doen mee"),
+      teamleider: text.includes(
+        "Markeer per team de teamleider: teamleiders worden eerst geïnterviewd."
+      ),
+      leidinggevende: text.includes("leidinggevende"),
+    }).toStrictEqual({
+      one: true,
+      many: false,
+      teamleider: true,
+      leidinggevende: false,
+    });
+  });
+
+  it("shows an unmarked Lead at rest, quieter, with a pointer that hovers or without", async () => {
+    await shown("en", ["en-GB"], { step: "leads", given: justAna });
+    const mark = document.querySelector('[aria-label="Ana leads the team"]');
+    const classes = mark?.parentElement?.classList;
+    expect({
+      quiet: classes?.contains(quietClass),
+      hidden: classes?.contains(hiddenClass),
+    }).toStrictEqual({ quiet: true, hidden: false });
+  });
 });

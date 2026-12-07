@@ -1,4 +1,8 @@
-import { leadsOfTeam, noTeamId } from "@grasp-os/shared/onboarding";
+import {
+  leadsOfTeam,
+  noTeamId,
+  onboardingPeopleMax,
+} from "@grasp-os/shared/onboarding";
 import type { RosterPerson, RosterTeam } from "@grasp-os/shared/onboarding";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
@@ -34,7 +38,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatList } from "../format.ts";
+import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
@@ -57,7 +61,7 @@ import {
   withTaking,
 } from "./people-picks.ts";
 import type { Picks } from "./people-picks.ts";
-import { suiteNames, useRefresh } from "./step-parts.ts";
+import { refreshWhileBusy, suiteNames, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
 import { orgConfirmed, orgDraft } from "./visit.ts";
@@ -152,17 +156,18 @@ const styles = stylex.create({
   words: { display: "grid", minWidth: 0 },
   grow: { flexGrow: 1 },
   out: { opacity: 0.55 },
-  // A lead's mark always shows; anyone else's only while the row is pointed at or in focus, so
-  // the list stays calm. Without a pointer that hovers, it always shows.
+  // A lead's mark always shows in full; anyone else's rests quieter, so the list stays calm, and
+  // comes up to full as its row is pointed at or in focus. Never hidden: a team with no lead yet
+  // still shows where to mark one, with a pointer that hovers and without.
   lead: {
     opacity: {
-      default: 1,
-      [media.hover]: {
-        default: 0,
-        [stylex.when.ancestor(":hover", personRowMarker)]: 1,
-        [stylex.when.ancestor(":focus-within", personRowMarker)]: 1,
-      },
+      default: 0.6,
+      [stylex.when.ancestor(":hover", personRowMarker)]: 1,
+      [stylex.when.ancestor(":focus-within", personRowMarker)]: 1,
     },
+    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
+    transitionDuration: "200ms",
+    transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1)",
   },
   leadOn: { opacity: 1 },
   more: { display: "flex", justifyContent: "center", padding: space[3] },
@@ -389,7 +394,10 @@ const PeopleList = ({
         one: "# person found",
         other: "# people found",
       })
-    : `${t`${allTaking} of ${all} taking part`} · ${plural(allLeads, {
+    : `${plural(allTaking, {
+        one: `# of ${all} taking part`,
+        other: `# of ${all} taking part`,
+      })} · ${plural(allLeads, {
         one: "# lead",
         other: "# leads",
       })}`;
@@ -623,9 +631,7 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
     );
     if (kept !== undefined) {
       orgConfirmed.keep(JSON.stringify(kept.roster), true);
-      setRefreshing(true);
-      await refresh();
-      setRefreshing(false);
+      await refreshWhileBusy(refresh, setRefreshing);
       await onward();
     }
   };
@@ -701,7 +707,8 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
             return true;
           } catch (error) {
             if (error instanceof TooManyPeopleError) {
-              setProblem(t`That’s more people than I can take: up to 2,000.`);
+              const most = formatNumber(onboardingPeopleMax);
+              setProblem(t`That’s more people than I can take: up to ${most}.`);
               return false;
             }
             throw error;
