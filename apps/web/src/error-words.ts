@@ -342,6 +342,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.scopes_refused": msg`The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.`,
   "connection.own_auth_required": msg`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`,
   "connection.key_rejected": msg`The service didn't accept these details. Check them and try again.`,
+  "connection.host_invalid": msg`Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.`,
   "connection.erase_pending": msg`Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.`,
   "connection.tools_changed": msg`This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.`,
   "connection.no_tools": msg`Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.`,

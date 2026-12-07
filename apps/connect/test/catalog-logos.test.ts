@@ -84,9 +84,16 @@ describe("a catalog entry's logo", () => {
     ).toStrictEqual({
       "native:microsoft": null,
       "native:google": null,
+      "native:pipedrive": null,
       "native:sample-login": null,
+      "native:sample-key": null,
+      "native:sample-deals": null,
+      "native:sample-erp": null,
+      "native:sample-host": null,
+      "native:sample-relay": null,
       "native:sample-cookie": null,
       "native:sample-cookie-expiry": null,
+      "native:sample-login-host": null,
       "native:sample-tenant": null,
       // The built-ins serving their vendors' MCP servers, the tests' own
       // too, have none: the web draws theirs.

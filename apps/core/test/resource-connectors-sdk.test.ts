@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { personOf } from "../src/connections.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdpWith } from "./idp.ts";
@@ -83,14 +82,14 @@ const boardsApp = async () => {
   await commitApp(builder.api, created.id, boardsFiles());
   await makeLive(env, await builder.api.whoami(), created.id, 1);
   const key = `key-${crypto.randomUUID()}`;
-  // Core has no route yet that connects an app signing in with an API
-  // key: the admin's connection is made at connect, as core would ask it.
-  const { connectionId } = await env.CONNECT.connectWithKey({
-    person: await personOf(env, await admin.api.whoami()),
+  const connected = await admin.api.connections.connectWithKey({
+    source: "native",
     provider: "sample-key",
     scope: "shared",
     key,
   });
+  const connectionId =
+    new URL(connected.url).searchParams.get("connection") ?? "";
   const requested = await builder.api.permissions.request({
     subject: { type: "app", appId: created.id },
     object: { type: "connection", connectionId },

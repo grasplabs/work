@@ -1733,6 +1733,43 @@ const refusalOf = (
     : connectionErrors.create(code);
 
 /**
+ * The host given for each of `templates`, as a URL parser reads it,
+ * fitting its template; each is sealed with the key (GRA-2350). A whole
+ * host (`{host}`) makes the app shared only (`appProvider`). Refused,
+ * and audited: a host for each template and no other, or the request is
+ * malformed (`connection.invalid`); one that doesn't fit is the person's
+ * to put right (`connection.host_invalid`).
+ */
+const hostsGiven = async (
+  templates: readonly string[],
+  given: Readonly<Record<string, string>>,
+  refuse: Refuse
+): Promise<Record<string, string>> => {
+  if (
+    Object.keys(given).length !== templates.length ||
+    !templates.every((template) => Object.hasOwn(given, template))
+  ) {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
+  const hosts = Object.fromEntries(
+    Object.entries(given).map(([template, host]) => [
+      template,
+      hostOf(host) ?? "",
+    ])
+  );
+  if (
+    !templates.every((template) =>
+      fitsTemplate(template, hosts[template] ?? "")
+    )
+  ) {
+    await refuse("connection.host_invalid");
+    throw connectionErrors.create("connection.host_invalid");
+  }
+  return hosts;
+};
+
+/**
  * Connects an app that signs in with what the person typed: an API key,
  * once the app's own lookup takes it and names its account; or a login's
  * fields, once the app answers its login with a session (`typedSignIn`).
@@ -1805,27 +1842,8 @@ export const connectWithKey = async (
       connectionId
     );
   };
-  // A host for each of its connector's host templates, as a URL parser
-  // reads it, fitting the template, and nothing else; each is sealed with
-  // the key (GRA-2350). A whole host (`{host}`) makes the app shared only.
   const templates = provider.hostTemplates ?? [];
-  const hosts = Object.fromEntries(
-    Object.entries(given).map(([template, host]) => [
-      template,
-      hostOf(host) ?? "",
-    ])
-  );
-  if (
-    Object.keys(hosts).length !== templates.length ||
-    !templates.every(
-      (template) =>
-        Object.hasOwn(hosts, template) &&
-        fitsTemplate(template, hosts[template] ?? "")
-    )
-  ) {
-    await refuse("connection.invalid");
-    throw connectionErrors.create("connection.invalid");
-  }
+  const hosts = await hostsGiven(templates, given, refuse);
   const companyNetwork = await keyCompanyNetwork(
     env,
     provider,

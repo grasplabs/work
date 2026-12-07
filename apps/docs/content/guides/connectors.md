@@ -422,7 +422,7 @@ A host that differs from one connection to the next is a template in `hosts`:
 - `{name}.<host>`: one DNS label in front of a fixed name, such as `{company}.boards.example`.
 - `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` or `auth.login` only. Only an admin gives it: its connections are shared ones.
 
-Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.boards.example.invalid` for `{company}.boards.example` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
+Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.boards.example.invalid` for `{company}.boards.example` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key: the connect form in Grasp's Connectors asks for one address per template, and says that the key goes only to a whole host's server. An address that doesn't fit its template, such as an IP address, one with a port or a path, or one not under the template's fixed name, is refused with words that say what to enter. The same account at two hosts is two connections. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
 
 ```ts company.ts
 import { auth } from "@grasp-os/sdk/connector";
@@ -474,7 +474,7 @@ When the vendor refuses a session with a `401`, connect logs in once more, howev
 
 A login's connections are shared ones, made by an admin: the account it names has no address that would prove it a person's own. As with an API key, the admin gives each [host template](#hosts-set-per-connection)'s host with the fields, and may reach the connection through the company network: the login and every call then go to the address the admin gave.
 
-An admin connects a native app that signs in with a login on its page in Grasp's Connectors, which shows one input per field, labelled with the field's name as `fields` declares it, untranslated: the account in the clear, every other field hidden. Name the fields as the admin should read them, such as `userName` and `password`. Grasp doesn't list such an app yet when its connector declares a host template: the form doesn't ask for a template's host.
+An admin connects a native app that signs in with a login on its page in Grasp's Connectors, which shows one input per field, labelled with the field's name as `fields` declares it, untranslated: the account in the clear, every other field hidden. Name the fields as the admin should read them, such as `userName` and `password`. When its connector declares a host template, the form asks for each template's host above the fields.
 
 ### A suite's sign-in
 

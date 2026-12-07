@@ -5,6 +5,7 @@ import {
   connectionErrors,
 } from "@grasp-os/shared/connect";
 import type {
+  CatalogHost,
   CatalogLogin,
   CatalogTool,
   ConnectionScope,
@@ -93,10 +94,11 @@ export const goTo = (started: { url: string } | undefined): void => {
  * Whether this person can start connecting `integration`: never an entry
  * that isn't offered (core refuses admins too), never one that needs the
  * organization's own sign-in app (connect refuses it);
- * a native suite's (`suite`) or a connector made from a URL for anyone, a
- * Composio toolkit, a connector reached through the company network and a
- * native app that signs in with a login for admins (connect takes only a
- * shared connection there, which only admins make).
+ * a native suite's (`suite`), a native app that signs in with a key or a
+ * connector made from a URL for anyone, a Composio toolkit, a connector
+ * reached through the company network and a native app that connects
+ * shared only (`sharedOnly`: a login, or a whole host) for admins
+ * (connect takes only a shared connection there, which only admins make).
  */
 export const canConnect = (
   integration: Integration,
@@ -107,12 +109,12 @@ export const canConnect = (
   }
   if (
     integration.companyNetwork !== undefined ||
-    integration.login !== undefined
+    integration.sharedOnly === true
   ) {
     return isAdmin(identity.role);
   }
   if (integration.source === "native") {
-    return integration.suite === true;
+    return integration.suite === true || integration.auth === "key";
   }
   return integration.source === "connector" || isAdmin(identity.role);
 };
@@ -126,7 +128,7 @@ export const waitsForAdmin = (
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
-  integration: Pick<Integration, "offered" | "login">,
+  integration: Pick<Integration, "offered" | "auth">,
   identity: Pick<Identity, "role">
 ): boolean => canSignInAgain(connection, integration, identity);
 
@@ -421,34 +423,46 @@ const ScopeChoice = ({
 };
 
 /**
- * The key a connector's server takes, typed in here and never shown: it
- * stays in this form until it goes to core, and the form never submits
- * itself (Enter connects, through `onSubmit`), so it never reaches an
- * address or the history.
+ * The key a connector's server or a native app takes, typed in here and
+ * never shown, after an app's hosts: it stays in this form until it goes
+ * to core, and the form never submits itself (Enter in any field, or the
+ * dialog's main action naming it by `id`, connects through `onSubmit`),
+ * so it never reaches an address or the history.
  */
 const KeyEntry = ({
+  id,
   value,
   disabled,
+  ready,
   onChange,
   onSubmit,
+  children,
 }: {
+  /** The form's id, which the dialog's main action submits. */
+  id: string;
   value: string;
   disabled: boolean;
+  /** Whether everything else the form asks for is filled in. */
+  ready: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
+  /** What the form asks for before the key: an app's hosts. */
+  children?: ReactNode;
 }) => {
   const { t } = useLingui();
   return (
     <form
+      id={id}
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled && value !== "") {
+        if (!disabled && ready && value !== "") {
           onSubmit();
         }
       }}
       {...stylex.props(styles.part)}
     >
+      {children}
       <Field>
         <FieldLabel>{t`Key`}</FieldLabel>
         <SecretInput
@@ -505,6 +519,7 @@ const KeyFields = ({
   disabled,
   onChange,
   onSubmit,
+  children,
 }: {
   id?: string;
   fields: readonly ToolkitKeyField[];
@@ -512,6 +527,8 @@ const KeyFields = ({
   disabled: boolean;
   onChange: (name: string, value: string) => void;
   onSubmit?: () => void;
+  /** What the form asks for before the fields: an app's hosts. */
+  children?: ReactNode;
 }) => {
   const { t } = useLingui();
   return (
@@ -526,6 +543,7 @@ const KeyFields = ({
       }}
       {...stylex.props(styles.part)}
     >
+      {children}
       {fields.map(({ name, label, description, required, secret }) => (
         <Field key={name}>
           <FieldLabel>{required ? label : t`${label} (optional)`}</FieldLabel>
@@ -553,6 +571,133 @@ const KeyFields = ({
   );
 };
 
+/** Whether a host is typed for each of `hosts`. */
+const hostsFilled = (
+  hosts: readonly CatalogHost[],
+  values: Readonly<Record<string, string>>
+): boolean =>
+  hosts.every(({ template }) => (values[template] ?? "").trim() !== "");
+
+/**
+ * The host for each of a native app's host templates (`CatalogEntry.hosts`),
+ * typed in the clear: a whole host, the server the key or sign-in details
+ * go to, which could be any server, so the field says so; or the name the
+ * company has under the app's own (`acme` in `acme.example.com`), typed
+ * whole. Connect checks each against its template.
+ */
+const HostFields = ({
+  app,
+  hosts,
+  values,
+  disabled,
+  login,
+  onChange,
+}: {
+  app: string;
+  hosts: readonly CatalogHost[];
+  values: Readonly<Record<string, string>>;
+  disabled: boolean;
+  /** Whether the app signs in with a login's fields, not a key. */
+  login: boolean;
+  onChange: (template: string, value: string) => void;
+}) => {
+  const { t } = useLingui();
+  return hosts.map(({ template, under }) => {
+    const label = under === null ? t`Server address` : t`${app} address`;
+    const sentTo = login
+      ? t`Grasp sends the sign-in details only to this server. Enter your company's own ${app} server.`
+      : t`Grasp sends the key only to this server. Enter your company's own ${app} server.`;
+    return (
+      <Field key={template}>
+        <FieldLabel>{label}</FieldLabel>
+        <Input
+          autoComplete="off"
+          disabled={disabled}
+          inputMode="url"
+          onValueChange={(value) => {
+            onChange(template, value);
+          }}
+          placeholder={under === null ? "erp.example.com" : `acme.${under}`}
+          required
+          spellCheck={false}
+          value={values[template] ?? ""}
+        />
+        <FieldDescription>
+          {under === null
+            ? sentTo
+            : t({
+                message: `Your company's address at ${under}.`,
+                comment:
+                  "{under} is the app's own domain the company's address is under, e.g. example.com.",
+              })}
+        </FieldDescription>
+        <FieldError match="valueMissing">{t`Fill in ${label}.`}</FieldError>
+      </Field>
+    );
+  });
+};
+
+/** Where the catalog lists what a key or a login's fields connect: a native app, or a connector. */
+const keySource = ({ source }: Integration): "native" | "connector" =>
+  source === "native" ? "native" : "connector";
+
+/**
+ * The hosts a native app asks for (`HostFields`), as the dialog uses them:
+ * the fields, none for an app without host templates; whether each is
+ * typed; each template's host as typed, but for spaces around it, as
+ * `connectWithKey`'s `hosts`; and the words for a host that doesn't fit
+ * an address under the app's own name, naming that name. Any other
+ * refusal is said in the page's words for it.
+ */
+const useHostEntry = (
+  hosts: readonly CatalogHost[] | undefined,
+  { app, login, disabled }: { app: string; login: boolean; disabled: boolean }
+) => {
+  const { t } = useLingui();
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const listed = hosts ?? [];
+  const [named, ...moreNamed] = listed.flatMap(({ under }) =>
+    under === null ? [] : [under]
+  );
+  return {
+    fields:
+      hosts === undefined ? null : (
+        <HostFields
+          app={app}
+          disabled={disabled}
+          hosts={hosts}
+          login={login}
+          onChange={(template, value) => {
+            setValues((had) => ({ ...had, [template]: value }));
+          }}
+          values={values}
+        />
+      ),
+    ready: hostsFilled(listed, values),
+    given:
+      hosts === undefined
+        ? {}
+        : {
+            hosts: Object.fromEntries(
+              hosts.map(({ template }) => [
+                template,
+                (values[template] ?? "").trim(),
+              ])
+            ),
+          },
+    refusal: (error: unknown): string | undefined =>
+      connectionErrors.codeOf(error) === "connection.host_invalid" &&
+      named !== undefined &&
+      moreNamed.length === 0
+        ? t({
+            message: `Grasp can't use that address. Enter your company's address at ${named}, such as acme.${named}, without https:// or a path.`,
+            comment:
+              "{named} is the app's own domain the company's address is under, e.g. example.com.",
+          })
+        : undefined,
+  };
+};
+
 /**
  * Signing in to a native provider or a connector made from a URL: who uses
  * it (an admin chooses), then signing in, typing the key a connector's
@@ -576,12 +721,14 @@ const NativeConnect = ({
   const { attempt, begin, busy, failure, support } = useSignInStart();
   const { t } = useLingui();
   const address = integration.companyNetwork;
-  const { login } = integration;
+  const { login, hosts, sharedOnly } = integration;
+  const app = integration.name;
   // Grasp's staff make no connection of their own (connect refuses it):
   // only one for the company, with nothing to choose. Nor does anyone of
-  // a login app, whose account proves no person's own.
+  // an app connected for the company alone: a login's, whose account
+  // proves no person's own, or one at a whole host.
   const mayOwn =
-    address === undefined && login === undefined && !identity.staff;
+    address === undefined && sharedOnly !== true && !identity.staff;
   const [scope, setScope] = useState<ConnectionScope>(
     again?.scope ?? (mayOwn ? "personal" : "shared")
   );
@@ -590,48 +737,62 @@ const NativeConnect = ({
   const fields = login === undefined ? undefined : loginFields(login);
   const formId = useId();
   const withKey = integration.auth === "key";
-  const app = integration.name;
   // Where its sign-in page is, as the catalog names it: any public host
   // can draw a look-alike one.
   const host = integration.signInHost;
+  const {
+    fields: hostFields,
+    ready: hostsReady,
+    given,
+    refusal: hostRefusal,
+  } = useHostEntry(hosts, { app, login: login !== undefined, disabled: busy });
+  const source = keySource(integration);
   const start = async (): Promise<void> => {
     if (login !== undefined) {
       await begin(
         async (session) =>
           await session.connections.connectWithKey({
+            source,
             provider: integration.id,
             scope,
             fields: values,
+            ...given,
             returnTo,
           }),
-        // The app refused what was typed: said so, and kept to be put
-        // right. Anything else clears every field.
+        // The app refused what was typed, or a host doesn't fit: said so,
+        // and kept to be put right. Anything else clears every field.
         (error) => {
-          const refused =
-            connectionErrors.codeOf(error) === "connection.provider_refused";
-          if (!refused) {
+          const code = connectionErrors.codeOf(error);
+          if (
+            code !== "connection.provider_refused" &&
+            code !== "connection.host_invalid"
+          ) {
             setValues({});
           }
-          return refused
+          return code === "connection.provider_refused"
             ? t`${app} didn't accept these sign-in details. Check them and try again.`
-            : undefined;
+            : hostRefusal(error);
         }
       );
       return;
     }
-    await begin(async (session) =>
-      withKey
-        ? await session.connections.connectWithKey({
-            provider: integration.id,
-            scope,
-            key,
-            returnTo,
-          })
-        : await session.connections.start({
-            provider: integration.id,
-            scope,
-            returnTo,
-          })
+    await begin(
+      async (session) =>
+        withKey
+          ? await session.connections.connectWithKey({
+              source,
+              provider: integration.id,
+              scope,
+              key,
+              ...given,
+              returnTo,
+            })
+          : await session.connections.start({
+              provider: integration.id,
+              scope,
+              returnTo,
+            }),
+      hostRefusal
     );
   };
   // Why it is connected as it is: through the company's network, once for
@@ -650,6 +811,11 @@ const NativeConnect = ({
     }
     if (login !== undefined) {
       return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant.`;
+    }
+    if (withKey && integration.source === "native") {
+      return sharedOnly === true
+        ? t`Connect it with a key from ${app}. It is connected once, for everyone: your organization uses it through the permissions you grant.`
+        : t`Connect it with a key from ${app}. Grasp keeps the access in your deployment and uses it only for what you allow.`;
     }
     return withKey
       ? t`Through ${app}'s own MCP server, which carries out what you allow. Grasp keeps the access in your deployment, and your workflows can use it once it is connected.`
@@ -678,11 +844,12 @@ const NativeConnect = ({
           attempt={attempt}
           busy={busy}
           disabled={
-            fields === undefined
+            !hostsReady ||
+            (fields === undefined
               ? withKey && key === ""
-              : !filledIn(fields, values)
+              : !filledIn(fields, values))
           }
-          form={fields === undefined ? undefined : formId}
+          form={fields === undefined && !withKey ? undefined : formId}
           onStart={() => {
             void start();
           }}
@@ -706,12 +873,16 @@ const NativeConnect = ({
       {fields === undefined && withKey ? (
         <KeyEntry
           disabled={busy}
+          id={formId}
           onChange={setKey}
           onSubmit={() => {
             void start();
           }}
+          ready={hostsReady}
           value={key}
-        />
+        >
+          {hostFields}
+        </KeyEntry>
       ) : null}
       {fields === undefined ? null : (
         <KeyFields
@@ -725,7 +896,9 @@ const NativeConnect = ({
             void start();
           }}
           values={values}
-        />
+        >
+          {hostFields}
+        </KeyFields>
       )}
     </Parts>
   );

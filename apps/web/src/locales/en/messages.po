@@ -164,6 +164,10 @@ msgid "{answered} of {questions} questions"
 msgstr "{answered} of {questions} questions"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} address"
+msgstr "{app} address"
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
 msgstr "{app} didn't accept these sign-in details. Check them and try again."
 
@@ -5201,6 +5205,14 @@ msgstr "Connect another account"
 msgid "Connect first: {systems}."
 msgstr "Connect first: {systems}."
 
+#: src/connections/connect-dialog.tsx
+msgid "Connect it with a key from {app}. Grasp keeps the access in your deployment and uses it only for what you allow."
+msgstr "Connect it with a key from {app}. Grasp keeps the access in your deployment and uses it only for what you allow."
+
+#: src/connections/connect-dialog.tsx
+msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
+
 #: src/connections/integrations-band.tsx
 msgid "Connect the apps your work runs on"
 msgstr "Connect the apps your work runs on"
@@ -8537,6 +8549,15 @@ msgstr "Grasp can't store keys safely right now, so the key wasn't saved. Contac
 msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 msgstr "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 
+#: src/error-words.ts
+msgid "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
+msgstr "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
+
+#. {named} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "Grasp can't use that address. Enter your company's address at {named}, such as acme.{named}, without https:// or a path."
+msgstr "Grasp can't use that address. Enter your company's address at {named}, such as acme.{named}, without https:// or a path."
+
 #: src/connections/request-app-dialog.tsx
 msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
@@ -8799,6 +8820,14 @@ msgstr "Grasp sends no email here, so you send any reminder yourself."
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
 msgstr "Grasp sends no email, so let them know."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp sends the key only to this server. Enter your company's own {app} server."
+msgstr "Grasp sends the key only to this server. Enter your company's own {app} server."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp sends the sign-in details only to this server. Enter your company's own {app} server."
+msgstr "Grasp sends the sign-in details only to this server. Enter your company's own {app} server."
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
@@ -16370,6 +16399,10 @@ msgstr "Sent to the {owner} on {day}"
 msgid "Served by"
 msgstr "Served by"
 
+#: src/connections/connect-dialog.tsx
+msgid "Server address"
+msgstr "Server address"
+
 #: src/connections/add-connector.tsx
 msgid "Server URL"
 msgstr "Server URL"
@@ -23418,6 +23451,11 @@ msgstr "Your company hasn't turned on this kind of action, so it wasn't done. An
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."
 msgstr "Your company needs at least one admin. Make someone else an admin first."
+
+#. {under} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "Your company's address at {under}."
+msgstr "Your company's address at {under}."
 
 #: src/error-words.ts
 msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."

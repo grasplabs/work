@@ -264,25 +264,45 @@ describe("a host set per connection", () => {
     expect(internet.sent).toStrictEqual([]);
   });
 
-  it("is refused when it isn't a DNS name for the connector's template, before anything is sent (CH4)", async () => {
+  it("is refused when it isn't a DNS name for the connector's template, as a host to put right, before anything is sent (CH4)", async () => {
     const admin = someone("admin");
-    const given: Record<string, string>[] = [
-      {},
-      { "{host}": "10.0.0.1" },
-      { "{host}": "erp.acme.test:8443" },
-      { "{host}": "user@erp.acme.test" },
-      { "{host}": "erp.acme.test/v1" },
-      { "{host}": "erp.acme.test." },
-      { "{host}": "localhost" },
-      { "{host}": "erp.acme.test", "{other}": "erp.acme.test" },
-      { "{other}": "erp.acme.test" },
-    ];
-    for (const hosts of given) {
+    const ends: Record<string, string> = {};
+    for (const host of [
+      "10.0.0.1",
+      "erp.acme.test:8443",
+      "user@erp.acme.test",
+      "erp.acme.test/v1",
+      "http://erp.acme.test",
+      "erp.acme.test.",
+      "localhost",
+      "erp.acme.invalid",
+    ]) {
       // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-      await expect(outcome(connectErp(admin, hosts))).resolves.toBe(
-        "connection.invalid"
-      );
+      ends[host] = await outcome(connectErp(admin, { "{host}": host }));
     }
+    // Not a host for each of its templates and no other: a malformed request.
+    const malformed: Record<string, Record<string, string>> = {
+      none: {},
+      extra: { "{host}": "erp.acme.test", "{other}": "erp.acme.test" },
+      other: { "{other}": "erp.acme.test" },
+    };
+    for (const [name, hosts] of Object.entries(malformed)) {
+      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+      ends[name] = await outcome(connectErp(admin, hosts));
+    }
+    expect(ends).toStrictEqual({
+      "10.0.0.1": "connection.host_invalid",
+      "erp.acme.test:8443": "connection.host_invalid",
+      "user@erp.acme.test": "connection.host_invalid",
+      "erp.acme.test/v1": "connection.host_invalid",
+      "http://erp.acme.test": "connection.host_invalid",
+      "erp.acme.test.": "connection.host_invalid",
+      localhost: "connection.host_invalid",
+      "erp.acme.invalid": "connection.host_invalid",
+      none: "connection.invalid",
+      extra: "connection.invalid",
+      other: "connection.invalid",
+    });
     expect(internet.sent).toStrictEqual([]);
   });
 

@@ -164,6 +164,10 @@ msgid "{answered} of {questions} questions"
 msgstr "{answered} de {questions} preguntas"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} address"
+msgstr "Dirección de {app}"
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
 msgstr "{app} no ha aceptado estos datos de inicio de sesión. Revísalos y vuelve a intentarlo."
 
@@ -5201,6 +5205,14 @@ msgstr "Conectar otra cuenta"
 msgid "Connect first: {systems}."
 msgstr "Conecta primero: {systems}."
 
+#: src/connections/connect-dialog.tsx
+msgid "Connect it with a key from {app}. Grasp keeps the access in your deployment and uses it only for what you allow."
+msgstr "Conéctala con una clave de {app}. Grasp guarda el acceso en tu implementación y solo lo usa para lo que permitas."
+
+#: src/connections/connect-dialog.tsx
+msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Conéctala con una clave de {app}. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
+
 #: src/connections/integrations-band.tsx
 msgid "Connect the apps your work runs on"
 msgstr "Conecta las apps con las que trabajas"
@@ -8537,6 +8549,15 @@ msgstr "Grasp no puede guardar claves de forma segura ahora mismo, así que la c
 msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 msgstr "Grasp no puede usar ninguna de las herramientas que elegiste, así que no ha cambiado nada. Permite al menos otra herramienta."
 
+#: src/error-words.ts
+msgid "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
+msgstr "Grasp no puede usar esa dirección. Escribe solo el nombre del servidor, como erp.example.com, sin https://, un puerto ni una ruta. No se puede usar una dirección IP."
+
+#. {named} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "Grasp can't use that address. Enter your company's address at {named}, such as acme.{named}, without https:// or a path."
+msgstr "Grasp no puede usar esa dirección. Escribe la dirección de tu empresa en {named}, como acme.{named}, sin https:// ni una ruta."
+
 #: src/connections/request-app-dialog.tsx
 msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
@@ -8799,6 +8820,14 @@ msgstr "Grasp no envía correos aquí, así que cualquier recordatorio lo envía
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
 msgstr "Grasp no envía ningún correo, así que avísales."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp sends the key only to this server. Enter your company's own {app} server."
+msgstr "Grasp envía la clave solo a este servidor. Escribe el servidor de {app} de tu propia empresa."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp sends the sign-in details only to this server. Enter your company's own {app} server."
+msgstr "Grasp envía los datos de inicio de sesión solo a este servidor. Escribe el servidor de {app} de tu propia empresa."
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
@@ -16370,6 +16399,10 @@ msgstr "Enviada a {owner} el {day}"
 msgid "Served by"
 msgstr "Flujos que contribuyen"
 
+#: src/connections/connect-dialog.tsx
+msgid "Server address"
+msgstr "Dirección del servidor"
+
 #: src/connections/add-connector.tsx
 msgid "Server URL"
 msgstr "URL del servidor"
@@ -23418,6 +23451,11 @@ msgstr "Tu empresa no ha activado este tipo de acción, así que no se ha hecho.
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."
 msgstr "Tu empresa necesita al menos un administrador. Haz administrador antes a otra persona."
+
+#. {under} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "Your company's address at {under}."
+msgstr "La dirección de tu empresa en {under}."
 
 #: src/error-words.ts
 msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."

@@ -263,15 +263,19 @@ type StartRequest = Parameters<ConnectionsApi["start"]>[0];
 
 /**
  * What the frontend sends to connect with what the person typed, one of
- * them: a connector's key, or a login app's fields by name. The key's own
- * form, and which fields a login takes, are connect's to check.
+ * them: a key, for a connector or a native app, or a login app's fields
+ * by name; and a native app's host for each of its host templates. The
+ * key's own form, which fields a login takes and whether each host fits
+ * its template are connect's to check.
  */
 const connectWithKeyRequestSchema = z
   .strictObject({
+    source: z.enum(["native", "connector"]),
     provider: connectorIdSchema,
     scope: connectionScopeSchema,
     key: z.string().optional(),
     fields: z.record(z.string(), z.string()).optional(),
+    hosts: z.record(z.string(), z.string()).optional(),
     returnTo: z.string().default("/"),
   })
   .refine(({ key, fields }) => (key === undefined) !== (fields === undefined));
@@ -937,13 +941,16 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success || back === undefined) {
       throw connectionErrors.create("connection.invalid");
     }
-    const { provider, scope, key, fields } = parsed.data;
-    const source = fields === undefined ? "connector" : "native";
-    // Fields go only to a native app the catalog lists that is no suite:
-    // one that signs in with a login, whose fields connect checks against
-    // it (an app that signs in with a key takes none). A suite signs in at
-    // its provider.
-    if (fields !== undefined && isSuiteProvider(provider)) {
+    const { source, provider, scope, key, fields, hosts } = parsed.data;
+    // What is typed goes only to an app the catalog lists that is no
+    // suite, which signs in at its provider: a connector takes a key; a
+    // native app a key or a login's fields, and its hosts, which connect
+    // checks against it.
+    if (
+      (source === "connector" &&
+        (fields !== undefined || hosts !== undefined)) ||
+      (source === "native" && isSuiteProvider(provider))
+    ) {
       throw connectionErrors.create("connection.invalid");
     }
     await requireListed(this.#env, source, provider);
@@ -953,6 +960,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       provider,
       scope,
       ...(fields === undefined ? { key } : { fields }),
+      ...(hosts === undefined ? {} : { hosts }),
     });
     back.searchParams.set("connection", connectionId);
     return { url: back.href };
