@@ -1069,14 +1069,14 @@ export const callChanges = sqliteTable(
  * first read sets it. Reading is due at `poll_at`, the one time every
  * read is claimed by. `failures` counts reads that
  * failed in a row, each waiting longer, back to none with each read kept,
- * but a sync's listing page read again after its listing was given up
- * (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
+ * but a sync's page other than its changes once they reached
+ * `failedLimit` (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
  * found nothing new, each waiting longer. `failing_told_at` is when the
  * audit log was told the source is failing (`connection.events.failed` or
  * `refused`: at `failedLimit` failures in a row, or for a sync's source at
  * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
- * for a sync's source, a page kept that ends a listing or isn't one of
- * its (src/events.ts `toldKept`), or the connection signed in to again.
+ * for a sync's source, a page of its changes kept (src/events.ts
+ * `toldKept`), or the connection signed in to again.
  * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source

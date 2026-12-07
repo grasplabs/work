@@ -76,7 +76,8 @@ import { pausedWait } from "./tokens.ts";
 //    checkpoint the restart's own listing ended with included, fails the
 //    source outright (events.ts `failSyncRead`), as does each after it
 //    until changes are read: its owners are told once, and it is read
-//    only daily, until a page of it is kept.
+//    only daily, until a page of its changes is kept, its listing
+//    finishing in between telling nothing again.
 // 3. Staged in the index, each record by its hash, which answers what
 //    changed: an unchanged record is never sent again. Each record the
 //    page left out is kept as the index has it, never deleted. Not for a
@@ -168,8 +169,9 @@ import { pausedWait } from "./tokens.ts";
 //   while the source lost its place or has no changes to read on from,
 //   and giving up changes neither, so its changes stay held back until a
 //   listing finishes. Once given up, the pages read again up to the one
-//   that fails leave its failures as they were (events.ts
-//   `failuresKept`), so the stretch counts on to its limit (events.ts
+//   that fails, and its last if it finishes, leave its failures as they
+//   were (events.ts `failuresKept`), so the stretch counts on to its
+//   limit (events.ts
 //   `syncFailedLimit`), where its owners are told once (`failing_told_at`)
 //   and it is read only daily. A listing that fails for a broken token is
 //   given up so too, and once the token is fixed the whole listing is
