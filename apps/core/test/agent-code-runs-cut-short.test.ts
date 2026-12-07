@@ -57,17 +57,16 @@ describe("chat agent code run leases", () => {
   it("ends a run's lease a restart of its chat's object cuts short: its record says interrupted, its later calls are refused, and the turn goes on in its ChatSession", async () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(5_000); return (await env.chat.info()).chatId; };"
+        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); return (await env.chatInfo()).chatId; };"
       ),
       says("Done.")
     );
 
     // The question's call breaks with the restart, or its Workspace asks
     // the turn again and hears its end: the turn goes on either way.
-    const reply = ask("Look twice.").then(
-      () => "settled",
-      () => "settled"
-    );
+    const reply = ask("Look twice.")
+      .then(() => "settled")
+      .catch(() => "settled");
     await vi.waitFor(
       async () => {
         await expect(

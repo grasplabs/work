@@ -97,6 +97,23 @@ const tables: Record<string, AppDataTable[]> = {
 /** Whether the next read of a second page fails, once. */
 let failSecondPage = false;
 
+const Page = () => {
+  const [app, setApp] = useState("first");
+  return (
+    <>
+      <button
+        onClick={() => {
+          setApp("second");
+        }}
+        type="button"
+      >
+        Open second
+      </button>
+      <AppData app={app} tables={tables[app] ?? []} version={1} />
+    </>
+  );
+};
+
 /** The page, opened on App `first`, with a button opening `second`. */
 const shown = async () => {
   const apps = {
@@ -149,22 +166,6 @@ const shown = async () => {
       action: (session: { apps: typeof apps }) => Promise<T>
     ): Promise<T> => await action({ apps }),
   };
-  const Page = () => {
-    const [app, setApp] = useState("first");
-    return (
-      <>
-        <button
-          onClick={() => {
-            setApp("second");
-          }}
-          type="button"
-        >
-          Open second
-        </button>
-        <AppData app={app} tables={tables[app] ?? []} version={1} />
-      </>
-    );
-  };
   const router = createRouter({
     routeTree: createRootRoute({ component: Page }),
     history: createMemoryHistory(),
@@ -199,7 +200,7 @@ const pick = async (name: string) => {
     (each) => each.textContent?.trim() === name
   );
   if (!(item instanceof HTMLElement)) {
-    throw new Error(`No menu item ${name}`);
+    throw new TypeError(`No menu item ${name}`);
   }
   await act(async () => {
     item.click();
@@ -252,6 +253,12 @@ const importable = (): boolean => {
   return button !== undefined && !button.disabled;
 };
 
+/** The table's tab whose text starts with `name`. */
+const tab = (name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((each) =>
+    each.textContent?.trim().startsWith(name)
+  );
+
 describe("an App's data page", () => {
   afterEach(takenDown);
 
@@ -266,6 +273,34 @@ describe("an App's data page", () => {
       second: document.querySelector('[title="second-bare-1"]') !== null,
       first: document.querySelector('[title="first-notes-1"]') !== null,
     }).toStrictEqual({ second: true, first: false });
+  });
+
+  it("moves between an App's tables with the arrow keys, focus staying on the tables' tabs", async () => {
+    await shown();
+    await press("Open second");
+    tab("bare")?.focus();
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    const panel = document.querySelector('[role="tabpanel"]');
+    expect({
+      focused: document.activeElement === tab("notes"),
+      chosen: tab("notes")?.getAttribute("aria-selected"),
+      // The tabs stand beside their panel, not in it.
+      tabsInPanel: panel?.querySelector('[role="tablist"]') !== null,
+      records: document.querySelector('[title="second-notes-1"]') !== null,
+    }).toStrictEqual({
+      focused: true,
+      chosen: "true",
+      tabsInPanel: false,
+      records: true,
+    });
   });
 
   it("loads a table's next page as its last rows come into view, until there is none", async () => {

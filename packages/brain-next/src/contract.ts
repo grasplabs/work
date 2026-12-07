@@ -460,9 +460,13 @@ export type MemoryId = z.infer<typeof memoryIdSchema>;
  * sources are read as of: what each was then, to the millisecond and
  * including it (for "on a day", the day's last millisecond); and, to
  * search by meaning too, the question's vector (`meaning`) by the host's
- * model and the build that made it. The store makes no outside call, so
- * the host embeds the question first; without a vector, and always as of
- * a moment, recall is by words and exact parts alone. A host whose model
+ * model and the build that made it, with that model's floor: the least
+ * cosine (of the 8-bit codes, -1 to 1) a passage needs to be found by
+ * meaning, which the host keeps with the model, as measured for it (the
+ * embed package's model files, `meaningFloor`). The store makes no
+ * outside call, so the host embeds the question first; without a
+ * vector, and always as of a moment, recall is by words and exact parts
+ * alone. A host whose model
  * gave no vector it could use says why (`withoutMeaning`), for staff to
  * count (`RecallOverview`); never with a vector, nor as of a moment,
  * when there was no vector to miss.
@@ -492,7 +496,11 @@ export const recallRequestSchema = z
       )
       .optional(),
     meaning: z
-      .strictObject({ model: embedModelSchema, vector: vectorSchema })
+      .strictObject({
+        model: embedModelSchema,
+        vector: vectorSchema,
+        floor: z.number().min(-1).max(1),
+      })
       .optional(),
     withoutMeaning: z.enum(withoutMeaningReasons).optional(),
   })
@@ -3264,9 +3272,10 @@ export interface Brain {
    * IDs and quoted phrases, the passages holding it as written, in
    * the words way's order, then shorter, then newer). Given the question's
    * vector (`meaning`), a third: the passages whose vectors of that model
-   * and build are nearest it (as `searchVectors`, at most `recallLimit`);
-   * none when the store holds no vectors of that build or the vector has
-   * other dimensions than theirs, so a vector never fails a recall. The
+   * and build are nearest it (as `searchVectors`, at most `recallLimit`),
+   * of those at least its `floor` near; none when the store holds no
+   * vectors of that build or the vector has other dimensions than
+   * theirs, so a vector never fails a recall. The
    * lists are fused by rank and packed to the budget: each passage's best
    * part first, then whole passages. Meaning never makes a word found:
    * what was not found is the words way's and the exact way's alone.

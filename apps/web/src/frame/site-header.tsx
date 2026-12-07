@@ -35,14 +35,7 @@ export type Crumb =
     }
   | {
       label: string;
-      to:
-        | "/"
-        | "/brain"
-        | "/projects"
-        | "/apps"
-        | "/workflows"
-        | "/agents"
-        | "/connectors";
+      to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors";
     }
   | {
       label: string;
@@ -56,11 +49,6 @@ export type Crumb =
       params: { sectionId: string };
     }
   | { label: string; to: "/apps/$app"; params: { app: string } }
-  | {
-      label: string;
-      to: "/projects/$projectId";
-      params: { projectId: string };
-    }
   | {
       label: string;
       to: "/workflows/$workflow";
@@ -80,9 +68,6 @@ const crumbLink = (
   }
   if (crumb.to === "/workflows/$workflow") {
     return <Link params={crumb.params} to="/workflows/$workflow" />;
-  }
-  if (crumb.to === "/projects/$projectId") {
-    return <Link params={crumb.params} to="/projects/$projectId" />;
   }
   if (crumb.to === "/brain/$noteId") {
     return <Link params={crumb.params} to="/brain/$noteId" />;

@@ -9,12 +9,13 @@ import {
   RouterProvider,
   useRouterState,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { OrganizationNameOf } from "../frame/organization-name.tsx";
+import { useOrganizationName } from "../frame/organization-name.tsx";
+import { tabOn } from "../test-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
 // Settings › Workspace's card, its name against core's organization as the page
@@ -31,6 +32,7 @@ const fakeOrganization = (first: string, refuses = false) => {
     timeZone: "UTC",
     dataRegion: "eu",
     signInDomains: [],
+    inbox: null,
     logo: null,
   };
   const asked: string[] = [];
@@ -66,11 +68,11 @@ const settled = async (): Promise<void> => {
 };
 
 /** The sidebar's line: the name it shows, read once from core. */
-const Sidebar = ({ read }: { read: () => Promise<Organization> }) => (
-  <p data-testid="sidebar">
-    <OrganizationNameOf organization={read} />
-  </p>
-);
+const Sidebar = ({ read }: { read: () => Promise<Organization> }) => {
+  // oxlint-disable-next-line react/hook-use-state -- one tab for the line's life, never set
+  const [tab] = useState(() => tabOn({ organization: { get: read } }));
+  return <p data-testid="sidebar">{useOrganizationName(tab)}</p>;
+};
 
 /** The name field, and the sidebar beside it, on what `organization` holds. */
 const shown = async (
@@ -105,6 +107,7 @@ const shown = async (
             timeZone: "UTC",
             dataRegion: "eu",
             signInDomains: [],
+            inbox: null,
             logo: null,
           }}
         />

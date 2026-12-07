@@ -670,9 +670,8 @@ const isStepType = (value: string | null): value is StepType =>
   value !== null && stepTypes.has(value);
 
 /** A journaled error, or null where there is none. */
-const recordedError = (
-  text: string | null | undefined
-): WorkflowError | null => (typeof text === "string" ? parseError(text) : null);
+const recordedError = (text: string | null | undefined): WorkflowError | null =>
+  typeof text === "string" ? parseError(text) : null;
 
 const stepOfRecord = (row: RecordRow): ReadableHistoryRecord["step"] => {
   if (row.ordinal === null) {

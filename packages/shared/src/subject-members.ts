@@ -7,8 +7,8 @@ import { identifierSchema } from "./ids.ts";
 // both kinds: `apps.members` and `workflowResources.members`. Not the
 // organization's members (@grasp-os/shared/members). Each is private: open to its owner
 // (always a builder, and not listed), to the organization's admins, who
-// manage every one, and to the people, teams and projects it is shared
-// with. Anyone with a role in it lists them; its builders change them.
+// manage every one, and to the people and teams it is shared with.
+// Anyone with a role in it lists them; its builders change them.
 
 /**
  * A role in one App or workflow: a `user` uses it; a `builder` also
@@ -19,12 +19,9 @@ import { identifierSchema } from "./ids.ts";
 export const memberRoleSchema = z.enum(["user", "builder"]);
 export type MemberRole = z.infer<typeof memberRoleSchema>;
 
-/**
- * Whom it is shared with: a person or a team of the organization, or
- * everyone in a project (@grasp-os/shared/projects).
- */
+/** Whom it is shared with: a person or a team of the organization. */
 export const subjectMemberRefSchema = z.strictObject({
-  type: z.enum(["person", "team", "project"]),
+  type: z.enum(["person", "team"]),
   id: identifierSchema,
 });
 export type SubjectMemberRef = z.infer<typeof subjectMemberRefSchema>;
@@ -38,10 +35,7 @@ export type NewSubjectMember = z.input<typeof newSubjectMemberSchema>;
 
 /** Someone it is shared with. Times are ISO 8601. */
 export interface SubjectMember extends SubjectMemberRef {
-  /**
-   * The person's, team's or project's name; null once they are gone, and
-   * for a project the person isn't in, whose name is its members' alone.
-   */
+  /** The person's or team's name; null once they are gone. */
   name: string | null;
   role: MemberRole;
   /** Who shared it with them, or last changed their role. */
@@ -51,11 +45,7 @@ export interface SubjectMember extends SubjectMemberRef {
   guest?: true;
 }
 
-/**
- * The organization's people and teams, by name and ID alone, to share it
- * with, and the projects the person builds, whose everyone it may be
- * shared with.
- */
+/** The organization's people and teams, by name and ID alone, to share it with. */
 export interface ShareCandidates {
   /**
    * People of the organization, and for an App also its guests, each
@@ -64,7 +54,6 @@ export interface ShareCandidates {
    */
   people: { id: string; name: string; guest?: true }[];
   teams: { id: string; name: string }[];
-  projects: { id: string; name: string }[];
 }
 
 /** Whom an App or a workflow `id` is shared with. */

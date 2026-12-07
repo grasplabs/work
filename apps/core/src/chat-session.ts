@@ -28,7 +28,6 @@ import type { AgentScope } from "./agent-scope.ts";
 import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { doublingMs } from "./backoff.ts";
-import { outputOf } from "./chat-code-runs.ts";
 import { chatRequests } from "./chat-connections.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
@@ -617,7 +616,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The files of `personId`'s chat, as its agent lists them
-   * (`env.chat.files()`): never what they hold.
+   * (`env.chatFiles()`): never what they hold.
    */
   async files(
     personId: string
@@ -628,7 +627,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * One of the files of `personId`'s chat with its text, for its agent
-   * (`env.chat.readFile`); `undefined` for none the chat has.
+   * (`env.chatReadFile`); `undefined` for none the chat has.
    */
   async file(
     personId: string,
@@ -1300,7 +1299,6 @@ export class ChatSession extends ConversationObject {
   #watchState(waits: ChatWaits | undefined, fresh = false): ChatState {
     return {
       ...this.conversation.shown,
-      output: outputOf(this.conversation.runs.output),
       worked: this.conversation.workedNow(fresh),
       provenance: this.conversation.provenance(fresh),
       waits,
@@ -1435,15 +1433,14 @@ export class ChatSession extends ConversationObject {
     const read = await Promise.all(
       kinds.map(
         async (kind) =>
-          await readers[kind]().then(
-            (waiting) => ({ waiting, refused: [] }),
-            (error: unknown) => {
+          await readers[kind]()
+            .then((waiting) => ({ waiting, refused: [] }))
+            .catch((error: unknown) => {
               // An unplanned failure logged once while reads go on failing.
               const stop = stopReason(ref.chatId, error, waits.logged);
               waits.logged ??= stop.details?.requestId;
               return { waiting: [], refused: [{ kind, stop }] };
-            }
-          )
+            })
       )
     );
     return {
@@ -1612,10 +1609,6 @@ export class ChatSession extends ConversationObject {
 
   async endTurnRun(...args: Parameters<AgentConversation["endTurnRun"]>) {
     return await this.conversation.endTurnRun(...args);
-  }
-
-  async codeRunOutput(...args: Parameters<AgentConversation["codeRunOutput"]>) {
-    await this.conversation.codeRunOutput(...args);
   }
 
   async keepMade(...args: Parameters<AgentConversation["keepMade"]>) {

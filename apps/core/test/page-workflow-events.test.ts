@@ -1,11 +1,5 @@
 import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows } from "@grasp-os/runtime/host";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -44,14 +38,7 @@ import {
 import { makeLive } from "./live-version.ts";
 import { liveStatus } from "./runs.ts";
 import { appWith, seal } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  outcome,
-  routed,
-  signedInApi,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `send` (spec 10.4.6; page-workflows.ts, and the run
@@ -326,31 +313,13 @@ const pageOf = async (person: Person, app: string): Promise<string> => {
   return lease;
 };
 
-/** A call of the page's, relayed to core's function route: its answer. */
+/** A call of the page's, over its frame on the page's connection: its answer. */
 const called = async (
   person: Person,
   app: string,
   lease: string,
   request: string
-): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pageLeaseHeader]: lease,
-      [pagePersonHeader]: person.userId,
-    },
-    body: request,
-  });
-  const answer: unknown = await response.json();
-  if (response.ok) {
-    return answer;
-  }
-  const payload = errorPayloadSchema.parse(answer);
-  throw Object.assign(new Error(payload.message), { code: payload.code });
-};
+): Promise<unknown> => await person.api.pages.frame(app, lease).call(request);
 
 const resultSchema = z.union([
   z.object({ ok: z.literal(true), value: z.unknown() }),

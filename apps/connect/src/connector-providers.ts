@@ -7,10 +7,12 @@ import type {
   McpManifest,
 } from "@grasp-os/runtime/connector";
 import {
+  connectErrors,
   connectionErrors,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { waitUntil } from "cloudflare:workers";
 import { and, eq, exists, inArray, isNull, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -421,6 +423,7 @@ export const prepareBuiltIn = async (
           .set({
             toolListReadAt: null,
             toolListFreshUntil: null,
+            toolListProtocolVersion: null,
             toolListTriedAt: null,
           })
           .where(and(ofIt, unmoved)),
@@ -472,7 +475,9 @@ export const maxListedTools = 500;
 
 /**
  * Whether the server at `url` lists its tools for `key` in `header`,
- * asked the connection's way out (`send`).
+ * asked the connection's way out (`send`). Throws
+ * `connect.server_unsupported` for a server that speaks no protocol
+ * version connect does: no key would help.
  */
 const keyWorks = async (
   url: string,
@@ -489,10 +494,16 @@ const keyWorks = async (
     await server.list(maxListedTools);
     return true;
   } catch (error) {
+    if (error instanceof McpError && error.version === "unsupported") {
+      throw connectErrors.create("connect.server_unsupported");
+    }
     if (error instanceof McpError) {
       return false;
     }
     throw error;
+  } finally {
+    // After the answer: nothing more goes in its session.
+    waitUntil(server.close());
   }
 };
 

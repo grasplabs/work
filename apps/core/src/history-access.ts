@@ -122,7 +122,7 @@ const readableBrainVersions = async (
   return pins.flatMap(({ source }) => (readable.has(source) ? [source] : []));
 };
 
-// What a chat's code recalled (`env.brain.recall`, agent-brain.ts) is
+// What a chat's code recalled (`env.brainRecall`, agent-brain.ts) is
 // pinned the same way under a prefix of its own: code reads as the
 // person's teams and the company, never what only they may read
 // (brain-recall.ts), so it is checked as they read it, and withheld once
@@ -470,7 +470,7 @@ const readableBrainCompanyMemories = async (
     : [];
 };
 
-// Who a chat's code was told knows about a topic (`env.brain.whoKnows`,
+// Who a chat's code was told knows about a topic (`env.brainWhoKnows`,
 // brain-recall.ts `whoKnowsFor`): each person named is pinned by their
 // member id beside the version cited for them, and withheld once they are
 // no longer an active member of the organization, removed or erased, as
@@ -530,7 +530,7 @@ const appReads = {
   query: "app-query",
   /** A mutation or action answered: the agent's `write` grant, the person's role. */
   write: "app-write",
-  /** Its files or versions: the person builds it, as `env.apps` reads them. */
+  /** Its files or versions: the person builds it, as the `apps` API reads them. */
   build: "app-build",
 } as const;
 

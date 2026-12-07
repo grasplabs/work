@@ -45,7 +45,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { nativeConnector, suiteRecord } from "./bundled-connectors.ts";
+import { suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import {
@@ -65,6 +65,7 @@ import {
   readToolNames,
   toolResourcesOf,
 } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   builtIn,
   isConnectorId,
@@ -233,10 +234,8 @@ const renewsInPlace = (
  * and have no personal presence in the company: a connection of theirs
  * would bring their own accounts in, and nobody would ever take it away.
  */
-const mayManage = (
-  person: ConnectionPerson,
-  scope: ConnectionScope
-): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
+const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
+  scope === "personal" ? !person.staff : isAdmin(person.role);
 
 interface Ready {
   provider: OAuthProviderConfig;
@@ -702,6 +701,7 @@ const signedInAgain = (
   // Read again, for the account it holds now (mcp-connectors.ts).
   toolListReadAt: null,
   toolListFreshUntil: null,
+  toolListProtocolVersion: null,
   toolListTriedAt: null,
   updatedAt: now,
 });
@@ -1378,7 +1378,10 @@ const finishFlow = async (
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
-    { outcome = "refused", connectionId } = {}
+    {
+      outcome = "refused",
+      connectionId,
+    }: NonNullable<Parameters<Refuse>[1]> = {}
   ) => {
     await auditRefusal(
       env,
@@ -1575,6 +1578,7 @@ const replaceKey = async (
         .set({
           toolListReadAt: null,
           toolListFreshUntil: null,
+          toolListProtocolVersion: null,
           toolListTriedAt: null,
           accountName: account.name,
           accountEmail: account.email?.toLowerCase() ?? null,
@@ -1613,9 +1617,13 @@ const keyCompanyNetwork = async (
   if (companyNetwork === undefined && asked === undefined) {
     return undefined;
   }
+  const connector =
+    provider.companyNetwork === undefined
+      ? await connectorFor(env, provider.server)
+      : undefined;
   const reachesOneHost =
     provider.companyNetwork !== undefined ||
-    nativeConnector(provider.server)?.manifest.hosts.length === 1;
+    connector?.manifest.hosts.length === 1;
   if (
     companyNetwork === undefined ||
     (asked !== undefined && provider.companyNetwork !== undefined) ||
@@ -1656,7 +1664,8 @@ const givesWhatItAsks = (
  * Signs in with what the person typed: a key, checked by the app's own
  * lookup, which names its account; or a login's fields, logged in with,
  * the account the one its record names, at the connection's hosts. What
- * is kept, or why nothing is: the app refused it, or couldn't answer.
+ * is kept, or why nothing is: the app refused it, couldn't answer, or
+ * speaks no protocol version connect does.
  */
 const typedSignIn = async (
   provider: TypedProviderConfig,
@@ -1669,14 +1678,23 @@ const typedSignIn = async (
   | {
       refused:
         | "connection.provider_refused"
-        | "connection.provider_unavailable";
+        | "connection.provider_unavailable"
+        | "connect.server_unsupported";
     }
 > => {
   if (provider.kind === "api_key") {
-    const account =
-      key === undefined
-        ? null
-        : await provider.account(key, owner, send, hosts);
+    let account: ProviderAccount | null = null;
+    try {
+      account =
+        key === undefined
+          ? null
+          : await provider.account(key, owner, send, hosts);
+    } catch (error) {
+      if (connectErrors.codeOf(error) === "connect.server_unsupported") {
+        return { refused: "connect.server_unsupported" };
+      }
+      throw error;
+    }
     return account === null || key === undefined
       ? { refused: "connection.provider_refused" }
       : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
@@ -1700,6 +1718,17 @@ const typedSignIn = async (
     },
   };
 };
+
+/** The error a typed sign-in's refusal `code` is, of its own family. */
+const refusalOf = (
+  code: Extract<
+    Awaited<ReturnType<typeof typedSignIn>>,
+    { refused: string }
+  >["refused"]
+): Error =>
+  code === "connect.server_unsupported"
+    ? connectErrors.create(code)
+    : connectionErrors.create(code);
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
@@ -1761,7 +1790,10 @@ export const connectWithKey = async (
   }
   const refuse: Refuse = async (
     reason,
-    { outcome = "refused", connectionId } = {}
+    {
+      outcome = "refused",
+      connectionId,
+    }: NonNullable<Parameters<Refuse>[1]> = {}
   ) => {
     await auditRefusal(
       env,
@@ -1808,7 +1840,7 @@ export const connectWithKey = async (
   );
   if (!("kept" in signedIn)) {
     await refuse(signedIn.refused, { outcome: "failed" });
-    throw connectionErrors.create(signedIn.refused);
+    throw refusalOf(signedIn.refused);
   }
   const { account } = signedIn;
   const kept: Kept = {
@@ -1874,28 +1906,32 @@ export const listConnections = async (
       )
     )
     .orderBy(desc(connections.createdAt));
-  return listed.map(({ row, connectorName }) => ({
-    id: row.id,
-    source: row.serverKind,
-    provider: row.provider,
-    ...(row.serverKind === "native" &&
-      suiteRecord(row.provider) !== undefined && { suite: true }),
-    name: reachedName({ ...row, connectorName }),
-    scope: row.scope,
-    status: row.status,
-    ownerUserId: row.ownerUserId,
-    connectedBy: row.connectedBy,
-    accountName: row.accountName,
-    createdAt: row.createdAt.toISOString(),
-    ...(row.companyNetwork !== null && { companyNetwork: row.companyNetwork }),
-    ...(row.serverKind === "composio" && {
-      ...(row.composioAuth !== null && { composioAuth: row.composioAuth }),
-      tools: allowedToolNames(row),
-      offeredTools: offeredToolNames(row),
-      readTools: readToolNames(row),
-      toolResources: toolResourcesOf(row),
-    }),
-  }));
+  return await Promise.all(
+    listed.map(async ({ row, connectorName }) => ({
+      id: row.id,
+      source: row.serverKind,
+      provider: row.provider,
+      ...(row.serverKind === "native" &&
+        suiteRecord(row.provider) !== undefined && { suite: true }),
+      name: await reachedName(env, { ...row, connectorName }),
+      scope: row.scope,
+      status: row.status,
+      ownerUserId: row.ownerUserId,
+      connectedBy: row.connectedBy,
+      accountName: row.accountName,
+      createdAt: row.createdAt.toISOString(),
+      ...(row.companyNetwork !== null && {
+        companyNetwork: row.companyNetwork,
+      }),
+      ...(row.serverKind === "composio" && {
+        ...(row.composioAuth !== null && { composioAuth: row.composioAuth }),
+        tools: allowedToolNames(row),
+        offeredTools: offeredToolNames(row),
+        readTools: readToolNames(row),
+        toolResources: toolResourcesOf(row),
+      }),
+    }))
+  );
 };
 
 /**

@@ -1,7 +1,7 @@
 import { voiceLevel } from "../../voice/voice.ts";
-import { readTones } from "../campaign/pixels.ts";
 import { drawMarks } from "./marks.ts";
 import { FRAGMENT, VERTEX } from "./shader.ts";
+import { readTones } from "./tones.ts";
 
 // What drives Stephen's field (shader.ts): the canvas's size, the page's
 // colours, the pointer, what he holds, and where he rests on this screen.
@@ -484,13 +484,43 @@ const settle = (elapsed: number) => {
 const rested = () => {
   const { pose, rest, pointer } = him;
   if (pose !== null) {
-    [rest.x, rest.y] = pose.at;
-    [rest.w, rest.h] = pose.reach;
+    const [x, y] = pose.at;
+    const [w, h] = pose.reach;
+    rest.x = x;
+    rest.y = y;
+    rest.w = w;
+    rest.h = h;
     rest.strength = pose.strength;
   }
   pointer.on = 0;
   him.holds = [];
   him.trail = [];
+};
+
+const onMove = (event: PointerEvent) => {
+  // A finger is no pointer that rests anywhere: it counts while it touches, and its wake fades
+  // once it lifts.
+  if (event.pointerType !== "mouse" && event.pressure <= 0) {
+    return;
+  }
+  const { pointer } = him;
+  pointer.tx = event.clientX;
+  pointer.ty = event.clientY;
+  if (!pointer.there) {
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  }
+  pointer.there = true;
+};
+
+const onLeave = () => {
+  him.pointer.there = false;
+};
+
+const onUp = (event: PointerEvent) => {
+  if (event.pointerType !== "mouse") {
+    him.pointer.there = false;
+  }
 };
 
 /**
@@ -559,32 +589,9 @@ export const attachField = (
       draw(layer, colours);
     }
   };
-  const onMove = (event: PointerEvent) => {
-    // A finger is no pointer that rests anywhere: it counts while it touches, and its wake fades
-    // once it lifts.
-    if (event.pointerType !== "mouse" && event.pressure <= 0) {
-      return;
-    }
-    const { pointer } = him;
-    pointer.tx = event.clientX;
-    pointer.ty = event.clientY;
-    if (!pointer.there) {
-      pointer.x = event.clientX;
-      pointer.y = event.clientY;
-    }
-    pointer.there = true;
-  };
-  const onLeave = () => {
-    him.pointer.there = false;
-  };
   // A finger's wake starts where it touches.
   const onDown = (event: PointerEvent) => {
     onMove(event);
-  };
-  const onUp = (event: PointerEvent) => {
-    if (event.pointerType !== "mouse") {
-      him.pointer.there = false;
-    }
   };
   const onColours = () => {
     colours = coloursOf(canvas);
@@ -645,8 +652,12 @@ export const alarmField = (alarmed: boolean) => {
 export const poseField = (pose: Pose) => {
   if (him.pose === null) {
     // His first screen: he is there, not on his way.
-    [him.rest.x, him.rest.y] = pose.at;
-    [him.rest.w, him.rest.h] = pose.reach;
+    const [x, y] = pose.at;
+    const [w, h] = pose.reach;
+    him.rest.x = x;
+    him.rest.y = y;
+    him.rest.w = w;
+    him.rest.h = h;
   }
   him.pose = pose;
 };

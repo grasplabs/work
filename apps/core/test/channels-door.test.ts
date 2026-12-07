@@ -163,7 +163,7 @@ const base64Url = (value: unknown): string =>
   btoa(JSON.stringify(value))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/u, "");
+    .replace(/[=]+$/u, "");
 
 /** A token whose header and payload are as given, signed with `signature`. */
 const unsignedToken = (

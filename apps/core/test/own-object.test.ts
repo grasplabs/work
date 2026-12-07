@@ -14,20 +14,21 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clock } from "../src/clock.ts";
+import { clock } from "../src/clock-start.ts";
 import {
   appHost,
   inJurisdiction,
   withOwnObject,
 } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { objectIn } from "./loaded-object.ts";
 
 /** The words an object's env refuses a stub of the object itself with. */
 const refused = "An object's own work reached the object through a stub.";
 
 /** `instance`'s env, as the runtime made the object with it. */
 const envOf = (instance: object): Env => {
-  const own: unknown = Reflect.get(instance, "env");
+  const own: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof own !== "object" || own === null) {
     throw new TypeError("Expected the object's env");
   }
@@ -85,8 +86,10 @@ describe("an object's own work", () => {
       onboardingStore(env),
       (instance, state) =>
         Object.is(
-          onboardingStore(withOwnObject(envOf(instance), state, instance)),
-          instance
+          onboardingStore(
+            withOwnObject(envOf(instance), state, objectIn(instance))
+          ),
+          objectIn(instance)
         )
     );
 

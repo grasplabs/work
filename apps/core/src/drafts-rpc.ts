@@ -5,16 +5,17 @@ import type {
   Draft,
   DraftCheck,
   DraftCheckpoint,
+  DraftRead,
   DraftsApi,
   DraftTold,
   DraftWatchOptions,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
-import { isExpectedError } from "@grasp-os/shared/errors";
+import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { roleErrors } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
@@ -28,13 +29,12 @@ import {
   filesOfObject,
   restoreInObject,
 } from "./object-drafts.ts";
-import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
-import type { StillOpen } from "./page-callbacks.ts";
-import { previewModuleToken } from "./page-frame.ts";
+import { callbackFor, isStub } from "./page-callbacks.ts";
 import {
   check as checkDraft,
   kinds,
   objectDrafted,
+  outdatedLive,
   publish,
   subjectOf,
 } from "./publish.ts";
@@ -91,23 +91,45 @@ const watchOptionsSchema = z.strictObject({
 /** A checkpoint's number as the page sends it, to list those before it. */
 const checkpointSchema = z.int().min(1);
 
+/**
+ * Whether the version live of the draft `drafted` is one this release no
+ * longer opens (publish.ts `outdatedLive`). A read of it that fails (its
+ * storage out of reach) says not, logged: it only turns Publish on, and
+ * the draft itself was read; opening or publishing the version meets the
+ * same failure and says it.
+ */
+const liveOutdated = async (
+  env: Env,
+  kind: SubjectKind,
+  id: string,
+  drafted: { live: { version: number | null } }
+): Promise<boolean> => {
+  try {
+    return await outdatedLive(env, kind, id, drafted.live.version);
+  } catch (error) {
+    log.warn("draft.live_outdated_unread", {
+      kind,
+      id,
+      ...errorFields(error),
+    });
+    return false;
+  }
+};
+
 export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
   /** This connection's follows of drafts, each until it's released. */
   readonly #watches = new Set<Disposable>();
-  /**
-   * Whether this connection may still follow drafts, before each push:
-   * its session holds, as the connection's own check last read it.
-   */
-  readonly #stillOpen: StillOpen;
+  /** Aborted once the connection closes. */
+  readonly #closed: AbortSignal;
 
   /** `closed`: aborted once the connection closes, which lets go of every follow of it. */
   constructor(env: Env, check: SessionCheck, closed: AbortSignal) {
     super();
     this.#env = env;
     this.#check = check;
-    this.#stillOpen = stillOpenWhile(check);
+    this.#closed = closed;
     closed.addEventListener("abort", () => {
       for (const watch of this.#watches) {
         watch[Symbol.dispose]();
@@ -115,10 +137,22 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     });
   }
 
-  /** Whether `by` builds `subject` now. */
-  async #buildsNow(by: Identity, { kind, id }: Subject): Promise<boolean> {
+  /**
+   * Whether the person behind the connection may still `may` `subject`
+   * (build it: `readable`; preview it: `editable`), by who they are now:
+   * the connection's latest reading of them, at most `sessionRecheckMs`
+   * old (session-check.ts), as its calls read it, never the identity a
+   * follow began with. So a role lowered or a team left reaches a follow's
+   * next push as it reaches the next call. False once they may not, or
+   * their session ended; a reading that failed for any other reason is
+   * thrown, never taken for either.
+   */
+  async #mayNow(
+    may: "readable" | "editable",
+    { kind, id }: Subject
+  ): Promise<boolean> {
     try {
-      await kinds[kind].readable(this.#env, by, id);
+      await kinds[kind][may](this.#env, await this.#check(), id);
       return true;
     } catch (error) {
       if (isExpectedError(error)) {
@@ -128,10 +162,19 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     }
   }
 
-  async get(subject: Subject): Promise<Draft> {
+  async get(subject: Subject): Promise<DraftRead> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
-      return await draftOfObject(await objectDrafted(this.#env, by, kind, id));
+      const drafted = await objectDrafted(this.#env, by, kind, id);
+      const draft = await draftOfObject(drafted);
+      const changes = draft.changed.length > 0 || draft.definitionChanged;
+      return {
+        ...draft,
+        // Asked only while the draft changes nothing: then publishing it
+        // as it is is the one way to mend a version live no longer opens.
+        liveOutdated:
+          !changes && (await liveOutdated(this.#env, kind, id, drafted)),
+      };
     });
   }
 
@@ -233,8 +276,10 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
    * each write, whoever made it, and, with `builds`, each build of an
    * App's preview (draft-followers.ts), over a socket to the draft's
    * object that hibernates with it (upstream.ts). Only while the person
-   * builds the subject, checked before each push reaches the page
-   * (`#previewOf` for a build); counts as one of the connection's watches.
+   * builds the subject, checked as they are now before each push reaches
+   * the page (`#mayNow`; `#previewOf` for a build): once they don't, the
+   * push is refused and the follow ends. Counts as one of the
+   * connection's watches.
    */
   async watch(
     subject: Subject,
@@ -258,18 +303,27 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       if (this.#watches.size >= maxWatches) {
         throw agentErrors.create("agent.too_many_watches");
       }
-      const stillBuilds = async (): Promise<boolean> =>
-        (await this.#stillOpen()) && (await this.#buildsNow(by, found));
       let following: Disposable | undefined;
-      const page = callbackFor(onTold, stillBuilds, refusals, () => {
-        this.#watches.delete(page);
-        following?.[Symbol.dispose]();
-      });
+      const page = callbackFor(
+        onTold,
+        async () => await this.#mayNow("readable", found),
+        refusals,
+        () => {
+          this.#watches.delete(page);
+          following?.[Symbol.dispose]();
+        }
+      );
+      // A watch that passed its check and waited meanwhile: the connection
+      // closed, and let go of every watch it had.
+      if (this.#closed.aborted) {
+        page[Symbol.dispose]();
+        throw authErrors.create("auth.unauthenticated");
+      }
       this.#watches.add(page);
       /** Why core let go of it by itself, once it did. */
       const ended: { by: "displaced" | null } = { by: null };
       try {
-        following = await this.#follow(by, found, page, ended, builds);
+        following = await this.#follow(by.userId, found, page, ended, builds);
       } catch (error) {
         page[Symbol.dispose]();
         throw error;
@@ -289,11 +343,12 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   }
 
   /**
-   * Has `page` hear `found`'s draft for `by`, over a socket to the object
-   * that holds the draft (draft-followers.ts). Answers what stops it.
+   * Has `page` hear `found`'s draft for person `userId`, over a socket to
+   * the object that holds the draft (draft-followers.ts). Answers what
+   * stops it.
    */
   async #follow(
-    by: Identity,
+    userId: string,
     found: Subject,
     page: ((told: unknown) => Promise<void>) & Disposable,
     /** Told why core let go of the follow by itself (`Subscription.endedBy`). */
@@ -306,7 +361,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     return await followObject({
       open: async () =>
         await draftFollowed(this.#env, found).fetch(
-          `https://draft-followers/?${new URLSearchParams({ person: by.userId, after: String(after) }).toString()}`,
+          `https://draft-followers/?${new URLSearchParams({ person: userId, after: String(after) }).toString()}`,
           { headers: { Upgrade: "websocket" } }
         ),
       parse: (frame) => draftToldSchema.parse(frame),
@@ -314,7 +369,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         await page(
           preview === undefined || !builds
             ? { revision }
-            : { revision, ...(await this.#previewOf(by, found, preview)) }
+            : { revision, ...(await this.#previewOf(found, preview)) }
         );
         after = seq;
       },
@@ -332,40 +387,20 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
 
   /**
    * What the page is told of `preview`, a build of App `found`'s preview
-   * (`DraftTold.preview`): only while `by` may still preview it, as they
-   * may open it (a builder, the App not archived), and, for a build to
-   * take, with a token for its modules made then, as the page's frame
-   * imports them under it. Nothing of it otherwise.
+   * (`DraftTold.preview`): only while the person may still preview it, as
+   * they may open it (`editable`: a builder, the App not archived), read
+   * as they are now (`#mayNow`), and, for a build to take, with a token
+   * for its modules made then, as the page's frame imports them under it.
+   * Nothing of it otherwise.
    */
   async #previewOf(
-    by: Identity,
     found: Subject,
     preview: PreviewTold
   ): Promise<Pick<DraftTold, "preview">> {
-    if (found.kind !== "app" || !(await this.#previewsNow(by, found))) {
+    if (found.kind !== "app" || !(await this.#mayNow("editable", found))) {
       return {};
     }
-    return "failed" in preview
-      ? { preview }
-      : {
-          preview: {
-            refresh: preview.refresh,
-            moduleToken: await previewModuleToken(this.#env, found.id),
-          },
-        };
-  }
-
-  /** Whether `by` may preview App `found` now: they may edit it (`kinds.app.editable`). */
-  async #previewsNow(by: Identity, found: Subject): Promise<boolean> {
-    try {
-      await kinds[found.kind].editable(this.#env, by, found.id);
-      return true;
-    } catch (error) {
-      if (isExpectedError(error)) {
-        return false;
-      }
-      throw error;
-    }
+    return { preview };
   }
 
   /** The draft checked as publishing checks it (publish.ts, `check`). */

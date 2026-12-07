@@ -76,11 +76,22 @@ const workerOf = (wranglerConfig: string) => {
 const aiHost = "192.0.2.8";
 const companyHost = "192.0.2.9";
 
+/** The deployment's own hostname, as the install sets it (`SIGN_IN.origin`). */
+const smokeHostname = "acme.grasp.test";
+
 /**
- * The deployment's own hostname, as the admin sets it (`SIGN_IN.origin`):
- * the domain the router sorts its mail to it by.
+ * Where the install's Apps open (`APPS_ORIGIN`), its one wildcard name,
+ * which its own DNS and certificate authority serve: every App one label
+ * below it.
  */
-export const smokeHostname = "acme.grasp.test";
+export const smokeAppsOrigin = "https://*.apps.acme.test";
+
+/**
+ * The one address the install receives mail at (`MAIL_INBOX`), on a
+ * domain of its own, as an install on its own premises sets it: its mail
+ * server hands core what comes for it, signed, at core's raw-mail ingress.
+ */
+export const smokeInbox = "grasp@mail.acme.test";
 
 /**
  * Its sign-in config: an Entra tenant that isn't one, and no client secret
@@ -180,6 +191,8 @@ const core :Workerd.Worker = (
     (name = "DURABLE_OBJECT_JURISDICTION", text = "none"),
     (name = "RUNTIME_PROFILE", text = "workerd"),
     (name = "SIGN_IN", text = ${JSON.stringify(JSON.stringify(signIn))}),
+    (name = "MAIL_INBOX", text = "${smokeInbox}"),
+    (name = "APPS_ORIGIN", text = "${smokeAppsOrigin}"),
     (name = "SANDBOX_HOST", service = "sandbox"),
     (name = "CONNECT", service = "connect"),
     ${assetsBinding(assets.binding)},

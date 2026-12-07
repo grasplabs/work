@@ -17,21 +17,13 @@ const errorToasts = (page: Page): Locator =>
   page.locator('[data-slot="toast"][data-type="error"]');
 
 /**
- * The page shows these errors and no other: its alerts that say something
- * say `said`, in order, and no toast is an error. An alert with nothing in
- * it says nothing: a toast region may keep an empty live region ready.
+ * The page shows no error: no alert that says something, and no toast
+ * that is an error. An alert with nothing in it says nothing: a toast
+ * region may keep an empty live region ready.
  */
-export const expectErrorsShown = async (
-  page: Page,
-  said: readonly string[]
-): Promise<void> => {
-  await expect(page.getByRole("alert").filter({ hasText: /\S/u })).toHaveText([
-    ...said,
-  ]);
-  await expect(errorToasts(page)).toHaveCount(0);
-};
-
-/** The page shows no error: no alert that says something, no error toast. */
 export const expectNoError = async (page: Page): Promise<void> => {
-  await expectErrorsShown(page, []);
+  await expect(page.getByRole("alert").filter({ hasText: /\S/u })).toHaveCount(
+    0
+  );
+  await expect(errorToasts(page)).toHaveCount(0);
 };

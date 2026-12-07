@@ -1,8 +1,10 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { mailAbout, mailsByAbout } from "../src/mail-outbox.ts";
 import type { MailToQueue } from "../src/mail-outbox.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   captureMail,
@@ -87,6 +89,39 @@ describe("the mail outbox", () => {
         "List-Unsubscribe": "<mailto:ada@acme.test?subject=Unsubscribe>",
         "Content-Language": "en",
       },
+    });
+  });
+
+  it("reads everyone's mail in one pass, the newest first, as each person's own read has it, and finds a person's by index", async () => {
+    const store = newStore();
+    await store.sendMail(note("note/first"));
+    await store.sendMail({ ...note("note/ada"), about: "ada" });
+    await store.sendMail(note("note/second"));
+    await store.sendMail({ ...note("note/nobody"), about: null });
+    const read = await runInDurableObject(store, (_instance, state) => {
+      const { sql } = state.storage;
+      const all = mailsByAbout(sql);
+      const plan = sql
+        .exec<{ detail: string }>(
+          "EXPLAIN QUERY PLAN SELECT key FROM mail_outbox WHERE about = ?",
+          "oli"
+        )
+        .toArray()
+        .map(({ detail }) => detail);
+      return {
+        whom: [...all.keys()].toSorted(),
+        oli: all.get("oli")?.map(({ key }) => key),
+        sameAsOwn:
+          JSON.stringify(all.get("oli")) ===
+          JSON.stringify(mailAbout(sql, "oli")),
+        indexed: plan.some((detail) => detail.includes("mail_outbox_about")),
+      };
+    });
+    expect(read).toStrictEqual({
+      whom: ["ada", "oli"],
+      oli: ["note/second", "note/first"],
+      sameAsOwn: true,
+      indexed: true,
     });
   });
 
@@ -513,7 +548,8 @@ describe("the mail outbox", () => {
     expect({
       link: link.startsWith(`${clientOrigin}/interview#`),
       secret: secret.length,
-      html: sent?.html?.includes(`<a href="${link}">`),
+      // The link is the button's whole href; its characters need no escaping.
+      html: sent?.html?.includes(`<a href="${link}" `),
       inLogs: logs.includes(secret),
       inAudit: JSON.stringify(audited).includes(secret),
       // The retry was logged: the logs were looked at, not empty.

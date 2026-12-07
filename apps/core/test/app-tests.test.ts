@@ -282,6 +282,13 @@ const alarmOf = async (id: string): Promise<number | null> =>
     async (_instance, state) => await state.storage.getAlarm()
   );
 
+/** Version 1 of an App with `files`, sealed where App code may run. */
+const sealedWith = async (files: TestSource) => {
+  const built = await appWith(files);
+  await sealRelease(env, { app: built.app, version: 1, by: built.owner });
+  return built;
+};
+
 describe("an App's tests", { timeout: 180_000 }, () => {
   it("make the version current when they pass, and leave the App's data alone", async () => {
     const built = await appWith(
@@ -705,12 +712,6 @@ export default appTest(schema, {
   });
 
   it("need no runtime for helpers alone, yet refuse a stray file anywhere", async () => {
-    /** Version 1 of an App with `files`, sealed where App code may run. */
-    const sealedWith = async (files: TestSource) => {
-      const built = await appWith(files);
-      await sealRelease(env, { app: built.app, version: 1, by: built.owner });
-      return built;
-    };
     // A helper, but no suite.
     const helpers = await sealedWith(
       withFiles(appFiles, {
@@ -897,7 +898,20 @@ describe("fixture stores", () => {
             unrestricted: true,
           },
           schemaHash: hash,
-          receipt: { receiptId: "0".repeat(64), fence: 1 },
+          receipt: {
+            scope: {
+              principal: "test-run",
+              resource: "notes-app",
+              binding: null,
+              contractId: "notes.create",
+              contractVersion: 1,
+              functionKind: "mutation",
+            },
+            key: ["listed"],
+            inputHash: "0".repeat(64),
+            runId: null,
+            deadline: Date.now() + 60_000,
+          },
           stagedAt: Date.now(),
           readSet: { notes },
           writes: [],

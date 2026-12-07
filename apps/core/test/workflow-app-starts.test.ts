@@ -28,6 +28,7 @@ import type { Json } from "@grasp-os/shared/json";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { Commit, Held } from "@grasp-os/shared/stores";
 import { maxLiveRunsPerPrincipal } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowResourceRun,
@@ -304,10 +305,10 @@ const runnerFor =
   (alias: string): Runner =>
   async (path, args, channel: FunctionChannel) => {
     if (path === "requests.plainAction" || path === "requests.plainMutation") {
-      return await channel.permission(alias, "start", [{ who: "Rogue" }]).then(
-        () => "started",
-        (error: unknown) => codeOf(error)
-      );
+      return await channel
+        .permission(alias, "start", [{ who: "Rogue" }])
+        .then(() => "started")
+        .catch((error: unknown) => codeOf(error));
     }
     return await runFunction(startsApp, path, args, channel);
   };
@@ -1126,7 +1127,7 @@ describe("a mutation starting a workflow after it commits", () => {
     });
   });
 
-  it("starts nothing for a mutation that fails, whose commit is refused, or whose attempt was superseded", async () => {
+  it("starts nothing for a mutation that fails, whose commit is refused, or whose submission another attempt committed", async () => {
     const fx = await fixture();
     const failed = await call(fx, fx.bob, "requests.submit", {
       who: "Bob",
@@ -1136,9 +1137,8 @@ describe("a mutation starting a workflow after it commits", () => {
     const keptOutbox = await outboxOf(fx.store);
     const id = kept.ok ? kept.value : null;
     const refused = await call(fx, fx.bob, "requests.guarded", { id });
-    // A superseded attempt, at the store: a later claim of the same key
-    // moved the fence on, so the earlier attempt's commit, intent and all,
-    // is refused.
+    // Two attempts of one submission, at the store: the second to commit
+    // answers the first's outcome, its intent and all left out.
     const starts = appWorkflowStarts(env, {
       subject: { type: "app", appId: fx.app },
       onBehalfOf: fx.bob.userId,
@@ -1154,36 +1154,45 @@ describe("a mutation starting a workflow after it commits", () => {
         contractVersion: 1,
         functionKind: "mutation" as const,
       },
-      key: ["call", `fenced-${unique()}`],
+      key: ["call", `twice-${unique()}`],
       inputHash: zeros,
       runId: null,
       deadline: Date.now() + 60_000,
     };
-    const older = await fx.store.claim(claim);
-    const newer = await fx.store.claim(claim);
-    const superseded =
-      "held" in older && "held" in newer
-        ? await fx.store
-            .commit({
-              principal: { userId: fx.bob.userId },
-              actor: { type: "person", userId: fx.bob.userId },
-              roles: { appMember: true, appBuilder: false },
-              schemaHash: await schemaHash(manifest.schema),
-              receipt: older.held,
-              stagedAt: Date.now(),
-              writes: [],
-              intents: [
-                {
-                  kind: "workflow.start",
-                  data: starts.intent("followUp", { who: "Fenced" }),
-                },
-              ],
-              result: null,
-            })
-            .then(
-              () => "committed",
-              (error: unknown) => codeOf(error)
-            )
+    const first = await fx.store.claim(claim);
+    const second = await fx.store.claim(claim);
+    const commitOf = async (held: Held, intents: Commit["intents"]) =>
+      await fx.store.commit({
+        principal: { userId: fx.bob.userId },
+        actor: { type: "person", userId: fx.bob.userId },
+        roles: { appMember: true, appBuilder: false },
+        schemaHash: await schemaHash(manifest.schema),
+        receipt: held,
+        stagedAt: Date.now(),
+        writes: [],
+        intents,
+        result: null,
+      });
+    /** The second commit's answer: the first's again, or a commit of its own. */
+    const secondCommit = async (
+      firstHeld: Held,
+      secondHeld: Held
+    ): Promise<string> => {
+      const committed = await commitOf(firstHeld, []);
+      return await commitOf(secondHeld, [
+        {
+          kind: "workflow.start",
+          data: starts.intent("followUp", { who: "Twice" }),
+        },
+      ])
+        .then((again) =>
+          again.commit === committed.commit ? "answered" : "committed"
+        )
+        .catch((error: unknown) => codeOf(error));
+    };
+    const answered =
+      "held" in first && "held" in second
+        ? await secondCommit(first.held, second.held)
         : "unclaimed";
     await delivered(fx.store);
     const receipts = await receiptsOf(fx.app);
@@ -1191,7 +1200,7 @@ describe("a mutation starting a workflow after it commits", () => {
     expect({
       failed: answerOf(failed),
       refused: answerOf(refused),
-      superseded,
+      answered,
       // Only the mutation that committed staged a start.
       staged: keptOutbox.length,
       outbox: outbox.length,
@@ -1199,7 +1208,7 @@ describe("a mutation starting a workflow after it commits", () => {
     }).toStrictEqual({
       failed: "desk.refused",
       refused: "data.conflict",
-      superseded: "submission.superseded",
+      answered: "answered",
       staged: 1,
       outbox: 1,
       receipts: 1,

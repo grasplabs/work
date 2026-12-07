@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callChanges } from "../src/db/schema.ts";
+import { callChanges, connectionTokens } from "../src/db/schema.ts";
 import {
   agentFor,
   callAs,
@@ -760,24 +760,25 @@ describe("the Microsoft 365 connector's Excel tools", () => {
     );
   });
 
+  /** A table of `rows` rows of `width` cells, each `cell`. */
+  const put = (
+    name: string,
+    rows: number,
+    width: number,
+    cell: (row: number, column: number) => string | number | boolean
+  ) => {
+    graph.putTable(
+      register,
+      name,
+      Array.from({ length: width }, (_, column) => `C${column}`),
+      Array.from({ length: rows }, (_, row) =>
+        Array.from({ length: width }, (_cell, column) => cell(row, column))
+      )
+    );
+  };
+
   it("read a table of as many as a hundred thousand cells, whatever they hold, and refuse a larger or wider one as too large, whatever the page", async () => {
     const connection = await connected();
-    /** A table of `rows` rows of `width` cells, each `cell`. */
-    const put = (
-      name: string,
-      rows: number,
-      width: number,
-      cell: (row: number, column: number) => string | number | boolean
-    ) => {
-      graph.putTable(
-        register,
-        name,
-        Array.from({ length: width }, (_, column) => `C${column}`),
-        Array.from({ length: rows }, (_, row) =>
-          Array.from({ length: width }, (_cell, column) => cell(row, column))
-        )
-      );
-    };
     // The most cells a read takes, each of the kind the answer's check
     // takes longest over: a yes or no, tried as text and a number first.
     put("Flags", 500, 200, (row, column) => (row + column) % 2 === 0);
@@ -1288,8 +1289,15 @@ describe("the Microsoft 365 connector's right to change files", () => {
   // only once a class that needs more is turned on (class-rights.test.ts).
   it("keeps a connection granted before workbooks were written, as its renewal holds what it held", async () => {
     const connection = await connected();
-    providers.state.refreshGranted =
+    const before =
       "openid profile email User.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send Mail.Send.Shared Calendars.Read Calendars.Read.Shared Files.Read.All Sites.Read.All";
+    // As connect kept the grant of a connection made then, which no
+    // consent asks for now.
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ grantedScopes: before })
+      .where(eq(connectionTokens.connectionId, connection.id));
+    providers.state.refreshGranted = before;
     await expire(connection);
     const read = await outcome(list(connection));
     providers.state.refreshGranted = undefined;

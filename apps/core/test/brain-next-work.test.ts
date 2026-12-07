@@ -38,11 +38,14 @@ import {
 import { modelUsage } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { spendMonth } from "../src/model-spend.ts";
+import { providerHealthOf } from "../src/model-usage.ts";
 import { aiProvidersControlUrl } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
+import { eventsAfter, logHead } from "./audit-events.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
 import { platformAnthropicKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -506,7 +509,7 @@ const holdingDeletes = async (never: readonly string[] = []) => {
   };
   const real = env.BRAIN_OBJECTS;
   const restore = await runInDurableObject(store(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
@@ -531,9 +534,12 @@ const holdingDeletes = async (never: readonly string[] = []) => {
         held.landed += 1;
       },
     };
-    Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: bucket });
+    Reflect.set(objectIn(instance), "env", {
+      ...objectEnv,
+      BRAIN_OBJECTS: bucket,
+    });
     return () => {
-      Reflect.set(instance, "env", objectEnv);
+      Reflect.set(objectIn(instance), "env", objectEnv);
     };
   });
   return { held, restore };
@@ -1564,7 +1570,7 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     }).toStrictEqual({ reason: "rate_limited", lasts: true });
   });
 
-  it("parks the items a hanging provider timed out, and they come back a day later and finish", async () => {
+  it("parks the items a hanging provider timed out, records their calls as timed out and the provider as not answering, and they come back a day later and finish", async () => {
     reset();
     later(60 * 60_000);
     const provider = { hangs: true };
@@ -1574,11 +1580,17 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       behaviours.set(key, asksOnce);
     }
     await enqueueAll(items, { priority: "asked" }, mediumWork);
+    const head = await logHead();
     for (let tickNumber = 0; tickNumber < workAttemptsMax; tickNumber += 1) {
       // oxlint-disable-next-line no-await-in-loop -- tick after tick
       await tick(2 * 60 * 60_000);
     }
     const meanwhile = await queue(items);
+    // How the gateway recorded the calls the queue cut off at the item's
+    // time: as time running out, which tells the provider's health it is
+    // not answering; never as cancelled, which tells it nothing.
+    const calls = await eventsAfter(head);
+    const health = await providerHealthOf(env);
     provider.hangs = false;
     // A day after the last of them was parked.
     await tick(workParkedMs + 60_000);
@@ -1590,6 +1602,16 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
         final,
       })),
       pausedMeanwhile: meanwhile.paused,
+      callsEnded: [
+        ...new Set(
+          calls
+            .filter(({ action }) => action === "model.call")
+            .map(({ detail }) => Reflect.get(detail ?? {}, "errorType"))
+        ),
+      ],
+      providerMeanwhile: health
+        .filter(({ credential }) => credential === "organization")
+        .map(({ failingClass }) => failingClass),
       finished: seen.finished.toSorted(),
       parked,
     }).toStrictEqual({
@@ -1599,6 +1621,8 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
         final: false,
       })),
       pausedMeanwhile: null,
+      callsEnded: ["timeout"],
+      providerMeanwhile: ["not_answering"],
       finished: items.toSorted(),
       parked: [],
     });

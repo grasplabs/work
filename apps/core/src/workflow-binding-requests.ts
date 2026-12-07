@@ -1,30 +1,44 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { workflowBindingTargetSchema } from "@grasp-os/shared/workflow-resources";
+import {
+  catalogBindingKinds,
+  workflowBindingTargetSchema,
+} from "@grasp-os/shared/workflow-resources";
 import type {
   EventIngressKind,
   ListedWorkflowBindingApproval,
   PendingWorkflowBindings,
   WorkflowBindingTarget,
 } from "@grasp-os/shared/workflow-resources";
-import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
 import {
   eventSources,
   permissions,
+  sdkResourceBindings,
   workflowBindingApprovals,
   workflowResources,
 } from "./db/core/schema.ts";
 import { modelSettings } from "./models.ts";
 import {
   approvalOf,
-  approvalServing,
   requireTargetServes,
+  servesBinding,
 } from "./workflow-bindings.ts";
-import { bindingsOf, requireWorkflowRole } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import type { PinnedBinding } from "./workflow-resources.ts";
 import { sourcedTypesOf } from "./workflows/event-waits.ts";
 import { ingressOf } from "./workflows/run-inboxes.ts";
@@ -50,7 +64,8 @@ import { ingressOf } from "./workflows/run-inboxes.ts";
 //   offered. So they are offered on one workflow's own read alone, never
 //   across workflows, where connectors list without offers.
 // - A long read: at most `pendingWorkflowsMax` workflows, the most
-//   recently created first.
+//   recently created first, in one query (`unapprovedOf`); offers are
+//   worked out only for the bindings that wait.
 
 /** Most workflows one read lists. */
 const pendingWorkflowsMax = 50;
@@ -284,66 +299,139 @@ const offersOf = async (
   return await known;
 };
 
-/** Version `version` of workflow `id`'s catalog bindings no approval serves, with what core offers. */
-const unapprovedOf = async (
-  env: Env,
-  id: string,
-  version: number,
-  everyKind: boolean,
-  offers: Offers
-): Promise<PendingWorkflowBindings["bindings"]> => {
-  const versions = await bindingsOf(env, id, version);
-  const unapproved: PendingWorkflowBindings["bindings"] = [];
-  for (const binding of versions.get(version) ?? []) {
-    // oxlint-disable-next-line no-await-in-loop -- one point lookup per binding
-    if ((await approvalServing(env, id, binding)) !== undefined) {
-      continue;
-    }
-    unapproved.push({
-      alias: binding.alias,
-      kind: binding.kind,
-      contractId: binding.contractId,
-      // oxlint-disable-next-line no-await-in-loop -- one binding at a time
-      offered: await offersOf(
-        offers,
-        binding,
-        async () => await offeredFor(env, id, binding, everyKind)
-      ),
-    });
-  }
-  return unapproved;
+/**
+ * The catalog bindings of the live version that no approval serves
+ * (`servesBinding`), of workflow `id` or, without one, of the
+ * `pendingWorkflowsMax` live workflows created last: one query, each
+ * binding a row, the newest workflow first, then by alias.
+ */
+const unapprovedOf = async (env: Env, id?: string) => {
+  const db = drizzle(env.DB);
+  const live = db
+    .select({
+      id: workflowResources.id,
+      name: workflowResources.name,
+      version: workflowResources.currentVersion,
+      createdAt: workflowResources.createdAt,
+    })
+    .from(workflowResources)
+    // `workflow_resources_live_idx` holds exactly these two conditions and
+    // this order: keep both and the order as they are, or the Inbox reads
+    // every workflow ever made.
+    .where(
+      and(
+        id === undefined ? undefined : eq(workflowResources.id, id),
+        isNull(workflowResources.deletedAt),
+        isNotNull(workflowResources.currentVersion)
+      )
+    )
+    .orderBy(desc(workflowResources.createdAt), desc(workflowResources.id))
+    .limit(pendingWorkflowsMax)
+    .as("live");
+  const declared = sdkResourceBindings;
+  // The contract key the version declared: `target_id` names the store an
+  // approval resolved instead, while one does (`bindingsOf`).
+  const contractOf = () =>
+    sql<string>`coalesce(${declared.contractId}, ${declared.targetId})`;
+  return await db
+    .select({
+      id: live.id,
+      name: live.name,
+      version: declared.resourceVersion,
+      alias: declared.alias,
+      kind: declared.kind,
+      contractId: contractOf(),
+      fingerprint: declared.schemaHash,
+    })
+    .from(live)
+    // Joined in this order whatever SQLite knows of the tables: a database
+    // never analysed would otherwise start from every binding of a kind.
+    .crossJoin(declared)
+    .where(
+      and(
+        eq(declared.resourceId, live.id),
+        eq(declared.resourceVersion, live.version),
+        inArray(declared.kind, [...catalogBindingKinds]),
+        notExists(
+          db
+            .select({ served: sql`1` })
+            .from(workflowBindingApprovals)
+            .where(
+              servesBinding(live.id, {
+                alias: declared.alias,
+                kind: declared.kind,
+                contractId: contractOf(),
+                fingerprint: declared.schemaHash,
+              })
+            )
+        )
+      )
+    )
+    .orderBy(desc(live.createdAt), desc(live.id), asc(declared.alias));
 };
 
 /**
- * Workflow `workflow`'s live `version` (none while it has none), when it
- * has catalog bindings no approval serves. Every kind is offered targets
- * when `everyKind`.
+ * The live versions `unapprovedOf` listed bindings of, each binding with
+ * the targets core offers for it; every kind offered targets when
+ * `everyKind`. Only the workflows that wait are offered anything, each
+ * read at once.
  */
 const waitingOf = async (
   env: Env,
-  workflow: { id: string; name: string },
-  version: number | null,
+  rows: Awaited<ReturnType<typeof unapprovedOf>>,
   everyKind: boolean
 ): Promise<PendingWorkflowBindings[]> => {
-  if (version === null) {
-    return [];
-  }
-  const bindings = await unapprovedOf(
-    env,
-    workflow.id,
+  const byWorkflow = new Map<
+    string,
+    {
+      workflow: { id: string; name: string };
+      version: number;
+      bindings: PinnedBinding[];
+    }
+  >();
+  for (const {
+    id,
+    name,
     version,
-    everyKind,
-    new Map()
+    alias,
+    kind,
+    contractId,
+    fingerprint,
+  } of rows) {
+    // Filtered in the query: an App's store binding is never a workflow's.
+    if (kind === "store") {
+      continue;
+    }
+    const waiting = byWorkflow.get(id) ?? {
+      workflow: { id, name },
+      version,
+      bindings: [],
+    };
+    waiting.bindings.push({ alias, kind, contractId, fingerprint });
+    byWorkflow.set(id, waiting);
+  }
+  return await Promise.all(
+    [...byWorkflow.values()].map(async ({ workflow, version, bindings }) => {
+      // Offers are a workflow's own: its grants are what serve it.
+      const offers: Offers = new Map();
+      return {
+        workflow,
+        version,
+        bindings: await Promise.all(
+          bindings.map(async (binding) => ({
+            alias: binding.alias,
+            kind: binding.kind,
+            contractId: binding.contractId,
+            offered: await offersOf(
+              offers,
+              binding,
+              async () => await offeredFor(env, workflow.id, binding, everyKind)
+            ),
+          }))
+        ),
+      };
+    })
   );
-  return bindings.length === 0
-    ? []
-    : [
-        {
-          workflow: { id: workflow.id, name: workflow.name },
-          version,
-          bindings,
-        },
-      ];
 };
 
 /**
@@ -355,29 +443,7 @@ export const pendingWorkflowBindings = async (
   by: Identity
 ): Promise<PendingWorkflowBindings[]> => {
   requireAdmin(by);
-  const rows = await drizzle(env.DB)
-    .select({
-      id: workflowResources.id,
-      name: workflowResources.name,
-      version: workflowResources.currentVersion,
-    })
-    .from(workflowResources)
-    .where(
-      and(
-        isNull(workflowResources.deletedAt),
-        isNotNull(workflowResources.currentVersion)
-      )
-    )
-    .orderBy(desc(workflowResources.createdAt), desc(workflowResources.id))
-    .limit(pendingWorkflowsMax);
-  const pending: PendingWorkflowBindings[] = [];
-  for (const row of rows) {
-    pending.push(
-      // oxlint-disable-next-line no-await-in-loop -- one workflow at a time, bounded
-      ...(await waitingOf(env, row, row.version, false))
-    );
-  }
-  return pending;
+  return await waitingOf(env, await unapprovedOf(env), false);
 };
 
 /**
@@ -392,7 +458,7 @@ export const workflowPendingBindings = async (
 ): Promise<PendingWorkflowBindings[]> => {
   requireAdmin(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
-  return await waitingOf(env, workflow, workflow.currentVersion, true);
+  return await waitingOf(env, await unapprovedOf(env, workflow.id), true);
 };
 
 /**

@@ -4,6 +4,42 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  auditEvents,
+  channels,
+  clientPlacements,
+  clientResources,
+  clientProvisions,
+  clients,
+  clientRuns,
+  clientSealedSecrets,
+} from "../../deployer/src/db/schema.ts";
+import {
+  DiscardError,
+  discardClient,
+} from "../../deployer/src/hosting/discard.ts";
+import {
+  allocateClientResources,
+  placeClient,
+} from "../../deployer/src/hosting/inventory.ts";
+import { retentionMs } from "../../deployer/src/hosting/offboarding.ts";
+import { getClientHosting } from "../../deployer/src/hosting/placement.ts";
+import { claimRun } from "../../deployer/src/runners.ts";
+import { adminWorkflows } from "../../deployer/src/workflow-runs.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { pin } from "../../deployer/test/edge.ts";
+import {
+  client,
+  db,
+  destination,
+  onChannel,
+  release,
+  staff,
+} from "../../deployer/test/hosting.ts";
+import { recordImported } from "../../deployer/test/releases.ts";
+import { ended, startsOf } from "../../deployer/test/runs.ts";
+import type { Starts } from "../../deployer/test/runs.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
   deletePlacedClientFn,
   discardClientFn,
   offboardPlacedClientFn,
@@ -15,45 +51,13 @@ import {
   fetchClientHosting,
   fetchOffboardedClients,
 } from "../src/admin/deployer-reads.ts";
-import {
-  auditEvents,
-  channels,
-  clientPlacements,
-  clientResources,
-  clientProvisions,
-  clients,
-  clientRuns,
-  clientSealedSecrets,
-} from "../src/db/schema.ts";
-import { DiscardError, discardClient } from "../src/hosting/discard.ts";
-import {
-  allocateClientResources,
-  placeClient,
-} from "../src/hosting/inventory.ts";
-import { getClientHosting } from "../src/hosting/placement.ts";
-import { claimRun } from "../src/runners.ts";
-import { adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { pin } from "./edge.ts";
-import {
-  client,
-  db,
-  destination,
-  onChannel,
-  release,
-  staff,
-} from "./hosting.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
-import { recordImported } from "./releases.ts";
-import { ended, startsOf } from "./runs.ts";
-import type { Starts } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 import { setupPage } from "./setup-page.ts";
 
 const token = "test-deployer-token-hosting-3c81d2";
-mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -192,7 +196,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     expect(result.runId).toBeTypeOf("string");
   });
 
-  it("places nothing on an admin whose STAGE names no stage", async () => {
+  it("places nothing on a deployer whose STAGE names no stage", async () => {
     const clientId = await client();
     const releaseId = await importedRelease();
     const stage = env.STAGE;
@@ -318,14 +322,15 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     const stopped = await hostingOf(clientId);
     expect({
       operation: stopped.operation,
+      last: stopped.state.last?.state,
       run: stopped.run,
       going: stopped.going,
     }).toMatchObject({
       operation: {
         releaseId,
-        status: "failed",
         error: "wfp_schedule_unqualified",
       },
+      last: "failed",
       run: "errored",
       going: false,
     });
@@ -430,15 +435,11 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       },
     });
 
-    const refusal = await discardClient(
-      { ...env, DB: racing },
-      staff,
-      clientId
-    ).then(
-      () => null,
-      (error: unknown) =>
+    const refusal = await discardClient({ ...env, DB: racing }, staff, clientId)
+      .then(() => null)
+      .catch((error: unknown) =>
         error instanceof DiscardError ? error.code : "thrown"
-    );
+      );
 
     expect({
       refusal,
@@ -578,7 +579,9 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         fromPinnedReleaseId: null,
       },
       { email: null }
-    ).then(() => "answered", String);
+    )
+      .then(() => "answered")
+      .catch(String);
     const pinned = await db
       .select({ pinnedReleaseId: clients.pinnedReleaseId })
       .from(clients)
@@ -597,7 +600,10 @@ describe("placing a client and provisioning it, through the admin's entry", () =
   });
 
   it("offers to offboard a placed client, then to delete its resources with no export confirmed, and refuses both to anyone Access doesn't vouch for", async () => {
-    const destinationId = await destination();
+    // An account the fake knows, which offboarding stops the client's scripts in.
+    const destinationId = await destination({
+      accountId: cloudflare.addAccount().id,
+    });
     const clientId = await client();
     await placeClient(db, staff, { clientId, destinationId });
     // Its resources, as provisioning records them before it makes them.
@@ -613,15 +619,16 @@ describe("placing a client and provisioning it, through the admin's entry", () =
 
     const live = (await setupPage(clientId, "settings", caller)) ?? "";
     const refused = await Promise.all([
-      callServerFn(offboardPlacedClientFn, { clientId }, { email: null }).then(
-        () => "answered",
-        String
-      ),
+      callServerFn(offboardPlacedClientFn, { clientId }, { email: null })
+        .then(() => "answered")
+        .catch(String),
       callServerFn(
         deletePlacedClientFn,
         { clientId, exportConfirmed: true },
         { email: null }
-      ).then(() => "answered", String),
+      )
+        .then(() => "answered")
+        .catch(String),
     ]);
     const offboarded = await callServerFn(
       offboardPlacedClientFn,
@@ -695,7 +702,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       manifest: await release(),
       operationId: "op",
     });
-    const offboardedAt = new Date(Date.now() - 31 * 86_400_000);
+    const offboardedAt = new Date(Date.now() - retentionMs - 86_400_000);
     await db
       .update(clients)
       .set({ status: "offboarded", offboardedAt })

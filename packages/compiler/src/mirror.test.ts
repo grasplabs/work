@@ -19,6 +19,27 @@ const lineOf = (problem: MirrorProblem): string =>
 // vendor's spec is known, held to it field by field. The tools are built
 // with `v`, as a connector's definition declares them.
 
+/** A GET the spec has that makes no tool (its answer isn't an object), its path 200 characters long. */
+const longReports = `/reports/${"r".repeat(191)}`;
+
+/**
+ * A GET that makes no tool, its path long enough to be cut where a message
+ * names it, and cut there between the braces of its two parameters.
+ */
+const twoLongParameters = `/x/{${"a".repeat(100)}}/y/{${"b".repeat(100)}}`;
+
+/** An operation that answers text: it makes no tool. */
+const answersText = {
+  get: {
+    responses: {
+      "200": {
+        description: "ok",
+        content: { "application/json": { schema: { type: "string" } } },
+      },
+    },
+  },
+};
+
 const spec = await readSpec(
   JSON.stringify({
     openapi: "3.1.0",
@@ -67,6 +88,8 @@ const spec = await readSpec(
           },
         },
       },
+      [longReports]: answersText,
+      [twoLongParameters]: answersText,
       "/me": {
         get: {
           responses: {
@@ -179,6 +202,16 @@ const dealsList = (changes: Partial<MirrorTool> = {}): MirrorTool => ({
 const messages = (tools: MirrorTool[], withSpec = true) =>
   checkMirror(tools, withSpec ? spec : undefined).map(lineOf);
 
+const stagesGetting = (status: {
+  descriptor: ValueDescriptor;
+}): MirrorTool => ({
+  name: "stages.get",
+  routes: ["GET /stages/{status}"],
+  args: shape({ status }),
+  returns: v.object({ id: v.number().integer().optional() }).descriptor,
+  ruled: unruled,
+});
+
 describe("a tool held to the vendor's spec", () => {
   it("passes as the generator made it", () => {
     const generated = spec.operations.map((operation) => ({
@@ -243,21 +276,14 @@ describe("a tool held to the vendor's spec", () => {
       }),
       "https://developers.example.test/stages.json"
     );
-    const getting = (status: { descriptor: ValueDescriptor }): MirrorTool => ({
-      name: "stages.get",
-      routes: ["GET /stages/{status}"],
-      args: shape({ status }),
-      returns: v.object({ id: v.number().integer().optional() }).descriptor,
-      ruled: unruled,
-    });
     expect(
       checkMirror(
         [
-          getting(v.string().segment()),
-          getting(v.enum(["open", "won"])),
-          getting(v.literal("open")),
-          getting(v.enum(["open", "a/b"])),
-          getting(v.literal("..")),
+          stagesGetting(v.string().segment()),
+          stagesGetting(v.enum(["open", "won"])),
+          stagesGetting(v.literal("open")),
+          stagesGetting(v.enum(["open", "a/b"])),
+          stagesGetting(v.literal("..")),
         ],
         stages
       ).map(lineOf)
@@ -370,11 +396,17 @@ describe("a tool held to the vendor's spec", () => {
         update(["PATCH /deals/{id}", "GET elsewhere.example.test/deals"]),
         update(["GET /lookup", "PATCH /deals/{id}"]),
         update(["GET /files/{id}:download", "PATCH /deals/{id}"]),
+        // An operation that makes no tool is still the vendor's to read,
+        // found by its whole path, however long; and a route isn't taken
+        // for one whose path is only alike where a message would cut it.
+        update([`GET ${longReports}`, "PATCH /deals/{id}"]),
+        update(["GET /x/{id}", "PATCH /deals/{id}"]),
       ])
     ).toStrictEqual([
       "deals.update: GET elsewhere.example.test/deals isn't on the spec's host api.example.test.",
       "deals.update: GET /lookup isn't an operation of the vendor's spec.",
       "deals.update: GET /files/{id}:download isn't an operation of the vendor's spec.",
+      "deals.update: GET /x/{id} isn't an operation of the vendor's spec.",
     ]);
   });
 
@@ -406,6 +438,11 @@ const tool = (
   args: {},
   returns,
   ruled: { ...unruled, paths: [readRoute(route)?.path ?? ""] },
+});
+
+const writing = (name: string, routes: string[]): MirrorTool => ({
+  ...tool(name, routes[0] ?? ""),
+  routes,
 });
 
 describe("a tool with no spec to hold it to", () => {
@@ -493,10 +530,6 @@ describe("a tool with no spec to hold it to", () => {
   });
 
   it("is named from its one write, read before it of any family on the connector's hosts", () => {
-    const writing = (name: string, routes: string[]): MirrorTool => ({
-      ...tool(name, routes[0] ?? ""),
-      routes,
-    });
     expect(
       messages(
         [

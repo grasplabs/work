@@ -1,11 +1,11 @@
-import { pageFramePath } from "@grasp-os/shared/pages";
+import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import worker from "../src/index.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { clientOrigin, testAppsOrigin } from "./sign-in-config.ts";
 
 /** A request as the router sends it: over https, with the secret. */
 const routed = async (path: string) =>
@@ -59,6 +59,11 @@ const pages = ["/", "/apps/some-app", "/index.html"];
 const eachPage = async () =>
   await Promise.all(pages.map(async (path) => await routed(path)));
 
+const interviewWith = async (setting: string) =>
+  policyOf(
+    await routedIn({ ...env, PLATFORM_AI_USUAL_HOSTS: setting }, "/interview")
+  ).get("connect-src");
+
 describe("security headers on the frontend", () => {
   it("serves the frontend's HTML under a policy", async () => {
     for (const response of await eachPage()) {
@@ -80,11 +85,9 @@ describe("security headers on the frontend", () => {
       const policy = policyOf(response);
       expect(policy.get("default-src")).toStrictEqual(["'self'"]);
       // The deployment's origin as people reach it, not core's address:
-      // only the build's directory and the theme script, so nothing under
-      // /page-modules/.
+      // only the build's directory, so nothing else this origin serves.
       expect(policy.get("script-src")).toStrictEqual([
         `${clientOrigin}/assets/`,
-        `${clientOrigin}/theme.js`,
         // WebAssembly compiles (the Code view's highlighter); eval stays off.
         "'wasm-unsafe-eval'",
       ]);
@@ -141,15 +144,8 @@ describe("security headers on the frontend", () => {
   });
 
   it("lets the interview page alone reach ElevenLabs's usual hosts, whatever the deployment's setting", async () => {
-    const interviewWith = async (setting: string) =>
-      policyOf(
-        await routedIn(
-          { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
-          "/interview"
-        )
-      ).get("connect-src");
-    // Pages whose policy no setting changes, the page frame's among them.
-    const others = [...pages, "/interviews", pageFramePath];
+    // Pages whose policy no setting changes.
+    const others = [...pages, "/interviews"];
     const othersWith = async (setting: string) =>
       await Promise.all(
         others.map(async (path) => {
@@ -228,6 +224,53 @@ describe("security headers on the frontend", () => {
     expect(policyOf(response).get("frame-ancestors")).toStrictEqual(["'none'"]);
   });
 
+  it("gives the frontend's built files the same headers as its pages", async () => {
+    // The static files as a build has them: a script under /assets/, and
+    // index.html for any other path.
+    const assets: Fetcher = {
+      fetch: async (input, init) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        return await Promise.resolve(
+          pathname === "/assets/index-DkT3x9aQ.js"
+            ? new Response("export {};", {
+                headers: { "content-type": "text/javascript" },
+              })
+            : new Response('<div id="root"></div>', {
+                headers: { "content-type": "text/html" },
+              })
+        );
+      },
+      connect: () => {
+        throw new Error("Core never opens sockets to its assets");
+      },
+    };
+    const coreEnv = { ...env, ASSETS: assets };
+    const page = await routedIn(coreEnv, "/");
+    const file = await routedIn(coreEnv, "/assets/index-DkT3x9aQ.js");
+    await page.body?.cancel();
+    await file.body?.cancel();
+    expect({
+      type: file.headers.get("content-type"),
+      cache: file.headers.get("cache-control"),
+    }).toStrictEqual({
+      type: "text/javascript",
+      cache: "public, max-age=31536000, immutable",
+    });
+    const headers = [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "strict-transport-security",
+    ];
+    expect(
+      Object.fromEntries(headers.map((name) => [name, file.headers.get(name)]))
+    ).toStrictEqual(
+      Object.fromEntries(headers.map((name) => [name, page.headers.get(name)]))
+    );
+    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("keeps API responses what they are, and never sniffed", async () => {
     const response = await routed("/api/unknown");
     expect(response.status).toBe(404);
@@ -239,50 +282,43 @@ describe("security headers on the frontend", () => {
   });
 });
 
-// The document App pages run in: code nobody reviewed line by line, which
-// must reach nothing but the page that frames it.
+// The document App pages run in, at their App's own address: code nobody
+// reviewed line by line, which must reach nothing but its own address.
 describe("security headers on the page frame", () => {
-  it("frames pages only from the product's own origin", async () => {
+  it("frames the Apps' own addresses alone, never its own origin", async () => {
     for (const response of await eachPage()) {
-      expect(policyOf(response).get("frame-src")).toStrictEqual(["'self'"]);
+      expect(policyOf(response).get("frame-src")).toStrictEqual([
+        appsFrameSource(testAppsOrigin),
+      ]);
     }
   });
 
-  it("is an opaque sandbox, framed only by the product page, that reaches nothing, parses markup a script writes only through its own policy and runs no script but its build's", async () => {
-    // Without a build: no script at all, so no worker either. With one,
-    // only that build's (page-bridge.test.ts).
-    const policy = policyOf(await routed("/page-frame"));
-    expect(Object.fromEntries(policy)).toStrictEqual({
-      sandbox: ["allow-scripts"],
+  it("answers anything at an App's address but a frame's own document as a sandbox of an origin of none that runs nothing", async () => {
+    // At an App's address no App has: no document of its own origin a
+    // frame sent here could script. A frame's own document has its build's
+    // policy (page-bridge.test.ts).
+    const response = await exports.default.fetch(
+      `${testAppsOrigin.replace("*", "nobody")}/anything`,
+      { headers: { [routerSecretHeader]: env.ROUTER_SECRET } }
+    );
+    expect(Object.fromEntries(policyOf(response))).toStrictEqual({
+      sandbox: [],
       "default-src": ["'none'"],
-      "script-src": ["'none'"],
-      "style-src": ["data:", "'unsafe-inline'"],
-      "img-src": ["data:", "blob:"],
-      "font-src": ["data:"],
-      "connect-src": ["'none'"],
-      "worker-src": ["'none'"],
-      "frame-src": ["'none'"],
-      "form-action": ["'none'"],
-      "base-uri": ["'none'"],
-      "frame-ancestors": ["'self'"],
-      "require-trusted-types-for": ["'script'"],
-      "trusted-types": ["default"],
-      webrtc: ["'block'"],
+      "frame-ancestors": ["'none'"],
     });
+    expect(response.headers.get("cross-origin-resource-policy")).toBe(
+      "same-origin"
+    );
   });
 
-  it("gives its policy to its own address only", async () => {
+  it("serves nothing of a frame's at Grasp's own address, whose pages keep their own policy there", async () => {
     const others = await Promise.all(
-      ["/page-frame/", "/page-frame.html", "/x/page-frame"].map(async (path) =>
+      ["/_grasp/open", "/_app/x.js", "/_kit/x.js"].map(async (path) =>
         policyOf(await routed(path)).get("script-src")
       )
     );
     expect(others).toStrictEqual(
-      others.map(() => [
-        `${clientOrigin}/assets/`,
-        `${clientOrigin}/theme.js`,
-        "'wasm-unsafe-eval'",
-      ])
+      others.map(() => [`${clientOrigin}/assets/`, "'wasm-unsafe-eval'"])
     );
   });
 });

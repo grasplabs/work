@@ -1,5 +1,9 @@
 /**
- * upload-release.ts run as CI runs it, against a stand-in for R2's S3 API
+ * upload-release.ts run as CI runs it, against a stand-in for GitHub's
+ * OIDC token service, which gives the job a token for the audience it
+ * asks (a string naming that audience here: what the token holds is the
+ * deployer's to check, apps/deployer/test/release-proof.test.ts), and a
+ * stand-in for R2's S3 API
  * (the outside system) that stores objects in memory and, as R2 does,
  * honours `If-None-Match: *` and `If-Match` on an object's ETag (its
  * bytes' MD5, as for a single-part PUT), checks `x-amz-checksum-sha256` on
@@ -23,7 +27,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buffer, text } from "node:stream/consumers";
 
-import { commitKey, modelBlobKey, moduleKey } from "@grasp-os/shared/release";
+import {
+  commitKey,
+  modelBlobKey,
+  moduleKey,
+  proofAudience,
+  proofKey,
+} from "@grasp-os/shared/release";
 import {
   compareReleaseIds,
   releaseMonthPrefix,
@@ -305,6 +315,39 @@ const send = (
   }
 };
 
+/** What GitHub's token service gives a job that asks for `audience`. */
+const tokenFor = (audience: string): string => `token for ${audience}`;
+
+/** The bearer GitHub hands a job with `id-token: write`, to ask with. */
+const REQUEST_TOKEN = "test-request-token";
+
+/** Where the stand-in serves GitHub's token service. */
+const TOKEN_PATH = "/_github/token";
+
+/** Answers a job's request for an OIDC token, if `request` is one. */
+const answeredToken = (
+  request: IncomingMessage,
+  response: ServerResponse
+): boolean => {
+  const url = new URL(request.url ?? "", "http://stand-in");
+  if (url.pathname !== TOKEN_PATH) {
+    return false;
+  }
+  const audience = url.searchParams.get("audience");
+  if (
+    request.headers.authorization !== `bearer ${REQUEST_TOKEN}` ||
+    url.searchParams.get("api-version") !== "2.0" ||
+    audience === null
+  ) {
+    response.writeHead(HTTP_BAD_REQUEST).end();
+    return true;
+  }
+  response
+    .writeHead(HTTP_OK, { "content-type": "application/json" })
+    .end(JSON.stringify({ count: 1, value: tokenFor(audience) }));
+  return true;
+};
+
 const handle = async (
   bucket: Bucket,
   request: IncomingMessage,
@@ -312,6 +355,9 @@ const handle = async (
 ): Promise<void> => {
   const prefix = `/${BUCKET}/`;
   const url = request.url ?? "";
+  if (answeredToken(request, response)) {
+    return;
+  }
   if (answeredListing(bucket, request, response)) {
     return;
   }
@@ -359,6 +405,20 @@ const manifestOf = (id: string, commit: string): Buffer =>
 const beyondListing = (requests: string[]): number =>
   requests.filter((request) => !request.startsWith("LIST ")).length;
 
+const firstModelFile = (): { name: string; r2Key: string } => {
+  const [file] = manifest.modelFiles;
+  if (file === undefined) {
+    throw new Error("expected a model file");
+  }
+  return file;
+};
+
+/** The commit a release directory `buildOf` made was built from. */
+const commitOf = (built: string): string =>
+  storedManifest.parse(
+    JSON.parse(readFileSync(path.join(built, "manifest.json"), "utf-8"))
+  ).commit;
+
 describe("publishing a release", () => {
   let dir = "";
   let server: Server | undefined;
@@ -385,9 +445,26 @@ describe("publishing a release", () => {
     endpoint = `http://127.0.0.1:${address.port}`;
   };
 
+  /** SHA-256 (hex) of the release directory's manifest. */
+  const manifestSha256 = (): string =>
+    createHash("sha256")
+      .update(readFileSync(path.join(dir, "manifest.json")))
+      .digest("hex");
+
+  /** What the directory carries as CI's proof, as Promote release's download fetched it. */
+  const CARRIED_PROOF = "ci proof from staging";
+
+  /** Puts CI's proof of the directory's manifest in it, as Promote release's download does. */
+  const carryProof = (): void => {
+    const file = path.join(dir, proofKey(manifestSha256(), "ci"));
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, CARRIED_PROOF);
+  };
+
   beforeEach(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "grasp-os-upload-test-"));
     writeRelease(dir, manifest, fixture);
+    carryProof();
     await serve(bucketWithModel());
   });
 
@@ -403,17 +480,27 @@ describe("publishing a release", () => {
     }
   });
 
-  const upload = async (...flags: string[]): Promise<string> =>
-    await run([SCRIPT, "--release", dir, ...flags], {
-      PATH: process.env.PATH,
-      R2_ENDPOINT: endpoint,
-      R2_BUCKET: BUCKET,
-      R2_ACCESS_KEY_ID: "test-key-id",
-      R2_SECRET_ACCESS_KEY: "test-secret",
-    });
+  /** What the script runs with in a job: the bucket, and GitHub's token service unless `oidc` is false. */
+  const jobEnv = ({ oidc = true } = {}): NodeJS.ProcessEnv => ({
+    PATH: process.env.PATH,
+    R2_ENDPOINT: endpoint,
+    R2_BUCKET: BUCKET,
+    R2_ACCESS_KEY_ID: "test-key-id",
+    R2_SECRET_ACCESS_KEY: "test-secret",
+    ...(oidc
+      ? {
+          ACTIONS_ID_TOKEN_REQUEST_URL: `${endpoint}${TOKEN_PATH}?api-version=2.0`,
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: REQUEST_TOKEN,
+        }
+      : {}),
+  });
 
-  it("uploads every blob, then the manifest last", async () => {
+  const upload = async (...flags: string[]): Promise<string> =>
+    await run([SCRIPT, "--release", dir, ...flags], jobEnv());
+
+  it("uploads every blob, then CI's proof and its own, then the manifest last", async () => {
     await upload();
+    const sha256 = manifestSha256();
     const referenced = [
       ...Object.values(manifest.workers).flatMap((worker) => [
         ...worker.modules.map((module) => module.r2Key),
@@ -423,10 +510,42 @@ describe("publishing a release", () => {
       ]),
       ...Object.values(manifest.assets).map((asset) => asset.r2Key),
     ];
-    expect(bucket.puts.at(-1)).toBe(published);
-    expect(bucket.puts.slice(0, -1).toSorted()).toStrictEqual(
+    expect(bucket.puts.slice(-3)).toStrictEqual([
+      proofKey(sha256, "ci"),
+      proofKey(sha256, "promotion"),
+      published,
+    ]);
+    expect(bucket.puts.slice(0, -3).toSorted()).toStrictEqual(
       [...new Set(referenced)].toSorted()
     );
+    expect({
+      ci: bucket.objects.get(proofKey(sha256, "ci"))?.toString(),
+      promotion: bucket.objects.get(proofKey(sha256, "promotion"))?.toString(),
+    }).toStrictEqual({
+      ci: CARRIED_PROOF,
+      promotion: tokenFor(proofAudience(sha256)),
+    });
+  });
+
+  it("publishes nothing, and puts no proof, when it carries no proof of CI's or can't ask GitHub for its own", async () => {
+    rmSync(path.join(dir, "proofs"), { force: true, recursive: true });
+    const unproven = await outcomeOf(upload());
+    carryProof();
+    const noToken = await outcomeOf(
+      run([SCRIPT, "--release", dir], jobEnv({ oidc: false }))
+    );
+
+    expect({
+      unproven: unproven.includes("carries no proof that CI published it"),
+      noToken: noToken.includes("needs `permissions: id-token: write`"),
+      published: bucket.objects.has(published),
+      proofs: bucket.puts.filter((key) => key.startsWith("proofs/")),
+    }).toStrictEqual({
+      unproven: true,
+      noToken: true,
+      published: false,
+      proofs: [],
+    });
   });
 
   it("skips blobs R2 has, and never replaces a published manifest", async () => {
@@ -437,8 +556,13 @@ describe("publishing a release", () => {
       path.join(dir, "manifest.json"),
       `${JSON.stringify({ ...manifest, createdAt: "2026-02-02T00:00:00.000Z" })}\n`
     );
+    carryProof();
     const stdout = await upload();
-    expect(bucket.puts).toStrictEqual([]);
+    // Only the other manifest's proofs, which vouch for nothing published.
+    expect(bucket.puts).toStrictEqual([
+      proofKey(manifestSha256(), "ci"),
+      proofKey(manifestSha256(), "promotion"),
+    ]);
     expect(bucket.objects.get(published)).toStrictEqual(first);
     expect(stdout).toContain("0 uploaded");
   });
@@ -478,14 +602,6 @@ describe("publishing a release", () => {
     await expect(upload()).rejects.toThrow(/isn't the release's bytes/u);
     expect(bucket.objects.has(published)).toBeFalsy();
   });
-
-  const firstModelFile = (): { name: string; r2Key: string } => {
-    const [file] = manifest.modelFiles;
-    if (file === undefined) {
-      throw new Error("expected a model file");
-    }
-    return file;
-  };
 
   it("publishes nothing when a model file the release names isn't in the bucket", async () => {
     bucket.objects.delete(firstModelFile().r2Key);
@@ -557,6 +673,7 @@ describe("publishing a release", () => {
       generateManifest({ ...info, modelFiles: [] }, fixture),
       fixture
     );
+    carryProof();
     await upload();
     expect(bucket.puts.at(-1)).toBe(published);
   });
@@ -588,24 +705,15 @@ describe("publishing a release", () => {
     return built;
   };
 
-  /** The commit a release directory `buildOf` made was built from. */
-  const commitOf = (built: string): string =>
-    storedManifest.parse(
-      JSON.parse(readFileSync(path.join(built, "manifest.json"), "utf-8"))
-    ).commit;
-
   /** Publishes as CI does, main's head being `head`: the build's own commit unless said. */
   const publish = async (
     built: string,
     head = commitOf(built)
   ): Promise<string> =>
-    await run([SCRIPT, "--release", built, "--assign-id", "--head", head], {
-      PATH: process.env.PATH,
-      R2_ENDPOINT: endpoint,
-      R2_BUCKET: BUCKET,
-      R2_ACCESS_KEY_ID: "test-key-id",
-      R2_SECRET_ACCESS_KEY: "test-secret",
-    });
+    await run(
+      [SCRIPT, "--release", built, "--assign-id", "--head", head],
+      jobEnv()
+    );
 
   /** The ids published, oldest first, each with its manifest's id and commit. */
   const publishedReleases = (): {
@@ -625,6 +733,47 @@ describe("publishing a release", () => {
         );
         return { id, manifestId: stored.releaseId, commit: stored.commit };
       });
+
+  it("puts GitHub's proof for exactly the manifest it publishes, before it", async () => {
+    await publish(buildOf("5".repeat(40)));
+    const [release] = publishedReleases();
+    const key = `releases/${release?.id ?? ""}/manifest.json`;
+    const sha256 = createHash("sha256")
+      .update(bucket.objects.get(key) ?? "")
+      .digest("hex");
+
+    expect({
+      proof: bucket.objects.get(proofKey(sha256, "ci"))?.toString(),
+      before:
+        bucket.puts.indexOf(proofKey(sha256, "ci")) < bucket.puts.indexOf(key),
+      promotion: bucket.objects.has(proofKey(sha256, "promotion")),
+    }).toStrictEqual({
+      proof: tokenFor(proofAudience(sha256)),
+      before: true,
+      promotion: false,
+    });
+  });
+
+  it("publishes nothing when GitHub offers the job no token", async () => {
+    const outcome = await outcomeOf(
+      run(
+        [
+          SCRIPT,
+          "--release",
+          buildOf("5".repeat(40)),
+          "--assign-id",
+          "--head",
+          "5".repeat(40),
+        ],
+        jobEnv({ oidc: false })
+      )
+    );
+
+    expect({
+      refused: outcome.includes("needs `permissions: id-token: write`"),
+      releases: publishedReleases(),
+    }).toStrictEqual({ refused: true, releases: [] });
+  });
 
   it("publishes under the month's next id, YY.MM.N, the next commit under the one after", async () => {
     const month = releaseMonthPrefix(new Date());

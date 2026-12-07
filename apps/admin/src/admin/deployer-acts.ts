@@ -9,18 +9,18 @@
  */
 import { actCommandSchemas } from "@grasp-os/shared/deployer";
 import type { ActAnswer, ActCommand } from "@grasp-os/shared/deployer";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import type { CreateResult } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { giveCommand } from "../clients/commands.ts";
 import { setAttioCompany } from "../crm/link.ts";
 import { adminDatabase } from "../db/act.ts";
 import { deployer } from "../deployer.ts";
-import { failureCode } from "../failure-code.ts";
 import { clearOrgLinks } from "./org-links.ts";
 
 /** What `command` did, as the staff member Access token `token` names. */
@@ -72,7 +72,7 @@ export const startClient = createServerFn({ method: "POST" })
     }
     const { clientId } = created;
     try {
-      await clearOrgLinks(adminDatabase(env.DB), clientId);
+      await clearOrgLinks(adminDatabase(env.ADMIN_DB), clientId);
     } catch (error) {
       // Added and provisioning all the same: said so, with what to check.
       log.error("client.links_not_cleared", {
@@ -127,6 +127,13 @@ export const offboardPlacedClientFn = createServerFn({ method: "POST" })
   .handler(
     async ({ data, context }) =>
       await pipelineAct(context.accessToken, { kind: "offboard", ...data })
+  );
+
+export const takeBackPlacedClientFn = createServerFn({ method: "POST" })
+  .validator(actCommandSchemas.takeBack)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineAct(context.accessToken, { kind: "takeBack", ...data })
   );
 
 export const deletePlacedClientFn = createServerFn({ method: "POST" })

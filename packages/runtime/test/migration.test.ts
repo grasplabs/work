@@ -473,6 +473,21 @@ const nowByApply = (): unknown => {
     : new Intl.DateTimeFormat("en").format();
 };
 
+/**
+ * A form body's boundary, made while App code has replaced
+ * `Array.prototype.at` with one that answers nothing: the replacements
+ * read their arguments without it, so the form is still refused.
+ */
+const boundaryPastAt = (): unknown => {
+  const real = Reflect.get(Array.prototype, "at");
+  Reflect.set(Array.prototype, "at", () => null);
+  try {
+    return new Response(new FormData()).headers.get("content-type");
+  } finally {
+    Reflect.set(Array.prototype, "at", real);
+  }
+};
+
 /** The clock and randomness, read plainly. */
 const clockAndRandom = (): string => `${Date.now()}:${Math.random()}`;
 
@@ -560,6 +575,11 @@ describe("the runner", () => {
       "a form body's boundary",
       "randomness",
       () => new Response(new FormData()).headers.get("content-type"),
+    ],
+    [
+      "a form body's boundary past a replaced `at`",
+      "randomness",
+      boundaryPastAt,
     ],
     [
       "a form request's boundary",

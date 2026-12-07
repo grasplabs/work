@@ -16,10 +16,12 @@ import type {
   PermissionObject,
   WorkContext,
 } from "@grasp-os/shared/permissions";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { workflowErrors } from "@grasp-os/shared/workflows";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import { z } from "zod";
 
+import type { ConnectionBinding } from "./connection-binding.ts";
 import { authorize, grantedPermissions } from "./permissions.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "./tool-classes.ts";
@@ -127,8 +129,8 @@ const capabilityFor = async (
       },
       context,
       decision,
-      // The chat's agent reaches its person's own mailbox and those its
-      // company pointed it at for them, no other (shared-mailboxes.ts).
+      // The chat's agent reaches the connection's own mailbox and those
+      // its company pointed it at for them, no other (shared-mailboxes.ts).
       ...(authority.subject.type === "agent"
         ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
         : {}),
@@ -215,31 +217,6 @@ export const signedUngrantedCall = async (
     { action, idempotencyKey },
     decision
   );
-};
-
-/**
- * Calls an action on a connection for an App or agent working in
- * `context`, by its permission `permissionId`, with the capability
- * `signedCall` makes for it.
- */
-export const callConnection = async (
-  env: Env,
-  authority: Authority,
-  context: WorkContext,
-  connection: ConnectionObject,
-  {
-    action,
-    input,
-    idempotencyKey,
-  }: Pick<ConnectCall, "action" | "input" | "idempotencyKey">,
-  permissionId: PermissionId
-): Promise<ConnectResult> => {
-  const { capability, scope } = await signedCall(
-    env,
-    { authority, context, connection, permissionId },
-    { action, idempotencyKey }
-  );
-  return await env.CONNECT.call({ capability, ...scope, input });
 };
 
 /**
@@ -439,48 +416,18 @@ export const runStubCall = async (
     // The bytes of the files the call attaches (GRA-887) come from core's
     // workflow host alone, as a parameter here: no stub's `call` options
     // can carry them, so App and agent code attach nothing of its own.
-    return await env.CONNECT.call(
-      files === undefined ? sent : { ...sent, attachments: files }
+    // Connect's answer is data (its output as JSON text), handed on
+    // released: App and agent code get it from a method of core's own
+    // (`ConnectionBinding.call`).
+    return releasedAnswer(
+      await env.CONNECT.call(
+        files === undefined ? sent : { ...sent, attachments: files }
+      )
     );
   } catch (error) {
     throw forSandbox(error);
   }
 };
-
-/**
- * A connection, as an agent holds it:
- * `await env.OUTLOOK.call(...)`. It acts for the one person in its props.
- */
-export class ConnectionBinding extends WorkerEntrypoint<
-  Env,
-  ConnectionGrant & { authority: Authority }
-> {
-  /**
-   * Runs one of the connection's actions. A side effect of an agent
-   * working for a person (a read that visits a web address too, connect's
-   * call.ts `visitsOf`) is held for the person to confirm: the answer then has `pending` set, `output` is
-   * the JSON text `"null"` and `provenance` is empty. It needs no
-   * `idempotencyKey`: connect makes one as it holds the call, and the same
-   * call without one made again finds the same held action while it waits,
-   * and is a new action once that one is decided. With a key
-   * of the caller's, repeating the call finds the same held action, and
-   * later the action's result once it ran. A workflow's side effect needs
-   * its step's key: without one it is refused
-   * (`connect.idempotency_key_required`), not held.
-   */
-  async call(
-    action: unknown,
-    input: unknown,
-    options?: unknown
-  ): Promise<ConnectResult> {
-    const { authority, ...grant } = this.ctx.props;
-    return await runStubCall(this.env, authority, grant, [
-      action,
-      input,
-      options,
-    ]);
-  }
-}
 
 /**
  * One stub per active permission `stubOf` makes one for, under the

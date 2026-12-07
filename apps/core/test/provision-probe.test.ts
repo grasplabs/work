@@ -18,11 +18,14 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { clock, clockTasks } from "../src/clock.ts";
+import { putTestModel } from "../../../packages/embed/test/test-models.ts";
+import { clock } from "../src/clock-start.ts";
+import { clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
+import { heldClockTasks } from "./brain-held.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { coreOrigin, signedInWithRole } from "./sign-in.ts";
@@ -250,10 +253,19 @@ describe("the console's provisioning probe", () => {
           // Connect's own, as connect answered for them.
           "connect.DB": true,
           "connect.LOADER": true,
+          "connect.SYNC_INDEX": true,
+          "connect.CALL_WRITES": true,
           "connect.CLOCK": true,
         },
       },
-      core: { armed: true, tasks: clockTasks.map(({ name }) => name) },
+      // The tasks of the clock this Worker runs: core's test Worker's,
+      // which holds the Brain's work (core-worker.ts).
+      core: {
+        armed: true,
+        tasks: clockTasks
+          .filter(({ name }) => !heldClockTasks.has(name))
+          .map(({ name }) => name),
+      },
       connect: true,
       alarmArmed: true,
     });
@@ -398,6 +410,12 @@ describe("the console's provisioning probe", () => {
 
   it("says the model files bucket failed while it lacks a file of the model core runs", async () => {
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Its files put back once the test ends, as each file starts with
+    // them (start-each-file.ts): no other test of the probe finds one
+    // missing.
+    onTestFinished(async () => {
+      await putTestModel(env.MODEL_FILES, shippedModel);
+    });
     await env.MODEL_FILES.delete(modelFileKey(shippedModel.tokens));
 
     const response = await probe();
@@ -434,9 +452,18 @@ describe("the console's provisioning probe", () => {
     const members = await Promise.all(
       [1, 2, 3].map(async () => await signedInWithRole(idp, "user"))
     );
+    // Members of the organization no more once it ends, so no other test
+    // of the probe counts them.
+    onTestFinished(async () => {
+      await env.DB.prepare(
+        `DELETE FROM members WHERE user_id IN (${members.map(() => "?").join(", ")})`
+      )
+        .bind(...members.map(({ userId }) => userId))
+        .run();
+    });
     const [suspended] = members;
     await env.DB.prepare(
-      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+      "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
     )
       .bind(Date.now(), suspended?.userId ?? "")
       .run();
@@ -468,26 +495,26 @@ const connectWhose = (version: () => Promise<string | null>) =>
       property === "version" ? version : Reflect.get(target, property),
   });
 
+/** The admin's request, signed with this purpose's key, to core with `coreEnv`. */
+const asked = async (coreEnv = deployed): Promise<Response> => {
+  const body = bodyAt();
+  return await send({
+    path: connectVersionPath,
+    body,
+    signature: await signatureOf(
+      body,
+      env.BETTER_AUTH_SECRET,
+      connectVersionPurpose
+    ),
+    coreEnv,
+  });
+};
+
 // The admin's request for connect's version (connectVersionResponse), on
 // the probe's model: only the admin's, signed for this purpose, answers;
 // anyone else, the router's secret alone included, is answered as a path
 // core has no route for.
 describe("the admin's request for connect's version", () => {
-  /** The admin's request, signed with this purpose's key, to core with `coreEnv`. */
-  const asked = async (coreEnv = deployed): Promise<Response> => {
-    const body = bodyAt();
-    return await send({
-      path: connectVersionPath,
-      body,
-      signature: await signatureOf(
-        body,
-        env.BETTER_AUTH_SECRET,
-        connectVersionPurpose
-      ),
-      coreEnv,
-    });
-  };
-
   it("names the version connect answers as, as connect names it, never cached", async () => {
     const response = await asked();
     expect({

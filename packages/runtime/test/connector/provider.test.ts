@@ -15,6 +15,8 @@ const provider = providerFetch({
   errorCodeOf: (body) =>
     z.object({ code: z.string() }).safeParse(body).data?.code,
   isThrottled: (status, code) => status === 403 && code === "slowDown",
+  isServiceOff: (status, code) => status === 403 && code === "apiOff",
+  isOrgBlocked: (status, code) => status === 403 && code === "companyOff",
   invalidStatuses: [400, 409],
 });
 
@@ -29,9 +31,9 @@ const errorBody = (code: unknown, status: number, headers: HeadersInit = {}) =>
   Response.json({ code }, { status, headers });
 
 /** What a caller learns of the failure: the ToolError's parts. */
-const failureOf = async (method = "GET") => {
+const failureOf = async (method = "GET", from = provider) => {
   try {
-    await provider.fetch(url, { method });
+    await from.fetch(url, { method });
   } catch (error) {
     if (error instanceof ToolError) {
       return {
@@ -117,6 +119,42 @@ describe("a provider's failed answer", () => {
     });
   });
 
+  it("takes what the provider says refuses the whole service for that, never the connection's access", async () => {
+    answers(errorBody("apiOff", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "service_off",
+    });
+    // The same code with another status, or another 403, is a refusal of
+    // the connection's access.
+    answers(errorBody("apiOff", 401));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
+    });
+    answers(errorBody("forbidden", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
+    });
+  });
+
+  it("takes what the provider says the company's own settings refuse for that, never the connection's access", async () => {
+    answers(errorBody("companyOff", 403));
+    const { code, message } = await failureOf();
+    expect({
+      code,
+      asksTheCompany: message.includes("Ask whoever manages Example"),
+    }).toStrictEqual({ code: "org_blocked", asksTheCompany: true });
+    // The same code with another status, or another 403, is a refusal of
+    // the connection's access.
+    answers(errorBody("companyOff", 401));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
+    });
+    answers(errorBody("forbidden", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
+    });
+  });
+
   it("says an unavailable read did nothing, but not a write, which may have gone through", async () => {
     answers(errorBody("down", 503, { "retry-after": "5" }));
     await expect(failureOf()).resolves.toMatchObject({
@@ -135,7 +173,7 @@ describe("a provider's failed answer", () => {
 
   it("says a write a server error answered is of unknown outcome, and one it refused failed", async () => {
     const outcomes = await Promise.all(
-      [500, 502, 504, 400, 404, 409].map(async (status) => {
+      [500, 502, 504, 400, 404, 410, 409].map(async (status) => {
         answers(errorBody("somethingWrong", status));
         const { code, notPerformed, outcomeUnknown } = await failureOf("PATCH");
         return { status, code, notPerformed, outcomeUnknown };
@@ -173,6 +211,12 @@ describe("a provider's failed answer", () => {
         outcomeUnknown: false,
       },
       {
+        status: 410,
+        code: "gone",
+        notPerformed: false,
+        outcomeUnknown: false,
+      },
+      {
         status: 409,
         code: "invalid",
         notPerformed: false,
@@ -194,7 +238,7 @@ describe("a provider's failed answer", () => {
 
   it("gets a code by its status, naming the provider's code but never its message", async () => {
     const outcomes = await Promise.all(
-      [401, 404, 400, 409, 422, 500].map(async (status) => {
+      [401, 404, 410, 400, 409, 422, 500].map(async (status) => {
         answers(errorBody("somethingWrong", status));
         const { code, message, notPerformed } = await failureOf();
         return { status, code, message, notPerformed };
@@ -211,6 +255,12 @@ describe("a provider's failed answer", () => {
         status: 404,
         code: "not_found",
         message: "Example has no such item (somethingWrong)",
+        notPerformed: false,
+      },
+      {
+        status: 410,
+        code: "gone",
+        message: "Example no longer has this item (somethingWrong)",
         notPerformed: false,
       },
       {
@@ -240,6 +290,30 @@ describe("a provider's failed answer", () => {
     ]);
   });
 
+  it("leaves a 410 to the connector's own errors where they name it: a rate limit, or a request refused as not valid", async () => {
+    const own = providerFetch({
+      name: "Example",
+      errorCodeOf: (body) =>
+        z.object({ code: z.string() }).safeParse(body).data?.code,
+      isThrottled: (status, code) => status === 410 && code === "slowDown",
+      invalidStatuses: [400, 410],
+    });
+    const codes: (string | undefined)[] = [];
+    for (const code of ["slowDown", "badRequest"]) {
+      answers(errorBody(code, 410));
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      const failure = await failureOf("GET", own);
+      codes.push(failure.code);
+    }
+    answers(errorBody("badRequest", 410));
+    const elsewhere = await failureOf();
+    expect({ codes, elsewhere: elsewhere.code }).toStrictEqual({
+      codes: ["throttled", "invalid"],
+      // A connector whose errors don't name it: gone.
+      elsewhere: "gone",
+    });
+  });
+
   it("names no code that isn't an identifier, nor one of an answer that isn't JSON", async () => {
     const messages = await Promise.all(
       [
@@ -259,41 +333,48 @@ describe("a provider's failed answer", () => {
 
   it("is told from connect's egress's own answer, whatever its status", async () => {
     const codes = await Promise.all(
-      [egressKind.refused, egressKind.failed, "anything else"].map(
-        async (kind) => {
-          answers(
-            new Response("Refused", {
-              status: 429,
-              headers: { [egressHeader]: kind },
-            })
-          );
-          const { code, notPerformed } = await failureOf();
-          return { code, notPerformed };
-        }
-      )
+      [
+        egressKind.refused,
+        egressKind.held,
+        egressKind.failed,
+        "anything else",
+      ].map(async (kind) => {
+        answers(
+          new Response("Refused", {
+            status: 429,
+            headers: { [egressHeader]: kind },
+          })
+        );
+        const { code, notPerformed } = await failureOf();
+        return { code, notPerformed };
+      })
     );
     expect(codes).toStrictEqual([
       { code: "egress_refused", notPerformed: false },
+      { code: "egress_held", notPerformed: true },
       { code: "egress_failed", notPerformed: false },
       { code: "egress_failed", notPerformed: false },
     ]);
   });
 
-  it("says a write the egress refused never left, and one it withheld the answer of is of unknown outcome", async () => {
+  it("says a write the egress refused or held back never left, and one it withheld the answer of is of unknown outcome", async () => {
     const outcomes = await Promise.all(
-      [egressKind.refused, egressKind.failed].map(async (kind) => {
-        answers(
-          new Response("Withheld", {
-            status: 502,
-            headers: { [egressHeader]: kind },
-          })
-        );
-        const { code, outcomeUnknown } = await failureOf("POST");
-        return { code, outcomeUnknown };
-      })
+      [egressKind.refused, egressKind.held, egressKind.failed].map(
+        async (kind) => {
+          answers(
+            new Response("Withheld", {
+              status: 502,
+              headers: { [egressHeader]: kind },
+            })
+          );
+          const { code, outcomeUnknown } = await failureOf("POST");
+          return { code, outcomeUnknown };
+        }
+      )
     );
     expect(outcomes).toStrictEqual([
       { code: "egress_refused", outcomeUnknown: false },
+      { code: "egress_held", outcomeUnknown: false },
       { code: "egress_failed", outcomeUnknown: true },
     ]);
   });

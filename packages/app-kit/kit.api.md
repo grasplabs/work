@@ -2212,6 +2212,20 @@ interface FileView {
   readonly previewUrl: string | null;
 }
 
+interface OptimisticLocalStore {
+
+  readonly getQuery: <Reference extends QueryReference>(query: Reference, ...args: Record<never, never> extends FunctionArgs<Reference> ? [args?: FunctionArgs<Reference>] : [args: FunctionArgs<Reference>]) => FunctionReturn<Reference> | undefined;
+
+  readonly getAllQueries: <Reference extends QueryReference>(query: Reference) => {
+    args: FunctionArgs<Reference>;
+    value: FunctionReturn<Reference> | undefined;
+  }[];
+
+  readonly setQuery: <Reference extends QueryReference>(query: Reference, args: FunctionArgs<Reference>, value: FunctionReturn<Reference>) => void;
+}
+
+type OptimisticUpdate<Args> = (localStore: OptimisticLocalStore, args: Args) => void;
+
 interface LinkTransport {
 
   open: (resource: string, url: string) => Promise<void>;
@@ -2231,7 +2245,7 @@ declare class ClientLinks {
 interface ClientTransport {
   call: (request: string) => Promise<unknown>;
 
-  watch: (request: string, onSnapshot: (push: unknown) => void, onLost: () => void) => Promise<{
+  watch: (request: string, onSnapshot: (push: unknown) => unknown, onLost: () => void) => Promise<{
     release: () => void;
   }>;
 
@@ -2281,6 +2295,11 @@ interface SubmitOptions {
   readonly idempotencyKey?: string;
 }
 
+interface MutationOptions<Args = Record<string, unknown>> extends SubmitOptions {
+
+  readonly optimisticUpdate?: OptimisticUpdate<Args>;
+}
+
 type QueryReference = FunctionReference<"query">;
 
 type MutationReference = FunctionReference<"mutation">;
@@ -2311,7 +2330,7 @@ declare class GraspClient {
 
   query<Reference extends QueryReference>(reference: Reference, ...[args, options]: CallArguments<Reference, QueryOptions>): Promise<FunctionReturn<Reference>>;
 
-  mutation<Reference extends MutationReference>(reference: Reference, ...[args, options]: CallArguments<Reference, SubmitOptions>): Promise<FunctionReturn<Reference>>;
+  mutation<Reference extends MutationReference>(reference: Reference, ...[args, options]: CallArguments<Reference, MutationOptions<FunctionArgs<Reference>>>): Promise<FunctionReturn<Reference>>;
 
   action<Reference extends ActionReference>(reference: Reference, ...[args, options]: CallArguments<Reference, SubmitOptions>): Promise<FunctionReturn<Reference>>;
 
@@ -2336,7 +2355,7 @@ interface PaginatedQueryOptions {
 declare const usePaginatedQuery: <Reference extends QueryReference>(reference: Reference, args: PaginatedArgsOf<Reference> | "skip", options: PaginatedQueryOptions) => PaginatedQueryView<PageItemOf<Reference>>;
 
 declare const useRetryFailed: () => (() => void);
-export { DeleteOptions as _, useQuery as a, UploadOptions as b, CallArguments as c, QueryOptions as d, StreamOptions as f, OpenLinkOptions as g, PaginatedQueryView as h, usePaginatedQuery as i, GraspClient as l, SubmitOptions as m, PaginatedArgsOf as n, useRetryFailed as o, StreamReference as p, QueryArgsOrSkip as r, ActionReference as s, PageItemOf as t, MutationReference as u, DownloadOptions as v, FileView as y };
+export { UploadOptions as C, FileView as S, OpenLinkOptions as _, useQuery as a, DeleteOptions as b, CallArguments as c, MutationReference as d, QueryOptions as f, PaginatedQueryView as g, SubmitOptions as h, usePaginatedQuery as i, GraspClient as l, StreamReference as m, PaginatedArgsOf as n, useRetryFailed as o, StreamOptions as p, QueryArgsOrSkip as r, ActionReference as s, PageItemOf as t, MutationOptions as u, OptimisticLocalStore as v, DownloadOptions as x, OptimisticUpdate as y };
 ```
 
 ## Shared: `@grasp-os/runtime/src/app/workflow-decisions.shared.d.ts`
@@ -3155,7 +3174,7 @@ export type { AccessMode, AiClient, AiPermission, AnyFunctionReference, AnyPermi
 
 ```ts
 import { n as FileRef, r as GraspError, t as Declaring } from "../../runtime/src/app/file-references.shared.js";
-import { _ as DeleteOptions, a as useQuery, b as UploadOptions, c as CallArguments, d as QueryOptions, f as StreamOptions, g as OpenLinkOptions, h as PaginatedQueryView, i as usePaginatedQuery, l as GraspClient, m as SubmitOptions, n as PaginatedArgsOf, o as useRetryFailed, p as StreamReference, r as QueryArgsOrSkip, s as ActionReference, t as PageItemOf, u as MutationReference, v as DownloadOptions, y as FileView } from "../../runtime/src/app/react/queries.shared.js";
+import { C as UploadOptions, S as FileView, _ as OpenLinkOptions, a as useQuery, b as DeleteOptions, c as CallArguments, d as MutationReference, f as QueryOptions, g as PaginatedQueryView, h as SubmitOptions, i as usePaginatedQuery, l as GraspClient, m as StreamReference, n as PaginatedArgsOf, o as useRetryFailed, p as StreamOptions, r as QueryArgsOrSkip, s as ActionReference, t as PageItemOf, u as MutationOptions, v as OptimisticLocalStore, x as DownloadOptions, y as OptimisticUpdate } from "../../runtime/src/app/react/queries.shared.js";
 import { c as ProgressOf, d as Streaming, h as FilesReference, i as FunctionArgs, n as ErrorCategory, s as FunctionReturn } from "../../runtime/src/app/query-reads.shared.js";
 import { a as FunctionFormOptions, c as SubmitPhase, i as FormStatus, l as TextFieldName, n as DecisionFormOptions, o as GraspForm, r as FormFailure, s as SchemaFormOptions, t as DecisionAnswer } from "../../runtime/src/app/form-types.shared.js";
 import { g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, m as WorkflowWait, o as AppErrorPayload, s as RunHandle, t as AnyWorkflowDecisionReference } from "../../runtime/src/app/workflow-decisions.shared.js";
@@ -3163,9 +3182,9 @@ import { a as TeamRef, c as WorkflowArgsOf, d as WorkflowReference, f as Workflo
 import { ReactNode } from "react";
 import { StandardSchemaV1 } from "@standard-schema/spec";
 
-type FunctionCallable<Reference> = (...args: CallArguments<Reference, SubmitOptions>) => Promise<FunctionReturn<Reference>>;
+type FunctionCallable<Reference, Options = SubmitOptions> = (...args: CallArguments<Reference, Options>) => Promise<FunctionReturn<Reference>>;
 
-export declare const useMutation: <Reference extends MutationReference>(reference: Reference) => FunctionCallable<Reference>;
+export declare const useMutation: <Reference extends MutationReference>(reference: Reference) => FunctionCallable<Reference, MutationOptions<FunctionArgs<Reference>>>;
 
 export declare const useAction: <Reference extends ActionReference>(reference: Reference) => FunctionCallable<Reference>;
 
@@ -3319,5 +3338,5 @@ type WorkflowViewOf<Reference> = WorkflowView<WorkflowArgsOf<Reference>, Workflo
 export declare const useWorkflow: <Reference extends AnyWorkflowReference>(reference: Reference, options?: {
   readonly runId: string;
 }) => WorkflowViewOf<Reference>;
-export { type AppErrorPayload, type DecisionAnswer, type DecisionFormOptions, type Declaring, type DeleteOptions, type DownloadOptions, type ErrorCategory, type FileRef, type FileView, type FormFailure, type FormStatus, type FunctionFormOptions, GraspError, type GraspForm, type ObservedRun, type OpenLinkOptions, type PageItemOf, type PageOptions, type PaginatedArgsOf, type PaginatedQueryView, type PendingControl, type PeopleDirectory, type PeoplePage, type Person, type QueryArgsOrSkip, type QueryOptions, type RunHandle, type SchemaFormOptions, type StreamOptions, type SubmitOptions, type SubmitPhase, type TeamRef, type TextFieldName, type UploadOptions, type UploadView, type User, type WorkflowCommands, type WorkflowEventReference, type WorkflowReference, type WorkflowRunView, type WorkflowView, type WorkflowViewOf, type WorkflowWait, usePaginatedQuery, useQuery, useRetryFailed };
+export { type AppErrorPayload, type DecisionAnswer, type DecisionFormOptions, type Declaring, type DeleteOptions, type DownloadOptions, type ErrorCategory, type FileRef, type FileView, type FormFailure, type FormStatus, type FunctionFormOptions, GraspError, type GraspForm, type MutationOptions, type ObservedRun, type OpenLinkOptions, type OptimisticLocalStore, type OptimisticUpdate, type PageItemOf, type PageOptions, type PaginatedArgsOf, type PaginatedQueryView, type PendingControl, type PeopleDirectory, type PeoplePage, type Person, type QueryArgsOrSkip, type QueryOptions, type RunHandle, type SchemaFormOptions, type StreamOptions, type SubmitOptions, type SubmitPhase, type TeamRef, type TextFieldName, type UploadOptions, type UploadView, type User, type WorkflowCommands, type WorkflowEventReference, type WorkflowReference, type WorkflowRunView, type WorkflowView, type WorkflowViewOf, type WorkflowWait, usePaginatedQuery, useQuery, useRetryFailed };
 ```

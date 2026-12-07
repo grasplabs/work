@@ -24,11 +24,10 @@ catalog:
   # The UI kit's component tests in a real Chromium (packages/app-kit,
   # vite.browser.config.ts): Vitest's browser mode drives it through
   # Playwright, the same version as @playwright/test's.
-  "@vitest/browser-playwright": 4.1.11
+  "@vitest/browser-playwright": 5.1.2
   entities: 9.0.0
   playwright: 1.63.0
   "@shadcn/lint": 0.1.5
-  "@secretlint/secretlint-rule-preset-recommend": 13.0.5
   "@types/node": 26.6.2
   # Roll up the App compiler's type chunks at release time
   # (packages/compiler).
@@ -71,28 +70,31 @@ catalog:
   "@orama/orama": 3.1.18
   # Signs the release upload to R2's S3 API (scripts/release).
   aws4fetch: 1.0.20
-  secretlint: 13.0.5
+  secretlint: 14.1.0
+  # Reads the platform build's archive in the deploy, which takes it as
+  # untrusted (scripts/platform-artifact.ts).
+  tar: 8.0.5
   typescript: 7.0.2
   ultracite: 7.12.0
-  vite: npm:@voidzero-dev/vite-plus-core@0.3.3
-  vite-plus: 0.3.3
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
   # Vite+'s own oxlint and oxfmt, as vite-plus pins them: what the repo
   # lints and formats itself with, so the root's Ultracite reads its
   # presets' types against them, not App code's (the `oxc` catalog).
   # They move with vite-plus.
-  oxfmt: 0.68.0
-  oxlint: 1.83.0
-  vitest: 4.1.11
+  oxfmt: 0.81.0
+  oxlint: 1.96.0
+  vitest: 5.1.2
   # vitest's own `expect`, which an App's tests assert with in the
   # sandbox, where vitest's runner can't run (packages/runtime's testing
   # module): the same version as vitest's.
-  "@vitest/expect": 4.1.11
+  "@vitest/expect": 5.1.2
   # Same workerd as Wrangler; runs the on-prem smoke test.
-  workerd: 1.20261113.1
-  wrangler: 4.162.0
+  workerd: 1.20261129.1
+  wrangler: 4.170.0
   # Runs a connector's bundle on workerd at connect's build, to replay its
   # recorded vendor answers (apps/connect/build.ts): the one Wrangler runs.
-  miniflare: 5.20261113.0-beta
+  miniflare: 5.20261129.0-beta
   # Bundle core's release as Wrangler bundles a Worker, split into modules
   # (apps/core/bundle.ts): the esbuild, unenv and Cloudflare unenv preset
   # Wrangler runs: Renovate moves them with it (its "cloudflare toolchain"
@@ -103,10 +105,10 @@ catalog:
 
   # Workers runtime and data
   "@cloudflare/vite-plugin": 1.66.0
-  # Pins its own Wrangler and miniflare: the same as the catalog's
-  # Wrangler, so tests run the workerd deploys run with. Bump them together.
-  "@cloudflare/vitest-plugin": 1.8.2
-  "@cloudflare/workers-types": 5.20261113.1
+  # Pins its own miniflare: the same as the catalog's Wrangler runs, so
+  # tests run the workerd deploys run with. Bump them together.
+  "@cloudflare/vitest-plugin": 1.10.2
+  "@cloudflare/workers-types": 5.20261201.1
   capnweb: 0.12.0
   # An App's card picture, drawn by its frame from its own page (the
   # runtime's page-picture.ts): loaded only when a picture is taken.
@@ -170,6 +172,10 @@ catalog:
   # which workerd doesn't have yet. Its implementation alone, never put on
   # the global.
   temporal-polyfill: 1.0.8
+  # Hardened JavaScript (Endo's SES, Apache-2.0): freezes JavaScript's
+  # built-ins in an App's server isolate once its modules have loaded
+  # (the runtime's app/hardening.ts).
+  ses: 2.3.0
   zod: 4.6.7
   # The types of Standard Schema, which the SDK's value schemas implement.
   "@standard-schema/spec": 1.1.0
@@ -191,9 +197,14 @@ catalog:
   # agent as a pi-durable extension (apps/core/src/chat-agent.ts).
   "@earendil-works/pi-durable": 1.6.1
   "@earendil-works/chord": 1.6.1
+  # pi's code mode, moved with pi-durable: the declarations of the chat
+  # agent's capabilities are rendered from their schemas by its renderer
+  # (apps/core/src/agent-capabilities.ts).
+  "@earendil-works/pi-codemode": 1.6.1
   # pi's JSON Schema builders and validator, moved with pi-durable: the
-  # schemas of the chat agent's tools (apps/core/src/agent-tools.ts),
-  # checked without echoing their input.
+  # schemas of the chat agent's capabilities
+  # (apps/core/src/agent-capabilities.ts), checked without echoing their
+  # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
   better-auth: 1.7.14
@@ -218,8 +229,6 @@ catalog:
   axios: 1.20.0
 
   # Frontend
-  # Babel 7 until babel-plugin-react-compiler supports Babel 8.
-  "@babel/core": 7.29.7
   "@base-ui/react": 1.8.0
   "@fontsource-variable/geist": 5.2.8
   # Damsko's icons (packages/ui/src/lib/icons.ts): Hugeicons' free set and
@@ -231,15 +240,13 @@ catalog:
   "@fontsource-variable/jetbrains-mono": 5.3.0
   # Translations of the frontend: macros compiled at build time, catalogs
   # in apps/web/src/locales.
-  "@lingui/babel-plugin-lingui-macro": 6.8.0
-  "@lingui/cli": 6.8.0
-  "@lingui/conf": 6.8.0
-  "@lingui/core": 6.8.0
-  "@lingui/format-po": 6.8.0
-  "@lingui/react": 6.8.0
-  "@lingui/vite-plugin": 6.8.0
+  "@lingui/cli": 6.12.0
+  "@lingui/conf": 6.12.0
+  "@lingui/core": 6.12.0
+  "@lingui/format-po": 6.12.0
+  "@lingui/react": 6.12.0
+  "@lingui/vite-plugin": 6.12.0
   "@messageformat/parser": 5.1.1
-  "@rolldown/plugin-babel": 0.2.4
   # Damsko's styles (packages/ui): StyleX and its bundler plugin, which
   # each app that renders a Damsko component runs. They move together, at
   # the version Damsko pins.
@@ -267,8 +274,12 @@ catalog:
   "@ui-sdk/core": 0.1.0-beta.13
   "@ui-sdk/react": 0.1.0-beta.13
   "@types/react-dom": 19.3.0
-  "@vitejs/plugin-react": 6.1.1
-  babel-plugin-react-compiler: 1.0.0
+  "@vitejs/plugin-react": 6.3.1
+  # The React Compiler plugin-react runs on the frontend, the admin and the
+  # kit's component tests: oxc's, the release of the oxc commit
+  # packages/compiler/oxc-wasm/pin.json names, as App pages are compiled
+  # with. plugin-react 6.3.1 takes it below 0.157.0.
+  oxc-transform-react: 0.156.0
   class-variance-authority: 0.7.1
   # The kit's class merging (lib/utils), as the stock components import it.
   cn: 0.5.2
@@ -303,7 +314,8 @@ catalog:
   # Markdown, rendered in the frontend: no raw HTML.
   react-markdown: 10.1.0
   # Fast Refresh in a chat's preview frame (spec 19.2.1): the runtime the
-  # preview kit carries and the Babel plugin preview builds instrument with.
+  # preview kit carries, which preview builds call as oxc's Refresh
+  # transform instruments them (packages/compiler/oxc-wasm/src/transform.rs).
   react-refresh: 0.19.0
   # The kit's resizable panels.
   react-resizable-panels: 4.14.2
@@ -377,4 +389,3 @@ patchedDependencies:
   # upstream: https://github.com/better-auth/better-auth/issues/13071
   "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
-  miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch

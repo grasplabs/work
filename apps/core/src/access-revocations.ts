@@ -7,7 +7,6 @@ import {
   eq,
   gt,
   gte,
-  inArray,
   isNotNull,
   isNull,
   lt,
@@ -21,29 +20,29 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import {
   accessRevocations,
   apps,
-  appMembers,
-  projectMembers,
   teamMembers,
+  teams,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { appHost } from "./durable-objects.ts";
-import { projectsOfSql } from "./project-sql.ts";
 
 // Telling an App's open pages that someone's access to it may have
 // dropped (spec 11.4). Our own writes that can take a role in an App away
 // (unsharing it or lowering whom it is shared with, app-members.ts; a
 // member removed from the organization or given a lower role, members.ts)
 // and those that can take an App's data from code (its data classified
-// sensitive again, data-policy-rpc.ts; a grant making it sensitive again,
-// permissions.ts; its release revoked, release-retention.ts), for
+// sensitive again, data-policy-rpc.ts; its release revoked,
+// release-retention.ts) or from people it is shared with (what widens
+// what it may have read, data-policy.ts `reachWidened`; a shared connection's
+// audience narrowed or gone, connection-audiences.ts, shared-reads.ts), for
 // everyone of the App,
 // keep a revocation for each App they reached in their own batch
 // (`revocationsOf`), so it commits with the change or not at all, and tell
 // the hosts from those rows once it has (`tellKept`); the clock
 // tells again whatever is still kept (`retryAccessRevocations`). Better
 // Auth's team endpoints (a team left or deleted, auth/auth.ts) commit in
-// the plugin's own batch, so they look the Apps up after it and call
-// `accessMayHaveDropped`. The App's host tells each connection of those people that
+// the plugin's own batch, so they keep theirs just after it
+// (`teamAccessMayHaveDropped`). The App's host tells each connection of those people that
 // follows the App's live queries, and the connection checks their access
 // again at once (query-subscriptions.ts): a page of someone who lost it
 // is cleared within the event's delivery, with no commit and no periodic
@@ -122,61 +121,6 @@ const keepForLater = async (
       appId: app,
       ...errorFields(error),
     });
-  }
-};
-
-/**
- * Tells `app`'s host, trying again after `retryDelaysMs` while it can't
- * be reached. A host that restarted meanwhile let go of every connection
- * it held, and each of those looks again on its own (query-subscriptions.ts).
- */
-const tellHost = async (
-  env: Env,
-  app: AppId,
-  userIds: readonly string[] | null
-): Promise<void> => {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after the other
-      await appHost(env, app).accessRevoked(userIds);
-      return;
-    } catch (error) {
-      const delay = retryDelaysMs[attempt];
-      if (delay === undefined) {
-        log.error("app.access_revocation_failed", {
-          appId: app,
-          ...errorFields(error),
-        });
-        // oxlint-disable-next-line no-await-in-loop -- the last attempt, then out
-        await keepForLater(env, app, userIds);
-        return;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after the other
-      await scheduler.wait(delay);
-    }
-  }
-};
-
-/**
- * Tells the hosts of `apps` that `userIds` (everyone, when `null`) may
- * have lost their role in them, after a change that couldn't keep its
- * revocations in its own batch committed. A host that still can't be
- * reached after its retries is told again by the clock
- * (`retryAccessRevocations`). No periodic recheck (spec 11.4).
- */
-const accessMayHaveDropped = async (
-  env: Env,
-  reached: Iterable<AppId>,
-  userIds: readonly string[] | null
-): Promise<void> => {
-  const pending = [...new Set(reached)];
-  for (let at = 0; at < pending.length; at += toldAtOnce) {
-    // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
-    await Promise.all(
-      pending.slice(at, at + toldAtOnce).map(async (app) => {
-        await tellHost(env, app, userIds);
-      })
-    );
   }
 };
 
@@ -326,50 +270,61 @@ const expandPage = async (
 };
 
 /**
- * Tells the host of one revocation a change kept (`revocationsOf`), and
- * drops the row once it took it. A host that still can't be reached after
- * `retryDelaysMs`, or a row the database won't drop, is left to the clock
- * trigger, which tells it (again): a second word changes nothing.
+ * Tells the host of one revocation a change kept (`revocationsOf`), trying
+ * again after `retryDelaysMs`: whether it took it. One that still can't be
+ * reached is logged, and its row left to the clock trigger, which tells it
+ * again: a second word changes nothing.
  */
-const tellKeptOne = async (env: Env, row: KeptRevocation): Promise<void> => {
+const toldOne = async (env: Env, row: KeptRevocation): Promise<boolean> => {
   try {
     await withRetries(async () => {
       await appHost(env, appIdSchema.parse(row.appId)).accessRevoked(
         row.userIds
       );
     });
+    return true;
   } catch (error) {
     log.warn("app.access_revocation_failed", {
       appId: row.appId ?? undefined,
       ...errorFields(error),
     });
-    return;
-  }
-  try {
-    await drizzle(env.DB)
-      .delete(accessRevocations)
-      .where(eq(accessRevocations.id, row.id));
-  } catch (error) {
-    log.warn("app.access_revocation_keep_failed", {
-      appId: row.appId ?? undefined,
-      ...errorFields(error),
-    });
+    return false;
   }
 };
 
-/** Tells the hosts of `rows`, each one App's, `atOnce` at a time. */
+/**
+ * Tells the hosts of `rows`, each one App's, `atOnce` at a time, then
+ * drops the rows their hosts took in one statement, however many: a page
+ * of an every-App revocation costs one query to drop, not one per App. A
+ * row the database won't drop is left to the clock trigger, which tells
+ * it again.
+ */
 const tellEach = async (
   env: Env,
   rows: readonly KeptRevocation[],
   atOnce = toldAtOnce
 ): Promise<void> => {
+  const taken: string[] = [];
   for (let at = 0; at < rows.length; at += atOnce) {
+    const told = rows.slice(at, at + atOnce);
     // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
-    await Promise.all(
-      rows.slice(at, at + atOnce).map(async (row) => {
-        await tellKeptOne(env, row);
-      })
+    const took = await Promise.all(
+      told.map(async (row) => ((await toldOne(env, row)) ? [row.id] : []))
     );
+    taken.push(...took.flat());
+  }
+  if (taken.length === 0) {
+    return;
+  }
+  try {
+    await drizzle(env.DB)
+      .delete(accessRevocations)
+      .where(inList(accessRevocations.id, taken));
+  } catch (error) {
+    log.warn("app.access_revocation_keep_failed", {
+      revocations: taken.length,
+      ...errorFields(error),
+    });
   }
 };
 
@@ -574,140 +529,61 @@ export const retryAccessRevocations = async (env: Env): Promise<void> => {
 };
 
 /**
- * The Apps shared with team `teamId`, or with a project the team is in:
- * whoever leaves the team leaves those projects too.
+ * Keeps, in a team change's batch, the revocation a team left needs: one
+ * for every App (a null `app_id`, expanded later), for `userIds`
+ * (everyone, when `null`), once `left` holds when the statement runs. A
+ * team can reach an App in more ways than whom it is shared with: as its
+ * owner's or an admin's, rows a table's team rule shows (store-rules.ts),
+ * what a Brain grant recalled of the team (app-access.ts), a shared
+ * connection whose audience is the team (app-provenance.ts); so every App
+ * looks again, as for an admin's demotion. The one way a team left
+ * revokes: the directory's (directory-teams.ts) and Better Auth's
+ * endpoints alike (`teamAccessMayHaveDropped`).
  */
-const appsSharedWith = async (env: Env, teamId: string): Promise<AppId[]> => {
-  const rows = await drizzle(env.DB)
-    .selectDistinct({ appId: appMembers.appId })
-    .from(appMembers)
-    .where(
-      or(
-        and(eq(appMembers.memberType, "team"), eq(appMembers.memberId, teamId)),
-        and(
-          eq(appMembers.memberType, "project"),
-          inArray(
-            appMembers.memberId,
-            drizzle(env.DB)
-              .select({ projectId: projectMembers.projectId })
-              .from(projectMembers)
-              .where(
-                and(
-                  eq(projectMembers.memberType, "team"),
-                  eq(projectMembers.memberId, teamId)
-                )
-              )
-          )
-        )
-      )
-    );
-  return rows.map(({ appId }) => appIdSchema.parse(appId));
-};
+export const teamLeftRevocations = (
+  db: DrizzleD1Database,
+  userIds: readonly string[] | null,
+  left: SQL
+) => revocationsOf(db, undefined, userIds, left);
 
 /**
- * The Apps shared with project `projectId`: what everyone in it may lose
- * when someone leaves it, or it is deleted (projects.ts).
- */
-export const appsSharedWithProject = (projectId: string): SQL =>
-  sql`${apps.id} IN (SELECT ${appMembers.appId} FROM ${appMembers} WHERE ${appMembers.memberType} = 'project' AND ${appMembers.memberId} = ${projectId})`;
-
-/**
- * The Apps shared with any of `userIds`, as a person, through a team they
- * are in now, or through a project they are in now, as its owner, as a
- * person or through a team (one they were in through the team they left is
- * `appsSharedWith`'s). Leaving a team can take those away too, though none
- * is shared with that team: one that read a collection only that team
- * may read is refused to them from then on (app-provenance.ts).
- */
-const appsSharedWithPeople = async (
-  env: Env,
-  userIds: readonly string[]
-): Promise<AppId[]> => {
-  if (userIds.length === 0) {
-    return [];
-  }
-  const rows = await drizzle(env.DB)
-    .selectDistinct({ appId: appMembers.appId })
-    .from(appMembers)
-    .where(
-      or(
-        and(
-          eq(appMembers.memberType, "person"),
-          inList(appMembers.memberId, userIds)
-        ),
-        and(
-          eq(appMembers.memberType, "team"),
-          inArray(
-            appMembers.memberId,
-            drizzle(env.DB)
-              .select({ teamId: teamMembers.teamId })
-              .from(teamMembers)
-              .where(inList(teamMembers.userId, userIds))
-          )
-        ),
-        and(
-          eq(appMembers.memberType, "project"),
-          or(
-            ...userIds.map(
-              (userId) =>
-                sql`${appMembers.memberId} IN ${projectsOfSql(userId)}`
-            )
-          )
-        )
-      )
-    );
-  return rows.map(({ appId }) => appIdSchema.parse(appId));
-};
-
-/** Every App shared with someone: whom a change of unknown people may reach. */
-const appsSharedWithAnyone = async (env: Env): Promise<AppId[]> => {
-  const rows = await drizzle(env.DB)
-    .selectDistinct({ appId: appMembers.appId })
-    .from(appMembers);
-  return rows.map(({ appId }) => appIdSchema.parse(appId));
-};
-
-/**
- * `accessMayHaveDropped` once `userIds` left team `teamId`: the Apps
- * shared with the team, and those shared with them otherwise, whose
- * provenance the team may have been what let them read. Who left unknown
- * (`null`): every App shared with anyone, for everyone. Never throws:
- * Better Auth's change has committed already.
+ * `teamLeftRevocations` once `userId` left team `teamId` through Better
+ * Auth's endpoint (everyone, `null`, once the team is deleted: who was in
+ * it can't be read now, and a snapshot read before could miss someone who
+ * joined meanwhile), kept only while the membership, or the team, is gone
+ * when it runs, and told (`tellKept`); the clock tells what isn't
+ * (`retryAccessRevocations`). Never throws: Better Auth's change has
+ * committed already.
  *
- * Residual, accepted (GRA-564, GRA-635): a database away for longer than
- * the lookup's retries loses this event, logged. Nothing leaks: every push
- * still checks access first, so nothing new reaches the person; their
- * page is only cleared later. Our own writes keep it in their batch
- * (`revocationsOf`); Better Auth's team endpoints stay best effort while
- * the plugin is native: our hook runs after its commit, so can't join it.
+ * Residual, accepted (GRA-564, GRA-635): Better Auth's team endpoints
+ * commit in the plugin's own batch, which our hook runs after and can't
+ * join, so a database away for longer than the retries loses this event,
+ * logged. Nothing leaks: every push still checks access first, so nothing
+ * new reaches the person; their page is only cleared later. Kept a second
+ * time (a retry after a commit whose answer was lost) only tells twice.
  */
 export const teamAccessMayHaveDropped = async (
   env: Env,
   teamId: string,
-  userIds: readonly string[] | null
+  userId: string | null
 ): Promise<void> => {
+  const db = drizzle(env.DB);
+  const left =
+    userId === null
+      ? sql`NOT EXISTS (SELECT 1 FROM ${teams} WHERE ${teams.id} = ${teamId})`
+      : sql`NOT EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.teamId} = ${teamId} AND ${teamMembers.userId} = ${userId})`;
   try {
-    const [shared, theirs] = await withRetries(
+    const kept = await withRetries(
       async () =>
-        await Promise.all([
-          appsSharedWith(env, teamId),
-          userIds === null
-            ? appsSharedWithAnyone(env)
-            : appsSharedWithPeople(env, userIds),
-        ])
+        await teamLeftRevocations(db, userId === null ? null : [userId], left)
     );
-    await accessMayHaveDropped(env, [...shared, ...theirs], userIds);
+    await tellKept(env, kept);
   } catch (error) {
     log.error("app.access_revocation_failed", errorFields(error));
   }
 };
 
-/**
- * `teamAccessMayHaveDropped` once team `teamId` is deleted, for everyone:
- * who was in it can't be read now, and a snapshot read before could miss
- * someone who joined meanwhile. A team is deleted rarely; every App
- * shared with anyone looks again.
- */
+/** `teamAccessMayHaveDropped` once team `teamId` is deleted, for everyone. */
 export const teamGone = async (env: Env, teamId: string): Promise<void> => {
   await teamAccessMayHaveDropped(env, teamId, null);
 };

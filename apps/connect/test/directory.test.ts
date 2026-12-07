@@ -5,12 +5,13 @@ import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import {
   addConnection,
   agentFor,
+  authorizationRequest,
   callAs,
   clientOrigin,
   connectAccount,
@@ -33,6 +34,25 @@ import { acmeDomain, acmeTenant, clients } from "./provider-config.ts";
 // roster needs, planted names, a cursor that sends the token elsewhere,
 // a directory that floods a read, another kind of connection read as a
 // directory.
+//
+// The directory's and the documents' sign-ins are the extra grants their
+// suite's connector declares (runtime/connector's `extraGrants`), which
+// connect builds; their threat model (runtime's
+// test/connector/sign-in.node.test.ts checks the declarations, these
+// connect's side, test/document-places.test.ts the documents'):
+//
+// EG1 A connector other than the suite taking a grant's provider ID: an
+//     app's provider never is one (AP9), and connect builds a grant only
+//     from the release's suite that core's ID names.
+// EG2 A connector made from a URL, or any app that isn't a suite,
+//     declaring one.
+// EG3 Its scopes widening: it asks for exactly what it asked before, and
+//     keeps only a token granted no more and all it requires.
+// EG4 A member starting one, or anyone one of their own.
+// EG5 Its client read from a variable a connector names: none can, and
+//     connect reads the one named after the grant's provider ID.
+// EG6 A connector call running on its token.
+// EG7 Signing in for any organization: the directory's only.
 
 const providers = fakeProviders();
 
@@ -246,6 +266,21 @@ const read = async (connectionId: string, cursor: string | null = null) =>
 const answeredWith = (code: number) => () =>
   Response.json({ error: { code: "x" } }, { status: code });
 
+/** Google's 403, for `reason`, as its directory gives it. */
+const googleForbidden =
+  (reason: string, headers: Record<string, string> = {}) =>
+  () =>
+    Response.json(
+      {
+        error: {
+          code: 403,
+          message: "Forbidden",
+          errors: [{ domain: "usageLimits", reason }],
+        },
+      },
+      { status: 403, headers }
+    );
+
 const readDeleted = async (connectionId: string) =>
   await exports.default.readDeletedDirectoryUsers({
     connectionId,
@@ -314,7 +349,7 @@ const providerCases: DirectoryProvider[] = [
 
 describe("the directory's connection", () => {
   it.each(providerCases)(
-    "of %s is the organization's alone, through the directory's own app, asking for the directory and nothing of mail",
+    "EG1, EG3, EG4, EG5: of %s is the organization's alone, through the directory's own app, asking for the directory and nothing of mail",
     async (provider) => {
       const admin = someone("admin");
       const tenant = tenantOf(provider);
@@ -324,41 +359,80 @@ describe("the directory's connection", () => {
       const notAdmin = await outcome(
         startAs(someone(), { provider, scope: "shared", tenant })
       );
+      const notAdminAnywhere = await outcome(
+        startAs(someone(), { provider, scope: "shared", tenant: anyTenant })
+      );
       const url = await startAs(admin, { provider, scope: "shared", tenant });
+      const anywhere = await startAs(admin, {
+        provider,
+        scope: "shared",
+        tenant: anyTenant,
+      });
+      const standard = {
+        client_id: clientOf(provider).id,
+        code_challenge_method: "S256",
+        redirect_uri: `${clientOrigin}${connectionCallbackPath}`,
+        response_type: "code",
+      };
       expect({
         personal,
         notAdmin,
-        client: url.searchParams.get("client_id"),
-        redirect: url.searchParams.get("redirect_uri"),
-        scopes: url.searchParams.get("scope")?.split(" "),
+        notAdminAnywhere,
+        pinned: authorizationRequest(url),
+        anywhere: authorizationRequest(anywhere),
       }).toStrictEqual({
         personal: "connection.invalid",
         notAdmin: "role.forbidden",
-        client: clientOf(provider).id,
-        redirect: `${clientOrigin}${connectionCallbackPath}`,
-        scopes:
-          provider === "microsoft-directory"
-            ? [
-                "openid",
-                "profile",
-                "email",
-                "offline_access",
-                "User.Read",
-                "User.Read.All",
-                "Group.ReadBasic.All",
-              ]
-            : [
-                "openid",
-                "email",
-                "profile",
-                "https://www.googleapis.com/auth/admin.directory.user.readonly",
-              ],
+        notAdminAnywhere: "role.forbidden",
+        ...(provider === "microsoft-directory"
+          ? {
+              pinned: {
+                endpoint: `https://login.microsoftonline.com/${acmeTenant}/oauth2/v2.0/authorize`,
+                params: {
+                  ...standard,
+                  scope:
+                    "openid profile email offline_access User.Read User.Read.All Group.ReadBasic.All",
+                },
+              },
+              anywhere: {
+                endpoint:
+                  "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+                params: {
+                  ...standard,
+                  scope:
+                    "openid profile email offline_access User.Read User.Read.All Group.ReadBasic.All",
+                },
+              },
+            }
+          : {
+              pinned: {
+                endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+                params: {
+                  access_type: "offline",
+                  ...standard,
+                  hd: acmeDomain,
+                  prompt: "consent",
+                  scope:
+                    "openid email profile https://www.googleapis.com/auth/admin.directory.user.readonly",
+                },
+              },
+              anywhere: {
+                endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+                params: {
+                  access_type: "offline",
+                  ...standard,
+                  prompt: "select_account consent",
+                  scope:
+                    "openid email profile https://www.googleapis.com/auth/admin.directory.user.readonly",
+                },
+              },
+            }),
       });
     }
   );
 
   it.each(providerCases)(
-    "of %s is kept only with a token granted exactly its read: mail, less, or unsaid is refused",
+    "EG3: of %s is kept only with a token granted exactly its read: mail, less, or unsaid is refused",
     async (provider) => {
       const admin = someone("admin");
       const attempts = {
@@ -404,7 +478,7 @@ describe("the directory's connection", () => {
   );
 
   it.each(providerCases)(
-    "of %s for any organization signs in where the provider offers them all, is kept for the one the sign-in names beside the company's own, and refuses a guest or an account of none",
+    "EG7: of %s for any organization signs in where the provider offers them all, is kept for the one the sign-in names beside the company's own, and refuses a guest or an account of none",
     async (provider) => {
       const admin = someone("admin");
       const own = await connectDirectory(admin, provider);
@@ -651,7 +725,7 @@ describe("the directory's connection", () => {
     });
   });
 
-  it("takes no connector calls, and is the only kind of connection read", async () => {
+  it("EG6: takes no connector calls, and is the only kind of connection read", async () => {
     const admin = someone("admin");
     const connectionId = await connectDirectory(admin);
     const mailCall = await outcome(
@@ -718,6 +792,34 @@ describe("the directory's connection", () => {
   });
 });
 
+const renewedWith = async (granted: string | null) => {
+  const connectionId = await connectDirectory(
+    someone("admin"),
+    "google-directory"
+  );
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connectionId));
+  providers.state.refreshGranted = granted;
+  const people = await codeOf(read(connectionId));
+  providers.state.refreshGranted = undefined;
+  const [row] = await drizzle(env.DB)
+    .select({ status: connections.status })
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  return { people, status: row?.status };
+};
+
+const refusing = async (connectionId: string, status: number) => {
+  directories.answer = answeredWith(status);
+  try {
+    return await codeOf(read(connectionId));
+  } finally {
+    delete directories.answer;
+  }
+};
+
 describe("a directory read", () => {
   it("of a connection renewed with the read it asked for, and nothing to write, goes on", async () => {
     const connectionId = await connectDirectory(someone("admin"));
@@ -732,24 +834,6 @@ describe("a directory read", () => {
   });
 
   it("of a Google directory is kept on renewal only as granted before: one that gains a scope, loses its read, or says nothing of it needs an admin to connect it again; one that leaves out the sign-in scopes is fine", async () => {
-    const renewedWith = async (granted: string | null) => {
-      const connectionId = await connectDirectory(
-        someone("admin"),
-        "google-directory"
-      );
-      await drizzle(env.DB)
-        .update(connectionTokens)
-        .set({ accessExpiresAt: new Date(0) })
-        .where(eq(connectionTokens.connectionId, connectionId));
-      providers.state.refreshGranted = granted;
-      const people = await codeOf(read(connectionId));
-      providers.state.refreshGranted = undefined;
-      const [row] = await drizzle(env.DB)
-        .select({ status: connections.status })
-        .from(connections)
-        .where(eq(connections.id, connectionId));
-      return { people, status: row?.status };
-    };
     const asked = asAsked["google-directory"];
     const refused = { people: "directory.inactive", status: "needs_reauth" };
     expect({
@@ -941,14 +1025,6 @@ describe("a directory read", () => {
   it("of Google's directory says an admin must connect it when Google refuses a member's token, and Entra's as before", async () => {
     const google = await connectDirectory(someone("admin"), "google-directory");
     const microsoft = await connectDirectory(someone("admin"));
-    const refusing = async (connectionId: string, status: number) => {
-      directories.answer = answeredWith(status);
-      try {
-        return await codeOf(read(connectionId));
-      } finally {
-        delete directories.answer;
-      }
-    };
 
     expect({
       googleForbidden: await refusing(google, 403),
@@ -980,12 +1056,13 @@ describe("a directory read", () => {
       notAList: await answered(() => Response.json({ value: "none" })),
       empty: await answered(() => new Response("")),
       notJson: await answered(() => new Response("<html>Sign in</html>")),
-      throttled: await answered(answeredWith(429)),
       serverError: await answered(answeredWith(500)),
       paused: await whilePaused(
         connectionId,
         async () => await codeOf(readDeleted(connectionId))
       ),
+      // Last: it pauses the connection.
+      throttled: await answered(answeredWith(429)),
     }).toStrictEqual({
       unauthorized: "directory.deleted_refused",
       forbidden: "directory.deleted_refused",
@@ -994,9 +1071,9 @@ describe("a directory read", () => {
       notAList: "directory.deleted_unsupported",
       empty: "directory.deleted_unsupported",
       notJson: "directory.deleted_unsupported",
-      throttled: "directory.throttled",
       serverError: "directory.provider_failed",
       paused: "directory.throttled",
+      throttled: "directory.throttled",
     });
   });
 
@@ -1144,17 +1221,6 @@ describe("a directory read", () => {
     const handedElsewhere = await codeOf(read(connectionId));
     directories.nextLink = undefined;
     directories.answer = () =>
-      new Response("Slow down", {
-        status: 429,
-        headers: { "retry-after": "30" },
-      });
-    let throttled: unknown;
-    try {
-      await read(connectionId);
-    } catch (error) {
-      throttled = error;
-    }
-    directories.answer = () =>
       Response.json(
         {
           error: {
@@ -1167,7 +1233,20 @@ describe("a directory read", () => {
     const refused = await codeOf(read(connectionId));
     directories.answer = () => new Response("Not JSON", { status: 200 });
     const garbled = await codeOf(read(connectionId));
+    directories.answer = () =>
+      new Response("Slow down", {
+        status: 429,
+        headers: { "retry-after": "30" },
+      });
+    let throttled: unknown;
+    try {
+      await read(connectionId);
+    } catch (error) {
+      throttled = error;
+    }
     directories.answer = undefined;
+    // The rate limit paused the connection: the next read waits too.
+    const afterThrottled = await codeOf(read(connectionId));
     expect({
       handedElsewhere,
       throttled: {
@@ -1176,6 +1255,7 @@ describe("a directory read", () => {
       },
       refused,
       garbled,
+      afterThrottled,
     }).toStrictEqual({
       handedElsewhere: "directory.provider_failed",
       throttled: {
@@ -1184,6 +1264,108 @@ describe("a directory read", () => {
       },
       refused: "directory.inactive",
       garbled: "directory.provider_failed",
+      afterThrottled: "directory.throttled",
+    });
+  });
+
+  it("says Google's 403 that asks to wait, or whose reason is a rate limit or a quota used up for now, is throttling, not a refusal, and the next read waits without asking until the pause is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const connectionId = await connectDirectory(
+      someone("admin"),
+      "google-directory"
+    );
+    /** A read Google answers so, then the next, and what each sent. */
+    const readTwice = async (answer: () => Response) => {
+      const sent = internet.sent.length;
+      directories.answer = answer;
+      const first = await codeOf(read(connectionId));
+      directories.answer = undefined;
+      const sentFirst = internet.sent.length - sent;
+      const next = await codeOf(read(connectionId));
+      return {
+        first,
+        sentFirst,
+        next,
+        sentNext: internet.sent.length - sent - sentFirst,
+      };
+    };
+    const refused = await readTwice(googleForbidden("forbidden"));
+    // A quota no wait mends, such as a full Drive: still a refusal.
+    const storageFull = await readTwice(
+      googleForbidden("storageQuotaExceeded")
+    );
+    // Google's usual rate limit: its reason alone, no `retry-after`.
+    const rateLimited = await readTwice(googleForbidden("rateLimitExceeded"));
+    // It named no wait: the connection waits a minute.
+    vi.setSystemTime(Date.now() + 60_000);
+    const askedToWait = await readTwice(
+      googleForbidden("forbidden", { "retry-after": "30" })
+    );
+    vi.setSystemTime(Date.now() + 30_000);
+    const afterPause = await readTwice(
+      googleForbidden("userRateLimitExceeded")
+    );
+    // A quota used up for now, with no `retry-after` either: the Cloud
+    // project's daily cap, the Admin SDK's concurrent requests, and a rate
+    // quota the newer APIs name only in their `ErrorInfo`. Each waits the
+    // minute out.
+    vi.setSystemTime(Date.now() + 60_000);
+    const dailyCap = await readTwice(googleForbidden("dailyLimitExceeded"));
+    vi.setSystemTime(Date.now() + 60_000);
+    const concurrent = await readTwice(googleForbidden("quotaExceeded"));
+    vi.setSystemTime(Date.now() + 60_000);
+    const rateQuota = await readTwice(() =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            message: "Quota exceeded",
+            status: "PERMISSION_DENIED",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                reason: "RATE_LIMIT_EXCEEDED",
+                domain: "googleapis.com",
+              },
+            ],
+          },
+        },
+        { status: 403 }
+      )
+    );
+    const throttled = {
+      first: "directory.throttled",
+      sentFirst: 1,
+      next: "directory.throttled",
+      sentNext: 0,
+    };
+    const notAdmin = {
+      first: "directory.not_admin",
+      sentFirst: 1,
+      next: "ok",
+      sentNext: 1,
+    };
+    expect({
+      refused,
+      storageFull,
+      rateLimited,
+      askedToWait,
+      afterPause,
+      dailyCap,
+      concurrent,
+      rateQuota,
+    }).toStrictEqual({
+      refused: notAdmin,
+      storageFull: notAdmin,
+      rateLimited: throttled,
+      askedToWait: throttled,
+      afterPause: throttled,
+      dailyCap: throttled,
+      concurrent: throttled,
+      rateQuota: throttled,
     });
   });
 });

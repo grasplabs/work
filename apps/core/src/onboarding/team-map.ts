@@ -2,11 +2,10 @@ import type {
   InterviewLocale,
   RosterPerson,
 } from "@grasp-os/shared/onboarding";
-import { companyNameOf } from "@grasp-os/shared/organization";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { signInConfig } from "../auth/config.ts";
+import { companyNameIn } from "../company-name.ts";
 import { organizations } from "../db/core/schema.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import type { Took } from "./store.ts";
@@ -190,7 +189,7 @@ export const companyName = async (env: Env): Promise<string> => {
     .from(organizations)
     .limit(1);
   // Never the placeholder core made it with: the name its domain spells.
-  return companyNameOf(row?.name ?? "", signInConfig(env)?.domains ?? []) ?? "";
+  return companyNameIn(env, row?.name ?? "") ?? "";
 };
 
 /**

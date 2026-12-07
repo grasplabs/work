@@ -386,6 +386,20 @@
       "when": 1796263637763,
       "tag": "0054_no_sender_mail_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1796439551212,
+      "tag": "0055_erasure_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1796597773130,
+      "tag": "0056_scale_indexes",
+      "breakpoints": true
     }
   ]
 }

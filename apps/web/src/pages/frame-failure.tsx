@@ -19,19 +19,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import {
-  Icon,
-  LogOutIcon,
-  SparklesIcon,
-  UploadIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, LogOutIcon, SparklesIcon } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 
-import { reportError } from "../error-reports.ts";
 import { PageFailed } from "../frame/page-states.tsx";
 import type { FailureReason, PageState } from "./page-host.ts";
 
@@ -39,16 +33,26 @@ import type { FailureReason, PageState } from "./page-host.ts";
 // or its person signed out (page-frame.tsx): the frame's failed page where
 // the page would be (frame/page-states.tsx, as #2503's frame/page-failed.tsx),
 // what happened as its heading, one plain sentence why, Try again, and for
-// a preview its draft broke, Fix with Grasp, which asks the App's chat;
-// for a version published before a Grasp update, shown to who builds the
-// App, Publish again, which publishes its draft as it is.
+// a preview its draft broke, Fix with Grasp, which asks the App's chat.
+// A version published before a Grasp update is published again from the
+// workspace's own Publish (drafts/share-with-team.tsx).
 // What core or the browser said is there too, folded away, for whoever
 // wants it. No line on whether Grasp can be reached: a preview keeps a
 // connection of its own, which the tab's does not speak for.
 
 const styles = stylex.create({
-  // The fold runs the width of the words above it.
+  // The fold runs the width of the words above it, its trigger in their
+  // middle, as they are.
   fold: { width: "100%" },
+  foldTrigger: { justifySelf: "center" },
+  // Signed out: the message in the canvas's middle.
+  place: {
+    display: "flex",
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: space[6],
+  },
 });
 
 const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
@@ -67,6 +71,8 @@ const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
   "version-revoked": msg`This version was turned off`,
   outdated: msg`This version can't open`,
   unsupported: msg`This browser is too old`,
+  "no-cookie": msg`Apps can't open in this browser`,
+  "no-address": msg`Apps aren't set up yet`,
   unknown: msg`This page couldn't load`,
 };
 
@@ -86,8 +92,16 @@ const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
   "version-revoked": msg`An admin turned off this version of the App. Someone who builds it can publish another version from History.`,
   outdated: msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
   unsupported: msg`This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
-  unknown: msg`This page couldn't open. Try again.`,
+  // The browser kept no cookie of the App's address: Safari before 26.2,
+  // which keeps none for a frame on another site, or any browser set to
+  // block them. The frame can't tell which, so neither is named.
+  "no-cookie": msg`This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps.`,
+  "no-address": msg`Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company.`,
+  unknown: msg`Something went wrong.`,
 };
+
+/** What trying again can't help, until someone sets something up. */
+const noRetry: ReadonlySet<FailureReason> = new Set(["no-address"]);
 
 /** What a preview's draft broke, rather than the browser or someone's access. */
 const draftFailures: ReadonlySet<FailureReason> = new Set([
@@ -110,86 +124,47 @@ const previewStarts: ReadonlySet<FailureReason> = new Set([
 ]);
 
 /**
- * Whether `onPublish` published. What publishing refuses it says itself;
- * anything it throws is reported as any error the page didn't expect,
- * and Publish again may be pressed again.
- */
-const publishedBy = async (
-  onPublish: (() => Promise<boolean>) | undefined
-): Promise<boolean> => {
-  try {
-    return (await onPublish?.()) === true;
-  } catch (error) {
-    void reportError("uncaught", error);
-    return false;
-  }
-};
-
-/**
  * The frame's failed or signed-out `state` (`preview` when it shows a
- * draft), with Try again (`onRetry`), Fix with Grasp (`onFix`) when given
- * and the draft caused it, and Publish again (`onPublish`, once at a
- * time) when given and the version is outdated, which tries again once it
- * published.
+ * draft), with Try again (`onRetry`) unless trying again can't help
+ * (`noRetry`), and Fix with Grasp (`onFix`) when given and the draft
+ * caused it.
  */
 export const FrameFailure = ({
   state,
   preview,
   onRetry,
   onFix,
-  onPublish,
 }: {
   state: Extract<PageState, { status: "failed" | "signed-out" }>;
   preview: boolean;
   onRetry: () => void;
   onFix?: (() => void) | undefined;
-  onPublish?: (() => Promise<boolean>) | undefined;
 }) => {
   const { i18n, t } = useLingui();
-  const [publishing, setPublishing] = useState(false);
-  const publish = async (): Promise<void> => {
-    setPublishing(true);
-    const published = await publishedBy(onPublish);
-    setPublishing(false);
-    if (published) {
-      onRetry();
-    }
-  };
   if (state.status === "signed-out") {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia icon={LogOutIcon} />
-          <EmptyTitle level={2}>
-            <Trans>Your session has ended</Trans>
-          </EmptyTitle>
-          <EmptyDescription>
-            <Trans>Sign in again to go on.</Trans>
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div {...stylex.props(styles.place)}>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia icon={LogOutIcon} />
+            <EmptyTitle level={2}>
+              <Trans>Your session has ended</Trans>
+            </EmptyTitle>
+            <EmptyDescription>
+              <Trans>Sign in again to go on.</Trans>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </div>
     );
   }
   const { reason, detail } = state;
   const fixes = onFix !== undefined && fromTheDraft(reason);
-  const publishAgain =
-    onPublish !== undefined && reason === "outdated" ? (
-      <Button
-        disabled={publishing}
-        onClick={() => {
-          void publish();
-        }}
-        variant="ghost"
-      >
-        <Icon icon={UploadIcon} />
-        {t`Publish again`}
-      </Button>
-    ) : undefined;
   const details = detail === undefined ? reason : `${reason}\n${detail}`;
   return (
     <PageFailed
       heading="h2"
-      onRetry={onRetry}
+      onRetry={noRetry.has(reason) ? undefined : onRetry}
       reason={
         preview && reason === "broken"
           ? t`The draft has errors. Ask Grasp in the chat to fix them.`
@@ -206,14 +181,14 @@ export const FrameFailure = ({
             <Icon icon={SparklesIcon} />
             {t`Fix with Grasp`}
           </Button>
-        ) : (
-          publishAgain
-        )
+        ) : undefined
       }
     >
       <div {...stylex.props(styles.fold)}>
         <Collapsible fitContent>
-          <CollapsibleTrigger>{t`Technical details`}</CollapsibleTrigger>
+          <CollapsibleTrigger style={styles.foldTrigger}>
+            {t`Technical details`}
+          </CollapsibleTrigger>
           <CollapsibleContent>
             <CodeBlock>
               <CodeBlockHeader>

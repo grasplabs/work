@@ -9,7 +9,7 @@ import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
 import { isLocalDevRequest } from "../router-secret.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // The onboarding started over, `POST /api/dev/onboarding/start-over`: on
 // a local stack only (`vp run dev`, the requests the router-secret check
@@ -22,7 +22,7 @@ import { onboardingStore } from "./store.ts";
 // This module is a local stack's alone: core's entry imports it only
 // behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
 // holds neither these routes nor this code, and the store's side of each
-// is dropped from it too (dev-shortcuts.bundle.test.ts). Within a local
+// is dropped from it too (dev-shortcuts.bundle.node.test.ts). Within a local
 // stack's build, each answers only a request the router-secret check let
 // through as this machine's (`isLocalDevRequest`).
 

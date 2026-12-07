@@ -333,6 +333,9 @@ const callOptions = (
   return objectCode(options);
 };
 
+const listed = (items: Iterable<string>): string =>
+  `[${[...items].map(literal).join(", ")}]`;
+
 class Generator {
   readonly #workflow: CheckedWorkflow;
   readonly #lines: string[] = [];
@@ -1176,8 +1179,6 @@ class Generator {
 
   /** The module's `permissions`: what its steps use, as `ctx` names it. */
   #permissionsCode(): string | undefined {
-    const listed = (items: Iterable<string>): string =>
-      `[${[...items].map(literal).join(", ")}]`;
     const kinds: (readonly [string, string])[] = [];
     if (this.#ai) {
       kinds.push(["ai", "true"]);

@@ -1,12 +1,12 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppFiles, ViewedApp } from "@grasp-os/shared/apps";
 import type { Draft } from "@grasp-os/shared/drafts";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockCopyButton,
+  CodeBlockDownloadButton,
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@grasp-os/ui/components/code-block";
@@ -18,20 +18,15 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { ScrollArea } from "@grasp-os/ui/components/scroll-area";
-import { Text } from "@grasp-os/ui/components/text";
 import { TreeView } from "@grasp-os/ui/components/tree-view";
 import type { TreeNode } from "@grasp-os/ui/components/tree-view";
-import {
-  CodeIcon,
-  DownloadIcon,
-  FolderIcon,
-  Icon,
-} from "@grasp-os/ui/lib/icons";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { CodeIcon, FolderIcon } from "@grasp-os/ui/lib/icons";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { hasChanges } from "../drafts/use-draft.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { fileIconOf } from "./file-icon.ts";
@@ -109,7 +104,10 @@ const styles = stylex.create({
     margin: outset,
   },
   tree: { padding: space[1] },
+  // Measured as a box of its own, so the open file can fill its height
+  // from inside the scroller (whose content box has no height to fill).
   code: {
+    containerType: "size",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -117,20 +115,16 @@ const styles = stylex.create({
     minWidth: 0,
   },
   scroller: { flexGrow: 1, margin: outset },
+  // The open file fills the height beside the tree, as an editor's pane
+  // does, however few its lines.
   page: {
     display: "flex",
     flexDirection: "column",
-    gap: space[2],
+    // The pane's height, and the scroller's step past it on both ends.
+    minHeight: `calc(100cqb + 2 * ${space[1]})`,
     padding: space[1],
   },
-  // Under the code: that it is read only, in line with the code block's
-  // file name above.
-  foot: {
-    display: "flex",
-    alignItems: "center",
-    paddingInlineStart: `calc(${space[3]} + ${size.codeBlockBarWidth})`,
-  },
-  lines: { fontVariantNumeric: "tabular-nums" },
+  block: { flexGrow: 1 },
   fill: { display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0 },
 });
 
@@ -162,22 +156,6 @@ const foldersOf = (nodes: readonly TreeNode[]): string[] =>
     node.children === undefined ? [] : [node.value, ...foldersOf(node.children)]
   );
 
-/** Hands the reader the open file to save, under its own name. */
-const downloadFile = (path: string, text: string): void => {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "text/plain;charset=utf-8" })
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = path.split("/").at(-1) ?? path;
-  link.click();
-  URL.revokeObjectURL(url);
-};
-
-/** The lines of `text`; its last newline ends a line, not starts one. */
-const lineCount = (text: string): number =>
-  text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-
 /**
  * The code block's language for a file, by its extension: those it
  * highlights, the rest as text.
@@ -204,51 +182,27 @@ const languageOf = (path: string): string =>
 
 /**
  * The open file: Damsko's code block, headed by its path with Download
- * and Copy, whole (an editor never folds a file); under it, that it is read
- * only.
+ * and Copy, whole (an editor never folds a file), filling its pane.
  */
-const OpenFileCode = ({ path, text }: { path: string; text: string }) => {
-  const { t } = useLingui();
-  // Named so the note's message keeps its placeholder, `{lines}`.
-  const lines = lineCount(text);
-  return (
-    <div {...stylex.props(styles.page)}>
-      <CodeBlock language={languageOf(path)}>
-        <CodeBlockHeader>
-          <CodeBlockTitle>{path}</CodeBlockTitle>
-          <CodeBlockActions>
-            {/* Save it, before the copy, in the copy button's own form. */}
-            <Button
-              aria-label={t`Download the file`}
-              onClick={() => {
-                downloadFile(path, text);
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Icon icon={DownloadIcon} />
-            </Button>
-            <CodeBlockCopyButton value={text} />
-          </CodeBlockActions>
-        </CodeBlockHeader>
-        <CodeBlockContent lineNumbers maxLines={false}>
-          {text}
-        </CodeBlockContent>
-      </CodeBlock>
-      <div {...stylex.props(styles.foot)}>
-        <span {...stylex.props(styles.lines)}>
-          <Text as="span" size="xs" color="muted">
-            <Plural
-              one="# line, read only"
-              other="# lines, read only"
-              value={lines}
-            />
-          </Text>
-        </span>
-      </div>
-    </div>
-  );
-};
+const OpenFileCode = ({ path, text }: { path: string; text: string }) => (
+  <div {...stylex.props(styles.page)}>
+    <CodeBlock language={languageOf(path)} style={styles.block}>
+      <CodeBlockHeader>
+        <CodeBlockTitle>{path}</CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockDownloadButton
+            filename={path.split("/").at(-1) ?? path}
+            value={text}
+          />
+          <CodeBlockCopyButton value={text} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      <CodeBlockContent lineNumbers maxLines={false}>
+        {text}
+      </CodeBlockContent>
+    </CodeBlock>
+  </div>
+);
 
 /** The first file of `folder`, as its tree lists them. */
 const firstIn = (folder: Folder): string | undefined => {
@@ -386,20 +340,26 @@ const DraftFiles = ({ app, revision }: { app: string; revision: number }) => {
 };
 
 /**
- * The App's Code view: the files of the App's draft (`building`) while it
- * changes the App, as the preview shows it; otherwise its live version's.
+ * The App's Code view: the files of the App's draft (`building`), as the
+ * builders' preview shows it, which are its live version's while it
+ * changes nothing, or the version it is over (core's drafts.files);
+ * with none, as the team sees it, its live version's. No version and
+ * nothing written: no code yet.
  */
 export const AppCode = ({
   app,
   building,
 }: {
   app: ViewedApp;
-  /** The App's draft, while it changes the App. */
+  /** The App's draft, while the workspace shows the builders' version. */
   building?: Draft;
 }) => {
   const [file, setFile] = useState<string>();
   const current = app.currentVersion;
-  if (building !== undefined) {
+  if (
+    building !== undefined &&
+    (building.base !== null || hasChanges(building))
+  ) {
     return (
       <div {...stylex.props(styles.fill)}>
         <DraftFiles app={app.id} revision={building.revision} />

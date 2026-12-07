@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import { formatList } from "../format.ts";
+import { close, isClosed } from "./test-data-closed.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
 // The test data of an App's draft preview, beyond its records: it starts
@@ -102,27 +103,6 @@ export const useTurnsEnded = (running: boolean): number => {
   return turns.ended;
 };
 
-/** Where this browser keeps the last notice closed for `app`. */
-const closedKey = (app: string): string => `grasp:test-data-emptied:${app}`;
-
-/** Whether the notice `id` of `app` was closed in this browser. */
-const isClosed = (app: string, id: string): boolean => {
-  try {
-    return localStorage.getItem(closedKey(app)) === id;
-  } catch {
-    return false;
-  }
-};
-
-/** Remembers that the notice `id` of `app` was closed, in this browser. */
-const close = (app: string, id: string): void => {
-  try {
-    localStorage.setItem(closedKey(app), id);
-  } catch {
-    // No storage: it shows again on the next visit.
-  }
-};
-
 /**
  * That the test data of `app`'s preview was emptied as its data model
  * changed, naming the tables: read again at each revision of the draft
@@ -145,7 +125,9 @@ export const TestDataEmptied = ({
   const { t } = useLingui();
   const read = useCoreRead(
     `${app}/${revision}/${reads}`,
-    async (session) => await session.apps.preview.testDataEmptied(app)
+    async (session) => await session.apps.preview.testDataEmptied(app),
+    // The last read stays while the next is read: nothing blinks away.
+    app
   );
   const [closed, setClosed] = useState<string>();
   const emptied: Emptied | null | undefined =

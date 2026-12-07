@@ -1,5 +1,7 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import { pageSandbox } from "@grasp-os/shared/pages";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,8 +22,8 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
@@ -108,14 +110,14 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
+  // What failed takes the whole canvas, its backdrop edge to edge, as a
+  // page that failed takes the card (frame/page-states.tsx).
   failure: {
     display: "flex",
+    flexDirection: "column",
     flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
     minHeight: 0,
     overflowY: "auto",
-    padding: space[6],
   },
   frame: { flexGrow: 1, width: "100%", borderWidth: 0 },
   hidden: { display: "none" },
@@ -262,7 +264,9 @@ const start = (
   confirmLink: (link: PendingLink) => Promise<boolean>,
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
-  tellings: DraftTellings
+  tellings: DraftTellings,
+  why: PreviewStartReason,
+  called: () => void
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -280,7 +284,9 @@ const start = (
         location,
         onState,
         onOpened,
-        tellings
+        why,
+        tellings,
+        called
       );
 
 /**
@@ -299,7 +305,9 @@ const startAsking = (
   onAsk: (asked: Asked<FrameQuestion> | null) => void,
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
-  tellings: DraftTellings
+  tellings: DraftTellings,
+  why: PreviewStartReason,
+  called: () => void
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -317,7 +325,9 @@ const startAsking = (
     async (link) => await questions.confirm({ kind: "link", link }),
     frameLocation(location),
     leaveGuard,
-    tellings
+    tellings,
+    why,
+    called
   );
   return () => {
     questions.end();
@@ -337,6 +347,10 @@ interface FrameProps extends FrameSource {
    * again (page-host.ts `runPreview`).
    */
   told?: DraftHeard | undefined;
+  /** Why it starts (`PreviewStartReason`): what a preview's start logs. */
+  why: PreviewStartReason;
+  /** With `preview`: told of each call of its page answered, which may have written its test data. */
+  onCalled?: (() => void) | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -351,8 +365,9 @@ interface FrameProps extends FrameSource {
 }
 
 /**
- * The sandboxed frame itself. Its document is set once the page listens
- * for it (page-host.ts); a new element is a fresh start.
+ * The sandboxed frame itself, at its App's own address. Its document is
+ * set once the page listens for it (page-host.ts); a new element is a
+ * fresh start.
  */
 const Frame = ({
   app,
@@ -360,6 +375,8 @@ const Frame = ({
   point,
   version,
   told,
+  why,
+  onCalled,
   title,
   onState,
   onOpened,
@@ -370,6 +387,11 @@ const Frame = ({
 }: FrameProps) => {
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  // Read as each call is answered, not a reason to start again.
+  const calledTo = useRef(onCalled);
+  useEffect(() => {
+    calledTo.current = onCalled;
+  }, [onCalled]);
   // Read by the start, not a reason to start again: one object for the
   // frame's whole life, which each newer telling is passed on through.
   const tellings = useRef<DraftTellings>({
@@ -406,10 +428,15 @@ const Frame = ({
             onAsk,
             location.current,
             onGuard,
-            tellings.current
+            tellings.current,
+            why,
+            () => {
+              calledTo.current?.();
+            }
           )
         : undefined,
     [
+      why,
       frame,
       core,
       app,
@@ -428,7 +455,7 @@ const Frame = ({
       {...stylex.props(hidden ? styles.hidden : styles.frame)}
       ref={setFrame}
       referrerPolicy="no-referrer"
-      sandbox="allow-scripts"
+      sandbox={pageSandbox}
       title={title}
     />
   );
@@ -492,6 +519,68 @@ type Update = "none" | "asking" | "saving";
  * page is doing (`bare`, `onStatus`).
  */
 type FrameBar = { kind: "chrome"; label?: string } | { kind: "bare" };
+
+/**
+ * What a page around a frame does that would drop it, as Reload does by
+ * starting it afresh: `drop` runs `go` at once, or, while the frame's page
+ * holds unsaved edits or a change it hasn't heard back about, once the
+ * person confirms in the dialog leaving the page asks with
+ * (`LeaveConfirmDialog`). Staying keeps the frame as it is.
+ */
+export interface FrameGuard {
+  drop: (go: () => void) => void;
+}
+
+/** Runs `go`, which drops the frame `guard` holds, as its guard lets it (`FrameGuard`); at once with no frame. */
+export const dropFrame = (guard: FrameGuard | null, go: () => void): void => {
+  if (guard === null) {
+    go();
+    return;
+  }
+  guard.drop(go);
+};
+
+/**
+ * The one dialog that asks before a frame holding edits goes: leaving the
+ * page (`leaving`, the router's blocker), or the page around it dropping
+ * the frame (`ref`'s `drop`, its Reload), which runs what it was given
+ * once the person leaves, and nothing if they stay.
+ */
+const useLeaveDialog = (
+  ref: Ref<FrameGuard> | undefined,
+  holdsEdits: boolean,
+  leaving: {
+    status: string;
+    proceed?: (() => void) | undefined;
+    reset?: (() => void) | undefined;
+  }
+): { open: boolean; onLeave: () => void; onStay: () => void } => {
+  const [dropping, setDropping] = useState<() => void>();
+  useImperativeHandle(ref, () => ({
+    drop: (go) => {
+      if (holdsEdits) {
+        setDropping(() => go);
+        return;
+      }
+      go();
+    },
+  }));
+  return {
+    open: leaving.status === "blocked" || dropping !== undefined,
+    onLeave: () => {
+      if (dropping === undefined) {
+        leaving.proceed?.();
+        return;
+      }
+      setDropping(undefined);
+      dropping();
+    },
+    onStay: () => {
+      setDropping(undefined);
+      leaving.reset?.();
+    },
+  };
+};
 
 /** Fix with Grasp for the frame `ended` at `path`, when it is offered. */
 const fixOf = (
@@ -560,6 +649,8 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
 const FramedPage = ({
   source,
   told,
+  startWhy = "opened",
+  onCalled,
   title,
   bar,
   embedded,
@@ -571,11 +662,18 @@ const FramedPage = ({
   onRunning,
   onFix,
   onStatus,
-  onPublish,
+  name,
+  ref,
 }: {
   source: FrameSource;
+  /** The App's name where the page knows it already (`PageFrameProps`). */
+  name?: string;
   /** The App's preview's: what the page heard of its draft (`FrameProps`). */
   told?: DraftHeard | undefined;
+  /** Why its first start starts (`PreviewStartReason`): opened, unless the person started it again. */
+  startWhy?: PreviewStartReason;
+  /** The App's preview's: told of each call of its page answered (`FrameProps`). */
+  onCalled?: (() => void) | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -599,8 +697,8 @@ const FramedPage = ({
   onFix?: FrameFix;
   /** Told what the page is doing besides showing itself, and of none once the frame goes. */
   onStatus?: (status?: FrameStatus) => void;
-  /** Publishes the App's draft as it is (`PageFrameProps`). */
-  onPublish?: () => Promise<boolean>;
+  /** What a page around it does that would drop the frame (`FrameGuard`). */
+  ref?: Ref<FrameGuard> | undefined;
 }) => {
   const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -633,8 +731,13 @@ const FramedPage = ({
       runningTo.current?.();
     }
   }, [state]);
-  const [appName, setAppName] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const [appName, setAppName] = useState(() => name ?? "");
+  // Each start of the frame, and why it starts (`PreviewStartReason`):
+  // a new start is a new frame element.
+  const [attempt, setAttempt] = useState<{
+    count: number;
+    why: PreviewStartReason;
+  }>({ count: 0, why: startWhy });
   const [asked, setAsked] = useState<Asked<FrameQuestion> | null>(null);
   const question = asked?.review;
   // Whether a form of the page holds unsaved edits or an unknown
@@ -646,14 +749,20 @@ const FramedPage = ({
   const guardedNow = useRef(false);
   const [update, setUpdate] = useState<Update>("none");
   const updateNow = useRef<Update>("none");
+  // Why the start waiting for its page's edits starts (`PreviewStartReason`).
+  const updateWhy = useRef<PreviewStartReason>("version");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
   const holdsEdits = guarded && (runs(state) || state.status === "updated");
-  const leaving = useBlocker({
-    shouldBlockFn: ({ next }) =>
-      holdsEdits && ownPath?.(next.pathname) !== true,
-    enableBeforeUnload: () => holdsEdits,
-    withResolver: true,
-  });
+  const leaveDialog = useLeaveDialog(
+    ref,
+    holdsEdits,
+    useBlocker({
+      shouldBlockFn: ({ next }) =>
+        holdsEdits && ownPath?.(next.pathname) !== true,
+      enableBeforeUnload: () => holdsEdits,
+      withResolver: true,
+    })
+  );
   // Where in the App the frame is: kept for the frame's whole life, so
   // drawing the page again restarts nothing, and a fresh start opens
   // where the last one was.
@@ -694,14 +803,14 @@ const FramedPage = ({
     updateNow.current = next;
     setUpdate(next);
   };
-  // A fresh start of the frame, on the version current now. What the
-  // start before reports as it stops (its guard let go) changes nothing:
-  // nothing is offered any more.
-  const reload = () => {
+  // A fresh start of the frame, on the version current now, for `why`.
+  // What the start before reports as it stops (its guard let go) changes
+  // nothing: nothing is offered any more.
+  const reload = (why: PreviewStartReason) => {
     showUpdate("none");
     startedAt.current = revisionNow.current;
     setState({ status: "loading" });
-    setAttempt((last) => last + 1);
+    setAttempt((last) => ({ count: last.count + 1, why }));
     reloadTo.current?.();
   };
   // The App's preview that failed (its first build didn't build, its
@@ -715,7 +824,7 @@ const FramedPage = ({
     if (next.afresh) {
       // As `reload`, from here: nothing was offered to a failed start.
       setState({ status: "loading" });
-      setAttempt((last) => last + 1);
+      setAttempt((last) => ({ count: last.count + 1, why: "failed" }));
       reloadTo.current?.();
     }
   }, [state, revision]);
@@ -723,8 +832,11 @@ const FramedPage = ({
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
     setStartedAgain((said) => saysStartedAgain(said, next));
+    if (next.status === "updated") {
+      updateWhy.current = next.why ?? "version";
+    }
     if (next.status === "updated" && !guardedNow.current) {
-      reload();
+      reload(updateWhy.current);
       return;
     }
     if (next.status === "updated") {
@@ -742,7 +854,7 @@ const FramedPage = ({
     guardedNow.current = next;
     setGuarded(next);
     if (!next && updateNow.current !== "none") {
-      reload();
+      reload(updateWhy.current);
     }
   };
   const ended =
@@ -788,18 +900,12 @@ const FramedPage = ({
         onSaveFirst={() => {
           showUpdate("saving");
         }}
-        onSwitch={reload}
+        onSwitch={() => {
+          reload(updateWhy.current);
+        }}
         open={update === "asking" && state.status === "updated"}
       />
-      <LeaveConfirmDialog
-        onLeave={() => {
-          leaving.proceed?.();
-        }}
-        onStay={() => {
-          leaving.reset?.();
-        }}
-        open={leaving.status === "blocked"}
-      />
+      <LeaveConfirmDialog {...leaveDialog} />
       {/* Never the blank frame: covered from the first moment until its
           page runs, or what failed shows in its place. */}
       <FrameCover cover={startingCover(state, source.preview === true)}>
@@ -807,8 +913,9 @@ const FramedPage = ({
           <div {...stylex.props(styles.failure)}>
             <FrameFailure
               onFix={fixOf(onFix, ended, path)}
-              onPublish={onPublish}
-              onRetry={reload}
+              onRetry={() => {
+                reload("retried");
+              }}
               preview={source.preview === true}
               state={ended}
             />
@@ -820,7 +927,9 @@ const FramedPage = ({
           location={location}
           onAsk={setAsked}
           onGuard={changeGuard}
-          key={attempt}
+          key={attempt.count}
+          why={attempt.why}
+          {...(onCalled === undefined ? {} : { onCalled })}
           onOpened={setAppName}
           onState={changeState}
           title={title}
@@ -836,6 +945,11 @@ const FramedPage = ({
 
 interface PageFrameProps {
   app: string;
+  /**
+   * The App's name where the page knows it already: its bar says it from
+   * the first moment, a failure before its build opened included.
+   */
+  name?: string | undefined;
   /** Where the page's address says the App is: `/` for its first route. */
   at?: string | undefined;
   /** Told where the App's router went, for the page to carry in its address. */
@@ -858,12 +972,8 @@ interface PageFrameProps {
   onEnded?: PageEnded;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
-  /**
-   * Publishes the App's draft as it is, for one who builds it: offered
-   * where its version was published before a Grasp update (`FrameFailure`);
-   * whether it went live, so the frame starts again on it.
-   */
-  onPublish?: () => Promise<boolean>;
+  /** What the page around it does that would drop it (`FrameGuard`). */
+  ref?: Ref<FrameGuard> | undefined;
 }
 
 /** How a frame ended: it failed, and why, or its person signed out. */
@@ -880,6 +990,7 @@ export type FrameFix = (
 /** An App's pages, running in a sandboxed frame (`FramedPage`). */
 export const PageFrame = ({
   app,
+  name,
   at,
   onMoved,
   ownPath,
@@ -888,22 +999,23 @@ export const PageFrame = ({
   onReload,
   onEnded,
   onStatus,
-  onPublish,
+  ref,
 }: PageFrameProps) => {
   const { t } = useLingui();
   return (
     <FramedPage
+      ref={ref}
       bar={bare ? { kind: "bare" } : { kind: "chrome" }}
       embedded={embedded}
       source={{ app }}
       title={t`App`}
+      {...(name === undefined ? {} : { name })}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}
       {...(ownPath === undefined ? {} : { ownPath })}
       {...(onReload === undefined ? {} : { onReload })}
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onStatus === undefined ? {} : { onStatus })}
-      {...(onPublish === undefined ? {} : { onPublish })}
     />
   );
 };
@@ -936,6 +1048,9 @@ export const PreviewFrame = ({
   onReload,
   onFix,
   onStatus,
+  startWhy = "opened",
+  onCalled,
+  ref,
 }: {
   app: string;
   point?: number | undefined;
@@ -952,11 +1067,18 @@ export const PreviewFrame = ({
   onFix?: FrameFix;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Why its frame starts (`PreviewStartReason`): what its start logs. */
+  startWhy?: PreviewStartReason;
+  /** Told of each call of its page answered, which may have written its test data. */
+  onCalled?: () => void;
+  /** What the page around it does that would drop it (`FrameGuard`). */
+  ref?: Ref<FrameGuard> | undefined;
 }) => {
   const { t } = useLingui();
   const latest = point === undefined && version === undefined;
   return (
     <FramedPage
+      ref={ref}
       bar={
         bare
           ? { kind: "bare" }
@@ -973,6 +1095,8 @@ export const PreviewFrame = ({
         ...(version === undefined ? {} : { version }),
       }}
       title={t`Your version of the App`}
+      startWhy={startWhy}
+      {...(onCalled === undefined ? {} : { onCalled })}
       told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}

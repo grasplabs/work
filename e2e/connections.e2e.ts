@@ -7,6 +7,7 @@ import { seededConnections, seededTools } from "./connections-seed.ts";
 import type { SeededConnection } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
+import { toastSaying } from "./said.ts";
 
 // The Integrations pages: a person finds each account they connected on
 // its integration's page, a row each with where it stands, signs in again
@@ -82,25 +83,18 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   await expect(
     page.getByRole("heading", { level: 1, name: "Microsoft 365" })
   ).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  // Where core's callback sends the browser once a flow finished: the
-  // success screen, with what was chosen, until it is closed.
+  await expect(toastSaying(page, "Microsoft 365 is connected")).toHaveCount(0);
+  // Where core's callback sends the browser once a flow finished: a toast
+  // that says so and who may use it, said once.
   await page.goto(`/connectors/native:microsoft?connection=${mine.id}`);
-  const done = page.getByRole("dialog", {
-    name: "Microsoft 365 is connected",
-  });
-  await expect(done.getByText("Just for you")).toBeVisible();
-  // A Close, the footer's or the corner's: both close it.
-  await done.getByRole("button", { name: "Close" }).first().click();
-  // Hidden from the start of its way out, it still takes the page's
-  // clicks until it is gone.
-  await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(
-    0
+  await expect(toastSaying(page, "Microsoft 365 is connected")).toContainText(
+    "Only you can use it."
   );
-  expect(new URL(page.url()).searchParams.get("connection")).toBeNull();
-  // Its accounts, a row each: who connected it and where it stands.
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("connection"))
+    .toBeNull();
+  // Its accounts, a row each: who connected it.
   const mineRow = rowOf(page, mine);
-  await expect(mineRow).toContainText("Connected");
   await expect(mineRow).toContainText("You,");
 
   // Its access ran out: it offers to sign in again, in the connect dialog,
@@ -205,10 +199,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   );
   // A flow that finished, sent back without a page of its own, says so.
   await page.goto(`/connectors?connection=${mine.id}`);
-  await expect(
-    page.getByRole("dialog", { name: "Microsoft 365 is connected" })
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(toastSaying(page, "Microsoft 365 is connected")).toBeVisible();
 
   // An integration there isn't is not found, in the frame.
   await page.goto("/connectors/native:no-such-app");
@@ -307,7 +298,6 @@ test("an admin sees which Apps can use a shared connection, revokes a permission
 
   await page.goto("/connectors/native:microsoft");
   const mailboxRow = rowOf(page, mailbox);
-  await expect(mailboxRow).toContainText("Connected");
   await expect(mailboxRow).toContainText("Everyone");
   const access = accessOf(page, "Microsoft 365", mailbox);
   const holders = access.getByRole("heading", {

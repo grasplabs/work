@@ -219,14 +219,13 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
  * what the admin just chose in it, and from there into the platform
  * (plan-story.tsx).
  */
-const About = ({ data, onward }: StepProps) => (
-  <PlanStory data={data} onward={onward} />
+const About = ({ data, onward, path }: StepProps) => (
+  <PlanStory data={data} onward={onward} path={path} />
 );
 
 /**
- * The screens that are steps on the way: the page the interviews are
- * watched on has its own frame (campaign/campaign-page.tsx), and the
- * review and the way in are no longer shown.
+ * The screens that are steps on the way: the page the interviews were
+ * watched on, the review and the way in are no longer shown.
  */
 export type ShownStep = Exclude<SetupStep, "listening" | "review" | "open">;
 

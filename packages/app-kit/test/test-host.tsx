@@ -9,9 +9,10 @@ import { afterEach } from "vite-plus/test";
 
 // What an App page's kit parts (the data table, the form fields) are
 // tested against: a real session client, as the platform mounts one, over
-// a host that answers each query and mutation as the test says. The host
-// is the outside system here; the client, the hooks and the kit are the
-// real ones.
+// a host that answers each query and mutation as the test says, and, as
+// core does, reads every followed query again and pushes it before it
+// answers a mutation that succeeded. The host is the outside system here;
+// the client, the hooks and the kit are the real ones.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -106,11 +107,21 @@ export const uploadedFileId = "01890000-0000-7000-8000-0000000000f1";
 const declared = new Map<string, unknown>();
 
 /**
+ * A query the host follows: what it asks, where its pushes go, and the
+ * number of its latest push.
+ */
+interface Followed {
+  readonly sent: Sent;
+  readonly onSnapshot: (push: unknown) => unknown;
+  revision: number;
+}
+
+/**
  * A session client whose host answers each read and call with `answer`,
  * and every read and call it was sent, in order.
  */
 export const testHost = (
-  answer: (sent: Sent) => Answer,
+  answer: (sent: Sent) => Answer | Promise<Answer>,
   { holdUploads = false }: { readonly holdUploads?: boolean } = {}
 ) => {
   const reads: Sent[] = [];
@@ -119,31 +130,49 @@ export const testHost = (
   const uploads: { resource: string; name: string }[] = [];
   /** Each link opened: through which resource, and its address. */
   const links: { resource: string; url: string }[] = [];
+  /** The queries followed now. */
+  const followed = new Set<Followed>();
+  /** Reads `query` again and pushes what it answers, numbered after the last. */
+  const push = async (query: Followed): Promise<void> => {
+    const answered = await answer(query.sent);
+    if (answered !== "pending" && followed.has(query)) {
+      query.revision += 1;
+      // As core does, taken once the page's callback answers.
+      await query.onSnapshot({
+        revision: query.revision,
+        result: resultOf(answered),
+      });
+    }
+  };
   const transport: Transport = {
     call: async (body) => {
       const sent = sentOf(body);
       calls.push(sent);
       await Promise.resolve();
-      const answered = answer(sent);
+      const answered = await answer(sent);
       if (answered === "pending") {
         // Never settles: the call is still under way.
         await Promise.withResolvers<never>().promise;
       }
-      return {
-        result: resultOf(answered === "pending" ? { value: null } : answered),
-      };
+      const result = resultOf(
+        answered === "pending" ? { value: null } : answered
+      );
+      const kind = read(read(JSON.parse(body), "reference"), "kind");
+      if (kind === "mutation" && result.ok) {
+        await Promise.all([...followed].map(push));
+      }
+      return { result };
     },
     watch: async (body, onSnapshot) => {
       const sent = sentOf(body);
       reads.push(sent);
       await Promise.resolve();
-      const answered = answer(sent);
-      if (answered !== "pending") {
-        onSnapshot({ revision: 1, result: resultOf(answered) });
-      }
+      const query: Followed = { sent, onSnapshot, revision: 0 };
+      followed.add(query);
+      await push(query);
       return {
         release: () => {
-          // Nothing to let go of: the host pushes once.
+          followed.delete(query);
         },
       };
     },

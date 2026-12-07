@@ -36,15 +36,26 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
-import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
+import type {
+  Commit,
+  FunctionAnswer,
+  FunctionRequest,
+} from "./app-functions.ts";
+import { requireNotRevoked } from "./app-releases.ts";
 import { currentVersionOf } from "./apps.ts";
 import { readSession, sessionPerson } from "./auth/identity.ts";
-import { admittedFrom, callerIn, readCall } from "./call-admission.ts";
-import type { AdmittedCall } from "./call-admission.ts";
+import {
+  admittedFrom,
+  callerIn,
+  callerNow,
+  readCall,
+} from "./call-admission.ts";
+import type { AdmittedCall, CallRows } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appHost, appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { identifyAppUser } from "./guest-access.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import {
   delivering,
   personRefusal,
@@ -52,19 +63,18 @@ import {
   requireDelivery,
 } from "./page-delivery.ts";
 import type { PageLease, Standing } from "./page-delivery.ts";
-import { requireNotRevoked } from "./release-runner.ts";
-import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
-// Every page's one way to call its App's functions (spec 32.6):
-// `POST /api/app-functions/<app>`, the call as the body. A running App's
-// page and a builder's preview of their draft both call here; their live queries go over the page's socket
-// (pages-rpc.ts, `PageFrameRpc`), decided the same way. What a call runs
-// on is the lease core signed for the frame (page-delivery.ts): the App's
-// current release on the App's store, or the builder's draft on a
-// throwaway store with no resources (draft-runs.ts). A plain request, not
-// the socket, so its bytes are bounded as they are read, before anything
-// parses them. Threat model, and how each is closed:
+// How a page calls its App's functions (spec 32.6). A running App's page
+// and a builder's preview of their draft both call over the frame's own
+// way to its App on the tab's one connection (pages-rpc.ts,
+// `PageFrameRpc.call`), the connection their live queries go over, so a
+// save goes to an isolate already running, as the page's session already
+// read, and its answer comes back the way its refreshed results do; each
+// call is decided here (`pageCall`). What a call runs on is the lease core
+// signed for the frame (page-delivery.ts): the App's current release on
+// the App's store, or the builder's draft on a throwaway store with no
+// resources (draft-runs.ts). Threat model, and how each is closed:
 //
 // - A preview reaching the App's real store or a resource. No store is
 //   ever named by a page: it follows from what the signed lease runs on.
@@ -74,73 +84,88 @@ import { routeMember } from "./staff-audit.ts";
 //   (action-invocation.ts). A draft's lease on a path that only a
 //   release's page reaches (files, links) is refused, never taken for no
 //   lease (`leasedBuild`).
-// - A page of one App calling another. The App is named by the path
-//   alone, and the lease is signed over it: another App's lease is no
-//   lease here, so the call is code core didn't serve, refused unless the
-//   App's data is `ordinary` (page-delivery.ts), and then only as the
-//   person, with their own role in this App.
+// - A page of one App calling another. The frame is bound to the App it
+//   was opened for, which the person had a role in then, and the lease is
+//   signed over it: another App's lease is no lease here, so the call is
+//   code core didn't serve, refused unless the App's data is `ordinary`
+//   (page-delivery.ts), and then only as the person, with their own role
+//   in this App.
 // - Forged release, draft or store. Each is in the lease, under a MAC
 //   only core can make, over the person, the App, the build and the
 //   target; anything else is no lease. A draft's chat is looked up in the
 //   person's own Workspace object, which knows no one else's.
 // - Another person's lease, or session. A lease is signed for one person,
-//   and checked against who calls now; the
-//   page names the person its frame is for, and a call whose session is
-//   anyone else's is refused before it is counted or read
-//   (`personRefusal`), so nothing the frame sends again runs as them.
-//   Another site can't call as them either: only the deployment's own
-//   pages (`Origin`), and only with a JSON body,
-//   which no form sends without a preflight core never answers.
+//   read for the person the frame was opened for; the frame refuses every
+//   call once its connection's session is anyone else's
+//   (`auth.principal_changed`). Another site can't call as them either:
+//   the connection is taken only from the deployment's own pages
+//   (`Origin`, rpc.ts), and only its session's person calls on it.
+// - A session that ended. The connection reads it again with a call
+//   once its reading is a few seconds old, at once when the person's
+//   object says it may have ended, and again before the answer goes back
+//   (rpc.ts, call-context.ts). Who they are now (a member and their role
+//   and teams, or a guest) is read with the call's admission, in its own
+//   batch (`callerNow`), and a keyed action's answer goes out only on a
+//   reading made for it (`stillTheirs`).
 // - Skipping the rate limits. Every call is counted against the person's
-//   requests of the App's pages, whether on the release or a draft, before
-//   anything runs: while its body (bounded) is read, for an App this
-//   isolate admitted before, otherwise once the App is known
-//   (`admitMember`).
-// - A request or an answer too large: the body is read no further than
-//   `functionRequestMaxBytes`, whatever `content-length` says; an answer
-//   larger than a frame takes is refused (`page.answer_too_large`).
+//   requests of the App's pages, whether on the release or a draft, by the
+//   App's own object, which every connection of every person to the App
+//   ends at. The count is read beside the call's session and its
+//   admission, and nothing of the call runs until all three pass.
+// - A request or an answer too large: the connection refuses a message
+//   past its bound before anything parses it (rpc.ts), the frame a
+//   request past `functionRequestMaxBytes`, and the call reads one no
+//   further (`readFunctionRequest`); an answer larger than a frame takes
+//   is refused (`page.answer_too_large`).
 // - Someone who lost their role, a build whose release was revoked. The
-//   session and role are read on every call, by the call itself, with
-//   everything else the call is admitted on, as one snapshot
-//   (call-admission.ts), never kept past the request; a release's build
-//   is checked before the call and read again before its answer
-//   (`delivering`), its roles again before each commit and each resource
-//   request (function-host.ts), and a draft's builder before every step.
+//   role is read on every call, by the call itself, with everything else
+//   the call is admitted on, as one snapshot (call-admission.ts), never
+//   kept past the call; a release's build is checked before the call and
+//   read again before its answer (`delivering`), its roles again before
+//   each commit and each resource request (function-host.ts), and a
+//   draft's builder before each commit.
 //
-// A streaming action (spec 10.7.6) goes through the same admission, at
-// `<path>/<app>/<stream | attach | cancel>`, and runs in an object of its
-// own (action-invocation.ts), which keeps its latest progress and its
-// receipt. Its frames outlive the request that started them, so:
+// A streaming action (spec 10.7.6) stays a request of its own, at
+// `POST <path>/<app>/<stream | attach | cancel>`, through the same
+// admission (`admitMember`), and runs in an object of its own
+// (action-invocation.ts), which keeps its latest progress and its
+// receipt. Not the connection: the tab's one connection is shared by the
+// shell and every frame, and a stream's frames outlive the call that
+// started it, held until the page reads them and checked again on a
+// timer (`relay`): on the connection they would count against what the
+// whole tab may hold unreleased (`coreRpcAccounting`), and its checks
+// against the connection's one invocation's subrequests (rpc.ts), so one
+// long or chatty stream could end the tab's connection for everything on
+// it. A request of its own has its own backpressure and its own budget.
+// Its frames outlive the request that started them too, so:
 // - Progress reaches someone who lost access, or code whose release was
 //   revoked: the relay checks again, at most every `streamRecheckMs`
 //   before progress and always before the result, that the session is
 //   still the person's, their role in the App and the build's delivery;
 //   checked on a timer, frames or not, so a silent action is checked too;
 //   a refusal ends the relay with it and cancels the invocation at once.
+// - Progress reaches someone the run itself closes the App to: a guest
+//   once it gains a source, code core didn't serve once what it reads
+//   makes the App's data sensitive again. Their frames are each checked
+//   before they go (`relay`).
 // - Access narrowed since the stream started reaches what it computed:
 //   the relay refuses once the person's role or teams differ from those
 //   it started under (`function.access_changed`), and so does the
 //   invocation on an attach or a join.
 // - Another person reaches the stream: the invocation is named by the
 //   person signed in, never by anything in the request.
+// - Another site starts one: only the deployment's own pages (`Origin`),
+//   only with a JSON body, which no form sends without a preflight core
+//   never answers, and only for the person the page names
+//   (`personRefusal`).
 //
 // A plain action sent under a key runs in the same object, without
 // progress (`streaming: false`), so a lost answer is recovered by its key:
-// the resend joins the run under way or answers its receipt, never runs it
-// again.
+// the resend, on whichever connection, joins the run under way or answers
+// its receipt, never runs it again.
 
 /** How long a page waits for a function's answer. */
 const pageCallMs = 30_000;
-
-/** The App ID after `base` in `pathname`, if it is one of base's paths. */
-const appAfter = (pathname: string, base: string): string | undefined => {
-  const prefix = `${base}/`;
-  if (!pathname.startsWith(prefix)) {
-    return undefined;
-  }
-  const app = pathname.slice(prefix.length);
-  return app.length > 0 && !app.includes("/") ? app : undefined;
-};
 
 const streamActions: ReadonlySet<string> = new Set(streamCallActions);
 
@@ -238,20 +263,24 @@ const boundedBody = async (request: Request): Promise<string> => {
 };
 
 /** The release's build a lease names, if it names one: a draft's has none. */
-const buildOf = (lease: PageLease | undefined) =>
+export const buildOf = (lease: PageLease | undefined) =>
   lease?.kind === "release" ? lease.build : undefined;
 
 /**
- * A member's call core admitted (call-admission.ts): who, the App and
- * what else it was admitted on, its body, what it runs on.
+ * A page's call core admitted (call-admission.ts): who, the App and what
+ * else it was admitted on, what it runs on.
  */
-interface MemberCall extends AdmittedCall {
+interface PageCall extends AdmittedCall {
   readonly person: Identity;
-  readonly body: string;
   /** The lease core signed for the frame, if it signed one for them. */
   readonly lease: PageLease | undefined;
   /** Who calls now, read again: the session still theirs. */
   readonly current: () => Promise<Identity | undefined>;
+}
+
+/** A streaming action's request core admitted (`admitMember`), and its body. */
+interface MemberCall extends PageCall {
+  readonly body: string;
 }
 
 /**
@@ -263,7 +292,7 @@ interface MemberCall extends AdmittedCall {
 const admittedHere = new Set<string>();
 
 /**
- * What every member's call passes (see the header): a session, the person
+ * What every streaming action's request passes (see the header): a session, the person
  * the page names, the body bounded, then, from one snapshot read after the
  * body (call-admission.ts), who its person is, their role in the App, and
  * the person's rate, refused in that order, before a body that couldn't
@@ -276,9 +305,9 @@ const admitMember = async (
   request: Request,
   env: Env,
   app: string,
-  requestId: string,
-  operation: "app.functions" | "app.functions.stream"
+  requestId: string
 ): Promise<MemberCall | Response> => {
+  const operation = "app.functions.stream";
   const signedIn = await readSession(env, request.headers);
   if (signedIn === undefined) {
     return errorResponse(
@@ -307,10 +336,9 @@ const admitMember = async (
   const ahead =
     refusal === undefined
       ? await Promise.all([
-          boundedBody(request).then(
-            (body) => ({ body }),
-            (error: unknown) => ({ unread: error })
-          ),
+          boundedBody(request)
+            .then((body) => ({ body }))
+            .catch((error: unknown) => ({ unread: error })),
           named.success && !read.interview && admittedHere.has(named.data)
             ? appHost(env, named.data).admitRequest(read.userId)
             : undefined,
@@ -403,7 +431,7 @@ const keyedAction = (
  */
 const draftOf = async (
   env: Env,
-  { app: { id }, lease }: MemberCall
+  { app: { id }, lease }: PageCall
 ): Promise<{ seed: string } | undefined> => {
   if (lease?.kind !== "draft") {
     return undefined;
@@ -421,7 +449,7 @@ const draftOf = async (
 const requireRuns = async (
   env: Env,
   person: Identity,
-  { app: { id }, lease }: Pick<MemberCall, "app" | "lease">,
+  { app: { id }, lease }: Pick<PageCall, "app" | "lease">,
   operation: "call" | "stream",
   stage: "admission" | "delivery" | "push",
   standing?: Standing
@@ -448,7 +476,7 @@ const requireRuns = async (
 const releasesOf = async (
   env: Env,
   invocation: ReturnType<typeof actionInvocation>,
-  { person, app: { id }, lease }: MemberCall
+  { person, app: { id }, lease }: PageCall
 ): Promise<readonly number[]> => {
   if (lease?.kind === "draft") {
     return [];
@@ -472,7 +500,7 @@ const releasesOf = async (
  */
 const stillTheirs = async (
   env: Env,
-  call: MemberCall,
+  call: PageCall,
   { access, versions }: { access: string; versions: readonly number[] },
   operation: "call" | "stream",
   stage: "push" | "delivery"
@@ -517,6 +545,29 @@ interface KeyedAnswer {
   readonly manifestHash: null;
 }
 
+/** A page's call's answer, as the page gets it: never a commit's details. */
+type PageAnswer = Omit<FunctionAnswer, "commit"> | KeyedAnswer;
+
+/**
+ * Waits until the frame that called shows what a commit moved
+ * (query-subscriptions.ts `settled`).
+ */
+type Settled = (commit: Commit) => Promise<void>;
+
+/**
+ * `answer`, once the frame shows what its commit moved, if it committed
+ * anything: the commit's details stay in core.
+ */
+const shownAnswer = async (
+  { commit, ...answer }: FunctionAnswer,
+  settled: Settled
+): Promise<PageAnswer> => {
+  if (commit !== undefined) {
+    await settled(commit);
+  }
+  return answer;
+};
+
 /**
  * The answer to the plain action `call`, under `key`, for `admittedCall`:
  * from the invocation its key names (action-invocation.ts), which starts
@@ -526,7 +577,7 @@ interface KeyedAnswer {
  */
 const keyedAnswer = async (
   env: Env,
-  admittedCall: MemberCall,
+  admittedCall: PageCall,
   { call, key }: { call: FunctionRequest; key: string }
 ): Promise<KeyedAnswer> => {
   const {
@@ -625,36 +676,44 @@ const keyedAnswer = async (
 };
 
 /**
- * A member's call of `app`'s functions, admitted (see the header): an
+ * A page's call of its App's functions, admitted (see the header): an
  * action under a key through its invocation; any other call on what the
  * lease names, the App's current release inside its build's delivery or
  * the builder's draft. Answers the call's `FunctionAnswer`, whatever its
  * result.
  */
-const memberCall = async (
+const admittedPageCall = async (
   env: Env,
-  admittedCall: MemberCall
-): Promise<unknown> => {
+  admittedCall: PageCall,
+  request: string,
+  settled: Settled
+): Promise<PageAnswer> => {
   const {
     person,
     app: { id },
-    body,
     lease,
   } = admittedCall;
-  const keyed = keyedAction(body);
+  const keyed = keyedAction(request);
   if (keyed !== undefined) {
     // Checks delivery itself, before the run and again before its answer.
     return await keyedAnswer(env, admittedCall, keyed);
   }
   const deadline = Date.now() + pageCallMs;
   if (lease?.kind === "draft") {
-    return withinFrame(
-      await callDraftOn(env, person, id, body, {
-        deadline,
-        origin: "page",
-      })
+    return await shownAnswer(
+      withinFrame(
+        await callDraftOn(env, person, id, request, {
+          deadline,
+          origin: "page",
+          admitted: admittedCall.roles,
+        })
+      ),
+      settled
     );
   }
+  // The wait for the frame to show the commit is part of the call, so the
+  // build's delivery read after it decides whether the answer goes out: a
+  // release revoked while the page took its lists keeps the answer here.
   const answer = await delivering(
     env,
     person,
@@ -662,11 +721,14 @@ const memberCall = async (
     buildOf(lease),
     "call",
     async () =>
-      withinFrame(
-        await callPageFunction(env, person, admittedCall, body, deadline, {
-          // A page's keyed mutation commits its form with its writes.
-          tellsForm: true,
-        })
+      await shownAnswer(
+        withinFrame(
+          await callPageFunction(env, person, admittedCall, request, deadline, {
+            // A page's keyed mutation commits its form with its writes.
+            tellsForm: true,
+          })
+        ),
+        settled
       ),
     admittedCall.standing
   );
@@ -682,39 +744,48 @@ const memberCall = async (
 };
 
 /**
- * `POST /api/app-functions/<app>`: calls a function of the App for whoever
- * the page is for, as their page running what its lease names (see the
- * header): the person signed in. Answers the call's `FunctionAnswer`, whatever its result; a refusal
- * before the call as an error response.
+ * A page's call of its App's functions (see the header), as the frame's
+ * way to its App on the tab's connection hands it over (pages-rpc.ts,
+ * `PageFrameRpc.call`), once counted: `by` is who the connection's session
+ * says calls, the person the frame is for; `rows` what the call is
+ * admitted on, read in one batch (call-admission.ts); `lease` the frame's;
+ * `current` reads its session again. Answers the call's `FunctionAnswer`,
+ * whatever its result; throws a refusal of the call itself.
  */
-const appFunctionResponse = async (
-  request: Request,
+export const pageCall = async (
   env: Env,
-  app: string,
-  requestId: string
-): Promise<Response> => {
-  try {
-    const admittedCall = await admitMember(
-      request,
-      env,
-      app,
-      requestId,
-      "app.functions"
-    );
-    if (admittedCall instanceof Response) {
-      return admittedCall;
-    }
-    return Response.json(await memberCall(env, admittedCall));
-  } catch (error) {
-    if (requestErrors.codeOf(error) === "request.too_large") {
-      return errorResponse(
-        413,
-        requestErrors.create("request.too_large"),
-        requestId
-      );
-    }
-    return refusalResponse(error, requestId, "app_function.failed");
+  {
+    by,
+    rows,
+    lease,
+    request,
+    current,
+    settled,
+  }: {
+    readonly by: Identity;
+    readonly rows: CallRows;
+    readonly lease: PageLease | undefined;
+    readonly request: string;
+    readonly current: () => Promise<Identity | undefined>;
+    /** Waits until the frame shows what a mutation's commit moved. */
+    readonly settled: Settled;
   }
+): Promise<PageAnswer> => {
+  const person = callerNow(by, rows);
+  if (person === undefined) {
+    throw authErrors.create("auth.unauthenticated");
+  }
+  return await admittedPageCall(
+    env,
+    {
+      ...(await admittedFrom(env, person, rows)),
+      person,
+      lease,
+      current,
+    },
+    request,
+    settled
+  );
 };
 
 /**
@@ -758,6 +829,17 @@ const relay = (
   const still = async (stage: "push" | "delivery"): Promise<void> => {
     await stillTheirs(env, call, { access, versions }, "stream", stage);
   };
+  // Whether what the run does itself can close its output to this caller,
+  // so each frame is checked before it goes: a guest's, once the App gains
+  // a source as it runs (GRA-2235, app-access.ts); code core didn't serve
+  // (no lease), once what the run reads makes the App's data sensitive
+  // again (data-policy.ts `reachWidened`). A page core leased gets the
+  // App's data whatever its classification, and what closes it to a
+  // member (their session, their role, a release revoked) no run does:
+  // the timer and the result's own check hold it, with no reads of the
+  // database for each frame of a chatty stream.
+  const checkedEachFrame =
+    call.person.guest === true || call.lease === undefined;
   const finish = async (): Promise<void> => {
     done = true;
     clearTimeout(timer);
@@ -850,10 +932,7 @@ const relay = (
         }
         const frame = frameOf(line);
         if (frame.type !== "result") {
-          // A guest's progress goes out only while they still have the
-          // App, read again before each frame: one that gained a source
-          // meanwhile closes to them at once (GRA-2235, app-access.ts).
-          if (call.person.guest === true) {
+          if (checkedEachFrame) {
             try {
               await still("push");
             } catch (error) {
@@ -931,13 +1010,7 @@ const appStreamResponse = async (
   requestId: string
 ): Promise<Response> => {
   try {
-    const admittedCall = await admitMember(
-      request,
-      env,
-      app,
-      requestId,
-      "app.functions.stream"
-    );
+    const admittedCall = await admitMember(request, env, app, requestId);
     if (admittedCall instanceof Response) {
       return admittedCall;
     }
@@ -1019,11 +1092,10 @@ const appStreamResponse = async (
 };
 
 /**
- * The response to `request` when `pathname` is a page's call of one of
- * its App's functions: a call (`<path>/<app>`) or one of a streaming
- * action's (`<path>/<app>/<stream | attach | cancel>`); undefined for any
- * other path. Only a POST from the deployment's own pages, with a JSON
- * body, is taken (see the header).
+ * The response to `request` when `pathname` is one of a streaming
+ * action's calls (`<path>/<app>/<stream | attach | cancel>`); undefined
+ * for any other path. Only a POST from the deployment's own pages, with a
+ * JSON body, is taken (see the header).
  */
 export const pageCallRoute = async (
   request: Request,
@@ -1031,9 +1103,8 @@ export const pageCallRoute = async (
   pathname: string,
   requestId: string
 ): Promise<Response | undefined> => {
-  const app = appAfter(pathname, appFunctionPath);
-  const stream = app === undefined ? functionStreamCall(pathname) : undefined;
-  if (app === undefined && stream === undefined) {
+  const stream = functionStreamCall(pathname);
+  if (stream === undefined) {
     return undefined;
   }
   if (request.method !== "POST") {
@@ -1050,16 +1121,11 @@ export const pageCallRoute = async (
       requestId
     );
   }
-  if (app !== undefined) {
-    return await appFunctionResponse(request, env, app, requestId);
-  }
-  return stream === undefined
-    ? undefined
-    : await appStreamResponse(
-        request,
-        env,
-        stream.app,
-        stream.action,
-        requestId
-      );
+  return await appStreamResponse(
+    request,
+    env,
+    stream.app,
+    stream.action,
+    requestId
+  );
 };

@@ -99,7 +99,7 @@ import { pressCard } from "./press.ts";
 import { withoutQuotedReply } from "./quoted-reply.ts";
 import { isSetUp } from "./set-up.ts";
 import { countSignal } from "./signals.ts";
-import { slackAdapter, verifiedSlackRequest } from "./slack.ts";
+import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
 import { rateRequest } from "./stephen-requests.ts";
 import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
 import { teamsAdapter, verifiedTeamsRequest } from "./teams.ts";
@@ -955,9 +955,33 @@ const sendSlackLine = async (
   const adapter = slackAdapter(env);
   try {
     if (line === "link") {
+      // A link links only for the person whose address Slack has for the
+      // account (accounts.ts): no link without one, and none for a guest,
+      // someone from another company or a bot.
+      const sender = await slackSenderOf(env, event.user);
+      if (sender.kind !== "person") {
+        log.info("channel.link_refused", {
+          platform: "slack",
+          reason: sender.kind,
+        });
+        if (sender.kind !== "notAPerson") {
+          await adapter.postMessage(
+            slackThreadOf(event),
+            say(
+              sender.kind === "guest" || sender.kind === "otherCompany"
+                ? sender.kind
+                : "cantLinkYet",
+              "en"
+            )
+          );
+        }
+        return;
+      }
       const { path } = await offerChannelLink(env, {
         platform: "slack",
         platformUserId: event.user,
+        name: sender.name,
+        email: sender.email,
       });
       await adapter.postMessage(
         slackThreadOf(event),

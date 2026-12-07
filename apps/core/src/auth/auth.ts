@@ -10,7 +10,7 @@ import {
   teamNameKey,
 } from "@grasp-os/shared/onboarding";
 import { ac, roleSchema, roles } from "@grasp-os/shared/roles";
-import type { Role } from "@grasp-os/shared/roles";
+import type { Role, guestRole } from "@grasp-os/shared/roles";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
 import type { AuthContext } from "better-auth";
@@ -21,6 +21,7 @@ import {
   getSessionFromCtx,
 } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
+import { admin } from "better-auth/plugins/admin";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
@@ -55,7 +56,7 @@ import {
   users,
   verifications,
 } from "../db/core/schema.ts";
-import { isRemovedRefusal, retriedBatch } from "../db/d1.ts";
+import { isBannedRefusal, retriedBatch } from "../db/d1.ts";
 import { pinTeamMember, placeMember } from "../directory-teams.ts";
 import { directoryKinds, tieSignedIn } from "../directory-ties.ts";
 import {
@@ -65,7 +66,7 @@ import {
 } from "../erased-people.ts";
 import { identityChanged } from "../identity-changes.ts";
 import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
-import { onboardingStore } from "../onboarding/store.ts";
+import { onboardingStore } from "../onboarding/store-stub.ts";
 import { keepSignInAddress } from "../source-readers.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { namedOnListUnmade } from "../staff-list-teams.ts";
@@ -78,6 +79,8 @@ import {
   signInConfig,
 } from "./config.ts";
 import type { OidcProvider } from "./config.ts";
+import { graspSystem, guestSource } from "./grasp-system.ts";
+import type { Join } from "./grasp-system.ts";
 import {
   guestAddress,
   guestCodeDigits,
@@ -90,8 +93,9 @@ import {
 import {
   activeMember,
   mayAct,
-  notRemoved,
+  notBanned,
   organizationId,
+  removedSql,
 } from "./membership-sql.ts";
 
 // Kept apart (membership-sql.ts), with nothing but the schema imported, so
@@ -100,9 +104,10 @@ export {
   activeMember,
   guestNow,
   mayAct,
-  memberNotRemoved,
-  notRemoved,
+  notBanned,
   organizationId,
+  removedSql,
+  removedUser,
 } from "./membership-sql.ts";
 
 /** Better Auth's routes, under core's API. */
@@ -166,12 +171,20 @@ export const currentMembership = (userId: string): SQL | undefined =>
     mayAct(userId)
   );
 
-/** Whether an admin removed `userId` from the organization. */
+/** Whether an admin removed `userId` from the organization (`removedSql`). */
 export const isRemoved = async (env: Env, userId: string): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ member: number }>(
-    sql`SELECT ${notRemoved(userId)} AS member`
+  const row = await drizzle(env.DB).get<{ removed: number }>(
+    sql`SELECT ${removedSql(userId)} AS removed`
   );
-  return row.member === 0;
+  return row.removed === 1;
+};
+
+/** Whether `userId` is banned (`notBanned`): removed, or suspended by the directory. */
+const isBanned = async (env: Env, userId: string): Promise<boolean> => {
+  const row = await drizzle(env.DB).get<{ free: number }>(
+    sql`SELECT ${notBanned(userId)} AS free`
+  );
+  return row.free === 0;
 };
 
 /** Whether `userId` may no longer act or be read as (`mayAct`). */
@@ -195,7 +208,7 @@ const record = async (env: Env, entry: AuditEntry): Promise<void> => {
  * Makes a configured admin (deployment config, from Grasp's admin) an admin
  * when the organization has none, so a deployment can always be recovered
  * by signing in. Once it has one it always keeps one (the database's rule,
- * migration 0318), so this is for an organization whose people joined
+ * migration 0322), so this is for an organization whose people joined
  * before any admin did, and whose config then named one of them: the
  * configured admin is a member already, whom joining no longer makes an
  * admin. Never someone removed. The change and its audit event are one
@@ -601,15 +614,9 @@ const membershipIdOf = async (
 };
 
 /**
- * Makes `userId` a member as `role`: Better Auth's own `addMember`.
- * Answers the id of the membership it made.
- */
-type Join = (userId: string, role: Role) => Promise<string>;
-
-/**
  * Makes someone signing in from the client's IdP a member of the
  * deployment's organization (seeded by migration 0318), through Better
- * Auth's `addMember` (`join`), unless an admin removed them. Runs on every
+ * Auth's `addMember` (`join`), unless they are banned. Runs on every
  * sign-in, so a membership whose creation failed is created next time; an
  * existing one, and its role, is kept, except that a configured admin is
  * made admin when nobody is one (`restoreAdmin`).
@@ -628,9 +635,12 @@ type Join = (userId: string, role: Role) => Promise<string>;
  * The plugin reads, then writes: two first sign-ins of one person at once
  * both ask, and the second write meets the unique membership
  * (`members_organization_user_idx`); that sign-in goes on as the member
- * the first made. Someone removed is not joined: a removal that lands
- * between the check here and the join is refused by the database as the
- * membership is written (migration 0318), whoever writes it.
+ * the first made. Someone banned is not joined: the admin plugin refuses
+ * their session before this runs, and a ban that lands after its check,
+ * or the member the directory made that a first Microsoft sign-in takes
+ * over (`adoptDirectoryMember`) banned already, is refused by the
+ * database as the membership is written (migration 0322), whoever writes
+ * it.
  */
 const ensureMember = async (
   env: Env,
@@ -670,9 +680,6 @@ const ensureMember = async (
   ) {
     return false;
   }
-  if (await isRemoved(env, userId)) {
-    return false;
-  }
   const now = Date.now();
   const joining = await joiningOf(env, config.admins, email, now);
   const joinedWith: Role = joining.configuredAdmin ? "admin" : "user";
@@ -681,8 +688,8 @@ const ensureMember = async (
     try {
       joined = await join(userId, joinedWith);
     } catch (error) {
-      // Removed since the check above: refused as anyone removed is.
-      if (isRemovedRefusal(error)) {
+      // Banned: refused as anyone banned is.
+      if (isBannedRefusal(error)) {
         return false;
       }
       // Another sign-in of theirs made them a member first.
@@ -1235,6 +1242,14 @@ const refuseNameOnListUnmade = async (env: Env, name: string) => {
   }
 };
 
+/**
+ * Why a user Better Auth would make some other way than an SSO sign-in
+ * may not be made: none for a guest's, made by `graspSystem.inviteGuest`
+ * alone (no route), once guest-members.ts checked the address.
+ */
+const methodRefusal = (method: string): SignInRefusal | undefined =>
+  method === guestSource ? undefined : "method_not_allowed";
+
 /** The code a sign-in is refused with while the gate is closed to all. */
 export const notOpenYet = "not_open_yet";
 
@@ -1313,7 +1328,11 @@ const createAuth = (
   // anyone can sign in.
   const library: {
     addMember?: (input: {
-      body: { userId: string; organizationId: string; role: Role };
+      body: {
+        userId: string;
+        organizationId: string;
+        role: Role | typeof guestRole;
+      };
     }) => Promise<{ id: string }>;
   } = {};
   const join: Join = async (userId, role) => {
@@ -1327,8 +1346,7 @@ const createAuth = (
   };
   const auth = betterAuth({
     appName: "Grasp",
-    // The deployment's own address from its config, never the request's:
-    // core is reached on its workers.dev address through the router.
+    // The deployment's own address from its config, never the request's.
     baseURL: config.origin,
     basePath: authBasePath,
     // The SSO plugin calls no IdP on a private address unless it is
@@ -1403,7 +1421,7 @@ const createAuth = (
                 user.email,
                 z.string().safeParse(source.sso?.profile?.oid).data
               )))
-            : "method_not_allowed";
+            : methodRefusal(source.method);
         if (refusal !== undefined) {
           log.warn("auth.refused", { provider, refusal });
           return { error: refusal };
@@ -1478,7 +1496,14 @@ const createAuth = (
             const noGuest =
               session.guest === true &&
               !(await isGuestNow(env, session.userId));
-            if ((session.interview === true ? open : !open) || noGuest) {
+            // And anyone's banned after the admin plugin looked: gone
+            // either way, by this or by the ban, which ends every stored
+            // session of theirs (auth/bans.ts).
+            if (
+              (session.interview === true ? open : !open) ||
+              noGuest ||
+              (await isBanned(env, session.userId))
+            ) {
               await drizzle(env.DB)
                 .delete(sessions)
                 .where(eq(sessions.id, session.id));
@@ -1557,6 +1582,11 @@ const createAuth = (
     },
     plugins: [
       codes,
+      // For its ban alone: its fields, and its refusal of every new
+      // session of someone banned, which runs before `startSession`. None
+      // of its routes is on (routes.ts); core writes its ban (auth/bans.ts).
+      admin(),
+      graspSystem(join),
       organization({
         // Its access control and roles (@grasp-os/shared/roles). Admin is
         // its creator role, which its last-owner checks read.
@@ -1567,17 +1597,6 @@ const createAuth = (
         // members against this on every `addMember`, 100 unless told.
         // It is also the row limit of its member lists.
         membershipLimit: Number.MAX_SAFE_INTEGER,
-        // A member's suspension (directory-suspensions.ts): kept on their
-        // membership, never written through Better Auth (`input: false`),
-        // and none of its member routes is on (routes.ts).
-        schema: {
-          member: {
-            additionalFields: {
-              suspendedAt: { type: "date", required: false, input: false },
-              suspendedBy: { type: "string", required: false, input: false },
-            },
-          },
-        },
         allowUserToCreateOrganization: false,
         disableOrganizationDeletion: true,
         // An organization may have no teams at all: an admin deletes
@@ -1620,9 +1639,11 @@ const createAuth = (
           },
           afterRemoveTeamMember: async ({ teamMember }) => {
             identityChanged(env, [teamMember.userId]);
-            await teamAccessMayHaveDropped(env, teamMember.teamId, [
-              teamMember.userId,
-            ]);
+            await teamAccessMayHaveDropped(
+              env,
+              teamMember.teamId,
+              teamMember.userId
+            );
           },
           afterDeleteTeam: async ({ team }) => {
             identityChanged(env, leavingTeam.get(team.id) ?? []);
@@ -1751,5 +1772,18 @@ export const authFor = async (
   const auth = createAuth(env, config, providers, await loadSso());
   await auth.$context;
   byProviders.set(key, auth);
+  return auth;
+};
+
+/**
+ * Better Auth for a write the system makes (`graspSystem`, a guest's
+ * invitation, a ban): never where sign-in isn't configured, where nobody
+ * could have signed in to ask for one.
+ */
+export const systemAuth = async (env: Env): Promise<Auth> => {
+  const auth = await authFor(env, signInConfig(env));
+  if (auth === undefined) {
+    throw new Error("Sign-in isn't configured.");
+  }
   return auth;
 };

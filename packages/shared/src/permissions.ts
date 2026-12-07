@@ -257,6 +257,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // One App's preview of its draft (core's src/app-preview.ts).
   "APP_PREVIEWS",
   "APPS",
+  // Where the Apps' addresses are (core's src/app-addresses.ts).
+  "APPS_ORIGIN",
   "ASSETS",
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",
@@ -264,6 +266,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // What the admin's calls are signed from (core's src/console-signed.ts).
   "ADMIN_CALL_SECRET",
   "ADMIN_CALL_SECRET_PREVIOUS",
+  // The writes of each run of a connector that can write (connect's
+  // src/call-writes.ts).
+  "CALL_WRITES",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
@@ -296,6 +301,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // Our own embedding model's objects (core's src/embedder.ts).
   "EMBEDDER",
   "ENTRA_CLIENT_SECRET",
+  // What keeps erased people out is keyed from (core's src/erased-people.ts).
+  "ERASURE_KEY",
   "FILES",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
@@ -308,10 +315,10 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // A lower live-read budget, which tests set (core's src/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",
-  // Who core's mail is from (core's src/mail.ts).
+  // Who core's mail is from, and the address it receives mail at (core's
+  // src/mail.ts).
   "MAIL_FROM",
-  "MICROSOFT_CLIENT_ID",
-  "MICROSOFT_CLIENT_SECRET",
+  "MAIL_INBOX",
   // The directory's Entra app (connect's providers.ts).
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",
@@ -328,7 +335,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "RELEASE_READ_MS",
   "ROUTER_SECRET",
   "ROUTER_SECRET_PREVIOUS",
-  // Whether Code Mode's CPU limit is enforced (core's src/code-mode.ts).
+  // The runtime a Worker runs on: whether Code Mode's CPU limit is
+  // enforced (core's src/code-mode.ts), and whether a client's own
+  // connectors may be kept and approved (connect's src/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",
@@ -345,6 +354,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The platform's statistics (core's src/statistics.ts), next to its permissions.
   "STATISTICS",
   "STATISTICS_READ_LIMITS",
+  // Each sync source's index (connect's src/sync-index.ts).
+  "SYNC_INDEX",
   // The client's own Teams bot (connect's src/channels.ts).
   "TEAMS_BOT_ID",
   "TEAMS_BOT_SECRET",

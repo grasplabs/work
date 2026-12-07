@@ -1,4 +1,5 @@
 import { personalBrainOf } from "@grasp-os/brain-next/contract";
+import { durableObjectState } from "@grasp-os/chat/state";
 import {
   createExecutionContext,
   waitOnExecutionContext,
@@ -12,6 +13,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { addSource, rememberAs } from "../src/brain-next.ts";
+import { personOnChannel } from "../src/channels/accounts.ts";
 import {
   confirmAction,
   pressOf,
@@ -37,7 +39,12 @@ import {
 import { codeStep, keptAnswersOf, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
-import { slackApp, slackPostedUrl } from "./connect-providers.ts";
+import {
+  slackApp,
+  slackPeopleUrl,
+  slackPerson,
+  slackPostedUrl,
+} from "./connect-providers.ts";
 import { pause } from "./connection-pause.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -54,7 +61,15 @@ import {
   ownSource,
   writesNote,
 } from "./notes-app.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { acmeTenant } from "./sign-in-config.ts";
+import {
+  entraPerson,
+  openRpc,
+  outcome,
+  signedIn,
+  signedInApi,
+  unique,
+} from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
   memberAnsweredBy,
@@ -137,6 +152,14 @@ const callSchema = z.array(
     authorized: z.boolean(),
   })
 );
+
+/** Has the fake Slack answer `users.info` for `slackUser` with `user`, or with an error for `null`. */
+const toldSlack = async (slackUser: string, user: object | null) => {
+  await providers().fetch(slackPeopleUrl, {
+    method: "POST",
+    body: JSON.stringify({ id: slackUser, user }),
+  });
+};
 
 /** Every call Slack was sent. */
 const slackSawAll = async () => {
@@ -456,6 +479,133 @@ describe("who gets in from Slack", () => {
     });
   });
 
+  it("links a Slack account only to the person signed in with the address Slack confirmed for it, someone signing in for the first time included: a link forwarded to a colleague is one that doesn't exist for them", async () => {
+    const slackUser = `U${unique()}`;
+    const channel = `D${unique().toUpperCase()}`;
+    // Someone Grasp hasn't seen yet, whose Slack address is their sign-in's.
+    const newcomer = entraPerson(acmeTenant);
+    await toldSlack(slackUser, {
+      ...slackPerson(slackUser),
+      profile: {
+        ...slackPerson(slackUser).profile,
+        email: String(newcomer.email).toUpperCase(),
+      },
+    });
+    await post(messageFrom(slackUser, { channel }));
+    const [sent] = await slackSawIn(channel);
+    const [, secret = ""] =
+      /chat-link#(?<secret>[\w-]{43})/u.exec(JSON.stringify(sent?.fields)) ??
+      [];
+    // They forward it to a colleague, who opens it and presses Link.
+    const colleague = await signedInApi(idp, "admin");
+    const forwarded = await Promise.all([
+      colleague.api.channelAccounts.preview(secret),
+      colleague.api.channelAccounts.link(secret),
+    ]);
+    // Then open it themselves, signing in to Grasp for the first time.
+    const { core } = await openRpc(await signedIn(idp, "microsoft", newcomer));
+    const own = core.authenticate();
+    const preview = await own.channelAccounts.preview(secret);
+    const linked = await own.channelAccounts.link(secret);
+    const { userId } = await own.whoami();
+
+    expect({
+      forwarded,
+      name: preview.state === "open" ? preview.offer.name : preview.reason,
+      linked: linked.state,
+      sender: await personOnChannel(env, "slack", slackUser),
+    }).toStrictEqual({
+      forwarded: [
+        { state: "refused", reason: "not_found" },
+        { state: "refused", reason: "not_found" },
+      ],
+      name: `Ada ${slackUser}`,
+      linked: "linked",
+      sender: userId,
+    });
+  });
+
+  it("sends a link to none but the company's own people with an address Slack confirmed, and says why to those it can", async () => {
+    const cases = {
+      guest: { is_restricted: true },
+      singleChannelGuest: { is_ultra_restricted: true },
+      stranger: { is_stranger: true },
+      external: { is_external: true },
+      bot: { is_bot: true },
+      deactivated: { deleted: true },
+      unconfirmed: { is_email_confirmed: false },
+      noAddress: { profile: { real_name: "Ada", display_name: "Ada" } },
+      failed: null,
+    } as const;
+    const said = Object.fromEntries(
+      await Promise.all(
+        Object.entries(cases).map(
+          async ([kind, user]): Promise<
+            [string, { links: number; said: unknown[] }]
+          > => {
+            const slackUser = `U${unique()}`;
+            const channel = `D${unique().toUpperCase()}`;
+            await toldSlack(
+              slackUser,
+              user === null ? null : { ...slackPerson(slackUser), ...user }
+            );
+            await post(messageFrom(slackUser, { channel }));
+            const links = await drizzle(env.DB)
+              .select({ platform: channelLinks.platform })
+              .from(channelLinks)
+              .where(eq(channelLinks.platformUserId, slackUser));
+            const sent = await slackSawIn(channel);
+            return [
+              kind,
+              {
+                links: links.length,
+                said: sent.map(({ fields }) => fields.text),
+              },
+            ];
+          }
+        )
+      )
+    );
+
+    const cantLink = { links: 0, said: [say("cantLinkYet", "en")] };
+    expect(said).toStrictEqual({
+      guest: { links: 0, said: [say("guest", "en")] },
+      singleChannelGuest: { links: 0, said: [say("guest", "en")] },
+      stranger: { links: 0, said: [say("otherCompany", "en")] },
+      external: { links: 0, said: [say("otherCompany", "en")] },
+      bot: { links: 0, said: [] },
+      deactivated: { links: 0, said: [] },
+      unconfirmed: cantLink,
+      noAddress: cantLink,
+      failed: cantLink,
+    });
+  });
+
+  it("leaves no one's address where the Slack adapter keeps who it read: the sender's, nor that of someone they mention", async () => {
+    const { slackUser } = await linkedPerson();
+    const mentioned = `U${unique().toUpperCase()}`;
+    const message = messageFrom(slackUser);
+    message.event.text = `Ask <@${mentioned}> about it`;
+
+    await post(message);
+
+    const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
+    const kept = await Promise.all(
+      [slackUser, mentioned].map(
+        async (id) =>
+          await state.get<Record<string, unknown>>(`slack:user:${id}`)
+      )
+    );
+    expect(
+      kept.map((each) =>
+        each === null ? null : { name: each.realName, address: "email" in each }
+      )
+    ).toStrictEqual([
+      { name: `Ada ${slackUser}`, address: false },
+      { name: `Ada ${mentioned}`, address: false },
+    ]);
+  });
+
   it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {
     const slackUser = `U${unique()}`;
     const channel = `D${unique().toUpperCase()}`;
@@ -569,6 +719,11 @@ describe("who gets in from Slack", () => {
   });
 });
 
+const slackSaid = async (channel: string) => {
+  const calls = await slackSawIn(channel);
+  return calls.map(({ method, fields }) => [method, fields.text]);
+};
+
 describe("a press on a card in Slack", () => {
   it("reaches the card's handler for a linked person in their own direct message, as a press in Teams does", async () => {
     const { slackUser } = await linkedPerson();
@@ -594,17 +749,13 @@ describe("a press on a card in Slack", () => {
     });
     const started = await post(start, { form: true });
 
-    const said = async (channel: string) => {
-      const calls = await slackSawIn(channel);
-      return calls.map(({ method, fields }) => [method, fields.text]);
-    };
     expect({
       confirmed: confirmed.status,
-      confirmSaid: await said(confirm.channel.id),
+      confirmSaid: await slackSaid(confirm.channel.id),
       older: olderPressed.status,
-      olderSaid: await said(older.channel.id),
+      olderSaid: await slackSaid(older.channel.id),
       started: started.status,
-      startSaid: await said(start.channel.id),
+      startSaid: await slackSaid(start.channel.id),
     }).toStrictEqual({
       confirmed: 200,
       confirmSaid: [["chat.postMessage", say("changedSince", "en")]],
@@ -981,8 +1132,8 @@ describe("a workflow started from Slack", () => {
     await fakeProvider(
       codeStep(
         `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
-  return await env.workflows.offer(first.id, { who: "Ada" });
+  const [first] = await env.workflowsAskable();
+  return await env.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });
 };`
       ),
       says("There's a card for it.")
@@ -1028,9 +1179,9 @@ describe("a workflow offered in Slack", () => {
     await fakeProvider(
       codeStep(
         `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
-  await env.workflows.offer(first.id, { ${JSON.stringify(cut)}: "Ada" });
-  return await env.workflows.offer(first.id, { ${JSON.stringify(fits)}: "Ada" });
+  const [first] = await env.workflowsAskable();
+  await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  return await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });
 };`
       ),
       says("There are cards for it.")
@@ -1077,7 +1228,7 @@ const heldInSlack = async (subject: string) => {
   const { slackUser } = await linkedPerson();
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to: "ben@acme.test", subject })}); return "held"; };`
+      `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject })} }); return "held"; };`
     ),
     says("It waits for you to confirm it.")
   );
@@ -1196,9 +1347,9 @@ const heldAppWriteInSlack = async (title: string, body?: string) => {
     body === undefined
       ? writesNote(app, release, title)
       : codeStep(
-          `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+          `export default async (self, env) => await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
             callOf(release, "notes.createWith", { title, body })
-          )}]).stream());`
+          )}) });`
         ),
     says("It waits for you to confirm it.")
   );
@@ -1238,7 +1389,7 @@ describe("a linked person's held write to an App in Slack", () => {
     await post(press, { form: true });
 
     expect({
-      why: held.card.texts.includes(say("heldPrivate", "en")),
+      why: held.card.texts.includes(say("heldAfterRead", "en")),
       request: held.card.texts.includes(
         `*${say("heldAppRequest", "en")}*\n${inertOn("slack")(held.request)}`
       ),
@@ -1402,12 +1553,13 @@ describe("a linked person's direct message in Slack", () => {
   });
 });
 
+/** A statement of the Brain's most characters, its own words throughout. */
+const long = (at: number) =>
+  `Loves dish ${at} ${marker()} `.repeat(60).slice(0, 1000).trim();
+
 describe("a linked person's memory in Slack", () => {
   it("names on its notice everything it replaced, however long, in sections Slack takes whole", async () => {
     const { slackUser, userId } = await linkedPerson();
-    /** A statement of the Brain's most characters, its own words throughout. */
-    const long = (at: number) =>
-      `Loves dish ${at} ${marker()} `.repeat(60).slice(0, 1000).trim();
     const statements = [1, 2, 3, 4].map((at) => long(at));
     const earlier = [];
     for (const statement of statements) {
@@ -1556,7 +1708,7 @@ describe("a linked person's held write in Slack, on a paused connection", () => 
     });
     const { slackUser } = await linkedPerson();
     const call = (action: string, input: unknown) =>
-      `await env.connections.call(${JSON.stringify(binding)}, ${JSON.stringify(action)}, ${JSON.stringify(input)});`;
+      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
     await fakeProvider(
       codeStep(
         `export default async (self, env) => { ${call("mail.search", { query: "agenda" })} ${call("MAIL_SEND", { to: "ben@acme.test", subject: "Agenda" })} return "held"; };`

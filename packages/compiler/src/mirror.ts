@@ -1,5 +1,14 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
+import { toolContractOf } from "@grasp-os/runtime/connector";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
+import {
+  descriptorFromText,
+  isPathSegment,
+  validateValue,
+} from "@grasp-os/runtime/host";
+import { canonicalText } from "@grasp-os/shared/json";
+import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
 import { servedElsewhere } from "./openapi.ts";
@@ -54,6 +63,60 @@ export interface MirrorTool {
   /** What the tool rules read of it besides its name (tool-names.ts). */
   readonly ruled: RuledShape;
 }
+
+/**
+ * A descriptor as code of unknown origin answered it, checked as one read
+ * from text is (`descriptorFromText`): refused unless it is one.
+ */
+const descriptorSchema = z.unknown().transform((value, context) => {
+  try {
+    return descriptorFromText(JSON.stringify(value));
+  } catch (error) {
+    context.addIssue({
+      code: "custom",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return z.NEVER;
+  }
+});
+
+/**
+ * Printable ASCII and no space: what a route's target, a base and a
+ * scheme are written in. Nothing a connector says of itself can then start
+ * a line of what the build prints.
+ */
+const unspaced = /^[!-~]+$/u;
+
+/** A route as a connector declares it: `GET /items/{id}`, its host first where it has several. */
+const routeTextSchema = z
+  .string()
+  .max(2048)
+  .regex(/^[A-Z]+ [!-~]+$/u);
+
+/**
+ * {@link DeclaredShapes} as a connector's isolate answered it (connect's
+ * build): anything else is refused, a tool named as no manifest's action
+ * may be (`permissionActionSchema`) and text that isn't a route, a path or
+ * a digest too.
+ */
+export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
+  base: z.string().max(2048).regex(unspaced).optional(),
+  openapi: z
+    .strictObject({
+      url: z.url().max(2048),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      scheme: z.string().max(256).regex(unspaced).optional(),
+    })
+    .optional(),
+  tools: z.record(
+    permissionActionSchema,
+    z.strictObject({
+      routes: z.array(routeTextSchema),
+      args: z.record(z.string(), descriptorSchema),
+      returns: descriptorSchema,
+    })
+  ),
+});
 
 /** What breaks the rule: of a tool, or of a route the vendor's names name. */
 export type MirrorProblem =
@@ -440,6 +503,9 @@ export const operationNamesSchema = z.strictObject({
   operations: z.record(z.string(), z.string().nullable()),
 });
 
+const key = (method: string, path: string): string =>
+  `${method} ${shapeOf(path)}`;
+
 /**
  * Holds a connector's tools to the mirror rule, and to the vendor's spec
  * where the connector declares one, or else to the vendor's `names` for
@@ -451,8 +517,6 @@ export const checkMirror = (
   spec?: Spec,
   names?: OperationNames
 ): MirrorProblem[] => {
-  const key = (method: string, path: string): string =>
-    `${method} ${shapeOf(path)}`;
   const byShape = new Map(
     (spec?.operations ?? []).map((operation) => [
       key(operation.method, operation.path),
@@ -460,13 +524,10 @@ export const checkMirror = (
     ])
   );
   const skipped = new Map(
-    (spec?.skipped ?? []).map(({ operation, reason }) => {
-      const space = operation.indexOf(" ");
-      return [
-        key(operation.slice(0, space), operation.slice(space + 1)),
-        reason,
-      ];
-    })
+    (spec?.skipped ?? []).map(({ method, path, reason }) => [
+      key(method, path),
+      reason,
+    ])
   );
   /** Why a route of a tool held to the spec is none of its operations. */
   const missing = (route: DeclaredRoute): string => {
@@ -565,4 +626,122 @@ export const checkMirror = (
         "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
     }));
   return [...found, ...unused];
+};
+
+/** A route as connect enforces it: its method, host and whole path. */
+const routeKey = ({
+  method,
+  host,
+  path,
+}: {
+  method: string;
+  host: string;
+  path: string;
+}): string => `${method} ${host}${path}`;
+
+/**
+ * A connector's tools as the mirror rule reads them, from what its isolate
+ * answered: the shapes it declares (`DeclaredShapes`) and the manifest it
+ * makes. Each tool is held to its manifest action's routes, which are what
+ * connect enforces, as the connector declares them (under its `base`,
+ * naming the host where it has several); its shapes' routes must be the
+ * same, or the shapes say of one tool what another does. Its shapes must
+ * make its manifest's contract (`toolContractOf`), the JSON Schemas of
+ * its arguments and answer that connect and core check calls by, so the
+ * rule reads what is served; what JSON Schema doesn't say (a trim, a
+ * default, the table an ID names) stays the code's word. The manifest
+ * also says what the tool rules read of each tool besides its name
+ * (`declarationProblem`). A tool the manifest doesn't have is a problem
+ * of its own, as is one the manifest has and the shapes don't.
+ */
+export const mirrorToolsOf = (
+  declared: DeclaredShapes,
+  manifest: ConnectorManifest
+): { tools: MirrorTool[]; problems: MirrorProblem[] } => {
+  const tools: MirrorTool[] = [];
+  const problems: MirrorProblem[] = [];
+  const base = declared.base ?? "";
+  const [onlyHost] = manifest.hosts;
+  const single = manifest.hosts.length === 1 ? onlyHost : undefined;
+  for (const [name, each] of Object.entries(declared.tools)) {
+    const action = Object.hasOwn(manifest.actions, name)
+      ? manifest.actions[name]
+      : undefined;
+    if (action === undefined) {
+      problems.push({ tool: name, message: "It isn't in its manifest." });
+      continue;
+    }
+    const { routes, mail, resource } = action;
+    const off = routes.find(({ path }) => !path.startsWith(`${base}/`));
+    if (off !== undefined) {
+      problems.push({
+        tool: name,
+        message: `Its manifest's route ${routeKey(off)} isn't under the connector's base ${JSON.stringify(base)}.`,
+      });
+      continue;
+    }
+    // As the connector declares them: under its base, and naming the
+    // host only where it has several (define.ts `routeOf`).
+    const texts = routes.map(
+      ({ method, host, path }) =>
+        `${method} ${host === single ? "" : host}${path.slice(base.length)}`
+    );
+    const enforced = routes.map(routeKey);
+    const shaped = each.routes.map((text) => {
+      const route = readRoute(text);
+      const host = route?.host ?? single;
+      return route === undefined || host === undefined
+        ? text
+        : routeKey({
+            method: route.method,
+            host,
+            path: `${base}${route.path}`,
+          });
+    });
+    if (
+      shaped.length !== enforced.length ||
+      shaped.some((route, index) => route !== enforced[index])
+    ) {
+      problems.push({
+        tool: name,
+        message: `Its shapes declare the routes ${shaped.join(", ") || "none"}, and its manifest ${enforced.join(", ") || "none"}: a tool's shapes are of the routes connect lets it call.`,
+      });
+      continue;
+    }
+    const contract = toolContractOf(
+      each.args,
+      each.returns,
+      action.takesFiles === true
+    );
+    if (canonicalText(contract) !== canonicalText(action.contract)) {
+      problems.push({
+        tool: name,
+        message:
+          "Its shapes make other JSON Schemas than its manifest's contract: a tool's shapes are of the arguments and the answer it serves.",
+      });
+      continue;
+    }
+    tools.push({
+      name,
+      routes: texts,
+      args: each.args,
+      returns: each.returns,
+      ruled: {
+        paths: routes.map((route) => route.path),
+        mail:
+          mail === undefined || resource === null
+            ? undefined
+            : { mailbox: resource, sortsOnly: mail === true },
+      },
+    });
+  }
+  for (const name of Object.keys(manifest.actions)) {
+    if (!Object.hasOwn(declared.tools, name)) {
+      problems.push({
+        tool: name,
+        message: "Its manifest has it, but it declares no such tool.",
+      });
+    }
+  }
+  return { tools, problems };
 };

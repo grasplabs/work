@@ -1,25 +1,28 @@
 import type {
   ActionReference,
   CallArguments,
+  MutationOptions,
   MutationReference,
   SubmitOptions,
 } from "../client-core.ts";
-import type { FunctionReturn } from "../function-references.ts";
+import type { FunctionArgs, FunctionReturn } from "../function-references.ts";
 import { useClient } from "./provider.ts";
 
 /** A mutation or action as a function: its arguments, then its options. */
-type FunctionCallable<Reference> = (
-  ...args: CallArguments<Reference, SubmitOptions>
+type FunctionCallable<Reference, Options = SubmitOptions> = (
+  ...args: CallArguments<Reference, Options>
 ) => Promise<FunctionReturn<Reference>>;
 
 /**
  * The mutation `reference` names, as a stable function: each call is one
  * logical submission, resolving with the declared result once the host
- * confirms its commit.
+ * confirms its commit and the page's live queries show it. A call's
+ * `optimisticUpdate` shows its expected result at once
+ * (`MutationOptions`).
  */
 export const useMutation = <Reference extends MutationReference>(
   reference: Reference
-): FunctionCallable<Reference> => {
+): FunctionCallable<Reference, MutationOptions<FunctionArgs<Reference>>> => {
   const client = useClient();
   return async (...args) => await client.mutation(reference, ...args);
 };

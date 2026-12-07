@@ -13,7 +13,7 @@ import type {
   ProvisionProbe,
 } from "@grasp-os/shared/provision-probe";
 
-import { clock } from "./clock.ts";
+import { clock } from "./clock-start.ts";
 import { deployerSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";
@@ -225,8 +225,8 @@ const lastMigration = async (
 };
 
 /**
- * How many members the organization has who may use it, a suspended one
- * not (`members.suspended_at`): how many people a deploy reaches, the
+ * How many members the organization has who may use it, a suspended
+ * (banned) one not (`users.banned`): how many people a deploy reaches, the
  * order a rollout takes organizations in. Read from core's own database,
  * as `lastMigration` is; undefined when it didn't answer, logged by its
  * error's kind only.
@@ -238,7 +238,7 @@ const memberCount = async (
     return (
       (await database
         .prepare(
-          "SELECT count(*) AS members FROM members WHERE suspended_at IS NULL"
+          "SELECT count(*) AS members FROM members JOIN users ON users.id = members.user_id WHERE NOT users.banned"
         )
         .first<number>("members")) ?? undefined
     );

@@ -1,3 +1,4 @@
+import { brainOf } from "@grasp-os/brain-next/contract";
 import type { BrainUploadReaders } from "@grasp-os/shared/brain-sources";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -7,11 +8,7 @@ import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import {
-  brainWorkOverview,
-  recallPassagesAs,
-  workBrain,
-} from "../src/brain-next.ts";
+import { recallPassagesAs } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   brainUploads,
@@ -19,7 +16,7 @@ import {
   teams,
   users,
 } from "../src/db/core/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   chatOf,
   codeResults,
@@ -28,15 +25,16 @@ import {
   returnedOf,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { noProducers } from "./no-producers.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // Who knows about a topic, for a chat's code (GRA-1744; the design note
-// and threat model are on the issue): `env.brain.whoKnows` names the
+// and threat model are on the issue): `env.brainWhoKnows` names the
 // people whose uploads a recall for it finds for the chat's person, each
 // with the one passage of theirs it found first, exactly as recall hands
 // it over, for the chat's model to judge by. How it can fail, and what
@@ -66,7 +64,7 @@ import { conversationTurn } from "./teams-door.ts";
 // Team claims and drawings (the `members` reader set) name nobody: code's
 // reach never reads that set, and only uploads name their uploader.
 // 7. The audit log names who was named: each answer is audited by who
-//    asked and counts alone. Every chat's code has `env.brain`, with no
+//    asked and counts alone. Every chat's code has the `brain` API, with no
 //    grant (GRA-2203); the harness probes the refusals.
 // The leak harness (brain-next-leaks.test.ts) probes the same read with
 // the markers and their twins, every way it answers.
@@ -136,10 +134,10 @@ const uploaded = async (
 /** The budget the tests' questions ask within, unless one says otherwise. */
 const defaultTokens = 4000;
 
-/** Code that returns what `env.brain.whoKnows` answers for `question`, or why it failed. */
+/** Code that returns what `env.brainWhoKnows` answers for `question`, or why it failed. */
 const askingCode = (question: string, tokens = defaultTokens) =>
   codeStep(
-    `export default async (self, env) => { try { return await env.brain.whoKnows({ question: ${JSON.stringify(question)}, budget: { tokens: ${tokens} } }); } catch (error) { return { failed: error.code ?? error.message }; } };`
+    `export default async (self, env) => { try { return await env.brainWhoKnows({ question: ${JSON.stringify(question)}, budget: { tokens: ${tokens} } }); } catch (error) { return { failed: error.code ?? error.message }; } };`
   );
 
 const answerSchema = z.union([
@@ -316,28 +314,6 @@ const sentAfter = async (
   };
 };
 
-/**
- * Every passage embedded by the Brain's queue, as core's clock does it,
- * an hour a tick: a bounded wait, failing when it never gets there.
- */
-const embedEverything = async (): Promise<void> => {
-  let at = Date.now();
-  for (let tick = 0; tick < 50; tick += 1) {
-    at += 60 * 60 * 1000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(at), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding } = await brainWorkOverview(env);
-    if (
-      embedding.rebuilt &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks
-    ) {
-      return;
-    }
-  }
-  throw new Error("Not every passage was embedded");
-};
-
 describe("a chat's code asking who knows about a topic", setUpTime, () => {
   it("names who uploaded the documents about it that its person may read, one citation each, and nobody on the strength of anything else", async () => {
     const admin = await signedInApi(idp, "admin");
@@ -476,7 +452,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       };
     };
     const unembedded = await handed();
-    await embedEverything();
+    await brainWorkedNow();
     await askedInOwnChat(admin, asker, "Warm-up.");
     const embedded = await handed();
     const expected = {
@@ -581,7 +557,15 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       { kind: "everyone" }
     );
     const question = "Wanneer moeten wij de leverancier betalen?";
-    await embedEverything();
+    // What it means is the question's meaning: the test model's scores
+    // mean nothing.
+    await meantAs(
+      brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+      { producer: "upload", id: upload },
+      1,
+      question
+    );
+    await brainWorkedNow();
     // The question's embedder loaded once, so no answer waits for it.
     await askedInOwnChat(admin, asker, "Warm-up.");
     const before = await askedInOwnChat(admin, asker, question);
@@ -591,7 +575,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       "We pay the supplier thirty days after the invoice arrives each month.",
       { kind: "team", teamId: otherTeam }
     );
-    await embedEverything();
+    await brainWorkedNow();
     const after = await askedInOwnChat(admin, asker, question);
     // The same question sharing one common word with it ("is"): found by
     // that word and by its meaning, handed over all the same.
@@ -648,7 +632,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       { kind: "everyone" }
     );
     const question = `When is the supplier ${topic} paid?`;
-    await embedEverything();
+    await brainWorkedNow();
     await askedInOwnChat(admin, asker, "Warm-up.");
     const before = await askedInOwnChat(admin, asker, question);
     const hidden: BrainUploadReaders = { kind: "team", teamId: otherTeam };
@@ -668,7 +652,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       "Vendors receive payment one month after billing.",
       hidden
     );
-    await embedEverything();
+    await brainWorkedNow();
     const after = await askedInOwnChat(admin, asker, question);
 
     expect(after).toStrictEqual(before);

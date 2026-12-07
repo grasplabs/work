@@ -83,6 +83,10 @@ const internet = fakeInternet(async (request, url) => {
 });
 const audit = auditEvents();
 
+/** Graph's rate limit, naming no wait. */
+const unnamedWait = (): Response =>
+  Response.json({ error: { code: "TooManyRequests" } }, { status: 429 });
+
 /** A minute (or `ms`) passes. */
 const later = (ms = pollIntervalMs): void => {
   vi.setSystemTime(Date.now() + ms);
@@ -182,7 +186,7 @@ const listening = async () => {
 /** `count` events of `connection` in the outbox, waiting for core. */
 const fillOutbox = async (connection: string, count: number) => {
   await env.DB.prepare(
-    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, 'filler-' || i, ?, '{}', 0, 0 FROM n"
+    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, json_array('filler', i), ?, '{}', 0, 0 FROM n"
   )
     .bind(count, connection)
     .run();
@@ -240,6 +244,9 @@ const eventIdsOf = (taken: { event: string }[]): string[] =>
   taken.map(
     ({ event }) => z.object({ id: z.string() }).parse(JSON.parse(event)).id
   );
+
+const primes = () =>
+  graphPaths().filter((path) => path.includes("token=latest")).length;
 
 describe("connector events", () => {
   beforeEach(async () => {
@@ -784,8 +791,6 @@ describe("connector events", () => {
     });
     const gate = Promise.withResolvers<null>();
     primeGate = gate.promise;
-    const primes = () =>
-      graphPaths().filter((path) => path.includes("token=latest")).length;
     const first = sync([files]);
     await vi.waitFor(() => {
       expect(primes()).toBe(1);
@@ -935,21 +940,70 @@ describe("connector events", () => {
     const failedAt = Date.now();
     await sync([listener(outlook)]);
     const failed = await sources();
+    // A rate limit that names no wait waits longer each time, as any
+    // failure does; the connection's pause (a minute) holds every other
+    // caller back meanwhile.
+    instead = unnamedWait;
     later(2 * 60_000);
+    const thirdAt = Date.now();
+    await sync([listener(outlook)]);
+    const third = await sources();
+    instead = unnamedWait;
+    later(4 * 60_000);
+    const fourthAt = Date.now();
+    await sync([listener(outlook)]);
+    const fourth = await sources();
+    later(8 * 60_000);
     await sync([listener(outlook)]);
 
     expect({
       throttled,
       failed,
+      third,
+      fourth,
       // Not asked again before the wait was over.
       asked,
     }).toMatchObject({
       throttled: [{ failures: 1, poll_at: throttledAt + 300_000 }],
       // Two failures in a row: two minutes.
       failed: [{ failures: 2, poll_at: failedAt + 2 * 60_000 }],
+      third: [{ failures: 3, poll_at: thirdAt + 4 * 60_000 }],
+      fourth: [{ failures: 4, poll_at: fourthAt + 8 * 60_000 }],
       asked: 2,
     });
     await expect(sources()).resolves.toMatchObject([{ failures: 0 }]);
+  });
+
+  it("never hold a 403 that asks to wait against the connection, however often it comes: wait as long as Graph asks, and record it as failed", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      instead = () =>
+        Response.json(
+          { error: { code: "TooManyRequests" } },
+          { status: 403, headers: { "retry-after": "300" } }
+        );
+      // Each try once the last one's wait, and the connection's pause, are over.
+      later(300_000);
+      failedAt = Date.now();
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      await sync([listener(outlook)]);
+    }
+    const events = await audit.events();
+    const recorded = events
+      .filter(
+        ({ action, target }) =>
+          target?.id === outlook.id &&
+          ["connection.events.refused", "connection.events.failed"].includes(
+            action
+          )
+      )
+      .map(({ action }) => action);
+    expect({ sources: await sources(), recorded }).toMatchObject({
+      sources: [{ failures: failedLimit, poll_at: failedAt + 300_000 }],
+      recorded: ["connection.events.failed"],
+    });
   });
 
   it("wait out a pause of the connection without counting a failure", async () => {
@@ -974,6 +1028,36 @@ describe("connector events", () => {
     }).toMatchObject({
       sources: [{ failures: 0, poll_at: pausedAt + 600_000 }],
       askedWhilePaused: 0,
+    });
+  });
+
+  it("pause the connection for every caller when Graph rate limits a read, so a call on it waits without reaching Graph", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    instead = () =>
+      Response.json(
+        { error: { code: "TooManyRequests" } },
+        { status: 429, headers: { "retry-after": "300" } }
+      );
+    later();
+    await sync([listener(outlook)]);
+    const asked = graphPaths().length;
+    const whilePaused = await outcome(
+      callTool(outlook, "users.messages.list", { mailbox: invoices })
+    );
+    const askedWhilePaused = graphPaths().length - asked;
+    later(300_000);
+    await outcome(
+      callTool(outlook, "users.messages.list", { mailbox: invoices })
+    );
+    expect({
+      whilePaused,
+      askedWhilePaused,
+      askedAfterPause: graphPaths().length - asked,
+    }).toStrictEqual({
+      whilePaused: "connect.rate_limited",
+      askedWhilePaused: 0,
+      askedAfterPause: 1,
     });
   });
 
@@ -1271,7 +1355,7 @@ describe("connector events", () => {
       ids.map((id, at) =>
         env.DB.prepare(
           "INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at) VALUES (?, ?, 'connection', '{}', 0, 0, 0)"
-        ).bind(id, `settle-${at}`)
+        ).bind(id, JSON.stringify(["source", `settle-${at}`]))
       )
     );
     const done = ids.slice(0, 40);

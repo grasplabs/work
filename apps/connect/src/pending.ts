@@ -62,9 +62,9 @@ import { z } from "zod";
 
 import { recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
-import { nativeConnector } from "./bundled-connectors.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   connections,
   erasedPeople,
@@ -154,7 +154,8 @@ export const shownConnection = {
   serverKind: connections.serverKind,
   server: connections.server,
   // A URL-made connector's title, as its version's manifest says it, for
-  // a connection to it; a built-in's is the release's (`reachedName`).
+  // a connection to it; a built-in's is its manifest's, as `connectorFor`
+  // finds it (`reachedName`).
   // Every column names its table: `connectors` has a `server` and an `id`
   // too, which the subquery would otherwise read.
   connectorName: sql<
@@ -191,14 +192,16 @@ const shownValue = (value: Json): string | string[] => {
  * call; `unreadable` for an input that doesn't name them as the
  * platform's schema has them, which can't be confirmed.
  */
-export const heldFilesOf = (
+export const heldFilesOf = async (
+  env: Env,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
-): AttachmentEntry[] | "unreadable" | undefined => {
+): Promise<AttachmentEntry[] | "unreadable" | undefined> => {
   if (connection?.serverKind !== "native") {
     return undefined;
   }
-  const manifest = nativeConnector(connection.server)?.manifest;
+  const connector = await connectorFor(env, connection.server);
+  const manifest = connector?.manifest;
   if (
     manifest?.provider !== connection.provider ||
     !Object.hasOwn(manifest.actions, call.action) ||
@@ -217,18 +220,21 @@ export const heldFilesOf = (
 
 /**
  * The held call as its tool describes it: only a native connector's tool
- * does, in this release's manifest, which is ours and reviewed. The values
- * are the stored input's own, so the person reads what will run; whatever
- * a Composio server says of its tools is never shown as a description.
+ * does, in the manifest `connectorFor` finds, the release's for now, which
+ * is ours and reviewed. The values are the stored input's own, so the
+ * person reads what will run; whatever a Composio server says of its
+ * tools is never shown as a description.
  */
-export const descriptionOf = (
+export const descriptionOf = async (
+  env: Env,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
-): ActionDescription | undefined => {
+): Promise<ActionDescription | undefined> => {
   if (connection?.serverKind !== "native") {
     return undefined;
   }
-  const manifest = nativeConnector(connection.server)?.manifest;
+  const connector = await connectorFor(env, connection.server);
+  const manifest = connector?.manifest;
   if (
     manifest?.provider !== connection.provider ||
     !Object.hasOwn(manifest.actions, call.action)
@@ -245,7 +251,7 @@ export const descriptionOf = (
   }
   const held: Readonly<Record<string, Json | undefined>> = input;
   const shown = new Set(describe.fields.map((field) => field.input));
-  const files = heldFilesOf(call, connection);
+  const files = await heldFilesOf(env, call, connection);
   return {
     title: describe.title,
     fields: describe.fields.flatMap((field) => {
@@ -350,34 +356,51 @@ export const decidedCallOf = (row: Row): DecidedCall => {
  * What a connection reaches, as people know it: its connector's name for a
  * connection to a connector, else its provider's (`providerName`).
  */
-export const reachedName = (connection: NonNullable<ShownConnection>): string =>
-  (connection.serverKind === "connector"
-    ? nativeConnector(connection.server)?.manifest.title
-    : undefined) ??
-  connection.connectorName ??
-  providerName(connection);
+export const reachedName = async (
+  env: Env,
+  connection: NonNullable<ShownConnection>
+): Promise<string> => {
+  const connector =
+    connection.serverKind === "connector"
+      ? await connectorFor(env, connection.server)
+      : undefined;
+  return (
+    connector?.manifest.title ??
+    connection.connectorName ??
+    (await providerName(env, connection))
+  );
+};
 
 /** The connection's name for people: what it reaches, and its account. */
-export const nameOf = (connection: ShownConnection): string | null => {
+export const nameOf = async (
+  env: Env,
+  connection: ShownConnection
+): Promise<string | null> => {
   if (connection === null) {
     return null;
   }
-  const name = reachedName(connection);
+  const name = await reachedName(env, connection);
   return connection.accountName === null
     ? name
     : `${name} (${connection.accountName})`;
 };
 
-const summaryOf = ({
-  row,
-  connection,
-}: {
-  row: Row;
-  connection: ShownConnection;
-}): PendingAction => {
+const summaryOf = async (
+  env: Env,
+  {
+    row,
+    connection,
+  }: {
+    row: Row;
+    connection: ShownConnection;
+  }
+): Promise<PendingAction> => {
   const call = callOf(row);
-  const description = descriptionOf(call, connection);
-  const attachments = heldFilesOf(call, connection);
+  const [description, attachments, connectionName] = await Promise.all([
+    descriptionOf(env, call, connection),
+    heldFilesOf(env, call, connection),
+    nameOf(env, connection),
+  ]);
   const visits = visitsOf(row);
   return {
     id: row.id,
@@ -388,7 +411,7 @@ const summaryOf = ({
     permissionId: row.permissionId,
     ...(visits.length === 0 ? {} : { visits }),
     connectionId: row.connectionId,
-    connectionName: nameOf(connection),
+    connectionName,
     resource: row.resource,
     action: row.action,
     ...(description === undefined ? {} : { description }),
@@ -787,17 +810,18 @@ export const heldFor = async (
 
 /**
  * Takes the held action out of waiting, with its event, in one batch: only
- * while it is there, so it is taken at most once. Refused as not found
- * when a concurrent decision took it first.
+ * while it is there, so it is taken at most once. Whether it was: one a
+ * concurrent decision took first is left as that decision left it, and
+ * nothing is recorded of this one.
  */
-export const take = async (
+const decide = async (
   env: Env,
   person: ConnectionPerson,
   row: HeldAction,
   decision: Decision,
   via?: ChatPlatform
-): Promise<void> => {
-  const taken = await deleteWith(
+): Promise<boolean> =>
+  await deleteWith(
     env,
     row,
     decisionEvent(
@@ -811,6 +835,19 @@ export const take = async (
     ),
     decision === "decline" ? "declined" : undefined
   );
+
+/**
+ * A person's decision on the held action (`decide`): refused as not found,
+ * and recorded as refused, when a concurrent decision took it first.
+ */
+export const take = async (
+  env: Env,
+  person: ConnectionPerson,
+  row: HeldAction,
+  decision: Decision,
+  via?: ChatPlatform
+): Promise<void> => {
+  const taken = await decide(env, person, row, decision, via);
   if (!taken) {
     await auditRefusedDecision(
       env,
@@ -823,6 +860,51 @@ export const take = async (
     );
     throw connectErrors.create("connect.pending_not_found");
   }
+};
+
+/**
+ * Declines the held action `id` of `person`'s that nothing of core's
+ * waits on any more, as the person declines one (`decide`): whether this
+ * declined it. Core's `declineHeld` asks it for a step that was stopped,
+ * a hold core couldn't keep, and a press on a chat's card for a call no
+ * step holds (asked before an update: core refuses that press itself,
+ * `agent.held_asked_before_update`, and asks this with the ID the press
+ * named, approve or decline). One gone already was decided, with its
+ * event (its person pressed its card, its day ended, its connection was
+ * disconnected, an earlier try of this declined it): this records nothing
+ * of it. Another person's is refused and recorded under `person`, as
+ * `heldFor` refuses it. Core tells nobody what this answered, so a press
+ * learns nothing of whether an ID is held.
+ */
+export const declineUnwaited = async (
+  env: Env,
+  request: unknown
+): Promise<boolean> => {
+  const parsed = heldRequestSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const { person, id } = parsed.data;
+  const row = await drizzle(env.DB)
+    .select()
+    .from(pendingActions)
+    .where(eq(pendingActions.id, id))
+    .get();
+  if (row === undefined) {
+    return false;
+  }
+  if (row.onBehalfOf !== person.userId) {
+    await auditRefusedDecision(
+      env,
+      person,
+      "decline",
+      id,
+      "connect.pending_not_found",
+      row
+    );
+    throw connectErrors.create("connect.pending_not_found");
+  }
+  return await decide(env, person, row, "decline");
 };
 
 /** Whether the held action `row` has ended unconfirmed by `now`. */
@@ -916,7 +998,7 @@ export const listPendingActions = async (
     )
     .orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))
     .limit(listLimit);
-  return rows.map(summaryOf);
+  return await Promise.all(rows.map(async (row) => await summaryOf(env, row)));
 };
 
 /**
@@ -942,7 +1024,7 @@ export const pendingActionFor = async (
       )
     )
     .get();
-  return held === undefined ? null : summaryOf(held);
+  return held === undefined ? null : await summaryOf(env, held);
 };
 
 /**
@@ -1048,10 +1130,13 @@ const declineChunk = 100;
 
 /**
  * Declines every held action of one chat waiting for the person, as the
- * person declines one (`take`, each with its event): a chunk at a time,
+ * person declines one (`decide`, each with its event): a chunk at a time,
  * until none is left, so however many there are, none is missed and no
- * read is unbounded. One decided meanwhile is gone already, which is what
- * this wants. How many it declined.
+ * read is unbounded. One decided or dropped meanwhile (its person pressed
+ * its card, its day ended, its connection was disconnected, another sweep
+ * declined it) is gone already, which is what this wants: nobody was
+ * refused, so this records nothing of it, and doesn't count it.
+ * How many it declined.
  */
 export const declineChatActions = async (
   env: Env,
@@ -1081,14 +1166,9 @@ export const declineChatActions = async (
       return declined;
     }
     for (const row of rows) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
-        await take(env, person, row, "decline");
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
+      if (await decide(env, person, row, "decline")) {
         declined += 1;
-      } catch (error) {
-        if (connectErrors.codeOf(error) !== "connect.pending_not_found") {
-          throw error;
-        }
       }
     }
   }

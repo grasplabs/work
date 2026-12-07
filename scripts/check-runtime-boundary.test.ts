@@ -8,7 +8,8 @@ import { runtimeBoundaryViolations } from "./check-runtime-boundary.ts";
 
 // A small workspace (testdata/runtime-boundary) of the shape the check
 // reads: the runtime in its folders (app, workflow, connector, common),
-// the SDK and one connector. Each test copies it and changes one file.
+// the SDK, one connector, connect, whose Worker imports the connector's
+// error rules, and the SDK's value cases, which a browser runs. Each test copies it and changes one file.
 // What the connector entry reaches, the connector reaches too, through the
 // SDK.
 
@@ -38,6 +39,39 @@ describe(runtimeBoundaryViolations, () => {
 
   it("passes a workspace that keeps its boundaries", () => {
     expect(runtimeBoundaryViolations(fixture)).toStrictEqual([]);
+  });
+
+  it("refuses a package the SDK's value cases reach, which the browser would run unseen", () => {
+    expect(
+      violationsWith({
+        "packages/runtime/src/common/values.js":
+          'import { z } from "zod";\nexport const v = Object.freeze({ z });\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "browser-values",
+        chain: [
+          "packages/runtime/test/value-cases.js",
+          "packages/runtime/src/common/values.js",
+          "zod",
+        ],
+      },
+    ]);
+  });
+
+  it("refuses another workspace package the SDK's value cases reach", () => {
+    expect(
+      violationsWith({
+        "packages/runtime/test/value-cases.js":
+          'import { v } from "../src/common/values.js";\nimport { query } from "@grasp-os/sdk/server";\nexport const runValueCases = () => [v, query];\n',
+      })
+    ).toContainEqual({
+      rule: "browser-values",
+      chain: [
+        "packages/runtime/test/value-cases.js",
+        "packages/sdk/src/server.js",
+      ],
+    });
   });
 
   it("refuses App code the connector entry reaches through another module", () => {
@@ -175,6 +209,56 @@ describe(runtimeBoundaryViolations, () => {
         ],
       },
     ]);
+  });
+
+  it("refuses the SDK a connector's module connect's Worker imports runs, through its own file too", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/sample/src/errors.js":
+          'export { codes as sampleErrors } from "./codes.js";\n',
+        "packages/connectors/sample/src/codes.js":
+          'import { v } from "@grasp-os/sdk/connector";\nexport const codes = { v };\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "connect-connector-module",
+        chain: [
+          "apps/connect/src/reader.js",
+          "packages/connectors/sample/src/errors.js",
+          "packages/connectors/sample/src/codes.js",
+          "packages/sdk/src/connector.js",
+        ],
+      },
+    ]);
+  });
+
+  it("refuses an import() it can't follow in a connector's module connect's Worker imports", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/sample/src/errors.js":
+          "export const sampleErrors = { load: (name) => import(name) };\n",
+      })
+    ).toStrictEqual([
+      {
+        rule: "connect-connector-module",
+        chain: [
+          "apps/connect/src/reader.js",
+          "packages/connectors/sample/src/errors.js",
+          "import() of a computed value in packages/connectors/sample/src/errors.js",
+        ],
+      },
+    ]);
+  });
+
+  it("lets a type-only import of the SDK through in a connector's module connect's Worker imports", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/sample/src/errors.ts":
+          'import type { VendorErrors } from "@grasp-os/sdk/connector";\nexport const sampleErrors: VendorErrors = {};\n',
+        "packages/connectors/sample/src/errors.js":
+          'export * from "./errors.ts";\n',
+      })
+    ).toStrictEqual([]);
   });
 
   it.each([

@@ -1,6 +1,7 @@
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
 import { useApprovals } from "./approvals.tsx";
@@ -18,9 +19,12 @@ import type { SourceName } from "./sources.tsx";
 // answer holds for a moment (answer-pause.tsx), as the Inbox's next item
 // does.
 // The second press of a double click, meant for the card answered, never
-// grants a connection or approves packages the person never read.
+// grants a connection or approves packages the person never read. A hook,
+// called where the chat is (chat-body.tsx): what the person pressed, and
+// what core is still carrying out, stay there wherever the thread draws
+// the cards (in its last answer, or after it).
 
-export const WaitingForYou = ({
+export const useWaitingForYou = ({
   chatId,
   waits,
   running,
@@ -39,7 +43,7 @@ export const WaitingForYou = ({
   onConfirmed: () => void;
   /** Told once packages are approved. */
   onApproved: () => void;
-}) => {
+}): ReactNode => {
   const pause = useAnswersPause();
   const approvals = useApprovals({
     chatId,

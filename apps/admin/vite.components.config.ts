@@ -6,8 +6,16 @@ import { defineProject } from "vite-plus";
 import { damskoStyles } from "./vite.config.ts";
 
 export default defineProject({
-  plugins: [tanstackStart(), stylex(damskoStyles("serve")), react()],
+  // The components compiled as the admin's build compiles them, failing on
+  // anything the React Compiler can't compile (vite.config.ts).
+  plugins: [
+    tanstackStart(),
+    stylex(damskoStyles("serve")),
+    react({ compiler: { panicThreshold: "all_errors" } }),
+  ],
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     name: "admin-components",
     include: ["src/**/*.test.tsx"],
     // Every page stands in the frame, whose parts are Damsko's: the first

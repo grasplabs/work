@@ -41,6 +41,7 @@ import {
 } from "./brain-next-store-copy.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import {
   auditedDuring,
@@ -207,12 +208,12 @@ const bucketPutsFailingDuring = async (
   run: () => Promise<void>
 ): Promise<void> => {
   const objectEnv = await runInDurableObject(storeObject(), (instance) => {
-    const own: unknown = Reflect.get(instance, "env");
+    const own: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof own !== "object" || own === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...own,
       BRAIN_OBJECTS: {
         get: async (key: string) => await bucket.get(key),
@@ -229,7 +230,7 @@ const bucketPutsFailingDuring = async (
     await run();
   } finally {
     await runInDurableObject(storeObject(), (instance) => {
-      Reflect.set(instance, "env", objectEnv);
+      Reflect.set(objectIn(instance), "env", objectEnv);
     });
   }
 };
@@ -240,19 +241,30 @@ describe("who may ask whether something was erased", () => {
     const body = bodyOf({ kind: "person", id: crypto.randomUUID() });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
+      const [
+        brainReportSignature,
+        brainActionSignature,
+        bodySignature,
+        allLookupSignature,
+      ] = await Promise.all([
+        signatureOf(body, brainReportPurpose),
+        signatureOf(body, brainActionPurpose),
+        signatureOf(body),
+        signatureOf(
+          JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } })
+        ),
+      ]);
       const responses = await Promise.all([
         post(body),
         post(body, { signature: "0".repeat(64) }),
         post(body, { cookie: member.session }),
         // The admin's keys for the report and the actions sign no lookup.
-        post(body, { signature: await signatureOf(body, brainReportPurpose) }),
-        post(body, { signature: await signatureOf(body, brainActionPurpose) }),
-        post(body, { signature: await signatureOf(body), method: "GET" }),
+        post(body, { signature: brainReportSignature }),
+        post(body, { signature: brainActionSignature }),
+        post(body, { signature: bodySignature, method: "GET" }),
         // Signed, but asking for a list rather than naming one thing.
         post(JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } }), {
-          signature: await signatureOf(
-            JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } })
-          ),
+          signature: allLookupSignature,
         }),
       ]);
       statuses.push(...responses.map(({ status }) => status));

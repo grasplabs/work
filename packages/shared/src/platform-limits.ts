@@ -201,6 +201,14 @@ export const platformLimits = {
   codeModeWallMs: 30 * second,
   /** Host calls of one execution. */
   codeModeHostCalls: 100,
+  /**
+   * Characters of one host call's input, as its JSON text: an App's files
+   * in all (`authoringTotalCharacters`), as a write of all of them writes
+   * them, with room for what JSON escapes. Parsed, the most text this
+   * makes is about 33 MB held (a list of lists nested 600,000 deep), so a
+   * call can't exhaust the isolate.
+   */
+  codeModeInputCharacters: 1_200_000,
   /** One execution's result, logs, progress and error together. */
   codeModeOutputBytes: 64 * kib,
 

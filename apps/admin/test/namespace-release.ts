@@ -7,8 +7,12 @@
  */
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 
-import { buildRelease, putBlobs, recordImported } from "./releases.ts";
-import type { ReleaseSpec } from "./releases.ts";
+import {
+  buildRelease,
+  putBlobs,
+  recordImported,
+} from "../../deployer/test/releases.ts";
+import type { ReleaseSpec } from "../../deployer/test/releases.ts";
 
 /** The binding kinds Workers for Platforms documents for user Workers. */
 const documentedForUsers = new Set([
@@ -18,19 +22,20 @@ const documentedForUsers = new Set([
   "assets",
 ]);
 
+// Core binds its connect, as the real one does: through the gateway.
+const bindsConnect = (entry: WorkerEntry): WorkerEntry => ({
+  ...entry,
+  bindings: [
+    ...entry.bindings.filter(({ type }) => documentedForUsers.has(type)),
+    { type: "service", name: "CONNECT", service: "grasp-os-connect" },
+  ],
+});
+
 /** A release a client in the namespace runs, imported; `adjust` changes core. */
 export const namespaceRelease = async (
   spec: Partial<ReleaseSpec> = {},
   adjust: (core: WorkerEntry) => WorkerEntry = (core) => core
 ): Promise<ReleaseManifest> => {
-  // Core binds its connect, as the real one does: through the gateway.
-  const bindsConnect = (entry: WorkerEntry): WorkerEntry => ({
-    ...entry,
-    bindings: [
-      ...entry.bindings.filter(({ type }) => documentedForUsers.has(type)),
-      { type: "service", name: "CONNECT", service: "grasp-os-connect" },
-    ],
-  });
   const built = await buildRelease({
     notes: "feat(core): checked",
     crons: [],

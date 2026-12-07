@@ -2,9 +2,12 @@
  * The frontend's one stylesheet. Its look is Damsko's (packages/ui): its
  * base, the reset its components were drawn on, then its tokens under its
  * own names (--damsko-*), its modes (the root's `data-mode`, which
- * public/theme.js writes) and its fonts, served from this origin. Every
+ * src/theme.js writes) and its fonts, served from this origin. Every
  * component and page styles itself with StyleX on those tokens; what is
- * left here holds for every page.
+ * left here holds for every page. What is written here, and Damsko's
+ * sheets it imports, is what the page paints first: the build links it in
+ * index.html, and the rules StyleX generates come with the app
+ * (lean-parts.ts).
  */
 @import "@grasp-os/ui/styles/base.css";
 @import "@grasp-os/ui/styles/tokens.css";
@@ -79,4 +82,13 @@
 @page export {
   size: A4;
   margin: 16mm 16mm 18mm;
+}
+
+/*
+ * The sign-in page is night in either mode (frame/sign-in/sign-in.tsx).
+ * Until it draws, the page's ground is night too (theme.js's `data-night`),
+ * so a light theme never shows before it.
+ */
+:root[data-night] body:has(> #root:empty) {
+  background-color: var(--damsko-brand-night);
 }

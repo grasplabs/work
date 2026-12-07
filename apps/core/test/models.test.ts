@@ -17,7 +17,7 @@ import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
-import { fakeProviderFor } from "./model-provider.ts";
+import { countingEnv, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { answersRecorded } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -161,6 +161,36 @@ const auditedFor = async (
 /** A database or audit log that is down. */
 const refuse = (): never => {
   throw new Error("Unavailable");
+};
+
+/** The calls each cap test makes, one after another, as a person would. */
+const capCalls = async (providerEnv: Env, model: string) => {
+  const working = work();
+  const appId =
+    "context" in working && working.context.type === "app"
+      ? working.context.appId
+      : undefined;
+  const asked = [
+    { maxTokens: 500 },
+    {},
+    { maxTokens: 10_000_000 },
+    // An App's bound, as its admin approved it.
+    {
+      maxTokens: 2000,
+      binding: { app: appIdSchema.parse(appId), alias: "writer" },
+    },
+  ];
+  for (const ask of asked) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await models(providerEnv).call({
+      model,
+      input: "Write something.",
+      ...ask,
+      purpose: ask.maxTokens === 2000 ? "app.resource" : "chat.turn",
+      trigger: newPerson(),
+      work: working,
+    });
+  }
 };
 
 // A test waits up to 10 seconds for a call's audit events (`auditedFor`),
@@ -650,10 +680,8 @@ describe("model gateway", { timeout: 30_000 }, () => {
         trigger: newPerson(),
         work: work(),
       })
-      .then(
-        () => "admitted",
-        (error: unknown) => error
-      );
+      .then(() => "admitted")
+      .catch((error: unknown) => error);
     expect(told).toMatchObject({
       code: "model.rate_limited",
       details: { retryAfterSeconds: 60 },
@@ -686,10 +714,8 @@ describe("model gateway", { timeout: 30_000 }, () => {
         trigger: newPerson(),
         work: work(),
       })
-      .then(
-        () => "answered",
-        (error: unknown) => error
-      );
+      .then(() => "answered")
+      .catch((error: unknown) => error);
 
     expect({ told, requests: provider.requests.length }).toMatchObject({
       told: { code: "model.rate_limited", details: { retryAfterSeconds: 60 } },
@@ -799,36 +825,6 @@ describe("model gateway", { timeout: 30_000 }, () => {
       cleared.mockRestore();
     }
   });
-
-  /** The calls each cap test makes, one after another, as a person would. */
-  const capCalls = async (providerEnv: Env, model: string) => {
-    const working = work();
-    const appId =
-      "context" in working && working.context.type === "app"
-        ? working.context.appId
-        : undefined;
-    const asked = [
-      { maxTokens: 500 },
-      {},
-      { maxTokens: 10_000_000 },
-      // An App's bound, as its admin approved it.
-      {
-        maxTokens: 2000,
-        binding: { app: appIdSchema.parse(appId), alias: "writer" },
-      },
-    ];
-    for (const ask of asked) {
-      // oxlint-disable-next-line no-await-in-loop -- one after another
-      await models(providerEnv).call({
-        model,
-        input: "Write something.",
-        ...ask,
-        purpose: ask.maxTokens === 2000 ? "app.resource" : "chat.turn",
-        trigger: newPerson(),
-        work: working,
-      });
-    }
-  };
 
   // Each API names the cap its own way: Anthropic's messages `max_tokens`,
   // OpenAI's responses `max_output_tokens`, and Mistral's chat completions
@@ -1001,7 +997,7 @@ const firstWordsMs = async (
       messages: [{ role: "user", content: question, timestamp: Date.now() }],
     })
   );
-  let firstMs: number | undefined = undefined;
+  let firstMs: number | undefined;
   for await (const event of stream) {
     if (firstMs === undefined && event.type === "text_delta") {
       firstMs = performance.now() - started;
@@ -1871,41 +1867,6 @@ describe("model gateway for agents", () => {
     expect(firstMs).toBeLessThan(firstTokenBudgetMs);
   });
 });
-
-/**
- * `base` with what a request sends core's database and connect counted:
- * the statements reading the organization's settings, and each call to
- * connect, by its name.
- */
-const countingEnv = (base: Env) => {
-  const connectCalls: string[] = [];
-  const count = { settings: 0, connect: connectCalls };
-  const database = new Proxy(base.DB, {
-    get: (target, key): unknown => {
-      if (key === "prepare") {
-        return (query: string) => {
-          count.settings += query.includes("org_settings") ? 1 : 0;
-          return target.prepare(query);
-        };
-      }
-      const value: unknown = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  const connect = new Proxy(base.CONNECT, {
-    get: (target, key): unknown => {
-      const value: unknown = Reflect.get(target, key);
-      if (typeof value !== "function") {
-        return value;
-      }
-      return (...args: unknown[]): unknown => {
-        count.connect.push(String(key));
-        return Reflect.apply(value, target, args);
-      };
-    },
-  });
-  return { count, countedEnv: { ...base, DB: database, CONNECT: connect } };
-};
 
 describe("what a model request reads before it is sent", () => {
   beforeEach(makeWork);

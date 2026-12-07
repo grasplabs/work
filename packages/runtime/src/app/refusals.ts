@@ -20,9 +20,9 @@ export const fencingCodes: ReadonlySet<string> = new Set([
  * Whether a refusal means the person, or the build they run, no longer
  * gets the App's data: the client clears every cached result on one.
  * Every sign-in refusal does (`auth.*`): `auth.principal_changed` among
- * them, which core answers when the browser's session is someone else's
- * than the page's (its function route), so nothing held for the person
- * before stays.
+ * them, which core answers when the session is someone else's than the
+ * page's (a frame's call, a streaming call), so nothing held for the
+ * person before stays.
  */
 export const fences = (code: string): boolean =>
   fencingCodes.has(code) || code.startsWith("auth.");
@@ -40,7 +40,6 @@ export const nothingRanCodes: ReadonlySet<string> = new Set([
   "function.sandbox_unavailable",
   "mutation.concurrent_change",
   "query.concurrent_change",
-  "submission.superseded",
   // A preview whose build isn't kept yet: nothing reached the App's code.
   "page.build_slow",
 ]);
@@ -50,8 +49,9 @@ export const nothingRanCodes: ReadonlySet<string> = new Set([
  * App's own failures and the data's (`domain`: `data.conflict` and the
  * like), and its code going past what it may (`source`). Never one that
  * may have been answered before or without running it: a refusal of the
- * person, the request, the key (`submission.key_conflict`, answered while
- * the first call's receipt has no outcome yet; `submission.expired`), the
+ * person, the request, the key (`submission.key_conflict`, answered when
+ * other input under the key committed, even beside this call's own run;
+ * `submission.expired`), the
  * sandbox or the time it took (`contract`, `operational`, `authorization`),
  * nor an outcome unknown.
  */

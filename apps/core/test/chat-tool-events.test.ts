@@ -85,17 +85,21 @@ const line = ({ at: _at, ...event }: ChatToolEvent) => event;
 
 /** The code step whose calls these tests follow. */
 const stepCode = `export default async (self, env) => {
-  const files = await env.chat.files();
-  const workflows = await env.workflows.independent();
-  const found = await env.skills.select({ task: "the secret parental leave policy" });
+  const files = await env.chatFiles();
+  const workflows = await env.workflowsIndependent();
+  const found = await env.skillsSelect({ task: "the secret parental leave policy" });
   let refused = false;
   try {
-    await env.skills.read({ skill: { scope: "company", name: "not-there", version: 1 } });
+    await env.skillsRead({ skill: { scope: "company", name: "not-there", version: 1 } });
   } catch {
     refused = true;
   }
   return { files: files.length, workflows: workflows.length, hits: found.skills.length, refused };
 };`;
+
+/** The lines of `follower`'s code steps. */
+const codeLines = (tools: readonly ChatToolEvent[] = []) =>
+  tools.filter(({ callId }) => ofCode(callId));
 
 describe("a chat's tool lines", () => {
   it("show each call of a code step as it ends, under that step, with identifiers and counts and never what it read", async () => {
@@ -174,11 +178,11 @@ describe("a chat's tool lines", () => {
     await answering(
       ann,
       codeStep(
-        "export default async (self, env) => (await env.chat.files()).length;"
+        "export default async (self, env) => (await env.chatFiles()).length;"
       ),
       says("None."),
       codeStep(
-        "export default async (self, env) => (await env.workflows.independent()).length;"
+        "export default async (self, env) => (await env.workflowsIndependent()).length;"
       ),
       says("None either.")
     );
@@ -187,9 +191,6 @@ describe("a chat's tool lines", () => {
     await ann.chats.send(chat.id, { text: "Anything attached?", model });
     await answered(first);
     await ann.chats.send(chat.id, { text: "Any workflows?", model });
-    /** The lines of `follower`'s code steps. */
-    const codeLines = (tools: readonly ChatToolEvent[] = []) =>
-      tools.filter(({ callId }) => ofCode(callId));
     await vi.waitFor(
       () => {
         expect(codeLines(first.tools())).toHaveLength(2);

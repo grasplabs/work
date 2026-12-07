@@ -1,11 +1,17 @@
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
-import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { AccessFence } from "./access-fence.ts";
 import { clientError } from "./client-error.ts";
 import type { GraspError } from "./client-error.ts";
-import { keepMs, loading, show, wanted } from "./client-query-entry.ts";
+import { OptimisticLayers } from "./client-optimistic.ts";
+import {
+  keepMs,
+  loading,
+  queryKey,
+  show,
+  wanted,
+} from "./client-query-entry.ts";
 import type { QueryEntry } from "./client-query-entry.ts";
 import {
   QueryFollower,
@@ -27,6 +33,8 @@ export class QueryCache {
   readonly #queries = new Map<string, QueryEntry>();
   readonly #follower: QueryFollower;
   readonly #reader: QueryReader;
+  /** The optimistic updates of mutations in flight, over every query. */
+  readonly layers = new OptimisticLayers(this.#queries);
 
   constructor(transport: ClientTransport, fence: AccessFence) {
     this.#follower = new QueryFollower(transport, fence, {
@@ -60,7 +68,7 @@ export class QueryCache {
         maxBytes: functionRequestMaxBytes,
       });
     }
-    const key = canonicalJson([read.name, input]);
+    const key = queryKey(read.name, input);
     const known = this.#queries.get(key);
     if (known !== undefined) {
       return known;
@@ -71,6 +79,8 @@ export class QueryCache {
       input,
       request,
       snapshot: loading,
+      view: loading,
+      layers: this.layers,
       listeners: new Set(),
       interest: 0,
       live: undefined,
@@ -157,6 +167,8 @@ export class QueryCache {
 
   /** The queries part of a fence (`AccessFence.fence`). */
   fence(refusal: GraspError): void {
+    // Nothing guessed outlives the access it was guessed under.
+    this.layers.clear();
     for (const entry of this.#queries.values()) {
       unfollow(entry);
       entry.reading?.stop.abort();

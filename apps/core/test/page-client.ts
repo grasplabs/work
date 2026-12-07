@@ -2,12 +2,6 @@ import type { FunctionReference, ReferenceKind } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import type { GraspError } from "@grasp-os/runtime/page";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -24,13 +18,12 @@ import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import type { apiOf } from "./notes-client-app.ts";
 import { notesFiles as files } from "./notes-client-app.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import { openRpc, signedInApi } from "./sign-in.ts";
 
 // What the session client's tests share (page-client*.test.ts): a Notes
-// App's page opened, the page's transport to core's real
-// function route and connection, and how a test reads what a live query
-// shows or what a raw subscription was pushed.
+// App's page opened, the page's transport to core over its real
+// connection, and how a test reads what a live query shows or what a raw
+// subscription was pushed.
 
 /**
  * The IdP the running file signs its people in through. A worker
@@ -88,67 +81,172 @@ export type Pages = Opened["pages"];
 
 /**
  * What the page does with a call the frame sends (apps/web's
- * page-host.ts): posts it to core's function route under the page's
- * lease, naming the person it was opened for, answers core's answer, and
- * rejects a refusal with its code; and
- * follows a query over its connection to core (`watchQuery`), the
- * callback's disposal telling the client core let go of it.
+ * page-host.ts): sends it over the frame's way to its App on the page's
+ * connection, opened with the page's lease, answers core's answer, and
+ * rejects a refusal with its code; and follows a query over that same
+ * frame (`watchQuery`), as the page's frame does, the callback's disposal
+ * telling the client core let go of it. A call whose connection broke
+ * under it rejects with no code, as an answer lost; given `connectAgain`,
+ * the next call goes over the connection it makes, as the page connects
+ * again with the browser's cookie (apps/web core-connection.ts), and so
+ * does every query followed from then on.
  */
 export const pageTransport = (
-  {
-    app,
-    lease,
-    cookie,
-    userId,
-  }: Pick<Opened, "app" | "lease" | "cookie" | "userId">,
-  pages: Pages
-): ClientTransport => ({
-  watch: async (request, onSnapshot, onLost) => {
-    const callback = Object.assign(
-      (push: unknown): void => {
-        onSnapshot(push);
+  { app, lease }: Pick<Opened, "app" | "lease">,
+  pages: Pages,
+  connectAgain?: () => Promise<{ readonly pages: Pages }>
+): ClientTransport => {
+  let connection = pages;
+  let broken = false;
+  // The frame's one way to its App on the connection, as the page holds it.
+  let frame: ReturnType<Pages["frame"]> | undefined;
+  return {
+    watch: async (request, onSnapshot, onLost) => {
+      // What the page answers core with: a test's network may answer
+      // only once it delivered the push (`slowNetwork`), as a frame does.
+      const callback = Object.assign(
+        (push: unknown): unknown => onSnapshot(push),
+        { [Symbol.dispose]: onLost }
+      );
+      frame ??= connection.frame(app, lease);
+      const subscription = await frame.watchQuery(request, callback);
+      return {
+        release: () => {
+          // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
+          void subscription.release().catch(() => {
+            // Gone with the connection.
+          });
+        },
+      };
+    },
+    call: async (request) => {
+      if (broken && connectAgain !== undefined) {
+        broken = false;
+        ({ pages: connection } = await connectAgain());
+        frame = undefined;
+      }
+      frame ??= connection.frame(app, lease);
+      try {
+        return await frame.call(request);
+      } catch (error) {
+        // Cap'n Web fails a call whose connection broke with no code.
+        const code: unknown =
+          typeof error === "object" && error !== null
+            ? Reflect.get(error, "code")
+            : undefined;
+        broken ||= typeof code !== "string";
+        throw error;
+      }
+    },
+  };
+};
+
+/**
+ * The page's network, which holds core's pushes or answers while asked
+ * to, and delivers them when told; and lets go of a subscription as a
+ * lost connection does. A held push is taken, as core hears, only once
+ * it is delivered, as the frame takes it.
+ */
+export const slowNetwork = (transport: ClientTransport) => {
+  const pushes: { deliver: () => void; lose: () => void }[] = [];
+  const answers: (() => void)[] = [];
+  const requests: (() => void)[] = [];
+  const losses: (() => void)[] = [];
+  const holding = { pushes: false, answers: false, requests: false };
+  let calls = 0;
+  return {
+    transport: {
+      call: async (request: string) => {
+        calls += 1;
+        if (holding.requests) {
+          const { promise, resolve } = Promise.withResolvers<null>();
+          requests.push(() => {
+            resolve(null);
+          });
+          await promise;
+        }
+        const answer = await transport.call(request);
+        if (holding.answers) {
+          const { promise, resolve } = Promise.withResolvers<null>();
+          answers.push(() => {
+            resolve(null);
+          });
+          await promise;
+        }
+        return answer;
       },
-      { [Symbol.dispose]: onLost }
-    );
-    const subscription = await pages
-      .frame(app, lease)
-      .watchQuery(request, callback);
-    return {
-      release: () => {
-        // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
-        void subscription.release().catch(() => {
-          // Gone with the connection.
-        });
+      watch: async (request, onSnapshot, onLost) => {
+        const handle = await transport.watch(
+          request,
+          async (push) => {
+            if (!holding.pushes) {
+              onSnapshot(push);
+              return;
+            }
+            const taken = Promise.withResolvers<null>();
+            pushes.push({
+              deliver: () => {
+                onSnapshot(push);
+                taken.resolve(null);
+              },
+              lose: () => {
+                taken.reject(new Error("The connection was reset."));
+              },
+            });
+            await taken.promise;
+          },
+          onLost
+        );
+        losses.push(onLost);
+        return handle;
       },
-    };
-  },
-  call: async (request) => {
-    const response = await routed(`${appFunctionPath}/${app}`, {
-      method: "POST",
-      headers: {
-        origin: clientOrigin,
-        "content-type": "application/json",
-        cookie,
-        [pageLeaseHeader]: lease,
-        [pagePersonHeader]: userId,
-      },
-      body: request,
-    });
-    const answer: unknown = await response.json();
-    if (response.ok) {
-      return answer;
-    }
-    const payload = errorPayloadSchema.parse(answer);
-    // As the page does: of a refusal's details, how long to wait.
-    const retryAfterMs = payload.details?.retryAfterMs;
-    throw Object.assign(new Error(payload.message), {
-      code: payload.code,
-      ...(typeof retryAfterMs === "number"
-        ? { details: { retryAfterMs } }
-        : {}),
-    });
-  },
-});
+    } satisfies ClientTransport,
+    holdPushes: () => {
+      holding.pushes = true;
+    },
+    heldPushes: () => pushes.length,
+    releasePushes: () => {
+      holding.pushes = false;
+      for (const { deliver } of pushes.splice(0)) {
+        deliver();
+      }
+    },
+    /** Delivers the oldest push held, and goes on holding the rest. */
+    releaseOldestPush: () => {
+      pushes.shift()?.deliver();
+    },
+    /** Drops what it holds and lets go of every subscription. */
+    loseConnection: () => {
+      holding.pushes = false;
+      for (const { lose } of pushes.splice(0)) {
+        lose();
+      }
+      for (const lost of losses.splice(0)) {
+        lost();
+      }
+    },
+    holdAnswers: () => {
+      holding.answers = true;
+    },
+    /** Holds each call on its way to core, until let go. */
+    holdRequests: () => {
+      holding.requests = true;
+    },
+    heldRequests: () => requests.length,
+    /** How many calls the page made. */
+    calls: () => calls,
+    /** Lets the newest held call go on to core. */
+    releaseNewestRequest: () => {
+      requests.pop()?.();
+    },
+    heldAnswers: () => answers.length,
+    /** Delivers the held answer at `index`, in the order they came. */
+    releaseAnswer: (index: number) => {
+      const [deliver] = answers.splice(index, 1);
+      deliver?.();
+    },
+  };
+};
 
 /** The network between page and core, which can drop answers on the way back. */
 const network = (transport: ClientTransport) => {
@@ -197,7 +295,12 @@ export const clientFor = (
         userId: opened.admin.userId,
       }
     : opened;
-  const net = network(pageTransport(seat, pages));
+  const net = network(
+    pageTransport(seat, pages, async () => {
+      const { core } = await openRpc(seat.cookie);
+      return { pages: core.authenticate().pages };
+    })
+  );
   return { client: new GraspClient(net.transport), net };
 };
 
@@ -212,7 +315,8 @@ export const titles = async (
 
 /**
  * What a component reading a query sees, as `useQuery` subscribes:
- * the shared entry's snapshot, as it is now.
+ * the shared entry's view (core's result, with any optimistic update on
+ * top), as it is now, and every view it was told of (`seen`).
  */
 export const reading = (
   client: GraspClient,
@@ -223,15 +327,22 @@ export const reading = (
   const entry = internals.entry(reference, args);
   // Every failure it showed, however briefly.
   const failures: GraspError[] = [];
+  const seen: unknown[] = [];
   const stop = internals.subscribe(entry, () => {
     // `useSyncExternalStore` reads the snapshot again; the test reads it
     // when it looks.
-    const { error } = entry.snapshot;
+    const { error } = entry.view;
     if (error !== undefined) {
       failures.push(error);
     }
+    seen.push(entry.view.value);
   });
-  return { stop, now: () => entry.snapshot, failures: () => failures };
+  return {
+    stop,
+    now: () => entry.view,
+    failures: () => failures,
+    seen: () => seen,
+  };
 };
 
 /**
@@ -254,6 +365,7 @@ export const until = async (done: () => boolean): Promise<void> => {
  */
 export const countingTransport = (transport: ClientTransport) => {
   let follows = 0;
+  let losses = 0;
   let gate: Promise<unknown> | undefined;
   return {
     transport: {
@@ -262,12 +374,21 @@ export const countingTransport = (transport: ClientTransport) => {
         await gate;
         return answer;
       },
-      watch: async (...args: Parameters<ClientTransport["watch"]>) => {
+      watch: async (
+        request: Parameters<ClientTransport["watch"]>[0],
+        onSnapshot: Parameters<ClientTransport["watch"]>[1],
+        onLost: Parameters<ClientTransport["watch"]>[2]
+      ) => {
         follows += 1;
-        return await transport.watch(...args);
+        return await transport.watch(request, onSnapshot, () => {
+          losses += 1;
+          onLost();
+        });
       },
     } satisfies ClientTransport,
     follows: () => follows,
+    /** How often a follow was lost: as the page heard it. */
+    losses: () => losses,
     /** Holds every answer until the function it answers is called. */
     hold: () => {
       const { promise, resolve } = Promise.withResolvers<null>();

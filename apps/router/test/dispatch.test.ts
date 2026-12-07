@@ -43,7 +43,7 @@ const secretOf = async (clientId: string, generation: number) =>
 
 const raw = [
   "From: Ben <ben@acme.test>",
-  "To: invoices@acme.wfp.test",
+  "To: acme+invoices@joingrasp.email",
   "Subject: Invoice INV-7",
   "",
   "Please pay by Friday.",
@@ -268,10 +268,18 @@ describe("the router on Workers for Platforms", () => {
     });
   });
 
-  it("routes nowhere for an entry that names both a script and an origin, neither, or no script's name", async () => {
+  it("routes nowhere, and never over the internet, for an entry that names no script, an origin, or no script's name", async () => {
+    const internet = vi.spyOn(globalThis, "fetch");
     const refused = [
+      {
+        clientId: "acme",
+        coreUrl: "https://grasp-os-core.acme.workers.dev",
+        generation: 3,
+      },
       { ...acme, coreUrl: "https://grasp-os-core.acme.workers.dev" },
       { clientId: "acme", generation: 3 },
+      { ...acme, clientId: "a:b" },
+      { ...acme, generation: -1 },
       { ...acme, script: "Grasp-Core" },
       { ...acme, script: "grasp core" },
       { ...acme, script: "-grasp-core" },
@@ -296,7 +304,8 @@ describe("the router on Workers for Platforms", () => {
     expect({
       statuses: new Set(statuses),
       asked: namespace.asked,
-    }).toStrictEqual({ statuses: new Set([404]), asked: [] });
+      internet: internet.mock.calls.length,
+    }).toStrictEqual({ statuses: new Set([404]), asked: [], internet: 0 });
   });
 
   it("never lets a public request reach a client's mail ingress", async () => {
@@ -313,12 +322,12 @@ describe("the router on Workers for Platforms", () => {
     }).toStrictEqual({ status: 404, asked: [] });
   });
 
-  it("hands mail to the script of the client whose hostname is the recipient's domain, signed for exactly its bytes and recipient", async () => {
-    await mapHost("acme-mail.wfp.test", acme);
-    await mapHost("beta-mail.wfp.test", beta);
+  it("hands mail to the script of the client whose inbox the recipient is, signed for exactly its bytes and recipient", async () => {
+    await mapHost("acme-mail.joingrasp.app", acme);
+    await mapHost("beta-mail.joingrasp.app", beta);
     namespace.answerWith(() => new Response(null, { status: 202 }));
 
-    const disposition = await deliver("Invoices@ACME-mail.wfp.test");
+    const disposition = await deliver("ACME-mail+Invoices@joingrasp.email");
 
     const [sent] = namespace.received;
     const bytes = new TextEncoder().encode(raw);
@@ -345,12 +354,12 @@ describe("the router on Workers for Platforms", () => {
       dispatched: [
         {
           script: "grasp-core-acme",
-          url: `https://acme-mail.wfp.test${mailIngressPath}`,
+          url: `https://acme-mail.joingrasp.app${mailIngressPath}`,
           body: raw,
         },
       ],
       mail: {
-        to: "Invoices@ACME-mail.wfp.test",
+        to: "ACME-mail+Invoices@joingrasp.email",
         from: "bounces@acme.test",
         sha256: await sha256HexOfBytes(bytes),
         size: bytes.byteLength,
@@ -362,8 +371,8 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("keeps what core does with a message: a bounce with its reason, a failure for now, or a script gone, never another client", async () => {
-    await mapHost("kept.wfp.test", acme);
-    await mapHost("gone-mail.wfp.test", {
+    await mapHost("kept.joingrasp.app", acme);
+    await mapHost("gone-mail.joingrasp.app", {
       clientId: "gone",
       script: "grasp-core-gone",
       generation: 1,
@@ -372,17 +381,17 @@ describe("the router on Workers for Platforms", () => {
     namespace.answerWith(() =>
       Response.json({ reason: "No such address." }, { status: 422 })
     );
-    const bounced = await deliver("nobody@kept.wfp.test");
+    const bounced = await deliver("kept+nobody@joingrasp.email");
     namespace.answerWith(() => new Response("no", { status: 503 }));
-    const failedForNow = await deliver("invoices@kept.wfp.test").then(
-      () => "taken",
-      (error: unknown) => (error instanceof Error ? error.message : "thrown")
-    );
-    const gone = await deliver("invoices@gone-mail.wfp.test").then(
-      () => "taken",
-      () => "thrown"
-    );
-    const unknown = await deliver("invoices@nobody.wfp.test");
+    const failedForNow = await deliver("kept+invoices@joingrasp.email")
+      .then(() => "taken")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "thrown"
+      );
+    const gone = await deliver("gone-mail+invoices@joingrasp.email")
+      .then(() => "taken")
+      .catch(() => "thrown");
+    const unknown = await deliver("nobody-mail+invoices@joingrasp.email");
 
     expect({
       bounced,

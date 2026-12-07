@@ -231,6 +231,8 @@ export const everyOperator = () => ({
               $expr: "args.lines.map((line) => line.total * 2)",
             },
             missing: { $expr: "args.note ?? 'none'" },
+            // A field named like a built-in's method, after a `?.`.
+            guarded: { $expr: "args.lines?.at(0)?.values ?? 'none'" },
             known: { $expr: "!args.unknown || args.count < 0" },
             body: { $expr: "JSON.stringify({ lines: args.lines })" },
             parsed: { $expr: "JSON.parse(args.who).first ?? args.who" },

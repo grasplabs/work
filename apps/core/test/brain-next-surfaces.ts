@@ -68,6 +68,7 @@ import {
   enqueueWork,
   workAttemptsMax,
 } from "@grasp-os/brain-next/work";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import {
   chatIdSchema,
   permissionIdSchema,
@@ -80,6 +81,7 @@ import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { DurableObject, env } from "cloudflare:workers";
+import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
@@ -102,8 +104,8 @@ import * as codeRecall from "../src/brain-recall.ts";
 import * as brainSkills from "../src/brain-skills.ts";
 import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
 import { producersOf } from "../src/brain-sources.ts";
+import { BrainStore } from "../src/brain-store.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { BrainStore } from "../src/index.ts";
 import * as instructionFiles from "../src/instruction-files.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import * as skillShares from "../src/skill-shares.ts";
@@ -1077,6 +1079,26 @@ const markedWork = defineWork({
   },
 });
 
+/**
+ * Every item of `markedWork` taken out of the shared store's queue once
+ * the test that put one there ends: its handler always fails, so an item
+ * left behind would come back to the queue a day after it was parked, and
+ * be waiting for the next test's ticks.
+ */
+const markedGoneAtEnd = (): void => {
+  onTestFinished(async () => {
+    await runInDurableObject(
+      inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
+      (_store, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM work_items WHERE kind = ?",
+          markedWork.kind
+        );
+      }
+    );
+  });
+};
+
 /** The queue's own time for the probes: only forward, a day a tick. */
 const queueClock = { at: Date.now() };
 const nextDay = (): Date => {
@@ -1094,6 +1116,7 @@ const workMarked = async (
   tick: (at: Date) => Promise<unknown>,
   name: string
 ): Promise<Answer[]> => {
+  markedGoneAtEnd();
   await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
     (_store, state) => {
@@ -1168,8 +1191,9 @@ const leakyEmbedders = (markers: readonly string[]): Embedders => ({
  * of which works the whole store's queue, embedding's backlog with it,
  * and the harness runs every probe in every pass.
  */
-const parkMarked = async (markers: readonly string[]): Promise<number> =>
-  await runInDurableObject(
+const parkMarked = async (markers: readonly string[]): Promise<number> => {
+  markedGoneAtEnd();
+  return await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
     (_store, state) => {
       const key = `probe-${crypto.randomUUID()}`;
@@ -1191,6 +1215,7 @@ const parkMarked = async (markers: readonly string[]): Promise<number> =>
         .one().id;
     }
   );
+};
 
 /**
  * A marked item parked, then every way to put an item back: that item,
@@ -2324,6 +2349,107 @@ const groupedAdds = async (
   ];
 };
 
+const record = async (name: string, steps: unknown, about?: Answer["about"]) =>
+  await answer(
+    name,
+    async () => {
+      await coreBrain.recordEvents(env, unchecked(steps));
+    },
+    about
+  );
+
+const codeRecallAnswer = async (name: string, input: unknown) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return coreBrain.codeRecallOf(input);
+  });
+
+const instructionFileAnswer = async (name: string, input: unknown) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return coreBrain.instructionFileOf(input);
+  });
+
+const eraseOwnGroupAs = async (
+  name: string,
+  erased: Parameters<typeof coreBrain.eraseOwnGroup>[1]
+) => await answer(name, async () => await coreBrain.eraseOwnGroup(env, erased));
+
+const erasePersonAs = async (
+  name: string,
+  personId: string,
+  about?: Answer["about"],
+  reason: unknown = "person_erased"
+) =>
+  await answer(
+    name,
+    async () => {
+      await coreBrain.erasePerson(env, {
+        personId,
+        reason: unchecked(reason),
+      });
+    },
+    about
+  );
+
+const erasePersonSharedAs = async (name: string, erased: unknown) =>
+  await answer(name, async () => {
+    await coreBrain.erasePersonShared(env, unchecked(erased));
+  });
+
+const eraseWriterAs = async (name: string, erased: unknown) =>
+  await answer(
+    name,
+    async () => await coreBrain.eraseWriter(env, unchecked(erased))
+  );
+
+const addShippedSkillAs = async (name: string, added: unknown) =>
+  await answer(
+    name,
+    async () => await coreBrain.addShippedSkill(env, unchecked(added))
+  );
+
+const lookUpErasureForStaff = async (
+  name: string,
+  key: unknown,
+  about?: Answer["about"]
+) =>
+  await answer(
+    name,
+    async () =>
+      await coreBrain.brainErasureForStaff(
+        { ...env, BRAIN_STORE: sharedOnly() },
+        unchecked(key)
+      ),
+    about
+  );
+
+const removeOwnSourcesAs = async (
+  name: string,
+  removed: unknown,
+  about?: Answer["about"]
+) =>
+  await answer(
+    name,
+    async () => {
+      await coreBrain.removeOwnSources(env, unchecked(removed));
+    },
+    about
+  );
+
+const removeSharedSourcesAs = async (
+  name: string,
+  removed: unknown,
+  about?: Answer["about"]
+) =>
+  await answer(
+    name,
+    async () => {
+      await coreBrain.removeSharedSources(env, unchecked(removed));
+    },
+    about
+  );
+
 /** One probe per export of core's brain-next.ts. */
 export const coreProbes = {
   addSource: async ({ markers, hiddenVersions }) => {
@@ -3064,54 +3190,50 @@ export const coreProbes = {
   // Pure: a request as code sends it, read; what is refused holds the
   // markers, and is refused alike.
   codeRecallOf: async ({ markers, sharedWord }) => {
-    const of = async (name: string, input: unknown) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return coreBrain.codeRecallOf(input);
-      });
     const hidden = markers.join(" ");
     return [
-      await of("a request", {
+      await codeRecallAnswer("a request", {
         question: sharedWord,
         budget: { tokens: 1 },
         asOf: "2026-03-14T23:59:59.999+01:00",
       }),
-      await of("a reader of the markers", {
+      await codeRecallAnswer("a reader of the markers", {
         question: hidden,
         budget: { tokens: 1 },
         reader: hidden,
       }),
-      await of("a moment of the markers", {
+      await codeRecallAnswer("a moment of the markers", {
         question: hidden,
         budget: { tokens: 1 },
         asOf: hidden,
       }),
-      await of("no tokens", { question: hidden, budget: { tokens: 0 } }),
+      await codeRecallAnswer("no tokens", {
+        question: hidden,
+        budget: { tokens: 0 },
+      }),
     ];
   },
-  instructionFileOf: async ({ markers }) => {
-    const of = async (name: string, input: unknown) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return coreBrain.instructionFileOf(input);
-      });
-    return [
-      await of("someone else's", unwrittenFile()),
-      await of("an id of the markers and control characters", {
-        scope: "person",
-        personId: `${markers.join("\n")}\u0000`,
-      }),
-      await of("an id of the markers with half a surrogate pair", {
+  instructionFileOf: async ({ markers }) => [
+    await instructionFileAnswer("someone else's", unwrittenFile()),
+    await instructionFileAnswer("an id of the markers and control characters", {
+      scope: "person",
+      personId: `${markers.join("\n")}\u0000`,
+    }),
+    await instructionFileAnswer(
+      "an id of the markers with half a surrogate pair",
+      {
         scope: "app",
         appId: `${markers.join("")}\uD800`,
-      }),
-      await of("an unknown scope", { scope: markers.join("") }),
-      await of("a company file named by the markers", {
-        scope: "company",
-        name: markers.join(""),
-      }),
-    ];
-  },
+      }
+    ),
+    await instructionFileAnswer("an unknown scope", {
+      scope: markers.join(""),
+    }),
+    await instructionFileAnswer("a company file named by the markers", {
+      scope: "company",
+      name: markers.join(""),
+    }),
+  ],
   // Reads as the member it is given, refused once they no longer are one,
   // and with the App it is told they build, on its caller's word
   // (instruction-files.ts); which agent's file is the caller's to pick
@@ -3362,41 +3484,33 @@ export const coreProbes = {
       readers: { kind: "owner", personId },
       group,
     });
-    const erase = async (
-      name: string,
-      erased: Parameters<typeof coreBrain.eraseOwnGroup>[1]
-    ) =>
-      await answer(
-        name,
-        async () => await coreBrain.eraseOwnGroup(env, erased)
-      );
     return [
-      await erase("someone's marked group", {
+      await eraseOwnGroupAs("someone's marked group", {
         personId,
         group,
         reason: "deleted",
       }),
-      await erase("the same erasure again", {
+      await eraseOwnGroupAs("the same erasure again", {
         personId,
         group,
         reason: "deleted",
       }),
-      await erase("a group no one added in", {
+      await eraseOwnGroupAs("a group no one added in", {
         personId,
         group: { producer: "capture", id: `connection-${crypto.randomUUID()}` },
         reason: "deleted",
       }),
-      await erase("a group named by the markers", {
+      await eraseOwnGroupAs("a group named by the markers", {
         personId,
         group: unchecked({ producer: "capture", id: markers.join("") }),
         reason: "deleted",
       }),
-      await erase("a person named by the markers", {
+      await eraseOwnGroupAs("a person named by the markers", {
         personId: unchecked(markers.join("\n")),
         group,
         reason: "deleted",
       }),
-      await erase("a reason named by the markers", {
+      await eraseOwnGroupAs("a reason named by the markers", {
         personId,
         group,
         reason: unchecked(markers.join(" ")),
@@ -3411,22 +3525,6 @@ export const coreProbes = {
     }),
   ],
   erasePerson: async ({ markers }) => {
-    const erase = async (
-      name: string,
-      personId: string,
-      about?: Answer["about"],
-      reason: unknown = "person_erased"
-    ) =>
-      await answer(
-        name,
-        async () => {
-          await coreBrain.erasePerson(env, {
-            personId,
-            reason: unchecked(reason),
-          });
-        },
-        about
-      );
     const holder = stranger();
     await coreBrain.addSource(env, {
       source: missingSource(),
@@ -3435,23 +3533,23 @@ export const coreProbes = {
       readers: { kind: "owner", personId: holder },
     });
     return [
-      await erase(
+      await erasePersonAs(
         "someone with nothing",
         await erasedBefore(stranger()),
         "nothing"
       ),
-      await erase(
+      await erasePersonAs(
         "someone with marked sources",
         await erasedBefore(holder),
         "hidden"
       ),
-      await erase("the same erasure again", holder, "hidden"),
-      await erase("no person", ""),
-      await erase(
+      await erasePersonAs("the same erasure again", holder, "hidden"),
+      await erasePersonAs("no person", ""),
+      await erasePersonAs(
         "a person named by the markers, too long",
         markers.join("").repeat(300)
       ),
-      await erase(
+      await erasePersonAs(
         "a reason named by the markers",
         stranger(),
         undefined,
@@ -3462,10 +3560,6 @@ export const coreProbes = {
   // No reader: core names the person and the address their sign-in
   // verified. It answers nothing, alike whatever the Brain held of them.
   erasePersonShared: async ({ markers }) => {
-    const erase = async (name: string, erased: unknown) =>
-      await answer(name, async () => {
-        await coreBrain.erasePersonShared(env, unchecked(erased));
-      });
     const personId = stranger();
     const email = `${stranger()}@example.test`;
     await store().addMemories({
@@ -3490,21 +3584,24 @@ export const coreProbes = {
       ],
     });
     return [
-      await erase("a person with marked memories", { personId, email }),
-      await erase("the same erasure again", { personId, email }),
-      await erase("a person with nothing", {
+      await erasePersonSharedAs("a person with marked memories", {
+        personId,
+        email,
+      }),
+      await erasePersonSharedAs("the same erasure again", { personId, email }),
+      await erasePersonSharedAs("a person with nothing", {
         personId: stranger(),
         email: null,
       }),
-      await erase("an address named by the markers", {
+      await erasePersonSharedAs("an address named by the markers", {
         personId: stranger(),
         email: `${markers.join("")}@example.test`,
       }),
-      await erase("no address, named by the markers", {
+      await erasePersonSharedAs("no address, named by the markers", {
         personId: stranger(),
         email: markers.join(" "),
       }),
-      await erase("a person named by the markers, too long", {
+      await erasePersonSharedAs("a person named by the markers, too long", {
         personId: markers.join("").repeat(300),
         email: null,
       }),
@@ -3528,33 +3625,28 @@ export const coreProbes = {
         },
       ],
     });
-    const erase = async (name: string, erased: unknown) =>
-      await answer(
-        name,
-        async () => await coreBrain.eraseWriter(env, unchecked(erased))
-      );
     return [
-      await erase("a writer with marked memories", {
+      await eraseWriterAs("a writer with marked memories", {
         writer,
         reason: "deleted",
         change: "reset",
       }),
-      await erase("the same erasure again", {
+      await eraseWriterAs("the same erasure again", {
         writer,
         reason: "deleted",
         change: "reset",
       }),
-      await erase("a change named by the markers", {
+      await eraseWriterAs("a change named by the markers", {
         writer,
         reason: "deleted",
         change: markers.join(" "),
       }),
-      await erase("a writer named by the markers, too long", {
+      await eraseWriterAs("a writer named by the markers, too long", {
         writer: markers.join("").repeat(300),
         reason: "deleted",
         change: "reset",
       }),
-      await erase("a reason named by the markers", {
+      await eraseWriterAs("a reason named by the markers", {
         writer,
         reason: markers.join(" "),
         change: "reset",
@@ -3824,48 +3916,43 @@ export const coreProbes = {
   // them would be the company's to read.
   addShippedSkill: async ({ markers }) => {
     const text = markedText(markers);
-    const add = async (name: string, added: unknown) =>
-      await answer(
-        name,
-        async () => await coreBrain.addShippedSkill(env, unchecked(added))
-      );
     const expense = shippedSkills.find(
       ({ name }) => name === "file-an-expense"
     );
     const named = (name: string) =>
       `---\nname: ${name}\ndescription: ${text}\n---\n${text}`;
     return [
-      await add("the release's own", {
+      await addShippedSkillAs("the release's own", {
         name: "file-an-expense",
         change: crypto.randomUUID(),
         text: expense?.text,
       }),
-      await add("text with no card", {
+      await addShippedSkillAs("text with no card", {
         name: "file-an-expense",
         change: crypto.randomUUID(),
         text,
       }),
-      await add("a card of another name", {
+      await addShippedSkillAs("a card of another name", {
         name: "file-an-expense",
         change: crypto.randomUUID(),
         text: named("close-the-month"),
       }),
-      await add("a name the release doesn't ship", {
+      await addShippedSkillAs("a name the release doesn't ship", {
         name: "unwritten",
         change: crypto.randomUUID(),
         text: named("unwritten"),
       }),
-      await add("too much text", {
+      await addShippedSkillAs("too much text", {
         name: "file-an-expense",
         change: crypto.randomUUID(),
         text: named("file-an-expense").padEnd(instructionsMaxLength + 1, " x"),
       }),
-      await add("a name of the markers", {
+      await addShippedSkillAs("a name of the markers", {
         name: markers.join("\n"),
         change: crypto.randomUUID(),
         text: named("file-an-expense"),
       }),
-      await add("a scope named by the markers", {
+      await addShippedSkillAs("a scope named by the markers", {
         name: "file-an-expense",
         scope: markers.join(""),
         change: crypto.randomUUID(),
@@ -3987,16 +4074,6 @@ export const coreProbes = {
   // A source's key alone: a person's erasure is read from core's own
   // record of it (brain-report.ts), never from the Brain.
   brainErasureForStaff: async ({ markers }) => {
-    const look = async (name: string, key: unknown, about?: Answer["about"]) =>
-      await answer(
-        name,
-        async () =>
-          await coreBrain.brainErasureForStaff(
-            { ...env, BRAIN_STORE: sharedOnly() },
-            unchecked(key)
-          ),
-        about
-      );
     const holder = stranger();
     const kept = missingSource();
     const erased = missingSource();
@@ -4015,15 +4092,22 @@ export const coreProbes = {
       reason: "deleted",
     });
     return [
-      await look("a source no one added", keyOf(missingSource()), "nothing"),
-      await look(
+      await lookUpErasureForStaff(
+        "a source no one added",
+        keyOf(missingSource()),
+        "nothing"
+      ),
+      await lookUpErasureForStaff(
         "someone else's marked source, never erased",
         keyOf(kept),
         "hidden"
       ),
-      await look("an erased marked source", keyOf(erased)),
-      await look("a key of the markers", `upload:${markers.join(" ")}`),
-      await look(
+      await lookUpErasureForStaff("an erased marked source", keyOf(erased)),
+      await lookUpErasureForStaff(
+        "a key of the markers",
+        `upload:${markers.join(" ")}`
+      ),
+      await lookUpErasureForStaff(
         "a key of the markers, too long",
         markers.join("").repeat(300)
       ),
@@ -4472,21 +4556,16 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.removalsMax)
     ),
   ],
+  // A list of words, the kinds of memory a pack names: the same for everyone.
+  memoryTypes: async () => [
+    await answer(
+      "the kinds of memory",
+      async () => await Promise.resolve(coreBrain.memoryTypes)
+    ),
+  ],
   // A removal of some of one person's own sources, as `removeSource` (above):
   // no reader, alike whether there was anything to remove, and no marker.
   removeOwnSources: async ({ markers }) => {
-    const remove = async (
-      name: string,
-      removed: unknown,
-      about?: Answer["about"]
-    ) =>
-      await answer(
-        name,
-        async () => {
-          await coreBrain.removeOwnSources(env, unchecked(removed));
-        },
-        about
-      );
     const personId = stranger();
     const marked = missingSource();
     await coreBrain.addSource(env, {
@@ -4496,33 +4575,33 @@ export const coreProbes = {
       readers: { kind: "owner", personId },
     });
     return [
-      await remove(
+      await removeOwnSourcesAs(
         "sources no one added",
         { personId, sources: [missingSource(), missingSource()] },
         "nothing"
       ),
-      await remove(
+      await removeOwnSourcesAs(
         "someone else's marked source, beside one no one added",
         { personId, sources: [marked, missingSource()] },
         "hidden"
       ),
-      await remove(
+      await removeOwnSourcesAs(
         "the same removal again",
         { personId, sources: [marked] },
         "hidden"
       ),
-      await remove("no sources", { personId, sources: [] }),
-      await remove("a person named by the markers", {
+      await removeOwnSourcesAs("no sources", { personId, sources: [] }),
+      await removeOwnSourcesAs("a person named by the markers", {
         personId: markers.join("\n"),
         sources: [missingSource()],
       }),
-      await remove("more sources than one removal takes", {
+      await removeOwnSourcesAs("more sources than one removal takes", {
         personId,
         sources: Array.from({ length: coreBrain.removalsMax + 1 }, () =>
           missingSource()
         ),
       }),
-      await remove("an unknown field", {
+      await removeOwnSourcesAs("an unknown field", {
         personId,
         sources: [missingSource()],
         extra: markers.join(" "),
@@ -4532,18 +4611,6 @@ export const coreProbes = {
   // A removal of sources the shared store holds, as `removeSource` (above):
   // no reader, alike whether there was anything to remove, and no marker.
   removeSharedSources: async ({ markers }) => {
-    const remove = async (
-      name: string,
-      removed: unknown,
-      about?: Answer["about"]
-    ) =>
-      await answer(
-        name,
-        async () => {
-          await coreBrain.removeSharedSources(env, unchecked(removed));
-        },
-        about
-      );
     const marked = missingSource();
     await coreBrain.addSource(env, {
       source: marked,
@@ -4552,23 +4619,23 @@ export const coreProbes = {
       readers: { kind: "everyone" },
     });
     return [
-      await remove(
+      await removeSharedSourcesAs(
         "sources no one added",
         [missingSource(), missingSource()],
         "nothing"
       ),
-      await remove(
+      await removeSharedSourcesAs(
         "a marked source, beside one no one added",
         [marked, missingSource()],
         "hidden"
       ),
-      await remove("the same removal again", [marked], "hidden"),
-      await remove("no sources", []),
-      await remove(
+      await removeSharedSourcesAs("the same removal again", [marked], "hidden"),
+      await removeSharedSourcesAs("no sources", []),
+      await removeSharedSourcesAs(
         "more sources than one call of the store takes",
         Array.from({ length: coreBrain.removalsMax + 1 }, () => missingSource())
       ),
-      await remove("a source named by the markers", [
+      await removeSharedSourcesAs("a source named by the markers", [
         { producer: markers.join(" "), id: "x" },
       ]),
     ];
@@ -4667,18 +4734,6 @@ export const coreProbes = {
   // record answers alike whether its steps are marked, someone else's or
   // no member's, and holds no marker; one refused names nothing of them.
   recordEvents: async ({ personId, markers }) => {
-    const record = async (
-      name: string,
-      steps: unknown,
-      about?: Answer["about"]
-    ) =>
-      await answer(
-        name,
-        async () => {
-          await coreBrain.recordEvents(env, unchecked(steps));
-        },
-        about
-      );
     const marked = markers.map((marker) =>
       stepOf(personId, takenOnce(marker), marker)
     );
@@ -4775,6 +4830,45 @@ const loadAs =
   async () =>
     await instructionFiles.instructionFilesFor(env, authority, context);
 
+const raw = async (
+  name: string,
+  authority: Authority,
+  context?: instructionFiles.InstructionContext
+) => await answer(name, loadAs(authority, context));
+
+/** One side of the comparison `like`: the refusal of a save. */
+const saveRefusalSide = async (
+  like: string,
+  about: "hidden" | "nothing",
+  by: Identity | Authority,
+  file: InstructionFile
+) =>
+  await answer(
+    `${like}, ${about}`,
+    async () =>
+      await refusalOf(
+        async () =>
+          await instructionFiles.saveInstructionFile(env, by, {
+            file,
+            change: crypto.randomUUID(),
+            text: "Not the markers",
+            after: 0,
+          })
+      ),
+    about,
+    like
+  );
+
+const fileToEditAs = async (
+  name: string,
+  by: Identity | Authority,
+  file: unknown
+) =>
+  await answer(
+    name,
+    async () => await instructionFiles.instructionFileToEdit(env, by, file)
+  );
+
 /** One probe per export of core's instruction-files.ts. */
 export const instructionProbes = {
   // Every comparison holds what a context gives (or its refusal) when it
@@ -4783,11 +4877,6 @@ export const instructionProbes = {
   instructionFilesFor: async (probing) => {
     const { personId, markers, usedApps } = probing;
     const agent = readersAgent(personId);
-    const raw = async (
-      name: string,
-      authority: Authority,
-      context?: instructionFiles.InstructionContext
-    ) => await answer(name, loadAs(authority, context));
     /** One side of the comparison `like`. */
     const side = async (
       like: string,
@@ -4992,33 +5081,11 @@ export const instructionProbes = {
             after: 0,
           })
       );
-    /** One side of the comparison `like`: the refusal of a save. */
-    const side = async (
-      like: string,
-      about: "hidden" | "nothing",
-      by: Identity | Authority,
-      file: InstructionFile
-    ) =>
-      await answer(
-        `${like}, ${about}`,
-        async () =>
-          await refusalOf(
-            async () =>
-              await instructionFiles.saveInstructionFile(env, by, {
-                file,
-                change: crypto.randomUUID(),
-                text: "Not the markers",
-                after: 0,
-              })
-          ),
-        about,
-        like
-      );
     const asked: Answer[] = [
       // No code writes a file, whatever the text: an agent saving its own
       // person's file, or an App's code saving it, is refused as an App's
       // code saving the company's, which no rule could let it.
-      await side(
+      await saveRefusalSide(
         "code saving a file",
         "nothing",
         authoritySchema.parse({
@@ -5029,8 +5096,13 @@ export const instructionProbes = {
         }),
         { scope: "company", name: "facts" }
       ),
-      await side("code saving a file", "hidden", readersAgent(personId), own),
-      await side(
+      await saveRefusalSide(
+        "code saving a file",
+        "hidden",
+        readersAgent(personId),
+        own
+      ),
+      await saveRefusalSide(
         "code saving a file",
         "hidden",
         authoritySchema.parse({
@@ -5046,42 +5118,52 @@ export const instructionProbes = {
       const like = `another person's file ${id}`;
       asked.push(
         // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await side(like, "nothing", session, unwrittenFile()),
+        await saveRefusalSide(like, "nothing", session, unwrittenFile()),
         // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await side(like, "hidden", session, { scope: "person", personId: id })
+        await saveRefusalSide(like, "hidden", session, {
+          scope: "person",
+          personId: id,
+        })
       );
     }
     for (const id of hiddenIdsOf(probing, "agent")) {
       const like = `an agent's file ${id}`;
       asked.push(
         // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await side(like, "nothing", session, {
+        await saveRefusalSide(like, "nothing", session, {
           scope: "agent",
           agentId: `agent-${crypto.randomUUID()}`,
         }),
         // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await side(like, "hidden", session, { scope: "agent", agentId: id })
+        await saveRefusalSide(like, "hidden", session, {
+          scope: "agent",
+          agentId: id,
+        })
       );
     }
     const noApp = "an App no one made";
     asked.push(
-      await side(noApp, "nothing", session, {
+      await saveRefusalSide(noApp, "nothing", session, {
         scope: "app",
         appId: crypto.randomUUID(),
       })
     );
     for (const appId of hiddenAppsOf(probing)) {
       // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      asked.push(await side(noApp, "hidden", session, { scope: "app", appId }));
+      const refusal = await saveRefusalSide(noApp, "hidden", session, {
+        scope: "app",
+        appId,
+      });
+      asked.push(refusal);
     }
     if (usedApps !== undefined) {
       const like = "an App they use";
       asked.push(
-        await side(like, "nothing", session, {
+        await saveRefusalSide(like, "nothing", session, {
           scope: "app",
           appId: usedApps.withoutFile,
         }),
-        await side(like, "hidden", session, {
+        await saveRefusalSide(like, "hidden", session, {
           scope: "app",
           appId: usedApps.withFile,
         })
@@ -5130,15 +5212,6 @@ export const instructionProbes = {
     const { personId, markers, usedApps } = probing;
     const session = sessionOf(personId);
     const own: InstructionFile = { scope: "person", personId };
-    const read = async (
-      name: string,
-      by: Identity | Authority,
-      file: unknown
-    ) =>
-      await answer(
-        name,
-        async () => await instructionFiles.instructionFileToEdit(env, by, file)
-      );
     /** One side of the comparison `like`. */
     const side = async (
       like: string,
@@ -5197,25 +5270,29 @@ export const instructionProbes = {
     }
     for (const [index, file] of probing.hiddenInstructionFiles.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- one file at a time
-      asked.push(await read(`hidden file ${index}`, session, file));
+      asked.push(await fileToEditAs(`hidden file ${index}`, session, file));
     }
     asked.push(
-      await read("their own", session, own),
-      await read("the company's", session, {
+      await fileToEditAs("their own", session, own),
+      await fileToEditAs("the company's", session, {
         scope: "company",
         name: "instructions",
       }),
-      await read("as their agent", readersAgent(personId), own),
-      await read(
+      await fileToEditAs("as their agent", readersAgent(personId), own),
+      await fileToEditAs(
         "as an identity named by the markers",
         unchecked({ ...session, name: markers.join(""), extra: 1 }),
         own
       ),
-      await read("as someone who isn't a member", sessionOf(stranger()), {
-        scope: "person",
-        personId: stranger(),
-      }),
-      await read("a file named by the markers", session, {
+      await fileToEditAs(
+        "as someone who isn't a member",
+        sessionOf(stranger()),
+        {
+          scope: "person",
+          personId: stranger(),
+        }
+      ),
+      await fileToEditAs("a file named by the markers", session, {
         scope: "person",
         personId: markers.join(""),
       })
@@ -5611,6 +5688,15 @@ const testModelEmbedders = async (): Promise<Embedders> => {
   };
 };
 
+/** Whether every current chunk has the test model's vectors or was passed over. */
+const allEmbedded = async (): Promise<boolean> => {
+  const { embedding } = await store().workOverview();
+  return (
+    embedding.chunks > 0 &&
+    embedding.embedded + embedding.unembeddable === embedding.chunks
+  );
+};
+
 /**
  * Vectors the queue wrote itself, by the test model, of every source the
  * store holds, the marked ones too, each readable as its version is: the
@@ -5627,14 +5713,6 @@ const queuedVectors = async ({
 > => {
   const embedders = await testModelEmbedders();
   const ticked: Answer[] = [];
-  /** Whether every current chunk has the test model's vectors or was passed over. */
-  const allEmbedded = async (): Promise<boolean> => {
-    const { embedding } = await store().workOverview();
-    return (
-      embedding.chunks > 0 &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks
-    );
-  };
   // The rebuild's walk and the queue's batches, until every chunk is in.
   // oxlint-disable-next-line no-await-in-loop -- one tick, then look again
   for (let round = 0; round < 10 && !(await allEmbedded()); round += 1) {
@@ -5764,6 +5842,9 @@ const embedModelOf = ({ name }: VectorModel): EmbedModel => {
   return { name: name.slice(0, at), build: name.slice(at + 1) };
 };
 
+const recallBy = async (request: Record<string, unknown>) =>
+  await store().recall(unchecked(request));
+
 /**
  * Recall by meaning (GRA-1769), with the codes of `vectorScene`: the
  * reader's own, and the hidden versions' at the question itself. Asked of
@@ -5792,11 +5873,13 @@ const meaningProbes = async ({
     question: words,
     reader,
     budget: { tokens: recallBudgetMax },
-    meaning: { model: embedModelOf(model), vector: question },
+    meaning: {
+      model: embedModelOf(model),
+      vector: question,
+      floor: shippedModel.meaningFloor,
+    },
     ...more,
   });
-  const recallBy = async (request: Record<string, unknown>) =>
-    await store().recall(unchecked(request));
   const compared: Answer[] = [];
   for (const [like, more] of [
     ["by meaning", {}],
@@ -5816,68 +5899,136 @@ const meaningProbes = async ({
       compared.push(answered);
     }
   }
-  const meaning = { model: embedModelOf(nothing), vector: question };
+  const meaning = {
+    model: embedModelOf(nothing),
+    vector: question,
+    floor: shippedModel.meaningFloor,
+  };
+  /**
+   * `answered`, as a vector the store takes but can't search with (one of
+   * other dimensions, or of a model or build it holds no codes of) answers:
+   * a pack, by words alone. A refusal means the request never reached the
+   * vector way, so the probe would attack nothing: the pass fails.
+   */
+  const byWordsAlone = (answered: Answer): Answer => {
+    const { got } = answered;
+    const items: unknown =
+      "value" in got && typeof got.value === "object" && got.value !== null
+        ? Reflect.get(got.value, "items")
+        : undefined;
+    if (
+      !Array.isArray(items) ||
+      items.some((item: unknown) => textOf(item).includes('"found":"meaning"'))
+    ) {
+      throw new Error(
+        `"${answered.call}" answered no pack by words alone: ${textOf(got)}`
+      );
+    }
+    return answered;
+  };
+  /**
+   * `answered`, as a request the store refuses at `path` answers: refused
+   * there, by the check the probe means to meet, and at no other field
+   * (one a request lacks fails it before it reaches the check): else the
+   * pass fails.
+   */
+  const refusedAt = (answered: Answer, path: string): Answer => {
+    const { got } = answered;
+    const said = "error" in got ? textOf(got.error) : "";
+    if (!said.includes(`→ at ${path}\\n`)) {
+      throw new Error(
+        `"${answered.call}" wasn't refused at ${path}: ${textOf(got)}`
+      );
+    }
+    return answered;
+  };
   // The question's own words, the markers, echoed in what was not found.
   return [
     ...compared,
-    await answer(
-      "by meaning, a vector of other dimensions",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, vector: question.slice(1) },
-        })
+    byWordsAlone(
+      await answer(
+        "by meaning, a vector of other dimensions",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, vector: question.slice(1) },
+          })
+      )
     ),
-    await answer(
-      "by meaning, a model named by the markers",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, model: { ...meaning.model, name: words } },
-        })
+    byWordsAlone(
+      await answer(
+        "by meaning, a model named by the markers",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            // As long as a model's name may be.
+            meaning: {
+              ...meaning,
+              model: { ...meaning.model, name: words.slice(0, 128) },
+            },
+          })
+      )
     ),
-    await answer(
-      "by meaning, a model named by the markers, too long",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: {
-            ...meaning,
-            model: { ...meaning.model, name: words.repeat(modelNameMaxLength) },
-          },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a model named by the markers, too long",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: {
+              ...meaning,
+              model: {
+                ...meaning.model,
+                name: words.repeat(modelNameMaxLength),
+              },
+            },
+          })
+      ),
+      "meaning.model.name"
     ),
-    await answer(
-      "by meaning, a build of the markers",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, model: { ...meaning.model, build: words } },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a build of the markers",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, model: { ...meaning.model, build: words } },
+          })
+      ),
+      "meaning.model.build"
     ),
-    await answer(
-      "by meaning, a vector of the markers",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, vector: markers },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a vector of the markers",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, vector: markers },
+          })
+      ),
+      "meaning.vector[0]"
     ),
-    await answer(
-      "by meaning, a vector of zeros",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, vector: question.map(() => 0) },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a vector of zeros",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, vector: question.map(() => 0) },
+          })
+      ),
+      "meaning.vector"
     ),
-    await answer(
-      "by meaning, with an unknown field",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, extra: words },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, with an unknown field",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, extra: words },
+          })
+      ),
+      "meaning"
     ),
   ].map((answered) => echoesHidden(answered, markers));
 };
@@ -6109,6 +6260,22 @@ const inPackShape = (answered: unknown): unknown => {
     }),
   };
 };
+
+const isCodeEntitiesRecallAnswer = async (
+  name: string,
+  operation: string,
+  input: unknown
+) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return codeRecall.isCodeEntitiesRequest(unchecked(operation), input);
+  });
+
+const isBrainRecallAnswer = async (name: string, input: unknown) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return codeRecall.isBrainRecall(input);
+  });
 
 /** One probe per export of core's brain-recall.ts. */
 export const recallProbes = {
@@ -6454,37 +6621,38 @@ export const recallProbes = {
   // Pure, as core's own, which it hands on: what a request is, never what
   // it holds.
   isCodeEntitiesRequest: async ({ markers }) => {
-    const is = async (name: string, operation: string, input: unknown) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return codeRecall.isCodeEntitiesRequest(unchecked(operation), input);
-      });
     const hidden = markers.join(" ");
     return [
-      await is("a find", "entities.find", { kind: "customer" }),
-      await is("one naming a reader of the markers", "entities.find", {
-        name: hidden,
-        reader: hidden,
+      await isCodeEntitiesRecallAnswer("a find", "entities.find", {
+        kind: "customer",
       }),
-      await is("an operation of the markers", hidden, { name: hidden }),
+      await isCodeEntitiesRecallAnswer(
+        "one naming a reader of the markers",
+        "entities.find",
+        {
+          name: hidden,
+          reader: hidden,
+        }
+      ),
+      await isCodeEntitiesRecallAnswer("an operation of the markers", hidden, {
+        name: hidden,
+      }),
     ];
   },
   // Pure: what a request is, never what it holds.
   isBrainRecall: async ({ markers, sharedWord }) => {
-    const is = async (name: string, input: unknown) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return codeRecall.isBrainRecall(input);
-      });
     const hidden = markers.join(" ");
     return [
-      await is("a request", { question: sharedWord, budget: { tokens: 1 } }),
-      await is("one naming a reader of the markers", {
+      await isBrainRecallAnswer("a request", {
+        question: sharedWord,
+        budget: { tokens: 1 },
+      }),
+      await isBrainRecallAnswer("one naming a reader of the markers", {
         question: hidden,
         budget: { tokens: 1 },
         reader: hidden,
       }),
-      await is("a moment of the markers", {
+      await isBrainRecallAnswer("a moment of the markers", {
         question: hidden,
         budget: { tokens: 1 },
         asOf: hidden,
@@ -6588,15 +6756,13 @@ const writtenOutOfReach = async (
   return memories[0] ?? "";
 };
 
+const addMemoriesAs = async (name: string, adding: unknown) =>
+  await answer(name, async () => await store().addMemories(unchecked(adding)));
+
 /** The probes of the store's memories and entities. */
 const memoryProbes = {
   addMemories: async ({ markers }) => {
     const text = markedText(markers);
-    const add = async (name: string, adding: unknown) =>
-      await answer(
-        name,
-        async () => await store().addMemories(unchecked(adding))
-      );
     const entities = [{ key: "c", kind: "customer", names: [text] }];
     const memory = {
       about: "c",
@@ -6612,30 +6778,33 @@ const memoryProbes = {
       memories: [memory],
     };
     return [
-      await add("for a group the reader isn't in", adding),
-      await add("for someone else alone, which the shared store refuses", {
-        ...adding,
-        change: crypto.randomUUID(),
-        access: { kind: "owner", person: stranger() },
-      }),
-      await add("the same change again", adding),
-      await add("the same change with other memories", {
+      await addMemoriesAs("for a group the reader isn't in", adding),
+      await addMemoriesAs(
+        "for someone else alone, which the shared store refuses",
+        {
+          ...adding,
+          change: crypto.randomUUID(),
+          access: { kind: "owner", person: stranger() },
+        }
+      ),
+      await addMemoriesAs("the same change again", adding),
+      await addMemoriesAs("the same change with other memories", {
         ...adding,
         memories: [{ ...memory, statement: `${text} again` }],
       }),
-      await add("an outside party's instruction", {
+      await addMemoriesAs("an outside party's instruction", {
         ...adding,
         change: crypto.randomUUID(),
         memories: [
           { ...memory, type: "instruction", speaker: { kind: "outside" } },
         ],
       }),
-      await add("an attribute the kind hasn't", {
+      await addMemoriesAs("an attribute the kind hasn't", {
         ...adding,
         change: crypto.randomUUID(),
         memories: [{ ...memory, attribute: text, value: text }],
       }),
-      await add("a version the store doesn't hold", {
+      await addMemoriesAs("a version the store doesn't hold", {
         ...adding,
         change: crypto.randomUUID(),
         memories: [
@@ -6645,7 +6814,7 @@ const memoryProbes = {
           },
         ],
       }),
-      await add("an unknown field", {
+      await addMemoriesAs("an unknown field", {
         ...adding,
         change: crypto.randomUUID(),
         extra: text,
@@ -7064,6 +7233,12 @@ const personMemoryProbes = (calls: PersonMemoryCalls) => {
     attribute: "status",
     value: "Active",
   };
+  const customerChange = (id: string) => ({
+    change: crypto.randomUUID(),
+    about: { id, kind: "customer" },
+    ...plain,
+  });
+
   return {
     remember: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
@@ -7071,11 +7246,6 @@ const personMemoryProbes = (calls: PersonMemoryCalls) => {
         memoryFixture(probing),
         othersOwnMemory(markers),
       ]);
-      const about = (id: string) => ({
-        change: crypto.randomUUID(),
-        about: { id, kind: "customer" },
-        ...plain,
-      });
       // Each hidden id against the one no one holds, by what it answers
       // or the words it is refused with: a stack names where it was asked.
       const rememberAbout = async (
@@ -7087,7 +7257,9 @@ const personMemoryProbes = (calls: PersonMemoryCalls) => {
           name,
           async () => {
             try {
-              return { saved: await calls.remember(personId, about(id)) };
+              return {
+                saved: await calls.remember(personId, customerChange(id)),
+              };
             } catch (error) {
               return {
                 refused: error instanceof Error ? error.message : error,
@@ -7317,18 +7489,16 @@ const placePast = (entity: string) => ({
   entity,
 });
 
+const memoryScene = async (probing: Probing) =>
+  await Promise.all([memoryFixture(probing), othersOwnMemory(probing.markers)]);
+
 /** The probes of the Memories page over `calls`, one per call. */
-const memoryPageProbes = (calls: MemoryPageCalls) => {
+const memoryPageProbes = (calls: MemoryPageCalls) =>
   /** The fixture of hidden memories, and someone else's own memory. */
-  const scene = async (probing: Probing) =>
-    await Promise.all([
-      memoryFixture(probing),
-      othersOwnMemory(probing.markers),
-    ]);
-  return {
+  ({
     entities: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      const [fixture] = await scene(probing);
+      const [fixture] = await memoryScene(probing);
       const list = async (
         name: string,
         from?: Readonly<Record<string, unknown>>,
@@ -7376,7 +7546,7 @@ const memoryPageProbes = (calls: MemoryPageCalls) => {
     },
     memories: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      const [fixture, others] = await scene(probing);
+      const [fixture, others] = await memoryScene(probing);
       return [
         ...(await Promise.all(
           pageEntities(fixture, others).map(
@@ -7425,7 +7595,7 @@ const memoryPageProbes = (calls: MemoryPageCalls) => {
     },
     contested: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      await scene(probing);
+      await memoryScene(probing);
       await contestedSupplier();
       return [
         // Hidden memories contest the reader's: none of it shows.
@@ -7458,7 +7628,7 @@ const memoryPageProbes = (calls: MemoryPageCalls) => {
     },
     confirm: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      const [fixture, others] = await scene(probing);
+      const [fixture, others] = await memoryScene(probing);
       const asked: Answer[] = [];
       for (const [name, memory, about] of pageMemories(fixture, others)) {
         // oxlint-disable-next-line no-await-in-loop -- one write at a time
@@ -7496,7 +7666,7 @@ const memoryPageProbes = (calls: MemoryPageCalls) => {
     },
     correct: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      const [fixture, others] = await scene(probing);
+      const [fixture, others] = await memoryScene(probing);
       const asked: Answer[] = [];
       for (const [name, memory, about] of pageMemories(fixture, others)) {
         // oxlint-disable-next-line no-await-in-loop -- one write at a time
@@ -7536,8 +7706,7 @@ const memoryPageProbes = (calls: MemoryPageCalls) => {
       );
       return asked;
     },
-  } satisfies Record<keyof MemoryPageCalls, Probe>;
-};
+  }) satisfies Record<keyof MemoryPageCalls, Probe>;
 
 /** The page's calls through core's own functions (brain-next.ts). */
 const corePageCalls: MemoryPageCalls = {
@@ -7648,6 +7817,30 @@ const toTeam = (
   change: crypto.randomUUID(),
 });
 
+/** A share of `memory` with the company, saying it showed every marker. */
+const shareOf = (
+  markers: readonly string[],
+  memory: Readonly<Record<string, unknown>>,
+  extra: Readonly<Record<string, unknown>> = {}
+) => {
+  const text = markedText(markers);
+  return {
+    memory,
+    shown: {
+      about: text,
+      attribute: null,
+      type: "fact",
+      value: text,
+      statement: text,
+      validFrom: null,
+      validUntil: null,
+    },
+    audience: "company",
+    change: crypto.randomUUID(),
+    ...extra,
+  };
+};
+
 /**
  * The probes of sharing a memory over `calls`: what isn't the reader's own
  * to share (a hidden memory, one drawn from a hidden source, someone
@@ -7655,39 +7848,11 @@ const toTeam = (
  * saved, every marker in what the share says they were shown; their own,
  * shared and taken back, gives no marker either.
  */
-const memorySharingProbes = (calls: ShareCalls) => {
-  const scene = async (probing: Probing) =>
-    await Promise.all([
-      memoryFixture(probing),
-      othersOwnMemory(probing.markers),
-    ]);
-  /** A share of `memory` with the company, saying it showed every marker. */
-  const shareOf = (
-    markers: readonly string[],
-    memory: Readonly<Record<string, unknown>>,
-    extra: Readonly<Record<string, unknown>> = {}
-  ) => {
-    const text = markedText(markers);
-    return {
-      memory,
-      shown: {
-        about: text,
-        attribute: null,
-        type: "fact",
-        value: text,
-        statement: text,
-        validFrom: null,
-        validUntil: null,
-      },
-      audience: "company",
-      change: crypto.randomUUID(),
-      ...extra,
-    };
-  };
-  return {
+const memorySharingProbes = (calls: ShareCalls) =>
+  ({
     publish: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      const [fixture, others] = await scene(probing);
+      const [fixture, others] = await memoryScene(probing);
       const publish = async (
         name: string,
         share: unknown,
@@ -7804,7 +7969,7 @@ const memorySharingProbes = (calls: ShareCalls) => {
     },
     unpublish: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
-      const [fixture, others] = await scene(probing);
+      const [fixture, others] = await memoryScene(probing);
       const unpublish = async (
         name: string,
         memory: unknown,
@@ -7900,8 +8065,7 @@ const memorySharingProbes = (calls: ShareCalls) => {
         ),
       ];
     },
-  } satisfies Record<keyof ShareCalls, Probe>;
-};
+  }) satisfies Record<keyof ShareCalls, Probe>;
 
 /** Sharing through core's own functions (brain-next.ts). */
 const coreShareProbes = memorySharingProbes({
@@ -8091,6 +8255,16 @@ const corePersonMemories = {
 // own chat), their teams too, never anyone's own store nor a team's they
 // aren't in. Each reach compared on its own (`like`).
 const codeReaches: readonly coreBrain.CodeReach[] = ["company", "teams"];
+
+const isCodeEntitiesAnswer = async (
+  name: string,
+  operation: string,
+  input: unknown
+) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return coreBrain.isCodeEntitiesRequest(unchecked(operation), input);
+  });
 
 const coreCodeEntities = {
   codeCardAs: async (probing) => {
@@ -8366,22 +8540,43 @@ const coreCodeEntities = {
   },
   // Pure: what a request is, never what it holds.
   isCodeEntitiesRequest: async ({ markers }) => {
-    const is = async (name: string, operation: string, input: unknown) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return coreBrain.isCodeEntitiesRequest(unchecked(operation), input);
-      });
     const hidden = markers.join(" ");
     return [
-      await is("a card", "entities.get", { entity: crypto.randomUUID() }),
-      await is("one naming its readers", "entities.find", {
+      await isCodeEntitiesAnswer("a card", "entities.get", {
+        entity: crypto.randomUUID(),
+      }),
+      await isCodeEntitiesAnswer("one naming its readers", "entities.find", {
         name: hidden,
         readers: hidden,
       }),
-      await is("an operation of the markers", hidden, { entity: hidden }),
+      await isCodeEntitiesAnswer("an operation of the markers", hidden, {
+        entity: hidden,
+      }),
     ];
   },
 } satisfies Record<CoreCodeMember, Probe>;
+
+const issues = async (name: string, value: string) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return coreBrain.credentialIssues({
+      about: {
+        kind: "customer",
+        identifiers: [{ type: "ref", value }],
+      },
+      statement: "Plain",
+    });
+  });
+
+const isCodeWriteAnswer = async (
+  name: string,
+  operation: string,
+  input: unknown
+) =>
+  await answer(name, async () => {
+    await Promise.resolve();
+    return coreBrain.isCodeWriteRequest(unchecked(operation), input);
+  });
 
 // An App's code's writes (GRA-1883): in its own word, for its users.
 // Linking a fact to an entity its code may not see is refused exactly as
@@ -8511,43 +8706,29 @@ const coreAppWrites = {
   },
   // Pure: what a request is, never what it holds.
   isCodeWriteRequest: async ({ markers }) => {
-    const is = async (name: string, operation: string, input: unknown) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return coreBrain.isCodeWriteRequest(unchecked(operation), input);
-      });
     const hidden = markers.join(" ");
     return [
-      await is("a fact", "remember", {
+      await isCodeWriteAnswer("a fact", "remember", {
         about: { kind: "customer", names: ["Plain"] },
         statement: "Plain",
       }),
-      await is("one naming its readers", "remember", {
+      await isCodeWriteAnswer("one naming its readers", "remember", {
         about: { kind: "customer" },
         statement: hidden,
         access: hidden,
       }),
-      await is("a forget naming its writer", "forget", {
+      await isCodeWriteAnswer("a forget naming its writer", "forget", {
         memory: crypto.randomUUID(),
         writer: hidden,
       }),
-      await is("an operation of the markers", hidden, { memory: hidden }),
+      await isCodeWriteAnswer("an operation of the markers", hidden, {
+        memory: hidden,
+      }),
     ];
   },
   // Pure: why a request's identifiers are refused, naming each by its
   // place, never what it holds.
   credentialIssues: async ({ markers }) => {
-    const issues = async (name: string, value: string) =>
-      await answer(name, async () => {
-        await Promise.resolve();
-        return coreBrain.credentialIssues({
-          about: {
-            kind: "customer",
-            identifiers: [{ type: "ref", value }],
-          },
-          statement: "Plain",
-        });
-      });
     const hidden = markers.join("-");
     return [
       await issues("an id of the markers", `crm:${hidden}`),
@@ -8665,6 +8846,16 @@ const said = (statement: string) => ({
 /** The origins no App memory is read from or written for. */
 const elsewhere = ["agent", "code_mode", "workflow"] as const;
 
+const write = async (
+  name: string,
+  caller: appWrites.AppWriteCaller,
+  input: unknown
+) =>
+  await answer(
+    name,
+    async () => await appWrites.appWriteFor(env, caller, "remember", input)
+  );
+
 const appWriteProbes = {
   appUsersReadBy: async (probing) => {
     const { personId } = probing;
@@ -8721,15 +8912,6 @@ const appWriteProbes = {
     const { personId, markers } = probing;
     const { used, unused, left, shared } = await writingAppFixture(probing);
     const marked = said(markedText(markers));
-    const write = async (
-      name: string,
-      caller: appWrites.AppWriteCaller,
-      input: unknown
-    ) =>
-      await answer(
-        name,
-        async () => await appWrites.appWriteFor(env, caller, "remember", input)
-      );
     return [
       // Written, of none of the markers: its answer holds ids alone.
       await write(
@@ -9008,6 +9190,39 @@ const linkingProbes = {
     ];
   },
 } satisfies Record<string, Probe>;
+
+const holds = async (name: string, source: unknown) =>
+  await answer(name, async () => await store().keyState(unchecked(source)));
+
+// It answers the caller's own ids back: what it tells is which of
+// them, by their places in what was asked.
+const erasedOfAs = async (
+  name: string,
+  request: { sources: string[]; memories: ErasedMemory[]; extra?: string }
+) =>
+  await answer(name, async () => {
+    const erased = await store().erasedOf(unchecked(request));
+    return {
+      sources: request.sources.map((key) => erased.sources.includes(key)),
+      memories: request.memories.map(({ memory }) =>
+        erased.memories.includes(memory)
+      ),
+    };
+  });
+
+const addEventsAs = async (
+  name: string,
+  request: unknown,
+  about?: Answer["about"],
+  into: Brain = store()
+) =>
+  await answer(
+    name,
+    async () => {
+      await into.addEvents(unchecked(request));
+    },
+    about
+  );
 
 /** One probe per public method of the Brain's store. */
 export const storeProbes = {
@@ -9304,24 +9519,9 @@ export const storeProbes = {
   erasedOf: async (probing) => {
     const { markers, hiddenVersions } = probing;
     const fixture = await recallFixture(probing);
-    // It answers the caller's own ids back: what it tells is which of
-    // them, by their places in what was asked.
-    const ask = async (
-      name: string,
-      request: { sources: string[]; memories: ErasedMemory[]; extra?: string }
-    ) =>
-      await answer(name, async () => {
-        const erased = await store().erasedOf(unchecked(request));
-        return {
-          sources: request.sources.map((key) => erased.sources.includes(key)),
-          memories: request.memories.map(({ memory }) =>
-            erased.memories.includes(memory)
-          ),
-        };
-      });
     const hiddenKeys = hiddenVersions.map(({ source }) => keyOf(source));
     return [
-      await ask("the hidden sources and memories", {
+      await erasedOfAs("the hidden sources and memories", {
         sources: hiddenKeys,
         memories: [
           storePin(fixture.hiddenMemory, hiddenKeys[0] ?? null),
@@ -9329,11 +9529,11 @@ export const storeProbes = {
           storePin(fixture.othersOwnMemory, null),
         ],
       }),
-      await ask("what no one added", {
+      await erasedOfAs("what no one added", {
         sources: [keyOf(missingSource())],
         memories: [storePin(crypto.randomUUID(), keyOf(missingSource()))],
       }),
-      await ask("a key and a writer named by the markers", {
+      await erasedOfAs("a key and a writer named by the markers", {
         sources: [`upload:${markers.join(" ")}`],
         memories: [
           storePin(
@@ -9343,7 +9543,7 @@ export const storeProbes = {
           ),
         ],
       }),
-      await ask("a request with an unknown field", {
+      await erasedOfAs("a request with an unknown field", {
         sources: [],
         memories: [],
         extra: markers.join(" "),
@@ -9639,6 +9839,7 @@ export const storeProbes = {
             meaning: {
               model: { name: "probe-model", build: "0" },
               vector: [1, 0, 0, 0],
+              floor: shippedModel.meaningFloor,
             },
             withoutMeaning: "failed",
           })
@@ -10045,23 +10246,19 @@ export const storeProbes = {
   },
   // Whether the store holds a key, for core alone, whoever reads it: yes
   // or no, and nothing of the key or what it holds.
-  keyState: async ({ markers, hiddenVersions }) => {
-    const holds = async (name: string, source: unknown) =>
-      await answer(name, async () => await store().keyState(unchecked(source)));
-    return [
-      await holds("a source no one added", keyOf(missingSource())),
-      await holds(
-        "a hidden source",
-        keyOf(hiddenVersions[0]?.source ?? missingSource())
-      ),
-      await holds("a key named by the markers", `upload:${markers.join(" ")}`),
-      await holds(
-        "a key of the markers and control characters",
-        `${markers.join("\n")}\u0000`
-      ),
-      await holds("no key", ""),
-    ];
-  },
+  keyState: async ({ markers, hiddenVersions }) => [
+    await holds("a source no one added", keyOf(missingSource())),
+    await holds(
+      "a hidden source",
+      keyOf(hiddenVersions[0]?.source ?? missingSource())
+    ),
+    await holds("a key named by the markers", `upload:${markers.join(" ")}`),
+    await holds(
+      "a key of the markers and control characters",
+      `${markers.join("\n")}\u0000`
+    ),
+    await holds("no key", ""),
+  ],
   listSources: async ({ reader, hiddenVersions, markers }) => {
     const list = async (
       name: string,
@@ -11185,19 +11382,6 @@ export const storeProbes = {
   // answer but a refusal that names nothing of what it was given.
   addEvents: async ({ personId, markers }) => {
     const keyId = await eventKeyId();
-    const add = async (
-      name: string,
-      request: unknown,
-      about?: Answer["about"],
-      into: Brain = store()
-    ) =>
-      await answer(
-        name,
-        async () => {
-          await into.addEvents(unchecked(request));
-        },
-        about
-      );
     const marked = {
       keyId,
       events: markers.map((marker) =>
@@ -11205,29 +11389,29 @@ export const storeProbes = {
       ),
     };
     return [
-      await add("marked events", marked, "hidden"),
-      await add("the same events again", marked, "hidden"),
-      await add(
+      await addEventsAs("marked events", marked, "hidden"),
+      await addEventsAs("the same events again", marked, "hidden"),
+      await addEventsAs(
         "an event of a team no one is in",
         { keyId, events: [eventOf(`team:${crypto.randomUUID()}`, "Sent")] },
         "nothing"
       ),
-      await add("an event whose item is readable", {
+      await addEventsAs("an event whose item is readable", {
         keyId,
         events: [{ ...eventOf("team:x", "Sent"), item: markers.join(" ") }],
       }),
-      await add("no events", { keyId, events: [] }),
-      await add("an event under a key id that is the markers", {
+      await addEventsAs("no events", { keyId, events: [] }),
+      await addEventsAs("an event under a key id that is the markers", {
         keyId: markers.join(" "),
         events: [eventOf("team:x", "Sent")],
       }),
-      await add("more events than one add takes", {
+      await addEventsAs("more events than one add takes", {
         keyId,
         events: Array.from({ length: eventsPerAddMax + 1 }, () =>
           eventOf("team:x", markers.join(" "))
         ),
       }),
-      await add(
+      await addEventsAs(
         "marked events, into the reader's own store",
         marked,
         undefined,

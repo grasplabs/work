@@ -1079,6 +1079,31 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
   });
 });
 
+const buildChain = (count: number) => {
+  const catalog = new Map<string, NpmMetadata>();
+  const requested: Record<string, string> = { p: "^1" };
+  const peers: Record<string, string> = {};
+  for (let i = 0; i < count; i += 1) {
+    const name = `n${String(i).padStart(2, "0")}`;
+    requested[name] = "*";
+    peers[name] = "^1";
+    const v2Deps: Record<string, string> =
+      i === 0 ? {} : { [`n${String(i - 1).padStart(2, "0")}`]: "^2" };
+    catalog.set(
+      name,
+      metaOf(name, [
+        release("1.0.0"),
+        release("2.0.0", { dependencies: v2Deps }),
+      ])
+    );
+  }
+  catalog.set(
+    "p",
+    metaOf("p", [release("1.0.0", { peerDependencies: peers })])
+  );
+  return { catalog, requested };
+};
+
 describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
   it("(B1) resolves 248 dependencies onto a 5,000-version package with 12-branch ranges within a tight operation bound", async () => {
     const xVersions = Array.from({ length: 5000 }, (_, i) =>
@@ -1188,30 +1213,6 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
   it("resolves an 8-deep worst-order chain at resolveMaxUnifyPasses and refuses a 9-deep chain with package.conflict", async () => {
     const fixedNow = "2026-06-01T00:00:00.000Z";
     const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
-    const buildChain = (count: number) => {
-      const catalog = new Map<string, NpmMetadata>();
-      const requested: Record<string, string> = { p: "^1" };
-      const peers: Record<string, string> = {};
-      for (let i = 0; i < count; i += 1) {
-        const name = `n${String(i).padStart(2, "0")}`;
-        requested[name] = "*";
-        peers[name] = "^1";
-        const v2Deps: Record<string, string> =
-          i === 0 ? {} : { [`n${String(i - 1).padStart(2, "0")}`]: "^2" };
-        catalog.set(
-          name,
-          metaOf(name, [
-            release("1.0.0"),
-            release("2.0.0", { dependencies: v2Deps }),
-          ])
-        );
-      }
-      catalog.set(
-        "p",
-        metaOf("p", [release("1.0.0", { peerDependencies: peers })])
-      );
-      return { catalog, requested };
-    };
 
     const atCap = buildChain(resolveMaxUnifyPasses);
     const overCap = buildChain(resolveMaxUnifyPasses + 1);

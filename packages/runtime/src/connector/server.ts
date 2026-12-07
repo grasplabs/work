@@ -4,6 +4,7 @@ import type { Json } from "@grasp-os/shared/json";
 
 import { checkedManifest } from "#connector-manifest";
 
+import type { DeclaredShapes } from "./declared.ts";
 import type {
   ActionManifest,
   ConnectorCatalogInput,
@@ -17,6 +18,7 @@ import {
   accountAddressesMethod,
   attachmentsMetaKey,
   confirmedMetaKey,
+  declarationMethod,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
@@ -29,9 +31,11 @@ import {
   mcpProtocolVersion,
   notPerformedMetaKey,
   outcomeUnknownMetaKey,
+  placesMethod,
   providerReasonIn,
   stampMetaKey,
   stampPattern,
+  syncContentMethod,
   syncMethod,
   syncPlacesMethod,
 } from "./protocol.ts";
@@ -68,20 +72,42 @@ export interface ToolChange {
   after: Json;
 }
 
-/** What went wrong in a tool's error, for code to act on. */
+/**
+ * What went wrong in a tool's error, for code to act on. `access_denied`
+ * is the provider refusing the connection's access, which connecting
+ * again may fix; `service_off` is the provider refusing a whole service
+ * to the app Grasp connects with (an API not switched on for it), which
+ * no connection fixes (`VendorErrors.isServiceOff`); `org_blocked` is the
+ * company's own settings at the provider refusing Grasp a service, which
+ * no connection fixes either: whoever manages the provider at the company
+ * does (`VendorErrors.isOrgBlocked`). `gone` is the provider answering
+ * that what was asked for is gone for good (HTTP 410), where `not_found`
+ * is its 404: one item it deleted, or a whole sync's change token it
+ * expired. Only the connector can tell which, by the provider's own code
+ * (`ToolError.reason`), so nothing turns `gone` into `restart` for it.
+ * `restart` is a sync's read's alone (event.ts `sync`): its checkpoint can never be read
+ * again (the vendor expired its change token), so its caller starts a new
+ * listing from null. Anywhere else it says only that the call failed
+ * (`outsideSync`).
+ */
 export type ToolErrorCode =
   | "invalid"
   | "egress_refused"
+  | "egress_held"
   | "egress_failed"
   | "throttled"
   | "unavailable"
   | "access_denied"
+  | "service_off"
+  | "org_blocked"
   | "not_found"
+  | "gone"
   | "failed"
   | "too_large"
   | "not_text"
   | "not_a_file"
-  | "conflict";
+  | "conflict"
+  | "restart";
 
 /** What a caller may act on in a tool's error, besides its message. */
 export interface ToolErrorDetails {
@@ -90,6 +116,17 @@ export interface ToolErrorDetails {
   /** How long the provider asks callers to wait before trying again. */
   retryAfterSeconds?: number;
 }
+
+/**
+ * `details` as a failure passes them on where no listing can start over:
+ * a tool's call, an event's poll, the first page of a sync's listing,
+ * read from `null`. There `restart` (`ToolErrorCode`) says only that it
+ * failed.
+ */
+export const outsideSync = (
+  details: ToolErrorDetails | undefined
+): ToolErrorDetails | undefined =>
+  details?.code === "restart" ? { ...details, code: "failed" } : details;
 
 /** The code for a call that isn't valid: the tool or the provider refused its input. */
 export const invalidCode: ToolErrorCode = "invalid";
@@ -106,9 +143,10 @@ export const invalidCode: ToolErrorCode = "invalid";
  * (a timeout, a 5xx after sending) is not that, and neither is any failure
  * after an earlier write of the same call went through. `providerFetch`
  * sets it for a 429, and a 503 to a read, only because each tool sends at
- * most one write, as its last request; a tool that writes twice can't rely
- * on it. A read-only tool changes nothing, so it may set it for any
- * failure trying again may fix, such as a provider's 5xx.
+ * most one write, as its last request; connect's egress refuses anything
+ * else, and a call it refused after its write is of unknown outcome
+ * whatever the tool says. A read-only tool changes nothing, so it may set
+ * it for any failure trying again may fix, such as a provider's 5xx.
  *
  * `outcomeUnknown: true` says the opposite: the tool's write may have
  * reached the provider, and the tool can't tell whether it took effect
@@ -214,6 +252,16 @@ export interface ServedEvent {
   readonly description: JsonObject;
   /** Polls it with an `events/poll` request's params, as connect sent them. */
   poll: (params: JsonObject) => Promise<PollAnswer>;
+  /**
+   * A sync of Brain items' read of content, with a `syncContentMethod`
+   * request's params, as connect sent them: none for any other.
+   */
+  readonly content?: (params: JsonObject) => Promise<PollAnswer>;
+  /**
+   * Reads a sync's places once with a `placesMethod` request's params, as
+   * connect sent them: refused for one that lists none.
+   */
+  places: (params: JsonObject) => Promise<PollAnswer>;
 }
 
 /** What connect sends beside a call's input, in its `_meta`. */
@@ -384,7 +432,7 @@ const kindOf = ({ notPerformed, outcomeUnknown }: ToolError): FailureKind => {
  */
 export const runFailure = (error: unknown, readOnly: boolean): CallResult => {
   if (error instanceof ToolError) {
-    return failure(error.message, error.details, kindOf(error));
+    return failure(error.message, outsideSync(error.details), kindOf(error));
   }
   return readOnly
     ? failure("The action failed")
@@ -523,8 +571,9 @@ const byName = <Named extends { name: string }>(
 };
 
 /**
- * A connector's MCP server, from its tools, syncs and events, and its
- * sign-in's reader of the account's addresses where it has one. Throws
+ * A connector's MCP server, from its tools, syncs and events, its
+ * sign-in's reader of the account's addresses where it has one, and what
+ * it answers `declarationMethod` with, where it is declared. Throws
  * if two tools, two syncs or two events share a name, or, outside a
  * connector's isolate, if the manifest they make isn't valid (a route to
  * a host it doesn't list, an event carried by a write). In the isolate
@@ -535,7 +584,8 @@ export const serveConnector = (
   toolList: readonly Tool[],
   syncList: readonly Sync[] = [],
   eventList: readonly ServedEvent[] = [],
-  addresses?: AddressesReader
+  addresses?: AddressesReader,
+  shapes?: () => DeclaredShapes
 ): Connector => {
   const tools = byName("tools", toolList);
   const syncs = byName("syncs", syncList);
@@ -579,7 +629,17 @@ export const serveConnector = (
     ...(events.size === 0 ? {} : { extensions: { [eventsExtension]: {} } }),
   };
 
-  /** Answers `events/list` and `events/poll` (SEP-3415). */
+  /** The methods `respondToEvents` answers. */
+  const eventMethods = new Set([
+    eventsListMethod,
+    eventsPollMethod,
+    placesMethod,
+  ]);
+
+  /**
+   * Answers `events/list` and `events/poll` (SEP-3415), and a declared
+   * sync's places (`placesMethod`).
+   */
   const respondToEvents = async (
     id: Id,
     method: string,
@@ -601,13 +661,53 @@ export const serveConnector = (
     if (found === undefined) {
       return refusal(id, eventErrorCodes.notFound, "No such event");
     }
-    const polled = await found.poll(params);
+    const polled =
+      method === placesMethod
+        ? await found.places(params)
+        : await found.poll(params);
     if ("result" in polled) {
       return answer(id, polled.result);
     }
     const { code, message, data } = polled.error;
     return refusal(id, code, message, data);
   };
+
+  /** Answers `syncPlacesMethod`: a native sync's places. */
+  const respondWithPlaces = async (
+    id: Id,
+    params: JsonObject
+  ): Promise<Response> => {
+    const found = syncOf(params);
+    if (found === undefined || found.manifest.places === "own") {
+      return refusal(id, invalidParams, "No such sync with places");
+    }
+    return answer(id, await found.places(params));
+  };
+
+  /** Answers `syncContentMethod`: a sync of Brain items' content. */
+  const respondWithContent = async (
+    id: Id,
+    params: JsonObject
+  ): Promise<Response> => {
+    const { name } = params;
+    const content =
+      typeof name === "string" ? events.get(name)?.content : undefined;
+    if (content === undefined) {
+      return refusal(id, eventErrorCodes.notFound, "No such sync of content");
+    }
+    const read = await content(params);
+    if ("result" in read) {
+      return answer(id, read.result);
+    }
+    const { code, message, data } = read.error;
+    return refusal(id, code, message, data);
+  };
+
+  /** Answers `declarationMethod` with what it declares, if it is declared. */
+  const respondWithShapes = (id: Id): Response =>
+    shapes === undefined
+      ? refusal(id, methodNotFound, "No declaration")
+      : answer(id, shapes());
 
   /** Answers `accountAddressesMethod` with the sign-in's reader's read. */
   const respondWithAddresses = async (id: Id): Promise<Response> => {
@@ -635,6 +735,9 @@ export const serveConnector = (
     method: string,
     params: JsonObject
   ): Promise<Response> => {
+    if (eventMethods.has(method)) {
+      return await respondToEvents(id, method, params);
+    }
     switch (method) {
       case "initialize": {
         return answer(id, {
@@ -677,19 +780,17 @@ export const serveConnector = (
       case manifestMethod: {
         return answer(id, manifest());
       }
+      case declarationMethod: {
+        return respondWithShapes(id);
+      }
       case accountAddressesMethod: {
         return await respondWithAddresses(id);
       }
-      case eventsListMethod:
-      case eventsPollMethod: {
-        return await respondToEvents(id, method, params);
+      case syncContentMethod: {
+        return await respondWithContent(id, params);
       }
       case syncPlacesMethod: {
-        const found = syncOf(params);
-        if (found === undefined || found.manifest.places === "own") {
-          return refusal(id, invalidParams, "No such sync with places");
-        }
-        return answer(id, await found.places(params));
+        return await respondWithPlaces(id, params);
       }
       default: {
         return refusal(id, methodNotFound, "No such method");

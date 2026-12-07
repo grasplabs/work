@@ -1,5 +1,5 @@
 /**
- * An organization being set up, on its Setup (src/hosting/progress.ts):
+ * An organization being set up, on its Setup (apps/deployer/src/hosting/progress.ts):
  * one calm row per thing that happens, its state, and how long it has
  * taken. Once live its Setup says so in one fact, its steps and who is
  * invited under it (src/admin/setup-status.tsx). Codes and the technical
@@ -32,6 +32,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { Group } from "./setup-parts.tsx";
+import { useMinute } from "./use-minute.ts";
 
 const styles = stylex.create({
   details: {
@@ -121,7 +122,11 @@ const headline = (progress: ProvisioningProgress, now: Date): string => {
       ? "Waiting for its own install"
       : "Waiting to start";
   }
-  return `Setting up ${progress.hostname ?? "its address"} (${durationOf(progress.startedAt, now)} so far)`;
+  const since = `(${durationOf(progress.startedAt, now)} so far)`;
+  // Live before, it's set up again: being taken back, not brand new.
+  return progress.returning
+    ? `Being taken back ${since}`
+    : `Setting up ${progress.hostname ?? "its address"} ${since}`;
 };
 
 const Steps = ({ progress }: { progress: ProvisioningProgress }) => (
@@ -158,18 +163,21 @@ export const ProvisioningProgressView = ({
 }: {
   progress: ProvisioningProgress;
   children?: ReactNode;
-}) => (
-  <Group
-    description={progress.notice ?? undefined}
-    id="progress"
-    title={headline(progress, new Date())}
-  >
-    {progress.state === "needs_attention" ? children : null}
-    <Steps progress={progress} />
-    {progress.code === null ? null : (
-      <Details>
-        <p {...stylex.props(styles.code)}>{progress.code}</p>
-      </Details>
-    )}
-  </Group>
-);
+}) => {
+  const now = useMinute();
+  return (
+    <Group
+      description={progress.notice ?? undefined}
+      id="progress"
+      title={headline(progress, now)}
+    >
+      {progress.state === "needs_attention" ? children : null}
+      <Steps progress={progress} />
+      {progress.code === null ? null : (
+        <Details>
+          <p {...stylex.props(styles.code)}>{progress.code}</p>
+        </Details>
+      )}
+    </Group>
+  );
+};

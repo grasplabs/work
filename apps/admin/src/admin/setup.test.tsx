@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ClientHostingView } from "@grasp-os/shared/deployer/hosting";
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import type { ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -39,6 +40,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
       createdAt: at,
       pinnedReleaseId: null,
     },
+    state: { live: true, setup: null, last: { state: "done", step: "route" } },
     stopped: null,
     notStarted: null,
     needsAttention: null,
@@ -452,6 +454,193 @@ const bot = {
   secretExpiresOn: "2027-01-01",
 };
 
+describe("an organization being taken back", () => {
+  /**
+   * Its hosting while its take-back's run hasn't started: the change its
+   * claim started, going from no step, its run gone.
+   */
+  const hosting: ClientHostingView = {
+    clientId: acme.id,
+    hosting: { hosting: "grasp_cloud", jurisdiction: "eu" },
+    placement: {
+      destinationId: "wfp-test",
+      placedBy: "ops@grasp.test",
+      placedAt: at,
+    },
+    destinationId: "wfp-test",
+    state: {
+      live: false,
+      setup: "returning",
+      last: { state: "running", step: null },
+    },
+    offboardedAt: null,
+    operation: {
+      releaseId: "26.11.38",
+      previousReleaseId: null,
+      error: null,
+      startedBy: "ops@grasp.test",
+      updatedAt: at,
+    },
+    suggestedReleaseId: "26.11.38",
+    notStarted: null,
+    // As the deployer answers it once its claim's minute passed with no run.
+    run: "gone",
+    going: false,
+  };
+
+  /** Acme provisioning again after it was live (`returning`), its steps at `state`, on `tab`. */
+  const takenBack = async (
+    state: "working" | "needs_attention",
+    tab?: string
+  ) => {
+    const setup = setupOf({
+      releases: [{ id: "26.11.38", notes: "", builtAt: at }],
+      workers: [
+        {
+          worker: "core",
+          scriptName: "grasp-acme-core",
+          releaseId: "26.11.38",
+          versionId: null,
+          deployedAt: null,
+        },
+      ],
+    });
+    return await openSetup(
+      {
+        ...setup,
+        provisioning: {
+          ...setup.provisioning,
+          client: { ...setup.provisioning.client, status: "provisioning" },
+          state: {
+            live: false,
+            setup: "returning",
+            last: {
+              state: state === "working" ? "running" : "failed",
+              step: "resources",
+            },
+          },
+          phase: state === "working" ? "provisioning" : "failed",
+        },
+      },
+      tab,
+      {
+        fetchClientHosting: hosting,
+        fetchProvisioningProgress: {
+          hosting: "grasp_cloud",
+          hostname: acme.hostname,
+          returning: true,
+          lines: [],
+          state,
+          notice: null,
+          code: null,
+          startedAt: at,
+          readyAt: null,
+          admins: [],
+        },
+      }
+    );
+  };
+
+  it("says it's being taken back, not set up, while that goes on, and when it stopped", async () => {
+    const goingPage = await takenBack("working");
+    const going = goingPage.main();
+    const stoppedPage = await takenBack("needs_attention");
+    const stopped = stoppedPage.main();
+
+    expect({
+      going: {
+        standing: going.includes("Being taken back"),
+        headline: going.includes("Being taken back ("),
+        setUp:
+          going.includes("Being set up") ||
+          going.includes(`Setting up ${acme.hostname}`),
+      },
+      stopped: {
+        headline: stopped.includes("Stopped: it needs a look"),
+        setUp: stopped.includes("Being set up"),
+      },
+    }).toStrictEqual({
+      going: { standing: true, headline: true, setUp: false },
+      stopped: { headline: true, setUp: false },
+    });
+  });
+
+  it("states nothing of what ran before: no release, last deploy, setting up or Workers of it", async () => {
+    await takenBack("needs_attention");
+    const stands = partOf("stands") ?? "";
+
+    expect({
+      release: stands.includes("Release"),
+      lastDeploy: stands.includes("Last deploy"),
+      setUp: stands.includes("Set up"),
+      workers: partOf("workers"),
+      address: stands.includes("Address"),
+    }).toStrictEqual({
+      release: false,
+      lastDeploy: false,
+      setUp: false,
+      workers: null,
+      address: true,
+    });
+  });
+
+  it("says on Releases that it runs nothing yet: no release marked as run, and no last deploy from before", async () => {
+    await takenBack("working", "releases");
+    const where = partOf("where") ?? "";
+
+    expect({
+      runsNow: where.includes("Runs nowNothing yet: it's being taken back"),
+      lastDeploy: where.includes("Last deploy"),
+      runsThis: partOf("recent")?.includes("Runs this"),
+    }).toStrictEqual({ runsNow: true, lastDeploy: false, runsThis: false });
+  });
+
+  const offboardingSays = async (state: ClientHostingView["state"]) => {
+    await openSetup(setupOf(), "settings", {
+      fetchClientHosting: { ...hosting, state },
+    });
+    return partOf("hosting") ?? "";
+  };
+
+  it("promises a take-back when offboarding only one that went live", async () => {
+    const live = await offboardingSays({
+      live: true,
+      setup: null,
+      last: { state: "done", step: "route" },
+    });
+    const neverLive = await offboardingSays({
+      live: false,
+      setup: "first",
+      last: { state: "failed", step: "core" },
+    });
+
+    expect({
+      live: live.includes("until then it can be taken back"),
+      neverLive: neverLive.includes("taken back"),
+      neverLiveKept: neverLive.includes(
+        "Only its data stays stored, which still costs a little, for 90 days. After that,"
+      ),
+    }).toStrictEqual({ live: true, neverLive: false, neverLiveKept: true });
+  });
+
+  it("offers Retry now in its hosting while its take-back's run hasn't started", async () => {
+    await takenBack("needs_attention", "settings");
+    const shown = partOf("hosting") ?? "";
+
+    expect({
+      retry: shown.includes("Retry now"),
+      status: shown.includes("Statusrunning"),
+    }).toStrictEqual({ retry: true, status: true });
+  });
+});
+
+const withDays = async (days: number) => {
+  const { main } = await openSetup(
+    setupOf({ teamsBot: bot, teamsBotSecretDays: days })
+  );
+  return main();
+};
+
 describe("an organization's Setup", () => {
   it("opens on how it stands for a tab it doesn't have", async () => {
     const { container } = await openSetup(setupOf(), "nothing");
@@ -459,6 +648,50 @@ describe("an organization's Setup", () => {
     expect(
       container.querySelector('section[aria-labelledby="stands"]')
     ).not.toBeNull();
+  });
+
+  it("says in its hosting why its operation stopped: the code it recorded and what that means", async () => {
+    // A live client's release stopped by a database that isn't its own,
+    // as the deployer's release tests stop it
+    // (deployer's client-provision-releases.test.ts).
+    const hosting: ClientHostingView = {
+      clientId: acme.id,
+      hosting: { hosting: "grasp_cloud", jurisdiction: "eu" },
+      placement: {
+        destinationId: "wfp-test",
+        placedBy: "ops@grasp.test",
+        placedAt: at,
+      },
+      destinationId: "wfp-test",
+      state: {
+        live: true,
+        setup: null,
+        last: { state: "failed", step: "resources" },
+      },
+      offboardedAt: null,
+      operation: {
+        releaseId: "26.11.39",
+        previousReleaseId: "26.11.38",
+        error: "foreign_resource",
+        startedBy: "ops@grasp.test",
+        updatedAt: at,
+      },
+      suggestedReleaseId: null,
+      notStarted: null,
+      run: null,
+      going: false,
+    };
+    await openSetup(setupOf(), "settings", { fetchClientHosting: hosting });
+    const shown = partOf("hosting") ?? "";
+
+    expect({
+      code: shown.includes("foreign_resource"),
+      words: [
+        "A database or other resource the release needs is missing from the client",
+        "made again under its name, or another client",
+        "look in the account before releasing again",
+      ].map((words) => shown.includes(words)),
+    }).toStrictEqual({ code: true, words: [true, true, true] });
   });
 
   it("shows who set its Teams bot's secret and when, and nothing else of it", async () => {
@@ -491,12 +724,6 @@ describe("an organization's Setup", () => {
   });
 
   it("says its bot's secret needs replacing once it's within a month of expiring, or has expired", async () => {
-    const withDays = async (days: number) => {
-      const { main } = await openSetup(
-        setupOf({ teamsBot: bot, teamsBotSecretDays: days })
-      );
-      return main();
-    };
     const far = await withDays(90);
     const soon = await withDays(20);
     const expired = await withDays(-1);
@@ -583,6 +810,58 @@ describe("an organization's Setup", () => {
       stephen: true,
       healthWhileAsked: { waits: true, said: [false, false] },
       health: true,
+    });
+  });
+
+  it("keeps what staff type in its settings while its core is still asked, as the answer comes", async () => {
+    const answer = Promise.withResolvers<null>();
+    const answered = answeredAdmin({ client: acme });
+    const page = await openAdmin(
+      "/organizations/acme/setup?tab=settings",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: async () => {
+          await answer.promise;
+          return answered;
+        },
+        fetchClientSetup: setupOf(),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+      },
+      { rest: false }
+    );
+    const field = () =>
+      page.container.querySelector<HTMLInputElement>(
+        'input[name="entraTenantId"]'
+      );
+    await until(() => field() !== null);
+    await act(() => {
+      const input = field();
+      if (input !== null) {
+        Reflect.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(input, "typed-before-the-answer");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    const asked = page.calls.filter(
+      ({ fn }) => fn === "fetchClientAdmin"
+    ).length;
+    // What only its core's answer says: when it was read.
+    const readBefore = page.main().includes("Read just now.");
+    answer.resolve(null);
+    await settle();
+
+    expect({
+      askedBeforeTyping: asked > 0,
+      read: [readBefore, page.main().includes("Read just now.")],
+      kept: field()?.value,
+    }).toStrictEqual({
+      askedBeforeTyping: true,
+      read: [false, true],
+      kept: "typed-before-the-answer",
     });
   });
 

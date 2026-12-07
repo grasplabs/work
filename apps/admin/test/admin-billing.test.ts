@@ -2,34 +2,39 @@ import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import {
+  setStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
-import { stripeReadTools } from "../src/billing/stripe.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
 } from "../src/clients/org-functions.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients, orgLinks } from "../src/db/schema.ts";
-import { accessJwt, mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
+import { auditEvents, orgLinks } from "../src/db/schema.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
-import { daysFrom, fakeStripeMcp } from "./stripe-mcp.ts";
+import { daysFrom, fakeStripe } from "./stripe-fake.ts";
 
 const token = "test-deployer-token-admin-billing-7d2e41";
 /** A restricted key, as Stripe makes them; never a real one. */
 const stripeKey = "rk_test_console_billing_fake_key_4f1c";
 
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
-const stripe = fakeStripeMcp(stripeKey);
+const stripe = fakeStripe(stripeKey);
 
 const db = adminDatabase(env.DB);
+const adminDb = adminOwnDatabase(env.ADMIN_DB);
 const staff = { email: "ops@grasp.test" };
 
 /**
@@ -327,7 +332,7 @@ describe("an organization's billing, with Stripe's key", () => {
     ).toStrictEqual({ invoices: ["NK-0002", "NK-0001"], open: 0 });
   });
 
-  it("calls only the read tools on its list, though Stripe's server lists write tools too", async () => {
+  it("only reads Stripe, and only the customer it is linked to", async () => {
     const clientId = await liveClient();
     const customerId = "cus_NoordkadeTools1";
     stripe.customers.set(customerId, late(customerId).held);
@@ -335,23 +340,15 @@ describe("an organization's billing, with Stripe's key", () => {
     await link(clientId, customerId);
     await adminOf(clientId);
 
-    const called = stripe.called.map(({ tool }) => tool);
-    const allowed: readonly string[] = stripeReadTools;
     expect({
-      some: called.length > 0,
-      outside: called.filter((tool) => !allowed.includes(tool)),
-      each: [...new Set(called)].toSorted(),
-      // Every read names this customer, and only it.
-      customers: [
-        ...new Set(
-          stripe.called.map(({ input }) => input.customer ?? input.id)
-        ),
-      ],
+      writes: stripe.writes,
+      asked: stripe.asked.toSorted(),
     }).toStrictEqual({
-      some: true,
-      outside: [],
-      each: [...stripeReadTools].toSorted(),
-      customers: [customerId],
+      writes: 0,
+      asked: [
+        `/customers/${customerId}?expand[]=subscriptions`,
+        `/invoices?customer=${customerId}&limit=24`,
+      ],
     });
   });
 
@@ -382,6 +379,21 @@ describe("an organization's billing, with Stripe's key", () => {
     }).toStrictEqual({ status: 200, key: false, email: false, shown: true });
   });
 
+  it("says Stripe has no such customer for one linked by an id Stripe doesn't have", async () => {
+    const clientId = await liveClient();
+    const customerId = "cus_NoordkadeGone1";
+
+    await link(clientId, customerId);
+    const billing = await billingOf(clientId);
+
+    expect(billing).toStrictEqual({
+      state: "unread",
+      customerId,
+      url: `https://dashboard.stripe.com/test/customers/${customerId}`,
+      error: "not_found",
+    });
+  });
+
   it("reads a company not linked yet as such, and asks Stripe nothing for it", async () => {
     const clientId = await liveClient();
 
@@ -402,7 +414,7 @@ describe("an organization's billing, with Stripe's key", () => {
     const again = await link(clientId, customerId);
     const unlinked = await link(clientId, null);
     const unknown = await link("no-such-client", customerId);
-    const events = await db
+    const events = await adminDb
       .select({
         actor: auditEvents.actor,
         target: auditEvents.target,
@@ -415,7 +427,7 @@ describe("an organization's billing, with Stripe's key", () => {
         )
       )
       .orderBy(auditEvents.at);
-    const [row] = await db
+    const [row] = await adminDb
       .select({ customerId: orgLinks.stripeCustomerId })
       .from(orgLinks)
       .where(eq(orgLinks.clientId, clientId));

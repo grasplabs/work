@@ -241,23 +241,15 @@ const sentOnly = async (
   by?: Sender
 ): Promise<unknown> => {
   const sender = by ?? { builder, lease };
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: sender.builder.session,
-      [pagePersonHeader]: sender.builder.userId,
-      [pageLeaseHeader]: sender.lease,
-    },
-    body: JSON.stringify({
-      reference: { name: path, kind: release.app.functions[path]?.kind },
-      args: input,
-      ...(key === undefined ? {} : { idempotencyKey: key }),
-    }),
-  });
-  expect(response.status).toBe(200);
-  const answer: unknown = await response.json();
+  const answer: unknown = await sender.builder.api.pages
+    .frame(app, sender.lease)
+    .call(
+      JSON.stringify({
+        reference: { name: path, kind: release.app.functions[path]?.kind },
+        args: input,
+        ...(key === undefined ? {} : { idempotencyKey: key }),
+      })
+    );
   return typeof answer === "object" && answer !== null
     ? Reflect.get(answer, "result")
     : undefined;
@@ -1681,10 +1673,11 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     await open.builder.api.apps.archive(open.app);
     await open.builder.api.apps.remove(open.app);
 
-    const told = await queueFormSent(env, submission).then(
-      () => "done",
-      (error: unknown) => (error instanceof Error ? error.message : "failed")
-    );
+    const told = await queueFormSent(env, submission)
+      .then(() => "done")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "failed"
+      );
     const { results } = await env.DB.prepare(
       "SELECT count(*) AS kept FROM app_form_submissions WHERE app_id = ?"
     )

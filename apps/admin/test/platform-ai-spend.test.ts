@@ -7,19 +7,23 @@ import { ne } from "drizzle-orm";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  aiStatusOf,
+  emptyAdminSnapshot,
+  monthBack,
+} from "../../deployer/test/snapshots.ts";
 import { OrganizationPlatformSpend } from "../src/admin/platform-spend.tsx";
 import { fetchClientAiStatus } from "../src/clients/org-functions.ts";
 import { platformSpend } from "../src/clients/platform-spend.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn, rendered } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
 import { platformPage } from "./platform-page.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { aiStatusOf, emptyAdminSnapshot, monthBack } from "./snapshots.ts";
 
 // What Grasp's own AI features cost on its keys, read only: on an
 // organization's AI use, this month and last by feature and by model, as
@@ -31,7 +35,7 @@ import { aiStatusOf, emptyAdminSnapshot, monthBack } from "./snapshots.ts";
 // cost nothing listed, and anything there to cap or change.
 
 const token = "test-deployer-token-platform-ai-spend-9b31e2";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -168,24 +172,23 @@ describe("what Grasp's own AI features cost", () => {
     await liveClient("Acme", { thisMonth: [conversion(1000)] });
     await liveClient("Bolt", { thisMonth: [conversion(2000)] });
     await liveClient("Cobalt", { thisMonth: [conversion(3000)] });
-    // The admin's env, its database counting each read of the directory.
+    // The admin's env, its binding to the deployer counting each read of
+    // the directory.
     let directoryReads = 0;
-    const counted = new Proxy(env.DB, {
+    const counted = new Proxy(env.DEPLOYER, {
       get: (target, name): unknown => {
-        if (name === "prepare") {
-          return (query: string) => {
-            if (query.includes("rotation_live_at")) {
-              directoryReads += 1;
-            }
-            return target.prepare(query);
-          };
+        if (name === "directory") {
+          directoryReads += 1;
         }
         const value: unknown = Reflect.get(target, name, target);
-        return typeof value === "function" ? value.bind(target) : value;
+        // An RPC method is called on the binding itself.
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
       },
     });
 
-    const spend = await platformSpend({ ...env, DB: counted });
+    const spend = await platformSpend({ ...env, DEPLOYER: counted });
 
     expect({
       organizations: spend.organizations,

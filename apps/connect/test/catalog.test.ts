@@ -125,6 +125,11 @@ describe("the catalog", () => {
     ).toStrictEqual([
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
+      // The tests' apps that sign in with a login, among the suites, by how
+      // many tools each has, then by name.
+      ["native", "sample-login", "Sample login app"],
+      ["native", "sample-cookie", "Sample cookie ERP"],
+      ["native", "sample-cookie-expiry", "Sample cookie ERP with an expiry"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
       ["connector", "linear", "Linear"],
@@ -182,6 +187,9 @@ describe("the catalog", () => {
         "Email and calendar",
         ["Productivity"],
       ],
+      ["sample-login", null, undefined, "Other"],
+      ["sample-cookie", null, undefined, "Other"],
+      ["sample-cookie-expiry", null, undefined, "Other"],
       ["sample-tenant", null, undefined, "Other"],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
       ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
@@ -207,7 +215,7 @@ describe("the catalog", () => {
     ]);
   });
 
-  it("names the host of each native provider's sign-in page, as its connector's sign-in declares it", async () => {
+  it("names the host of each native suite's sign-in page, as its connector's sign-in declares it, and none for an app that signs in with a login, which has no page", async () => {
     const { entries } = await exports.default.catalog();
     expect(
       entries
@@ -216,8 +224,32 @@ describe("the catalog", () => {
     ).toStrictEqual([
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
+      ["sample-login", undefined],
+      ["sample-cookie", undefined],
+      ["sample-cookie-expiry", undefined],
       ["sample-tenant", "login.sample-tenant.test"],
     ]);
+  });
+
+  it("lists an app that signs in with a login by the names of its fields and the one that names the account, for an admin to type, never one on a host set per connection nor one that takes an API key", async () => {
+    const { entries } = await exports.default.catalog();
+    expect(entries.find(({ id }) => id === "sample-login")).toStrictEqual({
+      source: "native",
+      id: "sample-login",
+      name: "Sample login app",
+      categories: [],
+      group: "Other",
+      toolCount: 7,
+      logo: null,
+      description: null,
+      auth: "key",
+      login: { fields: ["userName", "password"], account: "userName" },
+    });
+    expect(
+      ["sample-login-host", "sample-key", "sample-host", "sample-erp"].filter(
+        (left) => entries.some(({ id }) => id === left)
+      )
+    ).toStrictEqual([]);
   });
 
   it("reads every page of Composio's list, with connect's key, following no redirect", async () => {
@@ -237,6 +269,9 @@ describe("the catalog", () => {
     expect(entries.map(({ id, auth }) => [id, auth])).toStrictEqual([
       ["microsoft", "managed"],
       ["google", "managed"],
+      ["sample-login", "key"],
+      ["sample-cookie", "key"],
+      ["sample-cookie-expiry", "key"],
       ["sample-tenant", "managed"],
       ["linear", "managed"],
       ["notion", "managed"],
@@ -293,7 +328,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toStrictEqual([true, true, true]);
+    expect(counts).toStrictEqual([true, true, true, true, true, true]);
   });
 
   it("lists only the native providers while connect has no Composio key", async () => {
@@ -320,7 +355,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 7]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 10]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -333,7 +368,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 7,
+      entries: 10,
       readPastCap: false,
       readAll: false,
     });
@@ -354,13 +389,13 @@ describe("the catalog", () => {
   });
 });
 
-describe("a catalog entry's tools", () => {
-  /** The tool lists connect asked Composio for, by path. */
-  const toolRequests = (): string[] =>
-    composio.requests
-      .map(({ path }) => path)
-      .filter((path) => path.startsWith("/tools"));
+/** The tool lists connect asked Composio for, by path. */
+const toolRequests = (): string[] =>
+  composio.requests
+    .map(({ path }) => path)
+    .filter((path) => path.startsWith("/tools"));
 
+describe("a catalog entry's tools", () => {
   it("lists a Composio toolkit's tools by the names its server gives them, read-only only where Composio tags them so, but for those it marks deprecated", async () => {
     await expect(
       exports.default.catalogTools({
@@ -472,6 +507,19 @@ describe("a catalog entry's tools", () => {
     expect(composio.requests).toStrictEqual([]);
   });
 
+  it("lists the tools of an app that signs in with a login from its connector's manifest", async () => {
+    const tools = await exports.default.catalogTools({
+      source: "native",
+      id: "sample-login",
+    });
+    // Each as read-only or not.
+    expect(
+      ["orders.list", "orders.create"].map(
+        (name) => tools.find((tool) => tool.name === name)?.readOnly
+      )
+    ).toStrictEqual([true, false]);
+  });
+
   it("finds no entry that isn't in the catalog", async () => {
     const requests = [
       { source: "composio", id: "nobody" },
@@ -481,6 +529,11 @@ describe("a catalog entry's tools", () => {
       { source: "composio", id: "no_count" },
       { source: "composio", id: "no_account" },
       { source: "native", id: "hubspot" },
+      // Apps of the release the catalog leaves out: one that signs in with
+      // an API key, and one that signs in with a login on a host set per
+      // connection.
+      { source: "native", id: "sample-key" },
+      { source: "native", id: "sample-login-host" },
     ] as const;
     const ends = await Promise.all(
       requests.map(

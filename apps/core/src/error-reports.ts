@@ -9,7 +9,7 @@ import { log } from "@grasp-os/shared/log";
 
 import { identify } from "./auth/identity.ts";
 import { errorResponse } from "./errors.ts";
-import { isOwnOrigin } from "./rpc.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import { auditStaffRoute } from "./staff-audit.ts";
 
 /** Most reports one person makes in a minute; the rest are refused. */

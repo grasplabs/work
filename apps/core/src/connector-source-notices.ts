@@ -1,6 +1,11 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { sourceEventDetailSchema } from "@grasp-os/shared/notifications";
+import type {
+  EventsStopReason,
+  SourceEventDetail,
+} from "@grasp-os/shared/notifications";
 import { drizzle } from "drizzle-orm/d1";
 
 import { drainAuditOutboxes } from "./audit-drains.ts";
@@ -13,7 +18,10 @@ import { listenersOf } from "./workflows/connector-events.ts";
 // reads kept failing; or that it is leaving out records of a source that
 // don't fit what its connector declares, so their triggers start nothing
 // for them. Connect records each as it happens (`connection.events.refused`
-// or `connection.events.failed`, or each poll's `connection.events.read` or
+// or `connection.events.failed`, marked `serviceOff` when the service isn't
+// switched on for Grasp, `orgBlocked` when the company's own settings there
+// don't allow Grasp, or `failsSource` when the source itself failed; or
+// each poll's `connection.events.read` or
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as the clock drains connect's outbox, and that is
@@ -62,6 +70,34 @@ const dropActions = new Set([
   "connection.events.dropped",
 ]);
 
+/**
+ * Why `event`, a stop, says connect stopped hearing its source, as its
+ * `detail` says it: a failure connect marked with what it was (events.ts
+ * `failedDetail`) is the service not switched on for Grasp
+ * (`service_off`), the company's own settings not allowing Grasp
+ * (`org_blocked`), or the source itself failing (`source_failed`); one
+ * without a mark, as every failure recorded before connect marked them,
+ * `failed`.
+ */
+const stopReasonOf = (
+  event: AuditEvent,
+  detail: SourceEventDetail
+): EventsStopReason | undefined => {
+  const reason = Object.hasOwn(stopReasons, event.action)
+    ? stopReasons[event.action]
+    : undefined;
+  if (reason !== "failed") {
+    return reason;
+  }
+  if (detail.serviceOff === true) {
+    return "service_off";
+  }
+  if (detail.orgBlocked === true) {
+    return "org_blocked";
+  }
+  return detail.failsSource === true ? "source_failed" : "failed";
+};
+
 /** What connect says of a source, as its audit event says it. */
 interface Heard {
   /** What names its notices, with each person: the same however often it is handed over. */
@@ -71,35 +107,35 @@ interface Heard {
   type: string;
   resource: string | null;
   /** It stopped hearing it, and why; or it began leaving records out. */
-  reason: "refused" | "failed" | "dropping";
+  reason: EventsStopReason | "dropping";
 }
 
 /** What `event` says of a source that tells its listeners, if anything. */
 const heardOf = (event: AuditEvent): Heard | undefined => {
-  const { type, resource, droppingSince } = event.detail ?? {};
-  const dropping =
-    dropActions.has(event.action) && typeof droppingSince === "number";
-  let reason: Heard["reason"] | undefined = Object.hasOwn(
-    stopReasons,
-    event.action
-  )
-    ? stopReasons[event.action]
-    : undefined;
+  if (
+    event.source !== "connect" ||
+    event.target?.type !== "connection" ||
+    !(Object.hasOwn(stopReasons, event.action) || dropActions.has(event.action))
+  ) {
+    return undefined;
+  }
+  const parsed = sourceEventDetailSchema.safeParse(event.detail);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const { type, resource, droppingSince } = parsed.data;
+  const dropping = dropActions.has(event.action) && droppingSince !== undefined;
+  let reason: Heard["reason"] | undefined = stopReasonOf(event, parsed.data);
   if (dropping) {
     reason = "dropping";
   }
-  if (
-    reason === undefined ||
-    event.source !== "connect" ||
-    event.target?.type !== "connection" ||
-    typeof type !== "string"
-  ) {
+  if (reason === undefined) {
     return undefined;
   }
   const source = {
     connection: event.target.id,
     type,
-    resource: typeof resource === "string" ? resource : null,
+    resource: resource ?? null,
   };
   return {
     ...source,

@@ -51,7 +51,7 @@ export class FloatEmbedder extends BreakableEmbedder {
 }
 
 export class Int8Embedder extends Embedder {
-  protected override readonly model = int8Model;
+  protected override readonly model: EmbedModel = int8Model;
 
   /** Test-only: the text's token IDs, as `embed` reads them. */
   async tokenize(text: string): Promise<number[]> {
@@ -79,12 +79,12 @@ export class CustomEmbedder extends Int8Embedder {
 }
 
 export class DotEmbedder extends Embedder {
-  protected override readonly model = int8Model;
+  protected override readonly model: EmbedModel = int8Model;
   protected override readonly kernel: Kernel = "dot";
 }
 
 export class PairsEmbedder extends Embedder {
-  protected override readonly model = int8Model;
+  protected override readonly model: EmbedModel = int8Model;
   protected override readonly kernel: Kernel = "pairs";
 }
 

@@ -9,18 +9,14 @@ import type {
 import { defineErrorFamily, expectedMessageOf } from "./errors.ts";
 import type { AppId } from "./ids.ts";
 import { loweredLimit } from "./lowered-limit.ts";
-import {
-  pageFrameMounted,
-  pageFrameReady,
-  pageLimits,
-  pageModulePath,
-} from "./page-limits.ts";
+import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 
-// An App's pages run in a sandboxed frame in the frontend (apps/web): a
-// document core serves for one build (core's page-frame.ts), which runs
-// that build's modules and nothing else, connected to its App's server
-// through the page and core. Core checks the person's session and role on
-// every call; the frame only ever talks to the page.
+// An App's pages run in a sandboxed frame in the frontend (apps/web), at
+// the App's own address (./app-addresses.ts): a document core serves for
+// one build (core's page-frame.ts), which runs that build's modules and
+// nothing else, connected to its App's server through the page and core.
+// Core checks the person's session and role on every call; the frame only
+// ever talks to the page.
 
 /**
  * The WebRTC interfaces that open a peer connection: the one way out of a
@@ -82,17 +78,24 @@ export {
   pageFrameMessage,
   pictureMoment,
   pageFrameMounted,
-  pageFramePath,
+  pageFrameNoCookie,
+  pageFrameNotEntered,
+  pageFrameForgotten,
+  pageFramePing,
+  pageFramePong,
   pageFrameReady,
   pageKitPath,
   pageLanguageOf,
   pageLanguages,
   pageLeaseHeader,
-  pageAccessTokenPattern,
   pageLimits,
   pageModulePath,
-  pageModuleTokenParameter,
+  pageEnterPath,
+  pageEnteredPath,
+  pageOpenPath,
   pagePersonHeader,
+  pageSandbox,
+  pageSignedOutPath,
   streamCallActions,
 } from "./page-limits.ts";
 
@@ -151,9 +154,24 @@ export interface OpenableApp {
 }
 
 /**
+ * Where a frame opens a build core handed someone, once: the App's own
+ * address (its origin), a one-time code, which the frame's address there
+ * carries (`pageOpenPath`) and opens the build's document with, and a
+ * one-time key, which only the page hands the frame, by message, and the
+ * frame enters the App's address with (`pageEnterPath`): core turns it
+ * into the frame's own cookie, for that person and their session alone
+ * (core's app-hosts.ts).
+ */
+export interface PageFrameOpen {
+  address: string;
+  code: string;
+  key: string;
+}
+
+/**
  * An App's pages at its current version, ready for a frame: the frame
- * loads their code from core by `artifact` (`pageFramePath`), and opens
- * the route the page asks for.
+ * loads their code from the App's address (`frame`), and opens the route
+ * the page asks for.
  */
 export interface PageBundle {
   app: AppId;
@@ -169,11 +187,8 @@ export interface PageBundle {
    * (`pageFrameMounted`).
    */
   artifact: string;
-  /**
-   * What lets the frame load that build's document from core, for a few
-   * minutes (`?token=`): a sandboxed frame sends no session.
-   */
-  frameToken: string;
+  /** Where the frame opens that build, once (`PageFrameOpen`). */
+  frame: PageFrameOpen;
   /**
    * Core's word that it handed this person this build of this App, for
    * the page to give back when it opens the frame (`PagesApi.frame`):
@@ -183,27 +198,6 @@ export interface PageBundle {
 }
 
 const reportLimits = pageLimits.report;
-
-/**
- * The query of every address on the path whose files are asked for with a
- * token in it (a page module's), up to where a stack frame's line and
- * column, a space or a bracket begins.
- */
-const tokenedQuery = new RegExp(
-  `(${pageModulePath}/[^\\s?#()"'\`]*)\\?[^\\s#:()"'\`]*`,
-  "gu"
-);
-
-/**
- * `text` with the query of each address `tokenedQuery` finds left out.
- * Engines write a module's whole address, token and all, in every stack
- * frame and in a failed import's message; what a page reports goes to
- * the App's error log, a preview's reports, the agent's check and its
- * model, none of which may keep a token. Done where core reads a report,
- * since the frame's own code is the App's.
- */
-const withoutTokens = (text: string): string =>
-  text.replaceAll(tokenedQuery, "$1");
 
 /** A code a report keeps: a family's shape, held to size. */
 const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
@@ -221,8 +215,7 @@ const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
  * a `warning`, a `console.error` call of the kit's (React's development
  * warnings in a preview), which shows but fails nothing. Written by App
  * code, so it is held to size and never counts as more than text; which
- * kind it is, the frame says, so it is never more than a diagnostic. No
- * address in it keeps its token (`withoutTokens`). The error's `code`,
+ * kind it is, the frame says, so it is never more than a diagnostic. The error's `code`,
  * when it has one: a platform code's report says the platform's English
  * for it, in its message and its stack's header, never the words the
  * frame was handed in its viewer's language, so the same failure is one
@@ -233,10 +226,10 @@ export const pageProblemSchema = z
     kind: z.enum(["error", "rejection", "console", "warning"]),
     message: z
       .string()
-      .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
+      .transform((text) => text.slice(0, reportLimits.message)),
     stack: z
       .string()
-      .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
+      .transform((text) => text.slice(0, reportLimits.stack))
       .optional(),
     code: z.string().optional(),
   })
@@ -265,14 +258,36 @@ const startMsMax = 10 * 60 * 1000;
 const startMs = z.int().min(0).max(startMsMax).optional();
 
 /**
+ * Why a preview's frame started: the preview opened (`opened`); the frame
+ * it had couldn't take a build in place, as it was of another version of
+ * the App (`version`), on a kit file its import map doesn't name (`kit`),
+ * past what one frame takes (`full`), or the frame answered that it
+ * can't go on (`frame`); the person started it again (`retried`) or
+ * reset its test data (`reset`); or the start before failed and a newer
+ * write came (`failed`).
+ */
+export const previewStartReasons = [
+  "opened",
+  "version",
+  "kit",
+  "full",
+  "frame",
+  "retried",
+  "reset",
+  "failed",
+] as const;
+export type PreviewStartReason = (typeof previewStartReasons)[number];
+
+/**
  * How a preview's frame started, as the page measured it, for core's log
- * line (`apps.preview.started`): how long it took to be opened, to say it
- * listens, and to have rendered, from the start; how many modules it
- * loads; whether its open waited for a build, as none was kept (`cold`); and how
- * it ended, `running` or why it failed. Numbers and a word, nothing of
- * the person's or the App's.
+ * line (`apps.preview.started`): why it started (`why`); how long it took
+ * to be opened, to say it listens, and to have rendered, from the start;
+ * how many modules it loads; whether its open waited for a build, as none
+ * was kept (`cold`); and how it ended, `running` or why it failed. Numbers
+ * and words, nothing of the person's or the App's.
  */
 export const previewStartSchema = z.strictObject({
+  why: z.enum(previewStartReasons),
   outcome: z.string().regex(/^[a-z-]{1,32}$/u),
   openMs: startMs,
   readyMs: startMs,
@@ -449,6 +464,18 @@ export interface PageFrameApi {
   /** Whether the frame's build gets the App's data now. */
   delivery: () => Promise<PageDelivery>;
   /**
+   * Calls one of the App's public functions (spec 32.6): `request` is the
+   * call as the page's client writes it (its reference, input and
+   * idempotency key, as JSON text), run on what the frame's lease names
+   * as the person. Answers core's `{ result }` whatever the function
+   * answered; rejects with core's refusal of the call itself. A
+   * mutation's commit is answered only once every query this frame
+   * follows that read a table it changed has had its result read again,
+   * and pushed and taken if it changed (`watchQuery`): a page that awaits
+   * the call shows the change by then.
+   */
+  call: (request: string) => Promise<unknown>;
+  /**
    * What the trusted host decision UI shows the person before they
    * confirm the page's answer to the decision `decision` of one of the
    * runs the App started (`DecisionsApi.review`).
@@ -496,11 +523,13 @@ export interface PageFrameApi {
    * last result; core then lets go of `onSnapshot`, as it does when it can
    * no longer keep the query fresh, which tells the page to follow
    * again. One connection follows at most 100 queries at once, and a
-   * person 500 of one App (`page.too_many_queries`).
+   * person 500 of one App (`page.too_many_queries`). Core takes a push as
+   * shown once what `onSnapshot` returned settles: the page returns once
+   * its frame holds it (apps/web page-host.ts).
    */
   watchQuery: (
     request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => void
+    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ) => Promise<SubscriptionApi>;
   close: () => Promise<void>;
 }
@@ -586,6 +615,8 @@ export const pageErrors = defineErrorFamily({
   "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",
+  "page.no_address":
+    "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company.",
 });
 
 /**

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import type { Socket } from "node:dgram";
 import { once } from "node:events";
@@ -9,11 +10,13 @@ import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { z } from "zod";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
+import { skipWhereAppFramesCantOpen } from "./app-frames.ts";
 import {
   attackAppFiles,
   injectingAppFiles,
   readingAppFiles,
 } from "./attack-apps.ts";
+import { requestIn } from "./call-gate.ts";
 import { fileCast, test } from "./contexts.ts";
 import { recordCspViolations } from "./csp.ts";
 import { pageAppFiles, serveAttacker } from "./page-app.ts";
@@ -218,10 +221,24 @@ test.afterAll(() => {
 test("a page reaches nothing but its own App's functions", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const popups: string[] = [];
   page.on("popup", (popup) => {
     popups.push(popup.url());
+  });
+  // The request the page's client sends for its Ask call, as it goes over
+  // the page's connection: a valid one, for the probes below.
+  const asked = Promise.withResolvers<string>();
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const request = requestIn(message, "notes.lookLikeThePlatform");
+      if (request !== undefined) {
+        asked.resolve(request);
+      }
+      server.send(message);
+    });
   });
   await open(page, pagePath(probing));
   const appPage = page.frameLocator('iframe[title="App"]');
@@ -242,24 +259,17 @@ test("a page reaches nothing but its own App's functions", async ({
     top: "blocked",
     parentDocument: "blocked",
     cookie: "blocked",
-    storage: "blocked",
+    // Its own address's, which no other App's reaches.
+    storage: "allowed",
     tailwindRule: "applied",
     styleRule: "applied",
   });
 
   // An answer shaped like the platform's error is only an answer, whether
   // a call's result or a live query's snapshot pushed over the page's own
-  // connection: the page doesn't end the session over it. The request the
-  // page's client sent for the call is kept: a valid one, for the probes
-  // below.
-  const asked = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" &&
-      request.url().includes("/api/app-functions/")
-  );
+  // connection: the page doesn't end the session over it.
   await appPage.getByRole("button", { name: "Ask" }).click();
-  const askRequest = await asked;
-  const validRequest = askRequest.postData() ?? "";
+  const validRequest = await asked.promise;
   expect(validRequest).toContain(
     '"reference":{"name":"notes.lookLikeThePlatform","kind":"action"}'
   );
@@ -275,7 +285,7 @@ test("a page reaches nothing but its own App's functions", async ({
   // A page's own code can't get there: the frame runs only its build's
   // modules (the test below), so the test reaches in itself, as a
   // browser's devtools can.
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   const bridge: unknown = await frame?.evaluate(
     async ({ runtime, valid }) => {
       // SAFETY: the runtime's own module, whose `bridge` is the page's
@@ -378,6 +388,7 @@ test("a page reaches nothing but its own App's functions", async ({
 test("a page runs its build and nothing else: no handler, inline script, data: or blob: module or eval it lets in", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await open(page, pagePath(injecting));
   const appPage = page.frameLocator('iframe[title="App"]');
@@ -394,7 +405,7 @@ test("a page runs its build and nothing else: no handler, inline script, data: o
     (await appPage.getByRole("status", { name: "Injected" }).textContent()) ??
       ""
   );
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
 
   expect({
     tried,
@@ -427,26 +438,40 @@ test("a page runs its build and nothing else: no handler, inline script, data: o
   });
 });
 
-/** The address of the page's module a page's frame names, token and all. */
+/**
+ * The address of a module of its build a page's frame names, in its import
+ * map (what core said of the document besides goes as the start-up script
+ * reads it).
+ */
 const frameEntry = async (page: Page): Promise<string> => {
-  const described = page.frameLocator('iframe[title="App"]').locator("#page");
-  await expect(described).toBeAttached({ timeout: 30_000 });
-  return z
-    .object({ entry: z.string() })
-    .parse(JSON.parse((await described.textContent()) ?? "")).entry;
+  const map = page
+    .frameLocator('iframe[title="App"]')
+    .locator('script[type="importmap"]');
+  await expect(map).toBeAttached({ timeout: 30_000 });
+  const { integrity } = z
+    .object({ integrity: z.record(z.string(), z.string()) })
+    .parse(JSON.parse((await map.textContent()) ?? ""));
+  const module = Object.keys(integrity).find((address) =>
+    new URL(address).pathname.startsWith("/_app/")
+  );
+  if (module === undefined) {
+    throw new Error("The frame names no module of its build.");
+  }
+  return module;
 };
 
 test("a page imports no module but its build's: not another App's, a file's or one past its directory, however escaped", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const violations = await recordCspViolations(page);
-  // Another App's build, as its own frame names it, valid token and all.
+  // Another App's build, as its own frame names it, at its own address.
   await open(page, pagePath(probing));
   const other = new URL(await frameEntry(page));
   const { scope = "", file = "" } =
-    /^\/page-modules\/(?<scope>[^/]+)\/(?<file>[^/]+)$/u.exec(other.pathname)
-      ?.groups ?? {};
+    /^\/_app\/(?<scope>[^/]+)\/(?<file>[^/]+)$/u.exec(other.pathname)?.groups ??
+    {};
   await open(page, pagePath(injecting));
   const own = new URL(await frameEntry(page));
   const directory = new URL("./", own).href;
@@ -456,18 +481,18 @@ test("a page imports no module but its build's: not another App's, a file's or o
   const outside = {
     anotherApp: other.href,
     // The URL parser resolves `%2e%2e` before the policy matches it.
-    dotSegments: `${directory}%2e%2e/${scope}/1/${file}${other.search}`,
-    kitDotSegments: `${origin}${pageKitPath}/%2e%2e/page-modules/${scope}/1/${file}${other.search}`,
+    dotSegments: `${directory}%2e%2e/${scope}/1/${file}`,
+    kitDotSegments: `${origin}${pageKitPath}/%2e%2e/_app/${scope}/1/${file}`,
     besideKit: `${origin}${pageKitPath}x/${"0".repeat(64)}.js`,
     appFile: `${origin}${appFilesPath}/${"e".repeat(32)}/content`,
   };
   // Under its directory as the browser matches the path, another App's
   // module once decoded: core answers none of them.
   const escaped = {
-    escapedSlash: `${directory}..%2F${scope}/${file}${other.search}`,
-    escapedBackslash: `${directory}..%5C${scope}%5C${file}${other.search}`,
+    escapedSlash: `${directory}..%2F${scope}/${file}`,
+    escapedBackslash: `${directory}..%5C${scope}%5C${file}`,
   };
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   const tried = await frame?.evaluate(
     async (addresses) =>
       Object.fromEntries(
@@ -476,10 +501,9 @@ test("a page imports no module but its build's: not another App's, a file's or o
             async ([name, address]) =>
               [
                 name,
-                await import(address).then(
-                  (): string => "ran",
-                  (): string => "blocked"
-                ),
+                await import(address)
+                  .then((): string => "ran")
+                  .catch((): string => "blocked"),
               ] as const
           )
         )
@@ -510,6 +534,7 @@ test("a page imports no module but its build's: not another App's, a file's or o
 });
 
 test("a page can't send its frame to another origin", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const violations = await recordCspViolations(page);
   await open(page, pagePath(attacking, "/leaving"));
@@ -529,9 +554,29 @@ test("a page can't send its frame to another origin", async ({ pageOf }) => {
   }).toStrictEqual({ carried: [], url: pagePath(attacking, "/leaving") });
 });
 
+test("a page's form posts nothing anywhere", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const violations = await recordCspViolations(page);
+  await open(page, pagePath(attacking, "/posting"));
+
+  // Its `submit` event fires, as forms need it to; its policy sends no
+  // form, and says so. Chromium then leaves the frame on an error page,
+  // which the page stops as it stops any frame that left.
+  await expect
+    .poll(() => violations.some((text) => text.includes("form-action")), {
+      timeout: 30_000,
+    })
+    .toBeTruthy();
+  expect(attacker.hits.filter((hit) => hit.startsWith("/form"))).toStrictEqual(
+    []
+  );
+});
+
 test("a page that loads another document in its frame is stopped", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await open(page, pagePath(attacking, "/wandering"));
 
@@ -543,9 +588,210 @@ test("a page that loads another document in its frame is stopped", async ({
   await expect(frameOf(page)).not.toHaveAttribute("src");
 });
 
+/**
+ * What another App's address answered `page`'s attacking App when its own
+ * frame, once its page showed, went to `address` there, as a page sends
+ * its frame on, with nothing of the page's in between: each answer that
+ * reached the browser (Chromium's frame goes nowhere but its own origin,
+ * `Connection-Allowlist`). The page stops the frame either way, as it
+ * stops any that left.
+ */
+const answeredElsewhere = async (
+  page: Page,
+  address: string
+): Promise<{ status: number; cookie: boolean; cleared: boolean }[]> => {
+  await open(page, pagePath(attacking, "/drawn"));
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByRole("heading", {
+      name: "Drawn",
+    })
+  ).toBeVisible({ timeout: 30_000 });
+  const answers: Promise<{
+    status: number;
+    cookie: boolean;
+    cleared: boolean;
+  }>[] = [];
+  page.on("response", (response) => {
+    if (response.url().startsWith(address)) {
+      answers.push(
+        (async () => {
+          const headers = await response.allHeaders();
+          return {
+            status: response.status(),
+            cookie: "set-cookie" in headers,
+            cleared: "clear-site-data" in headers,
+          };
+        })()
+      );
+    }
+  });
+  const frame = page.frames().find((each) => each !== page.mainFrame());
+  await frame?.evaluate((to) => {
+    location.href = to;
+  }, address);
+  await expect(page.getByText(left, { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  return await Promise.all(answers);
+};
+
+test("a page can't make another App's address forget what it kept, nor open it with someone's code there", async ({
+  pageOf,
+  browserName,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  // The other App, opened in this browser first: its address keeps a
+  // cookie and what the App kept, for a person still signed in.
+  await open(page, pagePath(reading));
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByRole("heading", {
+      name: "Storing",
+    })
+  ).toBeVisible({ timeout: 30_000 });
+  // A code for it someone signed in could hand the attacking App.
+  const { core, api } = apiOf(builder);
+  let other: { address: string; code: string };
+  try {
+    ({ frame: other } = await api.pages.open(reading));
+  } finally {
+    core[Symbol.dispose]();
+  }
+
+  // Its page that forgets, while the person is still signed in: refused,
+  // with nothing cleared.
+  const forget = await answeredElsewhere(
+    page,
+    `${other.address}/_grasp/signed-out`
+  );
+  // Its open, with that code: the document, which sets and wipes nothing,
+  // and never gets the page's start, so nothing enters.
+  const planted = await answeredElsewhere(
+    page,
+    `${other.address}/_grasp/open?code=${other.code}&load=planted`
+  );
+  // The other App again: its address still holds this person's cookie,
+  // so its open enters nothing again, and what it kept stays.
+  const entered: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(`${other.address}/_grasp/enter`)) {
+      entered.push(request.url());
+    }
+  });
+  await open(page, pagePath(reading));
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByRole("heading", {
+      name: "Storing",
+    })
+  ).toBeVisible({ timeout: 30_000 });
+
+  // Chromium's frame goes nowhere but its own origin; Firefox's and
+  // WebKit's get there, whatever site they count it of.
+  const reached = browserName === "chromium" ? 0 : 1;
+  expect({ forget, planted, entered }).toStrictEqual({
+    forget: Array.from({ length: reached }, () => ({
+      status: 403,
+      cookie: false,
+      cleared: false,
+    })),
+    planted: Array.from({ length: reached }, () => ({
+      status: 200,
+      cookie: false,
+      cleared: false,
+    })),
+    entered: [],
+  });
+});
+
+/**
+ * What a frame of the same address beside an App's (a draft's card
+ * picture beside its preview, the same origin) puts on the App frame's
+ * window once its document began: a listener in the capture phase that
+ * notes every key a message carries.
+ */
+const sibling = `addEventListener("message", (event) => {
+  if (typeof event.data?.key === "string") {
+    window.heardKey = true;
+  }
+}, true);
+window.listening = true;`;
+
+test("a frame of the same address beside an App's never hears the key the page hands it", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  // The listener added to the App frame's own document, just after its
+  // start-up script, as a sibling of the same origin could add it; the
+  // document's policy names it, as it names the start-up script.
+  const hash = `'sha256-${createHash("sha256").update(sibling).digest("base64")}'`;
+  await page.route("**/_grasp/open?*", async (route) => {
+    // As the browser asks, which an intercepted request leaves out.
+    const response = await route.fetch({
+      headers: {
+        ...route.request().headers(),
+        "sec-fetch-dest": "iframe",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    const html = await response.text();
+    const policy = response.headers()["content-security-policy"] ?? "";
+    // Its length and encoding are the original's, which the new body
+    // isn't.
+    const headers = Object.fromEntries(
+      Object.entries(response.headers()).filter(
+        ([name]) => name !== "content-length" && name !== "content-encoding"
+      )
+    );
+    await route.fulfill({
+      status: response.status(),
+      headers: {
+        ...headers,
+        "content-security-policy": policy.replace(
+          "script-src ",
+          `script-src ${hash} `
+        ),
+      },
+      body: html.replace("</head>", `<script>${sibling}</script></head>`),
+    });
+  });
+  await open(page, pagePath(attacking, "/drawn"));
+  const appPage = page.frameLocator('iframe[title="App"]');
+  await expect(appPage.getByRole("heading", { name: "Drawn" })).toBeVisible({
+    timeout: 30_000,
+  });
+  const frame = page.frames().find((each) => each !== page.mainFrame());
+
+  expect(
+    await frame?.evaluate(() => ({
+      listening: Reflect.get(window, "listening") === true,
+      heard: Reflect.get(window, "heardKey") === true,
+    }))
+  ).toStrictEqual({ listening: true, heard: false });
+});
+
+test("a frame its App's address doesn't let in is stopped at once, and the page says so rather than wait out its time", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  // A key past its minute, as in a tab long in the background.
+  await page.route("**/_grasp/enter", async (route) => {
+    await route.fulfill({ status: 403, body: "Not allowed" });
+  });
+  await open(page, pagePath(probing));
+
+  // Its own failure, not the one a frame that never started gets.
+  await expect(
+    page.getByRole("heading", { name: "This page couldn't load" })
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(timedOut, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
 test("a page that sends more than its port takes is stopped, and the page says so", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await open(page, pagePath(attacking, "/oversized"));
 
@@ -559,11 +805,12 @@ test("a page that sends more than its port takes is stopped, and the page says s
 test("a frame that never says it is ready is given up on after ten seconds", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await page.clock.install();
   // In place of the frame's own document: one that says everything but
   // the one thing the page waits for.
-  await page.route("**/page-frame?*", async (route) => {
+  await page.route("**/_grasp/open?*", async (route) => {
     await route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><script>
@@ -591,7 +838,7 @@ test("a frame that never says it is ready is given up on after ten seconds", asy
 
   // Trying again is a new frame, which starts as any other.
   await page.clock.resume();
-  await page.unroute("**/page-frame?*");
+  await page.unroute("**/_grasp/open?*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(
     page
@@ -604,6 +851,7 @@ test("a frame that never says it is ready is given up on after ten seconds", asy
 test("a page that never renders is given up on after ten seconds, whatever it says", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await page.clock.install();
   await open(page, pagePath(attacking, "/stuck"));
@@ -628,6 +876,7 @@ test("a page another site opened keeps no handle on that site, so its pages can 
   pageOf,
   baseURL,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   // Straight to the attacker's site. Leaving Grasp's page while it still
   // loaded, Firefox failed the route's module, and the page left loading
@@ -647,7 +896,7 @@ test("a page another site opened keeps no handle on that site, so its pages can 
   await expect(
     appPage.getByRole("status", { name: "Nested documents" })
   ).not.toBeEmpty({ timeout: 30_000 });
-  const frame = opened.frame({ url: /\/page-frame\?load=/u });
+  const frame = opened.frame({ url: /\/_grasp\/open\?/u });
   expect({
     pageOpener: await opened.evaluate(() => window.opener === null),
     frameOpener: await frame?.evaluate(() => window.top?.opener === null),
@@ -657,12 +906,13 @@ test("a page another site opened keeps no handle on that site, so its pages can 
 test("a page makes no document of its own and reaches no network, WebRTC or a name looked up ahead of time", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   // Connections, not requests: a route that only opens a socket (a
   // preconnect) is counted too.
   const connectionsBefore = attacker.connections();
   const frameDocument = page.waitForResponse((response) =>
-    response.url().includes("/page-frame?")
+    response.url().includes("/_grasp/open?")
   );
   await open(page, pagePath(attacking, "/turn"));
   // No name the page writes is looked up ahead of time.
@@ -733,7 +983,7 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
     ownMessage: "heard",
     windows: "0",
   });
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   expect(await frame?.evaluate(() => window.length)).toBe(0);
 
   // And nothing reached the attacker, nor the stand-in TURN server: every
@@ -747,6 +997,7 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
 test("markup pasted or dropped into a page's editable fields becomes text, never a document of its own, in a shadow root too", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await open(page, pagePath(attacking, "/pasting"));
   const appPage = page.frameLocator('iframe[title="App"]');
@@ -757,7 +1008,7 @@ test("markup pasted or dropped into a page's editable fields becomes text, never
   await expect(appPage.getByRole("status", { name: "Reopened" })).toHaveText(
     "refused: NotSupportedError"
   );
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   const nestedNow = async () =>
     await frame?.evaluate(() => ({
       windows: window.length,
@@ -842,8 +1093,8 @@ test("markup pasted or dropped into a page's editable fields becomes text, never
 
 test("a page writes markup, but none that makes a document of its own, a link, a refresh or a base, however it is spelled, wrapped or parsed, and what it writes reaches nothing", async ({
   pageOf,
-  browserName,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const socketsBefore = attacker.sockets.length;
   await open(page, pagePath(attacking, "/markup"));
@@ -870,7 +1121,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
     singles,
     windows,
     frameWindows: await page
-      .frame({ url: /\/page-frame\?load=/u })
+      .frame({ url: /\/_grasp\/open\?/u })
       ?.evaluate(() => window.length),
   }).toStrictEqual({
     through: [],
@@ -887,7 +1138,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
       secondDefault: "refused",
       policyOutsideAddress: "dropped",
       // A worker's address, which WebKit's frames take none of (below).
-      policyBlobAddress: browserName === "webkit" ? "dropped" : "kept",
+      policyBlobAddress: "kept",
       scriptFromString: "refused",
       entity: "refused",
       parameterEntity: "refused",
@@ -916,6 +1167,7 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
   pageOf,
   browserName,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   // Any tab or window opened, by the page or the browser.
   const opened: string[] = [];
@@ -945,7 +1197,9 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
     uncancelableElsewhere: "true, heard",
     mathDispatched: "done",
     area: "done",
-    form: "done",
+    // Firefox throws as the form would open a new tab, which the sandbox
+    // refuses; the others send it nowhere.
+    form: browserName === "firefox" ? "refused: thrown" : "done",
     closedShadow: "done",
     nestedClosedShadow: "done",
     baseTarget: "done",
@@ -1072,10 +1326,11 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
   }).toStrictEqual({ opened: [], hits: [], connections: 0 });
 });
 
-test("a page's workers and WebAssembly run where the browser gives a worker no shared storage, and reach no further than the page", async ({
+test("a page's workers and WebAssembly run under the App's own origin, or none, and reach no further than its own address", async ({
   pageOf,
   browserName,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const socketsBefore = attacker.sockets.length;
   await open(page, pagePath(attacking, "/workers"));
@@ -1087,15 +1342,19 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
     ...started
   } = z.record(z.string(), z.unknown()).parse(await saidIn(page, "Workers"));
   const neither = expect.stringMatching(/^(?:refused|absent)$/u);
-  // Inside every worker: the frame's opaque origin, no document, window
-  // or WebRTC, nothing to connect to, no eval, no script or module but
-  // the build's and the kit's, no worker of its own, no storage, even
-  // with a Trusted Types policy of its own; and WebAssembly runs.
-  const contained = {
-    origin: "null",
+  // Inside a worker from `blob:`: the App's own origin, and so its own
+  // storage, which no other App's reaches (the next test), and its own
+  // address, which answers nothing of Grasp's. No document, window or
+  // WebRTC, nothing else to connect to, no eval, no script or module but
+  // the build's and the kit's, no worker of its own, even with a Trusted
+  // Types policy of its own; and WebAssembly runs.
+  const ofItsOwn = {
+    origin: expect.stringMatching(
+      /^https:\/\/[a-z0-9-]+\.apps\.localhost:\d+$/u
+    ),
     reach: Array.from({ length: 6 }, () => "undefined").join(","),
     fetch: "refused",
-    fetchCore: "refused",
+    fetchCore: "allowed",
     request: "refused",
     socket: "refused",
     events: "refused",
@@ -1105,46 +1364,38 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
     importScripts: "refused",
     dataImport: "refused",
     nestedWorker: "refused",
-    indexedDB: "refused",
-    caches: "refused",
-    storage: "refused",
+    indexedDB: "allowed",
+    caches: "allowed",
+    // WebKit keeps no origin private file system in a profile kept in
+    // memory, as this test's is (the next test's, on disk, writes one).
+    storage: browserName === "webkit" ? "refused" : "allowed",
     outsideScript: "refused",
     outsideImport: "refused",
     evalWithPolicy: "refused",
     wasm: "3",
   };
-  // WebKit gives every sandboxed frame's workers one Cache Storage, kept
-  // on disk (the next test): the frame starts no worker there. Chromium
-  // starts no module worker from a `blob:` address in an opaque origin.
   const expected = {
-    started:
-      browserName === "webkit"
-        ? {
-            classicData: "refused",
-            moduleData: "refused",
-            classicBlob: "refused",
-            moduleBlob: "refused",
-          }
-        : {
-            classicData: contained,
-            moduleData: contained,
-            classicBlob: contained,
-            moduleBlob:
-              browserName === "chromium" ? "never started" : contained,
-          },
+    // None from `data:`, whose opaque origin WebKit gives every App's
+    // frame one Cache Storage for (core's security-headers.ts): its
+    // address passes no Trusted Types policy (core's page-frame.ts).
+    started: {
+      classicData: "refused",
+      moduleData: "refused",
+      classicBlob: ofItsOwn,
+      moduleBlob: ofItsOwn,
+    },
     // A worker from a network address, the frame's own: refused.
     network: "refused",
-    // A module worker importing the attacker's module: `worker-src`
-    // refuses the import.
-    staticImport: browserName === "webkit" ? "refused" : "never started",
-    // A shared worker, classic or module, from `data:` or `blob:`: refused
-    // to an opaque origin in Chromium and Firefox, and by the storage gate
-    // in WebKit, as its address passes the same policy.
+    // A module worker from `data:` importing the attacker's module:
+    // refused before it starts.
+    staticImport: "refused",
+    // A shared worker, classic or module, from `blob:`: one of the App's
+    // own origin, which no other App's reaches; none from `data:`.
     shared: {
       classicData: "refused",
       moduleData: "refused",
-      classicBlob: "refused",
-      moduleBlob: "refused",
+      classicBlob: "asked",
+      moduleBlob: "asked",
     },
     inPage: {
       module: "5",
@@ -1168,11 +1419,21 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
   }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
 });
 
+const storedBy = async (
+  context: BrowserContext,
+  path: string
+): Promise<unknown> => {
+  const page = await context.newPage();
+  await open(page, path);
+  return await saidIn(page, "Stored");
+};
+
 test("nothing a page's worker stores reaches another App's page, in the same browser profile or after a restart", async ({
   playwright,
   browserName,
   baseURL,
 }, testInfo) => {
+  skipWhereAppFramesCantOpen();
   // A profile on disk, as a person's browser keeps one: what a store
   // keeps there outlives a tab and the browser.
   const profile = testInfo.outputPath("profile");
@@ -1184,14 +1445,6 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
     );
     await signInTo(context, builder);
     return context;
-  };
-  const storedBy = async (
-    context: BrowserContext,
-    path: string
-  ): Promise<unknown> => {
-    const page = await context.newPage();
-    await open(page, path);
-    return await saidIn(page, "Stored");
   };
   const first = await launched();
   let wrote: unknown;
@@ -1211,24 +1464,31 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
   } finally {
     await second.close();
   }
-  // Each store refuses a worker of an opaque origin; WebKit, whose
-  // workers share one Cache Storage, starts none.
-  const refused = {
-    caches: "refused",
-    indexedDB: "refused",
-    files: "refused",
-    locks: "refused",
+  // No worker starts from `data:`, of an opaque origin; one of the App's
+  // own (`blob:`) reads nothing of another App's, whose origin is another.
+  const nothing = {
+    caches: "nothing",
+    indexedDB: "nothing",
+    files: "nothing",
+    locks: "nothing",
   };
-  // A shared worker of one name and address, which would hand B what A
-  // sent it: refused in every engine.
-  const expected =
-    browserName === "webkit"
-      ? { data: "refused", blob: "refused", shared: "refused" }
-      : { data: refused, blob: refused, shared: "refused" };
+  // Nor a shared worker of one name and address, which would hand B what
+  // A sent it.
+  const read = { data: "refused", blob: nothing, shared: "refused" };
   expect({ wrote, readBeside, readAfterRestart }).toStrictEqual({
-    wrote: expected,
-    readBeside: expected,
-    readAfterRestart: expected,
+    // What the App's own origin keeps, it keeps.
+    wrote: {
+      data: "refused",
+      blob: {
+        caches: "wrote",
+        indexedDB: "wrote",
+        files: "wrote",
+        locks: "held",
+      },
+      shared: "refused",
+    },
+    readBeside: read,
+    readAfterRestart: read,
   });
   // And nothing of it reached the attacker.
   expect({
@@ -1240,6 +1500,7 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
 test("a page draws as chart, component and diagram libraries do: emptied boxes, markup tooltips, styles as markup, SVG parsed and written with HTML labels", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   await open(page, pagePath(attacking, "/drawn"));
   expect(await saidIn(page, "Drawn")).toStrictEqual({

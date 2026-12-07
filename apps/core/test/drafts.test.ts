@@ -51,7 +51,8 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 /**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
- * (page-frame.ts, `previewFrame`), whatever code it runs.
+ * (page-frame.ts, `previewFrame`), whatever code it runs. Read once per
+ * open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
   const frame = await loadFrame(framed);
@@ -174,6 +175,25 @@ const builderOf = async (owner: Person, app: AppId): Promise<Person> => {
   });
   return builder;
 };
+
+const withField = (field: string): TestApp =>
+  testApp(
+    {
+      name: "Desk",
+      tables: {
+        notes: {
+          fields: {
+            title: "v.string().min(1).max(200)",
+            [field]: "v.boolean().optional()",
+          },
+          access: { read: "appMembers", write: "appMembers" },
+        },
+      },
+    },
+    deskFiles("Released").files
+  );
+
+const deskPage = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
 
 describe("an App's draft", { timeout: 180_000 }, () => {
   it("is one for every builder's chat: a write over a revision another moved past is refused, and the writer reads again", async () => {
@@ -369,6 +389,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     await agentWrites(builder, chat, "turn-5", "Seven");
     const firstAfter = await apps.preview.open(app, 1);
 
+    // A frame opens once with what it was handed: the first's code read once.
+    const firstCode = await codeOf(firstPreview);
     expect({
       first: {
         number: first?.number,
@@ -385,12 +407,11 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         chatId: restored.chatId,
         sameContent: restored.contentHash === first?.contentHash,
       },
-      restoredIsFirst:
-        (await codeOf(restoredPreview)) === (await codeOf(firstPreview)),
+      restoredIsFirst: (await codeOf(restoredPreview)) === firstCode,
       numbers: points.map(({ number }) => number),
       kept: points.at(-1),
       after: await numbers(),
-      earlierHeld: (await codeOf(firstAfter)) === (await codeOf(firstPreview)),
+      earlierHeld: (await codeOf(firstAfter)) === firstCode,
     }).toStrictEqual({
       first: {
         number: 1,
@@ -581,9 +602,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const app = await deskOf(builder);
     const subject = { kind: "app", id: app } as const;
     const { drafts } = builder.api;
-    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
-    await drafts.write(subject, await revisionOf(app), page("One"));
-    await drafts.write(subject, await revisionOf(app), page("Two"));
+    await drafts.write(subject, await revisionOf(app), deskPage("One"));
+    await drafts.write(subject, await revisionOf(app), deskPage("Two"));
     await drafts.discard(subject, await revisionOf(app));
     const listed = listedCheckpoints(await drafts.checkpoints(subject));
     const [two, one] = listed.listed;
@@ -667,9 +687,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const app = await deskOf(builder);
     const subject = { kind: "app", id: app } as const;
     const { drafts, versions } = builder.api;
-    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
-    await drafts.write(subject, await revisionOf(app), page("One"));
-    await drafts.write(subject, await revisionOf(app), page("Two"));
+    await drafts.write(subject, await revisionOf(app), deskPage("One"));
+    await drafts.write(subject, await revisionOf(app), deskPage("Two"));
     // Back to the version live: the usual way to throw changes away.
     await versions.restore(subject, 1, await revisionOf(app));
     const afterRestore = listedCheckpoints(await drafts.checkpoints(subject));
@@ -791,22 +810,6 @@ describe("an App's draft", { timeout: 180_000 }, () => {
   it("keeps the data model that went live where a publish made elsewhere changed it as the draft did", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await deskOf(builder);
-    const withField = (field: string): TestApp =>
-      testApp(
-        {
-          name: "Desk",
-          tables: {
-            notes: {
-              fields: {
-                title: "v.string().min(1).max(200)",
-                [field]: "v.boolean().optional()",
-              },
-              access: { read: "appMembers", write: "appMembers" },
-            },
-          },
-        },
-        deskFiles("Released").files
-      );
     const drafted = await appDraftedAt(env, app);
     await writeToObject(drafted, await builder.api.whoami(), {
       revision: await revisionOf(app),

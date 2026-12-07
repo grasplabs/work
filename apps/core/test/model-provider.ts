@@ -450,7 +450,7 @@ export const answeringProvider = async (
     }
   };
   const answer = async (taken: BridgedRequest): Promise<void> => {
-    let body: unknown = undefined;
+    let body: unknown;
     try {
       body = JSON.parse(taken.body);
     } catch {
@@ -589,3 +589,38 @@ export const fakeProviderFor = async (
   ...replies: ProviderReply[]
 ): Promise<FakeProvider> =>
   await answeringProvider(() => replies.shift(), { models });
+
+/**
+ * `base` with what a request sends core's database and connect counted:
+ * the statements reading the organization's settings, and each call to
+ * connect, by its name.
+ */
+export const countingEnv = (base: Env) => {
+  const connectCalls: string[] = [];
+  const count = { settings: 0, connect: connectCalls };
+  const database = new Proxy(base.DB, {
+    get: (target, key): unknown => {
+      if (key === "prepare") {
+        return (query: string) => {
+          count.settings += query.includes("org_settings") ? 1 : 0;
+          return target.prepare(query);
+        };
+      }
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const connect = new Proxy(base.CONNECT, {
+    get: (target, key): unknown => {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        count.connect.push(String(key));
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+  return { count, countedEnv: { ...base, DB: database, CONNECT: connect } };
+};

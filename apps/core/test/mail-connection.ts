@@ -6,10 +6,13 @@
 import { classByRules } from "@grasp-os/runtime/connector";
 import type { ToolChoice } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
+import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
+import { completeOwedErasures, eraseBrainReads } from "../src/shared-reads.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -138,8 +141,9 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
 /**
  * A connection to a connector made from an MCP server's URL, in connect's
  * registry, shared unless `owner` is given, whose server listed `tools`
- * (each with its description and input) a moment ago, so connect reads
- * its kept list, which the chat's agent may use (`agentMayUse`).
+ * (each with its description and input) a moment ago, in MCP 2026-07-28,
+ * so connect reads its kept list, which the chat's agent may use
+ * (`agentMayUse`).
  */
 export const connectorConnection = async (
   tools: readonly { name: string; description: string; inputSchema: Json }[],
@@ -151,7 +155,7 @@ export const connectorConnection = async (
   await connectDb().batch([
     connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tool_list_read_at, tool_list_fresh_until, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 'connector', 'https://mcp.tracker.test/mcp', ?, ?, ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tool_list_read_at, tool_list_fresh_until, tool_list_protocol_version, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 'connector', 'https://mcp.tracker.test/mcp', ?, ?, '2026-07-28', ?, ?)"
       )
       .bind(
         id,
@@ -198,8 +202,25 @@ export const connectorConnection = async (
  * calls as `plan` says (then sends mail), and tells what it did. The
  * chat's agent may use it (`agentMayUse`). A shared one is for nobody,
  * as one no admin chose an audience for (connection-audiences.ts), unless
- * `audience` is everyone in the company.
+ * `audience` is everyone in the company or one team.
  */
+/**
+ * What the Brain kept of reads through the shared connection
+ * `connectionId` erased once the test ends, as an admin's "Erase what the
+ * Brain kept" does (`by`, an admin's identity), the erasure stepped to its
+ * end: what one test read through a company-wide mailbox is read by no
+ * later test.
+ */
+export const keptReadsErasedAtEnd = (
+  connectionId: string,
+  by: Identity
+): void => {
+  onTestFinished(async () => {
+    await eraseBrainReads(env, by, connectionId);
+    await completeOwedErasures(env);
+  });
+};
+
 export const mailConnection = async (
   plan: MailAnswer[] = [],
   tools: unknown[] = ["mail.send"],
@@ -212,8 +233,8 @@ export const mailConnection = async (
     provider?: string;
     /** The person whose own connection it is: none for a shared one. */
     owner?: string;
-    /** A shared one's audience: nobody until a test chooses, or everyone. */
-    audience?: "everyone" | "nobody";
+    /** A shared one's audience: nobody until a test chooses, everyone, or a team. */
+    audience?: "everyone" | "nobody" | { teamId: string };
   } = {}
 ) => {
   const name = `mail-${crypto.randomUUID()}`;
@@ -236,11 +257,11 @@ export const mailConnection = async (
     )
     .run();
   await agentMayUse(id);
-  if (owner === undefined && audience === "everyone") {
+  if (owner === undefined && audience !== "nobody") {
     await env.DB.prepare(
-      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test-admin', ?)"
+      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, ?, 'test-admin', ?)"
     )
-      .bind(id, now)
+      .bind(id, audience === "everyone" ? null : audience.teamId, now)
       .run();
   }
   await providers().fetch(mailControlUrl(name), {

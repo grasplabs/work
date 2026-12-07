@@ -31,7 +31,7 @@ import { not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { functionRoles } from "./app-access.ts";
-import { loadRelease } from "./app-releases.ts";
+import { loadRelease, requireNotRevoked } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
 import {
@@ -50,10 +50,9 @@ import type {
   Publishable,
 } from "./file-host.ts";
 import { identifyAppUser } from "./guest-access.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
-import { requireNotRevoked } from "./release-runner.ts";
-import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page, through

@@ -4,6 +4,7 @@ import {
   notificationErrors,
 } from "@grasp-os/shared/notifications";
 import type {
+  EventsStopReason,
   Notification,
   NotificationCursor,
   PackageNotification,
@@ -132,7 +133,7 @@ export interface EventsStopNotice {
   connection: string;
   type: string;
   resource: string | null;
-  reason: "refused" | "failed";
+  reason: EventsStopReason;
 }
 
 /**
@@ -304,7 +305,7 @@ interface ListedRow {
   connection: string | null;
   eventType: string | null;
   eventResource: string | null;
-  stopReason: "refused" | "failed" | null;
+  stopReason: EventsStopReason | null;
   eventDescription: string | null;
   title: string | null;
   body: string | null;

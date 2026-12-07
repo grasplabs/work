@@ -367,6 +367,58 @@ export const whenLetGo = async (follower: Follower) => {
 };
 
 /**
+ * What `follower` was last sent once core let go of it, under a held
+ * clock (held-clock.ts): what let go of it was told, never a session
+ * reading running out.
+ */
+export const whenCleared = async (follower: Follower) => {
+  await eventually(() => {
+    expect(follower.state.released).toBeTruthy();
+  });
+  return {
+    last: titlesOf(follower.received.at(-1)),
+    released: follower.state.released,
+  };
+};
+
+/**
+ * The App hosts' namespace as a connection sees it that counts in `told`
+ * every revocation it tells a host of, each told as it is.
+ */
+export const countedRevocations = (
+  namespace: Env["APPS"],
+  told: { count: number }
+): Env["APPS"] =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      if (property === "getByName") {
+        return (name: string) =>
+          new Proxy(target.getByName(name), {
+            get: (stub, method): unknown => {
+              const value: unknown = Reflect.get(stub, method);
+              if (typeof value !== "function") {
+                return value;
+              }
+              // As `unreachableRevocations`: called through, never bound.
+              return (...args: unknown[]): unknown => {
+                if (method === "accessRevoked") {
+                  told.count += 1;
+                }
+                return Reflect.apply(value, stub, args);
+              };
+            },
+          });
+      }
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      const bound: unknown = value.bind(target);
+      return bound;
+    },
+  });
+
+/**
  * What a removed person's page is left with: its query refused as signed
  * out, or its whole connection ended as signed out (`closed`), which the
  * tab answers by stopping every page on it (core-connection.ts), whichever
@@ -478,6 +530,12 @@ export const lettingGoEarly = async (opened: Opened) => {
  */
 export const hostAway = async (opened: Opened, losesTellings = false) => {
   let undo = nothingToUndo;
+  /** Whether `self` is the opened App's host: others answer as ever. */
+  const isAway = (self: unknown): boolean =>
+    // SAFETY: an App's object holds its state as `ctx`.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
+
   await runInDurableObject(appHost(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -489,11 +547,6 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     if (original === undefined || tells === undefined) {
       throw new Error("An App's object takes followers and tells them");
     }
-    /** Whether `self` is the opened App's host: others answer as ever. */
-    const isAway = (self: unknown): boolean =>
-      // SAFETY: an App's object holds its state as `ctx`.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
     methods.fetch = function fetch(this: unknown, ...args) {
       if (isAway(this)) {
         throw new Error("The App's host can't be reached.");
@@ -535,7 +588,7 @@ export const holdNextSocket = async (
   object: DurableObjectStub,
   name: string
 ) => {
-  const gate = { armed: true, held: false, released: false };
+  const gate = { armed: true, held: false, released: false, answered: false };
   let undo = nothingToUndo;
   await runInDurableObject(object, (instance) => {
     // SAFETY: an object's prototype holds its methods.
@@ -561,6 +614,11 @@ export const holdNextSocket = async (
           // oxlint-disable-next-line no-await-in-loop -- until the test lets it
           await scheduler.wait(20);
         }
+        try {
+          return await Promise.resolve(original.apply(this, args));
+        } finally {
+          gate.answered = true;
+        }
       }
       return await Promise.resolve(original.apply(this, args));
     };
@@ -570,6 +628,8 @@ export const holdNextSocket = async (
   });
   return {
     held: () => gate.held,
+    /** Whether the socket held was answered, once let go. */
+    answered: () => gate.answered,
     release: () => {
       gate.released = true;
     },
@@ -596,14 +656,14 @@ export const closeOldestSocket = async (object: DurableObjectStub) => {
 
 /**
  * Counts the opened App's store's reads of a page of `pageSize` records
- * from now on, holding the first until `release` (unless `holdsFirst` is
- * false).
+ * from now on, holding the first until `release`: before it reads, or
+ * (`"answer"`) its answer once it read, so a write made while it is held
+ * lands after the state it read.
  */
 export const holdPageReads = async (
   opened: Opened,
   pageSize: number,
-  /** Whether the first is held; otherwise they are only counted. */
-  holdsFirst = true
+  holds: "read" | "answer" = "read"
 ) => {
   const storeId = opened.release.store?.storeId;
   const counted = { reads: 0 };
@@ -632,13 +692,18 @@ export const holdPageReads = async (
       this: unknown,
       ...args: unknown[]
     ): Promise<string> {
+      let first = false;
       if (args[0] === storeId && pageOfSize.safeParse(args[2]).success) {
         counted.reads += 1;
-        if (holdsFirst && counted.reads === 1) {
-          await held.promise;
-        }
+        first = counted.reads === 1;
+      }
+      if (first && holds === "read") {
+        await held.promise;
       }
       const answer: unknown = await Reflect.apply(original, this, args);
+      if (first && holds === "answer") {
+        await held.promise;
+      }
       return String(answer);
     };
     undo = () => {
@@ -651,56 +716,6 @@ export const holdPageReads = async (
       held.resolve(null);
     },
     restore: () => {
-      held.resolve(null);
-      undo();
-    },
-  };
-};
-
-/**
- * Holds the answer of the opened App's store's next look at its tables'
- * generations (a query checking that what it read is current,
- * store-reader.ts) until `release`: the generations are read when asked,
- * so a write made while it is held lands after the read was found current.
- * Answers how to undo it.
- */
-export const holdNextGenerations = async (opened: Opened) => {
-  const storeId = opened.release.store?.storeId;
-  const gate = { armed: true, held: false };
-  const held = Promise.withResolvers<null>();
-  let undo = nothingToUndo;
-  await runInDurableObject(storeObjectOf(opened), (instance) => {
-    // SAFETY: a store's object's prototype holds its methods.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const methods = Object.getPrototypeOf(instance) as {
-      generations: (...args: unknown[]) => unknown;
-    };
-    const original: unknown = Reflect.get(methods, "generations");
-    if (typeof original !== "function") {
-      throw new TypeError("A store's object reads its generations");
-    }
-    methods.generations = async function generations(
-      this: unknown,
-      ...args: unknown[]
-    ): Promise<unknown> {
-      const answer: unknown = Reflect.apply(original, this, args);
-      if (gate.armed && args[0] === storeId) {
-        gate.armed = false;
-        gate.held = true;
-        await held.promise;
-      }
-      return await Promise.resolve(answer);
-    };
-    undo = () => {
-      Reflect.set(methods, "generations", original);
-    };
-  });
-  return {
-    held: () => gate.held,
-    release: () => {
-      held.resolve(null);
-    },
-    undo: () => {
       held.resolve(null);
       undo();
     },

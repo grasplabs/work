@@ -5,7 +5,7 @@ import {
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import type { SkillProposal } from "@grasp-os/shared/skills";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -29,6 +29,7 @@ import {
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -145,7 +146,7 @@ const handedOver = async (personId: string): Promise<void> => {
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
-    if (!(await runDurableObjectAlarm(ownStore(personId)))) {
+    if (!(await ownAlarmRun(ownStore(personId)))) {
       return;
     }
   }

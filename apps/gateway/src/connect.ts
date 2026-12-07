@@ -1,13 +1,11 @@
-import {
-  forwardsMethod,
-  gatewayScriptOf,
-} from "@grasp-os/shared/connect-gateway";
+import { forwardsMethod, gatewayScriptOf } from "@grasp-os/shared/gateway";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-// The connect gateway (@grasp-os/shared/connect-gateway, GRA-1217): every
+// The gateway (@grasp-os/shared/gateway, GRA-1217): every
 // method a placed core calls on its `CONNECT` binding, `fetch` included,
 // is its own connect's, called on the one script the binding's props name
-// (the admin sets them as it uploads core), whatever the caller passes.
+// (the deployer sets them as it uploads core), whatever the caller passes.
 // The gateway has no method of its own and takes no script from anyone.
 
 /** The constant answer to a binding the gateway won't serve: it names nothing. */
@@ -39,42 +37,12 @@ const connectOf = (env: GatewayEnv, props: unknown): Fetcher => {
 };
 
 /**
- * Connect's answer as the gateway hands it on: a copy of its data, the
- * call it came from released (Cloudflare's RPC lifecycle: "When an RPC
- * returns any kind of object, that object will have a disposer added by
- * the system"; "if any stubs are passed, then the execution context is
- * implicitly extended until all such stubs are disposed"). Handed on as it
- * is, an answer kept the gateway's call open until core let go of it,
- * which core never does: for core's clock, every alarm stayed open until
- * its object restarted, so it never slept and took a deploy's code only
- * when the deferral ran out (staging, December 2026, and a throwaway pair
- * on Cloudflare). Connect answers with data alone, which a copy keeps
- * whole. A response (`fetch`, and connect's methods that answer one) goes
- * on as it is: its body is read through the gateway, and its call ends
- * once it has been. A primitive has no disposer.
- */
-const handedOn = (answer: unknown): unknown => {
-  if (
-    typeof answer !== "object" ||
-    answer === null ||
-    answer instanceof Response
-  ) {
-    return answer;
-  }
-  try {
-    return structuredClone(answer);
-  } finally {
-    const dispose: unknown = Reflect.get(answer, Symbol.dispose);
-    if (typeof dispose === "function") {
-      Reflect.apply(dispose, answer, []);
-    }
-  }
-};
-
-/**
  * What the gateway answers for the method `key`: a call of that method on
- * the client's connect, its answer handed on as data (`handedOn`), or
- * nothing for a name it never forwards.
+ * the client's connect, its answer handed on as data (`releasedAnswer`:
+ * connect answers with data alone; a response goes on as it is, its body
+ * read through the gateway), or nothing for a name it never forwards. A
+ * package's or a file's bytes, up to 16 MiB, go on uncopied: they exist
+ * once in the gateway, which every client shares.
  */
 export const forwarded = (
   env: GatewayEnv,
@@ -95,7 +63,7 @@ export const forwarded = (
     }
     try {
       const answer: unknown = await Reflect.apply(method, connect, args);
-      return handedOn(answer);
+      return releasedAnswer(answer);
     } catch (error) {
       // The namespace's own refusal names the script: never passed on.
       // Anything connect throws crosses as it would on a direct binding.

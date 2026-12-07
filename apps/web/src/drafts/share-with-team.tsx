@@ -1,7 +1,7 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App } from "@grasp-os/shared/apps";
-import type { Draft, DraftProblem } from "@grasp-os/shared/drafts";
+import type { Draft, DraftProblem, DraftRead } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -34,7 +34,6 @@ import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
-  CircleCheckIcon,
   DatabaseIcon,
   Icon,
   KeyIcon,
@@ -50,6 +49,7 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { AppLinkDialog, linkAddress } from "../apps/app-own-link.tsx";
 import { planLines } from "../apps/data-model-changes.tsx";
@@ -406,20 +406,22 @@ const ChangesNotes = ({
 );
 
 /**
- * The version publishing makes live as it is, with nothing live yet and
- * changes over it that change nothing (the first of an App made from a
- * blueprint); none otherwise, when the changes are what is published.
+ * The version publishing makes live as it is, its draft changing nothing
+ * over it: with nothing live yet (the first of an App made from a
+ * blueprint), or the version live, which this release no longer opens
+ * (`liveOutdated`), sealed again; none otherwise, when the changes are
+ * what is published.
  */
 const versionToPublish = (
   live: number | null,
-  draft: Draft | undefined
+  draft: DraftRead | undefined
 ): number | undefined =>
   draft !== undefined &&
   // Only an App's: one made from a blueprint has a version never live.
   draft.subject.kind === "app" &&
   !hasChanges(draft) &&
-  live === null &&
-  draft.base !== null
+  draft.base !== null &&
+  (live === null || draft.liveOutdated)
     ? draft.base
     : undefined;
 
@@ -435,13 +437,13 @@ interface Shared {
 
 /**
  * Publishes it: its changes (as `review` read them) or, with none, its
- * first version as it is; `onPublished` and a toast once done; why not
+ * version as it is (`versionToPublish`); `onPublished` and a toast once done; why not
  * otherwise, and `again`
  * when it moved, so its changes are read again.
  */
 const usePublishing = (
   { subject, name, live }: Shared,
-  draft: Draft | undefined,
+  draft: DraftRead | undefined,
   {
     onPublished,
     again,
@@ -461,8 +463,8 @@ const usePublishing = (
     setFailure(undefined);
     const before = live;
     const published = await settled(core, async (session) => {
-      // Its first version as it is: core makes it live, nothing being
-      // live yet and the draft changing nothing over it.
+      // A version as it is (`versionToPublish`): core makes it live, the
+      // draft changing nothing over it.
       if (version !== undefined) {
         const made = await session.drafts.publish(
           subject,
@@ -551,11 +553,14 @@ const StateLine = ({
   live,
   label,
   changing,
+  outdated = false,
 }: {
   live: number | null;
   /** The live version's label, where the page has it (an App's). */
   label: string | undefined;
   changing: boolean;
+  /** Whether the version live no longer opens after a Grasp update. */
+  outdated?: boolean;
 }) => {
   const { t } = useLingui();
   if (live === null) {
@@ -567,6 +572,13 @@ const StateLine = ({
   }
   const version = live;
   const named = label ?? t`Version ${version}`;
+  if (outdated) {
+    return (
+      <Badge dot variant="warning">
+        {t`Live, ${named}; can't open`}
+      </Badge>
+    );
+  }
   return (
     <Badge dot variant="success">
       {changing ? t`Live, ${named}; changes not live yet` : t`Live, ${named}`}
@@ -574,16 +586,20 @@ const StateLine = ({
   );
 };
 
-/** How the changes' check stands, in words, and whether it is still going. */
+/**
+ * How the changes' check stands, in words, and whether it is still going;
+ * none with nothing new to check, which says no more than the dialog's
+ * status, or while why the read failed stands under the facts.
+ */
 const useCheckState = ({
   publishable,
   running,
-  first,
+  asIs,
 }: {
   publishable: ReturnType<typeof usePublishable>;
   running: boolean;
-  /** Whether its first version is published as it is, with no changes to check. */
-  first: boolean;
+  /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
+  asIs: boolean;
 }): { words: string; working: boolean } | undefined => {
   const { t } = useLingui();
   if (running || (publishable.changing && publishable.review === undefined)) {
@@ -600,13 +616,9 @@ const useCheckState = ({
     // What stops it stands under the facts, with Fix with Grasp.
     return { words: t`Something to fix first`, working: false };
   }
-  return {
-    words:
-      publishable.changing || first
-        ? t`Checks pass`
-        : t`Nothing new to publish`,
-    working: false,
-  };
+  return publishable.changing || asIs
+    ? { words: t`Checks pass`, working: false }
+    : undefined;
 };
 
 /**
@@ -622,7 +634,7 @@ const PublishDialog = ({
   members,
   publishable,
   running,
-  first,
+  asIs,
   failure,
   canPublish,
   onLink,
@@ -638,8 +650,8 @@ const PublishDialog = ({
   members: readonly SubjectMember[];
   publishable: ReturnType<typeof usePublishable>;
   running: boolean;
-  /** Whether its first version is published as it is, with no changes to check. */
-  first: boolean;
+  /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
+  asIs: boolean;
   /** Why publishing didn't go through. */
   failure: string | undefined;
   canPublish: boolean;
@@ -651,9 +663,12 @@ const PublishDialog = ({
   const { t } = useLingui();
   const { name, live } = shared;
   const who = memberNames(members);
-  const check = useCheckState({ publishable, running, first });
+  const check = useCheckState({ publishable, running, asIs });
   let says = t`Nothing changed since the live version.`;
-  if (first) {
+  if (asIs && live !== null) {
+    // The version live, which a Grasp update left unable to open.
+    says = t`After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back.`;
+  } else if (asIs) {
     says = t`Everyone it is shared with can open it once it is published.`;
   } else if (publishable.changing) {
     says = t`Your changes go live for everyone it is shared with.`;
@@ -662,12 +677,12 @@ const PublishDialog = ({
     {
       id: "status",
       label: t({ message: "Status", context: "where an App stands" }),
-      icon: UploadIcon,
       value: (
         <StateLine
           changing={publishable.changing}
           label={app?.liveLabel ?? undefined}
           live={live}
+          outdated={asIs && live !== null}
         />
       ),
     },
@@ -677,7 +692,6 @@ const PublishDialog = ({
           {
             id: "address",
             label: t`Address`,
-            icon: LinkIcon,
             value: (
               <span {...stylex.props(styles.value)}>
                 {app.link === null ? t`None yet` : linkAddress(app.link)}
@@ -691,7 +705,6 @@ const PublishDialog = ({
     {
       id: "who",
       label: t`Who can open it`,
-      icon: UsersIcon,
       value: (
         <span {...stylex.props(styles.value)}>
           {who.length === 0 ? (
@@ -717,7 +730,6 @@ const PublishDialog = ({
           {
             id: "checks",
             label: t`Checks`,
-            icon: CircleCheckIcon,
             value: check.working ? (
               <span {...stylex.props(styles.value)}>
                 <Spinner />
@@ -868,7 +880,7 @@ export const ShareWithTeam = ({
   /** The App, on an App's page: its address and live version's label. */
   app?: App;
   /** Its draft, as read last; none while it is read. */
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   /** Whom it is shared with now. */
   members: readonly SubjectMember[];
   /** Whether Grasp is working on it, or checking it. */
@@ -905,16 +917,16 @@ export const ShareWithTeam = ({
     onPublished: told,
     again: publishable.again,
   });
-  const first = versionToPublish(shared.live, draft) !== undefined;
+  const asIs = versionToPublish(shared.live, draft) !== undefined;
   const canPublish =
-    (publishable.changing || first) && publishable.ready && !busy && !running;
+    (publishable.changing || asIs) && publishable.ready && !busy && !running;
   const openPublish = (): void => {
     clear();
     setPublishing(true);
   };
   // Publish rests while there is nothing new to publish; its dialog still
   // says where it stands.
-  const publishLook = publishable.changing || first ? "default" : "outline";
+  const publishLook = publishable.changing || asIs ? "default" : "outline";
   return (
     <>
       <span {...stylex.props(styles.wide)}>
@@ -956,7 +968,7 @@ export const ShareWithTeam = ({
         app={app}
         canPublish={canPublish}
         failure={failure}
-        first={first}
+        asIs={asIs}
         members={members}
         onFix={(problems) => {
           setPublishing(false);
@@ -1010,18 +1022,22 @@ export const showsUnpublishedChanges = (
 /**
  * Under the bar, once it is shared and has changes only its builders
  * see: how many and of what (of a workflow's, one file, that it has
- * some), that the page shows them, and Undo, which discards them once the
+ * some), that the page shows them, the way to what the team sees where
+ * the page gives one (`teamView`), and Undo, which discards them once the
  * person confirms. Publishing them is the bar's (`ShareWithTeam`).
  */
 export const UnpublishedChanges = ({
   draft,
   running,
   onChanged,
+  teamView,
 }: {
   draft: Draft;
   running: boolean;
   /** Told once the changes were shared or undone. */
   onChanged: () => void;
+  /** The way to what the team sees instead, first of the line's actions. */
+  teamView?: ReactNode;
 }) => {
   const { t } = useLingui();
   const { subject } = draft;
@@ -1064,6 +1080,7 @@ export const UnpublishedChanges = ({
           )}
         </AlertDescription>
         <AlertAction>
+          {teamView}
           {problems.length > 0 ? (
             <Button
               onClick={() => {

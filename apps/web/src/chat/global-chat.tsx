@@ -1,4 +1,4 @@
-import type { ModelEfforts } from "@grasp-os/shared/models";
+import type { OfferedModels } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import {
@@ -87,26 +87,14 @@ const useMatches = (query: string): boolean =>
 // chat that builds the App, a workflow's page the one that draws it,
 // docked beside them.
 
-/** The models a question may name, and the efforts each takes. */
-interface Offered {
-  models: string[];
-  efforts: Record<string, ModelEfforts>;
-}
-
 /** The models a question may name, as core lists them, with their efforts. */
 const readModels = async (
   core: CoreConnection,
   signal: AbortSignal
-): Promise<Loaded<Offered>> =>
+): Promise<Loaded<OfferedModels>> =>
   await loadFromCore(
     core,
-    async (session) => {
-      const [models, efforts] = await Promise.all([
-        session.chats.models(),
-        session.chats.efforts(),
-      ]);
-      return { models, efforts };
-    },
+    async (session) => await session.chats.offered(),
     signal
   );
 
@@ -121,7 +109,7 @@ export type ModelsUnavailable =
  * of its models chosen.
  */
 const useModelsUnavailable = (
-  models: Loaded<Offered> | undefined
+  models: Loaded<OfferedModels> | undefined
 ): ModelsUnavailable | undefined => {
   const { i18n } = useLingui();
   if (models === undefined || models.state === "ready") {

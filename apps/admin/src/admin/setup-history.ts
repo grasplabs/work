@@ -38,6 +38,8 @@ const plainEventWords: Readonly<Record<string, string>> = {
   "client.mail_start": "Started its mail again.",
   "client.retry": "Retried its deploy.",
   "client.offboard": "Offboarded it.",
+  "client.take_back": "Started taking it back.",
+  "client.deleting": "Started deleting its data.",
 };
 
 /** A move to another channel, in a sentence, from what its event records. */
@@ -95,7 +97,7 @@ export const eventWords = ({
   }
 };
 
-/** The step a provisioning event is the end of (src/hosting/operation.ts, `provisionSteps`). */
+/** The step a provisioning event is the end of (apps/deployer/src/hosting/operation.ts, `provisionSteps`). */
 const provisionStepOf =
   /^provision\.(?<step>validated|resources|snapshot|migrations|connect|core|probe|route)$/u;
 

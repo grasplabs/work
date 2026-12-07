@@ -1,0 +1,504 @@
+// The deploy pipeline (src/index.ts), deployed with deploy-platform after
+// the router and gateway and before the admin: staging's on every push to
+// main, production's only by hand. It has no route and no workers.dev
+// address: the admin, its one caller, binds its `Deployer` entrypoint
+// (src/deployer.ts) and forwards the staff member's Access token, which
+// it verifies itself against the CF_ACCESS_AUD and CF_ACCESS_ISS vars,
+// the admin's Access application's (check:wrangler-configs holds them to
+// the admin's); without them it refuses every read and act, so a deploy
+// of a stage missing either stops (scripts/cf-worker.ts). The token it
+// reaches client accounts with lives in Secrets Store, never in the
+// database.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "grasp-deployer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Every setting of the deployer's, none of them secret (src/env.d.ts
+  // says what each does): production here, staging in `env.staging`,
+  // which repeats every binding under its staging name, as wrangler
+  // inherits none of them. STAGE is the stage this Worker serves
+  // (@grasp-os/shared/names); CF_ACCESS_ISS is Grasp's Access team,
+  // CF_ACCESS_AUD the admin's application's tag and CF_ACCESS_MCP_AUD its
+  // MCP's, as the admin's
+  // wrangler.jsonc has them; ENTRA_CLIENT_ID and GOOGLE_CLIENT_ID are
+  // Grasp's Entra and Google OAuth apps, which each client's core and
+  // connect sign in with; CLIENT_DOMAIN is where clients are served, and
+  // ADMIN_HOST the admin's own hostname, which alerts link to, both as the
+  // names module gives them (check:wrangler-configs holds them to it).
+  // Secrets live in the stage's 1Password Environment.
+  "vars": {
+    "STAGE": "production",
+    // The admin's Access application's tag, as the admin's wrangler.jsonc
+    // has it: see there.
+    "CF_ACCESS_AUD": "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
+    // The admin MCP's own Access application's tag, whose tokens it takes
+    // for the grid read alone: see the admin's wrangler.jsonc.
+    "CF_ACCESS_MCP_AUD": "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
+    "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
+    "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
+    "GOOGLE_CLIENT_ID": "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
+    "CLIENT_DOMAIN": "joingrasp.app",
+    "ADMIN_HOST": "admin.joingrasp.app",
+  },
+  // No platform line per invocation, and query strings stay out of logs and
+  // traces, as on every Worker (threat model R17).
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "invocation_logs": false },
+    // Its stage's share of requests traced (@grasp-os/shared/trace-sampling):
+    // production's here, staging's in `env.staging`, whose observability
+    // replaces this whole, as Wrangler merges it.
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
+  },
+  // The deploy pipeline's records and its audit log, in the EU: deploy
+  // platform creates it there before the first deploy.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "grasp-deployer-db",
+      "migrations_dir": "src/db/migrations",
+    },
+  ],
+  // The releases CI publishes (scripts/release/upload-release.ts), in the
+  // EU. The deployer only reads them: src/releases/import.ts takes the
+  // binding as a store with nothing but `get` and `list`.
+  "r2_buckets": [
+    {
+      "binding": "RELEASES",
+      "bucket_name": "grasp-releases",
+      "jurisdiction": "eu",
+    },
+  ],
+  // The deployer's workflow runs on Workerflow (src/workflow-runs.ts): one
+  // SQLite object per run, in the EU; and the one object staff's open
+  // pages' sockets are held in (src/live.ts).
+  // `code_update_strategy`: a run busy in a step as the deployer deploys
+  // keeps its code until it goes idle, and is reset onto the new code only
+  // if still busy 900 s later, longer than its longest step (14 minutes,
+  // src/workflow-steps.ts), so a merge no longer cuts a client's deploy
+  // midway. Best effort: Cloudflare's own restarts still reset it. A
+  // deployment's setting, not the Worker's, so it rides in every deploy
+  // (scripts/cf-worker.ts passes it as upload metadata); staging repeats it, as
+  // wrangler inherits no `durable_objects`.
+  "durable_objects": {
+    "bindings": [
+      { "name": "ADMIN_RUNS", "class_name": "AdminRuns" },
+      { "name": "ADMIN_LIVE", "class_name": "AdminLive" },
+    ],
+    "code_update_strategy": { "mode": "deferred", "max_delay": 900 },
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AdminRuns", "AdminLive"] },
+  ],
+  // Every minute, imports newly published releases (src/releases/import.ts),
+  // should the queue below not bring one, and every fifth minute runs the
+  // rest of the deployer's tick after it (src/index.ts): the reconciler and
+  // provisioning.
+  "triggers": {
+    "crons": ["* * * * *"],
+  },
+  // R2 says on this queue when a manifest is written under releases/ in
+  // the releases bucket, and the deployer imports at once (src/index.ts),
+  // one batch at a time, without waiting to fill one, and none retried:
+  // the cron imports within a minute anyway. Each stage's queue
+  // and its bucket's event notification are made by hand, once, in the EU
+  // (`-staging` after each name for staging):
+  //   wrangler queues create grasp-release-manifests --jurisdiction eu
+  //   wrangler r2 bucket notification create grasp-releases --jurisdiction eu
+  //     --event-type object-create --prefix releases/ --suffix /manifest.json
+  //     --queue grasp-release-manifests
+  // A deploy leaves the consumer out while the account has no such queue
+  // (scripts/cf-worker.ts): the cron imports alone. Listing queues and attaching a
+  // consumer take only Workers Scripts Write, which the deploy has.
+  "queues": {
+    "consumers": [
+      {
+        "queue": "grasp-release-manifests",
+        "max_batch_timeout": 0,
+        "max_concurrency": 1,
+        "max_retries": 0,
+      },
+    ],
+  },
+  // CPU time per invocation, as waiting on R2 and D1 doesn't count: the
+  // import hashes the blobs a release adds, about 20 MB a merge, but every
+  // blob of a release no earlier import holds (96 MB today, in a run of up
+  // to four: MAX_REQUESTS_PER_RUN) on a stage's first import. That measured
+  // about 1.5 s a release in workerd; 2 minutes, of the 5 the Workers Paid
+  // plan allows over its 30-second default (developers.cloudflare.com/
+  // workers/platform/limits/, "CPU time", read 27 Nov 2026), leaves a
+  // margin of ten and more for slower machines and larger releases.
+  "limits": { "cpu_ms": 120000 },
+  // The router's hostname map, which a deploy writes (src/deploy/router.ts).
+  // scripts/cloudflare-account-setup.ts creates it as grasp-router-hosts
+  // (-staging in staging, @grasp-os/shared/names); `deploy`
+  // fills in its id (scripts/wrangler-deploy.ts), so this placeholder only
+  // reaches local runs and tests.
+  "kv_namespaces": [
+    { "binding": "ROUTER_HOSTS", "id": "router-hosts-namespace" },
+  ],
+  // The clients' Workers for Platforms namespace, as the router binds it
+  // (@grasp-os/shared/names, `clientsNamespace`): how the deploys reach a
+  // client's core there, to check it before its hostname goes in the map
+  // (src/deploy/core-address.ts).
+  "dispatch_namespaces": [
+    { "binding": "DISPATCHER", "namespace": "grasp-clients" },
+  ],
+  "services": [
+    // Each organization's mail quota in the gateway (its src/mail-quota.ts):
+    // its daily limit and whether its mail is stopped, which staff read and
+    // set (src/clients/settings.ts). Only the deployer binds `MailControl`.
+    {
+      "binding": "MAIL_CONTROL",
+      "service": "grasp-gateway",
+      "entrypoint": "MailControl",
+    },
+  ],
+  // What provisioning and releases need from the account's Secrets Store
+  // (src/deploy/context.ts): the deployer's token, with deploy permissions
+  // only, on every hosting destination's account; the keys each client's own secrets
+  // are derived from; and the secrets every client shares. Deploy platform
+  // copies every one of them in from the stage's 1Password Environment
+  // (scripts/store-secrets.ts). The store id is the account's own: `deploy` fills it in
+  // (scripts/wrangler-deploy.ts), so this placeholder only reaches local
+  // runs and tests.
+  "secrets_store_secrets": [
+    {
+      "binding": "DEPLOYER_API_TOKEN",
+      "store_id": "account-secrets-store",
+      "secret_name": "DEPLOYER_API_TOKEN",
+    },
+    {
+      "binding": "ROUTER_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "ROUTER_KEY",
+    },
+    {
+      "binding": "CLIENT_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "CLIENT_KEY",
+    },
+    {
+      "binding": "ADMIN_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "ADMIN_KEY",
+    },
+    {
+      "binding": "ENTRA_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "ENTRA_CLIENT_SECRET",
+    },
+    {
+      "binding": "GOOGLE_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_CLIENT_SECRET",
+    },
+    {
+      "binding": "COMPOSIO_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "COMPOSIO_API_KEY",
+    },
+    {
+      "binding": "APP_OAUTH_CLIENTS",
+      "store_id": "account-secrets-store",
+      "secret_name": "APP_OAUTH_CLIENTS",
+    },
+    // Grasp's own AI provider keys, which pay for its platform features
+    // (converting PDFs for the Brain, transcription, speech, fixed in
+    // core's src/platform-ai.ts). Every client's connect gets them as
+    // shared secrets, never its core (src/deploy/context.ts).
+    // Optional: added to the stage's 1Password Environment, each is bound
+    // at the next Deploy platform; until then, the features on its provider
+    // aren't available in any organization.
+    {
+      "binding": "OPENAI_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "OPENAI_API_KEY",
+    },
+    {
+      "binding": "ANTHROPIC_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "ANTHROPIC_API_KEY",
+    },
+    {
+      "binding": "MISTRAL_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "MISTRAL_API_KEY",
+    },
+    {
+      "binding": "OPENROUTER_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "OPENROUTER_API_KEY",
+    },
+    {
+      "binding": "ELEVENLABS_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "ELEVENLABS_API_KEY",
+    },
+    // The onboarding's own OAuth apps at Google and Microsoft, the
+    // directory's for its staff import and the documents' for picking
+    // files in Drive and SharePoint (connect's src/providers.ts), which
+    // every organization's connect gets as shared secrets
+    // (src/deploy/context.ts). Optional, as the AI keys above: until an
+    // app's are in the store, no organization can connect what it's for.
+    {
+      "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DIRECTORY_CLIENT_ID",
+    },
+    {
+      "binding": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+    },
+    {
+      "binding": "MICROSOFT_DIRECTORY_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DIRECTORY_CLIENT_ID",
+    },
+    {
+      "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+    },
+    {
+      "binding": "GOOGLE_DOCUMENTS_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DOCUMENTS_CLIENT_ID",
+    },
+    {
+      "binding": "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+    },
+    {
+      "binding": "MICROSOFT_DOCUMENTS_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_ID",
+    },
+    {
+      "binding": "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+    },
+    // The Discord webhook the deployer's alerts go to (src/alerts/senders.ts),
+    // which names the channel and is its credential: the deployer's alone,
+    // never stored in its database or shown on a page. Optional: added to
+    // the stage's 1Password Environment, it's bound at the next Deploy
+    // platform; until then, the Discord channel says it isn't set up.
+    {
+      "binding": "DISCORD_ALERTS_WEBHOOK",
+      "store_id": "account-secrets-store",
+      "secret_name": "DISCORD_ALERTS_WEBHOOK",
+    },
+  ],
+  // Staging (`wrangler deploy --env staging`, deploy-platform with stage
+  // staging): every name from @grasp-os/shared/names with -staging appended,
+  // and its own rate limit namespaces. Every secret it binds has its own
+  // name in the account's Secrets Store, `_STAGING` appended
+  // (`storeSecretName`), so a staging deploy never writes or reads one
+  // production uses.
+  "env": {
+    "staging": {
+      "name": "grasp-deployer-staging",
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "invocation_logs": false },
+        "traces": { "enabled": true, "head_sampling_rate": 1 },
+      },
+      "vars": {
+        "STAGE": "staging",
+        // For testing only, and on staging only: Grasp's own listening
+        // (OpenAI) goes to the provider's usual host, not its EU data
+        // residency host, so a key of a project without EU residency can
+        // be tried (@grasp-os/shared/ai-providers, `usualHostProviders`).
+        // Never set for production, and the deployer ignores it there
+        // (src/deploy/context.ts, `usualHostsOf`).
+        "PLATFORM_AI_USUAL_HOSTS": "openai",
+        // The admin's Access application's tag, as the admin's
+        // wrangler.jsonc has it: see there.
+        "CF_ACCESS_AUD": "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
+        "CF_ACCESS_MCP_AUD": "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
+        "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
+        "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
+        "GOOGLE_CLIENT_ID": "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",
+        "CLIENT_DOMAIN": "staging.joingrasp.app",
+        "ADMIN_HOST": "admin.staging.joingrasp.app",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "grasp-deployer-db-staging",
+          "migrations_dir": "src/db/migrations",
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "RELEASES",
+          "bucket_name": "grasp-releases-staging",
+          "jurisdiction": "eu",
+        },
+      ],
+      "queues": {
+        "consumers": [
+          {
+            "queue": "grasp-release-manifests-staging",
+            "max_batch_timeout": 0,
+            "max_concurrency": 1,
+            "max_retries": 0,
+          },
+        ],
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "ADMIN_RUNS",
+            "class_name": "AdminRuns",
+          },
+          {
+            "name": "ADMIN_LIVE",
+            "class_name": "AdminLive",
+          },
+        ],
+        "code_update_strategy": { "mode": "deferred", "max_delay": 900 },
+      },
+      "kv_namespaces": [
+        {
+          "binding": "ROUTER_HOSTS",
+          "id": "router-hosts-namespace",
+        },
+      ],
+      "dispatch_namespaces": [
+        {
+          "binding": "DISPATCHER",
+          "namespace": "grasp-clients-staging",
+        },
+      ],
+      "services": [
+        {
+          "binding": "MAIL_CONTROL",
+          "service": "grasp-gateway-staging",
+          "entrypoint": "MailControl",
+        },
+      ],
+      "secrets_store_secrets": [
+        {
+          "binding": "DEPLOYER_API_TOKEN",
+          "store_id": "account-secrets-store",
+          "secret_name": "DEPLOYER_API_TOKEN_STAGING",
+        },
+        {
+          "binding": "ROUTER_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "ROUTER_KEY_STAGING",
+        },
+        {
+          "binding": "CLIENT_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "CLIENT_KEY_STAGING",
+        },
+        {
+          "binding": "ADMIN_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "ADMIN_KEY_STAGING",
+        },
+        {
+          "binding": "ENTRA_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "ENTRA_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "GOOGLE_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "COMPOSIO_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "COMPOSIO_API_KEY_STAGING",
+        },
+        {
+          "binding": "APP_OAUTH_CLIENTS",
+          "store_id": "account-secrets-store",
+          "secret_name": "APP_OAUTH_CLIENTS_STAGING",
+        },
+        {
+          "binding": "OPENAI_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "OPENAI_API_KEY_STAGING",
+        },
+        {
+          "binding": "ANTHROPIC_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "ANTHROPIC_API_KEY_STAGING",
+        },
+        {
+          "binding": "MISTRAL_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "MISTRAL_API_KEY_STAGING",
+        },
+        {
+          "binding": "OPENROUTER_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "OPENROUTER_API_KEY_STAGING",
+        },
+        {
+          "binding": "ELEVENLABS_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "ELEVENLABS_API_KEY_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DIRECTORY_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DIRECTORY_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DIRECTORY_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DIRECTORY_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DOCUMENTS_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DOCUMENTS_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DOCUMENTS_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DOCUMENTS_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DOCUMENTS_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "DISCORD_ALERTS_WEBHOOK",
+          "store_id": "account-secrets-store",
+          "secret_name": "DISCORD_ALERTS_WEBHOOK_STAGING",
+        },
+      ],
+    },
+  },
+}

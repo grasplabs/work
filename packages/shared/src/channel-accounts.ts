@@ -7,7 +7,8 @@ import { chatPlatformSchema } from "./chat.ts";
 // platform whose messages carry no Entra object id. Never by a name, an
 // email or a phone number on its own (threat model R15): only by the
 // platform's own verified sender id, and only once the person signed in
-// to Grasp and confirmed it, through a link sent to that sender alone.
+// to Grasp and confirmed it, through a link sent to that sender alone,
+// which links only for the person whose address the platform has for it.
 
 /**
  * How long a link stays good once the chat sent it: long enough to sign
@@ -77,13 +78,15 @@ export interface ChannelAccount {
 export interface ChannelLinkOffer {
   platform: string;
   platformUserId: string;
-  name: string | null;
+  /** What the platform calls the account, so they see whose it is. */
+  name: string;
   /** When the link stops working (ISO 8601). */
   expiresAt: string;
 }
 
 /**
- * Why a link links nothing. `not_found`: no link has this secret.
+ * Why a link links nothing. `not_found`: no link has this secret, or it
+ * was sent to an account whose address isn't theirs, which says no more.
  * `used`: it linked an account already, and links nothing again.
  * `expired`: its time is up. `replaced`: the chat sent a newer link since.
  * `taken`: the account is linked to someone else, who unlinks it first.

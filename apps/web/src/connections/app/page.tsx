@@ -7,8 +7,9 @@
 //           and when in quiet words, its state, and what can be done to it (sign in again,
 //           disconnect), which wraps under the account on a phone; left out while there is none
 //   used by the workflows and agents that use it, only when something does
-//   tools   "What Grasp may do": one card, each group of tools a setting row with a quiet Select at
-//           its edge; a group opens in place to its tools, one line each. Search in the card's head.
+//   tools   "What Grasp may do": one card, its search the first row, then each group of tools a
+//           setting row with a quiet Select at its edge; a group opens in place to its tools, one
+//           line each. The host's picker of which connection it shows at the title's end.
 //           A member sees the words, not the Selects.
 //   host    what the host adds (`children`): its notices, a connection's access, in the same column
 import { Button } from "@grasp-os/ui/components/button";
@@ -120,9 +121,11 @@ const styles = stylex.create({
   },
   headCardTexture: { zIndex: -1 },
   // On a phone the action goes under the words, at their start.
+  // Centred on the mark and the name beside it, not hung from the card's top.
   headCardAction: {
     gridColumn: { default: "auto", [media.maxSm]: "2" },
     justifySelf: "start",
+    alignSelf: { default: "center", [media.maxSm]: "start" },
   },
   // Whether it is offered (an admin): a compact switch and its one line, under the words, at their start.
   headCardOffer: { gridColumn: "2 / -1", justifySelf: "start", minWidth: 0 },
@@ -144,10 +147,12 @@ const styles = stylex.create({
     fontWeight: font.weightNormal,
     color: colors.foreground,
   },
-  // The search beside the card's title, narrower on a phone so the title keeps its line.
+  // The search over the groups it finds in: the card's first row, across it, a hairline under it.
   search: {
     display: "block",
-    width: { default: "14rem", "@container (width < 28rem)": "100cqi" },
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
+    borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
   },
   // A block switch and the word of its state, before it.
   state: { display: "inline-flex", alignItems: "center", gap: space["3"] },
@@ -314,10 +319,10 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     color: colors.foreground,
   },
-  // Its state: the dot and its word on one line, at any width.
+  // Its state: the dot and its word on one line, at any width, on the row's middle with its actions.
   accountState: {
     display: "inline-flex",
-    alignSelf: "start",
+    alignSelf: "center",
     whiteSpace: "nowrap",
     fontFamily: font.sans,
     fontSize: font.textSm,
@@ -355,8 +360,8 @@ export interface AppPageProps extends AppActions {
     changes: readonly { id: string; choice: AppToolChoice }[]
   ) => void;
   /**
-   * What "What Grasp may do" shows, under its title: which connection's choices, or the host's
-   * control that picks one.
+   * At the end of "What Grasp may do"'s title: the host's control that picks which connection's
+   * choices it shows, where there is a choice; nothing where the account row above already says.
    */
   toolsHead?: ReactNode;
   /** The host's notices across the card, above its groups (`RowAlert`): what to do before anything works. */
@@ -696,8 +701,8 @@ export const GroupRows = ({
 };
 
 /**
- * What Grasp may do: every group as a setting row, searchable in the card's head; under its title
- * the host's line of whose choices they are, and its notices above the groups.
+ * What Grasp may do: every group as a setting row, under a search across the card; at its title's
+ * end the host's picker of whose choices they are, and its notices above the groups.
  */
 const MayDo = ({
   app,
@@ -719,31 +724,24 @@ const MayDo = ({
   const [query, setQuery] = useState("");
   const tools = app.tools ?? [];
   return (
-    <SectionCard
-      variant="grouped"
-      flush
-      title={words.mayDo}
-      description={head}
-      actions={
-        tools.length === 0 ? null : (
-          <span {...stylex.props(styles.search)}>
-            <InputGroup size="sm">
-              <InputGroupAddon>
-                <Icon icon={SearchIcon} />
-              </InputGroupAddon>
-              <InputGroupInput
-                type="search"
-                aria-label={words.searchTools}
-                placeholder={words.searchTools}
-                value={query}
-                onValueChange={setQuery}
-              />
-            </InputGroup>
-          </span>
-        )
-      }
-    >
+    <SectionCard variant="grouped" flush title={words.mayDo} actions={head}>
       {notes}
+      {tools.length === 0 ? null : (
+        <div {...stylex.props(styles.search)}>
+          <InputGroup size="sm">
+            <InputGroupAddon>
+              <Icon icon={SearchIcon} />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label={words.searchTools}
+              placeholder={words.searchTools}
+              value={query}
+              onValueChange={setQuery}
+            />
+          </InputGroup>
+        </div>
+      )}
       {tools.length === 0 ? null : (
         <GroupRows
           tools={tools}
@@ -913,8 +911,11 @@ const AccountRow = ({
           <span {...stylex.props(styles.help)}>{note}</span>
         )}
       </span>
+      {/* Said only when it asks for something: the head's menu already says it is connected. */}
       <span {...stylex.props(styles.accountState)}>
-        <StateWord state={connection.state} words={words} />
+        {connection.state === "works" ? null : (
+          <StateWord state={connection.state} words={words} />
+        )}
       </span>
       <span {...stylex.props(styles.accountActions)}>
         {who}

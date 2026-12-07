@@ -3,6 +3,7 @@ import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
+import { reportError } from "../error-reports.ts";
 import { approveFacts, isRefused, saveProgress } from "./api.ts";
 import { freshProgress } from "./progress.ts";
 
@@ -41,17 +42,40 @@ interface Kept {
    * never from `progress`, which holds what was asked for (GRA-1987).
    */
   held: InterviewProgress;
-  /** A save on its way, and whether a change came in meanwhile. */
-  saving: boolean;
+  /**
+   * The stay whose save is on its way (`stay`), or null: one of an earlier
+   * stay, still on its way, holds up no save of this one.
+   */
+  saving: number | null;
+  /** What `saving` waits on: the save or approval on its way, to wait for in turn. */
+  sending: Promise<void>;
+  /**
+   * Core keeps that it was completed (`completedAt`): it held it so as the
+   * page opened, or kept a save or another copy that says so. Never undone:
+   * core keeps it through going back to add something.
+   */
+  completed: boolean;
   /**
    * This page, as its saves name it, and how many it sent: core takes a
    * later save of the page over a version an earlier one made that the
    * page never heard of (its answer lost, or on its way as it closed).
    */
   page: { id: string; saves: number };
+  /**
+   * Away (gone, kept for Back or not): its farewell went (`leave`), and nothing is
+   * saved, nor any answer taken, until the page is back (`comeBack`).
+   */
+  away: boolean;
+  /**
+   * Which stay on the page this is: a save or an approval acts on its
+   * answer only while it is the same, so none sent before the page went
+   * away changes anything once it is back (`leave`, `comeBack`).
+   */
+  stay: number;
   again: boolean;
   /** Something changed that isn't kept yet. */
   dirty: boolean;
+  /** The save waiting to go (`scheduleSave`). */
   waiting: number | undefined;
   failed: number;
   /** Nothing more is saved: deleted, or refused for good. */
@@ -91,6 +115,10 @@ let showingSaving: number | undefined;
 const listeners = new Set<() => void>();
 /** Told when the copy kept elsewhere took the place of this one. */
 const takers = new Set<() => void>();
+/** Told, with core's words, when nothing more is kept from here (`onRefusedForGood`). */
+const stoppers = new Set<(message: string) => void>();
+/** Asked first as the page goes, to put in what they still hold (`beforeLeave`). */
+const leaving = new Set<() => void>();
 
 const notify = (): void => {
   for (const listener of listeners) {
@@ -144,9 +172,30 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
   return { id: mine.page.id, save: mine.page.saves };
 };
 
+/**
+ * Another copy went on meanwhile, kept from another tab or device: that
+ * one is the interview now. What they agreed to here, changed after, or
+ * asked to approve again goes no further: that copy is read back before
+ * anything of it is approved.
+ */
+const takenOver = (mine: Kept, progress: InterviewProgress): void => {
+  mine.progress = progress;
+  mine.held = progress;
+  mine.completed ||= progress.person === "completed";
+  mine.dirty = false;
+  mine.again = false;
+  mine.approving = false;
+  window.clearTimeout(mine.waiting);
+  setSaveState({ state: "elsewhere" });
+  for (const taker of takers) {
+    taker();
+  }
+};
+
 const saveOnce = async (mine: Kept): Promise<void> => {
   mine.dirty = false;
   const sent = mine.progress;
+  const { stay } = mine;
   const answer = await saveProgress({
     action: "save",
     secret: mine.secret,
@@ -154,7 +203,7 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     progress: sent,
     page: nextSave(mine),
   });
-  if (kept !== mine || mine.gone) {
+  if (kept !== mine || mine.gone || mine.stay !== stay) {
     return;
   }
   if (isRefused(answer)) {
@@ -172,12 +221,16 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     } else {
       mine.gone = true;
       setSaveState({ state: "refused", message: answer.message });
+      for (const stopper of stoppers) {
+        stopper(answer.message);
+      }
     }
     return;
   }
   mine.failed = 0;
   mine.version = answer.version;
   if (answer.saved) {
+    mine.completed ||= sent.person === "completed";
     if (!mine.approving) {
       mine.held = sent;
     }
@@ -193,14 +246,16 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     mine.dirty = true;
     return;
   }
-  // Another copy went on meanwhile: that one is the interview now.
-  mine.progress = answer.progress;
-  mine.held = answer.progress;
-  mine.dirty = false;
-  setSaveState({ state: "elsewhere" });
-  for (const taker of takers) {
-    taker();
-  }
+  takenOver(mine, answer.progress);
+};
+
+/** The one save waiting to go, in `ms`: any waiting before goes no more. */
+const scheduleSave = (mine: Kept, ms: number): void => {
+  window.clearTimeout(mine.waiting);
+  mine.waiting = window.setTimeout(() => {
+    // oxlint-disable-next-line no-use-before-define -- the save it waits for
+    void save(mine);
+  }, ms);
 };
 
 /** Tells core they approve the facts read back, as kept now: each at its revision. */
@@ -208,6 +263,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
   const approving = mine.progress;
   const only = mine.approvingOnly;
   const asked = mine.approvals;
+  const { stay } = mine;
   /** This approval answered: settled, unless a later one was asked for meanwhile. */
   const settled = (): void => {
     if (mine.approvals === asked) {
@@ -222,12 +278,15 @@ const approveOnce = async (mine: Kept): Promise<void> => {
         revision: await factRevision(fact),
       }))
   );
+  if (kept !== mine || mine.gone || mine.stay !== stay) {
+    return;
+  }
   if (facts.length === 0) {
     settled();
     return;
   }
   const answer = await approveFacts(mine.secret, facts);
-  if (kept !== mine || mine.gone) {
+  if (kept !== mine || mine.gone || mine.stay !== stay) {
     return;
   }
   if (isRefused(answer)) {
@@ -236,10 +295,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
     if (passing) {
       mine.failed += 1;
       setSaveState({ state: "retrying" });
-      mine.waiting = window.setTimeout(() => {
-        // oxlint-disable-next-line no-use-before-define -- tried again as a save is
-        void save(mine);
-      }, retryAfter(mine.failed));
+      scheduleSave(mine, retryAfter(mine.failed));
     } else if (askedToTakePart.has(answer.code ?? "")) {
       // Still to approve, once they agree to what the interview says now.
       heldForNotice(mine, answer.message);
@@ -260,52 +316,59 @@ const approveOnce = async (mine: Kept): Promise<void> => {
   // now, and what isn't approved in it is read back again.
   mine.version = answer.version;
   if (answer.progress !== null) {
-    mine.progress = answer.progress;
-    mine.held = answer.progress;
-    setSaveState({ state: "elsewhere" });
-    for (const taker of takers) {
-      taker();
-    }
+    takenOver(mine, answer.progress);
   }
 };
+
+/**
+ * Whether `mine` may save in its stay `stay`: still the page's interview,
+ * not deleted or stopped, nobody to read a changed notice first, and the
+ * page still here, as it was then.
+ */
+const mayGoOn = (mine: Kept, stay: number): boolean =>
+  kept === mine &&
+  !mine.gone &&
+  !mine.toRead &&
+  !mine.away &&
+  mine.stay === stay;
 
 /** Saves now, one at a time; a change made meanwhile is saved right after. */
 const save = async (mine: Kept): Promise<void> => {
   window.clearTimeout(mine.waiting);
-  if (mine.gone || mine.toRead) {
+  const { stay } = mine;
+  if (!mayGoOn(mine, stay)) {
     return;
   }
-  if (mine.saving) {
+  if (mine.saving === stay) {
     mine.again = true;
     return;
   }
-  mine.saving = true;
-  try {
-    // Once all is kept, what they agreed to goes.
-    await (mine.approving && !(mine.dirty || mine.again)
-      ? approveOnce(mine)
-      : saveOnce(mine));
-  } finally {
-    mine.saving = false;
+  if (!(mine.dirty || mine.again || mine.approving)) {
+    return;
   }
-  if (
-    kept === mine &&
-    !mine.gone &&
-    mine.approving &&
-    !(mine.again || mine.dirty) &&
-    mine.failed === 0
-  ) {
+  mine.saving = stay;
+  // Once all is kept, what they agreed to goes.
+  mine.sending =
+    mine.approving && !(mine.dirty || mine.again)
+      ? approveOnce(mine)
+      : saveOnce(mine);
+  try {
+    await mine.sending;
+  } finally {
+    if (mine.saving === stay) {
+      mine.saving = null;
+    }
+  }
+  if (!mayGoOn(mine, stay)) {
+    return;
+  }
+  if (mine.approving && !(mine.again || mine.dirty) && mine.failed === 0) {
     void save(mine);
     return;
   }
-  if (kept === mine && !mine.gone && (mine.again || mine.dirty)) {
+  if (mine.again || mine.dirty) {
     mine.again = false;
-    mine.waiting = window.setTimeout(
-      () => {
-        void save(mine);
-      },
-      mine.failed > 0 ? retryAfter(mine.failed) : keepAfterMs
-    );
+    scheduleSave(mine, mine.failed > 0 ? retryAfter(mine.failed) : keepAfterMs);
   }
 };
 
@@ -316,17 +379,56 @@ export const keepNow = (): void => {
   }
 };
 
-/**
- * Tries what isn't kept yet again now, as they asked, instead of waiting
- * for the next try: nothing when nothing waits, or saving stopped for good.
- */
-export const saveAgainNow = (): void => {
-  if (kept === null || kept.gone || !(kept.dirty || kept.approving)) {
-    return;
+/** Until the save or approval of `mine` on its way is answered, while core isn't known to keep it completed. */
+const answeredUnlessCompleted = async (mine: Kept): Promise<void> => {
+  if (!mine.completed && mine.saving === mine.stay) {
+    await mine.sending;
   }
-  kept.failed = 0;
-  setSaveState({ state: "saving" });
-  void save(kept);
+};
+
+/**
+ * Whether core keeps that the interview was completed, as what is given
+ * beside it needs (their words with the rating). A save on its way is
+ * answered first; when it went through and what waits here isn't kept
+ * yet, that goes at once, past the pause before a save and any wait to
+ * try again (or the one another asker sent just now is answered). A save
+ * on its way that couldn't reach core is tried again after its own wait,
+ * never at once beside it. Not kept by then, it says so at once, with
+ * core's words when core refused it for good (deleted, closed, or held
+ * for the notice): nothing waits on the tries after it, which go on as
+ * before.
+ */
+export const keptCompleted = async (): Promise<
+  { ok: true } | { ok: false; refused?: string }
+> => {
+  const mine = kept;
+  if (mine === null) {
+    return { ok: false };
+  }
+  const failedBefore = mine.failed;
+  const awaitedInFlight = !mine.completed && mine.saving === mine.stay;
+  await answeredUnlessCompleted(mine);
+  // The save it waited for couldn't reach core: it waits to be tried again.
+  const waitsToRetry = awaitedInFlight && mine.failed > failedBefore;
+  if (
+    !waitsToRetry &&
+    !mine.completed &&
+    mine.saving !== mine.stay &&
+    (mine.dirty || mine.again)
+  ) {
+    void save(mine);
+  }
+  await answeredUnlessCompleted(mine);
+  if (kept !== mine) {
+    return { ok: false };
+  }
+  if (mine.completed) {
+    return { ok: true };
+  }
+  if ((mine.gone || mine.toRead) && saveState.state === "refused") {
+    return { ok: false, refused: saveState.message };
+  }
+  return { ok: false };
 };
 
 /** They agreed to the read-back: core is told, once what was read back is kept. */
@@ -343,18 +445,45 @@ export const approveWhenKept = (only?: readonly string[]): void => {
 /** Whose interview the page holds: their own work's, or a lead's; theirs before one is held. */
 export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 
-/** The page goes: what is not kept yet goes with it, however it closes. */
-const onPageHide = (): void => {
+/**
+ * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
+ * not kept yet, or a save on its way that may be cut off with it, goes
+ * now in one farewell, kept alive, as the page's next save from the
+ * version it knows. Then the page is away: no save is sent and no answer
+ * taken, of the farewell or of any save before it, until it is back
+ * (`comeBack`). Nothing goes while they are to read what the interview
+ * says now: core would refuse it.
+ */
+const leave = (): void => {
+  // What still holds something of theirs puts it in first (the voice
+  // conversation, `beforeLeave`), so it is in the farewell. One that
+  // fails holds up neither the others nor the farewell, and is reported.
+  // Each may let go of itself as it is asked: asked from a copy.
+  for (const hook of new Set(leaving)) {
+    try {
+      hook();
+    } catch (error) {
+      void reportError("uncaught", error);
+    }
+  }
   const mine = kept;
-  // A save on its way may be cut off with the page: it goes again, kept alive.
-  if (mine === null || mine.gone || !(mine.dirty || mine.saving)) {
+  if (mine === null) {
     return;
   }
-  mine.dirty = false;
-  // A save of the page's may have landed already, its answer lost or on
-  // its way, and moved the version on past this page's: this one goes on
-  // from it, as core takes the page's later saves (`page`). Counted too,
-  // so a page brought back from the back/forward cache goes on from it.
+  // Nothing goes from here after the page, whatever it sends now.
+  window.clearTimeout(mine.waiting);
+  window.clearTimeout(showingSaving);
+  if (
+    mine.gone ||
+    mine.toRead ||
+    mine.away ||
+    !(mine.dirty || mine.approving || mine.saving === mine.stay)
+  ) {
+    return;
+  }
+  mine.away = true;
+  mine.stay += 1;
+  mine.again = false;
   void saveProgress(
     {
       action: "save",
@@ -365,6 +494,43 @@ const onPageHide = (): void => {
     },
     { keepalive: true }
   );
+};
+
+/**
+ * The page is back from the back/forward cache: what it holds is saved
+ * again, the normal way. Core takes it over whatever this page's farewell
+ * or the save before it kept (a later save of the same page goes on from
+ * them, `page`), or over its version, when neither arrived; another tab's
+ * save meanwhile refuses it, and the page takes that copy ("elsewhere").
+ */
+const comeBack = (): void => {
+  const mine = kept;
+  if (mine === null || mine.gone || !mine.away) {
+    return;
+  }
+  mine.away = false;
+  mine.failed = 0;
+  mine.dirty = true;
+  void save(mine);
+};
+
+/**
+ * The page is hidden: it isn't gone (a voice interview goes on in a
+ * hidden tab), so it saves on as it does while shown. What isn't kept
+ * yet goes now, after any save on its way: a phone may discard a tab in
+ * the background without `pagehide` (iOS).
+ */
+const onHidden = (): void => {
+  // A save or approval on its way sends what follows it as soon as it is
+  // answered: asked again now, that would wait between two saves.
+  if (
+    document.visibilityState === "hidden" &&
+    kept !== null &&
+    kept.saving !== kept.stay &&
+    (kept.dirty || kept.approving)
+  ) {
+    void save(kept);
+  }
 };
 
 /** The interview core holds for this link, from now on held here. */
@@ -382,14 +548,19 @@ export const holdInterview = ({
   if (kept !== null) {
     window.clearTimeout(kept.waiting);
   }
+  window.clearTimeout(showingSaving);
   kept = {
     secret,
     kind,
     version,
     progress: progress ?? freshProgress,
     held: progress ?? freshProgress,
-    saving: false,
+    saving: null,
+    sending: Promise.resolve(),
+    completed: progress?.person === "completed",
     page: { id: crypto.randomUUID(), saves: 0 },
+    away: false,
+    stay: 0,
     again: false,
     dirty: false,
     waiting: undefined,
@@ -401,8 +572,13 @@ export const holdInterview = ({
     toRead: false,
   };
   saveState = { state: "saved" };
-  window.removeEventListener("pagehide", onPageHide);
-  window.addEventListener("pagehide", onPageHide);
+  window.removeEventListener("pagehide", leave);
+  window.addEventListener("pagehide", leave);
+  // Brought back from the back/forward cache.
+  window.removeEventListener("pageshow", comeBack);
+  window.addEventListener("pageshow", comeBack);
+  document.removeEventListener("visibilitychange", onHidden);
+  document.addEventListener("visibilitychange", onHidden);
   notify();
 };
 
@@ -411,8 +587,11 @@ export const releaseInterview = (): void => {
   if (kept !== null) {
     window.clearTimeout(kept.waiting);
   }
+  window.clearTimeout(showingSaving);
   kept = null;
-  window.removeEventListener("pagehide", onPageHide);
+  window.removeEventListener("pagehide", leave);
+  window.removeEventListener("pageshow", comeBack);
+  document.removeEventListener("visibilitychange", onHidden);
   notify();
 };
 
@@ -435,12 +614,13 @@ export const update = (
   mine.progress = next;
   mine.dirty = true;
   notify();
-  window.clearTimeout(mine.waiting);
-  mine.waiting = window.setTimeout(() => {
-    void save(mine);
-  }, keepAfterMs);
-  // A quick save passes unseen; one that takes long is shown.
-  if (saveState.state === "saved" || saveState.state === "elsewhere") {
+  scheduleSave(mine, keepAfterMs);
+  // A quick save passes unseen; one that takes long is shown. None goes
+  // from a page that went.
+  if (
+    !mine.away &&
+    (saveState.state === "saved" || saveState.state === "elsewhere")
+  ) {
     window.clearTimeout(showingSaving);
     showingSaving = window.setTimeout(() => {
       setSaveState({ state: "saving" });
@@ -462,6 +642,33 @@ export const onTaken = (taker: () => void): (() => void) => {
   takers.add(taker);
   return () => {
     takers.delete(taker);
+  };
+};
+
+/**
+ * Asks `hook` first as the page goes, before what isn't kept yet is sent
+ * in its farewell: what holds something of theirs not written down yet
+ * (the voice conversation's last words, his line cut off) puts it in
+ * then. Asked whatever order the browser calls its listeners in.
+ */
+export const beforeLeave = (hook: () => void): (() => void) => {
+  leaving.add(hook);
+  return () => {
+    leaving.delete(hook);
+  };
+};
+
+/**
+ * Tells `stopper`, with core's words, once core refuses to keep anything
+ * more for good (interviews paused, sign-in expired, the interview
+ * closed): the conversation stops then, as nothing said in it is kept.
+ */
+export const onRefusedForGood = (
+  stopper: (message: string) => void
+): (() => void) => {
+  stoppers.add(stopper);
+  return () => {
+    stoppers.delete(stopper);
   };
 };
 

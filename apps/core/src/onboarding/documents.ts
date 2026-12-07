@@ -25,7 +25,7 @@ import {
 import { localExtractor } from "../files/extract.ts";
 import { signatures } from "../files/upload-checks.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // A document the company's admin shares in the onboarding (GRA-298), from
 // the prototype's `worker/onboarding-document.ts`: read at once through

@@ -1,12 +1,15 @@
 import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { newTeam } from "./admin-teams.ts";
 import {
   askSettled,
   chatOf,
   codeResults,
   codeStep,
+  returnedOf,
   returnedText,
   says,
   settledResult,
@@ -14,14 +17,18 @@ import {
 import { requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { consentCode } from "./connect-providers.ts";
+import { refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 
 // Pointing Stephen, the chat's agent, at a shared mailbox, for named
-// people (GRA-724). These start from the ways it can fail: a shared
-// mailbox read without a pointer, or by someone it doesn't name; a sort
+// people (GRA-724), and a company connection's own mailbox, open to whom
+// the connection is (GRA-2405). These start from the ways it can fail: a
+// shared mailbox read without a pointer, or by someone it doesn't name; a
+// company connection's mailbox read by someone outside its audience, or by
+// a write held while they were in it and confirmed once they left; a sort
 // run without its person's press; a pointer changed by someone who isn't
 // the company's admin, or without a trace; an address in another case
 // counting as another mailbox; the right to shared mailboxes asked while
@@ -43,8 +50,11 @@ const notPointed = connectErrors.create("connect.mailbox_not_pointed").message;
 const sharedGrant =
   "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite Mail.ReadWrite.Shared Calendars.ReadWrite Calendars.Read.Shared Files.ReadWrite.All Files.Read.All Sites.Read.All Tasks.ReadWrite Tasks.Read Notes.ReadWrite";
 
-/** A shared Microsoft 365 mailbox, as an admin connects it. */
-const connectShared = async (admin: Admin) => {
+/**
+ * A Microsoft 365 account an admin connects for the company, open to
+ * `audience`, and its own mailbox.
+ */
+const connectShared = async (admin: Admin, audience: ConnectionAudience) => {
   const subject = `team-${crypto.randomUUID()}`;
   const { url } = await admin.api.connections.start({
     provider: "microsoft",
@@ -64,9 +74,9 @@ const connectShared = async (admin: Admin) => {
   if (connection === undefined) {
     throw new Error("Expected the shared connection");
   }
-  // Opened to everyone in the company, as the chat uses no shared one
-  // before an admin chooses who may (connection-audiences.ts).
-  await chooseAudience(admin.api, connection.id, { kind: "everyone" });
+  // Opened, as the chat uses no shared one before an admin chooses who
+  // may (connection-audiences.ts).
+  await chooseAudience(admin.api, connection.id, audience);
   // Each tool allowed in chats as what it is (GRA-2383).
   await suiteToolsChosen(connection.id, "microsoft");
   return { id: connection.id, mailbox };
@@ -104,7 +114,7 @@ const chatSorting = async (
     personId,
     codeStep(
       `export default async (self, env) => {
-        const tried = async (action, input) => { try { const { pending } = await env.connections.call("MAIL", action, input); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox.toUpperCase())} }),
           move: await tried("users.messages.move", { mailbox: ${JSON.stringify(mailbox)}, message: "m-1", destinationId: "archive" }),
@@ -147,7 +157,9 @@ describe("a shared mailbox", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const named = await signedInApi(idp, "user");
     const outside = await signedInApi(idp, "user");
-    const { id, mailbox } = await connectShared(admin);
+    const { id } = await connectShared(admin, { kind: "everyone" });
+    // A further mailbox the account opens, not its own.
+    const mailbox = `invoices-${crypto.randomUUID()}@acme.test`;
 
     const before = await chatSorting(admin, named.userId, mailbox, id);
     await expect(before()).resolves.toBe(
@@ -253,5 +265,88 @@ describe("a shared mailbox", setUpTime, () => {
         changedBy: admin.userId,
       },
     ]);
+  });
+});
+
+/**
+ * A code step that calls `action` of the connection `name` with `input`:
+ * its output, or the code it was refused with.
+ */
+const calling = (name: string, action: string, input: unknown) =>
+  codeStep(
+    `export default async (self, env) => { try { return (await env.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.code ?? error.message; } };`
+  );
+
+/** What `personId`'s chat got of the newest mail in `mailbox`. */
+const newestMail = async (
+  personId: string,
+  connectionId: string,
+  mailbox: string
+) => {
+  const chat = await chatOf(
+    personId,
+    calling(connectionId, "users.messages.list", { mailbox }),
+    says("Done.")
+  );
+  await askSettled(chat, "What's the newest mail in the company inbox?");
+  const [result] = await codeResults(chat.stub, chat.chat.id);
+  return returnedOf(result?.text);
+};
+
+describe("a company connection's own mailbox", setUpTime, () => {
+  it("is read in chat by whoever the connection is open to, at its own address, and by nobody else", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const outside = await signedInApi(idp, "user");
+    const teamId = await newTeam(admin, [member]);
+    const { id, mailbox } = await connectShared(admin, {
+      kind: "team",
+      teamId,
+    });
+    const closed = await connectShared(admin, { kind: "nobody" });
+
+    expect({
+      member: await newestMail(member.userId, id, mailbox.toUpperCase()),
+      outside: await newestMail(outside.userId, id, mailbox),
+      nobodys: await newestMail(member.userId, closed.id, closed.mailbox),
+    }).toStrictEqual({
+      member: { items: [], next: null },
+      outside: "connect.connection_not_found",
+      nobodys: "connect.connection_not_found",
+    });
+  });
+
+  it("sends nothing held from it once the person left the team it is open to", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const teamId = await newTeam(admin, [member]);
+    const { id, mailbox } = await connectShared(admin, {
+      kind: "team",
+      teamId,
+    });
+    const chat = await chatOf(
+      member.userId,
+      calling(id, "users.messages.move", {
+        mailbox,
+        message: "m-1",
+        destinationId: "archive",
+      }),
+      says("It wasn't moved.")
+    );
+    const { held, refused } = await refusedOnApproval(
+      member,
+      chat,
+      chat.ask("Archive the invoice."),
+      async () =>
+        await env.DB.prepare(
+          "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
+        )
+          .bind(teamId, member.userId)
+          .run()
+    );
+    expect({ held: held.connectionId, refused }).toStrictEqual({
+      held: id,
+      refused: "connect.connection_not_found",
+    });
   });
 });

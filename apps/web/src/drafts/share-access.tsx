@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
-import { FolderIcon, Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -20,8 +20,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 // Whom something is shared with, as #2503's Share access drew it, on
-// Damsko's parts: the add row on top (who, from the people, teams and
-// projects the page offers; the role to give; Add), then each member with
+// Damsko's parts: the add row on top (who, from the people and teams the
+// page offers; the role to give; Add), then each member with
 // their role at the row's end, a quiet Select whose last choice takes them
 // away. Damsko's own share dialog (blocks/share-dialog-01) is a whole
 // Dialog: this is the list it holds, for Sharing's settings and Share's
@@ -33,7 +33,7 @@ export interface ShareCandidate {
   /** What `onAdd` receives; a member's own id once added. */
   id: string;
   name: string;
-  kind: "person" | "team" | "project";
+  kind: "person" | "team";
   /** A quiet second line, typed into too: a namesake's hint, "Guest". */
   note?: string;
 }
@@ -43,11 +43,9 @@ export interface ShareMember {
   id: string;
   name: string;
   note?: string;
-  kind: "person" | "group" | "project";
-  /** Their level: one of the levels' values; none for the owner. */
-  level?: string;
-  /** The owner: says the owner's word in place of a level, and can't be changed or taken away here. */
-  owner?: boolean;
+  kind: "person" | "group";
+  /** Their level: one of the levels' values. */
+  level: string;
 }
 
 /** One level of access ("User"). */
@@ -56,7 +54,9 @@ export interface ShareLevel {
   label: string;
 }
 
-const NARROW = "@container (width < 30rem)";
+// Narrow enough that the field would be cut to a few letters beside its
+// level and Add: a phone's dialog, not a desktop one.
+const NARROW = "@container (width < 24rem)";
 
 const styles = stylex.create({
   root: {
@@ -98,7 +98,7 @@ const styles = stylex.create({
     columnGap: space[3],
     minHeight: size.controlLg,
   },
-  // A team's or a project's face: its icon in a round the size of a small avatar.
+  // A team's face: its icon in a round the size of a small avatar.
   tile: {
     display: "inline-flex",
     alignItems: "center",
@@ -122,15 +122,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
-  // The owner's word ends where every level's chevron ends: the quiet
-  // trigger keeps space-1 after its chevron, so the word keeps the same.
-  owner: {
-    justifySelf: "end",
-    paddingInlineEnd: space[1],
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
-  },
   failed: {
     gridColumn: "1 / -1",
     margin: 0,
@@ -143,7 +134,7 @@ const styles = stylex.create({
 // A choice in a row's levels that is not a level: it takes the member away.
 const REMOVE = "\u0000remove";
 
-/** A member's face: a person's initials, a team's or a project's icon. */
+/** A member's face: a person's initials, or a team's icon. */
 const Face = ({ kind, name }: { kind: ShareMember["kind"]; name: string }) =>
   kind === "person" ? (
     <Avatar decorative name={name} size="sm">
@@ -151,13 +142,13 @@ const Face = ({ kind, name }: { kind: ShareMember["kind"]; name: string }) =>
     </Avatar>
   ) : (
     <span aria-hidden="true" {...stylex.props(styles.tile)}>
-      <Icon icon={kind === "group" ? UsersIcon : FolderIcon} />
+      <Icon icon={UsersIcon} />
     </span>
   );
 
 /**
  * A candidate's face in the list and in its chip: an Avatar, which the
- * chip draws at its own line's size; a team's or a project's icon in it.
+ * chip draws at its own line's size; a team's icon in it.
  * The decision's people picker draws its people and teams with it too.
  */
 export const choiceFace = (
@@ -165,9 +156,7 @@ export const choiceFace = (
 ) => (
   <Avatar decorative name={candidate.name} size="xs">
     <AvatarFallback>
-      {candidate.kind === "person" ? undefined : (
-        <Icon icon={candidate.kind === "team" ? UsersIcon : FolderIcon} />
-      )}
+      {candidate.kind === "person" ? undefined : <Icon icon={UsersIcon} />}
     </AvatarFallback>
   </Avatar>
 );
@@ -192,14 +181,12 @@ const AddRow = ({
   members,
   levels,
   failedLabel,
-  findLabel,
   onAdd,
 }: {
   candidates: readonly ShareCandidate[];
   members: readonly ShareMember[];
   levels: readonly ShareLevel[];
   failedLabel: string;
-  findLabel: string | undefined;
   onAdd: (ids: string[], level: string) => unknown;
 }) => {
   const { t } = useLingui();
@@ -208,7 +195,7 @@ const AddRow = ({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const has = new Set(members.map(({ id }) => id));
-  const find = findLabel ?? t`Add people, teams or projects`;
+  const find = t`Add people or teams`;
   const hasAccess = t`Has access`;
   const add = async (): Promise<void> => {
     setBusy(true);
@@ -282,13 +269,11 @@ const AddRow = ({
 const Row = ({
   member,
   levels,
-  ownerLabel,
   onLevelChange,
   onRemove,
 }: {
   member: ShareMember;
   levels: readonly ShareLevel[];
-  ownerLabel: string | undefined;
   onLevelChange: (id: string, level: string) => void;
   onRemove: (id: string) => void;
 }) => {
@@ -303,34 +288,30 @@ const Row = ({
           <span {...stylex.props(styles.note)}>{member.note}</span>
         )}
       </span>
-      {member.owner === true ? (
-        <span {...stylex.props(styles.owner)}>{ownerLabel}</span>
-      ) : (
-        <Select
-          items={[
-            ...levels,
-            { type: "separator" },
-            { value: REMOVE, label: t`Remove` },
-          ]}
-          onValueChange={(value: string | null) => {
-            if (value === REMOVE) {
-              onRemove(member.id);
-            } else if (value !== null) {
-              onLevelChange(member.id, value);
-            }
-          }}
-          value={member.level}
+      <Select
+        items={[
+          ...levels,
+          { type: "separator" },
+          { value: REMOVE, label: t`Remove` },
+        ]}
+        onValueChange={(value: string | null) => {
+          if (value === REMOVE) {
+            onRemove(member.id);
+          } else if (value !== null) {
+            onLevelChange(member.id, value);
+          }
+        }}
+        value={member.level}
+      >
+        <SelectTrigger
+          aria-label={t`Access for ${name}`}
+          size="sm"
+          variant="ghost"
         >
-          <SelectTrigger
-            aria-label={t`Access for ${name}`}
-            size="sm"
-            variant="ghost"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent />
-        </Select>
-      )}
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent />
+      </Select>
     </li>
   );
 };
@@ -342,8 +323,6 @@ export const ShareAccess = ({
   levels,
   listLabel,
   failedLabel,
-  findLabel,
-  ownerLabel,
   onAdd,
   onLevelChange,
   onRemove,
@@ -355,10 +334,6 @@ export const ShareAccess = ({
   listLabel: string;
   /** Said under the add row when adding failed. */
   failedLabel: string;
-  /** The add row's field, its name and its placeholder. @default "Add people, teams or projects" */
-  findLabel?: string;
-  /** What the owner's row says in place of a level ("Owner"). */
-  ownerLabel?: string;
   /** Adds who was picked at the level chosen; a rejection says `failedLabel`. */
   onAdd: (ids: string[], level: string) => unknown;
   onLevelChange: (id: string, level: string) => void;
@@ -368,7 +343,6 @@ export const ShareAccess = ({
     <AddRow
       candidates={candidates}
       failedLabel={failedLabel}
-      findLabel={findLabel}
       levels={levels}
       members={members}
       onAdd={onAdd}
@@ -381,7 +355,6 @@ export const ShareAccess = ({
           key={member.id}
           levels={levels}
           member={member}
-          ownerLabel={ownerLabel}
           onLevelChange={onLevelChange}
           onRemove={onRemove}
         />

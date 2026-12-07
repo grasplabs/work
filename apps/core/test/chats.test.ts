@@ -27,7 +27,6 @@ import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
-import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
   codeStep,
@@ -48,6 +47,7 @@ import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
@@ -109,7 +109,7 @@ const answering = async (
 
 /** A Workspace object's env, to point it elsewhere. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The Workspace object has no env");
   }
@@ -317,274 +317,20 @@ describe("chats", () => {
         expect(
           events
             .filter(({ target }) => target?.id === old.id)
-            .map(({ action, actor, detail }) => ({
-              action,
-              actor,
-              project: detail?.project,
-            }))
+            .map(({ action, actor }) => ({ action, actor }))
         ).toStrictEqual([
           {
             action: "chat.created",
             actor: { type: "person", userId: ann.userId },
-            project: undefined,
           },
-          // In no project: recorded as in none.
           {
             action: "chat.archived",
             actor: { type: "person", userId: ann.userId },
-            project: null,
           },
           {
             action: "chat.unarchived",
             actor: { type: "person", userId: ann.userId },
-            project: null,
           },
-        ]);
-      },
-      { timeout: 10_000 }
-    );
-  });
-
-  it("are filed in a project by their person alone, listed there for them only while they are in it, and taken out again, each recorded once", async () => {
-    const owner = await signedInApi(idp, "builder");
-    const ann = await person();
-    const ben = await person();
-    const cy = await person();
-    const { id: project } = await owner.api.projects.create({
-      name: "Year-end close",
-      description: "",
-      icon: "folder",
-    });
-    for (const { userId } of [ann, ben]) {
-      // oxlint-disable-next-line no-await-in-loop -- one member at a time
-      await owner.api.projects.addMember(project, {
-        type: "person",
-        id: userId,
-        role: "user",
-      });
-    }
-    const filed = await startedChat(ann, "Accruals");
-    const kept = await startedChat(ann, "Lunch");
-    const cys = await startedChat(cy, "Elsewhere");
-
-    await ann.chats.setProject(filed.id, project);
-    // Filing it again changes nothing, and records nothing more.
-    await ann.chats.setProject(filed.id, project);
-    const refused = await Promise.all([
-      // Someone else in the project can't file, or take out, her chat.
-      outcome(ben.chats.setProject(filed.id, null)),
-      outcome(ben.chats.setProject(kept.id, project)),
-      // Someone outside it can neither file in it nor list it.
-      outcome(cy.chats.setProject(cys.id, project)),
-      outcome(cy.chats.list({ project })),
-      // A malformed ID is a project nobody is in, wherever it is given.
-      outcome(ann.chats.setProject(kept.id, "not-a-project")),
-      outcome(ann.chats.list({ project: "not-a-project" })),
-      // Nor list, or search, what could be added to it.
-      outcome(cy.chats.list({ notInProject: project })),
-      outcome(cy.chats.search("Elsewhere", { notInProject: project })),
-    ]);
-    const listed = {
-      ann: await ann.chats.list({ project }),
-      ben: await ben.chats.list({ project }),
-      annAll: await ann.chats.list(),
-    };
-    // What she could add to it, as the picker asks core: those not in it,
-    // and of those found, none archived, so a page or a search's most is
-    // never spent on what can't be added.
-    const archivedOne = await startedChat(ann, "Lunch archived");
-    await ann.chats.archive(archivedOne.id);
-    const notIn = await ann.chats.list({ notInProject: project });
-    const foundAddable = await ann.chats.search("Lunch", {
-      notInProject: project,
-      archived: false,
-    });
-    const foundAll = await ann.chats.search("Lunch");
-    const addable = {
-      listed: notIn.map(({ id }) => id),
-      found: foundAddable.map(({ chat }) => chat.id),
-      foundFiled: await ann.chats.search("Accruals", { notInProject: project }),
-      foundAll: foundAll.map(({ chat }) => chat.id),
-    };
-    await ann.chats.setProject(filed.id, null);
-    const after = await ann.chats.list({ project });
-    // Once out of the project, she no longer lists it, though her chat
-    // filed there stays hers, and she can still take it out.
-    await ann.chats.setProject(filed.id, project);
-    await owner.api.projects.removeMember(project, {
-      type: "person",
-      id: ann.userId,
-    });
-    const stillOwn = await ann.chats.list();
-    const left = {
-      listed: await outcome(ann.chats.list({ project })),
-      own: stillOwn.map(({ id }) => id),
-      unfiled: await outcome(ann.chats.setProject(filed.id, null)),
-    };
-
-    expect({
-      refused,
-      addable,
-      ann: listed.ann.map(({ id }) => id),
-      ben: listed.ben.map(({ id }) => id),
-      annAll: listed.annAll.map(({ id }) => id),
-      after: after.map(({ id }) => id),
-      left,
-    }).toStrictEqual({
-      refused: [
-        "agent.chat_not_found",
-        "agent.chat_not_found",
-        "project.not_found",
-        "project.not_found",
-        "project.not_found",
-        "project.not_found",
-        "project.not_found",
-        "project.not_found",
-      ],
-      addable: {
-        listed: [kept.id],
-        found: [kept.id],
-        foundFiled: [],
-        foundAll: [archivedOne.id, kept.id],
-      },
-      ann: [filed.id],
-      ben: [],
-      annAll: [kept.id, filed.id],
-      after: [],
-      left: {
-        listed: "project.not_found",
-        own: [kept.id, filed.id],
-        unfiled: "ok",
-      },
-    });
-    await vi.waitFor(
-      async () => {
-        const events = await allEvents();
-        expect(
-          events
-            .filter(
-              ({ target, action }) =>
-                target?.id === filed.id && action !== "chat.created"
-            )
-            .map(({ action, actor, detail }) => ({
-              action,
-              actor,
-              project: detail?.project,
-            }))
-        ).toStrictEqual([
-          {
-            action: "chat.filed",
-            actor: { type: "person", userId: ann.userId },
-            project,
-          },
-          {
-            action: "chat.unfiled",
-            actor: { type: "person", userId: ann.userId },
-            project,
-          },
-          {
-            action: "chat.filed",
-            actor: { type: "person", userId: ann.userId },
-            project,
-          },
-          {
-            action: "chat.unfiled",
-            actor: { type: "person", userId: ann.userId },
-            project,
-          },
-        ]);
-      },
-      { timeout: 10_000 }
-    );
-  });
-
-  it("are filed by someone in a project through a team, listed there archived only when asked, and moved straight to another, which records where from", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const owner = await signedInApi(idp, "builder");
-    const dee = await person();
-    const team = await newTeam(admin, [dee]);
-    const [first, second] = await Promise.all(
-      ["Year-end close", "Audit"].map(
-        async (name) =>
-          await owner.api.projects.create({
-            name,
-            description: "",
-            icon: "folder",
-          })
-      )
-    );
-    if (first === undefined || second === undefined) {
-      throw new Error("Expected both projects");
-    }
-    for (const { id } of [first, second]) {
-      // oxlint-disable-next-line no-await-in-loop -- one project at a time
-      await owner.api.projects.addMember(id, {
-        type: "team",
-        id: team,
-        role: "user",
-      });
-    }
-    const open = await startedChat(dee, "Accruals");
-    const done = await startedChat(dee, "Last year's close");
-    await dee.chats.setProject(open.id, first.id);
-    await dee.chats.setProject(done.id, first.id);
-    await dee.chats.archive(done.id);
-    // Archived too, but in no project: never in a project's archived list.
-    const loose = await startedChat(dee, "Old notes");
-    await dee.chats.archive(loose.id);
-    const inFirst = {
-      listed: await dee.chats.list({ project: first.id }),
-      archived: await dee.chats.list({ project: first.id, archived: true }),
-    };
-    await dee.chats.setProject(open.id, second.id);
-    const moved = {
-      first: await dee.chats.list({ project: first.id }),
-      second: await dee.chats.list({ project: second.id }),
-    };
-
-    expect({
-      listed: inFirst.listed.map(({ id }) => id),
-      archived: inFirst.archived.map(({ id }) => id),
-      first: moved.first.map(({ id }) => id),
-      second: moved.second.map(({ id }) => id),
-    }).toStrictEqual({
-      listed: [open.id],
-      archived: [done.id],
-      first: [],
-      second: [open.id],
-    });
-    await vi.waitFor(
-      async () => {
-        const events = await allEvents();
-        expect(
-          events
-            .filter(
-              ({ target, action }) =>
-                target?.id === open.id && action === "chat.filed"
-            )
-            .map(({ detail }) => ({
-              project: detail?.project,
-              from: detail?.from,
-            }))
-        ).toStrictEqual([
-          { project: first.id, from: undefined },
-          { project: second.id, from: first.id },
-        ]);
-        // Archived where they were filed: in the project, or in none.
-        expect(
-          events
-            .filter(
-              ({ target, action }) =>
-                (target?.id === done.id || target?.id === loose.id) &&
-                action === "chat.archived"
-            )
-            .map(({ target, detail }) => ({
-              chat: target?.id,
-              project: detail?.project,
-            }))
-        ).toStrictEqual([
-          { chat: done.id, project: first.id },
-          { chat: loose.id, project: null },
         ]);
       },
       { timeout: 10_000 }
@@ -1022,7 +768,7 @@ describe("chats", () => {
     await answering(
       ann,
       codeStep(
-        'export default async (self, env) => await env.connections.call("HELD_MAIL", "mail.send", { to: "ben@acme.test", subject: "Invoice" });'
+        'export default async (self, env) => await env.connectionsCall({ connection: "HELD_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } });'
       ),
       says("It wasn't sent.")
     );
@@ -1098,7 +844,7 @@ describe("chats", () => {
     const gateway = await answering(
       ann,
       codeStep(
-        `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connections.call(name, "mail.send", { to: "ben@acme.test", subject: name }); } };`
+        `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connectionsCall({ connection: name, action: "mail.send", input: { to: "ben@acme.test", subject: name } }); } };`
       ),
       says("Noted.")
     );
@@ -1236,7 +982,7 @@ describe("chats", () => {
     await answering(
       ann,
       codeStep(
-        'export default async (self, env) => await env.connections.call("RACED_MAIL", "mail.send", { to: "ben@acme.test", subject: "Raced" });'
+        'export default async (self, env) => await env.connectionsCall({ connection: "RACED_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Raced" } });'
       ),
       says("Sent.")
     );

@@ -48,14 +48,19 @@ export const answerStatusOf = ({
  * `writing` while the model still writes its input, `running` once it
  * runs, then `done` or `failed`; `retried` for one that failed and a later
  * step of its turn recovered from (recovered.ts), which is no failure to
- * the person; `stopped` for one the turn stopped before it finished.
+ * the person; `waiting` while what it does waits for the person's OK;
+ * `stopped` for one the turn stopped before it finished; `refused` for a
+ * call of a code step's code refused as expected (no permission, a run
+ * that had ended), never a step of the answer's own.
  */
 export type StepStatus =
   | "writing"
   | "running"
+  | "waiting"
   | "done"
   | "failed"
   | "retried"
+  | "refused"
   | "stopped";
 
 /** A step's status from its result and where its turn is. */
@@ -64,6 +69,7 @@ export const stepStatusOf = ({
   writing,
   running,
   recovered,
+  held,
 }: {
   /** Its result, once core sent one. */
   result: { failed: boolean } | undefined;
@@ -73,6 +79,8 @@ export const stepStatusOf = ({
   running: boolean;
   /** It failed, and a later step of its turn recovered. */
   recovered: boolean;
+  /** What it does waits for the person's OK (`ChatHeldStep`). */
+  held: boolean;
 }): StepStatus => {
   if (writing) {
     return "writing";
@@ -82,6 +90,9 @@ export const stepStatusOf = ({
       return "done";
     }
     return recovered ? "retried" : "failed";
+  }
+  if (held) {
+    return "waiting";
   }
   // Without a result once the agent stopped, it never finished.
   return running ? "running" : "stopped";

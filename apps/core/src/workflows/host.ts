@@ -2677,10 +2677,7 @@ export class RunHost extends RpcTarget {
         return;
       }
       // oxlint-disable-next-line no-await-in-loop -- then look again
-      await asking.then(
-        () => null,
-        () => null
-      );
+      await asking.then(() => null).catch(() => null);
       if (!this.#holds(attempt)) {
         throw modelErrors.create("model.failed");
       }

@@ -27,7 +27,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
-// The company brain for a chat's code (`env.brain`): read as the chat's
+// The company brain for a chat's code (the `brain` API): read as the chat's
 // person, by every agent with no grant (GRA-2203), and every call
 // recorded as the chat's agent's. Its open questions are the brain's gaps
 // (GRA-527): an answered or closed one is no longer open, and an answer
@@ -38,9 +38,9 @@ const idp = mockIdp();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** What `env.brain.gaps()` answered, or the message it was refused with. */
+/** What `env.brainGaps()` answered, or the message it was refused with. */
 const askGaps = codeStep(
-  "export default async (self, env) => { try { return await env.brain.gaps(); } catch (error) { return error.message; } };"
+  "export default async (self, env) => { try { return await env.brainGaps(); } catch (error) { return error.message; } };"
 );
 
 /** The chat agent's `brain.gaps` calls, once `count` are recorded. */
@@ -162,7 +162,7 @@ describe("a chat's brain", setUpTime, () => {
     ]);
   });
 
-  it("is offered with no grant, as the search tool and `env.brain` from the first request, and both find what the person's team may read", async () => {
+  it("is offered with no grant, as the search tool and the `brain` API from the first request, and both find what the person's team may read", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const word = `zq${crypto.randomUUID().replaceAll(/[^a-f]/gu, "")}`;
@@ -185,7 +185,7 @@ describe("a chat's brain", setUpTime, () => {
       const sent = JSON.stringify(body);
       return {
         tool: sent.includes('"name":"searchBrain"'),
-        api: sent.includes("env.brain:"),
+        api: sent.includes("- brain: "),
       };
     });
     const searched = [
@@ -337,6 +337,74 @@ const searchEventOf = async (
 };
 
 describe("the model's search of the brain", setUpTime, () => {
+  it("finds the person a search of common words alone names, by the name", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const tag = word();
+    const will = `Will drives the van for ${tag}`;
+    const ben = `Ben runs the depot for ${tag}`;
+    for (const [name, statement] of [
+      ["Will", will],
+      ["Ben", ben],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one memory at a time
+      await rememberAs(env, person.userId, {
+        change: crypto.randomUUID(),
+        about: { kind: "person", names: [name] },
+        type: "fact",
+        statement,
+        quote: statement,
+      });
+    }
+    const { stub, chat, ask } = await chatOf(
+      person.userId,
+      toolStep("searchBrain", { question: "Who is Will?" }),
+      toolStep("searchBrain", { question: "Wie is Ben?" }),
+      says("Found them.")
+    );
+
+    await ask(`Who works for ${tag}?`);
+
+    const results = await toolResults(stub, chat.id);
+    const [forWill, forBen] = results.filter(
+      ({ tool }) => tool === "searchBrain"
+    );
+    expect({
+      will: forWill?.text.includes(will),
+      ben: forBen?.text.includes(ben),
+    }).toStrictEqual({ will: true, ben: true });
+  });
+
+  it("searches what the model asks for as written, a single name or a word of thanks alike", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const depot = word();
+    const lease = `Dale signs the lease of depot ${depot}.`;
+    const cards = `Thanks from depot ${depot}: the cards arrived.`;
+    for (const text of [lease, cards]) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text,
+        readers: { kind: "owner", personId: person.userId },
+      });
+    }
+    const { stub, chat, ask } = await chatOf(
+      person.userId,
+      toolStep("searchBrain", { question: "Dale?" }),
+      toolStep("searchBrain", { question: "Thanks!" }),
+      says("Found them.")
+    );
+
+    await ask(`Who signs for depot ${depot}?`);
+
+    const results = await toolResults(stub, chat.id);
+    const [name, thanks] = results.filter(({ tool }) => tool === "searchBrain");
+    expect({
+      name: name?.text.includes(lease),
+      thanks: thanks?.text.includes(cards),
+    }).toStrictEqual({ name: true, thanks: true });
+  });
+
   it("hands over only data, the recall before the question and the search alike, and says how to read it once, in the instructions of every request", async () => {
     const person = await signedInWithRole(idp, "user");
     const depot = word();
@@ -451,7 +519,7 @@ describe("the model's search of the brain", setUpTime, () => {
     await answeringProvider(async (requests) => {
       if (requests.length === 1) {
         await env.DB.prepare(
-          "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+          "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
         )
           .bind(Date.now(), person.userId)
           .run();

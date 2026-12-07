@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import {
-  fakeCores,
+  fakeNamespace,
   mapHost,
   routerKeyAdmin,
   testRouterKey,
@@ -16,7 +16,7 @@ import {
 
 const acme = {
   clientId: "acme",
-  coreUrl: "https://grasp-os-core.acme.workers.dev",
+  script: "grasp-core-acme",
   generation: 3,
 };
 
@@ -37,10 +37,32 @@ const statusOf = async (url: string): Promise<number> => {
   return response.status;
 };
 
+/** What the router answered at `url`, as far as a frame sent there goes. */
+const answered = async (url: string) => {
+  const response = await exports.default.fetch(url);
+  await response.body?.cancel();
+  return {
+    status: response.status,
+    policy: response.headers.get("content-security-policy"),
+    sniffs: response.headers.get("x-content-type-options") !== "nosniff",
+    resource: response.headers.get("cross-origin-resource-policy"),
+    referrer: response.headers.get("referrer-policy"),
+  };
+};
+
+/** An inert answer of `status`, as the router makes one up at an App's address. */
+const inert = (status: number) => ({
+  status,
+  policy: "sandbox; default-src 'none'; frame-ancestors 'none'",
+  sniffs: false,
+  resource: "same-origin",
+  referrer: "no-referrer",
+});
+
 // The route cache lives for the isolate, across tests: each test uses
 // hostnames of its own.
 describe("router", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace([acme.script]);
   let routerKeyId = "";
 
   beforeAll(async () => {
@@ -64,12 +86,14 @@ describe("router", () => {
       }
     );
 
-    await expect(response.text()).resolves.toBe(
-      "core at grasp-os-core.acme.workers.dev"
-    );
+    // What the core stand-in says reached it.
+    await expect(response.json()).resolves.toMatchObject({
+      url: "https://acme.grasp.test/api/things?page=2",
+    });
     expect(cores.received).toMatchObject([
       {
-        url: "https://grasp-os-core.acme.workers.dev/api/things?page=2",
+        script: "grasp-core-acme",
+        url: "https://acme.grasp.test/api/things?page=2",
         method: "POST",
         body: '{"name":"x"}',
       },
@@ -82,22 +106,151 @@ describe("router", () => {
   it("never routes a host of the other stage, even one its map holds", async () => {
     // This router is production's (wrangler.jsonc's top level): staging's
     // clients are below its domain, and stay staging's router's.
-    await mapHost("acme.staging.ongrasp.app", acme);
-    await mapHost("acme.ongrasp.app", acme);
+    await mapHost("acme.staging.joingrasp.app", acme);
+    await mapHost("acme.joingrasp.app", acme);
 
     expect({
-      staging: await statusOf("https://acme.staging.ongrasp.app/"),
-      production: await statusOf("https://acme.ongrasp.app/"),
+      staging: await statusOf("https://acme.staging.joingrasp.app/"),
+      production: await statusOf("https://acme.joingrasp.app/"),
     }).toStrictEqual({ staging: 404, production: 200 });
     expect(cores.received).toHaveLength(1);
   });
 
-  it("routes nothing when its STAGE names neither stage", async () => {
-    await mapHost("unstaged.ongrasp.app", acme);
+  it("forwards an App's address, its draft's and its card picture's, to its client's core, as the App's own address", async () => {
+    await mapHost("orchard.joingrasp.app", { ...acme, clientId: "orchard" });
+    const key = "abcdefghijklmnop";
+
+    const published = await exports.default.fetch(
+      `https://${key}-orchard.graspusercontent.com/_app/x.js`
+    );
+    const draft = await exports.default.fetch(
+      `https://draft-${key}-orchard.graspusercontent.com/_grasp/open?code=c`
+    );
+    const picture = await exports.default.fetch(
+      `https://picture-${key}-orchard.graspusercontent.com/_grasp/open?code=c`
+    );
 
     expect({
-      misspelt: await statusWithStage("https://unstaged.ongrasp.app/", "prod"),
-      empty: await statusWithStage("https://unstaged.ongrasp.app/", ""),
+      published: published.status,
+      draft: draft.status,
+      picture: picture.status,
+      reached: cores.received.map(({ script, url, headers }) => ({
+        script,
+        url,
+        secret: headers.get(routerSecretHeader),
+      })),
+    }).toStrictEqual({
+      published: 200,
+      draft: 200,
+      picture: 200,
+      reached: [
+        {
+          script: "grasp-core-acme",
+          url: `https://${key}-orchard.graspusercontent.com/_app/x.js`,
+          secret: await secretOf("orchard", 3),
+        },
+        {
+          script: "grasp-core-acme",
+          url: `https://draft-${key}-orchard.graspusercontent.com/_grasp/open?code=c`,
+          secret: await secretOf("orchard", 3),
+        },
+        {
+          script: "grasp-core-acme",
+          url: `https://picture-${key}-orchard.graspusercontent.com/_grasp/open?code=c`,
+          secret: await secretOf("orchard", 3),
+        },
+      ],
+    });
+  });
+
+  it("routes no address under the Apps' domain that isn't an App's of a client it has, nor one of the other stage's", async () => {
+    await mapHost("quince.joingrasp.app", { ...acme, clientId: "quince" });
+    await mapHost("auth.joingrasp.app", { ...acme, clientId: "auth" });
+    // Even with a map entry, the Apps' domain itself is never looked up,
+    // however many dots follow it.
+    await mapHost("graspusercontent.com", { ...acme, clientId: "quince" });
+    const key = "abcdefghijklmnop";
+
+    expect({
+      unknownClient: await statusOf(
+        `https://${key}-nobody.graspusercontent.com/`
+      ),
+      reservedClient: await statusOf(
+        `https://${key}-auth.graspusercontent.com/`
+      ),
+      notAnAppsLabel: await statusOf("https://quince.graspusercontent.com/"),
+      shortKey: await statusOf("https://abc-quince.graspusercontent.com/"),
+      staging: await statusOf(`https://${key}-quince.graspusercontent.dev/`),
+      apex: await statusOf("https://graspusercontent.com/"),
+      apexDotted: await statusOf("https://graspusercontent.com../"),
+    }).toStrictEqual({
+      unknownClient: 404,
+      reservedClient: 404,
+      notAnAppsLabel: 404,
+      shortKey: 404,
+      staging: 404,
+      apex: 404,
+      apexDotted: 404,
+    });
+    expect(cores.received).toHaveLength(0);
+  });
+
+  it("answers anything it says itself on or under the Apps' domain as inert, and keeps Grasp's own paths and limits off it", async () => {
+    await mapHost("pear.joingrasp.app", { ...acme, clientId: "pear" });
+    const key = "abcdefghijklmnop";
+    const app = `https://${key}-pear.graspusercontent.com`;
+    const unknown = await answered(
+      `https://${key}-nobody.graspusercontent.com/`
+    );
+    const apex = await answered("https://graspusercontent.com/");
+    const authLike = await answered("https://auth.graspusercontent.com/");
+    cores.answerWith(() => {
+      throw new Error("connection refused");
+    });
+    const unreachable = await answered(`${app}/_app/x.js`);
+    cores.answerWith(async () => await Promise.resolve(new Response("core")));
+    // Grasp's own mail path and a limited endpoint: an App's address has
+    // neither, and core is asked as for any other path there.
+    const mail = await answered(`${app}/platform/mail`);
+    const limited = await answered(`${app}/api/auth/sign-in/social`);
+    await mapHost("plum.joingrasp.app", { ...acme, clientId: "plum" });
+    const admin = await routerKeyAdmin();
+    await admin.delete(routerKeyId);
+    let keyless: Awaited<ReturnType<typeof answered>>;
+    try {
+      keyless = await answered(`https://${key}-plum.graspusercontent.com/`);
+    } finally {
+      routerKeyId = await admin.create(testRouterKey);
+    }
+
+    expect({
+      unknown,
+      apex,
+      authLike,
+      unreachable,
+      keyless,
+      mail: mail.status,
+      limited: limited.status,
+    }).toStrictEqual({
+      unknown: inert(404),
+      apex: inert(404),
+      authLike: inert(404),
+      unreachable: inert(502),
+      keyless: inert(503),
+      mail: 200,
+      limited: 200,
+    });
+  });
+
+  it("routes nothing when its STAGE names neither stage", async () => {
+    await mapHost("unstaged.joingrasp.app", acme);
+
+    expect({
+      misspelt: await statusWithStage(
+        "https://unstaged.joingrasp.app/",
+        "prod"
+      ),
+      empty: await statusWithStage("https://unstaged.joingrasp.app/", ""),
     }).toStrictEqual({ misspelt: 404, empty: 404 });
     expect(cores.received).toHaveLength(0);
   });
@@ -168,36 +321,6 @@ describe("router", () => {
     expect(cores.received).toHaveLength(0);
   });
 
-  it("forwards only to an https workers.dev origin, for a well-formed entry", async () => {
-    const refused = [
-      { coreUrl: "http://grasp-os-core.acme.workers.dev" },
-      { coreUrl: "https://evil.example.com" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev.evil.example.com" },
-      { coreUrl: "https://workers.dev" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev:8443" },
-      { coreUrl: "https://someone@grasp-os-core.acme.workers.dev" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev/elsewhere" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev/?x=1" },
-      { coreUrl: "not a url" },
-      { clientId: "a:b" },
-      { generation: -1 },
-    ];
-    await Promise.all(
-      refused.map(async (change, index) => {
-        await mapHost(`bad-${index}.grasp.test`, { ...acme, ...change });
-      })
-    );
-
-    const statuses = await Promise.all(
-      refused.map(
-        async (_, index) => await statusOf(`https://bad-${index}.grasp.test/`)
-      )
-    );
-
-    expect(new Set(statuses)).toStrictEqual(new Set([404]));
-    expect(cores.received).toHaveLength(0);
-  });
-
   it("hands core's redirects back instead of following them", async () => {
     await mapHost("redirect.grasp.test", acme);
     cores.answerWith(
@@ -257,7 +380,7 @@ describe("router", () => {
   it("logs only the kind of a failed forward, never its message or stack", async () => {
     await mapHost("leaky.grasp.test", acme);
     const target =
-      "https://grasp-os-core.acme.workers.dev/api/auth/sso/callback/entra?code=secret-code&state=secret-state";
+      "https://leaky.grasp.test/api/auth/sso/callback/entra?code=secret-code&state=secret-state";
     cores.answerWith(() => {
       throw new TypeError(`fetch to ${target} failed`);
     });
@@ -277,7 +400,7 @@ describe("router", () => {
       },
     ]);
     expect(text).not.toContain("secret-code");
-    expect(text).not.toContain("workers.dev");
+    expect(text).not.toContain(acme.script);
   });
 
   it("keeps what it read from the map for 30 seconds, found or not", async () => {

@@ -81,8 +81,20 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 // - A bulk action on rows no longer shown, or on the wrong ones: rows are
 //   selected by their `_id` (a data table with bulk actions needs one), and the
 //   selection is of the rows loaded now; a row gone from the list drops out.
-// - An inline edit saved twice, or lost: one save at a time per cell; a
-//   failure keeps the editor open with what was typed, and says why.
+// - An inline edit saved twice, lost, or overtaken: Enter and the blur
+//   after it are one edit, and a cell saves one edit at a time, so a
+//   later edit never lands before an earlier one.
+// - A failure that takes the person back, or saves again on its own: it
+//   is said under the cell (announced, and the cell described by it),
+//   which takes no focus and opens nothing; what was typed waits for the
+//   person to open the cell again.
+// - An edit that shows as saved before Grasp has it: while it saves, the
+//   cell keeps what the person gave as its own pending input, in the
+//   kit's muted text and marked busy, and nothing else on the page changes
+//   until Grasp answers; then the cell shows its row as the App's query
+//   does (an App's own optimistic update included). An inline value has
+//   no room for a spinner, and needs none. Every other cell stays
+//   editable.
 // - An action failing unseen: a row's or bulk action's failure is shown
 //   above the table, as an edit's is in its cell.
 // - A failed query blanking the page: the data table shows the failure in its
@@ -187,7 +199,8 @@ interface ColumnOf<Row, Name extends FieldOf<Row>> {
    * Saves a new value the person gave in the cell, with a mutation of the
    * App's: the cell becomes editable, as the query declares the field
    * (text, an enum's values, a number, a moment or a day, a yes or no).
-   * Its rejection is shown in the cell. Other fields stay read-only, their
+   * While it saves, the cell shows the new value muted, marked as saving;
+   * its rejection is shown in the cell. Other fields stay read-only, their
    * `edit` never called: a record's ID (typed `never`), a file, money, a
    * duration, a list or an object. Don't combine it with a `cell` that
    * renders something interactive (a link, a button): the cell is the
@@ -364,34 +377,46 @@ const EditableCell = <Row,>({
   const value = valueOf(row, column.field);
   const { descriptor } = column;
   const [draft, setDraft] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  // One save at a time: Enter and the blur that follows it are one edit.
-  const pending = useRef(false);
-  // Back to the cell once an edit the person ended there (Enter, Escape) closes.
+  // The value an edit of the cell is saving, one at a time: the cell's
+  // own pending input, never the App's data.
+  const [saving, setSaving] = useState<{ readonly value: unknown }>();
+  // Whether the editor is open for an edit not yet saved: Enter and the
+  // blur that follows it are one edit.
+  const open = useRef(false);
+  // Back to the cell once an edit the person ended there (Enter, Escape,
+  // a choice) closes.
   const refocus = useRef(false);
   const [failure, setFailure] = useState<string>();
+  // What the latest failed edit typed, which the editor opens with.
+  const [kept, setKept] = useState<string>();
   const failureId = useId();
   const name = text.edit(column.label, rowLabel);
-  const save = async (next: unknown): Promise<void> => {
-    if (pending.current || column.edit === undefined) {
+  const save = async (typed: string, next: unknown): Promise<void> => {
+    if (column.edit === undefined) {
       return;
     }
-    pending.current = true;
-    setSaving(true);
+    setSaving({ value: next });
     setFailure(undefined);
+    setKept(undefined);
+    setDraft(undefined);
     let failed: string | undefined;
     try {
       await column.edit(row, next);
     } catch (error) {
       failed = messageOf(error, text);
     }
-    pending.current = false;
-    setSaving(false);
-    setFailure(failed);
-    if (failed === undefined) {
-      setDraft(undefined);
+    setSaving(undefined);
+    if (failed !== undefined) {
+      // Said under the cell, which takes no focus and opens nothing: the
+      // person may be elsewhere by now. What was typed is kept for when
+      // they open it again; a choice shows its value again.
+      setFailure(failed);
+      if (kind !== "choice") {
+        setKept(typed);
+      }
     }
   };
+  const busy = saving !== undefined;
   const describedBy = failure === undefined ? undefined : failureId;
   const failureShown =
     failure === undefined ? null : (
@@ -403,12 +428,14 @@ const EditableCell = <Row,>({
     return (
       <div className="flex flex-col gap-1">
         <Switch
+          aria-busy={busy}
           aria-describedby={describedBy}
           aria-label={name}
-          checked={value === true}
-          disabled={saving}
+          checked={busy ? saving.value === true : value === true}
           onCheckedChange={(checked) => {
-            void save(checked);
+            if (!busy) {
+              void save(String(checked), checked);
+            }
           }}
         />
         {failureShown}
@@ -417,37 +444,61 @@ const EditableCell = <Row,>({
   }
   if (draft === undefined) {
     return (
-      <Button
-        aria-label={name}
-        onClick={() => {
-          setDraft(draftOf(value, kind));
-          setFailure(undefined);
-        }}
-        ref={(button: HTMLButtonElement | null) => {
-          if (button !== null && refocus.current) {
-            refocus.current = false;
-            button.focus();
+      <div className="flex flex-col gap-1">
+        <Button
+          aria-busy={busy}
+          aria-describedby={describedBy}
+          aria-label={name}
+          // Saving: the value given, muted, even while the cell is hovered.
+          className={
+            busy
+              ? "text-muted-foreground hover:text-muted-foreground"
+              : undefined
           }
-        }}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        <CellValue column={column} row={row} text={text} />
-      </Button>
+          onClick={() => {
+            if (busy) {
+              return;
+            }
+            open.current = true;
+            setDraft(kept ?? draftOf(value, kind));
+            setKept(undefined);
+          }}
+          ref={(button: HTMLButtonElement | null) => {
+            if (button !== null && refocus.current) {
+              refocus.current = false;
+              button.focus();
+            }
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <CellValue
+            column={column}
+            row={busy ? { ...row, [column.field]: saving.value } : row}
+            text={text}
+          />
+        </Button>
+        {failureShown}
+      </div>
     );
   }
   const commit = (typed: string): void => {
+    if (!open.current) {
+      return;
+    }
+    open.current = false;
     if (typed === draftOf(value, kind)) {
       setDraft(undefined);
       return;
     }
     const parsed = parsedDraft(typed, kind, descriptor, text);
     if ("problem" in parsed) {
+      open.current = true;
       setFailure(parsed.problem);
       return;
     }
-    void save(parsed.value);
+    void save(typed, parsed.value);
   };
   const keys = (event: React.KeyboardEvent): void => {
     if (event.key === "Enter") {
@@ -458,6 +509,7 @@ const EditableCell = <Row,>({
     if (event.key === "Escape") {
       event.preventDefault();
       refocus.current = true;
+      open.current = false;
       setDraft(undefined);
       setFailure(undefined);
     }
@@ -465,61 +517,59 @@ const EditableCell = <Row,>({
   const choices = descriptor?.kind === "enum" ? descriptor.values : [];
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        {kind === "choice" ? (
-          <NativeSelect
-            aria-describedby={describedBy}
-            aria-invalid={failure !== undefined}
-            aria-label={name}
-            autoFocus
-            disabled={saving}
-            onBlur={() => {
+      {kind === "choice" ? (
+        <NativeSelect
+          aria-describedby={describedBy}
+          aria-invalid={failure !== undefined}
+          aria-label={name}
+          autoFocus
+          onBlur={() => {
+            // Left without choosing: closed, the cell not taking focus.
+            if (open.current) {
               refocus.current = false;
-              // A failed save stays open, its reason shown, to choose again.
-              if (!pending.current && failure === undefined) {
-                setDraft(undefined);
-              }
-            }}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              commit(event.target.value);
-            }}
-            onKeyDown={keys}
-            value={draft}
-          >
-            {descriptor?.nullable === true ? (
-              <NativeSelectOption value="" />
-            ) : null}
-            {choices.map((choice) => (
-              <NativeSelectOption key={choice} value={choice}>
-                {choice}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        ) : (
-          <Input
-            aria-describedby={describedBy}
-            aria-invalid={failure !== undefined}
-            aria-label={name}
-            autoFocus
-            disabled={saving}
-            onBlur={() => {
-              // Left for elsewhere: the cell doesn't take focus back.
-              if (!pending.current) {
-                refocus.current = false;
-              }
+              open.current = false;
+              setDraft(undefined);
+            }
+          }}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            refocus.current = true;
+            commit(event.target.value);
+          }}
+          onKeyDown={keys}
+          value={draft}
+        >
+          {descriptor?.nullable === true ? (
+            <NativeSelectOption value="" />
+          ) : null}
+          {choices.map((choice) => (
+            <NativeSelectOption key={choice} value={choice}>
+              {choice}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      ) : (
+        <Input
+          aria-describedby={describedBy}
+          aria-invalid={failure !== undefined}
+          aria-label={name}
+          autoFocus
+          onBlur={() => {
+            // Left for elsewhere, an edit still open: saved, and the cell
+            // doesn't take focus back.
+            if (open.current) {
+              refocus.current = false;
               commit(draft);
-            }}
-            onChange={(event) => {
-              setDraft(event.target.value);
-            }}
-            onKeyDown={keys}
-            type={inputTypes[kind]}
-            value={draft}
-          />
-        )}
-        {saving ? <Spinner aria-hidden /> : null}
-      </div>
+            }
+          }}
+          onChange={(event) => {
+            setDraft(event.target.value);
+          }}
+          onKeyDown={keys}
+          type={inputTypes[kind]}
+          value={draft}
+        />
+      )}
       {failureShown}
     </div>
   );
@@ -687,6 +737,23 @@ const DataTableRows = <Reference extends AnyQuery>({
     setFailure(failed);
     return failed === undefined;
   };
+  /** Runs `action` on the rows chosen, and chooses none once it is done. */
+  const runBulk = async (
+    action: DataTableBulkAction<PageItemOf<Reference>>
+  ): Promise<void> => {
+    const done = await run(() => action.onSelect(chosen.map(({ row }) => row)));
+    if (done) {
+      setSelected(new Set());
+    }
+  };
+  const more = async (): Promise<void> => {
+    try {
+      await list.loadMore();
+    } catch {
+      // The list's own failure, which it throws while
+      // rendering, to the data table's boundary.
+    }
+  };
   let body: ReactNode;
   if (loadingFirst) {
     body = Array.from({ length: loadingRows }, (_, index) => (
@@ -802,15 +869,7 @@ const DataTableRows = <Reference extends AnyQuery>({
               disabled={acting}
               key={action.label}
               onClick={() => {
-                const act = async (): Promise<void> => {
-                  const done = await run(() =>
-                    action.onSelect(chosen.map(({ row }) => row))
-                  );
-                  if (done) {
-                    setSelected(new Set());
-                  }
-                };
-                void act();
+                void runBulk(action);
               }}
               size="sm"
               type="button"
@@ -892,14 +951,6 @@ const DataTableRows = <Reference extends AnyQuery>({
             aria-busy={list.isLoading}
             disabled={list.isLoading}
             onClick={() => {
-              const more = async (): Promise<void> => {
-                try {
-                  await list.loadMore();
-                } catch {
-                  // The list's own failure, which it throws while
-                  // rendering, to the data table's boundary.
-                }
-              };
               void more();
             }}
             size="sm"

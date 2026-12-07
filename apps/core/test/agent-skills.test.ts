@@ -15,7 +15,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
-// Skills for a chat's code (`env.skills.select` / `read`),
+// Skills for a chat's code (`env.skillsSelect` / `read`),
 // from the Brain (GRA-1826), through the chat as its agent uses them. The
 // ways they could fail, tried at core's boundary (the rules' own tests:
 // brain-skills.test.ts):
@@ -54,6 +54,14 @@ const shippedExpense = (): string => {
   return shipped.text;
 };
 
+const select = (task: string) =>
+  calling(`env.skillsSelect({ task: ${JSON.stringify(task)} })`);
+
+const read = (version: number) =>
+  calling(
+    `env.skillsRead({ skill: { scope: "grasp", name: "file-an-expense", version: ${version} } })`
+  );
+
 describe("a chat's skills", setUpTime, () => {
   // Each file starts with empty storage (builtins-first.ts): the
   // release's skills, as its install puts them in.
@@ -64,12 +72,6 @@ describe("a chat's skills", setUpTime, () => {
   it("selects Grasp's skill for its task with no grant, reads the version it pinned after a release changes it, and records each call without its text", async () => {
     const person = await signedInWithRole(idp, "user");
     const expense = shippedExpense();
-    const select = (task: string) =>
-      calling(`env.skills.select({ task: ${JSON.stringify(task)} })`);
-    const read = (version: number) =>
-      calling(
-        `env.skills.read({ skill: { scope: "grasp", name: "file-an-expense", version: ${version} } })`
-      );
     const { stub, agent, newChat } = await personalChatsOf(
       person.userId,
       select("File the expense for the client lunch"),

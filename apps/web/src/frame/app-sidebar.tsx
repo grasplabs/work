@@ -19,12 +19,7 @@ import { radius } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Link,
-  useLocation,
-  useMatchRoute,
-  useRouter,
-} from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { useAgentSection } from "../agents/agent-section.tsx";
@@ -34,14 +29,17 @@ import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { useOpenedAt } from "../current-page.ts";
 import { showsDay, useDayOpen } from "../inbox/day/day-lives.ts";
+import type { InboxItem } from "../inbox/items.ts";
 import { useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
-import { useWorkflowsWaiting } from "../workflows/nav-item.tsx";
+import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
+import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
@@ -52,10 +50,6 @@ import type { Outside } from "./way-out.tsx";
 // navigation of its own is open (Settings, the Brain, Integrations, one
 // App, one agent), that area's level in their place; the person at the
 // foot.
-//
-// Projects has no row: a project's page is the back step of an App or a
-// workflow started from it (frame/item-shell.tsx), and its crumb leads to
-// the list of projects.
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
@@ -80,14 +74,16 @@ const styles = stylex.create({
 /** The product's sections, Home first, and the recent chats. */
 const useGroups = ({
   waiting,
+  waitingItems,
   chats,
 }: {
   waiting: number | undefined;
+  waitingItems: readonly InboxItem[] | undefined;
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
-  const matchRoute = useMatchRoute();
-  const workflowsWaiting = useWorkflowsWaiting();
+  const opened = useOpenedAt();
+  const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
     to:
       | "/"
@@ -98,7 +94,7 @@ const useGroups = ({
       | "/agents"
       | "/connectors",
     fuzzy = true
-  ) => matchRoute({ to, fuzzy }) !== false;
+  ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
     id: "sections",
     rows: [
@@ -202,7 +198,7 @@ const useSettingsSection = (
     title: t`Settings`,
     icon: SettingsIcon,
     home: (lead, title) => (
-      <Link to="/settings">
+      <Link activeOptions={{ exact: true }} to="/settings">
         {lead}
         {title}
       </Link>
@@ -222,6 +218,17 @@ const useSettingsSection = (
   };
 };
 
+/**
+ * Grasp's mark, the way home: a link to the day's cards (Home, /inbox),
+ * never marked as the page shown (`aria-current`), which Home's own row
+ * says.
+ */
+const HomeMark = () => (
+  <UnmarkedLink to="/inbox" {...stylex.props(styles.home, focusRing)}>
+    <Icon icon={GraspMark} label="Grasp" />
+  </UnmarkedLink>
+);
+
 /** The sidebar: Grasp's mark, the search and the fold, the sections or a level, and the person. */
 export const AppSidebar = ({
   core,
@@ -236,12 +243,13 @@ export const AppSidebar = ({
   const chatsSearch = useChatsSearch();
   // What waits on the person: the Home row's count. Where Home shows the
   // day, what the day has open, as its intro says.
-  const waitingItems = useWaitingItems(identity)?.length;
+  const waitingItems = useWaitingItems(identity);
   const dayOpen = useDayOpen();
-  const waiting = showsDay(identity) ? dayOpen : waitingItems;
+  const waiting = showsDay(identity) ? dayOpen : waitingItems?.length;
   const chats = useRecentChats();
   const groups = useGroups({
     waiting,
+    waitingItems,
     chats,
   });
   // Kept here, where it stays as the levels come and go.
@@ -270,12 +278,7 @@ export const AppSidebar = ({
   return (
     <>
       <AppShellSidebar
-        mark={
-          // The mark is the way home: the day's cards (Home, /inbox).
-          <Link to="/inbox" {...stylex.props(styles.home, focusRing)}>
-            <Icon icon={GraspMark} label="Grasp" />
-          </Link>
-        }
+        mark={<HomeMark />}
         // The chats window: the search and its keys open it, and the keys
         // close it again (chat/chat-switcher.tsx).
         {...chatsSearch}

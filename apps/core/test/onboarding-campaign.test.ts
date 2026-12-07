@@ -12,7 +12,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import {
   codeOf,
@@ -52,7 +52,7 @@ const morning = (day: string): string => `${day}T08:00:00.000Z`;
 /** How many days ago the interviews began, of the 14 they run. */
 const began = 10;
 
-const reminderOpening = "Reminder — ";
+const reminderOpening = "Reminder: ";
 
 /**
  * A company ten days into its interviews. Ops (no lead, five people) was

@@ -1,12 +1,15 @@
+import {
+  checkInMinutes,
+  checkInNote,
+} from "@grasp-os/shared/interview-check-in";
+import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
-import type {
-  FactTag,
-  InterviewPhase,
-  VoiceTag,
-} from "@grasp-os/shared/interview-turn";
+import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type { FactTag, VoiceTag } from "@grasp-os/shared/interview-turn";
 import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
+import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
@@ -20,6 +23,7 @@ import {
   keepNow,
   kindNow,
   linkNow,
+  onRefusedForGood,
   progressNow,
   update,
 } from "./kept.ts";
@@ -37,6 +41,7 @@ import { checkedNotes, toldBack } from "./notes.ts";
 import {
   afterTurn,
   approved,
+  budgetMinutes,
   isReading,
   minutesAt,
   openingEvent,
@@ -287,6 +292,19 @@ const unheld = (): void => {
   );
 };
 
+/**
+ * The interview with its clock moved on (`ticked`), as a turn lands in the conversation or one
+ * opens: they are there, so only a gap of more than `awayAfterMs` between turns is time away. To
+ * now while the conversation goes on; while it is held, only to when it was held, as the time
+ * held is added once it can go on (`unheld`), never again as a gap. Moved only as a conversation
+ * opened, five minutes into one that never paused every further second was time away, so the
+ * minutes stood still and the time was never up; counted both ways, an outage rewound them.
+ */
+export const clocked = (progress: InterviewProgress): InterviewProgress => {
+  const at = heldSince ?? Date.now();
+  return (progress.seenAt ?? 0) >= at ? progress : ticked(progress, at);
+};
+
 /** Nothing stands in the bar any more. */
 const unstuck = (): void => {
   owed = null;
@@ -357,6 +375,31 @@ let sumUpOnJoin = false;
 let switching: "language" | "type" | null = null;
 /** Whether he was told the minutes are over, in this conversation: once. */
 let toldTimeUp = false;
+/**
+ * What his check-ins (`checkInAfterTurn`) go by, held by this page only, until the interview is
+ * agreed to or the loop stops for good (`forgetCheckIns`):
+ *
+ * - `mark`: the last minute mark he was told one at, and `last`: whether he had the one as he
+ *   left for his last part. Each once.
+ * - `areas`: the area of their work each fact belongs to, by its ID, as he named it with the fact
+ *   (the `note` tool's `area`). Never kept with the interview, which the release before reads
+ *   strictly (shared test/interview-rollback.test.ts); back after a reload, a check-in counts the
+ *   pieces of work that come back instead.
+ * - `part`: the part he said he went to last, his pass over the other areas (`others`) included,
+ *   which the kept interview doesn't hold for the same reason.
+ */
+const checkIns: {
+  mark: number;
+  last: boolean;
+  areas: Map<string, string>;
+  part: CheckInPart | null;
+} = { mark: 0, last: false, areas: new Map(), part: null };
+const forgetCheckIns = (): void => {
+  checkIns.mark = 0;
+  checkIns.last = false;
+  checkIns.areas.clear();
+  checkIns.part = null;
+};
 
 /**
  * How a conversation opens: his first line, in the language on screen
@@ -370,7 +413,7 @@ const openingFor = (
   told: LoopWords,
   back: boolean,
   minutes: number
-): AgentOpening => {
+): AgentOpening & { summing: boolean } => {
   const ran = told.minutesNote(Math.floor(minutes));
   const switched = switching;
   switching = null;
@@ -378,6 +421,7 @@ const openingFor = (
     return {
       line: told.opening(firstName, leads),
       note: ran,
+      summing: false,
     };
   }
   if (switched === "language") {
@@ -385,13 +429,12 @@ const openingFor = (
     return {
       line: told.languageSwitched,
       note: [ran, told.languageNote].join("\n"),
+      summing: false,
     };
   }
-  // Back to one whose minutes were over: it is at its summary, and asks nothing again.
+  // Back to one whose minutes were over: it is at its summary, and asks nothing again. Told so
+  // only once it opened (`converse`): a try that fails tells it again on the next.
   const summing = switched !== "type" && sumUpOnJoin;
-  if (switched !== "type") {
-    sumUpOnJoin = false;
-  }
   const open = summing ? null : openQuestion();
   const why = switched === "type" ? told.typedNote : told.backNote;
   if (open !== null) {
@@ -401,11 +444,13 @@ const openingFor = (
       note: [ran, why, told.openQuestionNote(open), told.askedAgainNote].join(
         "\n"
       ),
+      summing,
     };
   }
   return {
     line: told.welcomeBack,
     note: [ran, why, ...(summing ? [told.timeUpNote] : [])].join("\n"),
+    summing,
   };
 };
 
@@ -417,8 +462,8 @@ const standingOf = (told: LoopWords) => {
   }
   // The clock moves on to this call first: the minutes core is told leave
   // out what was time away since the last one.
-  const at = Date.now();
-  update((progress) => ticked(progress, at));
+  update(clocked);
+  const at = heldSince ?? Date.now();
   const now = progressNow();
   return {
     secret: link.secret,
@@ -613,6 +658,24 @@ const holdForSummary = (held: boolean): void => {
 /** What the agent is told when a note comes from a conversation the page is no longer in. */
 const notNoted = "Nothing written down: this conversation is over.";
 
+/** How many of the lines before this conversation its notes are checked against too (`saidBefore`). */
+const linesBeforeChecked = 6;
+
+/**
+ * The last lines kept before this conversation opened: a rejoin, a
+ * language switch, typing instead or the next day's resume start a new
+ * one that heard nothing yet, and a fact from their last answer before it
+ * was left out as not said.
+ */
+const saidBefore = (): VoiceLine[] =>
+  progressNow()
+    .lines.slice(0, sessionFrom.lines)
+    .filter(({ removed }) => removed !== true)
+    .slice(-linesBeforeChecked)
+    .map(({ from, text, typed }) =>
+      typed === true ? { from, text, typed } : { from, text }
+    );
+
 /**
  * What the agent wrote down with its `note` tool, kept as far as it holds
  * (notes.ts `checkedNotes`): checked against this conversation as the
@@ -635,6 +698,12 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   );
   const had = new Set(before.facts.map(({ id }) => id));
   const added = progressNow().facts.filter(({ id }) => !had.has(id));
+  for (const fact of added) {
+    const area = turn.facts.find(({ text }) => text === fact.text)?.area;
+    if (area !== undefined) {
+      checkIns.areas.set(fact.id, area);
+    }
+  }
   if (added.length > 0 && on) {
     wroteDown();
   }
@@ -654,6 +723,71 @@ const showHeard = (): void => {
   });
 };
 
+/** The interview with its clock moved on to now, and the minutes it has taken (`clocked`). */
+const usedNow = (): { now: InterviewProgress; minutes: number } => {
+  const now = clocked(progressNow());
+  return { now, minutes: minutesAt(now, heldSince ?? Date.now()) };
+};
+
+/**
+ * Whether a check-in may be told now: in a conversation that is open and before its end, its
+ * minutes not over, he isn't summing up (as this conversation knows, or as the interview kept
+ * says, back after a drop, a pause or a reload in his summary), and it isn't one they came back
+ * to to add something.
+ */
+const mayCheckIn = (): boolean => {
+  const { now, minutes } = usedNow();
+  return (
+    live !== null &&
+    !toldTimeUp &&
+    !liveSumsUp &&
+    now.phase !== "readback" &&
+    !now.adding &&
+    minutes < budgetMinutes
+  );
+};
+
+/**
+ * Tells him where the interview stands against his checklist, in the conversation, as context: the
+ * minutes used, the areas of their work written down so far and what is still open from the part
+ * he is in (@grasp-os/shared/interview-check-in). A few lines in the conversation already open, no
+ * request of its own: he finished one area up close and forgot the others they named (the owner's
+ * test, 2026-12-05).
+ */
+const tellCheckIn = (): void => {
+  const { now, minutes } = usedNow();
+  live?.nudge(
+    checkInNote({
+      kind: kindNow(),
+      facts: now.facts
+        .filter(({ out }) => out !== true)
+        .map(({ id, tag }) => {
+          const area = checkIns.areas.get(id);
+          return area === undefined ? { tag } : { tag, area };
+        }),
+      phase: checkIns.part === "others" ? "others" : now.phase,
+      minutes,
+      budget: budgetMinutes,
+    })
+  );
+};
+
+/**
+ * A turn landed, theirs or his: once the minutes used passed a mark (`checkInMinutes`) he wasn't
+ * told at yet, a check-in. At a turn, not on a clock of its own: it is when he chooses what to ask
+ * next, and a turn is what moves the interview's clock (`clocked`). A mark passed while no
+ * conversation was open, or at its end, is let go.
+ */
+const checkInAfterTurn = (): void => {
+  const used = usedNow().minutes;
+  const mark = checkInMinutes.findLast((minutes) => used >= minutes) ?? 0;
+  if (mark <= checkIns.mark || !mayCheckIn()) {
+    return;
+  }
+  checkIns.mark = mark;
+  tellCheckIn();
+};
+
 /** Their resting sentences go to the transcript, and the words over the box with them. */
 const keepResting = (): void => {
   window.clearTimeout(liveRest);
@@ -662,8 +796,11 @@ const keepResting = (): void => {
   liveResting = [];
   for (const sentence of resting) {
     update((progress) =>
-      withSpoken(progress, { from: "person", text: sentence })
+      withSpoken(clocked(progress), { from: "person", text: sentence })
     );
+  }
+  if (resting.length > 0) {
+    checkInAfterTurn();
   }
 };
 
@@ -788,11 +925,14 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
     const apart = hisFirst;
     hisFirst = false;
     update((progress) =>
-      withSpoken(progress, { from: "stephen", text: heardText }, apart)
+      withSpoken(clocked(progress), { from: "stephen", text: heardText }, apart)
     );
     if (apart) {
       flushEarly();
     }
+    // Spoken, their turn rests a moment before it is kept: his own line is a turn too, so a
+    // check-in isn't an exchange late.
+    checkInAfterTurn();
   }
 };
 
@@ -833,7 +973,18 @@ const liveDoing = (doing: LiveDoing): void => {
 };
 
 /** He goes to another part: the screen follows; at the end, his summary takes the stage. */
-const livePart = (part: InterviewPhase): void => {
+const livePart = (part: CheckInPart): void => {
+  if (part === "you" && !checkIns.last && mayCheckIn()) {
+    // His last part before the summary: what is still open of the part he leaves, so it is asked
+    // now and not after it.
+    checkIns.last = true;
+    tellCheckIn();
+  }
+  checkIns.part = part;
+  if (part === "others") {
+    // His and the page's only: the kept interview stays at the part before it.
+    return;
+  }
   if (part === "readback") {
     // He sums it up himself, in the conversation: what he says is the one summary, shown on
     // the stage as he says it, and their yes or change goes back to him (the owner's ask,
@@ -854,9 +1005,11 @@ const left = async (): Promise<void> => {
   // Nothing more of him is heard from now: what is still noted below takes a moment.
   session?.hush(true);
   void session?.setMuted(true);
+  // No longer the one open before what rests is kept: a check-in its turn is due waits for the
+  // next conversation, never sent to this one as it closes.
+  live = null;
   keepResting();
   liveCount += 1;
-  live = null;
   liveMuting?.();
   liveMuting = null;
   paceLive(false);
@@ -943,6 +1096,7 @@ export const doneNow = async (): Promise<void> => {
   await leaving;
   toldTimeUp = false;
   sumUpOnJoin = false;
+  forgetCheckIns();
   update(approved);
   approveWhenKept();
 };
@@ -983,6 +1137,7 @@ const toEnd = async (): Promise<void> => {
   // Agreed: back to add something later is a conversation of its own.
   toldTimeUp = false;
   sumUpOnJoin = false;
+  forgetCheckIns();
   update(approved);
   approveWhenKept();
 };
@@ -1067,6 +1222,35 @@ const worthAgain = ({ status, code }: Refused): boolean =>
   code === "interview.limited" ||
   code === "interview.voice_elsewhere";
 
+/** How often, and how far apart, a refusal that settles by itself is asked again before it is shown (`settlingSoon`). */
+const quietTries = 4;
+const quietTryMs = 2500;
+
+/** A refusal that usually passes within seconds: the conversation before still counted as open, or closing, or every slot taken. */
+const settlingSoon = ({ code }: Refused): boolean =>
+  code === "interview.voice_elsewhere" ||
+  code === "interview.voice_closing" ||
+  code === "interview.voice_busy";
+
+/**
+ * Joins, and asks again quietly a refusal that settles by itself
+ * (`settlingSoon`): just after a reload or a hang-up core may still count
+ * the conversation before as open, or the deployment as full. About ten
+ * seconds before the bar says so; never once `still` is false.
+ */
+const joinQuietly = async (
+  join: () => Promise<Live | Refused | null>,
+  still: () => boolean,
+  tries = 0
+): Promise<Live | Refused | null> => {
+  const joined = await join();
+  if (tries >= quietTries || !isRefused(joined) || !settlingSoon(joined)) {
+    return joined;
+  }
+  await wait(quietTryMs);
+  return still() ? await joinQuietly(join, still, tries + 1) : joined;
+};
+
 /** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 /** What stops the page from opening the conversation again by itself; none while it isn't waiting to. */
 let stopRejoining: (() => void) | null = null;
@@ -1084,6 +1268,8 @@ const rejoinBySelf = (): void => {
   const again = (): void => {
     stopRejoining?.();
     if (on) {
+      // Owed no more: a press of the bar's button meanwhile opens no second one.
+      unstuck();
       // oxlint-disable-next-line no-use-before-define -- opened once more
       void converse();
     }
@@ -1197,7 +1383,9 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     },
     // He writes down what was just said: checked against this conversation as heard, and kept.
     note: (noted) =>
-      mine() && live !== null ? notedLive(noted, live.said()) : notNoted,
+      mine() && live !== null
+        ? notedLive(noted, [...saidBefore(), ...live.said()])
+        : notNoted,
     failed: () => {
       if (mine() && words !== null) {
         // It began, but his first line never came: no conversation. Spoken, it goes on typed;
@@ -1324,22 +1512,29 @@ const converse = async (): Promise<void> => {
   if (event === "language") {
     switching = "language";
   }
-  const joined = await joinLive(
-    {
-      action: "open",
-      event,
-      ...standing,
-      // What a new session doesn't know: the conversation before.
-      before: before
-        .map(({ from, text }) => ({ from, text }))
-        .slice(-interviewLimits.lines),
-    },
-    handlersFor(count),
-    liveTextOnly,
-    // His first line, and where it stands: back after a pause or a reload, why, and the question
-    // that was open.
-    openingFor(told, before.length > 0, minutesAt(now, Date.now()))
+  // His first line, and where it stands: back after a pause or a reload, why, and the question
+  // that was open.
+  const { summing, ...opening } = openingFor(
+    told,
+    before.length > 0,
+    standing.minutes
   );
+  const join = async (): Promise<Live | Refused | null> =>
+    await joinLive(
+      {
+        action: "open",
+        event,
+        ...standing,
+        // What a new session doesn't know: the conversation before.
+        before: before
+          .map(({ from, text }) => ({ from, text }))
+          .slice(-interviewLimits.lines),
+      },
+      handlersFor(count),
+      liveTextOnly,
+      opening
+    );
+  const joined = await joinQuietly(join, () => on && liveCount === count);
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
       await joined.close();
@@ -1349,6 +1544,11 @@ const converse = async (): Promise<void> => {
   if (joined === null || isRefused(joined)) {
     notJoined(told, joined);
     return;
+  }
+  if (summing) {
+    // It opened telling him the time is up: not again once the countdown reaches its end.
+    sumUpOnJoin = false;
+    toldTimeUp = true;
   }
   unstuck();
   joinedLive(joined, count);
@@ -1400,7 +1600,7 @@ export const sendTyped = (text: string): void => {
   const at = performance.now();
   meter.sent(at);
   update((progress) =>
-    withLine(progress, {
+    withLine(clocked(progress), {
       from: "person",
       text: typed,
       typed: true,
@@ -1411,12 +1611,15 @@ export const sendTyped = (text: string): void => {
     goOn();
     return;
   }
+  // Before their words reach him, so his answer to them already knows where it stands.
+  checkInAfterTurn();
   live.type(typed);
 };
 
 /** They agree with the summary he gave: their yes goes to him, as said. */
 export const agreeToSummary = (): void => {
-  if (!on || words === null || state.summary === null) {
+  // Once: a second press (a double click) would send him a second yes.
+  if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
   }
   set({ sign: "check" });
@@ -1478,6 +1681,18 @@ const elsewhereNow = (): void => {
 /** Stops watching whether the browser is online (`watchConnection`). */
 let unwatchConnection: (() => void) | null = null;
 
+const offline = (): void => {
+  if (on && words !== null && state.trouble === null) {
+    stuck(words.offline, null);
+  }
+};
+
+const online = (): void => {
+  if (on && words !== null && state.trouble?.message === words.offline) {
+    unstuck();
+  }
+};
+
 /**
  * Offline, the bar at the top says so at once and the clock stands still (it ran on with nothing
  * on screen, 2026-11-28); back online, the bar goes, and a conversation that dropped meanwhile
@@ -1485,16 +1700,6 @@ let unwatchConnection: (() => void) | null = null;
  */
 const watchConnection = (): void => {
   unwatchConnection?.();
-  const offline = (): void => {
-    if (on && words !== null && state.trouble === null) {
-      stuck(words.offline, null);
-    }
-  };
-  const online = (): void => {
-    if (on && words !== null && state.trouble?.message === words.offline) {
-      unstuck();
-    }
-  };
   window.addEventListener("offline", offline);
   window.addEventListener("online", online);
   if (!navigator.onLine) {
@@ -1507,6 +1712,9 @@ const watchConnection = (): void => {
   };
 };
 
+/** Stops listening for a save refused for good (`onRefusedForGood`). */
+let stopOnRefusal: (() => void) | null = null;
+
 /**
  * The conversation begins, or goes on where it was: with nothing said, his
  * first line; back on the link, where they were.
@@ -1517,6 +1725,18 @@ export const startLoop = (): void => {
   }
   on = true;
   watchConnection();
+  // Nothing said from here on would be kept: he stops, and the bar says why.
+  stopOnRefusal?.();
+  stopOnRefusal = onRefusedForGood((message) => {
+    if (!on) {
+      return;
+    }
+    stopRejoining?.();
+    void leaveLive();
+    rest();
+    show("idle", { line: "", said: null, sign: null });
+    stuck(message, null);
+  });
   claimTab();
   owed = null;
   state = idle;
@@ -1547,11 +1767,18 @@ export const startLoop = (): void => {
 export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   stopRejoining?.();
   unwatchConnection?.();
+  stopOnRefusal?.();
+  stopOnRefusal = null;
   on = false;
   void leaveLive();
   if (!keep) {
+    // Nor was he told the time is up, or owed a summary at once: the conversation the copy kept
+    // elsewhere opens is told so again, as its minutes say (page.tsx `useClock`).
     unsent = [];
     early = [];
+    forgetCheckIns();
+    toldTimeUp = false;
+    sumUpOnJoin = false;
   }
   owed = null;
   unheld();

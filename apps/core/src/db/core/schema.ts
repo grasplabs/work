@@ -1,3 +1,4 @@
+import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
@@ -17,6 +18,7 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
+import { eventsStopReasons } from "@grasp-os/shared/notifications";
 import type {
   PackageTypesLock,
   StoredPackage,
@@ -71,15 +73,53 @@ const wholeChat = (table: string) =>
   check(`${table}_whole_chat`, sql`(workspace_id IS NULL) = (chat_id IS NULL)`);
 
 /** A person. Found by their IdP account, never by email alone. */
-export const users = sqliteTable("users", {
-  id: text().primaryKey(),
-  name: text().notNull(),
-  email: text().notNull().unique(),
-  emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
-  image: text(),
-  createdAt: timestamp("created_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
+export const users = sqliteTable(
+  "users",
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    email: text().notNull().unique(),
+    emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
+    image: text(),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+    /**
+     * Better Auth's admin plugin's own role for every user, which it stamps
+     * `user` as it makes one. Grasp reads none: a person's role is their
+     * membership's (`members.role`).
+     */
+    role: text(),
+    /**
+     * Whether they are banned (Better Auth's admin plugin): no session is
+     * made for them, and they may not act or be read as
+     * (membership-sql.ts `mayAct`). Written by core alone, with the end
+     * of their sessions and its record (auth/bans.ts).
+     */
+    banned: integer({ mode: "boolean" }).notNull().default(false),
+    /**
+     * Why, while they are banned: `removed`, by an admin, for good; or
+     * `directory`, by the directory's daily read, which alone lifts it
+     * (auth/bans.ts `BanReason`).
+     */
+    banReason: text("ban_reason"),
+    /** When the admin plugin lifts the ban by itself: never here (null). */
+    banExpires: timestamp("ban_expires"),
+    /**
+     * When they were banned (auth/bans.ts), core's own beside the admin
+     * plugin's; null while they aren't.
+     */
+    bannedAt: timestamp("banned_at"),
+    /**
+     * When connect completed disconnecting the personal connections of
+     * someone removed, core's own; until then the clock retries it
+     * (members.ts `retryDisconnects`).
+     */
+    disconnectedAt: timestamp("disconnected_at"),
+  },
+  // The removed people, newest first (person-erasure.ts), and those whose
+  // disconnect the clock retries (members.ts), without reading everyone.
+  (table) => [index("users_ban_idx").on(table.banReason, table.bannedAt)]
+);
 
 /** A signed-in browser. The cookie holds the token; revoking deletes the row. */
 export const sessions = sqliteTable(
@@ -111,6 +151,8 @@ export const sessions = sqliteTable(
      * What they reach is decided by their membership, never by this.
      */
     guest: integer({ mode: "boolean" }).notNull().default(false),
+    /** Better Auth's admin plugin's impersonation, which Grasp never starts: always null. */
+    impersonatedBy: text("impersonated_by"),
   },
   (table) => [index("sessions_user_id_idx").on(table.userId)]
 );
@@ -240,19 +282,6 @@ export const members = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
-    /**
-     * When the member was suspended: they may not act or be read as
-     * (membership-sql.ts `mayAct`), and everything of theirs stays as it
-     * is, for when it is lifted. Null while they may act. Written by the
-     * directory's daily read alone (directory-suspensions.ts); no client
-     * can (Better Auth's `input: false`, auth.ts).
-     */
-    suspendedAt: timestamp("suspended_at"),
-    /**
-     * What suspended them: `directory`, the daily read, which alone lifts
-     * the suspensions it made. Null while they may act.
-     */
-    suspendedBy: text("suspended_by"),
   },
   (table) => [
     uniqueIndex("members_organization_user_idx").on(
@@ -261,32 +290,6 @@ export const members = sqliteTable(
     ),
     index("members_user_id_idx").on(table.userId),
   ]
-);
-
-/**
- * People an admin removed from the organization. Everyone else from the
- * client's IdP gets a membership when they sign in if they have none (also
- * repairing one whose creation failed); a removal recorded here keeps them
- * out. Kept apart from `members`, whose rows the organization plugin treats
- * as live memberships. Who removed them is in the audit log.
- */
-export const memberRemovals = sqliteTable(
-  "member_removals",
-  {
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organizations.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    removedAt: timestamp("removed_at").notNull(),
-    /**
-     * When connect completed disconnecting their personal connections;
-     * until then the clock retries it (`retryDisconnects`).
-     */
-    disconnectedAt: timestamp("disconnected_at"),
-  },
-  (table) => [primaryKey({ columns: [table.organizationId, table.userId] })]
 );
 
 /**
@@ -390,7 +393,14 @@ export const channelLinks = sqliteTable(
     secretHash: text("secret_hash").primaryKey(),
     platform: text().notNull(),
     platformUserId: text("platform_user_id").notNull(),
-    name: text(),
+    /** Whose account it is, as the platform names it: shown before linking. */
+    name: text().notNull(),
+    /**
+     * A keyed hash of the address the platform confirmed for the account
+     * (channels/accounts.ts), never the address: only the person signed in
+     * with it opens and takes the link.
+     */
+    emailHash: text("email_hash").notNull(),
     createdAt: timestamp("created_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     /** Set once, by the sign-in it linked, with whose. */
@@ -1007,6 +1017,21 @@ export const permissions = sqliteTable(
     // The permissions on one object, found from it: by object, not
     // subject.
     index("permissions_object_idx").on(table.objectType, table.objectId),
+    // The permissions in one status, in the order they were asked for: the
+    // requests waiting on a decision (the Inbox) and the active grants
+    // (`listPermissions`), without reading every permission ever asked
+    // for, or sorting them.
+    index("permissions_status_idx").on(
+      table.status,
+      table.requestedAt,
+      table.id
+    ),
+    // Grants to read the Brain that name teams: none in most deployments,
+    // so asking whether any was granted (`teamGrantRead`, on each App
+    // read) reads nothing rather than every grant of the platform.
+    index("permissions_team_grant_idx")
+      .on(table.objectType)
+      .where(sql`teams IS NOT NULL AND granted_at IS NOT NULL`),
     // A binding name is one stub in the subject's env, so it is unique
     // among the permissions that aren't revoked: those that hold anywhere,
     // and within each chat, those that hold in it alone.
@@ -1116,6 +1141,13 @@ export const apps = sqliteTable(
     draftErasedAt: timestamp("draft_erased_at"),
     /** When the clock last tried and failed to erase it: the others go first. */
     draftEraseTriedAt: timestamp("draft_erase_tried_at"),
+    /**
+     * When it was first shared with a guest (app-members.ts `addMember`),
+     * in the share's own batch; never cleared. What a guest wrote stays in
+     * its store after the share ends, so it counts for good as data from
+     * outside the company (app-provenance.ts `guestsIn`).
+     */
+    guestSharedAt: timestamp("guest_shared_at"),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );
@@ -1269,8 +1301,8 @@ export const accessRevocations = sqliteTable(
 
 /**
  * Whom each App is shared with (src/app-access.ts): a person
- * (`member_type` `person`, `member_id` their user ID), a team, or everyone
- * in a project (`project`, src/projects.ts), with their role in it.
+ * (`member_type` `person`, `member_id` their user ID) or a team, with
+ * their role in it.
  * Sharing again changes the role; unsharing deletes the row.
  * Who did which is in the audit log. The App's owner has no row: they are
  * always one of its builders.
@@ -1281,9 +1313,7 @@ export const appMembers = sqliteTable(
     appId: text("app_id")
       .notNull()
       .references(() => apps.id),
-    memberType: text("member_type", {
-      enum: ["person", "team", "project"],
-    }).notNull(),
+    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
     memberId: text("member_id").notNull(),
     role: text({ enum: ["user", "builder"] }).notNull(),
     addedBy: text("added_by").notNull(),
@@ -1404,6 +1434,62 @@ export const appOrigins = sqliteTable("app_origins", {
  * here beside it. Versions count up from 1 per App, and the primary key
  * makes two commits of the same version conflict instead of both landing.
  */
+/**
+ * The addresses an App answers at (app-addresses.ts), each its own origin
+ * apart from Grasp's, by its whole host: every request on one is answered
+ * by looking its host up here, never by reading the App from its name.
+ * An App's own two, its published pages' and its draft's preview's
+ * (`draft`), are recorded as it is first opened under the deployment's
+ * `APPS_ORIGIN`; a custom domain would be one more row.
+ */
+export const appAddresses = sqliteTable("app_addresses", {
+  /** The host as a request names it, lower case, its port when not the default. */
+  host: text().primaryKey(),
+  appId: text("app_id")
+    .notNull()
+    .references(() => apps.id, { onDelete: "cascade" }),
+  /**
+   * What it runs: the App's published pages (`published`), its draft's
+   * preview (`draft`), or its card picture (`picture`), each an origin of
+   * its own (@grasp-os/shared/app-addresses).
+   */
+  kind: text().$type<AppAddressKind>().notNull(),
+});
+
+/**
+ * The one-time codes, keys and seals a frame opens and enters an App's
+ * address with (app-hosts.ts), by their hash, each taken once (`DELETE …
+ * RETURNING`) and gone a minute after it was made.
+ */
+export const appFrameCodes = sqliteTable(
+  "app_frame_codes",
+  {
+    hash: text().primaryKey(),
+    /** What it does: opens the document (`open`), begins the entry (`enter`), finishes it (`seal`). */
+    use: text().$type<"open" | "enter" | "seal">().notNull(),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    /** Whose it is: the person its grant opens for, so erasing them takes it (person-erasure.ts). */
+    userId: text("user_id").notNull(),
+    /** What it opens, as JSON: whose, on which host, which build. */
+    grant: text().notNull(),
+    /** An open's: the hash of the key it goes with. */
+    key: text(),
+    /**
+     * A key's and a seal's: the hash of the value its own document's
+     * start-up script holds, set as that document's open takes its code.
+     * Unset, nothing enters with it.
+     */
+    binding: text(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    index("app_frame_codes_expires_at").on(table.expiresAt),
+    index("app_frame_codes_user_id").on(table.userId),
+  ]
+);
+
 export const appVersions = sqliteTable(
   "app_versions",
   {
@@ -1502,9 +1588,12 @@ export const sdkReleaseManifests = sqliteTable(
     sealId: text("seal_id"),
     /**
      * The hashes of the approved package graphs the release bundles, in
-     * its server modules and its pages alike: what keeps a replaced
-     * approval in force (packages/approvals.ts). Null for a release sealed
-     * before it was recorded, taken as keeping every graph of its App.
+     * its server modules and its pages alike: what it loads only while
+     * every one is in force, and what keeps a replaced approval in force
+     * (packages/approvals.ts). Null for a release sealed before it was
+     * recorded, which bundles none: it loads whatever is revoked, and is
+     * taken as keeping every graph of its App, so none is withdrawn under
+     * it.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -2080,11 +2169,32 @@ export const runLineageChildren = sqliteTable("run_lineage_children", {
  * (resource-brain.ts, GRA-2218), from the first such read on: written
  * before what it read is handed over, never removed, as what it read may
  * stay in its data. Counted as a grant to read the Brain is
- * (app-provenance.ts `holdsAnySource`): such an App takes no guests.
+ * (app-provenance.ts `heldBy`): such an App takes no guests.
  * `subject_type` leaves room for a workflow's.
  */
 export const brainDefaultReads = sqliteTable(
   "brain_default_reads",
+  {
+    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    firstReadAt: timestamp("first_read_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.subjectType, table.subjectId] })]
+);
+
+/**
+ * Each App or workflow the Brain handed what it kept of a connection
+ * (brain-next-origins.ts `connectionOfSource`: a passage of a
+ * connection's record, a memory drawn from one), granted or by default,
+ * from the first such read on (resource-brain.ts, workflows/
+ * brain-calls.ts): written before what it read is handed over, never
+ * removed, as what it read may stay in its data. What a reader of it
+ * then takes may carry what a third party wrote (app-provenance.ts
+ * `outsideHeld`). One that only ever read what the company wrote
+ * (uploads, interviews, its own notes) has no row.
+ */
+export const brainOutsideReads = sqliteTable(
+  "brain_outside_reads",
   {
     subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
     subjectId: text("subject_id").notNull(),
@@ -2485,12 +2595,15 @@ export const dependencyRequests = sqliteTable(
       table.status,
       table.decidedAt
     ),
-    // Whether a graph is approved for a subject: a proposal, and admission.
+    // Whether a graph is in force: for anyone, as each App call's
+    // admission asks of its release's graphs (`releaseGraphsRevokedRead`),
+    // or for a subject, as a proposal asks. Led by the graph, so neither
+    // reads the requests of every App.
     index("dependency_requests_graph_idx").on(
-      table.subjectType,
-      table.subjectId,
       table.graphHash,
-      table.status
+      table.status,
+      table.subjectType,
+      table.subjectId
     ),
     // The approvals the malware re-check is due to read: by when each was
     // last found clean, never checked first. Led by that time, not the
@@ -2701,7 +2814,9 @@ export const connectionBrainErasures = sqliteTable(
  * `:places`, its cursor where the listing goes on, and, for a shared
  * connection's picked places, the version of the picks whose un-picked
  * places core last hid (`picksVersion`: connect's, one up with each save;
- * brain-sync.ts `hideUnpickedPlaces`).
+ * brain-sync.ts `hideUnpickedPlaces`). And how many of its reads in a
+ * row its source rate limited (`throttled`), by which the next one waits
+ * longer: raised with the wait it sets, back to 0 when a read gets through.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2735,6 +2850,7 @@ export const brainSyncSources = sqliteTable(
     seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
+    throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
@@ -2973,7 +3089,7 @@ export const agentWakes = sqliteTable(
  * The documents an admin gave an agent to answer from
  * (agent-documents.ts): the text core read from each file, never the file
  * itself, which nothing keeps. The agent reads the text in any chat it
- * answers (`env.chat.readDocument`). Gone with the agent.
+ * answers, as its code read it. Gone with the agent.
  */
 export const agentDocuments = sqliteTable(
   "agent_documents",
@@ -3252,7 +3368,7 @@ export const improvementSignals = sqliteTable(
 );
 
 /**
- * Every version of core the clock has seen running (src/platform-updates.ts),
+ * Every version of core an isolate has seen running (src/platform-updates.ts),
  * each recorded once: the insert of a version not here is audited as
  * `platform.updated` in the same batch.
  */
@@ -3324,14 +3440,13 @@ export const notifications = sqliteTable(
      * or an `events_dropped` row that it began leaving out records that
      * don't fit (notifications.ts): the connection, the event type, the
      * part of it (a mailbox, a drive; null for the account's own), and,
-     * for a stop, why
-     * (`refused`: the provider refused access; `failed`: its reads kept
-     * failing).
+     * for a stop, why (`EventsStopReason`: the provider refused access,
+     * or its reads kept failing, and for what cause).
      */
     connectionId: text("connection_id"),
     eventType: text("event_type"),
     eventResource: text("event_resource"),
-    stopReason: text("stop_reason", { enum: ["refused", "failed"] }),
+    stopReason: text("stop_reason", { enum: eventsStopReasons }),
     /**
      * What an `app_message` row's App told the person
      * (app-notifications.ts): its title and its body (null for none); its
@@ -3494,6 +3609,12 @@ export const workflowResources = sqliteTable(
       table.name,
       table.nameReleasedAt
     ),
+    // The newest live workflows, whose bindings wait on an admin's approval
+    // in the Inbox (`pendingWorkflowBindings`): read in order and no
+    // further than its page, deleted and unpublished ones never.
+    index("workflow_resources_live_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`deleted_at IS NULL AND current_version IS NOT NULL`),
   ]
 );
 
@@ -3561,8 +3682,8 @@ export const workflowResourceVersions = sqliteTable(
 
 /**
  * Whom each workflow is shared with (src/workflow-resources.ts): a person
- * (`member_type` `person`, `member_id` their user ID), a team or everyone
- * in a project (`project`, src/projects.ts), in role `user` or `builder`.
+ * (`member_type` `person`, `member_id` their user ID) or a team, in role
+ * `user` or `builder`.
  * Sharing again changes the role; unsharing deletes the row; who did
  * which is in the audit log. Its owner has no row.
  */
@@ -3572,9 +3693,7 @@ export const workflowResourceMembers = sqliteTable(
     workflowResourceId: text("workflow_resource_id")
       .notNull()
       .references(() => workflowResources.id),
-    memberType: text("member_type", {
-      enum: ["person", "team", "project"],
-    }).notNull(),
+    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
     memberId: text("member_id").notNull(),
     role: text({ enum: ["user", "builder"] }).notNull(),
     addedBy: text("added_by").notNull(),
@@ -3613,15 +3732,20 @@ export const triggerResources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     deletedAt: timestamp("deleted_at"),
     /**
-     * For an email trigger: the part before the `@` of the address it
-     * receives mail at, the name its builder chose or `trigger-<token>`
-     * (128 random bits), set as it is created and never changed, and set to
-     * null as it is deleted, which frees it (workflows/email-addresses.ts);
-     * null for any other kind. Unlike its ID, shown only to whoever may see
-     * the trigger; a chosen name is audited as it is created, a random one
+     * For an email trigger: the tag it receives mail at, after the `+` in
+     * the organization's inbox (workflows/inbound-email.ts), `t-` and 128
+     * random bits (workflows/email-addresses.ts), set as it is created and
+     * never changed, and set to null as it is deleted; null for any other
+     * kind. Unlike its ID, shown only to whoever may see the trigger, and
      * never logged or audited.
      */
     emailAddress: text("email_address").unique(),
+    /**
+     * For an email trigger: the name its builder gave it, its label in
+     * the app and never part of its address; null for none, and for any
+     * other kind.
+     */
+    label: text(),
     /**
      * The workflow it starts, the SHA-256 of its configuration, and the
      * person its starts act for (`principal_binding`, a user ID the host
@@ -3683,6 +3807,9 @@ export const triggerResources = sqliteTable(
     index("trigger_resources_connection")
       .on(table.connectionId, table.eventType)
       .where(sql`${table.connectionId} IS NOT NULL`),
+    // A workflow's triggers: its page and the workflows list read them by
+    // workflow, never every trigger.
+    index("trigger_resources_workflow_idx").on(table.workflowResourceId),
   ]
 );
 
@@ -4225,6 +4352,15 @@ export const workflowResourceRuns = sqliteTable(
      * would outlive the capture's erasure. Null for a run that kept none.
      */
     capturedAt: timestamp("captured_at"),
+    /**
+     * When it first took in what came from outside the company
+     * (run-evidence.ts `markOutsideData`): a read through a connection,
+     * an answer of an App that may hold such data, or an event from
+     * outside. Set before what came in reaches the run; such a run hands
+     * over only how it ended (`readAnything`). Null for a run that took
+     * in none.
+     */
+    outsideDataAt: timestamp("outside_data_at"),
   },
   (table) => [
     // A workflow's runs that haven't ended, for its deletion check.
@@ -4537,6 +4673,11 @@ export const workflowBindingApprovals = sqliteTable(
         table.fingerprint
       )
       .where(sql`${table.status} = 'active'`),
+    // A workflow's approvals, revoked ones too: its activity, and the walk
+    // of what an App holds (`outsideIn`) on each read of an App.
+    index("workflow_binding_approvals_workflow_idx").on(
+      table.workflowResourceId
+    ),
   ]
 );
 
@@ -5003,77 +5144,6 @@ export const stephenRequestQuestions = sqliteTable(
 );
 
 /**
- * Projects (src/projects.ts): a grouping of Apps and workflows for a
- * process, team or goal. Its owner, who made it, is always one of its
- * builders; whoever else is in it has a row in `project_members`. Deleting
- * one deletes its rows, never its Apps or workflows.
- */
-export const projects = sqliteTable(
-  "projects",
-  {
-    id: text().primaryKey(),
-    name: text().notNull(),
-    description: text().notNull(),
-    /** One of the icons `projectIcons` names (@grasp-os/shared/projects). */
-    icon: text().notNull(),
-    ownerId: text("owner_id").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  // Every access check reads the projects someone owns (`projectsOfSql`).
-  (table) => [index("projects_owner_idx").on(table.ownerId)]
-);
-
-/**
- * Who is in each project besides its owner: a person (`member_type`
- * `person`, `member_id` their user ID) or a team, as a `user`, who sees
- * it, or a `builder`, who also changes it. Being in a project reaches only
- * the Apps and workflows shared with it (`member_type` `project` in
- * `app_members` and `workflow_resource_members`), never what is merely
- * filed in it.
- */
-export const projectMembers = sqliteTable(
-  "project_members",
-  {
-    projectId: text("project_id")
-      .notNull()
-      .references(() => projects.id),
-    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
-    memberId: text("member_id").notNull(),
-    role: text({ enum: ["user", "builder"] }).notNull(),
-    addedBy: text("added_by").notNull(),
-    addedAt: timestamp("added_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.projectId, table.memberType, table.memberId],
-    }),
-    index("project_members_member_idx").on(table.memberType, table.memberId),
-  ]
-);
-
-/**
- * What is filed in each project: an App (`item_type` `app`) or an
- * independent workflow (`workflow`). Filing shares nothing: whom an item
- * reaches is its own members' rows alone.
- */
-export const projectItems = sqliteTable(
-  "project_items",
-  {
-    projectId: text("project_id")
-      .notNull()
-      .references(() => projects.id),
-    itemType: text("item_type", { enum: ["app", "workflow"] }).notNull(),
-    itemId: text("item_id").notNull(),
-    addedBy: text("added_by").notNull(),
-    addedAt: timestamp("added_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.projectId, table.itemType, table.itemId] }),
-    index("project_items_item_idx").on(table.itemType, table.itemId),
-  ]
-);
-
-/**
  * What each model request used and cost, one row per response, written
  * after it (src/model-usage.ts) in the same batch as its `model.call`
  * audit event: the spend overview is a query over these rows
@@ -5317,6 +5387,13 @@ export const brainUploads = sqliteTable(
     index("brain_uploads_removal_owed_idx")
       .on(table.removedAt)
       .where(sql.raw("removal_owed = 1")),
+    // The uploads shared with a team or everyone, newest first, for an
+    // admin's list (brain-uploads.ts `sharedUploadsFor`): a page reads its
+    // own rows, never everyone's own uploads. Its condition a literal, as
+    // the query writes it.
+    index("brain_uploads_shared_idx")
+      .on(table.createdAt, table.id)
+      .where(sql.raw("readers <> 'me'")),
   ]
 );
 

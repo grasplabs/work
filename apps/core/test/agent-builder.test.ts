@@ -63,8 +63,8 @@ const reachOf = async (
   admin: Awaited<ReturnType<typeof signedInApi>>,
   agentId: string
 ) => {
-  const { on, audience } = await admin.api.connections.agentSettings(agentId);
-  return { on, audience };
+  const { settings } = await admin.api.connections.agent(agentId);
+  return { on: settings?.on, audience: settings?.audience };
 };
 
 describe("the agent builder", setUpTime, () => {
@@ -155,7 +155,7 @@ describe("the agent builder", setUpTime, () => {
 
     const tried = async (api: typeof member.api.connections) => ({
       reads: await outcome(api.agents()),
-      settings: await outcome(api.agentSettings(made.id)),
+      read: await outcome(api.agent(made.id)),
       makes: await outcome(api.makeAgent(said({ name: "Mallory" }))),
       changes: await outcome(api.changeAgent(made.id, said({ job: "Mine." }))),
       pauses: await outcome(api.setAgentPaused(made.id, true)),
@@ -167,7 +167,7 @@ describe("the agent builder", setUpTime, () => {
     const refused = "role.forbidden";
     await expect(tried(member.api.connections)).resolves.toStrictEqual({
       reads: refused,
-      settings: refused,
+      read: refused,
       makes: refused,
       changes: refused,
       pauses: refused,
@@ -296,13 +296,17 @@ describe("the agent builder", setUpTime, () => {
       "read-own": "asClass",
       "change-own": "nobody",
     });
-    // As an admin's page reads it.
-    const settings = await admin.api.connections.agentSettings(made.id);
+    // As an admin's page reads it, by itself and in the list.
+    const { settings } = await admin.api.connections.agent(made.id);
+    const listed = await admin.api.connections.agents();
+    expect(listed.find(({ id }) => id === made.id)?.settings).toStrictEqual(
+      settings
+    );
     expect({
-      on: settings.on,
-      audience: settings.audience,
-      readOwn: settings.classes.find((each) => each.toolClass === "read-own"),
-      changeOwn: settings.classes.find(
+      on: settings?.on,
+      audience: settings?.audience,
+      readOwn: settings?.classes.find((each) => each.toolClass === "read-own"),
+      changeOwn: settings?.classes.find(
         (each) => each.toolClass === "change-own"
       ),
     }).toStrictEqual({
@@ -312,10 +316,10 @@ describe("the agent builder", setUpTime, () => {
       changeOwn: { toolClass: "change-own", audience: { who: "nobody" } },
     });
 
+    const first = await admin.api.connections.agent(chatAgentId);
     expect({
-      firstRead: await outcome(
-        admin.api.connections.agentSettings(chatAgentId)
-      ),
+      // The first agent's are Settings › Stephen's: it has none here.
+      firstRead: first.settings,
       firstReach: await outcome(setAgentReach(chatAgentId, false, everyone)),
       firstClass: await outcome(
         setAgentToolClass(chatAgentId, "read-own", { who: "nobody" })
@@ -330,7 +334,7 @@ describe("the agent builder", setUpTime, () => {
       // @ts-expect-error -- not a class, as a page could send it
       noSuchClass: await outcome(setAgentToolClass(made.id, "never", everyone)),
     }).toStrictEqual({
-      firstRead: "agent.settings_elsewhere",
+      firstRead: null,
       firstReach: "agent.settings_elsewhere",
       firstClass: "agent.settings_elsewhere",
       noSuchAgent: "agent.unknown",

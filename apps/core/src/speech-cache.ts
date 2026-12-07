@@ -1,6 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
+import type { Swept } from "./cleanup.ts";
 import { jsonOf } from "./request-body.ts";
 
 // Lines said before, kept in the deployment's file bucket (`FILES`), so a
@@ -101,7 +102,7 @@ const keptIn = async (
   folder: string
 ): Promise<string[]> => {
   const keys: string[] = [];
-  let cursor: string | undefined = undefined;
+  let cursor: string | undefined;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one page of the folder at a time
     const listed: R2Objects = await env.FILES.list({
@@ -150,7 +151,7 @@ export const forgetStored = async (
 export const sweepSpokenLines = async (
   env: Pick<Env, "FILES">,
   now: Date
-): Promise<void> => {
+): Promise<Swept> => {
   const stored = await env.FILES.get(sweepKey);
   const parsed = sweepSchema.safeParse(
     stored === null ? undefined : jsonOf(await stored.text())
@@ -174,4 +175,5 @@ export const sweepSpokenLines = async (
   await (listed.truncated
     ? env.FILES.put(sweepKey, JSON.stringify({ cursor: listed.cursor }))
     : env.FILES.delete(sweepKey));
+  return { done: listed.objects.length, full: listed.truncated };
 };

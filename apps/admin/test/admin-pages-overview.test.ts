@@ -1,10 +1,12 @@
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { fetchCreateOptions } from "../src/admin/create-functions.ts";
 import { fetchClientAdmin } from "../src/clients/org-functions.ts";
-import { clients } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
 import {
   cloudflare,
   token,
@@ -13,16 +15,14 @@ import {
   liveClient,
   staff,
 } from "./admin-frame.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 
 // What opening or adding an organization from the overview reads; the
 // overview's counts and filters, which it works out of what the frame
 // read, are in src/admin/overview.test.tsx.
 
-mockCloudflareApi(token, cloudflare);
+mockCloudflare(token, cloudflare);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

@@ -1,9 +1,8 @@
 import { isRecord } from "@grasp-os/shared/json";
-// A step's fields as the definition text holds them, for changing that one
-// step from the canvas: core's `define` replaces the fields of the step
-// at a diagram's pointer (`DiagramTask.pointer`), keeping its ID, and this
-// reads the fields it replaces from the same text the diagram was drawn
-// from. Only own keys and array indexes are walked, as core walks them.
+// A step's fields as the definition text holds them, for the step's panel
+// on the canvas: the step at a diagram's pointer (`DiagramTask.pointer`),
+// read from the same text the diagram was drawn from. Only own keys and
+// array indexes are walked, as core walks them.
 
 const indexPattern = /^(?:0|[1-9]\d*)$/u;
 
@@ -19,8 +18,8 @@ const childOf = (value: unknown, token: string): unknown => {
 
 /**
  * The fields of the step at JSON Pointer `pointer` (RFC 6901) in
- * grasp-workflow/2 text `source`, its `id` aside: what a change of it
- * sends. Undefined when the text isn't JSON or names no step there.
+ * grasp-workflow/2 text `source`, its `id` aside: what the step's panel
+ * shows of it. Undefined when the text isn't JSON or names no step there.
  */
 export const stepFieldsAt = (
   source: string,

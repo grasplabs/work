@@ -6,29 +6,30 @@ import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  auditEvents,
+  clientProvisions,
+  clients,
+} from "../../deployer/src/db/schema.ts";
+import { createClient } from "../../deployer/src/provision/control.ts";
+import { getProvisioning } from "../../deployer/src/provision/queries.ts";
+import { adminWorkflows } from "../../deployer/src/workflow-runs.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { db, onChannel, release, staff } from "../../deployer/test/hosting.ts";
+import { recordImported } from "../../deployer/test/releases.ts";
+import { startsOf } from "../../deployer/test/runs.ts";
+import {
   discardClientFn,
   placeAndProvisionFn,
   startClient,
 } from "../src/admin/deployer-acts.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
-import {
-  auditEvents,
-  clientProvisions,
-  clients,
-  orgLinks,
-} from "../src/db/schema.ts";
+import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
+import { auditEvents as adminAuditEvents, orgLinks } from "../src/db/schema.ts";
 import { deployer } from "../src/deployer.ts";
-import { createClient } from "../src/provision/control.ts";
-import { getProvisioning } from "../src/provision/queries.ts";
-import { adminWorkflows } from "../src/workflow-runs.ts";
-import { accessJwt, mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, onChannel, release, staff } from "./hosting.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { recordImported } from "./releases.ts";
-import { startsOf } from "./runs.ts";
 
-// Adding a client (src/provision/control.ts): staff record it with no
+// Adding a client (apps/deployer/src/provision/control.ts): staff record it with no
 // account of its own, then place it in a hosting destination and
 // provision it there from its Setup. How it can fail, each tried below:
 // - A client added with an account, or one the account-per-client path
@@ -41,7 +42,7 @@ import { startsOf } from "./runs.ts";
 // - Anyone but staff adding one: the server function is behind Access.
 
 const token = "test-deployer-token-add-client-5e2b91";
-mockCloudflareApi(token);
+mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -64,17 +65,28 @@ const inputOf = (input: Partial<ProvisionInput> = {}): ProvisionInput => ({
   ...input,
 });
 
+/** The admin's own database: its links to Stripe and Attio. */
+const adminDb = adminOwnDatabase(env.ADMIN_DB);
+
 const clientRow = async (clientId: string) =>
   await db.select().from(clients).where(eq(clients.id, clientId)).get();
 
-/** The actions audited of client `clientId`, oldest first. */
+/**
+ * The actions audited of client `clientId`, oldest first: the deployer's,
+ * then the admin's own (its links), which follow them.
+ */
 const actions = async (clientId: string): Promise<string[]> => {
   const rows = await db
     .select({ action: auditEvents.action })
     .from(auditEvents)
     .where(eq(auditEvents.clientId, clientId))
     .orderBy(asc(auditEvents.at), sql`rowid`);
-  return rows.map(({ action }) => action);
+  const own = await adminDb
+    .select({ action: adminAuditEvents.action })
+    .from(adminAuditEvents)
+    .where(eq(adminAuditEvents.clientId, clientId))
+    .orderBy(asc(adminAuditEvents.at), sql`rowid`);
+  return [...rows, ...own].map(({ action }) => action);
 };
 
 /** What `promise` was refused with, as its code, or `resolved`. */
@@ -95,7 +107,7 @@ const importedRelease = async (): Promise<string> => {
   return manifest.releaseId;
 };
 
-/** Runs `run` on an admin whose STAGE names no stage: it has no destination. */
+/** Runs `run` on a deployer whose STAGE names no stage: it has no destination. */
 const withoutStage = async <T>(run: () => Promise<T>): Promise<T> => {
   const stage = env.STAGE;
   env.STAGE = "";
@@ -106,41 +118,43 @@ const withoutStage = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+const setupOf = async (clientId: string) => {
+  const view = await getProvisioning(env, clientId);
+  const operation = await db
+    .select({ releaseId: clientProvisions.releaseId })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  return {
+    phase: view?.phase,
+    notStarted: view?.notStarted,
+    operation: operation?.releaseId ?? null,
+    audited: await actions(clientId),
+  };
+};
+
+const addClient = async () => {
+  const input = inputOf();
+  await callServerFn(startClient, input, { email: staff.email });
+  return input.clientId;
+};
+
 describe("adding a client", () => {
   it("starts provisioning by itself as it's added once a destination and a release are there, and says which is missing until then", async () => {
     // First, before any test imports a release.
     using runs = startsOf(adminWorkflows.provisionPlacedClient);
-    const add = async () => {
-      const input = inputOf();
-      await callServerFn(startClient, input, { email: staff.email });
-      return input.clientId;
-    };
-    const setupOf = async (clientId: string) => {
-      const view = await getProvisioning(env, clientId);
-      const operation = await db
-        .select({ releaseId: clientProvisions.releaseId })
-        .from(clientProvisions)
-        .where(eq(clientProvisions.clientId, clientId))
-        .get();
-      return {
-        phase: view?.phase,
-        notStarted: view?.notStarted,
-        operation: operation?.releaseId ?? null,
-        audited: await actions(clientId),
-      };
-    };
 
     // Each read as it's added: what keeps it is what's missing now.
     const noDestination = await withoutStage(
-      async () => await setupOf(await add())
+      async () => await setupOf(await addClient())
     );
-    const noRelease = await setupOf(await add());
+    const noRelease = await setupOf(await addClient());
     const older = await importedRelease();
     // Imported alone, a release isn't its channel's.
     await importedRelease();
-    const imported = await setupOf(await add());
+    const imported = await setupOf(await addClient());
     await onChannel(older);
-    const started = await setupOf(await add());
+    const started = await setupOf(await addClient());
 
     expect({
       noDestination,
@@ -179,7 +193,7 @@ describe("adding a client", () => {
       },
       attempts: 1,
       words: [
-        "Not started: this admin's STAGE names no stage, so it has nowhere to place it.",
+        "Not started: the deployer's STAGE names no stage, so it has nowhere to place it.",
         "Not started: its channel has no release yet. Promote a release to it first, from Platform.",
       ],
     });
@@ -201,7 +215,7 @@ describe("adding a client", () => {
     );
 
     const row = await clientRow(input.clientId);
-    const link = await db
+    const link = await adminDb
       .select({ attio: orgLinks.attioCompanyId })
       .from(orgLinks)
       .where(eq(orgLinks.clientId, input.clientId))
@@ -236,7 +250,7 @@ describe("adding a client", () => {
     const input = inputOf();
     // A link written for a discarded client with this id, as one saved
     // while it was being discarded would be.
-    await db.insert(orgLinks).values({
+    await adminDb.insert(orgLinks).values({
       clientId: input.clientId,
       stripeCustomerId: "cus_leftover",
       attioCompanyId: crypto.randomUUID(),
@@ -248,7 +262,7 @@ describe("adding a client", () => {
 
     expect({
       result,
-      links: await db
+      links: await adminDb
         .select()
         .from(orgLinks)
         .where(eq(orgLinks.clientId, input.clientId)),
@@ -260,12 +274,12 @@ describe("adding a client", () => {
 
   it("says it's added and being set up, and what to check, when the links left for its id can't be cleared", async () => {
     const input = inputOf();
-    await db
+    await adminDb
       .insert(orgLinks)
       .values({ clientId: input.clientId, stripeCustomerId: "cus_leftover" });
     // The admin's database refusing to clear them, for this id alone.
     const trigger = `hold_links_${input.clientId.replaceAll("-", "_")}`;
-    await env.DB.prepare(
+    await env.ADMIN_DB.prepare(
       `CREATE TRIGGER ${trigger} BEFORE DELETE ON org_links WHEN old.client_id = '${input.clientId}' BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
     ).run();
 
@@ -276,7 +290,7 @@ describe("adding a client", () => {
           await callServerFn(startClient, input, { email: staff.email })
       );
     } finally {
-      await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+      await env.ADMIN_DB.prepare(`DROP TRIGGER ${trigger}`).run();
     }
 
     const row = await clientRow(input.clientId);
@@ -300,7 +314,7 @@ describe("adding a client", () => {
         { email: staff.email }
       );
     const linksOf = async () =>
-      await db
+      await adminDb
         .select({ customerId: orgLinks.stripeCustomerId })
         .from(orgLinks)
         .where(eq(orgLinks.clientId, input.clientId));

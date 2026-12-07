@@ -6,19 +6,19 @@ import type {
 } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
-import { deployLengthOf } from "../src/rollout/deploy-length.ts";
-import { currentOf, planPass } from "../src/rollout/plan.ts";
-import { channelView } from "../src/rollout/progress.ts";
+import { deployLengthOf } from "../../deployer/src/rollout/deploy-length.ts";
+import { currentOf, planPass } from "../../deployer/src/rollout/plan.ts";
+import { channelView } from "../../deployer/src/rollout/progress.ts";
 import type {
   StatusOrganization,
   StatusRead,
-} from "../src/rollout/progress.ts";
+} from "../../deployer/src/rollout/progress.ts";
+import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
 
 // Where an organization stands, said three ways: its row's words, the
 // rollout's counts and the line of who it leaves out, and what the pass
 // really does (`planPass`). All come from one classification
-// (`standingOf`, src/rollout/plan.ts). How it can go wrong: a row saying
+// (`standingOf`, apps/deployer/src/rollout/plan.ts). How it can go wrong: a row saying
 // "waiting" for one the pass can't start (its window closed, its rollout
 // halted), "failed" for one the pass retries by itself, or one counted
 // in another bucket than its row says.
@@ -363,6 +363,19 @@ const disagreementsOf = (cell: Cell): string[] => {
   ];
 };
 
+const statusWords = (status: Rollout["status"]) =>
+  Object.fromEntries(
+    kindNames.map((kind) => {
+      const { row } = viewOf({
+        kind,
+        window: "closed",
+        status,
+        slots: "free",
+      });
+      return [kind, row && clientWords(row, now)];
+    })
+  );
+
 describe("where an organization stands", () => {
   it("is said alike by its row, the counts, the rollout's lines and the pass, in every state, window, rollout status and share of the slots", () => {
     const disagreements = cells.flatMap((cell) =>
@@ -379,22 +392,9 @@ describe("where an organization stands", () => {
   });
 
   it("words each state as the pass will treat it, with its window closed, the rollout running and then halted", () => {
-    const wordsOf = (status: Rollout["status"]) =>
-      Object.fromEntries(
-        kindNames.map((kind) => {
-          const { row } = viewOf({
-            kind,
-            window: "closed",
-            status,
-            slots: "free",
-          });
-          return [kind, row && clientWords(row, now)];
-        })
-      );
-
     expect({
-      running: wordsOf("running"),
-      halted: wordsOf("halted"),
+      running: statusWords("running"),
+      halted: statusWords("halted"),
     }).toStrictEqual({
       running: {
         waiting: "Waiting for its window: opens 16:00 UTC",
@@ -449,50 +449,51 @@ describe("where an organization stands", () => {
   });
 });
 
-describe("a deploy taking longer than usual", () => {
-  /** The words of a run of Stable at `step` started `minutesAgo`, deploys measured `measured` times. */
-  const wordsOf = (step: DeployStep, minutesAgo: number, measured: number) => {
-    const read: StatusRead = {
-      releases,
-      waits: new Map(),
-      current: currentOf([
-        {
-          id: "r-stable",
-          channel: "stable",
-          releaseId: "26.11.40",
-          status: "running",
-        },
-      ]),
-      steps: new Map([["subject", step]]),
-      length: deployLengthOf(
-        Array.from(
-          { length: measured },
-          (_, index) => (2 + (index % 5)) * minute
-        )
-      ),
-      now,
-    };
-    const { rows } = channelView(
-      read,
-      "stable",
-      [
-        organization("subject", {
-          ...deploying,
-          run: { startedAt: new Date(now.getTime() - minutesAgo * minute) },
-        }),
-      ],
-      { names: new Map(), started: null }
-    );
-    return rows[0] === undefined ? "" : clientWords(rows[0], now);
+/** The words of a run of Stable at `step` started `minutesAgo`, deploys measured `measured` times. */
+const slowDeployWords = (
+  step: DeployStep,
+  minutesAgo: number,
+  measured: number
+) => {
+  const read: StatusRead = {
+    releases,
+    waits: new Map(),
+    current: currentOf([
+      {
+        id: "r-stable",
+        channel: "stable",
+        releaseId: "26.11.40",
+        status: "running",
+      },
+    ]),
+    steps: new Map([["subject", step]]),
+    length: deployLengthOf(
+      Array.from({ length: measured }, (_, index) => (2 + (index % 5)) * minute)
+    ),
+    now,
   };
+  const { rows } = channelView(
+    read,
+    "stable",
+    [
+      organization("subject", {
+        ...deploying,
+        run: { startedAt: new Date(now.getTime() - minutesAgo * minute) },
+      }),
+    ],
+    { names: new Map(), started: null }
+  );
+  return rows[0] === undefined ? "" : clientWords(rows[0], now);
+};
 
+describe("a deploy taking longer than usual", () => {
   it("is said past the 90th percentile of ten or more measured deploys, never with fewer, and never of one putting the release before back", () => {
     expect({
       // 2 to 6 minutes: usually 3 to 5, late past 6.
-      withinTheNinetieth: wordsOf("install", 5, 10),
-      pastIt: wordsOf("install", 25, 10),
-      fewMeasured: wordsOf("install", 25, 9),
-      restoring: wordsOf("restore", 25, 10),
+      withinTheNinetieth: slowDeployWords("install", 5, 10),
+      pastIt: slowDeployWords("install", 25, 10),
+      fewMeasured: slowDeployWords("install", 25, 9),
+      restoring: slowDeployWords("restore", 25, 10),
     }).toStrictEqual({
       withinTheNinetieth: "Deploying: installing it, since 09:55 UTC",
       pastIt:

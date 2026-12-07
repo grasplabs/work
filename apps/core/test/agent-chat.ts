@@ -10,7 +10,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
-import type { ChatHeldStep, ChatOutput } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import {
   chatIdSchema,
@@ -31,7 +31,6 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { resultRunId } from "../src/agent.ts";
 import type { ChannelConversation } from "../src/channel-conversation.ts";
-import { outputOf } from "../src/chat-code-runs.ts";
 import { questionKind, ShownDoc } from "../src/chat-entries.ts";
 import type { TurnStop } from "../src/chat-harness.ts";
 import type { ChatSession } from "../src/chat-session.ts";
@@ -52,6 +51,7 @@ import {
 } from "../src/personal-workspace.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 
@@ -185,10 +185,10 @@ const objectOf = async (stub: WorkspaceStub, chatId: string) => {
 };
 
 /** The conversation a conversation's object composes (agent-conversation.ts). */
-export const conversationIn = (instance: unknown): AgentConversation =>
+export const conversationIn = (instance: object): AgentConversation =>
   // SAFETY: both conversation objects compose theirs as `conversation`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  (instance as { conversation: AgentConversation }).conversation;
+  (objectIn(instance) as { conversation: AgentConversation }).conversation;
 
 /**
  * The code step of the chat on `object` that waits on `personId`'s
@@ -228,14 +228,6 @@ export const queueIn = async (
     object,
     async (instance) =>
       await conversationIn(instance).queueQuestion(turnId, question)
-  );
-
-/** The code step running now's output on `object`, as its follow shows it; none between steps. */
-export const outputIn = async (
-  object: DurableObjectStub<ChatSession>
-): Promise<ChatOutput | null> =>
-  await runInDurableObject(object, (instance) =>
-    outputOf(conversationIn(instance).runs.output)
   );
 
 /**
@@ -982,7 +974,7 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   vars: Record<string, unknown>
 ): Promise<() => Promise<void>> => {
   const before = await runInDurableObject(stub, (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The object has no env");
     }
@@ -996,7 +988,7 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   });
   return async () => {
     await runInDurableObject(stub, (instance) => {
-      const objectEnv: unknown = Reflect.get(instance, "env");
+      const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
       if (typeof objectEnv !== "object" || objectEnv === null) {
         throw new TypeError("The object has no env");
       }

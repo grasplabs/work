@@ -24,8 +24,8 @@ import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
+import { isOwnOrigin } from "../own-origin.ts";
 import { jsonOf } from "../request-body.ts";
-import { isOwnOrigin } from "../rpc.ts";
 import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import {
@@ -33,7 +33,7 @@ import {
   platformTranscription,
 } from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says
@@ -614,7 +614,7 @@ class Relay {
       this.#end("expired", transcriptionErrors.create("transcription.expired"));
       return;
     }
-    let why: CodedError | undefined = undefined;
+    let why: CodedError | undefined;
     try {
       why = await hearer.still();
     } catch {

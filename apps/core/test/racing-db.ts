@@ -37,6 +37,41 @@ export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
     },
   });
 
+/**
+ * Core's database, losing D1's answer once to the first batch holding a
+ * statement each of `losing` matches: the batch lands, and its caller is
+ * told D1 failed for a moment. `lost` counts the answers lost.
+ */
+export const losingDb = (
+  ...losing: RegExp[]
+): { db: D1Database; lost: () => number } => {
+  const left = new Set(losing);
+  const db = new Proxy(env.DB, {
+    get: (target, property) => {
+      if (property === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          const results = await target.batch(statements);
+          const matched = [...left].find((matches) =>
+            statements.some((statement) =>
+              matches.test(String(Reflect.get(statement, "statement")))
+            )
+          );
+          if (matched !== undefined) {
+            left.delete(matched);
+            throw new Error("Network connection lost.");
+          }
+          return results;
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  return { db, lost: () => losing.length - left.size };
+};
+
 /** The read of whether someone is a member, as signing in asks it (auth.ts `membershipIdOf`). */
 export const membershipRead = /^select "id" from "members" where/iu;
 

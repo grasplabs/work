@@ -75,9 +75,6 @@
  * (`div`, which takes `stylex.props`) or a component of another package
  * (the kit's, the router's `Link`), whose `style` is an inline style.
  *
- * admin-deployer-boundary: the admin's side reaches the deploy pipeline
- * only through its interface and the contract (admin-deployer-boundary.ts).
- *
  * object-own-env: a Durable Object of core's uses its own env, never the
  * runtime's shared one or a copy (object-own-env.ts).
  *
@@ -87,7 +84,6 @@
  */
 import shadcnLint from "@shadcn/lint";
 
-import { adminDeployerBoundary } from "./admin-deployer-boundary.ts";
 import {
   isPlacement,
   isStylesModule,
@@ -666,6 +662,9 @@ const isV = (context: JsonContext, node: Node | undefined): boolean => {
   );
 };
 
+const explains = ({ value }: Token): boolean =>
+  hasWords.test(value) && !toolDirective.test(value);
+
 const noUnexplainedJson = {
   meta: {
     type: "problem",
@@ -680,8 +679,6 @@ const noUnexplainedJson = {
   },
   create: (context: JsonContext) => {
     const { sourceCode } = context;
-    const explains = ({ value }: Token): boolean =>
-      hasWords.test(value) && !toolDirective.test(value);
     // The comments right before `node`, each on lines of its own and
     // ending on the line before the next, read back from `node` until one
     // explains it.
@@ -1025,6 +1022,5 @@ export default {
     "no-unexplained-json": noUnexplainedJson,
     "object-own-env": objectOwnEnv,
     "no-shared-io": noSharedIo,
-    "admin-deployer-boundary": adminDeployerBoundary,
   },
 };

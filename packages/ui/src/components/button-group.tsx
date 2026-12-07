@@ -80,10 +80,10 @@ const sized = (sizes: string) =>
     .map((each) => `[data-size=${each}]`)
     .join(", ")}))`;
 
-// A button beside the line that shows a fill, as a ghost Button does: pressed or held on, and under
-// a fine pointer.
+// A button beside the line that shows a fill, as a ghost Button does: pressed, held on or its menu
+// open, and under a fine pointer.
 const held =
-  ":is(:active:not(:disabled, [aria-disabled=true]), [aria-pressed=true])";
+  ":is(:active:not(:disabled, [aria-disabled=true]), [aria-pressed=true], [data-open])";
 const hovered = ":hover:not(:disabled, [aria-disabled=true])";
 
 const styles = stylex.create({
@@ -111,7 +111,7 @@ const styles = stylex.create({
       inset: 0,
       borderRadius: "inherit",
       cornerShape: "inherit",
-      boxShadow: `inset 0 0 0 1px ${colors.borderStrongColor}`,
+      boxShadow: `inset 0 0 0 1px ${colors.bevelMutedBorder}`,
       pointerEvents: "none",
     },
     // In forced colours the shadow is dropped, so an outline draws the surface there.

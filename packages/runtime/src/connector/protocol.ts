@@ -3,11 +3,19 @@
 // sync, the egress's own answers, and how a route's path template matches
 // a request. Plain values, with no schema: every connector bundles this
 // and evaluates it each time an isolate loads, once per call, so it
-// imports nothing but the path segment rule `v` shares, which imports
-// nothing either. The manifest's schemas, which only connect and its build
-// read, are in manifest.ts.
+// imports nothing but the path segment rule `v` shares, how much a
+// poll may answer (@grasp-os/shared/poll-limits, which core reads too)
+// and what a declared host is (hosts.ts), none of which imports anything. The manifest's schemas, which only
+// connect and its build read, are in manifest.ts.
 
 import { isPathSegment, segmentValuePattern } from "../common/value-formats.ts";
+import { dnsLabel, hostTemplateOf } from "./hosts.ts";
+
+export {
+  maxEventDataBytes,
+  maxEventIdLength,
+  maxPollEvents,
+} from "@grasp-os/shared/poll-limits";
 
 /**
  * Tool `_meta` key: the name of the one input property that selects the
@@ -145,8 +153,10 @@ export const stampHeader = "X-Grasp-Stamp";
 
 /**
  * Response header on the answers connect's egress gives itself: `refused`
- * (the request never left) or `failed` (it left, but its answer is
- * withheld: a redirect, or unreachable). A response past the size limit
+ * (the request never left, and never will), `held` (it never left, held
+ * back for now: the call did nothing by it, and may be tried again) or
+ * `failed` (it left, but its answer is withheld: a redirect, or
+ * unreachable). A response past the size limit
  * isn't one of these: its body fails once the limit is passed. Never on a
  * provider's: the egress drops it from theirs.
  */
@@ -155,13 +165,22 @@ export const egressHeader = "grasp-egress";
 /**
  * The error a provider's answer fails with once it passes what connect's
  * egress reads of one answer: its body stops with this message, which a
- * connector tells apart from any other failure (`isTooLarge` in sync.ts).
+ * connector tells apart from any other failure (`isTooLarge`).
  */
 export const egressTooLargeMessage = "The provider's response is too large";
+
+/**
+ * Whether a read failed because its answer is larger than connect's egress
+ * reads of one (`egressTooLargeMessage`), and nothing else: a connection
+ * dropped while it came is another failure, to try again.
+ */
+export const isTooLarge = (error: unknown): boolean =>
+  error instanceof Error && error.message === egressTooLargeMessage;
 
 /** The kinds of answer connect's egress gives itself, as `egressHeader` says. */
 export const egressKind = {
   refused: "refused",
+  held: "held",
   failed: "failed",
 } as const;
 export type EgressKind = (typeof egressKind)[keyof typeof egressKind];
@@ -220,11 +239,219 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
 
-/** The JSON-RPC method connect asks a connector for a sync page by. */
+/** A route's method as what it reads: a HEAD reads what a GET of it would. */
+const readOf = (method: string): string => (method === "HEAD" ? "GET" : method);
+
+/**
+ * Whether two declared hosts can be one: the same name, or either a
+ * template one host fills (`hostTemplateOf`): a whole host, or one DNS
+ * label under the other's name. Two templates are taken as one, as
+ * either may be filled with anything the other is.
+ */
+const hostsOverlap = (one: string, other: string): boolean => {
+  const these = hostTemplateOf(one);
+  const those = hostTemplateOf(other);
+  if (these === undefined && those === undefined) {
+    return one.toLowerCase() === other.toLowerCase();
+  }
+  if (these !== undefined && those !== undefined) {
+    return true;
+  }
+  const [template, host] =
+    these === undefined
+      ? [those, one.toLowerCase()]
+      : [these, other.toLowerCase()];
+  if (template === undefined || template.suffix === null) {
+    return true;
+  }
+  const under = `.${template.suffix}`;
+  return host.endsWith(under) && dnsLabel.test(host.slice(0, -under.length));
+};
+
+/**
+ * Whether two routes can both match one request, as far as a vendor may
+ * read it: the same method, a HEAD as a GET; hosts that can be one
+ * (`hostsOverlap`); and paths of as many segments, each pair the same
+ * text in any case, as some vendors read paths, or either one naming a
+ * parameter, which takes any one segment (`pathMatches`).
+ */
+export const routesOverlap = (
+  one: Readonly<{ method: string; host: string; path: string }>,
+  other: Readonly<{ method: string; host: string; path: string }>
+): boolean => {
+  if (
+    readOf(one.method) !== readOf(other.method) ||
+    !hostsOverlap(one.host, other.host)
+  ) {
+    return false;
+  }
+  const these = one.path.split("/");
+  const those = other.path.split("/");
+  return (
+    these.length === those.length &&
+    these.every((segment, index) => {
+      const that = those[index] ?? "";
+      return (
+        segment.toLowerCase() === that.toLowerCase() ||
+        parameterSegment.test(segment) ||
+        parameterSegment.test(that)
+      );
+    })
+  );
+};
+
+/** The names of a path template's parameters (`parameterSegment`), in order. */
+export const pathParameters = (template: string): string[] =>
+  template
+    .split("/")
+    .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
+
+/**
+ * Why one of a sync's own routes can't go out under its read action, if
+ * it can't. Connect's egress binds only the action's resource, to the
+ * sync's place, so:
+ *
+ * - `parameter`: the route names another path parameter, or any where the
+ *   action has no resource: nothing would bind it.
+ * - `place`: it leaves the resource out of its path, where a route of the
+ *   action names it there: the egress holds the action to its place by
+ *   the path, and would hold this route to nothing.
+ * - `unrouted`: it leaves the resource out of an action that sends no
+ *   request at all: nothing the action may send says where it reads.
+ * - `host`: it leaves the resource out, on a host none of the action's
+ *   routes is on.
+ *
+ * So a route may leave the resource out only where every route of the
+ * action does too (Google Drive takes a shared drive in the query): the
+ * egress then holds neither to the place, the code of each does, and the
+ * route stays on the hosts the action reaches.
+ */
+export type OwnRouteProblem = "parameter" | "place" | "unrouted" | "host";
+
+export const ownRouteProblem = (
+  read: {
+    resource: string | null | undefined;
+    routes: readonly { host: string; path: string }[];
+  },
+  route: { host: string; path: string }
+): OwnRouteProblem | undefined => {
+  const { resource } = read;
+  const parameters = pathParameters(route.path);
+  if (resource === null || resource === undefined) {
+    return parameters.length === 0 ? undefined : "parameter";
+  }
+  if (parameters.some((each) => each !== resource)) {
+    return "parameter";
+  }
+  if (parameters.length > 0) {
+    return undefined;
+  }
+  if (read.routes.length === 0) {
+    return "unrouted";
+  }
+  if (read.routes.some(({ path }) => pathParameters(path).includes(resource))) {
+    return "place";
+  }
+  return read.routes.some(({ host }) => host === route.host)
+    ? undefined
+    : "host";
+};
+
+/**
+ * The JSON-RPC method connect asks a connector for a native sync's page
+ * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
+ * that marks a declared sync in `events/list` (`syncEventMetaKey`),
+ * whose string is the same: one names a method, the other a key.
+ */
 export const syncMethod = "grasp-os/sync";
 
-/** The JSON-RPC method connect asks a sync's places by. */
+/**
+ * The JSON-RPC method connect asks a native sync's places by (sync.ts),
+ * which GRA-2311 removes.
+ */
 export const syncPlacesMethod = "grasp-os/sync-places";
+
+/**
+ * Requests a connector's isolate may send per call, every one through
+ * connect's egress: the limit connect loads each isolate with
+ * (connect's connector-isolate.ts).
+ */
+export const connectorIsolateRequests = 50;
+
+/**
+ * How long after it starts a sync's read (a page, or a read of its
+ * places) stops taking more, in ms: half of the 30 s connect waits for a
+ * connector's answer (`callTimeoutMs`), the rest for loading the isolate
+ * and answering, so a read always answers in time with what it has.
+ */
+export const syncReadMillis = 15_000;
+
+/**
+ * The JSON-RPC method connect asks a connector by for one read of a
+ * declared sync's places (event.ts `SyncDeclaration.places` or
+ * `choices`), with the sync's name and where the listing goes on from
+ * (`cursor`, null from its start). Not `syncPlacesMethod`, a native
+ * sync's, which goes with the native syncs.
+ */
+export const placesMethod = "grasp-os/places";
+
+/** Most characters of a sync's place, as connect takes one. */
+const maxPlaceLength = 256;
+
+/**
+ * A place's characters: none that can step out of one path segment
+ * (`/ \ ? # % ; :`) and no control character.
+ */
+const placeCharacters = /^[^/\\?#%;:\p{Cc}]+$/u;
+
+/**
+ * The connection's whole account, which no place a sync lists may be:
+ * `own` names it to connect and core.
+ */
+const wholeAccount = "own";
+
+/**
+ * Whether `value` is a place a sync may list or offer to pick: one path
+ * segment of at most `maxPlaceLength` characters, nothing that steps out
+ * of it, not `.` or `..`, and not `own`. The rule connect holds a place to
+ * too (shared sync.ts `syncPlaceSchema`), checked here first, inside the
+ * connector's isolate, which takes no Zod.
+ */
+export const isSyncPlace = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= maxPlaceLength &&
+  value.isWellFormed() &&
+  placeCharacters.test(value) &&
+  value !== "." &&
+  value !== ".." &&
+  value !== wholeAccount;
+
+/**
+ * A listing of places' cursor: a position of at most 2,048 characters in
+ * an alphabet with no `/ ? # % :`, never a link, as connect and core keep
+ * it (shared sync.ts `syncCursorSchema`).
+ */
+const placesCursor = /^[\w.~=+!*-]{1,2048}$/u;
+
+/** Whether `value` is a listing of places' cursor (`placesCursor`). */
+export const isPlacesCursor = (value: unknown): value is string =>
+  typeof value === "string" && placesCursor.test(value);
+
+/**
+ * Control and format characters, bidirectional overrides among them: what
+ * could make a planted name show as something else.
+ */
+const invisible = /[\p{Cc}\p{Cf}]/gu;
+const spaces = /\s+/gu;
+
+/**
+ * A place's name as an admin is shown it: anyone who can name a shared
+ * drive, a site or a library can name it anything, so it is only data, on
+ * one line, without control or format characters. It is never cut: it is
+ * only shown, and connect reads a connector's answer up to its bound.
+ */
+export const placeName = (name: string): string =>
+  name.replaceAll(spaces, " ").replaceAll(invisible, "").trim();
 
 /**
  * The JSON-RPC method connect asks a connector by for the addresses of
@@ -238,6 +465,14 @@ export const accountAddressesMethod = "grasp-os/account-addresses";
  * by nothing else of what the code says of itself.
  */
 export const manifestMethod = "grasp-os/manifest";
+
+/**
+ * The JSON-RPC method connect's build asks a connector's server by for
+ * what the mirror rule reads of it besides its manifest (define.ts
+ * `DeclaredShapes`), unchecked as the manifest is. Only a connector
+ * written on `defineConnector` answers it.
+ */
+export const declarationMethod = "grasp-os/declaration";
 
 /**
  * MCP's Events extension (SEP-3415), as a connector serves it: the
@@ -283,28 +518,201 @@ export const eventActionMetaKey = "grasp-os/action";
 export const droppedEventsMetaKey = "grasp-os/dropped";
 
 /**
- * Most bytes (UTF-8) of an event's cursor: room for a serialised
- * checkpoint, the same bound a sync's will have (GRA-2311). Opaque to
+ * Poll result `_meta` key (`events/poll` of a sync): the IDs of the
+ * records the connector's server left out of a page (`droppedEventsMetaKey`
+ * counts them all) whose ID it could read, each once, at most
+ * `maxPollEvents`. Whoever reads the sync keeps each of those records as
+ * it has it, never deleting it: the page said something of it that
+ * couldn't be passed on. A record left out whose ID couldn't be read is
+ * counted alone, so a page that left out more than it names left out one
+ * nobody can tell. Of a listing, the reader then keeps "this listing left
+ * out a record it couldn't name" beside its checkpoint until the listing
+ * ends, and that end deletes nothing. Of changes, any record left out,
+ * named or not, and any deleted entry that wasn't an ID, may leave the
+ * reader's records stale past the new checkpoint: it schedules a new
+ * listing. `isWhole` (manifest.ts) says which a page needs.
+ */
+export const droppedIdsMetaKey = "grasp-os/dropped-ids";
+
+/**
+ * Event `_meta` key (`events/list`): `true` says the event is a declared
+ * sync (event.ts `sync`), whose poll answers a page of records from a
+ * checkpoint rather than what happened. Its own server says it; connect
+ * decides by the manifest's copy alone (`sync`). Not the JSON-RPC method
+ * of a native sync's page (`syncMethod`), whose string is the same: one
+ * names a key, the other a method.
+ */
+export const syncEventMetaKey = "grasp-os/sync";
+
+/**
+ * Poll `_meta` key (`events/poll` params): which way a sync's poll reads,
+ * one of `syncModes`, which its caller chooses. A sync's poll without it
+ * is refused; an event's ignores it.
+ */
+export const syncModeMetaKey = "grasp-os/sync-mode";
+
+/**
+ * How a sync reads: a `listing` of every record, from a null checkpoint
+ * on, or the `changes` since a checkpoint a listing or changes answered.
+ */
+export const syncModes = ["listing", "changes"] as const;
+
+/**
+ * The JSON-RPC method connect asks a sync of Brain items (event.ts
+ * `brainItem`) for the content of records it listed by: params `name` (the
+ * sync), `arguments` (its place, as a poll's), and `ids`. Only a sync that
+ * declares `content` answers it.
+ */
+export const syncContentMethod = "grasp-os/sync-content";
+
+/**
+ * The path parameter a sync of Brain items' content route names an item
+ * by (`{item}`), which connect's egress holds to the IDs a content read
+ * asks for.
+ */
+export const contentItemParameter = "item";
+
+/**
+ * Most shapes a sync of Brain items' item IDs come in (`content.itemId`):
+ * a message and its attachment are two.
+ */
+export const maxItemIdTemplates = 8;
+
+/** Most characters of one shape of a sync of Brain items' item IDs. */
+export const maxItemIdTemplateLength = 256;
+
+/** A template's own separators: characters no part of an ID can hold. */
+const itemIdSeparator = /^[/:]+$/u;
+
+/**
+ * The parts a sync of Brain items' item ID template names, in order, and
+ * the separators between them; or why it isn't one. A template is one
+ * `{name}` or more, each pair joined by `/` or `:` characters, which no
+ * part can hold (`isPathSegment`), so an ID is split one way only:
+ * `{message}/{attachment}`. No name is `item`, the whole ID's, or twice,
+ * and it is at most `maxItemIdTemplateLength` characters.
+ */
+export const itemIdTemplateOf = (
+  template: string
+): { names: string[]; separators: string[] } | string => {
+  if (template.length > maxItemIdTemplateLength) {
+    return `A shape of item ID is at most ${maxItemIdTemplateLength} characters`;
+  }
+  const pieces = template.split(/\{(?<name>[A-Za-z_]\w*)\}/u);
+  const names = pieces.filter((_, index) => index % 2 === 1);
+  const separators = pieces.slice(2, -1).filter((_, index) => index % 2 === 0);
+  if (
+    names.length === 0 ||
+    pieces[0] !== "" ||
+    pieces.at(-1) !== "" ||
+    !separators.every((separator) => itemIdSeparator.test(separator))
+  ) {
+    return `${template} isn't {name} parts joined by / or :`;
+  }
+  if (names.includes(contentItemParameter)) {
+    return `${template} names {${contentItemParameter}}, which is the whole ID`;
+  }
+  if (new Set(names).size !== names.length) {
+    return `${template} names a part twice`;
+  }
+  return { names, separators };
+};
+
+/**
+ * Why a sync of Brain items' item ID templates can't split its IDs, if
+ * they can't: each must be one (`itemIdTemplateOf`), at most
+ * `maxItemIdTemplates`, and no two may split the same ID, which they
+ * would with the same separators.
+ */
+export const itemIdTemplatesIssue = (
+  templates: readonly string[]
+): string | undefined => {
+  if (templates.length > maxItemIdTemplates) {
+    return `At most ${maxItemIdTemplates} shapes of item ID`;
+  }
+  const shapes = new Set<string>();
+  for (const template of templates) {
+    const parsed = itemIdTemplateOf(template);
+    if (typeof parsed === "string") {
+      return parsed;
+    }
+    const shape = JSON.stringify(parsed.separators);
+    if (shapes.has(shape)) {
+      return `${template} splits the same IDs as another shape`;
+    }
+    shapes.add(shape);
+  }
+  return undefined;
+};
+
+/** The names every one of `templates` gives an ID's parts. */
+export const itemIdPartNames = (templates: readonly string[]): string[] => [
+  ...new Set(
+    templates.flatMap((template) => {
+      const parsed = itemIdTemplateOf(template);
+      return typeof parsed === "string" ? [] : parsed.names;
+    })
+  ),
+];
+
+/**
+ * `id`'s parts by name, as the one of `templates` with its separators
+ * splits it, each a path segment; undefined where none splits it so.
+ */
+const itemPartsOf = (
+  templates: readonly string[],
+  id: string
+): Record<string, string> | undefined => {
+  for (const template of templates) {
+    const parsed = itemIdTemplateOf(template);
+    if (typeof parsed === "string") {
+      continue;
+    }
+    const values: string[] = [];
+    let rest = id;
+    for (const separator of parsed.separators) {
+      const at = rest.indexOf(separator);
+      // A part holds no separator character: it ends at the first.
+      if (at <= 0 || /[/:]/u.test(rest.slice(0, at))) {
+        break;
+      }
+      values.push(rest.slice(0, at));
+      rest = rest.slice(at + separator.length);
+    }
+    values.push(rest);
+    if (
+      values.length === parsed.names.length &&
+      values.every((value) => isPathSegment(value))
+    ) {
+      return Object.fromEntries(
+        parsed.names.map((name, index) => [name, values[index] ?? ""])
+      );
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The rows connect's egress binds a content read's routes to
+ * (`pathMatches`): one per ID it reads, its `{item}` and the parts its
+ * shape gives it (`content.itemId`), so a request takes the parts of one
+ * ID, never one part of each of two.
+ */
+export const contentRowsOf = (
+  templates: readonly string[],
+  ids: readonly string[]
+): Record<string, string>[] =>
+  ids.map((id) => ({
+    ...itemPartsOf(templates, id),
+    [contentItemParameter]: id,
+  }));
+
+/**
+ * Most bytes (UTF-8) of an event's cursor, and of a sync's checkpoint,
+ * which goes as its cursor: room for a serialised position. Opaque to
  * everyone but its connector, which reads it back on the next poll.
  */
 export const maxEventCursorBytes = 4 * 1024;
-
-/**
- * Most bytes of one event's `data`, as JSON: an event says what happened
- * and names the record, and a run reads the rest with its tools (SEP-3415
- * on payload minimality). Well inside the 64 Ki characters core takes of
- * an event's payload.
- */
-export const maxEventDataBytes = 16 * 1024;
-
-/**
- * Most events one poll answers: as many as core takes at once. A
- * connector with more says `hasMore` and answers the rest on the next.
- */
-export const maxPollEvents = 100;
-
-/** Longest event ID a poll answers, its record's version included. */
-export const maxEventIdLength = 512;
 
 const rfc3339DateTime =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;
@@ -381,45 +789,164 @@ const isValueAllowed = (
 };
 
 /**
- * Whether a URL's path (as `URL.pathname` gives it: dot segments resolved,
- * still percent-encoded) is one the template allows. A `{name}` segment
- * takes one non-empty value that decodes to plain text: no path of its own
+ * How a sync of Brain items' content routes are bound (`pathMatches`):
+ * each path parameter a request names is the place (bound by `values`),
+ * the route's free parameter, or one of `rows`, all together: the values
+ * of one row, never one from each of two. Each row is the `{item}` and
+ * parts of an ID a content read asks for (`contentRowsOf`).
+ */
+export interface JointBinding {
+  rows: readonly Readonly<Record<string, string>>[];
+  /**
+   * The parameter a route may name as its last segment, under parameters
+   * all bound to one row, taking any value (`ContentDeclaration.free`).
+   */
+  free?: string;
+}
+
+/**
+ * Why a content route can't name `free`, a sync's free parameter, if it
+ * can't: only once, as its last segment, a child of what its other
+ * parameters name, each `{item}` or one of `parts`, bound to an asked ID.
+ * Not beside the place alone, which would reach anything in it.
+ */
+export const freeRouteIssue = (
+  path: string,
+  free: string,
+  parts: readonly string[]
+): string | undefined => {
+  const parameters = pathParameters(path);
+  const others = parameters.filter((name) => name !== free);
+  if (others.length === parameters.length) {
+    return undefined;
+  }
+  if (
+    parameters.length - others.length > 1 ||
+    path.split("/").at(-1) !== `{${free}}`
+  ) {
+    return `names {${free}} other than once, as its last segment`;
+  }
+  if (
+    others.length === 0 ||
+    !others.every(
+      (name) => name === contentItemParameter || parts.includes(name)
+    )
+  ) {
+    return `names {${free}} under a parameter that isn't an item ID or its part`;
+  }
+  return undefined;
+};
+
+/**
+ * The decoded values a URL's path (as `URL.pathname` gives it: dot
+ * segments resolved, still percent-encoded) gives the template's
+ * parameters, if it is one the template allows. A `{name}` segment takes
+ * one non-empty value that decodes to plain text: no path of its own
  * (`..`, a slash), nothing a server could read as a delimiter, and no
- * percent sign to decode again. Where `values` names a parameter, its
- * value must decode to exactly that (the resource a capability names).
+ * percent sign to decode again. A name the template gives twice takes
+ * one value. Where `values` names a parameter, its value must decode to
+ * exactly that (the resource a capability names).
+ */
+const pathValues = (
+  template: string,
+  pathname: string,
+  values: Readonly<Record<string, string>>
+): Map<string, string> | undefined => {
+  const expected = template.split("/");
+  const actual = pathname.split("/");
+  if (expected.length !== actual.length) {
+    return undefined;
+  }
+  const given = new Map<string, string>();
+  for (const [index, segment] of expected.entries()) {
+    const part = actual[index] ?? "";
+    const parameter = parameterSegment.exec(segment);
+    if (parameter === null) {
+      if (part !== segment) {
+        return undefined;
+      }
+      continue;
+    }
+    const { prefix = "", name = "", suffix = "" } = parameter.groups ?? {};
+    if (
+      part.length < prefix.length + suffix.length ||
+      !part.startsWith(prefix) ||
+      !part.endsWith(suffix)
+    ) {
+      return undefined;
+    }
+    const decoded = decodedSegment(
+      part.slice(prefix.length, part.length - suffix.length)
+    );
+    const bound = Object.hasOwn(values, name) ? values[name] : undefined;
+    if (
+      decoded === undefined ||
+      !isValueAllowed(decoded, prefix, suffix) ||
+      (bound !== undefined && decoded !== bound) ||
+      (given.has(name) && given.get(name) !== decoded)
+    ) {
+      return undefined;
+    }
+    given.set(name, decoded);
+  }
+  return given;
+};
+
+/**
+ * Whether a URL's path is one the template allows (`pathValues`), its
+ * parameters bound to `values`, and, for a content route (`joint`), every
+ * other parameter bound to one of its rows, together, or its free
+ * parameter, last and under row-bound ones alone (the rule
+ * `freeRouteIssue` checks a declared route by, held here again for each
+ * request). A request naming two IDs' parts at once, each asked for, or a
+ * part of no ID asked for, is refused; so is every request where the free
+ * parameter is `{item}`, the place's or a row's.
  */
 export const pathMatches = (
   template: string,
   pathname: string,
-  values: Readonly<Record<string, string>> = {}
+  values: Readonly<Record<string, string>> = {},
+  joint?: JointBinding
 ): boolean => {
-  const expected = template.split("/");
-  const actual = pathname.split("/");
+  const given = pathValues(template, pathname, values);
+  if (given === undefined) {
+    return false;
+  }
+  if (joint === undefined) {
+    return true;
+  }
+  const { rows, free } = joint;
+  // A free parameter that is one a row or the place binds would let a
+  // request drop that binding: refused, whatever the request.
+  if (
+    free !== undefined &&
+    (free === contentItemParameter ||
+      Object.hasOwn(values, free) ||
+      rows.some((row) => Object.hasOwn(row, free)))
+  ) {
+    return false;
+  }
+  const bound = [...given].filter(
+    ([name]) => !Object.hasOwn(values, name) && name !== free
+  );
+  // `freeRouteIssue`'s rule: named once, last, under parameters that are
+  // all bound to a row, never beside the place.
+  if (
+    free !== undefined &&
+    given.has(free) &&
+    (bound.length === 0 ||
+      bound.length !== given.size - 1 ||
+      pathParameters(template).filter((name) => name === free).length !== 1 ||
+      template.split("/").at(-1) !== `{${free}}`)
+  ) {
+    return false;
+  }
   return (
-    expected.length === actual.length &&
-    expected.every((segment, index) => {
-      const given = actual[index] ?? "";
-      const parameter = parameterSegment.exec(segment);
-      if (parameter === null) {
-        return given === segment;
-      }
-      const { prefix = "", name = "", suffix = "" } = parameter.groups ?? {};
-      if (
-        given.length < prefix.length + suffix.length ||
-        !given.startsWith(prefix) ||
-        !given.endsWith(suffix)
-      ) {
-        return false;
-      }
-      const decoded = decodedSegment(
-        given.slice(prefix.length, given.length - suffix.length)
-      );
-      const bound = Object.hasOwn(values, name) ? values[name] : undefined;
-      return (
-        decoded !== undefined &&
-        isValueAllowed(decoded, prefix, suffix) &&
-        (bound === undefined || decoded === bound)
-      );
-    })
+    bound.length === 0 ||
+    rows.some((row) =>
+      bound.every(
+        ([name, value]) => Object.hasOwn(row, name) && row[name] === value
+      )
+    )
   );
 };

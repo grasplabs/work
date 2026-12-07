@@ -190,7 +190,8 @@ export const boardFiles = ({
     `{
             field: "stage",
             cell: (row) => stages[row.stage],
-            edit: async (row, stage) => await setStage({ id: row._id, stage }),
+            edit: async (row, stage) =>
+              await setStage({ id: row._id, stage }),
           }`,
   ];
   return {

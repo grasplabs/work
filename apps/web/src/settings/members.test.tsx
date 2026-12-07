@@ -74,14 +74,24 @@ const bo: RemovedPerson = {
 
 /**
  * The page, for an admin (or one of Grasp's staff, `staff`), with Ada a
- * user and Bo removed: every role core was asked to set.
+ * user and Bo removed: every role core was asked to set. Given `read`,
+ * the members come once it settles, and the page waits for them in its
+ * loading state.
  */
-const shown = async ({ staff = false } = {}): Promise<[string, Role][]> => {
+const shown = async ({
+  staff = false,
+  read,
+}: { staff?: boolean; read?: Promise<boolean> } = {}): Promise<
+  [string, Role][]
+> => {
   const set: [string, Role][] = [];
   let members = [me, ada];
   const known = {
     members: {
-      list: async () => await Promise.resolve(members),
+      list: async () => {
+        await read;
+        return members;
+      },
       invitations: async () => await Promise.resolve([]),
       guests: async () => await Promise.resolve([]),
       removed: async () => await Promise.resolve({ people: [bo], more: false }),
@@ -130,6 +140,9 @@ const shown = async ({ staff = false } = {}): Promise<[string, Role][]> => {
     routeTree: top.addChildren([shell.addChildren([page])]),
     history: createMemoryHistory({ initialEntries: ["/settings/members"] }),
     context: { core },
+    // Its loading state at once while a read is held, and gone as it comes.
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -140,7 +153,10 @@ const shown = async ({ staff = false } = {}): Promise<[string, Role][]> => {
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
+    const loading = router.load();
+    if (read === undefined) {
+      await loading;
+    }
   });
   await settled();
   return set;
@@ -171,6 +187,12 @@ const choose = async (role: string): Promise<void> => {
   ].find((each) => each.textContent.trim().startsWith(role));
   await press(option);
 };
+
+/** The button that says `text`. */
+const button = (text: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) => each.textContent.trim() === text
+  );
 
 /** The question open over the page, if any: its title. */
 const asked = (): string | undefined =>
@@ -234,22 +256,49 @@ describe("Settings › Members and roles", () => {
     );
   });
 
-  it("shows Grasp's staff the members and the people removed, and the way to erase them, as an admin sees them", async () => {
-    const seen = async (staff: boolean) => {
-      await shown({ staff });
-      const text = document.body.textContent;
-      const view = {
-        ada: text.includes("ada@acme.test"),
-        bo: text.includes("Bo"),
-        erases:
-          document.querySelector(
-            '[aria-label="Actions for Bo (bo@acme.test)"]'
-          ) !== null,
-      };
-      unmounted();
-      return view;
+  it("shows Invite while the people are read, not yet to be pressed, and opens its dialog once they are in", async () => {
+    const { promise: read, resolve } = Promise.withResolvers<boolean>();
+    await shown({ read });
+    const waiting = {
+      busy: document.querySelector('[aria-busy="true"]') !== null,
+      invite: button("Invite")?.disabled,
     };
 
+    resolve(true);
+    await settled();
+    const loaded = {
+      busy: document.querySelector('[aria-busy="true"]') !== null,
+      invite: button("Invite")?.disabled,
+    };
+    await press(button("Invite"));
+
+    expect({
+      waiting,
+      loaded,
+      dialog: document.querySelector('[role="dialog"] h2')?.textContent,
+    }).toStrictEqual({
+      waiting: { busy: true, invite: true },
+      loaded: { busy: false, invite: false },
+      dialog: "Invite people",
+    });
+  });
+
+  const seen = async (staff: boolean) => {
+    await shown({ staff });
+    const text = document.body.textContent;
+    const view = {
+      ada: text.includes("ada@acme.test"),
+      bo: text.includes("Bo"),
+      erases:
+        document.querySelector(
+          '[aria-label="Actions for Bo (bo@acme.test)"]'
+        ) !== null,
+    };
+    unmounted();
+    return view;
+  };
+
+  it("shows Grasp's staff the members and the people removed, and the way to erase them, as an admin sees them", async () => {
     expect({ admin: await seen(false), staff: await seen(true) }).toStrictEqual(
       {
         admin: { ada: true, bo: true, erases: true },

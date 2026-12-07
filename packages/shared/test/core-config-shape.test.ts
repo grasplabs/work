@@ -40,6 +40,13 @@ const shapes: Readonly<Record<number, string>> = {
   // `SIGN_IN.staff` flat, `{ hostedDomain, clientId }`, the window gone:
   // a core before parses no staff config without its `role` and times.
   2: "0202ee4600db5830301ba5fcda8985b662f19e291bc139dcaeb873ffd27ff97e",
+  // The same structure, the relay refine narrowed: the platform's domain
+  // moved to joingrasp.app, whose relay and deployment origins a core
+  // before refuses (`relayedClientOf`).
+  3: "0202ee4600db5830301ba5fcda8985b662f19e291bc139dcaeb873ffd27ff97e",
+  // The same structure; every core is given `APPS_ORIGIN`, without which a
+  // core of this shape opens no App, and an admin before writes none.
+  4: "0202ee4600db5830301ba5fcda8985b662f19e291bc139dcaeb873ffd27ff97e",
 };
 
 describe("the shape of the config a core must parse to let people in", () => {

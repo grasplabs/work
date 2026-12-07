@@ -1,4 +1,5 @@
 import { auditRejectReasons } from "@grasp-os/shared/audit";
+import { connectorVersionStatuses } from "@grasp-os/shared/connect";
 /**
  * Connect D1 schema: the connection registry, OAuth and Composio flows under
  * way, the connections' sealed tokens, the stored answers of side effects, the side
@@ -22,7 +23,10 @@ const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 /**
  * A read of an account's groups under way (reader-groups.ts): when it
  * started, the account and the address it reads for, the groups found so
- * far, the members still to ask, and the next page of the first of them.
+ * far, the members still to ask, and the next page of the first of them;
+ * and how many of its turns in a row its vendor rate limited
+ * (`throttled`), and when it is due again after the last of them
+ * (`retryAt`, epoch milliseconds; null when it isn't waiting).
  */
 export interface ReaderGroupsReading {
   startedAt: number;
@@ -31,6 +35,8 @@ export interface ReaderGroupsReading {
   found: string[];
   pending: string[];
   page: string | null;
+  throttled: number;
+  retryAt: number | null;
 }
 
 /**
@@ -121,7 +127,8 @@ export const connections = sqliteTable(
     /**
      * When a turn of a read of the account's groups was last taken, whole
      * or not: one is due again only once the connection's access token was
-     * minted after it, or while a read is under way (reader-groups.ts).
+     * minted after it, or while a read is under way and not waiting out
+     * its vendor's rate limit (reader-groups.ts).
      */
     readerGroupsTriedAt: timestamp("reader_groups_tried_at"),
     /**
@@ -206,6 +213,11 @@ export const connections = sqliteTable(
     toolListReadAt: timestamp("tool_list_read_at"),
     toolListFreshUntil: timestamp("tool_list_fresh_until"),
     /**
+     * The MCP protocol version the server answered that read in, which
+     * its calls speak alone: a list kept without one is stale.
+     */
+    toolListProtocolVersion: text("tool_list_protocol_version"),
+    /**
      * When connect last started reading that list after an answer, as it
      * does for a stale one, whether the read worked or not: the next such
      * read waits a while (mcp-connectors.ts `refreshLater`). Null until
@@ -240,45 +252,127 @@ export const connections = sqliteTable(
 );
 
 /**
- * A connector's version (GRA-2325): its source, the one ES module core
- * built from it (the compiler's `connector` target), and the manifest
- * connect read by loading that module in an isolate of its own, never one
- * it was handed. `id` names the build as `nativeRelease` names a
- * release's: `name+<hash>`, the hash the first 16 hex digits of its code's
- * SHA-256.
+ * A connector's version: the one ES module core built for it (the
+ * compiler's `connector` target), and the manifest connect read by loading
+ * that module in an isolate of its own that reaches nothing, never one it
+ * was handed. `id` names the build as `nativeRelease` names a release's:
+ * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
+ * Never changed once written: migration 0056's triggers refuse an update
+ * of its code, manifest, hash, connector or number, a second row of its ID
+ * or of a client version's number (an `INSERT OR REPLACE` too), a client
+ * version written as anything but proposed, and deleting a client's
+ * version. Its triggers and `client_connectors`' keep each other's rules
+ * too (a live version stays approved): a rebuild of either table drops
+ * the triggers on it, and the migration that rebuilds it creates them
+ * again.
  *
- * A connector made from a URL has one version, which the platform
- * generated (`provenance`): its source is exactly `mcpConnectorSource` of
- * its manifest's own fields, which connect checks as it writes the row
- * (src/mcp-connectors.ts `addConnector`), so no source a person or an
- * agent wrote is ever kept here until GRA-1378 approves one.
+ * A connector made from a URL (GRA-2325) has one version, which the
+ * platform generated (`provenance`), with no number or status: its source
+ * is exactly `mcpConnectorSource` of its manifest's own fields, which
+ * connect checks as it writes the row (src/mcp-connectors.ts
+ * `addConnector`), and its admin added it in one act.
  *
- * What connect checks is the source and the manifest it read from the
- * code. It does not check that the code was built from the source: it
- * takes the code as core sent it, and loads it only to read its manifest,
- * in an isolate that reaches nothing. Anything that later runs stored
- * code (GRA-1378) must first build it again from its source, or check it
- * against it.
+ * A client's connector (`client_connectors`, GRA-2455) has a version for
+ * each its builders proposed, numbered from 1 per connector, with the
+ * SHA-256 of its code, which connect computed, and no source: the draft in
+ * core keeps that. What an admin approves is what the code declares, the
+ * manifest kept here, and the only manifest its tools and its egress are
+ * ever held to: its code is never asked for it again. Approving one makes
+ * it its connector's live version (`client_connectors.live_version`),
+ * which is not stored here. Its status says only what an admin decided
+ * last: `proposed`, waiting and never approved; `approved`, approved, last
+ * by `approved_by` (superseded is approved and not live); `withdrawn`, not
+ * live and not waiting for approval, which an admin may still approve
+ * again. Whether it runs is the live pointer alone.
  */
 export const connectorVersions = sqliteTable(
   "connector_versions",
   {
     id: text().primaryKey(),
     connector: text().notNull(),
-    source: text().notNull(),
+    /** A URL-made connector's generated source; none for a client's. */
+    source: text(),
     code: text().notNull(),
     /** The manifest its code makes, as connect read and checked it. */
     manifest: text({ mode: "json" }).$type<unknown>().notNull(),
-    /** What built it: generated by the platform from a URL, by which compiler. */
+    /** What built it, from what, with which compiler. */
     provenance: text({ mode: "json" })
-      .$type<{ generatedBy: "platform"; from: "url"; compiler: string }>()
+      .$type<
+        | { generatedBy: "platform"; from: "url"; compiler: string }
+        | { from: "client"; compiler: string }
+      >()
       .notNull(),
-    /** The admin whose URL it was generated from. */
+    /** A client version's number among its connector's, from 1. */
+    number: integer(),
+    /** A client version's state; null for a URL-made connector's. */
+    status: text({ enum: connectorVersionStatuses }),
+    /** A client version's code's SHA-256, in hex, as connect computed it. */
+    codeSha256: text("code_sha256"),
+    /** The admin who approved it, and when: kept once it is withdrawn. */
+    approvedBy: text("approved_by"),
+    approvedAt: timestamp("approved_at"),
+    /** The admin whose URL it was generated from, or who proposed it. */
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (table) => [index("connector_versions_connector_idx").on(table.connector)]
+  // The CHECKs name bare columns, as SQLite reads them in the table's own
+  // definition: drizzle-kit copies them into a rebuild as written.
+  (table) => [
+    // A client version has a number, a status and a hash and no source;
+    // a URL-made one, a source and none of those.
+    check(
+      "connector_versions_kind_check",
+      sql`(number IS NULL) = (status IS NULL) AND (number IS NULL) = (code_sha256 IS NULL) AND (number IS NULL) = (source IS NOT NULL)`
+    ),
+    // A client version's status is one of its three.
+    check(
+      "connector_versions_status_check",
+      sql`status IN ('proposed', 'approved', 'withdrawn')`
+    ),
+    // An approved version names who approved it; a proposed one, nobody.
+    check(
+      "connector_versions_approval_check",
+      sql`(approved_by IS NULL) = (approved_at IS NULL) AND CASE status WHEN 'approved' THEN approved_by IS NOT NULL WHEN 'proposed' THEN approved_by IS NULL ELSE 1 END`
+    ),
+    // A connector's versions, and the next number taken in the insert
+    // itself: two proposals at once can't take the same one.
+    uniqueIndex("connector_versions_number_idx").on(
+      table.connector,
+      table.number
+    ),
+  ]
 );
+
+/**
+ * A connector a client builds in Grasp (GRA-1378), by the ID core made
+ * for its draft (`clientConnectorIdSchema`), written as its first version
+ * is proposed. Its title is its versions' manifests', never kept here; who
+ * made it and when are its first version's. Migration 0056's triggers
+ * write it once, with no live version at revision 0 (no second row of its
+ * ID, an `INSERT OR REPLACE` too), never change its ID or delete it, and
+ * move its live pointer only as its revision moves, by one: by an
+ * approval or a withdrawal, each audited. Its triggers and
+ * `connector_versions`' keep each other's rules too (a live version stays
+ * approved): a rebuild of either table drops the triggers on it, and the
+ * migration that rebuilds it creates them again.
+ */
+export const clientConnectors = sqliteTable("client_connectors", {
+  id: text().primaryKey(),
+  /**
+   * The version an admin approved last, which its connections will run
+   * (GRA-1378's later issues); none until one is approved, and none again
+   * once the live one is withdrawn. Only ever an approved version of this
+   * connector: migration 0056's triggers refuse a pointer to any other,
+   * and a status other than approved for the version it points to.
+   */
+  liveVersion: text("live_version").references(() => connectorVersions.id),
+  /**
+   * How many approvals and withdrawals it has had. An act names the
+   * revision its page showed, and is made only at that one: one the
+   * connector moved on from since is stale.
+   */
+  revision: integer().notNull().default(0),
+});
 
 /**
  * A connector's state: how connect signs in to its server, learned there,
@@ -393,7 +487,9 @@ export const suiteBlockedTools = sqliteTable(
  * (only for a tool that only reads) or `write` (held for its person as a
  * change). One row per connection and tool, set by an admin for a shared
  * connection and by its owner for a personal one (src/tool-choices.ts). A
- * tool with no row is refused, as one set to `never` is. Composio's own
+ * tool with no row is refused, as one set to `never` is. A connector's
+ * tool's row goes with the first read of its list kept that doesn't hold
+ * it (src/mcp-connectors.ts `currentList`). Composio's own
  * choices stay in `connections.tools` until GRA-2329 deletes them.
  */
 export const connectionToolChoices = sqliteTable(
@@ -971,10 +1067,18 @@ export const callChanges = sqliteTable(
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
  * first read sets it. Reading is due at `poll_at`; `failures` counts reads
- * that failed in a row, each waiting longer. `read_at` is when the last
- * read that reached the end of what the provider had began (one that
+ * that failed in a row, each waiting longer, back to none with each read
+ * kept. `failing_told_at` is when the audit log was told the source is
+ * failing (`connection.events.failed` or `refused`, at `failedLimit`
+ * failures in a row), until the stretch of failing ends: a read kept, or
+ * for a sync's source, a page kept that ends a listing or isn't one of
+ * its (src/events.ts `toldKept`), so a listing read again from the start
+ * up to a page that keeps failing tells it once. `read_at` is when the
+ * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
- * last lost its cursor, until it has one again. `dropping_since` is when
+ * last lost its cursor, until it has one again; for a sync's source, when
+ * it last lost its place, until the listing it then reads from the start
+ * finishes (src/declared-syncs.ts). `dropping_since` is when
  * its polls began leaving out records that don't fit its event, until a
  * poll keeps what it reads with none left out: the owners of its triggers
  * are told once each time it is set, as they listen (core's
@@ -996,6 +1100,7 @@ export const eventSources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
+    failingToldAt: timestamp("failing_told_at"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

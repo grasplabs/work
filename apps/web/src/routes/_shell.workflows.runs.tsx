@@ -6,15 +6,18 @@ import type {
   RunsPage,
 } from "@grasp-os/shared/workflows";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { Badge } from "@grasp-os/ui/components/badge";
+import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
   Select,
   SelectContent,
+  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -38,6 +41,7 @@ import {
   readWorkflowNames,
 } from "../workflows/reads.ts";
 import { runFiguresOf } from "../workflows/run-figures.ts";
+import { runToneOf } from "../workflows/run-status.ts";
 import { RunsLog } from "../workflows/runs.tsx";
 import { TodayLanes } from "../workflows/today-lanes.tsx";
 import type { LaneProcesses } from "../workflows/today-lanes.tsx";
@@ -50,10 +54,18 @@ import type { LaneProcesses } from "../workflows/today-lanes.tsx";
 const styles = stylex.create({
   // A filter: what it filters, then the choice.
   filter: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  // "Status is" on one line before its choice.
-  filterLabel: { whiteSpace: "nowrap" },
+  // "Status is" on one line before its choice, never squeezed under it.
+  filterLabel: { whiteSpace: "nowrap", flexShrink: 0 },
   filters: { display: "flex", flexWrap: "wrap", gap: space["2"] },
   log: { display: "grid", gap: space["4"] },
+  // An option in the filter's list: its status's dot, then its words.
+  option: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  // The dot's place, kept empty for All so every option's words line up.
+  optionMark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    width: size.severityDot,
+  },
 });
 
 /** What the filter says each status is, in words. */
@@ -63,6 +75,34 @@ const filterLabels: Readonly<Record<RunFilterStatus, MessageDescriptor>> = {
   failed: msg`Failed`,
   done: msg`Done`,
 };
+
+/** Each status's dot in the filter's list, in the tone a run of it has everywhere. */
+const filterTones: Readonly<Record<RunFilterStatus, BadgeVariant>> = {
+  waiting: runToneOf("waiting"),
+  running: runToneOf("running"),
+  failed: runToneOf("failed"),
+  done: runToneOf("completed"),
+};
+
+/**
+ * An option in the status filter's list: the dot a run of that status
+ * has everywhere (none for All, its place kept), then its words. The words
+ * say it, so the dot is not read out.
+ */
+const FilterOption = ({
+  tone,
+  words,
+}: {
+  tone?: BadgeVariant;
+  words: string;
+}) => (
+  <span {...stylex.props(styles.option)}>
+    <span aria-hidden="true" {...stylex.props(styles.optionMark)}>
+      {tone === undefined ? null : <Badge dot variant={tone} />}
+    </span>
+    {words}
+  </span>
+);
 
 /** The value of a filter that filters nothing. */
 const all = "all";
@@ -76,13 +116,11 @@ const StatusFilter = () => {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/workflows/runs" });
   const label = t`Status`;
-  const items = [
-    { value: all, label: t`All` },
-    ...runFilterStatuses.map((status) => ({
-      value: status,
-      label: i18n._(filterLabels[status]),
-    })),
-  ];
+  const statuses = runFilterStatuses.map((status) => ({
+    value: status,
+    label: i18n._(filterLabels[status]),
+  }));
+  const items = [{ value: all, label: t`All` }, ...statuses];
   return (
     <div {...stylex.props(styles.filters)}>
       <span {...stylex.props(styles.filter)}>
@@ -105,7 +143,16 @@ const StatusFilter = () => {
           <SelectTrigger aria-label={label} size="sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent />
+          <SelectContent>
+            <SelectItem label={t`All`} value={all}>
+              <FilterOption words={t`All`} />
+            </SelectItem>
+            {statuses.map(({ value, label: words }) => (
+              <SelectItem key={value} label={words} value={value}>
+                <FilterOption tone={filterTones[value]} words={words} />
+              </SelectItem>
+            ))}
+          </SelectContent>
         </Select>
       </span>
     </div>
@@ -143,17 +190,18 @@ const Figures = ({
   ) : null;
 };
 
-/** Reads the runs `filter` lets through. */
-const readRuns = async (
+/**
+ * Reads the runs `filter` lets through. Not async: the loader hands on
+ * `loadFromCore`'s own promise, which a read ahead keeps only while it
+ * loaded (navigation.ts).
+ */
+// oxlint-disable-next-line typescript/promise-function-async -- see above
+const readRuns = (
   core: CoreConnection,
   filter: RunFilter,
   left?: AbortSignal
 ): Promise<Loaded<RunsPage>> =>
-  await loadFromCore(
-    core,
-    async (session) => await listRuns(session, filter),
-    left
-  );
+  loadFromCore(core, async (session) => await listRuns(session, filter), left);
 
 /** The run filter `search` sets: what the log reads. */
 const filterOf = ({ status }: RunsSearch): RunFilter =>

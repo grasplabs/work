@@ -2,6 +2,7 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { ResourceBindingsReview } from "@grasp-os/shared/resource-bindings";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { Button } from "@grasp-os/ui/components/button";
@@ -125,6 +126,29 @@ const fakeCore = (role: ViewedApp["role"]) => {
         await Promise.resolve([billing]),
       catalog: async () => await Promise.resolve({ entries: [] }),
     },
+    // Its current version declares `ai`, bound to nothing yet.
+    resourceBindings: {
+      review: async (): Promise<ResourceBindingsReview> =>
+        await Promise.resolve({
+          app: app.id,
+          version: 1,
+          resources: [
+            {
+              alias: "ai",
+              kind: "model",
+              contract: null,
+              actions: [],
+              operations: [],
+              maxOutputTokens: 200,
+              state: "unbound",
+              binding: null,
+              choices: null,
+            },
+          ],
+          undeclared: [],
+          truncated: false,
+        }),
+    },
   };
 };
 
@@ -161,15 +185,17 @@ const opened = async (
   section?: AppSettingsSection,
   role: Identity["role"] = "user"
 ) => {
-  const { apps, permissions, connections } = fake;
+  const { apps, permissions, connections, resourceBindings } = fake;
   const core = {
     withSession: async <T,>(
       action: (session: {
         apps: typeof apps;
         permissions: typeof permissions;
         connections: typeof connections;
+        resourceBindings: typeof resourceBindings;
       }) => Promise<T>
-    ): Promise<T> => await action({ apps, permissions, connections }),
+    ): Promise<T> =>
+      await action({ apps, permissions, connections, resourceBindings }),
     // A section that didn't load reads again once core is back: never, here.
     connected: false,
     onConnected: () => () => {},
@@ -493,11 +519,32 @@ describe(AppSettings, () => {
   it("lists a connection the App uses among its connections in use, though no catalog entry lists it", async () => {
     await opened(fakeCore("builder"), "workspace", "connections", "builder");
 
-    const used = document.querySelector('[aria-labelledby="app-used"]');
+    const used = document.querySelector(
+      '[aria-label="Connected accounts in use"]'
+    );
     expect({
       listed: used?.textContent.includes("Billing tracker"),
       none: used?.textContent.includes("doesn't use a connection yet"),
     }).toStrictEqual({ listed: true, none: false });
+  });
+
+  it("offers a builder to save the App's version as a blueprint in General, and lists what it declares under Connections", async () => {
+    await opened(fakeCore("builder"), "page", "general", "builder");
+    const general = button("Save as blueprint") !== undefined;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await opened(fakeCore("builder"), "page", "connections", "builder");
+    const resources = document.querySelector('[aria-label="Resources"]');
+
+    expect({
+      general,
+      resources: resources?.textContent.includes(
+        "The App can't use this until an admin connects it."
+      ),
+      ai: resources?.querySelector("h4")?.textContent,
+    }).toStrictEqual({ general: true, resources: true, ai: "ai" });
   });
 
   it("keeps what General showed, and what is typed in it, when a re-read can't reach core", async () => {

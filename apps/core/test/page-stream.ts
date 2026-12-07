@@ -251,8 +251,8 @@ export const apiOf = (release: Release) => ({
 });
 
 /** A progress callback that only takes snapshots in. */
-export const ignoreProgress = (progress: unknown): void => {
-  void progress;
+export const ignoreProgress = (_progress: unknown): void => {
+  // Each snapshot taken in, and let go.
 };
 
 export type Person = Awaited<ReturnType<typeof personApi>>;
@@ -279,8 +279,18 @@ export const openedApp = async (
     admin,
     builderApi: builder,
     builderId: builder.userId,
-    builder: { lease, cookie: builder.session, person: builder.userId },
-    other: { lease: adminLease, cookie: admin.session, person: admin.userId },
+    builder: {
+      lease,
+      cookie: builder.session,
+      person: builder.userId,
+      pages: builder.api.pages,
+    },
+    other: {
+      lease: adminLease,
+      cookie: admin.session,
+      person: admin.userId,
+      pages: admin.api.pages,
+    },
   };
 };
 
@@ -291,6 +301,8 @@ export interface Seat {
   readonly cookie: string;
   /** Who the frame is for, as the page names them (`pagePersonHeader`). */
   readonly person: string;
+  /** The person's connection's pages, which the page's calls go over. */
+  readonly pages: Person["api"]["pages"];
 }
 
 export const post = async (
@@ -319,11 +331,14 @@ export const refusal = async (response: Response): Promise<Error> => {
 
 /**
  * What the page does for a page (apps/web's page-host.ts and
- * page-stream.ts): calls through core's routes, frames read as lines
+ * page-stream.ts): calls over the page's connection, streams through
+ * core's routes, frames read as lines
  * and handed on, `{ type: "closed" }` once the connection ends without a
  * result. `cut()` drops the connection after the next progress frame.
  */
 export const pageTransport = (app: string, seat: Seat) => {
+  // The frame's one way to its App, as the page holds it.
+  let pageFrame: ReturnType<Seat["pages"]["frame"]> | undefined;
   let cutting = false;
   let refusingAttaches = 0;
   const opened: string[] = [];
@@ -334,11 +349,8 @@ export const pageTransport = (app: string, seat: Seat) => {
       throw new Error("Nothing here follows a query.");
     },
     call: async (request) => {
-      const response = await post(app, seat, "", request);
-      if (!response.ok) {
-        throw await refusal(response);
-      }
-      return await response.json();
+      pageFrame ??= seat.pages.frame(app, seat.lease);
+      return await pageFrame.call(request);
     },
     stream: async (what, request, onFrame): Promise<StreamLink> => {
       opened.push(what);

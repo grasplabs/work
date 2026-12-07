@@ -3,6 +3,7 @@ import {
   actionShowsSchema,
   appProviderSchema,
   catalogGroups,
+  clientConnectorIdSchema,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
   connectorUrlMaxLength,
@@ -19,7 +20,13 @@ import { isBatchSegment } from "../common/value-formats.ts";
 import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
+  connectorIsolateRequests,
+  contentItemParameter,
+  freeRouteIssue,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   droppedEventsMetaKey,
+  droppedIdsMetaKey,
   httpMethods,
   isEventTimestamp,
   maxEventCursorBytes,
@@ -27,10 +34,14 @@ import {
   maxEventIdLength,
   maxPollEvents,
   maxProvenanceItems,
+  ownRouteProblem,
   parameterSegment,
+  pathParameters,
   readAs,
+  routesOverlap,
   utf8Bytes,
 } from "./protocol.ts";
+import type { syncModes } from "./protocol.ts";
 import { endpointHost, signInSchema } from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
 
@@ -145,6 +156,16 @@ export const routeSchema = z
     "Only a GET may follow a redirect"
   );
 export type Route = z.infer<typeof routeSchema>;
+
+/**
+ * A route that only reads, a GET or a HEAD: what a content read sends by
+ * its own routes, which connect's egress binds to the items it reads
+ * (its `joint`). Its one-write rule counts no request of them.
+ */
+export const readRouteSchema = routeSchema.refine(
+  ({ method }) => method === "GET" || method === "HEAD",
+  "A content read's own routes are GETs and HEADs"
+);
 
 /** Most requests one action may declare. */
 const maxRoutes = 32;
@@ -297,20 +318,28 @@ const maxHosts = 16;
 /**
  * A connector's name: its package's, and its app's slug; or the ID of
  * one made from a URL, which the source generated for it names it by
- * (`urlConnectorIdSchema`). A release's connector never takes that form
+ * (`urlConnectorIdSchema`), or of one a client built in Grasp
+ * (`clientConnectorIdSchema`). A release's connector takes neither form
  * (connect's build.ts).
  */
 export const connectorNameSchema = z.union([
   z.string().regex(/^[a-z][a-z0-9-]{0,62}$/u),
   urlConnectorIdSchema,
+  clientConnectorIdSchema,
 ]);
 
-/** A sync's name, as core asks for it: `drive`, `mail`, `calendar`. */
+/**
+ * A native sync's name, as core asks for it: `drive`, `mail`,
+ * `calendar`. The native syncs (sync.ts) go with GRA-2311, and this with
+ * them; a declared sync is named as an event is (`eventNameSchema`).
+ */
 export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
 
 /**
- * A sync (sync.ts), as the manifest declares it: the kind of item it
- * reads, and the only requests it may send, all reads.
+ * A native sync (sync.ts), as the manifest declares it: the kind of item
+ * it reads, and the only requests it may send, all reads. GRA-2311
+ * removes it with the native syncs; a declared sync is an event's
+ * (`eventManifestSchema`, `sync: true`).
  */
 export const syncManifestSchema = z.strictObject({
   kind: syncItemKindSchema,
@@ -341,21 +370,14 @@ export const syncManifestSchema = z.strictObject({
 });
 export type SyncManifest = z.infer<typeof syncManifestSchema>;
 
-/**
- * Requests a connector's isolate may send per call, every one through
- * connect's egress: the limit connect loads each isolate with
- * (connect's connector-isolate.ts).
- */
-export const connectorIsolateRequests = 50;
-
-/** What connect asks a connector for its sync's places. */
+/** What connect asks a connector for a native sync's places. GRA-2311 removes it. */
 export const syncPlacesParamsSchema = z.strictObject({
   name: syncNameSchema,
   /** Where a listing too long for one read goes on; null from the start. */
   cursor: syncCursorSchema.nullable(),
 });
 
-/** What connect asks a connector's sync for. */
+/** What connect asks a connector's native sync for. GRA-2311 removes it. */
 export const syncParamsSchema = z.strictObject({
   name: syncNameSchema,
   /** `own`, the connection's own account, or a picked place. */
@@ -386,37 +408,9 @@ export const eventNameSchema = z
   .refine((name) => !(name in Object.prototype), "Not an event's name");
 
 /**
- * An event a connector declares (MCP's Events extension, SEP-3415), as
- * connect decides by it: what it says happened, the connector's read-only
- * action (tool) whose permission carries it, and its arguments and data
- * as JSON Schemas, data only. Only whoever may run that action hears the
- * event, as they could read what it says with it; a poll of it reaches
- * exactly the action's routes, and the connection's credential goes only
- * where a call of the action's would (`credentialHosts`). `input` names
- * its arguments (filters), among which the action's resource, if it has
- * one, so a permission held to one resource is held to it in a poll too.
- */
-export const eventManifestSchema = z.strictObject({
-  description: z.string().min(1),
-  action: permissionActionSchema,
-  input: z.array(z.string().min(1).max(128)).max(128),
-  contract: z
-    .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
-    .refine(
-      ({ input, payload }) =>
-        [input, payload].every(
-          (schema) => schema.type === "object" && isClosed(schema)
-        ),
-      // As the event's definition is refused (event.ts): checked again here
-      // for a manifest connect takes, however it was made.
-      "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
-    ),
-});
-export type EventManifest = z.infer<typeof eventManifestSchema>;
-
-/**
  * Whether a JSON Schema of an object requires `property` as a string, as
- * a read action's resource must be in an event's arguments.
+ * a read action's resource must be in an event's arguments, and a sync's
+ * record has its `id`.
  */
 const requiresText = (
   schema: Readonly<Record<string, unknown>>,
@@ -433,6 +427,175 @@ const requiresText = (
     declared.type === "string"
   );
 };
+
+/**
+ * How a declared sync's places are found, each read as a source of its
+ * own (event.ts `SyncDeclaration.places`, `choices`): `listed`, places of
+ * the connection's own account the sync lists itself (a mailbox's
+ * folders); `picked`, places of a shared connection an admin picks from
+ * those it offers (shared drives, document libraries). Its `routes` are
+ * the only requests a listing sends: reads, GETs and HEADs following no
+ * redirect, never one that delivers to people. Nothing binds their path
+ * parameters, so each takes any one segment; the connector's own checks
+ * keep them off every request its sync reads a place with.
+ */
+export const placesManifestSchema = z
+  .strictObject({
+    kind: z.enum(["listed", "picked"]),
+    routes: z.array(routeSchema).min(1).max(maxRoutes),
+  })
+  .refine(
+    ({ routes }) =>
+      routes.every(
+        ({ method, redirects }) =>
+          (method === "GET" || method === "HEAD") && redirects === undefined
+      ),
+    "A listing of places only reads: its routes are GETs and HEADs, following no redirect"
+  )
+  .refine(
+    ({ routes }) => !routes.some(({ path }) => isDeliveringPath(path)),
+    "A sync runs on its own, so its listing's routes may not deliver to people"
+  );
+export type PlacesManifest = z.infer<typeof placesManifestSchema>;
+
+/**
+ * An event a connector declares (MCP's Events extension, SEP-3415), as
+ * connect decides by it: what it says happened, the connector's read-only
+ * action (tool) whose permission carries it, and its arguments and data
+ * as JSON Schemas, data only. Only whoever may run that action hears the
+ * event, as they could read what it says with it; a poll of it reaches
+ * exactly the action's routes, and the connection's credential goes only
+ * where a call of the action's would (`credentialHosts`). `input` names
+ * its arguments (filters), among which the action's resource, if it has
+ * one, so a permission held to one resource is held to it in a poll too.
+ *
+ * A sync (`sync: true`) is declared and decided by alike: its argument is
+ * at most its place, the action's resource, and its payload is what each
+ * record it reads is, which names the record by its required string `id`.
+ * It may declare reads of its own (`routes`), GETs and HEADs on the
+ * connector's hosts, naming no path parameter but the action's resource
+ * (`ownRouteProblem`): a poll reaches the action's routes and those, and
+ * its permission is still its action's. Where a route of the action names
+ * its resource in the path, each names it too, so connect's egress holds
+ * them to the place as it holds the action's. Where every route of the
+ * action leaves it out (Google Drive takes a shared drive in the query),
+ * one that leaves it out stays on the action's hosts, and the egress ties
+ * it to neither the place nor the action's paths: the sync's own code
+ * holds it to the place, and this manifest is what whoever reviews or
+ * approves the connector relies on. Where the action has no resource,
+ * they name no parameter, and nothing ties them to what the action reads:
+ * they are any reads on the connector's hosts that this manifest shows
+ * whoever reviews or approves the connector. A sync with a
+ * place may say how its places are found (`places`), each then read as a
+ * source of its own.
+ */
+export const eventManifestSchema = z
+  .strictObject({
+    description: z.string().min(1),
+    action: permissionActionSchema,
+    input: z.array(z.string().min(1).max(128)).max(128),
+    contract: z
+      .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
+      .refine(
+        ({ input, payload }) =>
+          [input, payload].every(
+            (schema) => schema.type === "object" && isClosed(schema)
+          ),
+        // As the event's definition is refused (event.ts): checked again here
+        // for a manifest connect takes, however it was made.
+        "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
+      ),
+    sync: z.literal(true).optional(),
+    routes: z.array(routeSchema).max(maxRoutes).optional(),
+    /**
+     * A sync's records are the Brain's items (event.ts `brainItem`): who
+     * may read each is the connector's word, so only a release's
+     * connector carries them (`connectorManifestSchema`).
+     */
+    record: z.literal("brainItem").optional(),
+    /**
+     * A sync of Brain items answers its records' content
+     * (`syncContentMethod`), sending its read action's routes, its own,
+     * and these: GETs and HEADs, a GET maybe following a redirect, each
+     * naming no path parameter but `{item}` and an ID's parts, which
+     * connect's egress holds together to one ID asked for, the action's
+     * resource, and its free parameter, last, under bound ones.
+     */
+    content: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .max(maxRoutes)
+          .refine(
+            (routes) =>
+              routes.every(
+                ({ method, path }) =>
+                  (method === "GET" || method === "HEAD") &&
+                  !isDeliveringPath(path)
+              ),
+            "Content only reads: its routes are GETs and HEADs, delivering to nobody"
+          ),
+        /** The shapes its item IDs come in (event.ts `ContentDeclaration`). */
+        itemId: z
+          .array(z.string().min(1).max(256))
+          .min(1)
+          .optional()
+          .superRefine((templates, context) => {
+            const issue = itemIdTemplatesIssue(templates ?? []);
+            if (issue !== undefined) {
+              context.addIssue({ code: "custom", message: issue });
+            }
+          }),
+        /** Its free parameter (event.ts `ContentDeclaration`). */
+        free: z
+          .string()
+          .regex(/^[A-Za-z_]\w*$/u)
+          .optional(),
+      })
+      .optional(),
+    places: placesManifestSchema.optional(),
+  })
+  .refine(
+    ({ sync, record }) => record === undefined || sync === true,
+    "Only a sync carries Brain items"
+  )
+  .refine(
+    ({ record, content }) => content === undefined || record === "brainItem",
+    "Only a sync of Brain items answers content"
+  )
+  .refine(
+    ({ sync, places }) => places === undefined || sync === true,
+    "Only a sync lists places"
+  )
+  .refine(
+    ({ sync, contract }) =>
+      sync !== true || requiresText(contract.payload, "id"),
+    "A sync's record has a required string `id`"
+  )
+  .refine(
+    ({ sync, routes }) => routes === undefined || sync === true,
+    "Only a sync declares routes of its own: an event reads its action's"
+  )
+  .refine(
+    ({ routes = [] }) =>
+      routes.every(
+        ({ method, redirects }) =>
+          (method === "GET" || method === "HEAD") && redirects === undefined
+      ),
+    "A sync only reads: its own routes are GETs and HEADs, following no redirect"
+  )
+  .refine(
+    ({ routes = [] }) => !routes.some(({ path }) => isDeliveringPath(path)),
+    // As a native sync's (`syncManifestSchema`): it runs on its own.
+    "A sync runs on its own, so its routes may not deliver to people"
+  );
+export type EventManifest = z.infer<typeof eventManifestSchema>;
+
+/** Whether any of `events` is a sync of Brain items. */
+const carriesBrainItems = (
+  events: Readonly<Record<string, EventManifest>>
+): boolean =>
+  Object.values(events).some(({ record }) => record === "brainItem");
 
 /** An event's cursor, opaque: at most `maxEventCursorBytes`. */
 const eventCursorSchema = z
@@ -499,6 +662,135 @@ export const eventPollResultSchema = z
     `At most ${maxPollEvents} events, those left out with those kept`
   );
 export type EventPollResult = z.infer<typeof eventPollResultSchema>;
+
+/** A record's ID, as a sync's page names it: the vendor's own. */
+const recordIdSchema = z
+  .string()
+  .min(1)
+  .max(maxEventIdLength)
+  .refine((id) => id.isWellFormed(), "Not well-formed text");
+
+/** A page of a sync, as `syncPollResultSchemaOf` takes one from any poll. */
+const syncPageSchema = z
+  .strictObject({
+    resultType: z.literal("complete"),
+    records: z
+      .array(
+        z
+          .record(z.string(), z.json())
+          .refine(
+            (record) => recordIdSchema.safeParse(record.id).success,
+            "Each record names its `id`"
+          )
+          .refine(
+            (record) => utf8Bytes(JSON.stringify(record)) <= maxEventDataBytes,
+            `At most ${maxEventDataBytes} bytes of JSON`
+          )
+      )
+      .max(maxPollEvents),
+    deleted: z.array(recordIdSchema).max(maxPollEvents),
+    cursor: eventCursorSchema,
+    hasMore: z.boolean(),
+    _meta: z.strictObject({
+      [droppedEventsMetaKey]: z.number().int().nonnegative(),
+      [droppedIdsMetaKey]: z.array(recordIdSchema).max(maxPollEvents),
+    }),
+  })
+  .refine(({ records, deleted, _meta }) => {
+    const ids = [
+      ...records.map(({ id }) => id),
+      ...deleted,
+      ..._meta[droppedIdsMetaKey],
+    ];
+    return new Set(ids).size === ids.length;
+  }, "Each record's ID once in a page: answered, deleted or left out")
+  .refine(
+    ({ _meta }) =>
+      _meta[droppedEventsMetaKey] >= _meta[droppedIdsMetaKey].length,
+    "Every record named as left out is counted"
+  )
+  .refine(
+    (result) =>
+      result.records.length +
+        result.deleted.length +
+        result._meta[droppedEventsMetaKey] <=
+      2 * maxPollEvents,
+    `At most ${maxPollEvents} records and as many deleted IDs, those left out with those kept`
+  );
+
+/**
+ * What a connector answers to `events/poll` of a sync (`sync: true`) in
+ * `mode` from `cursor`, as connect takes it. At most `maxPollEvents`
+ * records, each an object with its `id`, of at most `maxEventDataBytes`
+ * of JSON; at most as many IDs of records gone, none in a listing; the
+ * checkpoint the next poll goes on from, as its `cursor`, which with
+ * `hasMore` is another than `cursor`; how many records the connector's
+ * server left out (`droppedEventsMetaKey`), and the IDs of those it could
+ * name (`droppedIdsMetaKey`). Each ID once in all, as a page says one
+ * thing of each record.
+ *
+ * This checks a page's shape, its IDs and its sizes, never the isolate's
+ * word for them. Each record was checked against the record the sync
+ * declares only inside the isolate (event.ts), which connect doesn't
+ * trust: whoever keeps the records (GRA-2451) checks each against the
+ * sync's declared record (its manifest's `contract.payload`) before the
+ * Brain keeps it.
+ *
+ * What the reader does beyond applying a page is `isWhole`'s to say.
+ * A failed poll whose error's `data.code` is `restart` says its
+ * checkpoint can't be gone on from: the next poll is a listing from null.
+ * The reader counts the restarts and backs off between them. A listing
+ * whose page leads back to a checkpoint it already reached fails the
+ * source, as the server can't tell (connect's sync-index.ts refuses such
+ * a page). So does a second `restart` before a page of changes was read
+ * since the first, as the checkpoint a listing ends with may expire
+ * before it is read; the reader then starts over only hourly until
+ * changes are read.
+ */
+export const syncPollResultSchemaOf = ({
+  mode,
+  cursor,
+}: {
+  mode: (typeof syncModes)[number];
+  cursor: string | null;
+}) =>
+  syncPageSchema
+    .refine(
+      ({ deleted }) => mode === "changes" || deleted.length === 0,
+      "A listing says what there is: it names no deleted IDs"
+    )
+    .refine(
+      (result) => !result.hasMore || result.cursor !== cursor,
+      "More comes from another checkpoint than the one polled"
+    );
+export type SyncPollResult = z.infer<typeof syncPageSchema>;
+
+/**
+ * Whether a sync's page, read in `mode`, said all it read, so its reader
+ * need do nothing but apply it: keep its records, delete its deleted IDs,
+ * and in a listing count its records and the IDs it names as left out
+ * (`droppedIdsMetaKey`) as seen when the listing ends, so that end never
+ * deletes them. One that didn't left records out (`droppedEventsMetaKey`,
+ * `droppedIdsMetaKey`):
+ *
+ * - In a listing, a record named as left out is kept as the reader has
+ *   it, never deleted, and that alone leaves the page whole. A page that
+ *   left out more than it names left out one nobody can tell: the reader
+ *   keeps "this listing left out a record it couldn't name" beside its
+ *   checkpoint until the listing ends, and that end deletes nothing.
+ * - In changes, any record left out, named or not, and any deleted entry
+ *   that wasn't an ID, may leave the reader's records stale past the new
+ *   checkpoint, which never reads that change again: the reader applies
+ *   the page, keeps the named records as it has them, and schedules a new
+ *   listing.
+ */
+export const isWhole = (
+  page: SyncPollResult,
+  mode: (typeof syncModes)[number]
+): boolean =>
+  mode === "listing"
+    ? page._meta[droppedEventsMetaKey] === page._meta[droppedIdsMetaKey].length
+    : page._meta[droppedEventsMetaKey] === 0;
 
 /**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
@@ -567,7 +859,11 @@ export const connectorManifestSchema = z
      * Whose token or key a call gets: a connection with this provider's.
      * An app with its own record (a suite's among them: `isSuite`).
      */
-    provider: z.union([appProviderSchema, urlConnectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      urlConnectorIdSchema,
+      clientConnectorIdSchema,
+    ]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
      * Required for an app; a connector of the old kit may leave it to the
@@ -599,8 +895,9 @@ export const connectorManifestSchema = z
     /** Each action (tool) by name, and the only requests it may send. */
     actions: z.record(permissionActionSchema, actionManifestSchema),
     /**
-     * Each sync (sync.ts) by name, and the only requests it may send:
-     * none for a connector that syncs nothing.
+     * Each native sync (sync.ts) by name, and the only requests it may
+     * send: none for a connector that syncs nothing. GRA-2311 removes it
+     * with the native syncs; a declared sync is one of `events`.
      */
     syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
     /**
@@ -676,6 +973,30 @@ export const connectorManifestSchema = z
     "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
   )
   .refine(
+    ({ name, provider, mcp, events = {} }) =>
+      !carriesBrainItems(events) ||
+      (mcp === undefined &&
+        !urlConnectorIdSchema.safeParse(name).success &&
+        !urlConnectorIdSchema.safeParse(provider).success),
+    // Who may read an item is the connector's word, and the Brain shows
+    // the item to them: only code Grasp reviewed and shipped says it.
+    // What the manifest can tell is refused here, whatever made it; that a
+    // connector is the release's is connect's to say, which reads a sync
+    // of Brain items only of the release's own connectors
+    // (declared-events.ts `declaredSyncOf`). Connector code a client
+    // writes (GRA-1378) must be refused one before any of it is loaded.
+    "Only a release's connector carries Brain items, never one made from a URL"
+  )
+  .refine(
+    ({ signIn, events = {} }) =>
+      !carriesBrainItems(events) ||
+      ((signIn?.kind === "oauth2" || signIn?.kind === "api_key") &&
+        signIn.ownReader !== undefined),
+    // Else the connection's own account couldn't be told among its items'
+    // readers, and nothing of it would be its owner's.
+    "A connector carrying Brain items signs in with OAuth or a key that says how its own account is named among their readers (ownReader)"
+  )
+  .refine(
     ({ name, catalog }) =>
       catalog === undefined || !urlConnectorIdSchema.safeParse(name).success,
     // One made from a URL is what core generates from what an admin typed,
@@ -683,6 +1004,20 @@ export const connectorManifestSchema = z
     // the catalog lists it by its title. A group, categories or products,
     // which a routine is matched to, are a release's to say.
     "A connector made from a URL has no catalog entry of its own"
+  )
+  .refine(
+    ({ name, title, provider, catalog, mcp }) =>
+      (!clientConnectorIdSchema.safeParse(name).success &&
+        !clientConnectorIdSchema.safeParse(provider).success) ||
+      (provider === name &&
+        title !== undefined &&
+        catalog === undefined &&
+        mcp === undefined),
+    // A client's connector goes by the ID the platform made for it, as
+    // its own provider: its connections are to it alone, and no other
+    // connector takes that ID as its name or its provider. It is listed
+    // by its title; a catalog entry is a release's to say.
+    "A connector a client built is its own provider by its ID, with its title, and has no catalog entry or MCP server"
   )
   .refine(
     ({ signIn, scopes }) =>
@@ -760,11 +1095,54 @@ export const connectorManifestSchema = z
     "hostsFrom names only the connector's host templates"
   )
   .refine(
-    ({ hosts, actions, syncs = {} }) =>
-      [...Object.values(actions), ...Object.values(syncs)].every(({ routes }) =>
+    ({ hosts, actions, syncs = {}, events = {} }) =>
+      [
+        ...Object.values(actions),
+        ...Object.values(syncs),
+        ...Object.values(events),
+        ...Object.values(events).flatMap(({ content }) => content ?? []),
+        ...Object.values(events).flatMap(({ places }) => places ?? []),
+      ].every(({ routes = [] }) =>
         routes.every(({ host }) => hosts.includes(host))
       ),
     "Every route's host must be one of the connector's hosts"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(
+        ({ action, places }) =>
+          places === undefined ||
+          (Object.hasOwn(actions, action) && actions[action]?.resource !== null)
+      ),
+    // Each place is read as the action's resource, bound by connect's
+    // egress: a sync without one has a single source, the whole of it.
+    "A sync lists places only where it takes one, its read action's resource"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], places }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (places?.routes ?? []).every(
+          (listed) => !reads.some((read) => routesOverlap(listed, read))
+        );
+      }),
+    // Nothing binds a listing's path parameters, so connect's egress lets
+    // each take any one segment: one that could match a request the sync
+    // reads a place with would read inside any place.
+    "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares"
+  )
+  .refine(
+    ({ syncs = {}, events = {} }) =>
+      Object.entries(events).every(
+        ([name, { places }]) =>
+          places === undefined ||
+          (syncNameSchema.safeParse(name).success &&
+            !Object.hasOwn(syncs, name))
+      ),
+    // Connect and core name a sync's places, and an admin's picks of them,
+    // by the sync's name alone (shared sync.ts `syncFeedSchema`), a native
+    // sync's or a declared one's: one name is one sync.
+    "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name"
   )
   .refine(
     ({ actions }) =>
@@ -808,6 +1186,117 @@ export const connectorManifestSchema = z
     // an event that required more could never be polled. One whose action
     // is missing is refused above.
     "An event requires no argument but its read action's resource: a poll is sent that alone"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, sync, input }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        return (
+          read === undefined ||
+          sync !== true ||
+          input.every((each) => each === read.resource)
+        );
+      }),
+    // A sync reads all of its place: no filter leaves records out of it.
+    "A sync takes no argument but its place, its read action's resource"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [] }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        const held = {
+          resource: read?.resource ?? null,
+          routes: read?.routes ?? [],
+        };
+        return routes.every(
+          (route) => ownRouteProblem(held, route) === undefined
+        );
+      }),
+    // The egress binds that parameter to the place a poll is sent, as it
+    // binds the action's, and nothing else (`ownRouteProblem`): a route
+    // with another would reach anything there, and one without it, of an
+    // action the egress holds to its resource by the path, would reach
+    // past what the action can. An action that takes its resource
+    // elsewhere (Google Drive's, in the query) is held to it by its own
+    // code, and the sync's routes may leave it out on the action's hosts.
+    "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content }) => {
+        // Only content routes name `{item}`: an event without any may read
+        // with an action whose resource is named so.
+        if (content === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const parts = itemIdPartNames(content.itemId ?? []);
+        const { free } = content;
+        const bound = new Set([
+          contentItemParameter,
+          ...parts,
+          ...(resource === null ? [] : [resource]),
+          ...(free === undefined ? [] : [free]),
+        ]);
+        return (
+          (resource === null ||
+            ![contentItemParameter, ...parts].includes(resource)) &&
+          content.routes.every(({ path }) => {
+            const parameters = pathParameters(path);
+            return (
+              parameters.every((each) => bound.has(each)) &&
+              (resource === null || parameters.length > 0)
+            );
+          })
+        );
+      }),
+    // The egress binds `{item}` and an ID's parts to the IDs a content read
+    // asks for, and the resource to the place: a route with another
+    // parameter would reach anything there, and one of a place without
+    // any of them anything in it.
+    `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content }) => {
+        const free = content?.free;
+        if (free === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const parts = itemIdPartNames(content?.itemId ?? []);
+        return (
+          ![contentItemParameter, ...parts, resource].includes(free) &&
+          (content?.routes ?? []).every(
+            ({ path }) => freeRouteIssue(path, free, parts) === undefined
+          )
+        );
+      }),
+    // The egress lets a free parameter take any value, so only where it
+    // names a child of an item read: last, under that item's own bound
+    // parameters (`freeRouteIssue`), never a name they bind.
+    `A content route names its free parameter once, as its last segment, under {${contentItemParameter}} or an item ID's parts alone; and it is none of those, nor the read action's resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], content }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (content?.routes ?? []).every(
+          (route) => !reads.some((read) => routesOverlap(route, read))
+        );
+      }),
+    // Connect's egress tries the read action's routes and the sync's own
+    // first: a request one of them could match goes by it, without the
+    // content route's binding or redirects.
+    "A content route overlaps none of its read action's routes or its sync's own"
   )
   .refine(
     ({ actions }) =>

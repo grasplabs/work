@@ -75,8 +75,8 @@ const fromPayload = (payload: unknown): GraspError | undefined => {
 };
 
 /**
- * What core answered a call (`{ result }`): its value or its
- * failure; anything else is read as a lost response.
+ * What core answered a call (`{ result }`): its value or its failure;
+ * anything else is read as a lost response.
  */
 export const readAnswer = (answer: unknown): Settled => {
   const result = isPlainObject(answer) ? answer.result : undefined;

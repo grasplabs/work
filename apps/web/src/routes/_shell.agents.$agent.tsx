@@ -1,3 +1,4 @@
+import { firstAgentId } from "@grasp-os/shared/agents";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Container } from "@grasp-os/ui/components/container";
@@ -13,8 +14,7 @@ import { agentInstructionsFor } from "../agents/unsaved-instructions.ts";
 import type { Session } from "../core.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
-import { loadFromCore, orNull } from "../load-from-core.tsx";
-import { readManaged } from "./_shell.agents.index.tsx";
+import { loadFromCore, nullIfRefused, orNull } from "../load-from-core.tsx";
 
 // One agent's page (agents/agent-page.tsx): one of the company's for its
 // admins, or the person's own for them alone. Anyone else is sent to the
@@ -23,7 +23,7 @@ import { readManaged } from "./_shell.agents.index.tsx";
 // its schedule.
 
 /**
- * The first agent's access, as Settings › Stephen read it: its reach and
+ * The first agent's access, as Settings › Stephen reads it: its reach and
  * the company's classes, with how it is doing and the workflows people
  * start by asking it, each of those two read on its own so the rest
  * shows when either can't be.
@@ -38,11 +38,18 @@ const readFirstAccess = async (session: Session): Promise<FirstAgentAccess> => {
   return { reach, classes, week, workflows };
 };
 
+/**
+ * The agent `agentId` with its settings and wake-ups: null where core
+ * refuses it to the person, who then isn't its owner or the company's
+ * admin (`role.forbidden`, whatever the ID).
+ */
+const readAgent = async (session: Session, agentId: string) =>
+  await nullIfRefused(session.connections.agent(agentId));
+
 const AgentRoutePage = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
   const { tab } = Route.useSearch();
-  const { agent: agentId } = Route.useParams();
   const { identity } = Route.useRouteContext();
   const crumbs = [{ label: t`Agents`, to: "/agents" as const }];
   if (page.state !== "ready") {
@@ -59,8 +66,8 @@ const AgentRoutePage = () => {
     return null;
   }
   const {
-    managed,
-    own,
+    agent,
+    teams,
     people,
     models,
     firstAccess,
@@ -69,18 +76,6 @@ const AgentRoutePage = () => {
     documents,
     apps,
   } = page.data;
-  const agent =
-    own.find(({ id }) => id === agentId) ??
-    managed?.agents.find(({ id }) => id === agentId);
-  if (agent === undefined) {
-    return (
-      <PageNotLoaded
-        crumbs={[...crumbs, { label: t`Agent` }]}
-        notFound={t`Agent not found`}
-        page={{ state: "missing" }}
-      />
-    );
-  }
   const mine = agent.ownerId !== null;
   return (
     <>
@@ -92,16 +87,16 @@ const AgentRoutePage = () => {
         editable={mine || isAdmin(identity.role)}
         instructions={instructions}
         unsaved={unsaved}
-        first={!mine && agent.id === managed?.agents.at(0)?.id}
+        first={agent.id === firstAgentId}
         key={agent.id}
         models={models}
         people={people}
-        settings={managed?.settings[agent.id]}
+        settings={agent.settings ?? undefined}
         tab={agentTabOf(tab)}
-        teams={managed?.teams ?? []}
+        teams={teams}
         userId={identity.userId}
         firstAccess={firstAccess}
-        wakes={managed?.wakes[agent.id] ?? []}
+        wakes={agent.wakes}
       />
     </>
   );
@@ -128,54 +123,60 @@ const AgentLoading = () => {
 };
 
 export const Route = createFileRoute("/_shell/agents/$agent")({
-  // Its loader reads with the agent's instructions (agents/unsaved-instructions.ts), which only this page's
-  // own file holds: they come in that file together (vite.config.ts).
-  codeSplitGroupings: [["loader", "component"]],
   pendingComponent: AgentLoading,
   component: AgentRoutePage,
   validateSearch: (
     search: Record<string, unknown>
   ): { tab?: AgentTab | undefined } =>
     search.tab === undefined ? {} : { tab: agentTabOf(search.tab) },
-  loader: async ({ context: { core, identity }, params }) => {
+  loader: async ({ context: { core, identity }, params: { agent: id } }) => {
+    // Every read at once, none waiting on another. The company's agents
+    // are its admins' to read, and anyone else has only their own: core
+    // refuses them the rest. Settings › Stephen is its admins' too, and
+    // all of it is the first agent's page.
+    const admin = isAdmin(identity.role);
+    const first = admin && id === firstAgentId;
     const page = await loadFromCore(core, async (session) => {
-      const own = await session.connections.ownAgents();
-      const mine = own.some(({ id }) => id === params.agent);
-      // The company's agents are its admins' to read. Anyone else has
-      // only their own: any other ID leads to the Agents page.
-      if (!mine && !isAdmin(identity.role)) {
+      const [[agent, firstAccess], read] = await Promise.all([
+        Promise.all([
+          readAgent(session, id),
+          first ? readFirstAccess(session) : undefined,
+        ]),
+        // Each of these not shown when core won't say it, and the page
+        // still shows the agent.
+        Promise.allSettled([
+          // Settings › Stephen's teams, which name an agent's audience:
+          // none for a person's own agent, which has no audience.
+          admin && !first ? session.connections.stephenReach() : undefined,
+          // The models an agent can be given: none, and an agent then
+          // keeps the one it has.
+          session.chats.offered(),
+          // The people a wake-up can work for.
+          session.members.list(),
+          session.connections.agentDocuments(id),
+          session.connections.agentApps(id),
+          session.connections.catalog(),
+          // Its instruction file, which only whoever may change the agent
+          // reads (core's instruction-files.ts). With it, what its New
+          // agent page couldn't save, once the editor can show it.
+          agentInstructionsFor(session, id),
+          // Which apps are connected, so a suggested app says whether it
+          // still needs connecting.
+          session.connections.list(),
+        ]),
+      ]);
+      if (agent === null) {
         return null;
       }
-      const managed = mine ? undefined : await readManaged(session);
-      // The models an agent can be given: none when core won't say, and
-      // an agent then keeps the one it has.
-      const [chosen] = await Promise.allSettled([session.chats.models()]);
-      // The people a wake-up can work for: none when core won't say, and
-      // the page still shows the agent.
-      const [listed] = await Promise.allSettled([session.members.list()]);
-      // The agent's documents: not shown when core won't say, and the
-      // page still shows the agent.
-      const [kept, apps, catalog, told, linked] = await Promise.allSettled([
-        session.connections.agentDocuments(params.agent),
-        session.connections.agentApps(params.agent),
-        session.connections.catalog(),
-        // Its instruction file, for whoever may change the agent (core's
-        // instruction-files.ts). With it, what its New agent page couldn't
-        // save, once the editor can show it.
-        agentInstructionsFor(
-          session,
-          params.agent,
-          mine || isAdmin(identity.role)
-        ),
-        // Which apps are connected, so a suggested app says whether it
-        // still needs connecting.
-        session.connections.list(),
-      ]);
+      const [reached, chosen, listed, kept, apps, catalog, told, linked] = read;
       return {
-        managed,
-        own,
+        agent,
+        teams:
+          firstAccess?.reach.teams ??
+          (reached.status === "fulfilled" ? reached.value?.teams : undefined) ??
+          [],
         people: listed.status === "fulfilled" ? listed.value : [],
-        models: chosen.status === "fulfilled" ? chosen.value : [],
+        models: chosen.status === "fulfilled" ? chosen.value.models : [],
         instructions:
           told.status === "fulfilled" ? told.value.instructions : undefined,
         unsaved: told.status === "fulfilled" ? told.value.unsaved : undefined,
@@ -193,10 +194,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
                   .map(({ provider }) => provider)
               : [],
         },
-        firstAccess:
-          managed !== undefined && params.agent === managed.agents.at(0)?.id
-            ? await readFirstAccess(session)
-            : undefined,
+        firstAccess,
       };
     });
     if (page.state === "ready" && page.data === null) {

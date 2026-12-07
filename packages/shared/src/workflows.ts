@@ -10,6 +10,11 @@ import type { AppId, RunId, WorkflowId, WorkflowResourceId } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { permissionActionSchema } from "./permissions.ts";
 import { platformLimits } from "./platform-limits.ts";
+import {
+  maxEventIdLength,
+  maxEventPayloadLength,
+  maxPollEvents,
+} from "./poll-limits.ts";
 import type { RunFilterStatus } from "./run-filter.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 
@@ -84,8 +89,6 @@ export const workflowErrors = defineErrorFamily({
     "This step waited too long because too many other workflow steps were running, so it stopped. Try again later.",
   "workflow.idempotency_key_invalid":
     "A workflow's connection calls take their step's own idempotency key (the `idempotencyKey` a side-effect step gets), or none: the platform keeps side effects to once per step and run.",
-  "workflow.email_taken":
-    "Another workflow already receives mail at this address.",
   // What a step or run failed with when its error named no code of its
   // own: the audit log and failure reports carry these instead.
   "workflow.step_failed": "A step of this workflow failed.",
@@ -178,7 +181,8 @@ export const nextScheduledRun = (
     // croner moves a skipped local time to the hour after; that moved time
     // doesn't match the expression itself, which is how it is told apart.
     for (let step = 0; step < maxSkippedTimes; step += 1) {
-      if (next === undefined || schedule.match(next)) {
+      const matched = next === undefined || schedule.match(next);
+      if (matched) {
         return next;
       }
       next = schedule.nextRun(next) ?? undefined;
@@ -200,18 +204,6 @@ export const maxFailedStarts = 8;
 export const isCronExpression = (cron: string): boolean =>
   nextScheduledRun({ cron, timeZone: defaultTimeZone }, new Date()) !==
   undefined;
-
-/**
- * The part of an address before the `@` that an email trigger receives
- * mail at, an App's or an independent workflow's, e.g. `invoices`: lower
- * case letters, digits, `.`, `_`, `+` and `-`, with no dot first, last or
- * twice in a row. One address on the deployment's mail domain is one
- * workflow's (core's workflows/email-addresses.ts).
- */
-export const emailLocalPartSchema = z
-  .string()
-  .regex(/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*$/u)
-  .max(64);
 
 /**
  * Where a message an email trigger received is kept while its attachments
@@ -289,9 +281,6 @@ export type InboundEmail = z.infer<typeof inboundEmailSchema>;
 /** An event's type, e.g. `m365.mail.received`. */
 export const eventTypeSchema = z.string().min(1).max(200);
 
-/** The most JSON text an event's payload takes. */
-const maxEventPayloadLength = 64 * 1024;
-
 /**
  * An event a connection reported, as core takes it from connect and
  * delivers it, and as the run an event trigger starts gets it as input.
@@ -323,6 +312,41 @@ export const connectorEventSchema = z.object({
 
 /** An event a connection reported. */
 export type ConnectorEvent = z.infer<typeof connectorEventSchema>;
+
+/** A record's ID, as a sync's page names it: the vendor's own. */
+const syncedRecordIdSchema = z.string().min(1).max(maxEventIdLength);
+
+/**
+ * The payload of the event a sync's page is told as, `records.changed`
+ * (connect's declared-syncs.ts): of a connector's sync (its event's
+ * `type`, `<connector>/<sync>`), the records the page added or changed,
+ * whole, and the IDs of those it deleted, each one the consumer has; an
+ * unchanged record is never in it. `sequence` is the page's, which only
+ * grows for its source: a consumer drops a page older than one it took of
+ * the same source. A page goes as `parts` events of the same `sequence`,
+ * numbered from 1 by `part`, each with its own records and IDs, in the
+ * page's order, and each within what an event's payload may be
+ * (`maxEventPayloadLength`): each can be applied alone, in any order.
+ */
+export const recordsChangedSchema = z.strictObject({
+  sequence: z.int().positive(),
+  part: z.int().positive(),
+  parts: z.int().positive(),
+  records: z
+    .array(
+      z
+        .record(z.string(), z.json())
+        .refine(
+          (record) => syncedRecordIdSchema.safeParse(record.id).success,
+          "Each record names its `id`"
+        )
+    )
+    .max(maxPollEvents),
+  deleted: z.array(syncedRecordIdSchema).max(maxPollEvents),
+});
+
+/** A sync's page, or a part of one, as its event carries it. */
+export type RecordsChanged = z.infer<typeof recordsChangedSchema>;
 
 /**
  * An event as connect hands it to core: with the stamp a message carries,
@@ -417,6 +441,9 @@ export const runOfStepKey = (key: string): string | undefined => {
  */
 const workflowRetryableCodes: ReadonlySet<unknown> = new Set([
   "connect.server_unavailable",
+  // Nothing was done; the connector's tool list is read again, in the
+  // protocol version its server speaks now.
+  "connect.server_changed",
   // Nothing was sent; the connection's pause ends when its vendor said.
   "connect.rate_limited",
   "connect.call_in_progress",

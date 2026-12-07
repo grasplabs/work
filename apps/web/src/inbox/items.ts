@@ -20,6 +20,7 @@ import { plural, t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
 import type { PendingRequests } from "../activity/pending.tsx";
+import { eventNameOf } from "../connections/event-names.ts";
 import {
   connectionLabel,
   integrationKey,
@@ -454,6 +455,29 @@ const stoppedTitle = (mail: boolean, name: string | undefined): string => {
     : t`Your triggers stopped hearing new files at ${name}`;
 };
 
+/** What to do of a stopped source, for why connect stopped hearing it. */
+const stoppedBody = (reason: EventsStoppedNotification["reason"]): string => {
+  if (reason === "refused") {
+    return t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`;
+  }
+  // No change to the connection helps the next three. The first two are
+  // the sync card's words (error-words.ts `sync.service_off`,
+  // `sync.org_blocked`), one message each in the catalog.
+  if (reason === "service_off") {
+    return t`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`;
+  }
+  if (reason === "org_blocked") {
+    return t`Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.`;
+  }
+  return reason === "source_failed"
+    ? t`The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support.`
+    : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`;
+};
+
+/** Why connect stopped hearing a source where nothing on the connection helps. */
+const notOnTheConnection: ReadonlySet<EventsStoppedNotification["reason"]> =
+  new Set(["service_off", "org_blocked", "source_failed"]);
+
 /** A mailbox or drive the person's triggers listen to, which connect stopped hearing. */
 const stoppedEventsItems = (
   notifications: NotificationsPage,
@@ -473,18 +497,15 @@ const stoppedEventsItems = (
         kind: "stoppedEvents",
         title: stoppedTitle(mail, name),
         context: name ?? (mail ? t`Mail` : t`Files`),
-        body: [
-          reason === "refused"
-            ? t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`
-            : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`,
-        ],
+        body: [stoppedBody(reason)],
         facts: [
           ...(resource === null
             ? []
             : [{ label: mail ? t`Mailbox` : t`Drive`, value: resource }]),
           { label: t`Stopped`, value: formatDateTime(at) },
         ],
-        ...(account === undefined
+        // Opened where something there can help, never where it can't.
+        ...(account === undefined || notOnTheConnection.has(reason)
           ? {}
           : {
               about: {
@@ -519,9 +540,12 @@ const droppedEventsItems = (
       return [];
     }
     const { at, resource } = notification;
-    // The connector's words for it, as the person's trigger keeps them;
-    // its type once they have none there.
-    const event = notification.description ?? notification.event;
+    // One of the release's own events in the page's language; any other in
+    // the connector's words, as the person's trigger keeps them; its type
+    // once they have none there.
+    const event =
+      eventNameOf(notification.event, notification.description) ??
+      notification.event;
     const account = notifications.accounts?.get(notification.connection);
     const name = account?.name ?? undefined;
     return [

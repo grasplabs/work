@@ -1,3 +1,13 @@
+/**
+ * An organization's maintenance window on its Setup's Releases tab
+ * (src/admin/setup.tsx), read first as one sentence: when it takes new
+ * releases and when its window next opens. Then one action: set it, or
+ * change or remove it, the common choices first and days and times only
+ * for a window of its own, with a sentence saying what was chosen as it's
+ * chosen. A release waiting for the window says so right there, with the
+ * one thing to do about it: deploy it now anyway, confirmed and recorded
+ * (apps/deployer/src/rollout/windows.ts, apps/deployer/src/rollout/channels.ts).
+ */
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
 import { minutesOf } from "@grasp-os/shared/deployer/rollout";
@@ -8,16 +18,6 @@ import {
   AlertAction,
   AlertDescription,
 } from "@grasp-os/ui/components/alert";
-/**
- * An organization's maintenance window on its Setup's Releases tab
- * (src/admin/setup.tsx), read first as one sentence: when it takes new
- * releases and when its window next opens. Then one action: set it, or
- * change or remove it, the common choices first and days and times only
- * for a window of its own, with a sentence saying what was chosen as it's
- * chosen. A release waiting for the window says so right there, with the
- * one thing to do about it: deploy it now anyway, confirmed and recorded
- * (src/rollout/windows.ts, src/rollout/channels.ts).
- */
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,6 +53,7 @@ import { thenRefresh } from "../use-action.ts";
 import { deployOutsideWindowFn, setWindowFn } from "./deployer-acts.ts";
 import type { Refresh } from "./setup-actions.tsx";
 import { Actions, Failure, FormStack, Group } from "./setup-parts.tsx";
+import { useMinute } from "./use-minute.ts";
 import { useRolloutAction } from "./use-rollout-action.ts";
 
 const dayWords: Readonly<Record<Weekday, string>> = {
@@ -205,7 +206,7 @@ const chosenWindow = (
 
 /**
  * Whether `window` is open at least an hour, as the admin requires
- * (src/rollout/windows.ts, `minWindowMs`): a shorter one is easily missed
+ * (apps/deployer/src/rollout/windows.ts, `minWindowMs`): a shorter one is easily missed
  * every week. A `to` at or before `from` ends the next day.
  */
 const longEnough = ({ from, to }: MaintenanceWindow): boolean =>
@@ -489,7 +490,7 @@ export const WhenItTakesReleases = ({
   const name = setup.provisioning.client?.name ?? clientId;
   const [editing, setEditing] = useState(false);
   const { busy, failure, run } = useRolloutAction();
-  const now = new Date();
+  const now = useMinute();
   // A deploy is due: another release, or new shared secrets for this one.
   const due = target !== null && (target !== runs || maintenance.secretsBehind);
   const letThrough =

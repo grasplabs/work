@@ -7,7 +7,7 @@ import type {
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connectionTokens } from "../src/db/schema.ts";
 import { connectAccount, outcome, ownAccount, someone } from "./connect.ts";
@@ -240,6 +240,18 @@ const user = (id = guid()) => ({ "@odata.type": "#microsoft.graph.user", id });
 /** The groups a search answered, by name, without their IDs. */
 const shown = (groups: DirectoryGroup[]) =>
   groups.map(({ id: _id, ...rest }) => rest);
+
+const renewedWith = async (granted: string | null) => {
+  const connectionId = await connectDirectory();
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connectionId));
+  providers.state.refreshGranted = granted;
+  const people = await codeOf(readPeople(connectionId));
+  providers.state.refreshGranted = undefined;
+  return { people, status: await statusOf(connectionId) };
+};
 
 describe("the directory's groups", () => {
   it("are asked for when the directory is connected: a grant without them is refused", async () => {
@@ -570,17 +582,6 @@ describe("the directory's groups", () => {
   });
 
   it("are kept on renewal only as granted before: a renewal that gains a scope, loses one, or says nothing of them needs an admin to connect it again; one that leaves out the sign-in scopes is fine", async () => {
-    const renewedWith = async (granted: string | null) => {
-      const connectionId = await connectDirectory();
-      await drizzle(env.DB)
-        .update(connectionTokens)
-        .set({ accessExpiresAt: new Date(0) })
-        .where(eq(connectionTokens.connectionId, connectionId));
-      providers.state.refreshGranted = granted;
-      const people = await codeOf(readPeople(connectionId));
-      providers.state.refreshGranted = undefined;
-      return { people, status: await statusOf(connectionId) };
-    };
     const refused = { people: "directory.inactive", status: "needs_reauth" };
     expect({
       gained: await renewedWith(
@@ -620,6 +621,49 @@ describe("the directory's groups", () => {
       read: "directory.group_refused",
       search: "directory.group_refused",
       status: "active",
+    });
+  });
+
+  it("are read again at once after a read Graph failed, and after a rate limit once its wait is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const group = graphGroup();
+    const groupId = String(group.id);
+    graph.groups = [group];
+    graph.members[groupId] = [user(guid())];
+    const holds = await connectDirectory();
+    const read = async () => await codeOf(readGroup(holds, groupId));
+    graph.answer = () =>
+      Response.json({ error: { code: "generalException" } }, { status: 500 });
+    const failed = await read();
+    graph.answer = undefined;
+    const afterFailure = await read();
+    // A 429 that names no wait: the connection waits a minute.
+    graph.answer = () =>
+      Response.json({ error: { code: "generalException" } }, { status: 429 });
+    const throttled = await read();
+    graph.answer = undefined;
+    const sentBefore = sent.length;
+    const whileWaiting = await read();
+    const sentWhileWaiting = sent.length - sentBefore;
+    vi.setSystemTime(Date.now() + 60_000);
+    const afterWait = await read();
+    expect({
+      failed,
+      afterFailure,
+      throttled,
+      whileWaiting,
+      sentWhileWaiting,
+      afterWait,
+    }).toStrictEqual({
+      failed: "directory.provider_failed",
+      afterFailure: "ok",
+      throttled: "directory.throttled",
+      whileWaiting: "directory.throttled",
+      sentWhileWaiting: 0,
+      afterWait: "ok",
     });
   });
 

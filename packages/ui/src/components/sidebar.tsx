@@ -1083,11 +1083,12 @@ const answers = (element: HTMLElement | null) => {
   return (holder ?? all[0]) === element;
 };
 
+/** An open state, or an updater of it. */
+type OpenUpdate = boolean | ((open: boolean) => boolean);
+
 /** A value or an updater of it, applied. */
-const applied = (
-  value: boolean | ((open: boolean) => boolean),
-  now: boolean
-) => (typeof value === "function" ? value(now) : value);
+const applied = (value: OpenUpdate, now: boolean) =>
+  typeof value === "function" ? value(now) : value;
 
 /**
  * A state the caller may keep (`given`, with its `onChange`) or leave to the provider, else

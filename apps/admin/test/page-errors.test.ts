@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { mockAccess } from "../../deployer/test/access.ts";
 import { reportPageErrorFn } from "../src/admin/page-error-functions.ts";
 import { pageErrorsPerMinute } from "../src/admin/page-error-limit.ts";
-import { mockAccess } from "./access.ts";
 import { callServerFn } from "./pages.ts";
 
 // What the admin's pages report of an error they hit in the browser
@@ -66,10 +66,9 @@ describe("a page's error report", () => {
             // SAFETY: each is what a page elsewhere might send in its place:
             // the Worker checks it, which is what this tests.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-            await callServerFn(reportPageErrorFn, each as typeof report).then(
-              () => "taken",
-              () => "refused"
-            )
+            await callServerFn(reportPageErrorFn, each as typeof report)
+              .then(() => "taken")
+              .catch(() => "refused")
         )
       );
     });

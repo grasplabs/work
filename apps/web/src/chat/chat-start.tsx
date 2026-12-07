@@ -43,7 +43,7 @@ import { useAsk } from "./use-ask.ts";
 // Settings › Appearance; sand until they choose), with no bar over the
 // page, as on #2503.
 // Make something comes here too (`make`, from `?make=app` or
-// `?make=workflow` and `&project=`): what to get done, how to say it and
+// `?make=workflow`): what to get done, how to say it and
 // ideas to start from under the box (make/make-ideas.tsx), the blueprints for
 // an App, a few starting sentences for a workflow; the first question
 // starts the chat with what to make (`ChatMake`), which the chat keeps.

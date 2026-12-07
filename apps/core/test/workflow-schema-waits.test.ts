@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { createApp } from "../src/apps.ts";
 import { releaseContracts } from "../src/release-contracts.ts";
 import {
   approveWorkflowBinding,
@@ -18,6 +19,7 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
+import { readAnything } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
@@ -63,9 +65,10 @@ const fromApp = "https://grasp.test/apps/replies";
 /**
  * A workflow of `by`'s on input `{ who }`, published and its event
  * binding `replies` approved by `admin`: after an hour's wait, it listens
- * through `replies` for a reply or a bounce, each of data `{ from }`.
+ * through `replies` for a reply or a bounce, each of data `{ from }`;
+ * a reply an App's page may send too, with `browser`.
  */
-const eventWorkflow = async () => {
+const eventWorkflow = async ({ browser = false } = {}) => {
   const admin = await person("admin");
   const by = await person("builder");
   const contract = `replies-${unique()}`;
@@ -74,7 +77,7 @@ const eventWorkflow = async () => {
     key: contract,
     kind: "event",
     events: {
-      [received]: { data, browser: false },
+      [received]: { data, browser },
       [bounced]: { data, browser: false },
     },
   });
@@ -347,7 +350,7 @@ const replyingWorkflow = async () => {
 };
 
 /** A run's reply address, as `WorkflowContext.inbox` has it. */
-const replyAddress = /^reply-[0-9a-f]{32}@/u;
+const replyAddress = /^[^@+]+\+r-[a-z2-7]{26}@/u;
 
 /** A reply from `address`, as the run's inbox takes one by email. */
 const replyFrom = (address: string) => ({
@@ -509,6 +512,34 @@ describe("a grasp-workflow/2 event wait's generated code on the run host", () =>
         },
       ],
     });
+  });
+
+  it("marks a run that takes an event from outside, so the Brain is handed only how it ended, and not one that takes an event an App holding nothing sent", async () => {
+    const paged = await eventWorkflow({ browser: true });
+    const app = await createApp(env, paged.by, { name: `Replies ${unique()}` });
+    const [fromOutside, fromTheApp] = [
+      await waitingRun(paged),
+      await waitingRun(paged),
+    ];
+    const event = (runId: string, from: string) => ({
+      workflowId: paged.workflow.id,
+      runId,
+      binding: "replies",
+      type: received,
+      data: { from: "ada@acme.test" },
+      key: unique(),
+      source: from,
+      sender: from,
+    });
+    // A reply to the run's mail, as core's mail ingress admits it.
+    await admitRunEvent(env, event(fromOutside, "mailto:ada@acme.test"));
+    // A page's send of an App that holds no source.
+    await admitRunEvent(env, event(fromTheApp, fromApp), app.id);
+
+    expect({
+      outside: await readAnything(env, fromOutside),
+      app: await readAnything(env, fromTheApp),
+    }).toStrictEqual({ outside: true, app: false });
   });
 
   it("answers `{ timedOut: true }` once its sealed timeout passes, which a later step reads", async () => {
@@ -877,6 +908,34 @@ describe("a grasp-workflow/2 run's inbox on the run host", () => {
   });
 });
 
+/** `remember`, keeping `state` alone. */
+const keepingOnly = async (state: Record<string, unknown>) =>
+  await generated([{ ...remember, state }], {
+    schema: objectOf({
+      who: { kind: "string" },
+      id: { kind: "string" },
+      label: { kind: "string" },
+    }),
+    value: {
+      who: { $expr: 'state.who ?? "none"' },
+      id: { $expr: 'state.profile?.id ?? "none"' },
+      // Typed by the schema's output, `label` filled in: read as such.
+      label: { $expr: 'state.badge?.label.toUpperCase() ?? "none"' },
+    },
+  });
+
+/** A version keeping `value` as `count` of `schema`, ending with what it read. */
+const version = async (schema: Record<string, unknown>, value: unknown) =>
+  await generated(
+    [{ ...remember, state: { count: value } }],
+    {
+      schema: objectOf({ read: { kind: "string" } }),
+      value: { read: { $expr: "typeof state.count" } },
+    },
+    declared.permissions,
+    { count: schema }
+  );
+
 // What a step keeps in its workflow's state, end to end: written by the
 // host from the record of the step that kept it, once that step
 // succeeded, and read by the workflow's next run as `state.<key>`, the
@@ -1023,21 +1082,6 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
   it("holds each value to its key's declared schema as the step records it, failing the step and keeping nothing of one that doesn't fit", async () => {
     const kept = await sealedWorkflow();
     await echoingMail(kept.mail.id, "m-1");
-    /** `remember`, keeping `state` alone. */
-    const keepingOnly = async (state: Record<string, unknown>) =>
-      await generated([{ ...remember, state }], {
-        schema: objectOf({
-          who: { kind: "string" },
-          id: { kind: "string" },
-          label: { kind: "string" },
-        }),
-        value: {
-          who: { $expr: 'state.who ?? "none"' },
-          id: { $expr: 'state.profile?.id ?? "none"' },
-          // Typed by the schema's output, `label` filled in: read as such.
-          label: { $expr: 'state.badge?.label.toUpperCase() ?? "none"' },
-        },
-      });
     /** What a run of `state`'s step ended with, and what it wrote. */
     const ranKeeping = async (state: Record<string, unknown>) => {
       const { source, sealed: withTable } = await keepingOnly(state);
@@ -1081,17 +1125,6 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
 
   it("reads a value an older version kept under another schema as never kept, which the version that kept it still reads", async () => {
     const kept = await sealedWorkflow();
-    /** A version keeping `value` as `count` of `schema`, ending with what it read. */
-    const version = async (schema: Record<string, unknown>, value: unknown) =>
-      await generated(
-        [{ ...remember, state: { count: value } }],
-        {
-          schema: objectOf({ read: { kind: "string" } }),
-          value: { read: { $expr: "typeof state.count" } },
-        },
-        declared.permissions,
-        { count: schema }
-      );
     const v1 = await version({ kind: "string" }, "many");
     const v2 = await version({ kind: "number" }, 3);
     const runOf = async (built: Awaited<ReturnType<typeof generated>>) => {

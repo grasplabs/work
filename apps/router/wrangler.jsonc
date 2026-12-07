@@ -12,14 +12,21 @@
   // auth relay's (@grasp-os/shared/names, `platformRoutes`, which
   // check:wrangler-configs holds this to). Staging's more specific route
   // takes staging's hosts from this one, and the admin's exact route takes
-  // the admin's.
-  "routes": [{ "pattern": "*.ongrasp.app/*", "zone_name": "ongrasp.app" }],
+  // the admin's. And every App's address, below the stage's Apps' domain,
+  // a zone of its own (`appsDomain`).
+  "routes": [
+    { "pattern": "*.joingrasp.app/*", "zone_name": "joingrasp.app" },
+    {
+      "pattern": "*.graspusercontent.com/*",
+      "zone_name": "graspusercontent.com",
+    },
+  ],
   // No platform line per invocation, and query strings stay out of logs and
   // traces: the router sees every client's full URLs, OAuth callbacks'
-  // code and state included (threat model R17, RT2), and the tokens of
-  // page modules and package artifacts, which ride in the query so that
-  // this redacts them (core's page-frame.ts): these traces sit in Grasp's
-  // account.
+  // code and state included (threat model R17, RT2), an App frame's
+  // one-time code (core's app-hosts.ts) and the tokens of package
+  // artifacts, which ride in the query so that this redacts them: these
+  // traces sit in Grasp's account.
   // Which stage this Worker serves (@grasp-os/shared/names): production
   // here, staging in `env.staging`, which repeats every binding under its
   // staging name, as wrangler inherits none of them.
@@ -40,7 +47,7 @@
     // replaces this whole, as Wrangler merges it.
     "traces": { "enabled": true, "head_sampling_rate": 0.1 },
   },
-  // The hostname map the admin writes: hostname -> { clientId, coreUrl,
+  // The hostname map the deployer writes: hostname -> { clientId, script,
   // generation } (@grasp-os/shared/router), titled grasp-router-hosts
   // (@grasp-os/shared/names): scripts/cloudflare-account-setup.ts creates
   // it, and `deploy` fills in its id (scripts/wrangler-deploy.ts), so this
@@ -155,7 +162,14 @@
         "traces": { "enabled": true, "head_sampling_rate": 1 },
       },
       "routes": [
-        { "pattern": "*.staging.ongrasp.app/*", "zone_name": "ongrasp.app" },
+        {
+          "pattern": "*.staging.joingrasp.app/*",
+          "zone_name": "joingrasp.app",
+        },
+        {
+          "pattern": "*.graspusercontent.dev/*",
+          "zone_name": "graspusercontent.dev",
+        },
       ],
       "vars": {
         "STAGE": "staging",

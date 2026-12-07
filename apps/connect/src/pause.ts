@@ -5,8 +5,11 @@ import { pauseFor } from "./tokens.ts";
 
 // How long a provider asks a connection to pause, read from its answer:
 // a native connector's at the egress, a connector's MCP server's where
-// connect sends to it (mcp-connectors.ts). The pause is kept by
-// `pauseFor`, on the row every call reads its credential from.
+// connect sends to it (mcp-connectors.ts), and the provider's of connect's
+// own readers (events, directory, places, reader groups, HR) where they
+// send to it (event-kinds.ts `pausedFor`), there also for an answer the
+// provider's connector names a rate limit (`isThrottled`). The pause is
+// kept by `pauseFor`, on the row every call reads its credential from.
 
 /** How long a 429 that names no wait pauses its connection, in seconds. */
 const defaultPauseSeconds = 60;
@@ -58,19 +61,20 @@ const resetSecondsOf = (headers: Headers, now: number): number | undefined => {
 
 /**
  * How long the provider's answer asks its connection to pause, in
- * seconds, if it does: a 429 for as long as its `retry-after` says, or
- * else until its rate limit resets, or else a minute; a 403 or 503 only
- * when it carries `retry-after`, which sets a rate limit apart from a
- * refusal or an outage. A rate limit a provider signals some other way
- * (a 403 whose body names it) is its connector's to say, by
- * `isThrottled`, and connect pauses for it on the tool's answer (call.ts).
+ * seconds, if it does: a 429, or an answer its connector names a rate
+ * limit (`rateLimited`, such as Google's 403 whose body says
+ * `rateLimitExceeded`), for as long as its `retry-after` says, or else
+ * until its rate limit resets, or else a minute; another 403 or a 503
+ * only when it carries `retry-after`, which sets a rate limit apart from
+ * a refusal or an outage.
  */
 const pauseSecondsOf = (
   response: Response,
+  rateLimited: boolean,
   now: number
 ): number | undefined => {
   const retryAfter = retryAfterOf(response);
-  if (response.status === 429) {
+  if (response.status === 429 || rateLimited) {
     return (
       retryAfter ?? resetSecondsOf(response.headers, now) ?? defaultPauseSeconds
     );
@@ -82,15 +86,20 @@ const pauseSecondsOf = (
 
 /**
  * Pauses connection `connectionId` as its provider's answer asks, if it
- * does: the seconds the pause in force has left.
+ * does (`pauseSecondsOf`): the seconds the pause in force has left. Only
+ * a reader, which reads an error answer's body itself, says whether its
+ * provider's connector names it a rate limit (`rateLimited`); a native
+ * connector's tool says so in its own answer, and connect pauses the
+ * connection for it there (call.ts).
  */
 export const pauseAsked = async (
   db: D1Database,
   connectionId: string,
   response: Response,
-  logged: { connector: string; callId?: string }
+  logged: { connector: string; callId?: string } | { reader: string },
+  rateLimited = false
 ): Promise<number | undefined> => {
-  const seconds = pauseSecondsOf(response, Date.now());
+  const seconds = pauseSecondsOf(response, rateLimited, Date.now());
   if (seconds === undefined || seconds === 0) {
     return undefined;
   }
@@ -101,3 +110,16 @@ export const pauseAsked = async (
   });
   return await pauseFor(db, connectionId, seconds);
 };
+
+/**
+ * What pauses connection `connectionId` as the answer to one of connect's
+ * own readers asks (`pauseAsked`), for its `ProviderAccess`.
+ */
+export const readerPauses =
+  (db: D1Database, connectionId: string) =>
+  async (
+    response: Response,
+    reader: string,
+    rateLimited: boolean
+  ): Promise<number | undefined> =>
+    await pauseAsked(db, connectionId, response, { reader }, rateLimited);

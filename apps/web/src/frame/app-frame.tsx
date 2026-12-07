@@ -1,3 +1,4 @@
+import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   AppShellCard,
@@ -21,10 +22,10 @@ import type { ReactNode } from "react";
 
 import type { ChatPanels } from "../chat/chat-panel.tsx";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
-import { useShownPresence } from "../chat/global-chat.tsx";
+import { useChatToggles, useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import type { Loaded } from "../load-from-core.tsx";
 import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
-import type { FailingProvider } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import { InFrame } from "./in-frame.ts";
 import { PageWithPanel } from "./page-panel.tsx";
@@ -245,7 +246,7 @@ const Covered = ({ folded }: { folded: boolean }) => {
 export const AppFrame = ({
   core,
   identity,
-  failing,
+  providersRead,
   dock,
   dockRoom = false,
   panels,
@@ -254,8 +255,11 @@ export const AppFrame = ({
 }: {
   core: CoreConnection;
   identity: Identity;
-  /** The AI providers that fail, read before the page showed (`failingUpFront`). */
-  failing?: FailingProvider[];
+  /**
+   * The AI providers' listing, the banner's first read, as the shell
+   * started it on being entered (the banner's `entered`).
+   */
+  providersRead?: Promise<Loaded<AiProvidersListing>>;
   /** Over the page, centred at its foot: the chat's idle bar. */
   dock?: ReactNode;
   /** The page fills the card and the dock stands over its foot: the page keeps room for it. */
@@ -270,16 +274,19 @@ export const AppFrame = ({
   const cover = useChatCover(panels);
   const { covered, phone } = cover.place;
   // Room at the page bar's end for the chat's button wherever the chat
-  // stands beside the page, docked about its subject too, as #2503's bar
-  // keeps it (app-shell's `data-shell-panels`).
+  // stands beside the page, as #2503's bar keeps it (app-shell's
+  // `data-shell-panels`): only while the button is there, never for a
+  // chat kept open about the page's subject, which has none.
   const { placements } = useShownPresence();
+  const toggles = useChatToggles();
   const chatBeside =
-    placements.includes("floating") || placements.includes("docked");
+    toggles &&
+    (placements.includes("floating") || placements.includes("docked"));
   const card = (
     <AppShellCard
       banner={
         <AiKeyBanner
-          failing={failing}
+          entered={providersRead}
           identity={identity}
           providers={providersOf(core)}
         />

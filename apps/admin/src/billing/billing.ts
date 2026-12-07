@@ -1,22 +1,24 @@
-import "@tanstack/react-start/server-only";
-import { deadline } from "@grasp-os/shared/deadline";
 /**
  * What each company pays Grasp and whether it is paid, for the admin's
  * Billing under Contract: its customer in Grasp's Stripe, linked by hand
- * (`org_links`, src/billing/link.ts), read through Stripe's
- * MCP server each time the admin reads its organizations
- * (src/billing/stripe.ts). The admin keeps only the link; nothing Stripe
- * answers is stored.
+ * (`org_links`, src/billing/link.ts), read from Stripe's API
+ * (src/billing/stripe.ts) each time its organization's page reads it. The
+ * lists of every organization show only what is overdue, which they read
+ * from Stripe's open invoices, once for every company (`listBillings`).
+ * The admin keeps only the link; nothing Stripe answers is stored.
  *
- * What reaches the browser is `Billing`: what the page shows, worked out
- * here, never Stripe's objects as it sent them, and never the key.
+ * What reaches the browser is `Billing`, or for a list `ListBilling`:
+ * what the page shows, worked out here, never Stripe's objects as it
+ * sent them, and never the key.
  */
+import "@tanstack/react-start/server-only";
+import { deadline } from "@grasp-os/shared/deadline";
+import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 
 import { orgLinksOf } from "../admin/org-links.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { ifStored, storeSecret } from "../secrets-store.ts";
-import { readStripeCustomer } from "./stripe.ts";
+import { readOpenInvoices, readStripeCustomer } from "./stripe.ts";
 import type {
   StripeInvoice,
   StripeReadError,
@@ -96,6 +98,17 @@ export type Billing =
       error: StripeReadError;
     }
   | { state: "read"; customerId: string; account: BillingAccount };
+
+/**
+ * The company's billing as a list of every organization reads it: from
+ * Stripe's open invoices alone, so only what is overdue. A `Billing` is
+ * one too, which says more.
+ */
+export type ListBilling =
+  | { state: "not_connected" }
+  | { state: "not_linked" }
+  | { state: "unread"; error: StripeReadError }
+  | { state: "read"; account: Pick<BillingAccount, "overdue"> };
 
 /** The day a Unix time falls on, in UTC. */
 const dayOf = (seconds: number): string =>
@@ -232,6 +245,28 @@ const paysOf = (
 export const dashboardUrl = (customerId: string, key: string): string =>
   `https://dashboard.stripe.com/${/^[rs]k_test_/u.test(key) ? "test/" : ""}customers/${encodeURIComponent(customerId)}`;
 
+/** What is left to pay of an invoice. */
+const left = (invoice: StripeInvoice): Money => ({
+  amount: unitsOf(invoice.amount_remaining, invoice.currency),
+  currency: invoice.currency,
+});
+
+/** Which of `invoices` are overdue at `now`: how many, what is left of them, and the day the oldest was due. */
+const overdueOf = (
+  invoices: readonly StripeInvoice[],
+  now: Date
+): BillingAccount["overdue"] => {
+  const overdue = invoices.filter((invoice) => isOverdue(invoice, now));
+  const dues = overdue.map(
+    (invoice) => invoiceOf(invoice, now).due ?? dayOf(invoice.created)
+  );
+  return {
+    count: overdue.length,
+    amount: sums(overdue.map(left)),
+    since: dues.length === 0 ? null : (dues.toSorted()[0] ?? null),
+  };
+};
+
 /** What Stripe's records on a customer say, at `now`, for the page. */
 export const accountOf = (
   { customer, subscriptions, invoices }: StripeRecords,
@@ -241,14 +276,6 @@ export const accountOf = (
   const [subscription] = subscriptions;
   const shown = invoices.map((invoice) => invoiceOf(invoice, now));
   const unpaid = invoices.filter((invoice) => invoice.status === "open");
-  const overdue = unpaid.filter((invoice) => isOverdue(invoice, now));
-  const left = (each: StripeInvoice): Money => ({
-    amount: unitsOf(each.amount_remaining, each.currency),
-    currency: each.currency,
-  });
-  const dues = overdue.map(
-    (invoice) => invoiceOf(invoice, now).due ?? dayOf(invoice.created)
-  );
   const paid = invoices.find((invoice) => invoice.status === "paid");
   const paidAt = paid?.status_transitions?.paid_at ?? paid?.created;
   return {
@@ -258,11 +285,7 @@ export const accountOf = (
     subscription:
       subscription === undefined ? null : subscriptionOf(subscription),
     open: { count: unpaid.length, amount: sums(unpaid.map(left)) },
-    overdue: {
-      count: overdue.length,
-      amount: sums(overdue.map(left)),
-      since: dues.length === 0 ? null : (dues.toSorted()[0] ?? null),
-    },
+    overdue: overdueOf(unpaid, now),
     lastPaid:
       paid === undefined || paidAt === undefined
         ? null
@@ -335,4 +358,62 @@ export const billingOf = async ({
   }
   log.warn("admin.billing_unread", { clientId, error });
   return { state: "unread", customerId, url, error };
+};
+
+/**
+ * Every linked company's billing as the lists of every organization show
+ * it, by the client's id: from one read of every open invoice in Stripe
+ * within `timeoutMs`, however many companies are linked, so a list never
+ * asks Stripe once for each. Not read without a key or a linked company.
+ * When Stripe can't be read, each linked company's says why, and the list
+ * stays as it is otherwise. Never throws.
+ */
+export const listBillings = async (
+  env: Env,
+  db: AdminDatabase,
+  timeoutMs: number
+): Promise<(clientId: string) => ListBilling> => {
+  const [key, links] = await Promise.all([stripeKey(env), stripeLinks(db)]);
+  if (key === null) {
+    return () => ({ state: "not_connected" });
+  }
+  if (links.size === 0) {
+    return () => ({ state: "not_linked" });
+  }
+  const limit = deadline(timeoutMs);
+  let read: Awaited<ReturnType<typeof readOpenInvoices>> = {
+    error: "no_answer",
+  };
+  try {
+    read = await readOpenInvoices({ key, signal: limit.signal });
+  } catch {
+    read = { error: limit.stopped() === "timeout" ? "timeout" : "no_answer" };
+  } finally {
+    limit.clear();
+  }
+  if ("error" in read) {
+    const { error } = read;
+    log.warn("admin.billing_unread", { error });
+    return (clientId) =>
+      links.has(clientId)
+        ? { state: "unread", error }
+        : { state: "not_linked" };
+  }
+  const byCustomer = Map.groupBy(read.invoices, (invoice) =>
+    typeof invoice.customer === "string"
+      ? invoice.customer
+      : invoice.customer.id
+  );
+  const now = new Date();
+  return (clientId) => {
+    const customerId = links.get(clientId);
+    return customerId === undefined
+      ? { state: "not_linked" }
+      : {
+          state: "read",
+          account: {
+            overdue: overdueOf(byCustomer.get(customerId) ?? [], now),
+          },
+        };
+  };
 };

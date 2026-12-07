@@ -1,5 +1,3 @@
-import type { ConnectorEventType } from "@grasp-os/shared/connect";
-import { connectorEventActions } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import type {
   TriggerKind,
@@ -10,31 +8,11 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, select } from "@lingui/core/macro";
 
+import { eventNameOf } from "../connections/event-names.ts";
+
 // What starts a trigger's runs, in words: one wording for the workflow's
 // Triggers tab and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
-
-/**
- * Connect's own event types, which the trigger picker lists until it lists
- * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 makes
- * that change and removes `connectorEventActions`.
- */
-export const eventTypes = Object.keys(connectorEventActions).filter(
-  (type): type is ConnectorEventType =>
-    Object.hasOwn(connectorEventActions, type)
-);
-
-/** `value` as a connector event type, if it is one. */
-export const eventTypeOf = (value: unknown): ConnectorEventType | undefined =>
-  eventTypes.find((type) => type === value);
-
-/** Each event type, in words. */
-export const eventLabels = {
-  "m365.mail.received": msg`New mail in Microsoft 365`,
-  "m365.file.created": msg`A new file in Microsoft 365`,
-  "google.mail.received": msg`New mail in Google`,
-  "google.file.created": msg`A new file in Google Drive`,
-} as const satisfies Record<ConnectorEventType, MessageDescriptor>;
 
 /** Each kind of trigger, in words. */
 export const kindLabels = {
@@ -52,6 +30,13 @@ const textAt = (config: unknown, ...path: string[]): string | undefined => {
   }
   return typeof node === "string" ? node : undefined;
 };
+
+/** An email trigger's name, its label in the app, as its configuration keeps it; null for none. */
+export const triggerLabel = ({
+  kind,
+  config,
+}: Pick<WorkflowTrigger, "kind" | "config">): string | null =>
+  kind === "email" ? (textAt(config, "name") ?? null) : null;
 
 /** What `trigger` is, from its configuration as its listing has it. */
 export const summaryOf = ({
@@ -110,15 +95,12 @@ export const placeValues = (
 
 /**
  * What starts a run of the trigger `summary` says, in words: `connection`
- * is where a connection trigger listens (`unknown` otherwise), and
- * `address` an email trigger's address, for whoever may see it.
+ * is where a connection trigger listens (`unknown` otherwise). An email
+ * trigger's address is shown on its own, to copy (workflow-triggers.tsx).
  */
 export const triggerDescription = (
   summary: TriggerSummary,
-  {
-    connection = { where: "unknown" },
-    address,
-  }: { connection?: ConnectionPlace; address?: string | null } = {}
+  { connection = { where: "unknown" } }: { connection?: ConnectionPlace } = {}
 ): string => {
   const { kind, schedule } = summary;
   if (kind === "schedule") {
@@ -127,9 +109,12 @@ export const triggerDescription = (
     return i18n._(msg`On the schedule ${cron}, in ${zone}`);
   }
   if (kind === "connector") {
-    const type = eventTypeOf(summary.event);
     const { where, account, person } = placeValues(connection);
-    if (type === undefined) {
+    // What its connector says happened: one of the release's own events in
+    // the page's language, any other in the connector's own words as the
+    // trigger kept them when it was made.
+    const event = eventNameOf(summary.event, summary.eventDescription);
+    if (event === null) {
       return i18n._(
         msg`When ${select(where, {
           named: account,
@@ -140,7 +125,6 @@ export const triggerDescription = (
         })} reports an event`
       );
     }
-    const event = i18n._(eventLabels[type]);
     return i18n._(
       msg`${event}, at ${select(where, {
         named: account,
@@ -152,11 +136,7 @@ export const triggerDescription = (
     );
   }
   if (kind === "email") {
-    if (address === undefined || address === null) {
-      return i18n._(msg`When an email arrives at its own address`);
-    }
-    const localPart = address;
-    return i18n._(msg`When an email arrives for ${localPart}`);
+    return i18n._(msg`When an email arrives at its own address`);
   }
   const type = summary.event ?? "";
   if (summary.source === null || summary.source.deleted) {

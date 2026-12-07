@@ -790,7 +790,7 @@ const refused = (error: unknown): false => {
 /**
  * Which of `tools` the gate lets the chat's agent call for its person now
  * (`requireToolClassOn`), each as `toolKey` names it: what
- * `env.connections.list` counts and tool search ranks. A Composio app's
+ * `env.connectionsList` counts and tool search ranks. A Composio app's
  * answer rests on its connection and on the tool's class (`classOf`), so
  * it is asked once for each such pair, not for every tool of a connection
  * that has thousands. A connector's or a suite's rests on each tool's
@@ -842,10 +842,9 @@ export const toolsClassedOn = async (
       const key = `${connectionId}\n${classOf(owner, action)}`;
       const answer =
         asked.get(key) ??
-        requireToolClassOf(env, authority, owner, action).then(
-          () => true,
-          refused
-        );
+        requireToolClassOf(env, authority, owner, action)
+          .then(() => true)
+          .catch(refused);
       asked.set(key, answer);
       return await answer;
     })

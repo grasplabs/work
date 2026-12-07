@@ -497,7 +497,7 @@ const ownGmail = async (person: Person, messages: unknown[]) => {
 
 /** A code call of `action` through `binding` with `input`, as a statement. */
 const calling = (binding: string, action: string, input: unknown): string =>
-  `await env.connections.call(${JSON.stringify(binding)}, ${JSON.stringify(action)}, ${JSON.stringify(input)});`;
+  `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
 
 describe(
   "a mail call held after its chat read its person's own mail",

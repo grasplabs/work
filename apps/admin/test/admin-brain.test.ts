@@ -3,6 +3,14 @@ import { env } from "cloudflare:workers";
 import { createElement } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
+import { mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  brainReport,
+  heardSnapshot,
+  noOwnStores,
+} from "../../deployer/test/snapshots.ts";
 import { BrainHealth } from "../src/admin/brain-health.tsx";
 import { loadBrainRead } from "../src/admin/brain-loads.ts";
 import { answerKept, answerShown } from "../src/admin/erasure-answer.ts";
@@ -13,15 +21,11 @@ import {
   fetchBrainReport,
 } from "../src/clients/brain-functions.ts";
 import { readBrainReport } from "../src/clients/brain.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn, rendered } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { brainReport, heardSnapshot, noOwnStores } from "./snapshots.ts";
 
 const token = "test-deployer-token-admin-brain-5c2d90";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -223,10 +227,9 @@ describe("how an organization's Brain is doing", () => {
 
     const refused = await callServerFn(brainActionFn, requeue, {
       email: null,
-    }).then(
-      () => "answered",
-      () => "refused"
-    );
+    })
+      .then(() => "answered")
+      .catch(() => "refused");
     const asksBefore = acme.core.brainAsks.length;
     const requeued = await callServerFn(brainActionFn, requeue, {
       email: "grace@grasp.test",
@@ -295,10 +298,9 @@ describe("how an organization's Brain is doing", () => {
       fetchBrainReport,
       { clientId: acme.clientId },
       { email: null }
-    ).then(
-      () => "answered",
-      () => "refused"
-    );
+    )
+      .then(() => "answered")
+      .catch(() => "refused");
 
     expect({ outcome, asks: acme.core.brainAsks.length }).toStrictEqual({
       outcome: "refused",
@@ -468,10 +470,9 @@ describe("how an organization's Brain is doing", () => {
 
     const refused = await callServerFn(brainErasureFn, source, {
       email: null,
-    }).then(
-      () => "answered",
-      () => "refused"
-    );
+    })
+      .then(() => "answered")
+      .catch(() => "refused");
     const asksBefore = acme.core.brainAsks.length;
     acme.core.brainErasure = {
       state: "erased",
@@ -619,10 +620,8 @@ describe("how an organization's Brain is doing", () => {
     expect({
       month: text.includes("Nov 2026, as the model gateway recorded"),
       purposes: [
-        text.includes("brain.extract 120 2.4 million 36 thousand $4.22"),
-        text.includes(
-          "brain.recall_analysis 900 312 thousand 9 thousand under $0.01"
-        ),
+        text.includes("brain.extract 120 2.4M 36K $4.22"),
+        text.includes("brain.recall_analysis 900 312K 9K under $0.01"),
       ],
       dearestFirst:
         text.indexOf("brain.extract ") < text.indexOf("brain.recall_analysis"),

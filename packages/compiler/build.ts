@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
-import path from "node:path";
+import nativePath from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
@@ -59,6 +59,7 @@ import { serverSdkImports } from "./src/app-code.ts";
 import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
+import { sdkEntries as connectorSdkEntries } from "./src/connector-imports.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
 import {
   compilerAssets,
@@ -76,6 +77,7 @@ import {
   pageRuntime,
   pageSdk,
   sdkRoot,
+  compilerLock,
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
@@ -84,16 +86,27 @@ import type { KitTypesIndex } from "./src/type-check.ts";
 import { tsrsWasm, tsrsWasmNotice } from "./tsrs-wasm/wasm.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";
 
-const root = import.meta.dirname;
+/**
+ * This build names every file with `/` between its parts, on Windows too
+ * (`C:/grasp/…`), as tsrs, Vite and the kit's types do: one file, one
+ * name, so the files tsrs reads match those the build hands it. Paths
+ * Node gives in Windows's form (`C:\grasp\…`) are named so here.
+ */
+const path = nativePath.posix;
+const posixPath = (file: string): string =>
+  file.split(nativePath.sep).join("/");
+const realPath = (file: string): string => posixPath(realpathSync(file));
+
+const root = posixPath(import.meta.dirname);
 const dist = path.join(root, "dist");
 const modules = path.join(root, "node_modules");
-const appKit = realpathSync(path.join(modules, "@grasp-os/app-kit"));
-const sdk = realpathSync(path.join(modules, "@grasp-os/sdk"));
+const appKit = realPath(path.join(modules, "@grasp-os/app-kit"));
+const sdk = realPath(path.join(modules, "@grasp-os/sdk"));
 /**
  * The runtime the SDK re-exports, as the SDK depends on it: what every
  * module of the kit is built from, App code's SDK entries included.
  */
-const runtime = realpathSync(path.join(sdk, "node_modules/@grasp-os/runtime"));
+const runtime = realPath(path.join(sdk, "node_modules/@grasp-os/runtime"));
 /** The SDK's connector catalog: the release's connectors, as types. */
 const catalogFile = path.join(runtime, "src/app/connector-catalog.gen.ts");
 /**
@@ -101,9 +114,7 @@ const catalogFile = path.join(runtime, "src/app/connector-catalog.gen.ts");
  * workflow's `Json`, a run's errors), so the kit's type chunks
  * carry what they name of it, or a check would read each as `any`.
  */
-const shared = realpathSync(
-  path.join(runtime, "node_modules/@grasp-os/shared")
-);
+const shared = realPath(path.join(runtime, "node_modules/@grasp-os/shared"));
 /** The platform's own packages the kit's types come from, by name. */
 const ownPackages: Readonly<Record<string, string>> = {
   "@grasp-os/sdk": sdk,
@@ -150,11 +161,16 @@ const exportsOf = (dir: string) => manifestOf(dir).exports ?? {};
  */
 const notShipped = /\.(?:test|d)\.tsx?$/u;
 
-/** Every source file under a directory that a release is built from. */
+/**
+ * Every source file under a directory that a release is built from, by
+ * path: a listing's order is the file system's, which differs between
+ * machines and would order what the build makes of them.
+ */
 const sourcesIn = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, encoding: "utf-8" })
     .filter((file) => /\.tsx?$/u.test(file) && !notShipped.test(file))
-    .map((file) => path.join(dir, file));
+    .map((file) => path.join(dir, posixPath(file)))
+    .toSorted();
 
 /** A kit module's entry: its specifier and the file or virtual module it is. */
 interface Entry {
@@ -192,10 +208,11 @@ const appKitEntries = (): Entry[] =>
     }
     const [prefix = "", suffix = ""] = target.split("*");
     const dir = path.join(appKit, prefix);
+    // By name, not in the file system's order (`sourcesIn`).
     const files = existsSync(dir)
-      ? readdirSync(dir).filter(
-          (file) => file.endsWith(suffix) && !notShipped.test(file)
-        )
+      ? readdirSync(dir)
+          .filter((file) => file.endsWith(suffix) && !notShipped.test(file))
+          .toSorted()
       : [];
     return files.map((file) => ({
       specifier: `@grasp-os/app-kit/${key.slice(2, -1)}${file.slice(0, -suffix.length)}`,
@@ -214,7 +231,7 @@ const chartsSpecifier = "recharts";
 
 /** recharts' ES module build, from the kit's dependencies. */
 const chartsEntry = (): Entry => {
-  const dir = realpathSync(path.join(appKit, "node_modules", chartsSpecifier));
+  const dir = realPath(path.join(appKit, "node_modules", chartsSpecifier));
   const { module } = manifestOf(dir);
   if (module === undefined) {
     throw new Error("recharts has no ES module build");
@@ -340,7 +357,7 @@ const sdkEntries = (extra: readonly string[] = []): Entry[] =>
  * (`pageIcons`), made from their data.
  */
 const lucideIcons = async (): Promise<Pick<Kit, "icons" | "iconData">> => {
-  const dir = realpathSync(path.join(modules, "lucide-react"));
+  const dir = realPath(path.join(modules, "lucide-react"));
   const index = path.join(dir, manifestOf(dir).module ?? "");
   const lines = readText(index).matchAll(
     /^export \{ (?<names>[^}]+) \} from '\.\/icons\/(?<file>[\w-]+)\.mjs';$/gmu
@@ -894,8 +911,32 @@ const kitChunking = (
     const name = id.slice(chunkEntryPrefix.length);
     const chunk = chunks.find((each) => each.name === name);
     const ids = [...new Set(chunk?.members.map((member) => member.id))];
+    // Each loaded as the `export *` below resolves it, with the package.json
+    // the resolver finds: a module is made once, by whichever asks first,
+    // and one loaded by id alone has no package.json, so no `"type":
+    // "module"`, which decides how the bundler writes its imports of
+    // CommonJS (`__toESM`'s Node flag). Another file importing it first
+    // would make it the other way, and the kit's bytes with it.
     const loaded = await Promise.all(
-      ids.map(async (member) => await this.load({ id: member }))
+      ids.map(async (member) => {
+        const resolved = await this.resolve(member, id);
+        if (resolved === null || resolved.external !== false) {
+          throw new Error(
+            `${name} holds ${member}, which doesn't resolve to a module of the kit`
+          );
+        }
+        // A file without the package.json its import has would be made
+        // either way again: fail, rather than race.
+        if (
+          !member.startsWith("\0") &&
+          resolved.packageJsonPath === undefined
+        ) {
+          throw new Error(
+            `${name} holds ${member}, which resolves without its package.json`
+          );
+        }
+        return await this.load(resolved);
+      })
     );
     const defaults = loaded.filter(({ exports }) =>
       exports.includes("default")
@@ -1365,13 +1406,18 @@ const diskHost = (
         return missing(file, error);
       }
     },
+    // By name, not in the file system's order (`sourcesIn`): what tsrs
+    // finds in a directory orders what the kit's types hold.
     readDir: (directory) => {
       try {
-        return readdirSync(directory, { withFileTypes: true }).map(
-          (entry): ["f" | "d" | "l" | "o", string] => [
-            kindOf(entry),
-            entry.name,
-          ]
+        return (
+          readdirSync(directory, { withFileTypes: true })
+            // A directory's names are each its own: never equal.
+            .toSorted((a, b) => (a.name < b.name ? -1 : 1))
+            .map((entry): ["f" | "d" | "l" | "o", string] => [
+              kindOf(entry),
+              entry.name,
+            ])
         );
       } catch (error) {
         return missing(directory, error);
@@ -1382,7 +1428,7 @@ const diskHost = (
         return file;
       }
       try {
-        return realpathSync(file);
+        return realPath(file);
       } catch (error) {
         return missing(file, error);
       }
@@ -1447,7 +1493,7 @@ const collectTypes = (specifiers: string[]): Record<string, string> => {
   }
   const types: Record<string, string> = {};
   for (const [file, content] of read) {
-    const name = kitPathOf(realpathSync(file));
+    const name = kitPathOf(realPath(file));
     if (name === undefined) {
       continue;
     }
@@ -1530,7 +1576,7 @@ const emitOwnDeclarations = (
   }
   const declarations = new Map<string, string>();
   for (const [file, text] of [...read, ...written]) {
-    const real = realpathSync(path.dirname(file));
+    const real = realPath(path.dirname(file));
     const source = path.join(real, path.basename(file));
     if (isOwnSource(source) && declaration.test(source)) {
       declarations.set(source, text);
@@ -1582,7 +1628,7 @@ const ownDeclarations = (declarations: Map<string, string>): RolldownPlugin => {
         if (importer === undefined || !source.startsWith(".")) {
           return declarations.has(source) ? source : null;
         }
-        const target = path.resolve(path.dirname(importer), source);
+        const target = path.join(path.dirname(importer), source);
         const candidates = [
           declarationOf(target),
           target.replace(/\.js$/u, ".d.ts"),
@@ -1627,7 +1673,7 @@ const rollUpTypes = async (
     checks: { bundlerTimings: false },
     external: (id) =>
       !id.startsWith(".") &&
-      !path.isAbsolute(id) &&
+      !nativePath.isAbsolute(id) &&
       ownModuleOf(id) === undefined,
     plugins: [
       ownDeclarations(declarations),
@@ -1756,18 +1802,19 @@ const packageNameOf = (specifier: string): string =>
     .slice(0, specifier.startsWith("@") ? 2 : 1)
     .join("/");
 
+const typedDeclaration = (name: string): string | undefined => {
+  const found = resolver.sync(root, name).path;
+  return found !== undefined && declaration.test(found)
+    ? kitPathOf(realPath(found))
+    : undefined;
+};
+
 const resolveType = (specifier: string): string | undefined => {
-  const typed = (name: string): string | undefined => {
-    const found = resolver.sync(root, name).path;
-    return found !== undefined && declaration.test(found)
-      ? kitPathOf(realpathSync(found))
-      : undefined;
-  };
   const scoped = specifier.startsWith("@") ? 2 : 1;
   const [scope = "", ...rest] = specifier.split("/");
   const packageName = packageNameOf(specifier);
   const definitelyTyped = `@types/${scoped === 2 ? `${scope.slice(1)}__${rest[0] ?? ""}` : packageName}${specifier.slice(packageName.length)}`;
-  return typed(specifier) ?? typed(definitelyTyped);
+  return typedDeclaration(specifier) ?? typedDeclaration(definitelyTyped);
 };
 
 /**
@@ -2180,6 +2227,14 @@ const buildCompiler = async (): Promise<string> =>
   );
 
 /**
+ * The spec reader's module (src/spec-reader.ts), which core runs in a
+ * fresh isolate of its own for each read of a vendor's OpenAPI spec. It
+ * runs without Node.js compatibility.
+ */
+const buildSpecReader = async (): Promise<string> =>
+  await oneModule(isolateBuild("src/spec-reader.ts", []), "The spec reader");
+
+/**
  * Ultracite's lint and format (src/ultracite-worker.ts), a module of its
  * own that core runs in an isolate of its own, with oxc.wasm: it isn't
  * loaded by an isolate that only builds, nor read by core but to start
@@ -2239,6 +2294,17 @@ const buildCallRuntime = async (): Promise<string> =>
   await oneModule(
     isolateBuild(path.join(runtime, "src/app/call-runtime.ts"), []),
     "The call runtime"
+  );
+
+/**
+ * The hardening module (the runtime's src/app/hardening.ts), which core
+ * adds to every isolate of an App's server functions before the call
+ * runtime, with Hardened JavaScript (SES) bundled in.
+ */
+const buildHardening = async (): Promise<string> =>
+  await oneModule(
+    isolateBuild(path.join(runtime, "src/app/hardening.ts"), []),
+    "The hardening module"
   );
 
 /** Modules with a version that changes with any change to them. */
@@ -2360,7 +2426,7 @@ const writeRelease = (
  * two more builds finished: the watcher's (watch.ts), or core's own build
  * as the server starts next to it. Every build keeps as many, so no build
  * has to know whether a server is running. What a release ships is the one
- * it built: its frontend build empties the assets first
+ * it built: the release build empties the assets before core's build
  * (scripts/release/build-release.ts).
  */
 const keptReleases = 3;
@@ -2540,7 +2606,7 @@ const buildAppCompiler = async (
   const router = {
     specifier: routerSpecifier,
     // Its ES module build, as the kit bundles every entry: its exports named.
-    id: realpathSync(fileURLToPath(import.meta.resolve(routerSpecifier))),
+    id: realPath(fileURLToPath(import.meta.resolve(routerSpecifier))),
   };
   const charts = chartsEntry();
   const iconEntry = { specifier: iconFactory, id: iconFactoryId };
@@ -2588,6 +2654,9 @@ const buildAppCompiler = async (
     // `expect`, which they import as `vitest` (app-code.ts).
     "@grasp-os/sdk/testing",
     "@grasp-os/runtime/vitest",
+    // A connector's source, against the SDK's connector entries alone
+    // (type-check.ts `connectorTarget`).
+    ...connectorSdkEntries,
   ];
   const typeSources = collectTypes(typed);
   const kit: Kit = {
@@ -2631,6 +2700,7 @@ const buildAppCompiler = async (
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
+  const specReader = await buildSpecReader();
   const checker = await buildChecker();
   // The WebAssembly the builder's esbuild runs, as the package ships it.
   const esbuild = esbuildWasm();
@@ -2649,12 +2719,7 @@ const buildAppCompiler = async (
   );
   const serverSdkModules = modulesOf(await buildSdkModules(serverSdkImports));
   const callRuntime = await buildCallRuntime();
-  // What a server instance is built with: its wrapper and the bundler.
-  const serverInstanceVersion = createHash("sha256")
-    .update(readFileSync(path.join(root, "src/server-instance.ts")))
-    .update(esbuild)
-    .digest("hex")
-    .slice(0, 16);
+  const hardening = await buildHardening();
   // Everything a build depends on: the compiler, what it knows of the kit,
   // and the kit's and the SDK's modules the App's modules import.
   const version = createHash("sha256")
@@ -2665,9 +2730,11 @@ const buildAppCompiler = async (
     .update(workflowSdkModules.version)
     .update(serverSdkModules.version)
     .update(callRuntime)
+    .update(hardening)
     .update(ultracite)
     .update(oxc)
     .update(packageBuilder)
+    .update(specReader)
     .update(esbuild)
     .update(checker)
     .update(typesBlob)
@@ -2687,8 +2754,9 @@ const buildAppCompiler = async (
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.callRuntime]: callRuntime,
-    [compilerAssets.serverInstanceVersion]: serverInstanceVersion,
+    [compilerAssets.hardening]: hardening,
     [compilerAssets.packageBuilder]: packageBuilder,
+    [compilerAssets.specReader]: specReader,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
     [compilerAssets.types]: typesBlob,
@@ -2724,10 +2792,10 @@ const buildAppCompiler = async (
 // the runtime's: a release's are always the runtime's own.
 // One at a time per assets directory: the lock is taken before any source
 // is read and held until the version is written and old releases are gone.
-const assets = process.argv[2] ?? path.join(dist, "assets");
-const versionModule = process.argv[3] ?? releaseVersionModule;
+const assets = posixPath(process.argv[2] ?? path.join(dist, "assets"));
+const versionModule = posixPath(process.argv[3] ?? releaseVersionModule);
 const testCatalog = process.argv.at(4);
-await withBuildLock(assets, async () => {
+await withBuildLock(compilerLock(assets), "the App compiler", async () => {
   const replaced =
     testCatalog === undefined
       ? {}

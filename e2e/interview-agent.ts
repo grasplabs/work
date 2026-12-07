@@ -57,6 +57,11 @@ export interface Agent {
 export interface Played {
   /** How many the page opened. */
   opened: number;
+  /**
+   * The ID core opened each under at ElevenLabs, as its address names it:
+   * what core reads back once the page left it.
+   */
+  conversations: string[];
   /** What went wrong in a script, or in what the page sent; empty when nothing did. */
   failed: string[];
 }
@@ -173,10 +178,17 @@ export const playAgent = async (
   page: Page,
   script: (agent: Agent, before: number) => Promise<void>
 ): Promise<Played> => {
-  const played: Played = { opened: 0, failed: [] };
+  const played: Played = { opened: 0, conversations: [], failed: [] };
   await page.routeWebSocket(conversationSocket, (socket) => {
     const before = played.opened;
     played.opened += 1;
+    const address = new URL(socket.url()).searchParams;
+    const id =
+      address.get("conversation_id") ??
+      address.get("conversation_token")?.replace(/^e2e-/u, "");
+    if (id !== undefined && id !== null) {
+      played.conversations.push(id);
+    }
     void (async () => {
       try {
         await script(agentOn(socket, played.failed), before);

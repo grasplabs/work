@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { MailControl } from "../src/mail-control.ts";
 import { quotaOf } from "../src/mail-quota.ts";
 import { Mail } from "../src/mail.ts";
 
@@ -132,6 +133,9 @@ const outcome = async (work: () => Promise<unknown>): Promise<string> => {
     return typeof code === "string" ? code : "no code";
   }
 };
+
+const across = async (props: object, more = {}): Promise<string> =>
+  await outcome(async () => await exports.Mail({ props }).send(handed(more)));
 
 describe("the gateway's mail", () => {
   afterEach(() => {
@@ -390,10 +394,6 @@ describe("the gateway's mail", () => {
   });
 
   it("answers a core across its binding with each refusal's code, holding each organization to its own limit", async () => {
-    const across = async (props: object, more = {}): Promise<string> =>
-      await outcome(
-        async () => await exports.Mail({ props }).send(handed(more))
-      );
     const acme = { organization: crypto.randomUUID() };
     const globex = { organization: crypto.randomUUID() };
 
@@ -429,7 +429,7 @@ const dayOutcome = async (organization: string, more = {}) => {
   }
 };
 
-/** Whether the admin's call `work` was taken or refused. */
+/** Whether the deployer's call `work` was taken or refused. */
 const refused = async (work: () => Promise<unknown>) => {
   try {
     await work();
@@ -442,6 +442,57 @@ const refused = async (work: () => Promise<unknown>) => {
 describe("an organization's day of mail", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  // Handed on with Email Sending's disposer, an answer holds the gateway's
+  // call open until core lets go of it (packages/shared/src/rpc-answers.ts).
+  it("answers a core's mail as Email Sending answered it, holding nothing of the call to Email Sending", async () => {
+    const sent: unknown = await mailFor(
+      { organization: crypto.randomUUID() },
+      env.MAIL
+    ).send(handed());
+    const answer = typeof sent === "object" && sent !== null ? sent : {};
+
+    expect({
+      messageId: typeof Reflect.get(answer, "messageId"),
+      held: Reflect.ownKeys(answer).filter(
+        (key) => typeof Reflect.get(answer, key) === "function"
+      ),
+    }).toStrictEqual({ messageId: "string", held: [] });
+  });
+
+  // Handed on with the quota object's disposer, an answer holds the
+  // deployer's call open until the deployer lets go of it
+  // (packages/shared/src/rpc-answers.ts).
+  it("answers the deployer with an organization's quota as data alone, holding nothing of the call to its quota's object", async () => {
+    const acme = crypto.randomUUID();
+    const context = { waitUntil: () => {}, passThroughOnException: () => {} };
+    const control: unknown = Reflect.construct(MailControl, [context, env]);
+    if (!(control instanceof MailControl)) {
+      throw new TypeError("expected the mail control entrypoint");
+    }
+
+    const answers = {
+      set: await control.setCap(acme, 2),
+      stopped: await control.setStopped(acme, true),
+      limits: await control.limitsOf(acme),
+    };
+
+    expect({
+      answers,
+      held: Object.values(answers).flatMap((answer) =>
+        Reflect.ownKeys(answer).filter(
+          (key) => typeof Reflect.get(answer, key) === "function"
+        )
+      ),
+    }).toStrictEqual({
+      answers: {
+        set: { cap: 2, stopped: false, sentToday: 0 },
+        stopped: { cap: 2, stopped: true, sentToday: 0 },
+        limits: { cap: 2, stopped: true, sentToday: 0 },
+      },
+      held: [],
+    });
   });
 
   it("holds an organization to its daily limit, saying the limit, until the next UTC day, and no other organization", async () => {
@@ -489,7 +540,7 @@ describe("an organization's day of mail", () => {
     });
   });
 
-  it("takes from the admin only an organization's id and a limit it may have", async () => {
+  it("takes from the deployer only an organization's id and a limit it may have", async () => {
     expect({
       notAnId: await refused(
         async () => await exports.MailControl.limitsOf("acme/../other")

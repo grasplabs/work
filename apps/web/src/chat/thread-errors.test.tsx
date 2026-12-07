@@ -114,13 +114,13 @@ const showThread = async (
     path: "/",
     component: () => (
       <ChatThread
+        held={new Set()}
         sourceNames={new Map()}
         chatId="chat-1"
         loaded
         messages={messages}
         onRetry={onRetry}
         onContinue={onContinue}
-        output={null}
         partial={null}
         running={false}
       />

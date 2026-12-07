@@ -1,3 +1,4 @@
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import { useLingui } from "@lingui/react/macro";
 
 import type { DraftHeard } from "../drafts/use-draft.ts";
@@ -49,13 +50,18 @@ export const DraftPreview = ({
   name,
   shown,
   onEnded,
+  onMoved,
   onRunning,
   onReload,
   onFix,
   onStatus,
+  focused = false,
+  onFocused,
+  onCalled,
+  startWhy = "opened",
 }: {
   app: string;
-  /** The page it shows; its first while none was picked. */
+  /** Where in the App it is; its first page until it went anywhere. */
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
@@ -65,6 +71,8 @@ export const DraftPreview = ({
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
   onEnded?: PageEnded;
+  /** Told where the App's router went (`PreviewFrame`). */
+  onMoved?: (href: string) => void;
   /** Told each time its pages started and run (`PreviewFrame`). */
   onRunning?: () => void;
   /** Told each time its frame starts again (`PreviewFrame`). */
@@ -73,6 +81,14 @@ export const DraftPreview = ({
   onFix?: FrameFix;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
+  focused?: boolean;
+  /** Told once keyboard focus came to it (`PreviewCanvas`). */
+  onFocused?: () => void;
+  /** Told of each call of its page answered (`PreviewFrame`). */
+  onCalled?: () => void;
+  /** Why its frame starts (`PreviewStartReason`): what its start logs. */
+  startWhy?: PreviewStartReason;
 }) => {
   const { t } = useLingui();
   const point =
@@ -80,15 +96,23 @@ export const DraftPreview = ({
   const version =
     shown !== undefined && "version" in shown ? shown.version : undefined;
   return (
-    <PreviewCanvas label={t`${name}, your version`} width={width ?? "desktop"}>
+    <PreviewCanvas
+      focused={focused}
+      {...(onFocused === undefined ? {} : { onFocused })}
+      label={t`${name}, your version`}
+      width={width ?? "desktop"}
+    >
       <PreviewFrame
         app={app}
         at={at}
+        startWhy={startWhy}
+        {...(onCalled === undefined ? {} : { onCalled })}
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}
         told={told}
         {...(onEnded === undefined ? {} : { onEnded })}
+        {...(onMoved === undefined ? {} : { onMoved })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}
         {...(onFix === undefined ? {} : { onFix })}

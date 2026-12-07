@@ -1,6 +1,6 @@
 /**
  * The confirmation before a change to what Stable's organizations run
- * (src/rollout/change.ts): it reads what the change does when it opens
+ * (apps/deployer/src/rollout/change.ts): it reads what the change does when it opens
  * (`previewChangeFn`) and says, in order, what should make staff stop
  * (first, the one thing not to miss), what it does to whom, and what is in
  * the release compared with what runs now, its first few changes. Cancel,
@@ -36,6 +36,7 @@ import { useEffect, useState } from "react";
 import { previewChangeFn } from "./deployer-reads.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";
+import { useMinute } from "./use-minute.ts";
 import { plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -180,7 +181,7 @@ const changesShown = 5;
 
 /** The dialog's body once `preview` is read: what should make staff stop, what it does, and what's in it. */
 const PreviewBody = ({ preview }: { preview: ChangePreview }) => {
-  const now = new Date();
+  const now = useMinute();
   return (
     <DialogBody>
       {preview.cautions.length === 0 ? null : (

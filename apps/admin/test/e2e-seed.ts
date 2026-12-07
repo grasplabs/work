@@ -9,15 +9,21 @@ import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { eq, ne } from "drizzle-orm";
 
-import { adminDatabase } from "../src/db/act.ts";
-import { clients, releases } from "../src/db/schema.ts";
-import type { CoreState } from "./cloudflare-api-kit.ts";
-import type { fakeCloudflareApi } from "./cloudflare-api.ts";
-import { promote, releaseToEdge } from "./edge.ts";
-import { onChannel, staff } from "./hosting.ts";
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients, releases } from "../../deployer/src/db/schema.ts";
+import type { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
+import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { onChannel, staff } from "../../deployer/test/hosting.ts";
+import {
+  deployPlaced,
+  placedClientRecord,
+  placedRelease,
+} from "../../deployer/test/placed.ts";
+import {
+  adminOf,
+  adminSecrets,
+} from "../../deployer/test/secrets-store-admin.ts";
 import { namespaceRelease } from "./namespace-release.ts";
-import { deployPlaced, placedClientRecord, placedRelease } from "./placed.ts";
-import { adminOf, adminSecrets } from "./secrets-store-admin.ts";
 
 /** What a seed made, for the journeys to find on the admin's pages. */
 export interface Seeded {
@@ -36,17 +42,26 @@ const toStable = async (releaseId: string): Promise<void> => {
 };
 
 /** The admin's migrations, as drizzle-kit writes them (src/db/migrations). */
-const migrations = import.meta.glob<string>("../src/db/migrations/*.sql", {
+const adminMigrations = import.meta.glob<string>("../src/db/migrations/*.sql", {
   query: "?raw",
   import: "default",
   eager: true,
 });
 
+/** The deployer's, likewise. */
+const deployerMigrations = import.meta.glob<string>(
+  "../../deployer/src/db/migrations/*.sql",
+  { query: "?raw", import: "default", eager: true }
+);
+
 /**
- * Applies the admin's migrations not applied yet, each recorded in
+ * Applies `migrations` not applied yet to `database`, each recorded in
  * `d1_migrations` as `wrangler d1 migrations apply` records it.
  */
-const migrate = async (database: D1Database): Promise<void> => {
+const migrateOne = async (
+  database: D1Database,
+  migrations: Record<string, string>
+): Promise<void> => {
   await database.exec(
     "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)"
   );
@@ -75,6 +90,12 @@ const migrate = async (database: D1Database): Promise<void> => {
   }
 };
 
+/** Brings the deployer's database and the admin's up to their migrations. */
+const migrate = async (): Promise<void> => {
+  await migrateOne(env.DB, deployerMigrations);
+  await migrateOne(env.ADMIN_DB, adminMigrations);
+};
+
 /** Puts every secret the admin reads in its store, unless it's there. */
 const fillStore = async (tokens: { deployer: string }): Promise<void> => {
   for (const [binding, value] of adminSecrets(tokens)) {
@@ -92,21 +113,36 @@ const fillStore = async (tokens: { deployer: string }): Promise<void> => {
 };
 
 /**
+ * Where every seed starts: the databases migrated and the store filled,
+ * every client an earlier journey made offboarded, whatever it was doing
+ * (one still being set up included, which would otherwise go live later
+ * with nothing of it left in the fake), and the fake emptied, so its few
+ * client databases are free again. The journeys share one admin: each
+ * reaches only what its own seed made, in any order.
+ */
+const startOver = async (
+  cloudflare: ReturnType<typeof fakeCloudflareApi>,
+  tokens: { deployer: string }
+): Promise<void> => {
+  await migrate();
+  await fillStore(tokens);
+  await adminDatabase(env.DB)
+    .update(clients)
+    .set({ status: "offboarded" })
+    .where(ne(clients.status, "offboarded"));
+  cloudflare.reset();
+};
+
+/**
  * Seeds the admin: a new client on Stable, placed in the stage's
  * destination on the fake and provisioned on Stable's release, and a
- * newer release on Edge. Every client an earlier seed made is
- * offboarded, so a journey tried again reaches only its own.
+ * newer release on Edge.
  */
 export const seed = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
 ): Promise<Seeded> => {
-  await migrate(env.DB);
-  await fillStore(tokens);
-  await adminDatabase(env.DB)
-    .update(clients)
-    .set({ status: "offboarded" })
-    .where(eq(clients.status, "active"));
+  await startOver(cloudflare, tokens);
   const previous = await placedRelease(
     "feat(chat): answers cite the documents they come from",
     {
@@ -170,8 +206,7 @@ export const seedPlaced = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
 ): Promise<SeededPlaced> => {
-  await migrate(env.DB);
-  await fillStore(tokens);
+  await startOver(cloudflare, tokens);
   const first = await placedRelease("feat(core): what it starts on", {
     core: "export default { core: 1 };",
     connect: "export default { connect: 1 };",
@@ -187,41 +222,6 @@ export const seedPlaced = async (
   return { clientId, releaseIds: [first, second] };
 };
 
-/** What the organizations seed made: a client whose core answers. */
-export interface SeededOrganizations {
-  /** Live, its core answering the admin's snapshot. */
-  answered: { clientId: string; core: CoreState };
-}
-
-/**
- * Seeds the admin for an organization's journeys: every client an earlier
- * seed made offboarded, and its account in the fake gone, then one client
- * live on a release.
- */
-export const seedOrganizations = async (
-  cloudflare: ReturnType<typeof fakeCloudflareApi>,
-  tokens: { deployer: string }
-): Promise<SeededOrganizations> => {
-  await migrate(env.DB);
-  await fillStore(tokens);
-  await adminDatabase(env.DB)
-    .update(clients)
-    .set({ status: "offboarded" })
-    .where(ne(clients.status, "offboarded"));
-  // Each of these journeys seeds anew: the accounts earlier ones made, all
-  // offboarded now, go, so the fake's few databases are free again.
-  cloudflare.reset();
-  const release = await placedRelease("feat(core): the sections", {
-    core: "export default { core: 1 };",
-    connect: "export default { connect: 1 };",
-  });
-  const answered = await placedClientRecord(cloudflare, {
-    name: "Answering Acme",
-  });
-  await deployPlaced(answered.clientId, release);
-  return { answered: { clientId: answered.clientId, core: answered.core } };
-};
-
 /**
  * Seeds the admin for the create journey: Grasp's own account in the
  * fake, with its stage's clients' namespace, where a new organization
@@ -231,8 +231,7 @@ export const seedCreate = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
 ): Promise<{ releaseId: string }> => {
-  await migrate(env.DB);
-  await fillStore(tokens);
+  await startOver(cloudflare, tokens);
   const account = cloudflare.addAccount("Grasp", undefined, platformAccountId);
   if (!account.namespaces.has(clientsNamespace("production"))) {
     account.namespaces.set(clientsNamespace("production"), new Map());

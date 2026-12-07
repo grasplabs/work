@@ -10,8 +10,8 @@ import {
   classByRules,
   contentAs,
   defineConnector,
+  egressTooLargeMessage,
   page,
-  sync,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -391,45 +391,57 @@ const refusalOf = (define: () => unknown): string | undefined => {
   }
 };
 
-describe("a connector's definition", () => {
-  const withTool =
-    (each: ReturnType<typeof tool>, hosts = [host]) =>
-    () =>
-      defineConnector({
-        name: "stock",
-        title: "Stock",
-        hosts,
-        auth: keyAuth,
-        tools: { "stock.get": each },
-      });
-
-  const named = (name: string, each: ReturnType<typeof tool>) => () =>
+const withTool =
+  (each: ReturnType<typeof tool>, hosts = [host]) =>
+  () =>
     defineConnector({
       name: "stock",
       title: "Stock",
-      hosts: [host],
+      hosts,
       auth: keyAuth,
-      tools: { [name]: each },
+      tools: { "stock.get": each },
     });
 
-  /** A tool that answers the stock, declared as `changes` say. */
-  const declared = (
-    changes: Pick<
-      Parameters<typeof tool>[0],
-      "readOnly" | "reach" | "routes" | "args"
-    >
-  ) =>
-    tool({
-      description: "Declared",
-      ...changes,
-      returns: Stock,
-      handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
-    });
+const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
+  ({
+    description: "Relabels a message",
+    readOnly: false,
+    reach: "own",
+    routes: ["POST /v1/users/{userId}/labels"],
+    args: { userId: v.string().segment(), ...args },
+    resource: "userId",
+    returns: Stock,
+    handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+  }) as const;
 
+/** A tool that answers the stock, declared as `changes` say. */
+const declared = (
+  changes: Pick<
+    Parameters<typeof tool>[0],
+    "readOnly" | "reach" | "routes" | "args"
+  >
+) =>
+  tool({
+    description: "Declared",
+    ...changes,
+    returns: Stock,
+    handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+  });
+
+const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
+  defineConnector({
+    name: "stock",
+    title: "Stock",
+    hosts: [host],
+    auth: keyAuth,
+    tools: { [name]: each },
+  });
+
+describe("a connector's definition", () => {
   it("refuses a read that sends a write, names a change, or tells people it calls its own", () => {
     const read = { readOnly: true, reach: "own" } as const;
     expect(
-      named(
+      connectorWithTool(
         "stock.get",
         declared({ ...read, routes: ["POST /v1/stock/query"], args: {} })
       )
@@ -437,7 +449,7 @@ describe("a connector's definition", () => {
       "stock.get: it is read-only, so it sends only GET and HEAD requests"
     );
     expect(
-      named(
+      connectorWithTool(
         "send_message",
         declared({ ...read, routes: ["GET /v1/stock/send"], args: {} })
       )
@@ -445,7 +457,7 @@ describe("a connector's definition", () => {
       "send_message: it is read-only, but its name says it changes something"
     );
     expect(
-      named(
+      connectorWithTool(
         "get_x",
         declared({
           ...read,
@@ -463,11 +475,11 @@ describe("a connector's definition", () => {
       routes: ["POST /v1/notices"],
       args: { to: v.string() },
     });
-    expect(named("stock.softDelete", setStock)).toThrow(
+    expect(connectorWithTool("stock.softDelete", setStock)).toThrow(
       "stock.softDelete: Grasp never runs it"
     );
     expect(
-      named(
+      connectorWithTool(
         "stock.zero",
         // A connector written without types still can't declare a DELETE.
         // @ts-expect-error -- DELETE is no route method
@@ -475,7 +487,7 @@ describe("a connector's definition", () => {
       )
     ).toThrow("DELETE");
     expect(
-      named(
+      connectorWithTool(
         "notice.send",
         declared({
           ...write,
@@ -484,16 +496,16 @@ describe("a connector's definition", () => {
         })
       )
     ).toThrow("notice.send: its input names people or places it reaches");
-    expect(named("notice.submitDraft", addressed)).toThrow(
+    expect(connectorWithTool("notice.submitDraft", addressed)).toThrow(
       "notice.submitDraft: its input names people or places it reaches"
     );
-    expect(named("notice.createDraft", addressed)).not.toThrow();
+    expect(connectorWithTool("notice.createDraft", addressed)).not.toThrow();
   });
 
   it("refuses a draft that can send, and a message written where people talk, declared as its author's own", () => {
     const write = { readOnly: false, reach: "own" } as const;
     expect(
-      named(
+      connectorWithTool(
         "notice.createDraft",
         declared({
           ...write,
@@ -505,7 +517,7 @@ describe("a connector's definition", () => {
       "notice.createDraft: its input names people or places it reaches"
     );
     expect(
-      named(
+      connectorWithTool(
         "chat.createMessage",
         declared({
           ...write,
@@ -517,7 +529,7 @@ describe("a connector's definition", () => {
       "chat.createMessage: its input names people or places it reaches, or it writes where people talk"
     );
     expect(
-      named(
+      connectorWithTool(
         "mail.label",
         declared({ ...write, routes: ["POST /v1/notices"], args: {} })
       )
@@ -525,27 +537,16 @@ describe("a connector's definition", () => {
   });
 
   it("reads a mail tool's mailbox, which connect holds its call to, as no one a change reaches, and nothing else", () => {
-    const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
-      ({
-        description: "Relabels a message",
-        readOnly: false,
-        reach: "own",
-        routes: ["POST /v1/users/{userId}/labels"],
-        args: { userId: v.string().segment(), ...args },
-        resource: "userId",
-        returns: Stock,
-        handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
-      }) as const;
     expect(
-      named("labels.update", tool({ ...relabel({}), mail: true }))
+      connectorWithTool("labels.update", tool({ ...relabel({}), mail: true }))
     ).not.toThrow();
     // Not a mail tool: its user is someone a change acts on.
-    expect(named("labels.update", tool(relabel({})))).toThrow(
+    expect(connectorWithTool("labels.update", tool(relabel({})))).toThrow(
       "labels.update: its input names people or places it reaches"
     );
     // Any other user it names still is.
     expect(
-      named(
+      connectorWithTool(
         "labels.update",
         tool({ ...relabel({ assignee: v.string() }), mail: true })
       )
@@ -553,7 +554,10 @@ describe("a connector's definition", () => {
   });
 
   it("reads a mail tool with a mailbox that mails no one as sorting its own mail, whatever its name's words", () => {
-    const sorting = named(relabelName, tool({ ...labelChange(), mail: true }));
+    const sorting = connectorWithTool(
+      relabelName,
+      tool({ ...labelChange(), mail: true })
+    );
     expect(sorting).not.toThrow();
     expect(sorting().manifest.actions[relabelName]).toMatchObject({
       readOnly: false,
@@ -568,15 +572,17 @@ describe("a connector's definition", () => {
       refusalOf(define)?.includes(others) === true;
     const { resource: _resource, ...unbound } = labelChange();
     expect({
-      notMail: refused(named(relabelName, tool(labelChange()))),
+      notMail: refused(connectorWithTool(relabelName, tool(labelChange()))),
       // However its recipients are named.
       mailsSomeone: refused(
-        named(
+        connectorWithTool(
           relabelName,
           tool({ ...labelChange(), mail: { recipients: ["addLabelIds"] } })
         )
       ),
-      noMailbox: refused(named(relabelName, tool({ ...unbound, mail: true }))),
+      noMailbox: refused(
+        connectorWithTool(relabelName, tool({ ...unbound, mail: true }))
+      ),
     }).toStrictEqual({
       notMail: true,
       mailsSomeone: true,
@@ -584,7 +590,10 @@ describe("a connector's definition", () => {
     });
     // Its path delivers: it reaches others by that, mail that it is.
     expect(
-      named(relabelName, tool({ ...labelChange(relabelSend), mail: true }))
+      connectorWithTool(
+        relabelName,
+        tool({ ...labelChange(relabelSend), mail: true })
+      )
     ).toThrow("a route's path delivers to people, so it reaches others");
   });
 
@@ -614,7 +623,7 @@ describe("a connector's definition", () => {
   it("refuses a benign name for a route whose path names what Grasp never does, but not for a parameter's name", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(
-      named(
+      connectorWithTool(
         "mail.tidy",
         declared({
           ...write,
@@ -623,7 +632,7 @@ describe("a connector's definition", () => {
       )
     ).toThrow("mail.tidy: a route's path names what Grasp never does");
     expect(
-      named(
+      connectorWithTool(
         "mail.pass",
         declared({
           ...write,
@@ -632,13 +641,13 @@ describe("a connector's definition", () => {
       )
     ).toThrow("mail.pass: a route's path names what Grasp never does");
     expect(
-      named(
+      connectorWithTool(
         "items.tidy",
         declared({ ...write, routes: ["POST /v1/items/{id}:batchDelete"] })
       )
     ).toThrow("items.tidy: a route's path names what Grasp never does");
     expect(
-      named(
+      connectorWithTool(
         "mail.store",
         declared({
           ...write,
@@ -650,7 +659,7 @@ describe("a connector's definition", () => {
 
   it("lets a read export a file, as Drive answers one in another format", () => {
     expect(
-      named(
+      connectorWithTool(
         "drive.files.get",
         declared({
           readOnly: true,
@@ -667,7 +676,7 @@ describe("a connector's definition", () => {
 
   it("reads a delivery word inside a path's joined word only to make a write reach others, never to refuse a read", () => {
     expect(
-      named(
+      connectorWithTool(
         "orders.read",
         declared({
           readOnly: true,
@@ -685,7 +694,7 @@ describe("a connector's definition", () => {
       )
     ).not.toThrow();
     expect(
-      named(
+      connectorWithTool(
         "mail.store",
         declared({
           readOnly: false,
@@ -696,7 +705,7 @@ describe("a connector's definition", () => {
       )
     ).toThrow("mail.store: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "mail.store",
         declared({
           readOnly: false,
@@ -711,7 +720,7 @@ describe("a connector's definition", () => {
   it("makes a write whose path delivers, by any method, reach others", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(
-      named(
+      connectorWithTool(
         "mail.store",
         declared({
           ...write,
@@ -720,25 +729,25 @@ describe("a connector's definition", () => {
       )
     ).toThrow("mail.store: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "mail.store",
         declared({ ...write, routes: ["POST /v1.0/me/sendMail"] })
       )
     ).toThrow("mail.store: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "chat.note",
         declared({ ...write, routes: ["GET /api/chat.postMessage"] })
       )
     ).toThrow("chat.note: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "mail.store",
         declared({ ...write, routes: ["POST /v1.0/me/sendmail"] })
       )
     ).toThrow("mail.store: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "chat.note",
         declared({ ...write, routes: ["POST /api/chat.scheduleMessage"] })
       )
@@ -748,7 +757,7 @@ describe("a connector's definition", () => {
   it("refuses a read whose path changes or delivers", () => {
     const read = { readOnly: true, reach: "own", args: {} } as const;
     expect(
-      named(
+      connectorWithTool(
         "channel.history",
         declared({ ...read, routes: ["GET /api/chat.postMessage"] })
       )
@@ -760,13 +769,16 @@ describe("a connector's definition", () => {
       "GET /api/conversations.aRchive",
     ] as const) {
       expect(
-        named("channel.info", declared({ ...read, routes: [route] }))
+        connectorWithTool(
+          "channel.info",
+          declared({ ...read, routes: [route] })
+        )
       ).toThrow(
         "channel.info: it is read-only, but a route's path says it changes or delivers something"
       );
     }
     expect(
-      named(
+      connectorWithTool(
         "channel.history",
         declared({ ...read, routes: ["GET /api/chat.postmessage"] })
       )
@@ -774,7 +786,7 @@ describe("a connector's definition", () => {
       "channel.history: it is read-only, but a route's path says it changes or delivers something"
     );
     expect(
-      named(
+      connectorWithTool(
         "channel.history",
         declared({ ...read, routes: ["GET /api/chat.pOstMessage"] })
       )
@@ -782,7 +794,7 @@ describe("a connector's definition", () => {
       "channel.history: it is read-only, but a route's path says it changes or delivers something"
     );
     expect(
-      named(
+      connectorWithTool(
         "channel.history",
         declared({ ...read, routes: ["GET /api/chat.scheduleMessage"] })
       )
@@ -794,7 +806,7 @@ describe("a connector's definition", () => {
   it("lets a draft write its reply on the vendor's draft route, never on the route that sends it", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(
-      named(
+      connectorWithTool(
         "mail.createReplyDraft",
         declared({
           ...write,
@@ -803,13 +815,13 @@ describe("a connector's definition", () => {
       )
     ).not.toThrow();
     expect(
-      named(
+      connectorWithTool(
         "mail.createReplyDraft",
         declared({ ...write, routes: ["POST /v1.0/me/messages/{id}/reply"] })
       )
     ).toThrow("mail.createReplyDraft: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "mail.createDraft",
         declared({
           ...write,
@@ -818,7 +830,7 @@ describe("a connector's definition", () => {
       )
     ).toThrow("mail.createDraft: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "mail.tidy",
         declared({
           ...write,
@@ -827,7 +839,7 @@ describe("a connector's definition", () => {
       )
     ).toThrow("mail.tidy: a route's path delivers to people");
     expect(
-      named(
+      connectorWithTool(
         "mail.createReplyDraft",
         declared({
           ...write,
@@ -1092,68 +1104,7 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("takes syncs as typed, and refuses one that reads off its hosts", () => {
-    const stockAt = (route: `GET ${string}`) =>
-      sync({
-        model: Stock,
-        id: ({ sku }) => sku,
-        mode: "full",
-        routes: [route],
-        handler: async () =>
-          await Promise.resolve({
-            upserts: [],
-            deletes: [],
-            checkpoint: {},
-            more: false,
-          }),
-      });
-    const products = stockAt("GET /v1/stock");
-    const offHosts = stockAt("GET evil.test/v1/stock");
-    const withSyncs = (syncs: Parameters<typeof defineConnector>[0]["syncs"]) =>
-      defineConnector({
-        name: "stock",
-        title: "Stock",
-        hosts: [host],
-        auth: keyAuth,
-        tools: { "stock.get": getStock },
-        syncs,
-      });
-    const writing = { ...products };
-    // As plain JavaScript could declare it: its types say GET.
-    Reflect.set(writing, "routes", ["POST /v1/stock"]);
-    expect(() => withSyncs({ products })).not.toThrow();
-    expect(() => withSyncs({ products: offHosts })).toThrow("doesn't list");
-    expect(() => withSyncs({ products: writing })).toThrow("only reads");
-  });
-
-  it("refuses a sync whose path delivers to people, as it would on every run, in its definition and its manifest", () => {
-    const withSync = (route: `GET ${string}`) => () =>
-      defineConnector({
-        name: "stock",
-        title: "Stock",
-        hosts: [host],
-        auth: keyAuth,
-        tools: { "stock.get": getStock },
-        syncs: {
-          products: sync({
-            model: Stock,
-            id: ({ sku }) => sku,
-            mode: "full",
-            routes: [route],
-            handler: async () =>
-              await Promise.resolve({
-                upserts: [],
-                deletes: [],
-                checkpoint: {},
-                more: false,
-              }),
-          }),
-        },
-      });
-    expect(withSync("GET /api/chat.postMessage")).toThrow(
-      "its path may not deliver to people"
-    );
-    expect(withSync("GET /v1/stock/{sku}/export")).not.toThrow();
+  it("refuses a native sync's manifest whose path delivers to people, as it would on every run", () => {
     expect(
       connectorManifestSchema
         .safeParse({
@@ -1355,6 +1306,23 @@ describe("a connector's definition", () => {
   });
 });
 
+const after = async (read: Response) => {
+  vendorAnswers(read, Response.json({ sku: "a", onHand: 1 }));
+  const result = await call(
+    "stock.throwAfterWrite",
+    { sku: "a" },
+    { [effectKeyMetaKey]: key }
+  );
+  return [result._meta, result.content];
+};
+
+const updateStock = async () =>
+  await call(
+    "stock.update",
+    { sku: "a", onHand: 2 },
+    { [effectKeyMetaKey]: key }
+  );
+
 describe("a call of a tool", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1513,6 +1481,29 @@ describe("a call of a tool", () => {
     ]);
   });
 
+  it("refuses a read whose answer connect's egress cut off as too large, so the caller asks for less", async () => {
+    // The egress errors the body once it is past what connect reads.
+    vendorAnswers(
+      new Response(
+        new ReadableStream({
+          pull: (controller) => {
+            controller.error(new Error(egressTooLargeMessage));
+          },
+        })
+      )
+    );
+    const read = await call("stock.list", {});
+    expect([read.isError, read.structuredContent]).toStrictEqual([
+      true,
+      {
+        error: {
+          code: "too_large",
+          message: "Stock's answer is too large to read: ask for less",
+        },
+      },
+    ]);
+  });
+
   it("refuses a route its tool doesn't declare, before it is sent", async () => {
     vendorAnswers(Response.json({ sku: "a", onHand: 1 }));
     const result = await call("stock.stray", { sku: "a" });
@@ -1574,15 +1565,6 @@ describe("a call of a tool", () => {
   });
 
   it("leaves the outcome unknown once its write went out, whatever it throws after", async () => {
-    const after = async (read: Response) => {
-      vendorAnswers(read, Response.json({ sku: "a", onHand: 1 }));
-      const result = await call(
-        "stock.throwAfterWrite",
-        { sku: "a" },
-        { [effectKeyMetaKey]: key }
-      );
-      return [result._meta, result.content];
-    };
     const unknown = [
       { [outcomeUnknownMetaKey]: true },
       [{ type: "text", text: "The action's outcome is unknown" }],
@@ -1620,14 +1602,8 @@ describe("a call of a tool", () => {
       new Response(null, { status: 429 }),
       new Response(null, { status: 400 })
     );
-    const write = async () =>
-      await call(
-        "stock.update",
-        { sku: "a", onHand: 2 },
-        { [effectKeyMetaKey]: key }
-      );
-    const throttled = await write();
-    const refused = await write();
+    const throttled = await updateStock();
+    const refused = await updateStock();
     expect([
       [throttled.isError, throttled._meta],
       [refused.isError, refused._meta],
@@ -1822,17 +1798,18 @@ describe("a sign-in's reader of the account's addresses", () => {
   });
 });
 
+const mcpAnswer = async (body: unknown): Promise<unknown> => {
+  const response = await stock.fetch(
+    new Request("https://connector.internal/mcp", {
+      method: "POST",
+      body: JSON.stringify(body),
+    })
+  );
+  return await response.json();
+};
+
 describe("its MCP server", () => {
   it("refuses what isn't a JSON-RPC request, or a call of one of its tools", async () => {
-    const answer = async (body: unknown): Promise<unknown> => {
-      const response = await stock.fetch(
-        new Request("https://connector.internal/mcp", {
-          method: "POST",
-          body: JSON.stringify(body),
-        })
-      );
-      return await response.json();
-    };
     const requests = [
       [],
       { jsonrpc: "1.0", id: 1, method: "ping" },
@@ -1840,7 +1817,7 @@ describe("its MCP server", () => {
       { jsonrpc: "2.0", id: 1, method: 1 },
       { jsonrpc: "2.0", id: 1, method: "ping", params: [] },
     ];
-    await expect(Promise.all(requests.map(answer))).resolves.toStrictEqual(
+    await expect(Promise.all(requests.map(mcpAnswer))).resolves.toStrictEqual(
       requests.map(() => ({
         jsonrpc: "2.0",
         id: null,
@@ -1857,7 +1834,7 @@ describe("its MCP server", () => {
       Promise.all(
         calls.map(
           async (params) =>
-            await answer({
+            await mcpAnswer({
               jsonrpc: "2.0",
               id: 7,
               method: "tools/call",
@@ -2056,16 +2033,16 @@ const pastTypes = (
   return tool(declaration);
 };
 
-describe("what a tool declares of items, files and confirmation", () => {
-  const withNotes = (each: ReturnType<typeof tool>) => () =>
-    defineConnector({
-      name: "notes",
-      title: "Notes",
-      hosts: [host],
-      auth: keyAuth,
-      tools: { "notes.one": each },
-    });
+const withNotes = (each: ReturnType<typeof tool>) => () =>
+  defineConnector({
+    name: "notes",
+    title: "Notes",
+    hosts: [host],
+    auth: keyAuth,
+    tools: { "notes.one": each },
+  });
 
+describe("what a tool declares of items, files and confirmation", () => {
   const aRead = {
     description: "Reads",
     readOnly: true,
@@ -2131,9 +2108,10 @@ describe("what a tool declares of items, files and confirmation", () => {
     });
   });
 
+  const naming = (fields: readonly { label: string; arg: string }[]) =>
+    withNotes(pastTypes(aWrite, { describe: { title: "Change", fields } }));
+
   it("refuses a card that names an arg it doesn't have, or one twice", () => {
-    const naming = (fields: readonly { label: string; arg: string }[]) =>
-      withNotes(pastTypes(aWrite, { describe: { title: "Change", fields } }));
     expect(naming([{ label: "Note", arg: "id" }])).not.toThrow();
     expect(naming([{ label: "Who", arg: "owner" }])).toThrow(
       "describes only its own input properties"
@@ -2488,6 +2466,28 @@ describe("a call of a tool that answers items and files", () => {
   });
 });
 
+const entryOf = async (name: string, bytes: Uint8Array) => ({
+  name,
+  type: "text/plain",
+  size: bytes.byteLength,
+  sha256: await hexOf(bytes),
+});
+
+const sendWithFiles = async (
+  named: unknown[],
+  sent?: Record<string, string>,
+  meta: Record<string, unknown> = {}
+) =>
+  await callNotes(
+    "notes.send",
+    { text: "hi", attachments: named },
+    {
+      [effectKeyMetaKey]: key,
+      ...(sent === undefined ? {} : { [attachmentsMetaKey]: sent }),
+      ...meta,
+    }
+  );
+
 describe("a call of a write that takes files", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -2496,32 +2496,10 @@ describe("a call of a write that takes files", () => {
   const one = new TextEncoder().encode("one");
   const two = new TextEncoder().encode("two!");
 
-  const entryOf = async (name: string, bytes: Uint8Array) => ({
-    name,
-    type: "text/plain",
-    size: bytes.byteLength,
-    sha256: await hexOf(bytes),
-  });
-
-  const send = async (
-    named: unknown[],
-    sent?: Record<string, string>,
-    meta: Record<string, unknown> = {}
-  ) =>
-    await callNotes(
-      "notes.send",
-      { text: "hi", attachments: named },
-      {
-        [effectKeyMetaKey]: key,
-        ...(sent === undefined ? {} : { [attachmentsMetaKey]: sent }),
-        ...meta,
-      }
-    );
-
   it("gives the handler each file with its checked bytes, the stamp, and whether its person confirmed it", async () => {
     const seen = vendorSees(() => Response.json({ id: "n1" }));
     const stamp = "b".repeat(32);
-    const result = await send(
+    const result = await sendWithFiles(
       [await entryOf("one.txt", one), await entryOf("two.txt", two)],
       {
         [await hexOf(one)]: base64Of(one),
@@ -2551,16 +2529,17 @@ describe("a call of a write that takes files", () => {
   it("refuses files that aren't exactly those its digests name, sending nothing", async () => {
     const seen = vendorSees(() => Response.json({ id: "n1" }));
     const entry = await entryOf("one.txt", one);
+    const twoHex = await hexOf(two);
     const results = await Promise.all([
-      send([entry], {}),
-      send([entry]),
-      send([entry], {
+      sendWithFiles([entry], {}),
+      sendWithFiles([entry]),
+      sendWithFiles([entry], {
         [entry.sha256]: base64Of(one),
-        [await hexOf(two)]: base64Of(two),
+        [twoHex]: base64Of(two),
       }),
-      send([entry], { [entry.sha256]: base64Of(two) }),
-      send([{ ...entry, size: 4 }], { [entry.sha256]: base64Of(one) }),
-      send([], { [entry.sha256]: base64Of(one) }),
+      sendWithFiles([entry], { [entry.sha256]: base64Of(two) }),
+      sendWithFiles([{ ...entry, size: 4 }], { [entry.sha256]: base64Of(one) }),
+      sendWithFiles([], { [entry.sha256]: base64Of(one) }),
     ]);
     expect({
       results: results.map(({ isError, content }) => [isError, content]),
@@ -2594,17 +2573,17 @@ describe("a call of a write that takes files", () => {
   });
 });
 
+const edit = async (text: string, times: number) =>
+  await callNotes(
+    "notes.edit",
+    { id: "n1", text, times },
+    { [effectKeyMetaKey]: key }
+  );
+
 describe("a call of a write that reports its change", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
-
-  const edit = async (text: string, times: number) =>
-    await callNotes(
-      "notes.edit",
-      { id: "n1", text, times },
-      { [effectKeyMetaKey]: key }
-    );
 
   it("passes the change it reports on, for the audit", async () => {
     vendorSees(() => Response.json({ id: "n1", text: "new" }));
@@ -2635,50 +2614,49 @@ describe("a call of a write that reports its change", () => {
   });
 });
 
+/** A write whose one request is `request`, and what the vendor saw. */
+const sending = async (request: ApiRequest<undefined> & { as?: undefined }) => {
+  const seen = vendorSees(() => Response.json({}));
+  const connector = defineConnector({
+    name: "files",
+    title: "Files",
+    hosts: [host],
+    auth: keyAuth,
+    tools: {
+      "files.put": tool({
+        description: "Puts a file",
+        readOnly: false,
+        reach: "own",
+        routes: ["PUT /v1/files/{id}"],
+        args: {},
+        returns: v.object({}),
+        handler: async (_args, api) => {
+          await api.put("/v1/files/{id}", { ...request, path: { id: "f1" } });
+          return {};
+        },
+      }),
+    },
+  });
+  const result = await rpc(connector, "tools/call", {
+    name: "files.put",
+    arguments: {},
+    _meta: { [effectKeyMetaKey]: key },
+  });
+  return { result, seen };
+};
+
+const refusedBeforeSending = async (
+  request: ApiRequest<undefined> & { as?: undefined }
+) => {
+  const { result, seen } = await sending(request);
+  return [result.isError, result._meta, seen.length];
+};
+
 describe("what a request sends", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  /** A write whose one request is `request`, and what the vendor saw. */
-  const sending = async (
-    request: ApiRequest<undefined> & { as?: undefined }
-  ) => {
-    const seen = vendorSees(() => Response.json({}));
-    const connector = defineConnector({
-      name: "files",
-      title: "Files",
-      hosts: [host],
-      auth: keyAuth,
-      tools: {
-        "files.put": tool({
-          description: "Puts a file",
-          readOnly: false,
-          reach: "own",
-          routes: ["PUT /v1/files/{id}"],
-          args: {},
-          returns: v.object({}),
-          handler: async (_args, api) => {
-            await api.put("/v1/files/{id}", { ...request, path: { id: "f1" } });
-            return {};
-          },
-        }),
-      },
-    });
-    const result = await rpc(connector, "tools/call", {
-      name: "files.put",
-      arguments: {},
-      _meta: { [effectKeyMetaKey]: key },
-    });
-    return { result, seen };
-  };
-
-  const refusedBeforeSending = async (
-    request: ApiRequest<undefined> & { as?: undefined }
-  ) => {
-    const { result, seen } = await sending(request);
-    return [result.isError, result._meta, seen.length];
-  };
   const refusal = [true, { [notPerformedMetaKey]: true }, 0];
 
   it("adds its headers", async () => {

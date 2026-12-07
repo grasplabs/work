@@ -19,6 +19,7 @@ import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInWithRole, uniqueWord } from "./sign-in.ts";
 
@@ -150,7 +151,7 @@ const nextFileWrites = async (
   ) => Promise<unknown>
 ): Promise<void> => {
   await runInDurableObject(store(), (instance, state) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
@@ -165,7 +166,7 @@ const nextFileWrites = async (
       ) => {
         arrived += 1;
         if (arrived === count) {
-          Reflect.set(instance, "env", objectEnv);
+          Reflect.set(objectIn(instance), "env", objectEnv);
           all.resolve(true);
         }
         return await put(
@@ -175,7 +176,10 @@ const nextFileWrites = async (
         );
       },
     };
-    Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: writes });
+    Reflect.set(objectIn(instance), "env", {
+      ...objectEnv,
+      BRAIN_OBJECTS: writes,
+    });
   });
 };
 
@@ -228,7 +232,7 @@ const holdNextFileWrite = async () => {
 const refuseDeleting = async (text: string): Promise<() => void> => {
   const key = `sources/${await hashOf(text)}`;
   return await runInDurableObject(store(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
@@ -242,9 +246,12 @@ const refuseDeleting = async (text: string): Promise<() => void> => {
         await bucket.delete(named);
       },
     };
-    Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: refusing });
+    Reflect.set(objectIn(instance), "env", {
+      ...objectEnv,
+      BRAIN_OBJECTS: refusing,
+    });
     return () => {
-      Reflect.set(instance, "env", objectEnv);
+      Reflect.set(objectIn(instance), "env", objectEnv);
     };
   });
 };

@@ -84,16 +84,6 @@ const data: SetupData = {
   links: [],
   documents: [],
   sendingDomain: "mail.example.test",
-  gate: {
-    open: false,
-    closedSince: null,
-    threshold: 80,
-    known: 10,
-    parts: [],
-    ready: false,
-    over: false,
-    openedAt: null,
-  },
   review: { differences: [], mapped: 0 },
   directory: null,
   suites: [],
@@ -599,6 +589,50 @@ describe("the team step's confirmation", () => {
     root = undefined;
     document.body.replaceChildren();
     planDraft.keep("forgotten", firstChoice(today));
+  });
+
+  it("offers to hold back only the teams that take part, and sends a team held back with no moment of its own, saying it gets no link yet", async () => {
+    const withLegal: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        roster: {
+          teams: [
+            ...(view.roster?.teams ?? []),
+            // Doesn't take part.
+            { id: "legal", name: "Legal", lead: null, does: "", off: true },
+          ],
+          people: [
+            ...(view.roster?.people ?? []),
+            {
+              id: "kai",
+              name: "Kai",
+              email: "kai@acme.test",
+              team: "legal",
+              title: "",
+              away: false,
+            },
+          ],
+        },
+      },
+    };
+    const { saved } = await shown("en", ["en-GB"], { given: withLegal });
+    const offered = ["Sales", "Ops", "Legal"].map(
+      (name) => button(name) !== undefined
+    );
+    await press("Ops");
+    const said = nextSaid();
+    await press("Continue");
+
+    expect({
+      offered,
+      said: said.endsWith("Ops gets no link yet."),
+      later: saved[0]?.later,
+    }).toStrictEqual({
+      offered: [true, true, false],
+      said: true,
+      later: { ops: null },
+    });
   });
 
   it("stays busy until every step reads what core now has, so a second press sends nothing more", async () => {

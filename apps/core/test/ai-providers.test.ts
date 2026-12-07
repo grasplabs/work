@@ -46,7 +46,7 @@ import { modelUsage } from "../src/db/core/schema.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   aiProvidersControlUrl,
   compatibleHost,
@@ -411,6 +411,12 @@ const fallingBack = async (): Promise<{ openai: string; claude: string }> => {
   return { openai, claude };
 };
 
+/** How many requests carried Grasp's Anthropic key so far. */
+const onGraspKey = async (): Promise<number> => {
+  const carried = await carrying(platformAnthropicKey);
+  return carried.length;
+};
+
 describe("AI providers", { timeout: 60_000 }, () => {
   beforeEach(async () => {
     signedInAdmin = undefined;
@@ -576,6 +582,43 @@ describe("AI providers", { timeout: 60_000 }, () => {
         fallbackGone: { defaultModel: anthropicCase.model, fallbacks: [] },
         defaultGone: { defaultModel: null, fallbacks: [] },
         reconnected: { defaultModel: null, fallbacks: [] },
+      });
+      await expect(choiceNow()).resolves.toStrictEqual({
+        defaultModel: openaiCase.model,
+        fallbacks: [],
+      });
+    });
+
+    it("starts on a default only while none is chosen: one another admin chose meanwhile stays", async () => {
+      await added(openaiCase, newKey());
+      await added(anthropicCase, newKey());
+      const { admin: by } = await admin();
+      const other = await signedInApi(idp, "admin");
+      const choiceNow = async () => {
+        const { choice } = await by.api.aiProviders.list();
+        return choice;
+      };
+      const start = async () => {
+        await by.api.aiProviders.setModels(
+          { defaultModel: openaiCase.model },
+          true
+        );
+      };
+      await start();
+      const started = await choiceNow();
+      // Another admin chooses after the start read there was none, before it wrote.
+      await other.api.aiProviders.setModels({
+        defaultModel: anthropicCase.model,
+      });
+      await start();
+      const kept = await choiceNow();
+      // Its provider removed, there is none again: the start lands.
+      await by.api.aiProviders.remove("anthropic");
+      await start();
+
+      expect({ started, kept }).toStrictEqual({
+        started: { defaultModel: openaiCase.model, fallbacks: [] },
+        kept: { defaultModel: anthropicCase.model, fallbacks: [] },
       });
       await expect(choiceNow()).resolves.toStrictEqual({
         defaultModel: openaiCase.model,
@@ -1491,12 +1534,6 @@ describe("AI providers", { timeout: 60_000 }, () => {
         .delete(modelUsage)
         .where(eq(modelUsage.personId, graspSpender));
     });
-
-    /** How many requests carried Grasp's Anthropic key so far. */
-    const onGraspKey = async (): Promise<number> => {
-      const carried = await carrying(platformAnthropicKey);
-      return carried.length;
-    };
 
     it("is never used until one of the organization's own admins chooses it: not with no provider of its own, nor when its own key is refused", async () => {
       const { admin: by } = await admin();

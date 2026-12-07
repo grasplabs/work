@@ -1,5 +1,5 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 // The store's own tests run in workerd, through its real boundary, beside
 // embedders of the embed package's tiny test model: the Brain's work with
@@ -9,10 +9,14 @@ export default defineProject({
   // Fails the suite when it isn't running in workerd, then starts the
   // store before each file's tests (test/warm-store.ts).
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     setupFiles: ["../../scripts/assert-workerd.ts", "./test/warm-store.ts"],
     // One after another, as listed: the runtime's check reports before
     // warm-store.ts fails on its `cloudflare:` import.
     sequence: { setupFiles: "list" },
+    // Pure logic runs in Node (the root config's `scripts`).
+    exclude: [...defaultExclude, "**/*.node.test.ts"],
     // Integration tests in workerd, as core's are: exports and restores
     // over several parts, ledger replays and erasures through the real
     // store. On a CI runner, six Vitest workers share four CPUs with the

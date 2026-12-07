@@ -16,7 +16,10 @@ import type {
   WorkflowDiagram,
   WorkflowRunTrace,
 } from "./workflow-diagrams.ts";
-import type { WorkflowTriggersApi } from "./workflow-triggers.ts";
+import type {
+  ListedTrigger,
+  WorkflowTriggersApi,
+} from "./workflow-triggers.ts";
 import type { RunAiProviderWait } from "./workflows.ts";
 
 // Independent workflows (platform specification 3, 13.2 and 24): a
@@ -193,9 +196,9 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.paused":
     "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.",
   "workflow.step_not_found":
-    "This step no longer exists. Reload the page, then try again.",
+    "This step doesn't exist in this draft. Read the draft again, then try again.",
   "workflow.draft_not_json":
-    "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.",
+    "This workflow has errors in its text, so one step can't be changed on its own. Fix the whole workflow first.",
   "workflow.candidate_unfixtured":
     "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.",
   "workflow.test_unfixtured":
@@ -781,6 +784,16 @@ export interface WorkflowResource {
 }
 
 /**
+ * A workflow as `WorkflowResourcesApi.list` lists it: with its enabled
+ * triggers, oldest first, where the caller manages them (an admin, its
+ * builders), as its row says what starts it and whether anything can;
+ * null for anyone else, who manages only their own.
+ */
+export interface ListedWorkflowResource extends WorkflowResource {
+  triggers: ListedTrigger[] | null;
+}
+
+/**
  * A binding a version resolved, by the host: exact IDs and fingerprints.
  * Which workflow resource it binds (its ID and internal version) only for
  * a builder of that workflow, and its contract key for them and for the
@@ -906,8 +919,8 @@ const stepPointerSchema = z.string().startsWith("/").max(4096);
 const stepFieldsSchema = z.record(z.string(), z.json());
 
 /**
- * One step of a draft edited on the canvas (`define`) or by the agent,
- * as the next revision over `revision`, the one read: `change` replaces the
+ * One step of a draft edited by a chat's agent, as the next revision over
+ * `revision`, the one read: `change` replaces the
  * fields of the step at `pointer`, keeping its ID (a rename is a new
  * `title`); `insert` puts step `id` with `step`'s fields at `index` of the
  * list of steps at `list`. The draft is saved checked, as any edit,
@@ -1103,6 +1116,16 @@ export interface WorkflowDraft {
   diagram: WorkflowDiagram | null;
 }
 
+/**
+ * The drawing of a workflow's live version, for anyone it is shared
+ * with: its steps as the diagram has them, never its definition, which
+ * can hold a sensitive default.
+ */
+export interface WorkflowPublishedDiagram {
+  version: number;
+  diagram: WorkflowDiagram;
+}
+
 /** A refused publication's diagnostics, as the profile reports them. */
 export interface WorkflowDefinitionProblem {
   code: string;
@@ -1167,18 +1190,15 @@ export type WorkflowActivity =
 
 export interface WorkflowResourcesApi {
   /**
-   * Creates a workflow the caller owns, named `name`; for builders. With
-   * `project`, it is made in that project, shared with everyone in it:
-   * only for a builder of the project, checked before anything is made.
+   * Creates a workflow the caller owns, named `name`; for builders.
    * `title` (`workflowTitleSchema`) is the name people see, if given.
    */
-  create: (
-    name: string,
-    project?: string,
-    title?: string
-  ) => Promise<WorkflowResource>;
-  /** The workflows the caller has a role in, by name. */
-  list: () => Promise<WorkflowResource[]>;
+  create: (name: string, title?: string) => Promise<WorkflowResource>;
+  /**
+   * The workflows the caller has a role in, by name, each with its enabled
+   * triggers where the caller manages them (`ListedWorkflowResource`).
+   */
+  list: () => Promise<ListedWorkflowResource[]>;
   get: (id: string) => Promise<WorkflowResource>;
   /**
    * Sets the business process it serves (`businessProcessSchema`), or
@@ -1194,17 +1214,21 @@ export interface WorkflowResourcesApi {
   /** Its draft, for its builders (`WorkflowDraft`). */
   draft: (id: string) => Promise<WorkflowDraft>;
   /**
+   * Its live version drawn, for anyone with a role in it; null while
+   * nothing is published (`WorkflowPublishedDiagram`).
+   */
+  published: (id: string) => Promise<WorkflowPublishedDiagram | null>;
+  /**
    * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
-   * read. For builders.
+   * read. For builders. Nothing in the product calls it: people don't
+   * write a workflow by hand, Grasp's chat writes it in core
+   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed.ts`)
+   * and the browser journeys that set a workflow up (`e2e/`), as
+   * `drafts.write` and `apps.define` are for Apps.
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
-  /**
-   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
-   * saved as `edit` saves it. Publishing it is `drafts.publish`.
-   */
-  define: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**
    * One version's portable source: its definition and the code generated
    * from it, read back from what was sealed; for builders.

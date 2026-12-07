@@ -267,7 +267,9 @@ const readsSessions = /\bfrom\s+"sessions"/iu;
  */
 export const countingSessionReads = (
   db: D1Database,
-  reads: { sessions: number }
+  reads: { sessions: number },
+  /** Past this many readings, a reading fails, as the database away would. */
+  bound = Infinity
 ): D1Database =>
   new Proxy(db, {
     get: (target, property) => {
@@ -275,6 +277,9 @@ export const countingSessionReads = (
         return (query: string): D1PreparedStatement => {
           if (readsSessions.test(query)) {
             reads.sessions += 1;
+            if (reads.sessions > bound) {
+              throw new Error(`More than ${bound} readings of a session`);
+            }
           }
           return target.prepare(query);
         };
@@ -319,6 +324,28 @@ export const untilConnected = async (
     );
     expect(held).toBe(count);
   });
+};
+
+/**
+ * Core as it was before staff rotated the deployment's secrets (the
+ * deployer's `rotateClientSecrets`): under the auth secret it had then,
+ * every secret rotation leaves as it is. `env` is core after the rotation.
+ */
+export const beforeRotation: Env = {
+  ...env,
+  BETTER_AUTH_SECRET: "the-auth-secret-before-staff-rotated-the-secrets",
+};
+
+/**
+ * Whoever signs in as `claims` (a member already) on core as it was before
+ * staff rotated its secrets (`beforeRotation`), and their API there.
+ */
+export const apiBeforeRotation = async (idp: Idp, claims: Claims) => {
+  const session = await signedIn(idp, "microsoft", claims, {
+    coreEnv: beforeRotation,
+  });
+  const { core } = await openRpc(session, { coreEnv: beforeRotation });
+  return { api: core.authenticate() };
 };
 
 /** Who the session behind `cookie` is, on a connection of its own. */
@@ -377,22 +404,23 @@ export const callAuth = async (
  */
 /** The error a promise was refused with, or "ok" if it wasn't. */
 export const refusal = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => "ok",
-    (error: unknown) => error
-  );
+  await promise.then(() => "ok").catch((error: unknown) => error);
+
+/** The code `error`, a refusal, carries; what it says when it carries none. */
+export const refusalCode = (error: unknown): string =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  typeof error.code === "string"
+    ? error.code
+    : String(error);
 
 export const outcome = async (promise: Promise<unknown>): Promise<string> => {
   try {
     await promise;
     return "ok";
   } catch (error) {
-    return typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      typeof error.code === "string"
-      ? error.code
-      : String(error);
+    return refusalCode(error);
   }
 };
 

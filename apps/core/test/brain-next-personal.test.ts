@@ -33,6 +33,7 @@ import { ageOwnErasure, breakOwnStore } from "./brain-next-own-store.ts";
 import { holdNextBucketPut, ledgerOf } from "./brain-next-traces.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
+import { objectIn } from "./loaded-object.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // A person's own store (GRA-1762), as core reaches it: what only one
@@ -211,7 +212,7 @@ const historyAs = async (
 
 /** What `promise` was refused with, or `answered`. */
 const outcomeOf = async (promise: Promise<unknown>): Promise<string> =>
-  await promise.then(() => "answered", String);
+  await promise.then(() => "answered").catch(String);
 
 /**
  * The names of the Brain's stores core addressed while `run` ran, and
@@ -256,11 +257,14 @@ const breakBucketOf = async (
   const bucket = env.BRAIN_OBJECTS;
   const swap = async (to: unknown): Promise<void> => {
     await runInDurableObject(stub, (instance) => {
-      const objectEnv: unknown = Reflect.get(instance, "env");
+      const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
       if (typeof objectEnv !== "object" || objectEnv === null) {
         throw new TypeError("The store has no env");
       }
-      Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: to });
+      Reflect.set(objectIn(instance), "env", {
+        ...objectEnv,
+        BRAIN_OBJECTS: to,
+      });
     });
   };
   await swap(
@@ -446,10 +450,9 @@ describe("what one person alone may read, in their own store", () => {
     expect({
       found: await textsFor(person, word, true),
       read: await readSourceVersionAs(env, person, { source, version: 1 }),
-      readdedRefused: await add(source, `Back ${word}`, readers).then(
-        () => false,
-        () => true
-      ),
+      readdedRefused: await add(source, `Back ${word}`, readers)
+        .then(() => false)
+        .catch(() => true),
     }).toStrictEqual({ found: [], read: null, readdedRefused: true });
   });
 });
@@ -695,10 +698,9 @@ describe("a source whose readers would change kind", () => {
       addedAgain: await add(source, "Back again", {
         kind: "team",
         teamId: team,
-      }).then(
-        () => "added",
-        () => "refused"
-      ),
+      })
+        .then(() => "added")
+        .catch(() => "refused"),
     }).toStrictEqual({ colleague: [], read: null, addedAgain: "refused" });
   });
 
@@ -871,10 +873,9 @@ describe("erasing a person", () => {
         readers,
         reason: "deleted",
       }).then(() => "erased"),
-      addRefused: await add(newSource(), "Later", readers).then(
-        () => false,
-        () => true
-      ),
+      addRefused: await add(newSource(), "Later", readers)
+        .then(() => false)
+        .catch(() => true),
     }).toStrictEqual({
       answers: ["still_deleting", "still_deleting", "erased"],
       beforeErasure: [`Their own ${word}`, `The team's ${word} and more`],

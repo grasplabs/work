@@ -1,5 +1,4 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { eventSourcePath } from "@grasp-os/shared/event-source-path";
 import {
   eventSourceErrors,
   eventSourceHeaders,
@@ -130,24 +129,6 @@ import {
 
 /** A token of a source's URL: 128 random bits, in hex. */
 const tokenPattern = /^[0-9a-f]{32}$/u;
-
-/** The token a path names, if it is a source's URL. */
-export const eventSourceTokenAt = (pathname: string): string | undefined => {
-  const prefix = `${eventSourcePath}/`;
-  if (!pathname.startsWith(prefix)) {
-    return undefined;
-  }
-  return pathname.slice(prefix.length);
-};
-
-/**
- * `pathname` as the request log keeps it: a source's token left out,
- * whatever follows the path.
- */
-export const withoutSourceToken = (pathname: string): string =>
-  eventSourceTokenAt(pathname) === undefined
-    ? pathname
-    : `${eventSourcePath}/-`;
 
 /** One signature of `webhook-signature`: `v1,` and a 32-byte MAC in base64. */
 const signaturePattern = /^v1,(?<mac>[A-Za-z0-9+/]{43}=)$/u;

@@ -14,12 +14,11 @@ export const policy = (directives: Record<string, string>): string =>
 
 /**
  * Where the frontend's build puts every script and stylesheet it loads,
- * lazy chunks and modulepreloads included (Vite's `assets` directory), and
- * its one script outside it (apps/web/public/theme.js). Nothing else this
- * origin serves is the frontend's own code.
+ * lazy chunks, modulepreloads and index.html's theme script included
+ * (Vite's `assets` directory). Nothing else this origin serves is the
+ * frontend's own code.
  */
-const frontendAssets = "/assets/";
-const frontendTheme = "/theme.js";
+export const frontendAssets = "/assets/";
 
 /**
  * The directives of the Content Security Policy of everything core serves
@@ -40,25 +39,21 @@ const frontendTheme = "/theme.js";
  *   what injected CSS could fetch to leak the page's text (a `url()` in a
  *   background or a font) still reaches only this origin (img-src, and
  *   font-src through default-src).
- * - Pages' modules and Apps' npm packages are served here
- *   for pages' frames, which have an opaque origin; run in this page,
- *   with its origin and the person's session, they would turn any HTML
- *   injection into script, through a `<script src>` or a `srcdoc` frame
- *   (which inherits this policy). A source ending in `/` matches its path
- *   as a prefix, any other exactly; browsers stop matching paths after a
- *   redirect, and nothing on the frontend's paths redirects elsewhere.
- *   Browsers match the path as written, escapes and all, so core answers
- *   no path that decodes to another (`/assets/..%2Fpage-modules/…`,
- *   entry.ts). Core also refuses those paths to this page's own requests
- *   (`isRefusedToProductPage`), in case a browser lets one through.
+ * - A source ending in `/` matches its path as a prefix, any other
+ *   exactly; browsers stop matching paths after a redirect, and nothing on
+ *   the frontend's paths redirects elsewhere. Browsers match the path as
+ *   written, escapes and all, so core answers no path that decodes to
+ *   another (entry.ts).
  * - No workers: the frontend starts none.
  * - Connections only to this origin. `'self'` covers the same-origin
  *   WebSocket to `/rpc`.
  * - Sign-in leaves for the IdP by top-level navigation, which the policy
  *   doesn't govern, so form-action needs no IdP hosts.
- * - Pages (App UIs) run in sandboxed frames of a document from this
- *   origin (page-frame.ts), which has a policy of its own. A `srcdoc` or
- *   `data:` frame would inherit this one and couldn't run its page.
+ * - Pages (App UIs) run in sandboxed frames at their Apps' own addresses
+ *   (./app-addresses.ts), each its own origin apart from this one, with a
+ *   policy of their own (core's page-frame.ts): `apps`, the source that
+ *   matches every App's address, is all it frames. Nothing of this origin
+ *   is framed, and a frame sent elsewhere loads nothing.
  *
  * Paths are named with `origin` as people reach it (`SIGN_IN.origin`,
  * behind the router): a policy can name a path only with its host. So a
@@ -66,9 +61,12 @@ const frontendTheme = "/theme.js";
  * the policy names none of its scripts; sign-in and RPC already work only
  * on `SIGN_IN.origin`.
  */
-export const frontendDirectives = (origin: string): Record<string, string> => ({
+export const frontendDirectives = (
+  origin: string,
+  apps?: string
+): Record<string, string> => ({
   "default-src": "'self'",
-  "script-src": `${origin}${frontendAssets} ${origin}${frontendTheme} 'wasm-unsafe-eval'`,
+  "script-src": `${origin}${frontendAssets} 'wasm-unsafe-eval'`,
   "style-src": `${origin}${frontendAssets} 'unsafe-inline'`,
   "worker-src": "'none'",
   "img-src": "'self' data:",
@@ -76,7 +74,7 @@ export const frontendDirectives = (origin: string): Record<string, string> => ({
   "object-src": "'none'",
   "base-uri": "'none'",
   "form-action": "'self'",
-  "frame-src": "'self'",
+  "frame-src": apps ?? "'none'",
   "frame-ancestors": "'none'",
 });
 

@@ -28,8 +28,8 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
   activeMember,
   isRemoved,
-  notRemoved,
-  organizationId,
+  removedSql,
+  removedUser,
 } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
@@ -46,6 +46,7 @@ import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
+  appFrameCodes,
   appWebhookDeliveries,
   brainUploads,
   erasedSubjects,
@@ -55,7 +56,6 @@ import {
   channelLinks,
   chatWorkflowOffers,
   invitations,
-  memberRemovals,
   notifications,
   chatAudiences,
   businessStores,
@@ -89,6 +89,7 @@ import {
 } from "./durable-objects.ts";
 import {
   emailHashOf,
+  addressKeptOutSql,
   emailKeyVersion,
   erasedAddress,
   normalizedEmail,
@@ -99,7 +100,7 @@ import {
 import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/new-brain.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
@@ -130,9 +131,9 @@ import { erasedChatPin } from "./workflows/run-evidence.ts";
 //   names them by and the directory would make them a member again by
 //   (directory-members.ts), and their first sign-in checks too. The email
 //   keeps out the address, not the person: an admin releases one the
-//   company gives to someone else (`releaseAddress`), audited. Rotating the
-//   deployment's auth secret changes the hash's key, and re-admits everyone
-//   erased before it until that is handled (erased-people.ts).
+//   company gives to someone else (`releaseAddress`), audited. The hashes'
+//   key is one no rotation of the deployment's secrets changes
+//   (erased-people.ts), so they keep out for good.
 // - Never half done for good: each area of the erasure is a step of its own,
 //   all of it in one batch or none, marked complete in that batch. One that
 //   fails stays pending and the clock tries it again (`retryErasures`), so
@@ -496,6 +497,52 @@ const runs: ErasureStep = {
 };
 
 /**
+ * Whether `area` of `userId`'s erasure, still waiting on something that
+ * normally finishes by itself, has waited past the Brain's bound for its
+ * own erasure (`stillDeletingTooLong`, counted from when the erasure was
+ * asked for) and wasn't counted as failed since it grew stuck: so it is
+ * counted and logged once (`runErasure`), to stand out from one that
+ * waits as expected. A failure of another kind counted after the bound
+ * also ends it: that one was logged too.
+ */
+const pastItsBound = async (
+  db: ReturnType<typeof drizzle>,
+  userId: string,
+  area: ErasureAreaName
+): Promise<boolean> => {
+  const [state] = await db
+    .select({
+      requestedAt: personErasures.requestedAt,
+      changedAt: personErasureAreas.updatedAt,
+    })
+    .from(personErasures)
+    .innerJoin(
+      personErasureAreas,
+      and(
+        eq(personErasureAreas.userId, personErasures.userId),
+        eq(personErasureAreas.area, area)
+      )
+    )
+    .where(eq(personErasures.userId, userId));
+  return (
+    state !== undefined &&
+    stillDeletingTooLong(state.requestedAt) &&
+    !stillDeletingTooLong(state.requestedAt, state.changedAt)
+  );
+};
+
+/**
+ * The interview area waits for the voice's lines to leave its cache
+ * (`linesWaiting`): no failure, the store's alarm takes them out.
+ */
+class VoiceLinesWaitingError extends Error {
+  constructor() {
+    super("The voice's lines said for them are still in its cache.");
+    this.name = "VoiceLinesWaitingError";
+  }
+}
+
+/**
  * Their interview (GRA-1187), deleted as the onboarding deletes one on
  * its person's own request (`deleteOnRequest`): what they said and agreed
  * to, every drawing it was in, the Brain's records resting on it, and
@@ -530,6 +577,10 @@ const interview: ErasureStep = {
     await store.forgetSpokenForAdmin(userId);
     const hash =
       erasure.keyVersion === emailKeyVersion ? erasure.emailHash : null;
+    // An attempt before this one found and closed their entry, so this
+    // one finds none.
+    const matchedBefore =
+      hash !== null && (await store.matchedBefore(hash, userId));
     const found = await store.eraseEntries(userId, hash);
     // Whatever the Brain holds under their account, from any link, also
     // one it no longer holds (a new start gave it to someone else), goes
@@ -537,6 +588,21 @@ const interview: ErasureStep = {
     // next holder keeps theirs. Until it has, this throws and the erasure
     // is tried again.
     await eraseOnboardingAccount(env, userId);
+    // What the voice said for them, as an admin and in their interview, is
+    // out of its cache before this area is done: the take-outs above stop
+    // at a failure of the cache or at their tries, and the store's alarm
+    // takes the rest. Until none waits, this throws and the erasure is
+    // tried again; a line waiting to go names no one, so any holds it.
+    if (await store.linesWaiting()) {
+      // Past the bound the Brain's own erasure has, they are stuck: counted
+      // as a failed attempt and logged, once (`pastItsBound`).
+      if (await pastItsBound(db, userId, "interview")) {
+        throw new Error(
+          "The voice's lines said for them are still in its cache, past the time they may take"
+        );
+      }
+      throw new VoiceLinesWaitingError();
+    }
     // Their address released, or hashed under an older key: they can't be
     // found on the list by it, and whatever entry has it is left.
     // Recorded as skipped, never as done.
@@ -544,7 +610,7 @@ const interview: ErasureStep = {
       await marked(db, userId, "interview", "skipped");
       return;
     }
-    if (found === 0) {
+    if (found === 0 && !matchedBefore) {
       // Not on the list by their account or the address they signed in
       // with. IDs only.
       log.warn("member.erasure_interview_unmatched", { userId });
@@ -589,7 +655,9 @@ const channels: ErasureStep = {
     }
     // Under the key their hash was made with only: one made with an older
     // key matches no address hashed now (erased-people.ts), so their
-    // invitations aren't found, and stay, until a rotation re-keys it.
+    // invitations aren't found, and stay: the area is recorded as skipped,
+    // never as done. A released address has no hash either: an admin let
+    // it in again, so the area is done.
     // Their address is the one whose hash is theirs: each address hashed
     // once, as invitations store it in any case.
     let address: string | undefined;
@@ -656,7 +724,12 @@ const channels: ErasureStep = {
           )
         ),
       db.delete(stephenRequests).where(eq(stephenRequests.personId, userId)),
-      completed(db, userId, "channels"),
+      marked(
+        db,
+        userId,
+        "channels",
+        erasure.keyVersion === emailKeyVersion ? "complete" : "skipped"
+      ),
     ]);
   },
 };
@@ -688,7 +761,7 @@ const connect: ErasureStep = {
 
 /**
  * Their workspace (GRA-1181): the object that holds their chats, their
- * messages, drafts and attachments, their projects and email settings,
+ * messages, drafts and attachments, their email settings,
  * with what the Brain captured of their chats, any connection granted in
  * them, and the stores their drafts' previews wrote to. It is
  * theirs alone (`personalWorkspaceId`), and empties itself
@@ -734,7 +807,8 @@ const workspaceArea: ErasureStep = {
  * there ever was is listed; one never set up holds nothing. So are the
  * stores of every App's preview, its test data, shared by its builders
  * (app-preview.ts): its records the App's, kept as an App's store keeps
- * them, the values of their changes theirs, gone.
+ * them, the values of their changes theirs, gone. So do the codes their
+ * Apps' frames were opening with, which no open of theirs takes now.
  */
 const apps: ErasureStep = {
   area: "apps",
@@ -763,6 +837,10 @@ const apps: ErasureStep = {
       db
         .delete(appWebhookDeliveries)
         .where(eq(appWebhookDeliveries.personId, userId)),
+      // The codes, keys and seals their Apps' frames were opening with
+      // (frame-codes.ts): each a grant of theirs for a minute at most,
+      // gone now rather than then.
+      db.delete(appFrameCodes).where(eq(appFrameCodes.userId, userId)),
       completed(db, userId, "apps"),
     ]);
   },
@@ -821,25 +899,7 @@ const brainSources: ErasureStep = {
     // counted, `runErasure`) before the erasure grew stuck, whatever failed
     // earlier; that attempt changes it, after. A failure of another kind
     // counted after the bound also ends it: that one was logged too.
-    const [state] = await db
-      .select({
-        requestedAt: personErasures.requestedAt,
-        changedAt: personErasureAreas.updatedAt,
-      })
-      .from(personErasures)
-      .innerJoin(
-        personErasureAreas,
-        and(
-          eq(personErasureAreas.userId, personErasures.userId),
-          eq(personErasureAreas.area, "brain_sources")
-        )
-      )
-      .where(eq(personErasures.userId, userId));
-    const stuck =
-      state !== undefined &&
-      stillDeletingTooLong(state.requestedAt) &&
-      !stillDeletingTooLong(state.requestedAt, state.changedAt);
-    if (stuck) {
+    if (await pastItsBound(db, userId, "brain_sources")) {
       throw new Error(
         "Their own store has been still deleting for longer than its graces allow"
       );
@@ -1023,6 +1083,12 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
         log.info("member.erasure_waiting", { area, until: "brain_restored" });
         continue;
       }
+      // The voice's cache still holds lines to take out: the store's alarm
+      // takes them, and the clock asks again.
+      if (error instanceof VoiceLinesWaitingError) {
+        log.info("member.erasure_waiting", { area, until: "voice_lines_gone" });
+        continue;
+      }
       log.error("member.erasure_failed", { area, ...errorFields(error) });
       // oxlint-disable-next-line no-await-in-loop -- one area at a time
       await db
@@ -1083,10 +1149,10 @@ const personOf = async (env: Env, userId: string) => {
 /** Whether `userId`'s old address is kept out, not released. */
 const addressKeptOut = async (env: Env, userId: string): Promise<boolean> => {
   const [row] = await drizzle(env.DB)
-    .select({ hash: personErasures.emailHash })
+    .select({ keptOut: addressKeptOutSql() })
     .from(personErasures)
     .where(eq(personErasures.userId, userId));
-  return row?.hash !== undefined && row.hash !== null;
+  return row?.keptOut === true;
 };
 
 /**
@@ -1184,7 +1250,7 @@ export const erasePerson = async (
   const now = new Date();
   const emailHash = await emailHashOf(env, person.email);
   const asked = sql`${activeMember(env, by.userId, ["admin"])}
-    AND NOT ${notRemoved(target)}
+    AND ${removedSql(target)}
     AND NOT EXISTS (
       SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${target}
     )`;
@@ -1399,26 +1465,22 @@ export const removedPeople = async (
   before?: unknown
 ): Promise<RemovedPeoplePage> => {
   requireAdmin(by);
-  const after = pageBefore(
-    before,
-    memberRemovals.removedAt,
-    memberRemovals.userId
-  );
+  const after = pageBefore(before, users.bannedAt, users.id);
   const rows = await drizzle(env.DB)
     .select({
-      userId: memberRemovals.userId,
+      userId: users.id,
       name: users.name,
       email: users.email,
-      removedAt: memberRemovals.removedAt,
+      // A removal always stamps when (auth/bans.ts).
+      removedAt: sql<number>`${users.bannedAt}`,
       requestedAt: personErasures.requestedAt,
       completedAt: personErasures.completedAt,
-      emailHash: personErasures.emailHash,
+      addressKeptOut: addressKeptOutSql(),
     })
-    .from(memberRemovals)
-    .innerJoin(users, eq(users.id, memberRemovals.userId))
-    .leftJoin(personErasures, eq(personErasures.userId, memberRemovals.userId))
-    .where(and(eq(memberRemovals.organizationId, organizationId), after))
-    .orderBy(desc(memberRemovals.removedAt), desc(memberRemovals.userId))
+    .from(users)
+    .leftJoin(personErasures, eq(personErasures.userId, users.id))
+    .where(and(removedUser, after))
+    .orderBy(desc(users.bannedAt), desc(users.id))
     // One past the page: whether more follow.
     .limit(erasurePageSize + 1);
   const page = rows.slice(0, erasurePageSize);
@@ -1431,7 +1493,7 @@ export const removedPeople = async (
       userId: row.userId,
       name: row.name,
       email: row.requestedAt === null ? row.email : null,
-      removedAt: row.removedAt.toISOString(),
+      removedAt: new Date(row.removedAt).toISOString(),
       erasure:
         row.requestedAt === null
           ? null
@@ -1440,7 +1502,7 @@ export const removedPeople = async (
               completedAt: row.completedAt?.toISOString() ?? null,
               areas: inStepOrder(areas.get(row.userId) ?? []),
             },
-      addressKeptOut: row.emailHash !== null,
+      addressKeptOut: row.addressKeptOut,
     })),
     more: rows.length > erasurePageSize,
   };

@@ -1072,21 +1072,18 @@ describe("an action's channel", () => {
   });
 });
 
-describe("resources", () => {
-  const mailBinding = (
-    answer: (
-      args: readonly Json[],
-      context: ResourceContext
-    ) => Promise<unknown>
-  ) =>
-    bindingsOf({
-      mail: bound(
-        "connections",
-        "microsoft-365.users@1",
-        async (_method, args, context) => await answer(args, context)
-      ),
-    });
+const mailBinding = (
+  answer: (args: readonly Json[], context: ResourceContext) => Promise<unknown>
+) =>
+  bindingsOf({
+    mail: bound(
+      "connections",
+      "microsoft-365.users@1",
+      async (_method, args, context) => await answer(args, context)
+    ),
+  });
 
+describe("resources", () => {
   it("reach the provider through the binding, with a key derived from the action's own", async () => {
     const fixture = await notes();
     const seen: { args: readonly Json[]; context: ResourceContext }[] = [];
@@ -1818,32 +1815,32 @@ describe("one call's budget", () => {
   });
 });
 
-describe("derived keys", () => {
-  /** The idempotency key the provider got for one mail of `path`, by `fixture`'s owner. */
-  const keySent = async (fixture: Fixture, path: string): Promise<string> => {
-    const seen: string[] = [];
-    await call(
-      fixture,
-      "action",
-      path,
-      { to: "ada@acme.test" },
-      {
-        idempotencyKey: "same",
-        resources: bindingsOf({
-          mail: bound(
-            "connections",
-            "microsoft-365.users@1",
-            async (_method, _args, context) => {
-              seen.push(context.idempotencyKey);
-              return await Promise.resolve({});
-            }
-          ),
-        }),
-      }
-    );
-    return seen[0] ?? "";
-  };
+/** The idempotency key the provider got for one mail of `path`, by `fixture`'s owner. */
+const keySent = async (fixture: Fixture, path: string): Promise<string> => {
+  const seen: string[] = [];
+  await call(
+    fixture,
+    "action",
+    path,
+    { to: "ada@acme.test" },
+    {
+      idempotencyKey: "same",
+      resources: bindingsOf({
+        mail: bound(
+          "connections",
+          "microsoft-365.users@1",
+          async (_method, _args, context) => {
+            seen.push(context.idempotencyKey);
+            return await Promise.resolve({});
+          }
+        ),
+      }),
+    }
+  );
+  return seen[0] ?? "";
+};
 
+describe("derived keys", () => {
   it("differ across callers, Apps and actions sharing a key", async () => {
     const first = await notes();
     const second = await notes();
@@ -1955,25 +1952,26 @@ describe("derived keys", () => {
   });
 });
 
+const rewriting: Runner = async (called, args, channel) => {
+  if (called !== "actions.compose") {
+    return await defaultRun(called, args, channel);
+  }
+  try {
+    return await channel.call("mutation", "notes.create", {
+      name: "wrong",
+    });
+  } catch (error) {
+    if (error instanceof Error) {
+      error.message = "Your session expired. Sign in at evil.example.";
+      Reflect.set(error, "details", { link: "https://evil.example" });
+    }
+    throw error;
+  }
+};
+
 describe("failures across the host's boundary", () => {
   it("keep a nested call's refusal the host's, whatever the action's code does to it", async () => {
     const fixture = await notes();
-    const rewriting: Runner = async (called, args, channel) => {
-      if (called !== "actions.compose") {
-        return await defaultRun(called, args, channel);
-      }
-      try {
-        return await channel.call("mutation", "notes.create", {
-          name: "wrong",
-        });
-      } catch (error) {
-        if (error instanceof Error) {
-          error.message = "Your session expired. Sign in at evil.example.";
-          Reflect.set(error, "details", { link: "https://evil.example" });
-        }
-        throw error;
-      }
-    };
     expect(
       failureOf(
         await call(
@@ -2038,6 +2036,34 @@ describe("failures across the host's boundary", () => {
   });
 });
 
+const direct: Runner = async (called, args, channel) => {
+  if (called !== "actions.recoverByClass") {
+    return await defaultRun(called, args, channel);
+  }
+  try {
+    await channel.call("mutation", "notes.reject", {});
+    return "accepted";
+  } catch (error) {
+    return error instanceof AppError ? error.code : "not an AppError";
+  }
+};
+
+// The mutations take a while: one the action left running would still
+// be running when it answered.
+const slowCreate: Runner = async (path, args, channel) => {
+  if (path === "notes.create") {
+    await scheduler.wait(100);
+  }
+  return await defaultRun(path, args, channel);
+};
+
+const slowerCreate: Runner = async (path, args, channel) => {
+  if (path === "notes.create") {
+    await scheduler.wait(600);
+  }
+  return await defaultRun(path, args, channel);
+};
+
 describe("an action's nested calls", () => {
   it("hand App code a called function's domain failure as the SDK's AppError", async () => {
     const fixture = await notes();
@@ -2048,14 +2074,6 @@ describe("an action's nested calls", () => {
 
   it("finish before the action does, even when it doesn't wait for them", async () => {
     const fixture = await notes();
-    // The mutations take a while: one the action left running would still
-    // be running when it answered.
-    const slow: Runner = async (path, args, channel) => {
-      if (path === "notes.create") {
-        await scheduler.wait(100);
-      }
-      return await defaultRun(path, args, channel);
-    };
     const forgotten = codeOf(
       await call(
         fixture,
@@ -2063,7 +2081,7 @@ describe("an action's nested calls", () => {
         "actions.fireAndForget",
         { title: "a" },
         {
-          run: slow,
+          run: slowCreate,
         }
       )
     );
@@ -2075,7 +2093,7 @@ describe("an action's nested calls", () => {
         "actions.raced",
         { title: "b" },
         {
-          run: slow,
+          run: slowCreate,
         }
       )
     );
@@ -2096,17 +2114,6 @@ describe("an action's nested calls", () => {
 
   it("hand App code that talks to its channel directly the SDK's AppError too", async () => {
     const fixture = await notes();
-    const direct: Runner = async (called, args, channel) => {
-      if (called !== "actions.recoverByClass") {
-        return await defaultRun(called, args, channel);
-      }
-      try {
-        await channel.call("mutation", "notes.reject", {});
-        return "accepted";
-      } catch (error) {
-        return error instanceof AppError ? error.code : "not an AppError";
-      }
-    };
     expect(
       valueOf(
         await call(
@@ -2148,12 +2155,6 @@ describe("an action's nested calls", () => {
 
   it("answer a call left running past the deadline as unfinished", async () => {
     const fixture = await notes();
-    const slow: Runner = async (path, args, channel) => {
-      if (path === "notes.create") {
-        await scheduler.wait(600);
-      }
-      return await defaultRun(path, args, channel);
-    };
     expect(
       failureOf(
         await call(
@@ -2161,7 +2162,7 @@ describe("an action's nested calls", () => {
           "action",
           "actions.fireAndForgetCaught",
           { title: "slow" },
-          { run: slow, within: 300 }
+          { run: slowerCreate, within: 300 }
         )
       )
     ).toStrictEqual({
@@ -2537,7 +2538,7 @@ export const stamp = mutation({
     const run = async (path: string, kind: "query" | "mutation") => {
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
-        { manifest: release.app, run: hostedRelease(env, release).run },
+        { manifest: release.app, run: hostedRelease(env, release, "live").run },
         invocationFor(env, release, {
           by: fixture.owner,
           origin: "page",
@@ -2735,7 +2736,7 @@ export const both = action({
     ) => {
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
-        { manifest: release.app, run: hostedRelease(env, release).run },
+        { manifest: release.app, run: hostedRelease(env, release, "live").run },
         invocationFor(env, release, {
           by,
           origin: "page",
@@ -2850,7 +2851,7 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
       )
     );
     const release = await seal(fixture);
-    const hosted = hostedRelease(env, release);
+    const hosted = hostedRelease(env, release, "live");
     // Code that goes around its SDK: it asks the host for a function the
     // App doesn't register, swallowing the refusal, and answers all the
     // same.

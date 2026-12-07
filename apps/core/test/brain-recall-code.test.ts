@@ -18,7 +18,7 @@ import type {
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appsReadableBy } from "../src/app-access.ts";
@@ -35,7 +35,6 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import {
   addSource,
-  brainWorkOverview,
   eraseSource,
   recallAs,
   recallPassagesAs,
@@ -81,9 +80,9 @@ import {
 } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { makeLive } from "./live-version.ts";
-import { noProducers } from "./no-producers.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
@@ -92,7 +91,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // The one recall code reaches (GRA-1731, and GRA-1842 for an App's grant
 // naming teams; the threat models are on the issues): an App's action (`ctx.brain.recall`), a workflow's step
-// (`ctx.brain.<alias>.recall`) and a chat's code (`env.brain.recall`)
+// (`ctx.brain.<alias>.recall`) and a chat's code (`env.brainRecall`)
 // send the same request and get the same pack, from core's
 // brain-recall.ts. How it can fail, and what each test holds it to:
 // 1. Code without the grant to read the Brain recalls: a declaration or
@@ -165,14 +164,13 @@ const versionKey = (id: string, version: number): string =>
   `${id.slice(0, 8)} v${version}`;
 
 /**
- * The versions everyone in the company may read now, of every test in this
- * file, by their source's id: each `forEveryone` and upload for everyone
- * adds, until core adds
+ * The versions everyone in the company may read now, by their source's id:
+ * each `forEveryone` and upload for everyone the test adds, until the test
+ * ends (`companysUntilDone`) or core adds
  * the source again for other readers (narrowed: no version of it is the
  * company's then) or erases it (`addSourceNoLongerEveryones`,
- * `eraseSourceNoLongerEveryones` below). What
- * code's recall as the company may find by meaning, whichever test added
- * it, and nothing else.
+ * `eraseSourceNoLongerEveryones` below). What code's recall as the company
+ * may find by meaning, and nothing else.
  */
 const everyonesVersions = new Map<string, string>();
 
@@ -220,14 +218,31 @@ const added = async (
 };
 
 /**
+ * `source`, which everyone in the company may read, erased once the test
+ * ends unless the test narrowed or erased it itself: what one test makes
+ * the whole company's, no later test reads, by words or by meaning.
+ */
+const companysUntilDone = (source: SourceRef, readers: SourceReaders): void => {
+  onTestFinished(async () => {
+    if (everyonesVersions.has(source.id)) {
+      await eraseSourceNoLongerEveryones(env, {
+        source,
+        readers,
+        reason: "deleted",
+      });
+    }
+  });
+};
+
+/**
  * A source everyone in the company may read, added to the shared store
- * as an upload shared with everyone is (brain-uploads.ts). Code's recall
- * finds these by words and every such source of earlier tests by meaning
- * too.
+ * as an upload shared with everyone is (brain-uploads.ts), until the test
+ * ends (`companysUntilDone`).
  */
 const forEveryone = async (text: string): Promise<SourceRef> => {
   const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
   everyonesVersions.set(source.id, versionKey(source.id, 1));
+  companysUntilDone(source, { kind: "everyone" });
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
     source: `upload:${source.id}`,
     change: crypto.randomUUID(),
@@ -239,26 +254,19 @@ const forEveryone = async (text: string): Promise<SourceRef> => {
 
 /**
  * A team's claim from the onboarding's interviews, as core hands one over
- * (onboarding/new-brain.ts): for every member reading as themselves.
+ * (onboarding/new-brain.ts): for every member reading as themselves, until
+ * the test ends.
  */
-const claimed = async (text: string): Promise<SourceRef> =>
-  await added(text, { kind: "members" }, "claim");
-
-/** Most ticks of the Brain's work `embeddedAll` waits for. */
-const embedTicksMax = 30;
-
-/** Runs the Brain's work until every current chunk of the shared store is embedded, or found unembeddable. */
-const embeddedAll = async (): Promise<void> => {
-  for (let tick = 1; tick <= embedTicksMax; tick += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-    await workBrain(env, new Date(Date.now() + tick * 60_000), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-    const { embedding } = await brainWorkOverview(env);
-    if (embedding.embedded + embedding.unembeddable === embedding.chunks) {
-      return;
-    }
-  }
-  throw new Error(`Not every chunk was embedded in ${embedTicksMax} ticks.`);
+const claimed = async (text: string): Promise<SourceRef> => {
+  const source = await added(text, { kind: "members" }, "claim");
+  onTestFinished(async () => {
+    await eraseSourceNoLongerEveryones(env, {
+      source,
+      readers: { kind: "members" },
+      reason: "deleted",
+    });
+  });
+  return source;
 };
 
 /** A WebVTT file saying `text`, as a person uploads one. */
@@ -300,11 +308,11 @@ const teamOf = async (...members: Member[]): Promise<string> => {
  */
 /** "read" when `read` answers, else the code it was refused with. */
 const readOutcome = async (read: Promise<unknown>) =>
-  await read.then(
-    () => "read",
-    (error: unknown) =>
+  await read
+    .then(() => "read")
+    .catch((error: unknown) =>
       error instanceof Error && "code" in error ? error.code : "thrown"
-  );
+    );
 
 const company = async () => {
   const word = `leave${unique().replaceAll(/\W/gu, "")}`;
@@ -588,10 +596,10 @@ const ranOf = async (
 
 // A chat.
 
-/** Code that returns what `env.brain.recall(request)` answered, or its code. */
+/** Code that returns what `env.brainRecall(request)` answered, or its code. */
 const recallCode = (request: unknown) =>
   codeStep(
-    `export default async (self, env) => { try { return await env.brain.recall(${JSON.stringify(request)}); } catch (error) { return { failed: error.code ?? "no code", message: String(error.message) }; } };`
+    `export default async (self, env) => { try { return await env.brainRecall(${JSON.stringify(request)}); } catch (error) { return { failed: error.code ?? "no code", message: String(error.message) }; } };`
   );
 
 /** The `brain.recall` audit events of `onBehalfOf`, once `count` are kept. */
@@ -691,6 +699,38 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     expect(JSON.stringify(events)).not.toContain(word);
   });
 
+  it("searches what an App asks as written, a single name or a word of thanks alike", async () => {
+    const { admin, ada } = await company();
+    const tag = `depot${unique().replaceAll(/\W/gu, "")}`;
+    const lease = `Dale signs the lease of the ${tag}.`;
+    const cards = `Thanks from the ${tag}: the cards arrived.`;
+    await forEveryone(lease);
+    await forEveryone(cards);
+    const app = await askOf(ada, []);
+    const grant = await granted(
+      ada,
+      admin,
+      brainGrant({ type: "app", appId: app.app }),
+      app.release.manifest.resourceVersion
+    );
+    await approveResourceBinding(env, admin, {
+      app: app.app,
+      alias: "brain",
+      target: { kind: "brain", permissionId: grant },
+      reviewed: { version: 1 },
+    });
+
+    const asked = async (question: string) =>
+      textsOf(await askedOf(app, ada, { question, tokens: 4000 }));
+    const name = await asked("Dale?");
+    const thanks = await asked("Thanks!");
+
+    expect({
+      name: name.includes(lease),
+      thanks: thanks.includes(cards),
+    }).toStrictEqual({ name: true, thanks: true });
+  });
+
   it("finds an upload for everyone at an App's recall, and never one for a team or for its uploader alone", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
@@ -705,6 +745,10 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     ];
     // Uploaded as the Sources page uploads, through the producer itself.
     everyonesVersions.set(everyoneUpload, versionKey(everyoneUpload, 1));
+    companysUntilDone(
+      { producer: "upload", id: everyoneUpload },
+      { kind: "everyone" }
+    );
     await uploadToBrain(
       env,
       ada,
@@ -1183,10 +1227,9 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
         actor: { type: "system" },
       },
       requestOf(word)
-    ).then(
-      (pack) => ({ answered: pack.items.length }),
-      () => "refused"
-    );
+    )
+      .then((pack) => ({ answered: pack.items.length }))
+      .catch(() => "refused");
     logged.mockRestore();
     expect(answered).toBe("refused");
   });
@@ -1230,7 +1273,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     };
     const suspended = await person("user");
     await env.DB.prepare(
-      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+      "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
     )
       .bind(Date.now(), suspended.userId)
       .run();
@@ -1392,9 +1435,9 @@ const joinedTexts =
  * words or an exact part (which one depends on whether the random word
  * holds two digits), and those found by meaning that everyone may not
  * read: none, for code's recall as the company. That anything comes back
- * by meaning isn't asserted: a test run alone holds no other note for
- * everyone, and its own is found by its word, so by meaning there is
- * nothing it may get; run whole, the file's earlier notes come back.
+ * by meaning isn't asserted: a test holds no other test's note for
+ * everyone (each is erased as its test ends, `companysUntilDone`), and its
+ * own is found by its word, so by meaning there is nothing it may get.
  */
 const passedOn = (joined: unknown) => {
   const items = (typeof joined === "string" ? joined.split(" | ") : []).map(
@@ -2418,9 +2461,6 @@ describe("an App whose grant names teams", setUpTime, () => {
   });
 });
 
-// Last in this file: it embeds every chunk of the shared store, so the
-// search by meaning of any test after it would also find what earlier
-// tests added for everyone.
 describe("code's recall beside team claims", setUpTime, () => {
   it("answers an App, a workflow and a chat's code exactly as before any team claim, however many match and however small the budget, while the member reads them", async () => {
     const { word, admin, ada } = await company();
@@ -2428,7 +2468,7 @@ describe("code's recall beside team claims", setUpTime, () => {
     // A budget that holds one passage: what the company may read for the
     // question, recalled with room to spare and counted as the Brain
     // counts it. Whatever else took a place would show.
-    await embeddedAll();
+    await brainWorkedNow();
     const { items: roomy } = await recallPassagesAs(env, ada.userId, {
       question,
       budget: { tokens: 2000 },
@@ -2478,7 +2518,7 @@ describe("code's recall beside team claims", setUpTime, () => {
       app: await askedOf(app, ada, asked),
       run: await ranOf(ada, workflow.id, asked),
     });
-    await embeddedAll();
+    await brainWorkedNow();
     const before = await codeRecalls();
     await ask("What about leave?");
     // Claims that match the question better than anything code may read,
@@ -2494,7 +2534,7 @@ describe("code's recall beside team claims", setUpTime, () => {
       await claimed(text);
     }
     // Embedded too, so the search by meaning is asked of them as well.
-    await embeddedAll();
+    await brainWorkedNow();
     const after = await codeRecalls();
     await ask("And now?");
     const [chatBefore, chatAfter] = await codeResults(stub, chat.id);

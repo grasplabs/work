@@ -1,6 +1,7 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { Draft, DraftRead } from "@grasp-os/shared/drafts";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -9,6 +10,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -24,15 +26,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { toast } from "@grasp-os/ui/components/toast";
 import {
   AppWindowIcon,
   ArchiveIcon,
   EllipsisIcon,
   Icon,
-  LinkIcon,
   Maximize2Icon,
-  MessageCircleIcon,
+  RefreshCwIcon,
   SparklesIcon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -42,22 +42,19 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
-import { chatLink } from "../chat/chat-link.ts";
 import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
-import { publishFailureText, settled } from "../drafts/publish-errors.ts";
 import {
   ShareWithTeam,
   showsUnpublishedChanges,
   UnpublishedChanges,
 } from "../drafts/share-with-team.tsx";
-import { memberNames, useMembersRead } from "../drafts/sharing.tsx";
-import { StatusBadge } from "../drafts/status-badge.tsx";
+import { useMembersRead } from "../drafts/sharing.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
@@ -66,17 +63,20 @@ import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { pageHref } from "../pages/app-address.ts";
 import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
-import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
-import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
-import { useVersionPushes } from "../pages/use-version-pushes.ts";
+import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
+import type {
+  FrameFix,
+  FrameGuard,
+  FrameStatus,
+} from "../pages/page-frame.tsx";
 import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
 import { AppData } from "./app-data.tsx";
-import { AppLinkDialog } from "./app-own-link.tsx";
 import { sharesApp } from "./app-role.ts";
 import { AppSettings, Read } from "./app-settings.tsx";
 import { AppStart } from "./app-start.tsx";
@@ -108,34 +108,39 @@ const AppCode = lazy(async () => {
 
 // An App's workspace, where its builders change it, at the App's own
 // address (/apps/$app): its people get the App itself there. One bar, the
-// App's (frame/item-shell.tsx): back to the Apps, its name and where it
-// stands in plain words ("Only you see this", or who uses it), the
-// preview's own controls, "…", Share, and Publish, the page's one main
-// action (drafts/share-with-team.tsx). What the main area shows (the
+// App's (frame/item-shell.tsx): back to the Apps and its name, the
+// preview's own controls in its middle (preview-controls.tsx), Share, and
+// Publish, the page's one main action (drafts/share-with-team.tsx), which
+// says where it stands. What the main area shows (the
 // App, Code, Data, Settings' sections) are rows of the sidebar's section,
 // the App's while its workspace is open (app-section.tsx). The main area
 // always shows the App: an App with no page yet asks what it should do
 // (app-start.tsx), and one just made says what to do next, once
 // (made-tip.ts).
-// What the main area shows follows what only its builders see, on its
-// own: while there are changes only they see (or the team has no version
-// yet), their working version, the App as its draft has it, the compiled
-// pages of core's draft, shared by all its builders, on test data they
-// share; Data shows that test data, and Code the draft's files. With
-// nothing only they see, exactly what the team sees: the App's current
-// page, as the person, on its real data, as /apps/$app runs it; Data its
-// real records, Code that version's files. The bar's state says which:
-// "Only you see this", or the changes line under the bar while there are
-// changes; otherwise who uses what is shown. With changes, "See what your
-// team sees", under "…" (`?env=live`), shows the team's version instead,
-// with a strip over it that leads back. The chat that builds it is Grasp's own (chat/global-chat.tsx),
-// about this App (chat/chat-subject.ts): the App's chat, docked open
+// The main area shows the builders' version, the App as its draft has
+// it: the compiled pages of core's draft, shared by all its builders, on
+// test data they share; Data shows that test data, and Code the draft's
+// files. While nothing is changed over the team's version, the draft is
+// that version, so the preview shows it all the same, in the one frame
+// every change of the draft then comes into in place, the chat's first
+// too. "See what your team sees" (`?env=live`), on the line of changes
+// while there are changes and otherwise beside "Test data" in the bar,
+// shows exactly what the team sees instead: the App's current page, as
+// the person, on its real data, as /apps/$app runs it; Data its real
+// records, Code that version's files; with a strip over it that leads
+// back. The bar marks the builders' version "Test data", so an empty App
+// is never mistaken for the team's; Data adds test data to it. The App's
+// link is set in Settings, the chat opens as a page from its own head,
+// and the App full page from the preview's controls. The chat that builds
+// it is Grasp's own (chat/global-chat.tsx), about this App
+// (chat/chat-subject.ts): the App's chat, docked open
 // beside the workspace.
 //
 // Publishing is what gives the team the changes, and sharing is who the
 // team is: Share asks who gets the App, Publish says where it stands and
-// makes the changes live; once shared and live, a line under the bar says
-// how many changes only its builders see, with Undo
+// makes the changes live, or the version live again as it is where a
+// Grasp update left it unable to open; once shared and live, a line
+// under the bar says how many changes only its builders see, with Undo
 // (drafts/share-with-team.tsx). The
 // chat's agent never publishes or shares.
 // History, in Settings, steps the changes back and goes back to an
@@ -215,89 +220,130 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  // Where the App stands gives way to its name before the name is cut:
-  // beside the views, the preview's controls, "…" and Share, the name keeps
-  // its words in a bar this wide (the docked chat's beside it at 1440).
+  strip: { flexShrink: 0 },
+  padded: { padding: space[4] },
+  // "Test data" gives way to the App's name before the name is cut: beside
+  // the preview's controls, "…" and Share, the name keeps its words in a
+  // bar this wide (the docked chat's beside it at 1440).
   state: {
     display: {
       default: "inline-flex",
       "@container bar (width < 56rem)": "none",
     },
   },
-  strip: { flexShrink: 0 },
-  padded: { padding: space[4] },
+  // "…" for what the team sees, from where the preview's controls stand
+  // in the bar (preview-controls.tsx); on a phone's bar, which hides them,
+  // the one that holds Reload and the full page too.
+  wideBar: {
+    display: {
+      default: "inline-flex",
+      "@container bar (width < 30rem)": "none",
+    },
+  },
+  phoneBar: {
+    display: {
+      default: "none",
+      "@container bar (width < 30rem)": "inline-flex",
+    },
+  },
 });
 
 /**
- * The rest, under "…": the App's own link where Publish doesn't hold it
- * (`linked`), what its team sees (here, and at full size), and its chat
- * on Chat.
+ * "…": what the team sees (`team`), where nothing else on the page leads
+ * there; and where the bar is a phone's, which has no room for the
+ * preview's own controls, Reload and the open page at full size
+ * (`preview`).
  */
 const MoreMenu = ({
   app,
-  chatId,
-  changing,
-  linked,
+  team,
+  preview,
 }: {
-  app: App;
-  chatId: string | undefined;
-  /** Whether there are changes only its builders see, which the workspace shows. */
-  changing: boolean;
-  /** Whether the link is set from here: not while Publish's dialog sets it. */
-  linked: boolean;
+  app: string;
+  team: boolean;
+  preview?: PreviewControlsProps | undefined;
 }) => {
   const { t } = useLingui();
-  const [linking, setLinking] = useState(false);
-  const live = app.currentVersion !== null && !app.archived;
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button aria-label={t`More`} variant="ghost" size="icon">
-            <Icon icon={EllipsisIcon} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {app.archived || !linked ? null : (
-            <DropdownMenuItem
-              icon={LinkIcon}
-              onSelect={() => {
-                setLinking(true);
-              }}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label={t`More`} variant="ghost" size="icon">
+          <Icon icon={EllipsisIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {preview === undefined ? null : (
+          <DropdownMenuItem
+            icon={RefreshCwIcon}
+            onSelect={() => {
+              preview.onReload();
+            }}
+          >
+            {t`Reload`}
+          </DropdownMenuItem>
+        )}
+        {preview === undefined ? null : (
+          <DropdownMenuItem asChild icon={Maximize2Icon}>
+            {/* Outside the shell: a document of its own. */}
+            <a
+              href={pageHref(
+                { root: preview.opens, sub: preview.opens },
+                preview.at ?? "/"
+              )}
             >
-              {t`Link`}
-            </DropdownMenuItem>
-          )}
-          {live && changing ? (
-            <DropdownMenuItem asChild icon={UsersIcon}>
-              <Link
-                from="/apps/$app"
-                params={{ app: app.id }}
-                replace
-                search={(held) => ({ project: held.project, env: "live" })}
-                to="/apps/$app"
-              >
-                {t`See what your team sees`}
-              </Link>
-            </DropdownMenuItem>
-          ) : null}
-          {live ? (
-            <DropdownMenuItem asChild icon={Maximize2Icon}>
-              {/* Outside the shell: a document of its own. */}
-              <a href={`/apps/${app.id}/full`}>{t`Open full page`}</a>
-            </DropdownMenuItem>
-          ) : null}
-          {chatId === undefined ? null : (
-            <DropdownMenuItem asChild icon={MessageCircleIcon}>
-              <Link {...chatLink(chatId)}>{t`Open the chat in Chat`}</Link>
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <AppLinkDialog app={app} onOpenChange={setLinking} open={linking} />
-    </>
+              {t`Open full page`}
+            </a>
+          </DropdownMenuItem>
+        )}
+        {team ? (
+          <DropdownMenuItem asChild icon={UsersIcon}>
+            <Link
+              from="/apps/$app"
+              params={{ app }}
+              replace
+              search={(held) => ({
+                view: held.view,
+                width: held.width,
+                env: "live",
+              })}
+              to="/apps/$app"
+            >
+              {t`See what your team sees`}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
+
+/**
+ * The bar's "…": for what the team sees where the preview's controls
+ * stand; on a phone's bar, which hides them, with Reload and the full page
+ * too.
+ */
+const BarMenus = ({
+  app,
+  team,
+  preview,
+}: {
+  app: string;
+  team: boolean;
+  preview: PreviewControlsProps | undefined;
+}) => (
+  <>
+    {team ? (
+      <span {...stylex.props(styles.wideBar)}>
+        <MoreMenu app={app} team />
+      </span>
+    ) : null}
+    {team || preview !== undefined ? (
+      <span {...stylex.props(styles.phoneBar)}>
+        <MoreMenu app={app} preview={preview} team={team} />
+      </span>
+    ) : null}
+  </>
+);
 
 /** The workspace's bar: the App's one bar, with the preview's controls, Share and Publish. */
 const WorkspaceBar = ({
@@ -309,20 +355,25 @@ const WorkspaceBar = ({
   running = false,
   pending = false,
   settingUp = false,
-  chatId,
   onShared,
   preview,
   status,
+  testData = false,
+  team = false,
 }: {
   app: ViewedApp;
   back: Crumb;
   view: WorkspaceView;
+  /** Whether the preview shows the builders' version, on its test data: marked so beside its name. */
+  testData?: boolean;
+  /** Whether "…" leads to what the team sees: nothing else on the page does. */
+  team?: boolean;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
   status?: FrameStatus | undefined;
   /** The App's changes, as read last; none while they are read, or archived. */
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   /** Whom it is shared with; none while they are read. */
   members: readonly SubjectMember[] | undefined;
   /** Whether the chat's agent is at work on it, or checking it. */
@@ -331,13 +382,12 @@ const WorkspaceBar = ({
   pending?: boolean;
   /** Whether Grasp sets up a new App still (`SetUp`): its name alone, and Share off. */
   settingUp?: boolean;
-  /** The App's chat; none while it is found, or for an archived App. */
-  chatId?: string | undefined;
   /** Told once it was shared or published from here. */
   onShared?: () => void;
 }) => {
-  const { archived } = app;
+  const { t } = useLingui();
   const shares = sharesApp(app);
+  const previewing = view === "preview" && preview !== undefined;
   if (settingUp) {
     return <SettingUpBar back={back} name={app.name} />;
   }
@@ -345,16 +395,10 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
-          {/* The preview's own controls stand with the actions, never on a
-              row of their own: they give way first where the bar narrows. */}
-          {view === "preview" && preview !== undefined ? (
-            <PreviewControls {...preview} />
-          ) : null}
-          <MoreMenu
-            app={app}
-            changing={hasChanges(draft)}
-            chatId={chatId}
-            linked={!shares}
+          <BarMenus
+            app={app.id}
+            preview={previewing ? preview : undefined}
+            team={team}
           />
           {shares ? (
             <ShareWithTeam
@@ -375,26 +419,34 @@ const WorkspaceBar = ({
         </>
       }
       back={back}
+      // The preview's own controls in the bar's middle, never on a row of
+      // their own: they give way first where the bar narrows.
+      middle={previewing ? <PreviewControls {...preview} /> : undefined}
       name={app.name}
-      // What the preview is doing, up against its controls, never over
-      // the App: there while it shows, so a screen reader hears each
-      // change and nothing moves as it speaks.
-      status={
-        view === "preview" && preview !== undefined ? (
-          <FrameStatusLine status={status} />
+      // Which version the preview shows, where it stands beside the name:
+      // the builders', on its test data.
+      // It gives way to the name where the bar is narrow.
+      state={
+        previewing && testData ? (
+          <span {...stylex.props(styles.state)}>
+            <Badge
+              size="sm"
+              tooltip={
+                team
+                  ? t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data.`
+                  : t`Your version runs on test data that only its builders see.`
+              }
+              variant="secondary"
+            >
+              {t`Test data`}
+            </Badge>
+          </span>
         ) : undefined
       }
-      state={
-        members === undefined && !archived ? undefined : (
-          <span {...stylex.props(styles.state)}>
-            <StatusBadge
-              archived={archived}
-              live={app.currentVersion}
-              who={memberNames(members ?? [])}
-            />
-          </span>
-        )
-      }
+      // What the preview is doing, after its controls, never over the App:
+      // there while it shows, so a screen reader hears each change and
+      // nothing moves as it speaks.
+      status={previewing ? <FrameStatusLine status={status} /> : undefined}
     />
   );
 };
@@ -587,6 +639,31 @@ const ReadOnlyBar = ({
 };
 
 /**
+ * On the line of changes only its builders see: what the team sees
+ * instead (`?env=live`), with the way back over it (`TeamViewBar`).
+ */
+const TeamViewLink = ({ app }: { app: string }) => {
+  const { t } = useLingui();
+  return (
+    <Button size="xs" variant="ghost" asChild>
+      <Link
+        from="/apps/$app"
+        params={{ app }}
+        replace
+        search={(held) => ({
+          view: held.view,
+          width: held.width,
+          env: "live",
+        })}
+        to="/apps/$app"
+      >
+        {t`See what your team sees`}
+      </Link>
+    </Button>
+  );
+};
+
+/**
  * Over the main area while it shows what the team sees (`?env=live`,
  * from "See what your team sees"): what it is, and the way back.
  */
@@ -595,6 +672,9 @@ const TeamViewBar = ({ app }: { app: string }) => {
   return (
     <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
       <AlertTitle>{t`What your team sees`}</AlertTitle>
+      <AlertDescription>
+        {t`This is the App's real data. What you change here is real.`}
+      </AlertDescription>
       <AlertAction>
         <Button size="xs" variant="ghost" asChild>
           <Link
@@ -603,7 +683,7 @@ const TeamViewBar = ({ app }: { app: string }) => {
             replace
             search={(held) => ({
               view: held.view,
-              project: held.project,
+              width: held.width,
               env: undefined,
             })}
             to="/apps/$app"
@@ -685,6 +765,9 @@ const coverOf = ({
 const PreviewArea = ({
   app,
   at,
+  focused,
+  onFocused,
+  startWhy,
   width,
   draft,
   told,
@@ -693,11 +776,18 @@ const PreviewArea = ({
   setUp,
   onFrame,
   onChanged,
+  onMoved,
   onStatus,
 }: {
   app: App;
-  /** The page it shows; its first while none was picked. */
+  /** Where in the App it is; its first page until it went anywhere. */
   at: string | undefined;
+  /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
+  focused: boolean;
+  /** Told once keyboard focus came to it. */
+  onFocused: () => void;
+  /** Why its frame starts (`PreviewStartReason`). */
+  startWhy: PreviewStartReason;
   width: PreviewWidth;
   /** The App's draft; none until it is read. */
   draft: Draft | undefined;
@@ -714,18 +804,28 @@ const PreviewArea = ({
   onFrame: (state: "running" | "failed", at: number) => void;
   /** Told once the draft changed here. */
   onChanged: () => void;
+  /** Told where the App's router went, for the bar to say. */
+  onMoved: (href: string) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
   const revision = told?.revision ?? 0;
   const { t } = useLingui();
   const chat = useGlobalChat();
-  // Each ended turn of the chat's agent may have refilled the test data.
+  // Each ended turn of the chat's agent may have refilled the test data,
+  // and so may each call of its page answered (a mutation's, an action's):
+  // what its notice that the test data was emptied reads again at.
   const turnsEnded = useTurnsEnded(running);
+  const [calls, setCalls] = useState(0);
+  const testDataReads = turnsEnded + calls;
   // Whether its frame failed to start, until it starts again: at the
   // draft's next write, or a newer one than its start began at, which the
   // frame starts afresh at once (page-frame.tsx).
   const [startFailed, setStartFailed] = useState(false);
+  // The revision at which its frame found no page to show while the
+  // draft changes nothing: a version of workflows alone, which asks what
+  // the App should do instead, until the draft's next write.
+  const [pagelessAt, setPagelessAt] = useState<number>();
   const { name } = app;
   // The draft is read first: the preview follows its revisions. The
   // frame's own cover, already, so what the person sees doesn't change
@@ -735,7 +835,11 @@ const PreviewArea = ({
   }
   const ready = setUp === "ready";
   // No page to preview: the App asks what it should do instead.
-  if (ready && shown === undefined && hasNoPage(app, draft)) {
+  if (
+    ready &&
+    shown === undefined &&
+    (hasNoPage(app, draft) || (pagelessAt === revision && !hasChanges(draft)))
+  ) {
     return <NoPageYet app={app.id} running={running} />;
   }
   const fix: FrameFix = (failed, path) => {
@@ -757,11 +861,14 @@ const PreviewArea = ({
         never later: the person may use it while Grasp still works, and
         a tip put over it then would push the page down under their
         pointer, a click meant for the page landing on the tip. */}
-      {shown === undefined && ready ? <MadeTip app={app.id} /> : null}
+      {/* An App just made, never one its team has: they see it too. */}
+      {shown === undefined && ready && app.currentVersion === null ? (
+        <MadeTip app={app.id} />
+      ) : null}
       {shown === undefined && ready ? (
         <TestDataEmptied
           app={app.id}
-          reads={turnsEnded}
+          reads={testDataReads}
           revision={revision}
           style={styles.strip}
         />
@@ -775,6 +882,12 @@ const PreviewArea = ({
         <DraftPreview
           app={app.id}
           at={at}
+          focused={focused}
+          onCalled={() => {
+            setCalls((before) => before + 1);
+          }}
+          onFocused={onFocused}
+          startWhy={startWhy}
           told={told}
           width={width}
           name={name}
@@ -783,8 +896,16 @@ const PreviewArea = ({
               setStartFailed(true);
               onFrame("failed", revision);
             }
+            if (
+              end.status === "failed" &&
+              (end.reason === "not-found" || end.reason === "not-running") &&
+              !hasChanges(draft)
+            ) {
+              setPagelessAt(revision);
+            }
           }}
           onFix={fix}
+          onMoved={onMoved}
           onReload={() => {
             setStartFailed(false);
           }}
@@ -801,62 +922,34 @@ const PreviewArea = ({
 };
 
 /**
- * The main area's preview of what the team sees: the App's current page,
- * as /apps/$app runs it, as the person, on its real data; nothing while
- * the team has no version. For its builders (`building`), a version with
- * no page (an App of workflows alone) asks what the App should do
- * instead, until the App's next version; and a version published before
- * a Grasp update offers Publish again once the draft is read and has no
- * changes, which publishes it at the revision read (core seals the same
- * source on this release, and refuses it as `draft.conflict` once the
- * draft moved past it); changes are published from the bar, as ever.
+ * The main area's preview of what the team sees, asked for from "See what
+ * your team sees" (`?env=live`): the App's current page, as /apps/$app
+ * runs it, as the person, on its real data; nothing while the team has no
+ * version. A
+ * version published before a Grasp update fails here as it fails for the
+ * team; the bar's Publish publishes it again as it is (share-with-team.tsx).
  */
 const LivePreview = ({
   app,
   at,
   width,
-  building,
+  onMoved,
   onStatus,
+  frame,
 }: {
   app: App;
-  /** The page it shows; its first while none was picked. */
+  /** Where in the App it is; its first page until it went anywhere. */
   at: string | undefined;
   width: PreviewWidth;
-  /**
-   * With `unchanged`, the draft's revision as read while it has no
-   * changes: what Publish again publishes.
-   */
-  building?: { running: boolean; unchanged: number | undefined };
+  /** Told where the App's router went, for the bar to say. */
+  onMoved: (href: string) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
+  /** Its frame's guard, which Reload asks before it starts the frame afresh (`FrameGuard`). */
+  frame: Ref<FrameGuard>;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
-  const router = useRouter();
-  const pushes = useVersionPushes([app.id])[app.id] ?? 0;
-  // The version pushes after which core found no page to run.
-  const [endedAt, setEndedAt] = useState<number>();
   const { name } = app;
-  const publishAgain = async (revision: number): Promise<boolean> => {
-    const subject = { kind: "app", id: app.id } as const;
-    const published = await settled(
-      core,
-      async (session) => await session.drafts.publish(subject, revision)
-    );
-    if (!published.ok) {
-      toast.error(publishFailureText(published.error));
-      return false;
-    }
-    await router.invalidate({ sync: true });
-    toast.success(t`${name} is live`);
-    return true;
-  };
-  // Offered for its builders only while Grasp isn't at work on the draft.
-  const publishable =
-    building?.running === false ? building.unchanged : undefined;
-  if (building !== undefined && endedAt === pushes) {
-    return <NoPageYet app={app.id} running={building.running} />;
-  }
   if (app.currentVersion === null) {
     return (
       <PreviewState icon={AppWindowIcon} title={t`Your team has nothing yet`}>
@@ -869,20 +962,11 @@ const LivePreview = ({
       <PageFrame
         app={app.id}
         at={at}
+        ref={frame}
         bare
         embedded
-        onEnded={(end) => {
-          if (
-            end.status === "failed" &&
-            (end.reason === "not-running" || end.reason === "not-found")
-          ) {
-            setEndedAt(pushes);
-          }
-        }}
+        onMoved={onMoved}
         onStatus={onStatus}
-        {...(publishable === undefined
-          ? {}
-          : { onPublish: async () => await publishAgain(publishable) })}
       />
     </PreviewCanvas>
   );
@@ -1000,33 +1084,41 @@ const MainArea = ({
 );
 
 /**
- * Whether the workspace shows what the team sees: unless there is
- * something only its builders see (changes, or no version of the team's
- * yet). Asked for (`?env=live`), it shows over the changes, with the way
- * back. An earlier state or version History opened shows as asked; while
- * the draft is read, nothing is decided yet.
+ * Whether "…" leads to what the team sees: only where it leads somewhere
+ * else, and only once. The team has a version, the workspace doesn't show
+ * it already, the line of changes doesn't hold the way there, and the view
+ * is one the team's version shows otherwise: not Settings, which are one.
  */
-const showsTeams = ({
+const offersTeam = ({
   app,
-  draft,
-  env,
-  shown,
+  theirs,
+  changesLine,
+  view,
 }: {
   app: App;
-  draft: Draft | undefined;
-  env: WorkspaceEnv;
-  shown: ReadOnlyShown | undefined;
-}): boolean => {
-  if (shown !== undefined) {
-    return false;
-  }
-  if (env === "live") {
-    return true;
-  }
-  return (
-    app.currentVersion !== null && draft !== undefined && !hasChanges(draft)
-  );
-};
+  theirs: boolean;
+  changesLine: boolean;
+  view: WorkspaceView;
+}): boolean =>
+  app.currentVersion !== null &&
+  !app.archived &&
+  !theirs &&
+  !changesLine &&
+  view !== "settings";
+
+/**
+ * Whether the workspace shows what the team sees: only when asked for
+ * (`?env=live`), never an earlier state or version History opened.
+ * Otherwise it shows the builders' version, the draft, which is the
+ * team's while nothing is changed over it: one preview frame throughout,
+ * so the chat's first change comes into it in place, as every change
+ * after it does. The team's version runs as the person on the App's real
+ * data, in a frame of its own, which no change of the draft can come into.
+ */
+const showsTeams = (
+  env: WorkspaceEnv,
+  shown: ReadOnlyShown | undefined
+): boolean => shown === undefined && env === "live";
 
 /** The preview's frame, as it last said, at the draft's revision. */
 interface FrameAt {
@@ -1159,6 +1251,64 @@ const useChangesLine = ({
 };
 
 /**
+ * Why the builders' preview starts as it mounts (`PreviewStartReason`):
+ * opened, or started again by the person, with Reload (`reloads`) or a
+ * reset of its test data (`resets`); and whether they came back to it
+ * from what the team sees (`theirs` let go of) with the preview showing
+ * (`previewing`), where keyboard focus then goes once (`focusTaken`), as
+ * the strip they left it from is gone.
+ */
+const usePreviewStarts = ({
+  theirs,
+  reloads,
+  resets,
+  previewing,
+}: {
+  theirs: boolean;
+  reloads: number;
+  resets: number;
+  previewing: boolean;
+}): {
+  startWhy: PreviewStartReason;
+  cameBack: boolean;
+  focusTaken: () => void;
+} => {
+  const [seen, setSeen] = useState<{
+    theirs: boolean;
+    reloads: number;
+    resets: number;
+    startWhy: PreviewStartReason;
+    cameBack: boolean;
+  }>({ theirs, reloads, resets, startWhy: "opened", cameBack: false });
+  if (
+    seen.theirs !== theirs ||
+    seen.reloads !== reloads ||
+    seen.resets !== resets
+  ) {
+    let startWhy: PreviewStartReason = "opened";
+    if (seen.reloads !== reloads) {
+      startWhy = "retried";
+    } else if (seen.resets !== resets) {
+      startWhy = "reset";
+    }
+    setSeen({
+      theirs,
+      reloads,
+      resets,
+      startWhy,
+      cameBack: seen.theirs && !theirs && previewing,
+    });
+  }
+  return {
+    startWhy: seen.startWhy,
+    cameBack: seen.cameBack,
+    focusTaken: () => {
+      setSeen((before) => ({ ...before, cameBack: false }));
+    },
+  };
+};
+
+/**
  * The workspace with the App's chat (`chatId`, once found) beside it, and
  * the App's draft previewed.
  */
@@ -1180,7 +1330,7 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
-  const { chatId, running, busy, built, worked } = useChatAbout(
+  const { running, busy, built, worked } = useChatAbout(
     { kind: "app", id: app.id },
     app.name,
     app.currentVersion === null
@@ -1192,7 +1342,6 @@ const Building = ({
     worked,
     { builds: true }
   );
-  const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.
   const [resets, setResets] = useState(0);
@@ -1211,7 +1360,7 @@ const Building = ({
     revision: revision ?? 0,
   });
   const settingUp = setUp !== "ready";
-  const theirs = showsTeams({ app, draft, env, shown });
+  const theirs = showsTeams(env, shown);
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
   const { changesLine, previewed } = useChangesLine({
     app,
@@ -1219,11 +1368,19 @@ const Building = ({
     members: membersRead,
     mine: !theirs && sharesApp(app),
   });
-  const { controls, width, page, reloads } = usePreviewControls(
+  // The frame of the team's version, while it shows: Reload asks it first.
+  const frame = useRef<FrameGuard>(null);
+  const { controls, width, at, onMoved, reloads } = usePreviewControls(
     app,
     theirs,
     draft
   );
+  const { startWhy, cameBack, focusTaken } = usePreviewStarts({
+    theirs,
+    reloads,
+    resets,
+    previewing: settingUp || view === "preview",
+  });
   // What the preview's frame is doing besides showing the App, said in
   // the bar beside its controls.
   const [status, setStatus] = useState<FrameStatus>();
@@ -1233,7 +1390,6 @@ const Building = ({
         <WorkspaceBar
           app={app}
           back={back}
-          chatId={chatId}
           draft={draft}
           members={members}
           onShared={() => {
@@ -1241,21 +1397,35 @@ const Building = ({
             setShares((before) => before + 1);
           }}
           pending={changesLine}
-          preview={controls}
+          preview={{
+            ...controls,
+            // The team's version asks first while its page holds edits;
+            // the builders' preview holds none to lose.
+            onReload: () => {
+              dropFrame(frame.current, controls.onReload);
+            },
+          }}
           running={busy}
           settingUp={settingUp}
           status={status}
+          testData={!theirs && shown === undefined}
+          team={offersTeam({ app, theirs, changesLine, view })}
           view={view}
         />
       }
     >
-      {env === "live" && changing ? <TeamViewBar app={app.id} /> : null}
+      {theirs ? <TeamViewBar app={app.id} /> : null}
       {changesLine && draft !== undefined ? (
-        <UnpublishedChanges draft={draft} onChanged={reread} running={busy} />
+        <UnpublishedChanges
+          draft={draft}
+          onChanged={reread}
+          running={busy}
+          teamView={<TeamViewLink app={app.id} />}
+        />
       ) : null}
       <MainArea
         app={app}
-        building={changing ? draft : undefined}
+        building={theirs ? undefined : draft}
         env={showing}
         modelDraft={{
           revision: draft?.revision ?? 0,
@@ -1272,26 +1442,27 @@ const Building = ({
           theirs ? (
             <LivePreview
               app={app}
-              at={page}
-              building={{
-                running,
-                unchanged:
-                  draft === undefined || changing ? undefined : draft.revision,
-              }}
+              at={at}
+              frame={frame}
               key={`live/${reloads}`}
+              onMoved={onMoved}
               onStatus={setStatus}
               width={width}
             />
           ) : (
             <PreviewArea
               app={app}
-              at={page}
+              at={at}
+              focused={cameBack}
+              onFocused={focusTaken}
+              startWhy={startWhy}
               draft={previewed}
               told={told}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}
               onFrame={onFrame}
+              onMoved={onMoved}
               onStatus={setStatus}
               running={running}
               setUp={setUp}
@@ -1369,7 +1540,7 @@ const Archived = ({
 /** Where the workspace is, as its address says (`/apps/$app`'s search). */
 interface WorkspaceAt {
   app: ViewedApp;
-  /** The way back: the Apps, or the project it was opened from. */
+  /** The way back: the Apps. */
   back: Crumb;
   view: WorkspaceView;
   /** Draft or Live (`?env=live`): what Preview, Code and Data show. */
@@ -1396,12 +1567,14 @@ const Workspace = ({
   const navigate = useNavigate();
   const core = useCore();
   // Its current version's card picture, taken in the background while it
-  // has none (card-picture.ts).
-  useEffect(() => {
-    if (app.currentVersion !== null) {
-      takeCardPicture(core, app.id, app.currentVersion);
-    }
-  }, [core, app.id, app.currentVersion]);
+  // has none (card-picture.ts); stopped on leaving, started or not.
+  useEffect(
+    () =>
+      app.currentVersion === null
+        ? undefined
+        : takeCardPicture(core, app.id, app.currentVersion),
+    [core, app.id, app.currentVersion]
+  );
   useEffect(() => {
     if (handedOver === undefined) {
       return;

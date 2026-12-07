@@ -1,5 +1,7 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import { signCapability } from "@grasp-os/shared/capability";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -11,9 +13,13 @@ import { connections, connectionTokens } from "../src/db/schema.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
+  appFor,
   auditEvents,
   callAs,
+  chatOrigin,
+  classesNow,
   connectAccount,
+  mailboxAccount,
   outcome,
   ownAccount,
   someone,
@@ -100,6 +106,25 @@ const utf8 = (encoded: string): string =>
     Uint8Array.from(
       atob(encoded.replaceAll("\r\n", "")),
       (character) => character.codePointAt(0) ?? 0
+    )
+  );
+
+/** What a chat's agent acting for `personId` gets of `userId`'s labels. */
+const labelsAs = async (
+  personId: string,
+  connectionId: string,
+  userId: string,
+  mailboxes: string[]
+) =>
+  await outcome(
+    callAs(
+      agentFor(personId),
+      {
+        connectionId,
+        action: "gmail.users.labels.list",
+        input: { userId },
+      },
+      { mailboxes }
     )
   );
 
@@ -241,29 +266,225 @@ describe("the Google Workspace connector's scoping", () => {
 
   it("lets a chat's agent reach its person's own mailbox, and another only once pointed at for them", async () => {
     const connection = await connected();
-    const labelsAs = async (userId: string, mailboxes: string[]) =>
-      await outcome(
-        callAs(
-          agentFor(connection.person.userId),
-          {
-            connectionId: connection.id,
-            action: "gmail.users.labels.list",
-            input: { userId },
-          },
-          { mailboxes }
-        )
+    const own = async (userId: string, mailboxes: string[]) =>
+      await labelsAs(
+        connection.person.userId,
+        connection.id,
+        userId,
+        mailboxes
       );
     expect({
-      own: await labelsAs(connection.person.email.toUpperCase(), []),
-      other: await labelsAs(invoices, []),
-      anotherPointed: await labelsAs(invoices, [ceo]),
+      own: await own(connection.person.email.toUpperCase(), []),
+      other: await own(invoices, []),
+      anotherPointed: await own(invoices, [ceo]),
+      // Someone else's personal connection, at its own address.
+      notTheirs: await labelsAs(
+        someone().userId,
+        connection.id,
+        connection.person.email,
+        []
+      ),
     }).toStrictEqual({
       own: "ok",
       other: "connect.mailbox_not_pointed",
       anotherPointed: "connect.mailbox_not_pointed",
+      notTheirs: "connect.not_owner",
     });
     expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
-    await expect(labelsAs(invoices, [invoices])).resolves.toBe("ok");
+    await expect(own(invoices, [invoices])).resolves.toBe("ok");
+  });
+
+  it("lets a chat's agent reach a company connection's own mailbox at its address, never one it only sends as", async () => {
+    const admin = someone("admin");
+    const sendsAs = `info-${crypto.randomUUID()}@acme.test`;
+    const account = { ...mailboxAccount("google"), aliases: [sendsAs] };
+    const id = await connectAccount(providers, admin, account, {
+      scope: "shared",
+    });
+    // A member, whom core signs for only while the connection's audience
+    // holds them: connect goes by the capability.
+    const member = someone().userId;
+    const company = async (userId: string, mailboxes: string[] = []) =>
+      await labelsAs(member, id, userId, mailboxes);
+    expect({
+      own: await company(account.email.toUpperCase()),
+      sendsAs: await company(sendsAs),
+      alias: await company("me"),
+      further: await company(invoices),
+    }).toStrictEqual({
+      own: "ok",
+      sendsAs: "connect.mailbox_not_pointed",
+      alias: "connect.mailbox_not_address",
+      further: "connect.mailbox_not_pointed",
+    });
+    expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
+    await expect(company(invoices, [invoices])).resolves.toBe("ok");
+  });
+
+  it("audits each mail call on a company connection with the mailbox it named, as connect compared it", async () => {
+    const admin = someone("admin");
+    const account = mailboxAccount("google");
+    const id = await connectAccount(providers, admin, account, {
+      scope: "shared",
+    });
+    const member = someone();
+    const company = async (userId: string) =>
+      await labelsAs(member.userId, id, userId, [invoices]);
+    const further = `further-${crypto.randomUUID()}@acme.test`;
+    const labels = { connectionId: id, action: "gmail.users.labels.list" };
+    const ends = [
+      // Its own, in another case: the same mailbox, audited as compared.
+      await company(account.email.toUpperCase()),
+      await company(invoices),
+      // Text the caller chose, refused: only its hash is kept.
+      await company(further),
+      await company("me"),
+      // Several KB that are no address, and an address too long to be one.
+      await company("x".repeat(8192)),
+      await company(`${"a".repeat(300)}@acme.test`),
+      // A pointed mailbox, refused for another reason: a mailbox for
+      // certain, so in plain.
+      await outcome(
+        callAs(
+          agentFor(member.userId),
+          { ...labels, input: { userId: invoices }, resource: ceo },
+          { mailboxes: [invoices] }
+        )
+      ),
+      // A caller its grant holds to one mailbox, which core signs no
+      // pointed mailboxes for.
+      await outcome(
+        call(
+          { id, person: member },
+          "gmail.users.labels.list",
+          { userId: invoices },
+          { resource: invoices }
+        )
+      ),
+      // An App's call under a grant for the whole connection, of a mailbox
+      // neither its own nor pointed: in plain once the call reached it.
+      await outcome(
+        callAs(appFor(member.userId), { ...labels, input: { userId: further } })
+      ),
+    ];
+    const recorded = new Set([
+      "outcome",
+      "reason",
+      "resource",
+      "mailbox",
+      "mailboxHash",
+    ]);
+    const events = await audit.events();
+    const audited = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ target, detail }) => ({
+        connection: target?.id,
+        ...Object.fromEntries(
+          Object.entries(detail).filter(([key]) => recorded.has(key))
+        ),
+      }));
+    const refused = (reason: string) => ({
+      connection: id,
+      outcome: "refused",
+      reason,
+    });
+    expect({ ends, audited }).toStrictEqual({
+      ends: [
+        "ok",
+        "ok",
+        "connect.mailbox_not_pointed",
+        "connect.mailbox_not_address",
+        "connect.mailbox_not_address",
+        "connect.mailbox_not_address",
+        "connect.resource_out_of_scope",
+        "ok",
+        "ok",
+      ],
+      audited: [
+        // A chat's agent calls with no grant, so with no resource: the
+        // mailbox alone tells its own from a pointed one.
+        { connection: id, outcome: "ok", mailbox: account.email },
+        { connection: id, outcome: "ok", mailbox: invoices },
+        {
+          ...refused("connect.mailbox_not_pointed"),
+          mailboxHash: await sha256Hex(further),
+        },
+        refused("connect.mailbox_not_address"),
+        refused("connect.mailbox_not_address"),
+        refused("connect.mailbox_not_address"),
+        {
+          ...refused("connect.resource_out_of_scope"),
+          resource: ceo,
+          mailbox: invoices,
+        },
+        {
+          connection: id,
+          outcome: "ok",
+          resource: invoices,
+          mailbox: invoices,
+        },
+        { connection: id, outcome: "ok", mailbox: further },
+      ],
+    });
+  });
+
+  it("audits a held mail write, and the confirmed one, with the mailbox it names", async () => {
+    const account = mailboxAccount("google");
+    const id = await connectAccount(providers, someone("admin"), account, {
+      scope: "shared",
+    });
+    const member = someone();
+    const inChat = agentFor(member.userId, "agent-chat", "interactive");
+    const modify = { connectionId: id, action: "gmail.users.messages.modify" };
+    const pointed = { mailboxes: [invoices] };
+    const asked = await callAs(
+      inChat,
+      {
+        ...modify,
+        input: {
+          userId: invoices,
+          id: messageId(invoices, 1),
+          addLabelIds: ["Label_7"],
+        },
+        idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+      },
+      pointed
+    );
+    const [waiting] = await exports.default.listPendingActions(member, "grasp");
+    const pendingActionId = waiting?.id ?? "";
+    // As core confirms it: signed again for the person, with the mailboxes
+    // pointed at for them now.
+    const confirmed = await outcome(
+      exports.default.confirmAction({
+        person: member,
+        id: pendingActionId,
+        inputHash: waiting?.inputHash ?? "",
+        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+          ...modify,
+          idempotencyKey: waiting?.idempotencyKey,
+          origin: chatOrigin,
+          classesOn: classesNow.classes,
+          decision: { kind: "confirm", pendingActionId },
+          ...pointed,
+        }),
+      })
+    );
+    const events = await audit.events();
+    const audited = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ detail }) => ({
+        outcome: detail.outcome,
+        pendingActionId: detail.pendingActionId,
+        mailbox: detail.mailbox,
+      }));
+    expect({ held: asked.pending?.id, confirmed, audited }).toStrictEqual({
+      held: pendingActionId,
+      confirmed: "ok",
+      audited: [
+        { outcome: "held", pendingActionId, mailbox: invoices },
+        { outcome: "ok", pendingActionId, mailbox: invoices },
+      ],
+    });
   });
 
   it("keeps a call for one calendar out of every other", async () => {
@@ -2016,7 +2237,7 @@ describe("the Google Workspace connector's Sheets tools", () => {
 });
 
 describe("the Google Workspace connector's answers", () => {
-  it("say a read Drive refused with a rate limit's reason did nothing, so it may be retried once the connection's pause ends", async () => {
+  it("say a read Drive refused with a rate limit's or a daily cap's reason did nothing, so it may be retried once the connection's pause ends, which holds back the connection's other Google calls too", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -2031,10 +2252,69 @@ describe("the Google Workspace connector's answers", () => {
     const throttled = await list();
     // The connector's `isThrottled` said so: every caller waits with it.
     const paused = await list();
-    expect({ throttled, paused, sent: google.sent.length }).toStrictEqual({
+    // Once the minute is over, the Cloud project's daily cap on Drive,
+    // with no `retry-after`: the same minute's pause, for Calendar too.
+    vi.setSystemTime(Date.now() + 60_000);
+    google.rateLimit403("dailyLimitExceeded");
+    const dailyCap = await list();
+    const calendar = await retryable(
+      call(connection, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
+    const waiting = {
       throttled: { code: "connect.server_unavailable", retryAfterSeconds: 60 },
       paused: { code: "connect.rate_limited", retryAfterSeconds: 60 },
-      sent: 1,
+    };
+    expect({
+      first: { throttled, paused },
+      dailyCap: { throttled: dailyCap, paused: calendar },
+      sent: google.sent.length,
+    }).toStrictEqual({ first: waiting, dailyCap: waiting, sent: 2 });
+  });
+
+  it("say a write Calendar refused with a rate limit's reason did nothing, so the same call, under its key, writes once the connection's pause ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const connection = await connected();
+    // A 403 to the write itself, after it left connect's egress: the
+    // connector's `isThrottled` says it did nothing, and connect believes
+    // it only because Google refused the write.
+    google.failNextWrite(403, {
+      error: {
+        code: 403,
+        status: "PERMISSION_DENIED",
+        errors: [{ reason: "userRateLimitExceeded" }],
+      },
+    });
+    const create = async () =>
+      await retryable(createFocusTime(connection, "run-7:focus"));
+    const throttled = await create();
+    const writtenThrottled = google.writesDone();
+    const paused = await create();
+    vi.setSystemTime(Date.now() + 60_000);
+    const repeat = await create();
+    // Answered from its stored result: nothing goes out.
+    const stored = await create();
+    expect({
+      throttled,
+      writtenThrottled,
+      paused,
+      repeat,
+      stored,
+      written: google.writesDone(),
+      writesSent: requests().filter(({ method }) => method === "POST").length,
+    }).toStrictEqual({
+      throttled: { code: "connect.server_unavailable", retryAfterSeconds: 60 },
+      writtenThrottled: 0,
+      paused: { code: "connect.rate_limited", retryAfterSeconds: 60 },
+      repeat: { code: "ok" },
+      stored: { code: "ok" },
+      written: 1,
+      writesSent: 2,
     });
   });
 
@@ -2171,6 +2451,13 @@ const keptOf = async ({ id }: Connection) => {
   return { tokens: tokens.length, owed: owed.map(({ reason }) => reason) };
 };
 
+/** The IDs a list tool's output lists, in its order. */
+const idsOf = (output: unknown): string[] =>
+  z
+    .object({ items: z.array(z.object({ id: z.string() })) })
+    .parse(output)
+    .items.map(({ id }) => id);
+
 /** What a refused tool said: its code, and the reason it passed on. */
 const refusalOf = (output: unknown) => {
   const { error } = z
@@ -2178,7 +2465,7 @@ const refusalOf = (output: unknown) => {
     .parse(output);
   return {
     code: error.code,
-    reason: /\((?<reason>\w+)\)$/u.exec(error.message)?.groups?.reason,
+    reason: /\((?<reason>\w+)\)/u.exec(error.message)?.groups?.reason,
   };
 };
 
@@ -2187,8 +2474,36 @@ const refusedFor = (reason: string) => ({
   error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason }] },
 });
 
+const renewedWith = async (granted: (before: string) => string) => {
+  const connection = await connected();
+  const [row] = await drizzle(env.DB)
+    .select({ granted: connectionTokens.grantedScopes })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, connection.id));
+  providers.state.refreshGranted = granted(row?.granted ?? "");
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connection.id));
+  const sentBefore = paths().length;
+  const read = await outcome(
+    call(connection, "gmail.users.messages.list", {
+      userId: invoices,
+      maxResults: 2,
+    })
+  );
+  return {
+    read,
+    reachedGmail: paths()
+      .slice(sentBefore)
+      .some((path) => path.startsWith("/gmail/v1/users/")),
+    status: await statusOf(connection),
+    ...(await keptOf(connection)),
+  };
+};
+
 describe("the Google Workspace connector, refused by Google", () => {
-  it("answers a refusal its grant can't explain as Google's, with Google's reason, and stays connected", async () => {
+  it("answers a refusal its grant can't explain as Google's, with Google's reason, a service not switched on for Grasp as such, and stays connected", async () => {
     // Change own off: the grant holds no right of it, and needs none.
     const person = someone();
     const id = await connectAccount(
@@ -2208,7 +2523,9 @@ describe("the Google Workspace connector, refused by Google", () => {
         { resource: invoices, idempotencyKey: "run-8:send" }
       )
     );
-    // A read Google refuses because its API is off for Grasp's project.
+    // A read Google refuses because its API is off for Grasp's project:
+    // as Gmail says it, and as the newer APIs do, in the `ErrorInfo` alone.
+    // No connection fixes that, so nobody is told to connect again.
     google.failNext(403, refusedFor("accessNotConfigured"));
     const read = await toolError(
       call(connection, "gmail.users.messages.list", {
@@ -2216,10 +2533,42 @@ describe("the Google Workspace connector, refused by Google", () => {
         maxResults: 2,
       })
     );
+    google.failNext(403, {
+      error: {
+        code: 403,
+        message: "Gmail API has not been used in project 123.",
+        status: "PERMISSION_DENIED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "SERVICE_DISABLED",
+            domain: "googleapis.com",
+          },
+        ],
+      },
+    });
+    const listed = await toolError(
+      call(connection, "gmail.users.labels.list", { userId: invoices })
+    );
+    // A write Calendar refuses for its use limit, which can hold for hours
+    // or months: a refusal with its reason, and the connection isn't
+    // paused, so its next call goes out.
+    const writer = await connected();
+    google.failNextWrite(403, refusedFor("quotaExceeded"));
+    const written = await toolError(createFocusTime(writer, "run-9:focus"));
+    const afterLimit = await retryable(
+      call(writer, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
     const events = await audit.events();
     expect({
       sent: refusalOf(sent),
       read: refusalOf(read),
+      listed: refusalOf(listed),
+      written: refusalOf(written),
+      afterLimit,
       status: await statusOf(connection),
       ...(await keptOf(connection)),
       marked: events.filter(
@@ -2227,7 +2576,10 @@ describe("the Google Workspace connector, refused by Google", () => {
       ),
     }).toStrictEqual({
       sent: { code: "access_denied", reason: "forbidden" },
-      read: { code: "access_denied", reason: "accessNotConfigured" },
+      read: { code: "service_off", reason: "accessNotConfigured" },
+      listed: { code: "service_off", reason: "SERVICE_DISABLED" },
+      written: { code: "access_denied", reason: "quotaExceeded" },
+      afterLimit: { code: "ok" },
       status: "active",
       tokens: 1,
       owed: [],
@@ -2235,39 +2587,107 @@ describe("the Google Workspace connector, refused by Google", () => {
     });
   });
 
-  it("asks for reconnecting at a read its grant no longer holds the rights of, once a renewal granted less", async () => {
+  it("answers Drive switched off by the company's Workspace settings as such, with Google's reason, while the same connection goes on reading Gmail and Calendar", async () => {
     const connection = await connected();
-    // Google renews the grant without Gmail's rights: an admin took them
-    // away, say. Connect keeps what the renewal lists.
-    providers.state.refreshGranted = [
-      "openid",
-      googleScope("userinfo.email"),
-      googleScope("userinfo.profile"),
-      googleScope("calendar.events"),
-      googleScope("calendar.calendarlist.readonly"),
-      googleScope("drive.file"),
-    ].join(" ");
-    await drizzle(env.DB)
-      .update(connectionTokens)
-      .set({ accessExpiresAt: new Date(0) })
-      .where(eq(connectionTokens.connectionId, connection.id));
-    await accessTokenFor(env, connection.id);
-    google.failNext(403, refusedFor("insufficientPermissions"));
-    const refused = await outcome(
+    // Drive's answer when the customer's Workspace admins switched Drive
+    // apps off: the company's setting, not Grasp's, nor the grant's.
+    google.failNext(403, {
+      error: {
+        code: 403,
+        message: "The domain administrators have disabled Drive apps.",
+        errors: [
+          {
+            domain: "global",
+            reason: "domainPolicy",
+            message: "The domain administrators have disabled Drive apps.",
+          },
+        ],
+      },
+    });
+    const listed = await toolError(
+      call(connection, "drive.files.list", { driveId: financeDrive })
+    );
+    const mail = await outputOf(
       call(connection, "gmail.users.messages.list", {
         userId: invoices,
         maxResults: 2,
       })
     );
+    const events = await outputOf(
+      call(connection, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        timeMin: "2026-09-28T00:00:00Z",
+        timeMax: "2026-10-05T00:00:00Z",
+      })
+    );
+    const audited = await audit.events();
     expect({
-      refused,
+      listed: refusalOf(listed),
+      mail: idsOf(mail),
+      events: idsOf(events),
       status: await statusOf(connection),
       ...(await keptOf(connection)),
+      marked: audited.filter(
+        ({ action }) => action === "connection.needs_reauth"
+      ),
     }).toStrictEqual({
-      refused: "connect.connection_inactive",
-      status: "needs_reauth",
-      tokens: 0,
-      owed: ["needs_reauth"],
+      listed: { code: "org_blocked", reason: "domainPolicy" },
+      mail: [messageId(invoices, 1), messageId(invoices, 2)],
+      events: [eventId(teamCalendar, 1)],
+      status: "active",
+      tokens: 1,
+      owed: [],
+      marked: [],
+    });
+  });
+
+  it("keeps a connection whose renewal names the rights it held otherwise, and asks for reconnecting at the renewal that holds less", async () => {
+    // Google lists its rights by full URL, one space between them; the
+    // sign-in's it may name otherwise (userinfo.email for email) or leave
+    // out.
+    const signIn = new Set([
+      "openid",
+      "email",
+      "profile",
+      googleScope("userinfo.email"),
+      googleScope("userinfo.profile"),
+      googleScope("cloud-identity.groups.readonly"),
+    ]);
+    const outcomes = {
+      reordered: await renewedWith((before) =>
+        before.split(" ").toReversed().join(" ")
+      ),
+      signInLeftOut: await renewedWith((before) =>
+        before
+          .split(" ")
+          .filter((right) => !signIn.has(right))
+          .join(" ")
+      ),
+      // An admin took Gmail's rights back, say.
+      gmailLost: await renewedWith((before) =>
+        before
+          .split(" ")
+          .filter((right) => !right.startsWith(googleScope("gmail.")))
+          .join(" ")
+      ),
+    };
+    const keptOn = {
+      read: "ok",
+      reachedGmail: true,
+      status: "active",
+      tokens: 1,
+      owed: [],
+    };
+    expect(outcomes).toStrictEqual({
+      reordered: keptOn,
+      signInLeftOut: keptOn,
+      gmailLost: {
+        read: "connect.connection_inactive",
+        reachedGmail: false,
+        status: "needs_reauth",
+        tokens: 0,
+        owed: ["needs_reauth"],
+      },
     });
   });
 });

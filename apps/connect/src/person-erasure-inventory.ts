@@ -2,7 +2,9 @@
 // does to each place (GRA-903, GRA-1189): every table, classified as core's
 // own inventory classifies core's (core's person-erasure-inventory.ts),
 // whether a column's name suggests a person (@grasp-os/shared/person-
-// columns) or not. A test fails when a table is added that isn't listed.
+// columns) or not. A test fails when a table is added that isn't listed,
+// in connect's database or in a Durable Object's schema under src/db/
+// (its tables as `<folder>.<table>`, the folder's dashes as underscores).
 
 /** What erasing a person does to a table of connect's. */
 export type ErasureClass =
@@ -18,7 +20,18 @@ export type ErasureClass =
 /** A table that holds no person at all. */
 export const noPerson = { none: "holds no person" } as const;
 
-/** Every table of connect's database. */
+/**
+ * A sync source's index (sync-index.ts), one object per connection, feed
+ * and place: the ids and hashes of the records a source read, and the
+ * vendor's checkpoints, of a person's personal connection too. Erased with
+ * its source, whenever it ends (events.ts `stopSource`), and by a person's
+ * erasure for each source of their connections before their sources go
+ * (person-erasure.ts), which completes only once each is. A shared
+ * connection's is the company's, erased when its source ends.
+ */
+const syncIndexErased = { erased: "connect" } as const;
+
+/** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their personal connections are emptied (accounts, addresses, and the
   // groups their accounts are in: reader-groups.ts), and everything read
@@ -45,7 +58,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   connector_versions: {
     company:
-      "the versions of the organization's connectors made from a URL; `created_by` names the admin whose URL one was generated from",
+      "the versions of the organization's connectors, made from a URL or built in Grasp; `created_by` names the admin whose URL one was generated from or the person who proposed one, `approved_by` the admin who approved one last",
+  },
+  client_connectors: {
+    company:
+      "the connectors the organization built in Grasp, and which version of each is live; no person's column",
   },
   connector_blocked_tools: {
     company:
@@ -80,6 +97,19 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
+  // A sync source's index (sync-index.ts): see `syncIndexErased`.
+  "sync_index.records": syncIndexErased,
+  "sync_index.checkpoints": syncIndexErased,
+  // The SHA-256 of each checkpoint the listing under way reached.
+  "sync_index.listing_checkpoints": syncIndexErased,
+  "sync_index.staged": syncIndexErased,
+  "sync_index.staged_records": syncIndexErased,
+  "sync_index.tombstones": syncIndexErased,
+  // Counters and random page IDs.
+  "sync_index.state": noPerson,
+  // The random IDs of the event sources erased there, kept for good: what
+  // refuses a late write of one.
+  "sync_index.erased_sources": noPerson,
 };
 
 /**
@@ -98,7 +128,7 @@ export const reviewedPersonColumns: Readonly<
   composio_flows: ["composio_user_id", "user_id"],
   connection_tool_choices: ["chosen_by"],
   connectors: ["created_by"],
-  connector_versions: ["created_by"],
+  connector_versions: ["approved_by", "created_by"],
   connector_blocked_tools: ["blocked_by"],
   connections: [
     "account_email",

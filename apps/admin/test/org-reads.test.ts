@@ -1,11 +1,11 @@
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { describe, expect, it } from "vite-plus/test";
 
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { readOrganization } from "../src/admin/org-loads.ts";
 import { orgReads } from "../src/admin/org-reads.ts";
 import type { AnsweredAdmin, OrgRead } from "../src/admin/org-reads.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 
 const client: GridRow = {
   id: "acme",
@@ -17,6 +17,7 @@ const client: GridRow = {
   pinnedReleaseId: null,
   lastDeploy: null,
   setup: null,
+  state: { live: true, setup: null, last: null },
   rollout: { failed: null, retried: null, behind: 0, channelStopped: null },
 };
 
@@ -62,7 +63,7 @@ describe("an organization's page as read", () => {
   it("stays marked stale after reading it again failed, until a later read answers", async () => {
     const reads = orgReads();
     const first = answered(10_000);
-    reads.remember(first, reads.ask());
+    await reads.read(client.id, async () => await Promise.resolve(first));
 
     // Read again: its core times out (the page's read joins the one under way).
     const failing = Promise.withResolvers<ClientAdmin | null>();
@@ -75,7 +76,7 @@ describe("an organization's page as read", () => {
     const reopened = await opened(reads, false);
 
     const later = answered(0);
-    reads.remember(later, reads.ask());
+    await reads.read(client.id, async () => await Promise.resolve(later));
     const afterAnswer = await opened(reads, false);
 
     expect({
@@ -94,7 +95,7 @@ describe("an organization's page loaded again", () => {
   it("asks its core again while the tab shows it, but takes the fresh answer on coming to it", async () => {
     const reads = orgReads();
     const fresh = answered(1000);
-    reads.remember(fresh, reads.ask());
+    await reads.read(client.id, async () => await Promise.resolve(fresh));
     let asked = 0;
     const ask = async (): Promise<ClientAdmin | null> => {
       asked += 1;
@@ -144,7 +145,7 @@ describe("an organization's page loaded again", () => {
     );
     // The change is through, and the router loads the page again.
     reads.loadBegan();
-    // A read of every organization in it (Home's) takes the one under way, as any read does;
+    // Another read in it, not asked anew, takes the one under way, as any read does;
     const every = reads.read(client.id, ask);
     // the page's, asked anew, its core again, once: a second in that load joins it.
     const page = reads.read(client.id, ask, { anew: true });
@@ -178,7 +179,10 @@ describe("an organization's page loaded again", () => {
 
   it("coming to the page after a change, while a read asked since is under way, waits for that read", async () => {
     const reads = orgReads();
-    reads.remember(answered(1000), reads.ask());
+    await reads.read(
+      client.id,
+      async () => await Promise.resolve(answered(1000))
+    );
     // Staff change something; a read of it asked since: in a load the page wasn't in.
     reads.changed();
     const own = Promise.withResolvers<null>();
@@ -197,18 +201,6 @@ describe("an organization's page loaded again", () => {
 });
 
 describe("an organization's answers kept", () => {
-  it("keeps the answer asked later when one asked earlier comes in after it, as a slower read of every organization can", () => {
-    const reads = orgReads();
-    const earlier = reads.ask();
-    const later = reads.ask();
-    const newer = answered(0);
-    reads.remember(newer, later);
-    // Asked first, answered last: stamped later.
-    reads.remember(answered(0), earlier);
-
-    expect(reads.fresh(client.id, Date.now())).toBe(newer);
-  });
-
   it("keeps nothing of a read asked before the organization was forgotten, as one offboarded", async () => {
     const reads = orgReads();
     const slow = Promise.withResolvers<null>();

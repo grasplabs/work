@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import type { EmbedModel } from "@grasp-os/embed/model-files";
+import type { ShippedModel } from "@grasp-os/embed/model-files";
 import { defaultExclude, defineProject } from "vite-plus";
 import type { UserWorkspaceConfig } from "vite-plus";
 
@@ -11,7 +10,7 @@ import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config
 import { testComposioKey } from "../connect/test/provider-config.ts";
 import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
 import { buildSteps, lastBuildStep } from "./build-steps.ts";
-import { connectBundle } from "./test/build-connect.ts";
+import { connectBundle, connectModules } from "./test/build-connect.ts";
 import { testVersionModule } from "./test/compiler-version.ts";
 import {
   connectClient,
@@ -30,7 +29,7 @@ import {
 } from "./test/connect-providers.ts";
 import { linearService } from "./test/linear-service.ts";
 import { shippedModelPlugin } from "./test/shipped-model-plugin.ts";
-import { testSignIn } from "./test/sign-in-config.ts";
+import { testInbox, testSignIn } from "./test/sign-in-config.ts";
 import { testAssets } from "./test/test-run.ts";
 import { withNoBackgroundCompile } from "./workerd-v8-flags.ts";
 
@@ -67,6 +66,7 @@ export const pageTests = [
   "test/migration-run.test.ts",
   "test/app-functions.test.ts",
   "test/app-packages.test.ts",
+  "test/app-packages-bundling.test.ts",
   "test/app-invocation-isolation.test.ts",
   "test/release-retention.test.ts",
   "test/release-controls.test.ts",
@@ -93,6 +93,7 @@ export const pageTests = [
   "test/agent-builds*.test.ts",
   "test/app-chat-build.test.ts",
   "test/app-preview.test.ts",
+  "test/app-preview-rebuilds.test.ts",
   "test/workflow-ai-steps.test.ts",
   "test/decisions.test.ts",
   "test/decision-confirmations.test.ts",
@@ -122,8 +123,6 @@ export const coreProject = (
     bindings = {},
     services = {},
     model = int8Model,
-    main,
-    durableObjects,
   }: {
     /**
      * For the on-prem project: the sandbox supervisor's socket, read when
@@ -145,18 +144,13 @@ export const coreProject = (
      * each file starts (start-each-file.ts), so core embeds as a
      * deployment does.
      */
-    model?: EmbedModel;
-    /**
-     * The Worker a project runs instead of core's own: core's, with test
-     * classes beside it (test/meaning-worker.ts).
-     */
-    main?: string;
-    /** Durable Object bindings a project gives other classes of that Worker. */
-    durableObjects?: Record<string, { className: string; useSQLite: true }>;
+    model?: ShippedModel;
   } = {}
 ) =>
   defineProject({
     test: {
+      // No module cache on disk: the root vite.config.ts says why.
+      fsModuleCache: false,
       // Writes the assets the tests serve and bundles connect, once per run,
       // so each project also runs on its own.
       globalSetup: [
@@ -251,6 +245,8 @@ export const coreProject = (
         },
       },
       ...test,
+      // Pure logic runs in Node (the root config's `scripts`).
+      exclude: [...(test?.exclude ?? defaultExclude), "**/*.node.test.ts"],
       // Setup files one after another, as listed (Vitest's default runs
       // them at once): the check of the runtime reports before
       // start-each-file.ts fails on its `cloudflare:` imports.
@@ -280,7 +276,8 @@ export const coreProject = (
       // Read when the pool starts, after the global setup wrote the bundle.
       cloudflareTest(() => ({
         wrangler: { configPath: "./wrangler.jsonc" },
-        ...(main === undefined ? {} : { main }),
+        // Core's test Worker: core as deployed, its Brain's work held.
+        main: "./test/core-worker.ts",
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the
@@ -289,12 +286,21 @@ export const coreProject = (
             ...oxcParseTestConfig.modulesRules,
             { type: "Data", include: ["**/*.bin"] },
           ],
-          ...(durableObjects === undefined ? {} : { durableObjects }),
+          // The embed package's breakable embedder of the int8 test model
+          // (test/core-worker.ts), which recall by meaning's test puts in
+          // EMBEDDER's place (test/brain-next-meaning.test.ts).
+          durableObjects: {
+            BREAKABLE_EMBEDDER: {
+              className: "BreakableEmbedder",
+              useSQLite: true,
+            },
+          },
           bindings: {
             ROUTER_SECRET: "test-router-secret",
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
             ADMIN_CALL_SECRET: "test-admin-call-secret-of-32-chars-or-more",
             CAPABILITY_SIGNING_KEY: capabilitySigningKey,
+            ERASURE_KEY: "test-erasure-key-of-32-chars-or-more",
             ...testSignIn,
             // The client's Teams bot, so its door is open
             // (src/channels/door.ts).
@@ -313,6 +319,8 @@ export const coreProject = (
               name: "Stephen at Grasp",
               address: "onboarding@mail.grasp.test",
             },
+            // The address the organization receives mail at (src/mail.ts).
+            MAIL_INBOX: testInbox,
             // workerd doesn't implement Durable Object jurisdictions.
             DURABLE_OBJECT_JURISDICTION: "none",
             // Plain workerd: no CPU limit on Code Mode's isolates.
@@ -356,13 +364,13 @@ export const coreProject = (
           // global setup into this run's own directory.
           assets: { directory: testAssets },
           // The real connect Worker behind the CONNECT service binding,
-          // bundled by the global setup. Given as a script: a `scriptPath`
-          // fails to start in the test pool.
+          // bundled by the global setup. Given as its modules, read here: a
+          // `scriptPath` fails to start in the test pool.
           workers: [
             {
               name: "grasp-os-connect",
-              modules: true,
-              script: readFileSync(connectBundle, "utf-8"),
+              modulesRoot: connectBundle,
+              modules: connectModules(connectBundle),
               compatibilityDate: "2026-09-15",
               compatibilityFlags: [
                 "nodejs_compat",
@@ -409,9 +417,13 @@ export const coreProject = (
                 ELEVENLABS_API_KEY: platformElevenLabsKey,
               },
               d1Databases: { DB: "grasp-os-connect" },
-              // Its clock (connect's src/clock.ts).
+              // Its clock (connect's src/clock.ts), each sync source's index
+              // (connect's src/sync-index.ts), and the writes of each run of
+              // a connector that can write (connect's src/call-writes.ts).
               durableObjects: {
                 CLOCK: { className: "Clock", useSQLite: true },
+                SYNC_INDEX: { className: "SyncIndex", useSQLite: true },
+                CALL_WRITES: { className: "CallWrites", useSQLite: true },
               },
               // Its native connectors, each loaded into an isolate of its
               // own per call (connect's src/connectors.ts), as deployed.
@@ -459,8 +471,6 @@ const build = {
 
 export default {
   ...coreProject({
-    // The build step's own test, and the test that bundles core's host module
-    // with Wrangler, run in Node, in the root config's "scripts" project.
     exclude: [
       ...defaultExclude,
       ...pageTests,
@@ -477,18 +487,11 @@ export default {
       // The evaluation of extraction against a real model, which costs
       // money, on request only: vite.brain-eval-extraction.config.ts.
       "test/brain-eval-extraction.test.ts",
-      // Recall by meaning through core, with a test model as if it shipped:
-      // vite.brain-meaning.config.ts.
-      "test/brain-next-meaning.test.ts",
       // Stephen's eval, in a group of its own: vite.stephen.config.ts.
       "test/stephen-eval*.test.ts",
       // Stephen's eval against a real model, which costs money, on request
       // only: vite.stephen-model.config.ts.
       "test/stephen-real-model.test.ts",
-      "build-blueprints.test.ts",
-      "build-seal-code.test.ts",
-      "host-json.bundle.test.ts",
-      "dev-shortcuts.bundle.test.ts",
     ],
   }),
   run: { tasks: build },

@@ -55,11 +55,12 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, heldStartsIn } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
@@ -70,6 +71,7 @@ import {
   liveNotes,
   noteTitles,
   ownSource,
+  word,
   writesNote,
 } from "./notes-app.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -97,13 +99,6 @@ const slow = { timeout: 120_000 };
 
 const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
-
-/** A word no other test's sources hold: letters only. */
-const word = () =>
-  `zq${crypto
-    .randomUUID()
-    .replaceAll(/[^a-f]/gu, "")
-    .slice(0, 12)}`;
 
 const owner = (personId: string): SourceReaders => ({
   kind: "owner",
@@ -145,6 +140,15 @@ const teamOf = async (...people: string[]): Promise<string> => {
   );
   return teamId;
 };
+
+/**
+ * Readers that are a new team of `personId`'s alone: what they add is
+ * theirs, so no other test, nor a retry, reads it.
+ */
+const theirsAlone = async (personId: string): Promise<SourceReaders> => ({
+  kind: "team",
+  teamId: await teamOf(personId),
+});
 
 /**
  * A new member's own chats in Grasp's app, answered by `replies`; `chat`
@@ -281,20 +285,23 @@ const refusingErasedOf = (namespace: object): object =>
 
 /**
  * A new member's Teams direct message whose first turn's code recalled a
- * marked company source: `ask` asks it again, `narrow` narrows the source
- * to a team they aren't in, `erase` erases it for good; `before` is
- * whether the Workspace object held the marker after the first turn.
+ * marked source of a team of theirs alone: `ask` asks it again, `narrow`
+ * narrows the source to a team they aren't in, `erase` erases it for
+ * good; `before` is whether the Workspace object held the marker after
+ * the first turn.
  */
 const teamsDirect = async () => {
   const person = await signedInApi(idp, "user");
   const depot = word();
   const marker = word();
   const text = `${depot} ${marker}`;
-  const source = await added(text, { kind: "everyone" });
+  const readers = await theirsAlone(person.userId);
+  const source = await added(text, readers);
+  await brainWorkedNow();
   const asked = { question: depot, budget: { tokens: 800 } };
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+      `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
     ),
     says("Noted."),
     says("Ok."),
@@ -305,7 +312,8 @@ const teamsDirect = async () => {
     await conversationTurn(person.userId, question, {
       kind: "direct",
     });
-  await ask("Please look that up.");
+  // A question of no word runs no recall before it: only the code reads.
+  await ask("?");
   const narrow = async () => {
     await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
       source: `upload:${source.id}`,
@@ -315,11 +323,7 @@ const teamsDirect = async () => {
     });
   };
   const erase = async () => {
-    await eraseSource(env, {
-      source,
-      readers: { kind: "everyone" },
-      reason: "deleted",
-    });
+    await eraseSource(env, { source, readers, reason: "deleted" });
   };
   return {
     stub,
@@ -442,28 +446,28 @@ const on = (source: SourceRef, quote: string) =>
 /** In the word of the member `person`. */
 const saidBy = (person: string) => ({ kind: "internal", person }) as const;
 
-/** Code that returns the card `env.brain.getEntity` answers for `entity`. */
+/** Code that returns the card `env.brainGetEntity` answers for `entity`. */
 const cardCode = (entity: string) =>
   codeStep(
-    `export default async (self, env) => await env.brain.getEntity({ entity: ${JSON.stringify(entity)} });`
+    `export default async (self, env) => await env.brainGetEntity({ entity: ${JSON.stringify(entity)} });`
   );
 
-/** Code that returns each entity `env.brain.findEntities` finds by `address`: its id and name. */
+/** Code that returns each entity `env.brainFindEntities` finds by `address`: its id and name. */
 const findCode = (address: string) =>
   codeStep(
-    `export default async (self, env) => { const { entities } = await env.brain.findEntities({ identifier: { type: "email", value: ${JSON.stringify(address)} } }); return entities.map(({ id, name }) => id + " " + name); };`
+    `export default async (self, env) => { const { entities } = await env.brainFindEntities({ identifier: { type: "email", value: ${JSON.stringify(address)} } }); return entities.map(({ id, name }) => id + " " + name); };`
   );
 
-/** Code that returns each entity of kind `kind` `env.brain.findEntities` finds: its id and name. */
+/** Code that returns each entity of kind `kind` `env.brainFindEntities` finds: its id and name. */
 const kindCode = (kind: string) =>
   codeStep(
-    `export default async (self, env) => { const { entities } = await env.brain.findEntities({ kind: ${JSON.stringify(kind)} }); return entities.map(({ id, name }) => id + " " + name); };`
+    `export default async (self, env) => { const { entities } = await env.brainFindEntities({ kind: ${JSON.stringify(kind)} }); return entities.map(({ id, name }) => id + " " + name); };`
   );
 
 /** Code that pages through every entity named `name`, at most five pages: each one's id and name. */
 const pagingCode = (name: string) =>
   codeStep(
-    `export default async (self, env) => { const found = []; let after; for (let page = 0; page < 5; page += 1) { const { entities, next } = await env.brain.findEntities({ name: ${JSON.stringify(name)}, ...(after === undefined ? {} : { after }) }); found.push(...entities.map(({ id, name }) => id + " " + name)); if (next === null) { break; } after = next; } return found; };`
+    `export default async (self, env) => { const found = []; let after; for (let page = 0; page < 5; page += 1) { const { entities, next } = await env.brainFindEntities({ name: ${JSON.stringify(name)}, ...(after === undefined ? {} : { after }) }); found.push(...entities.map(({ id, name }) => id + " " + name)); if (next === null) { break; } after = next; } return found; };`
   );
 
 /**
@@ -552,6 +556,9 @@ const shapeOf = (message: ChatMessage | undefined) =>
 /** Whether the provider's requests so far carried `text`. */
 const sentSoFar = (provider: FakeProvider, text: string): boolean =>
   JSON.stringify(provider.requests.map(({ body }) => body)).includes(text);
+
+const resultsSent = (updates: readonly ChatUpdate[]) =>
+  resultsOf(updates.flatMap(({ messages }) => messages));
 
 describe("what a chat shows of what it read from the Brain", () => {
   it(
@@ -691,22 +698,20 @@ describe("what a chat shows of what it read from the Brain", () => {
       const asked = { question: depot, budget: { tokens: 800 } };
       const chats = await recallingChats(
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
         ),
         says("Noted."),
         says("Ok.")
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
-      // A question the recall before it finds nothing for: the code reads.
-      await chats.ask("Please look that up.");
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
+      // A question of no word runs no recall before it: only the code reads.
+      await chats.ask("?");
       const before = resultsOf(await opened(chats.person, chats.chat.id)).some(
         (text) => text.includes(marker)
       );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       const shown = await opened(chats.person, chats.chat.id);
 
       expect({
@@ -797,7 +802,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -864,7 +869,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -944,7 +949,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -1001,7 +1006,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says(`It keeps ${derived}.`)
       );
@@ -1021,15 +1026,13 @@ describe("what a chat shows of what it read from the Brain", () => {
             })
         )
       );
-      const sent = (updates: readonly ChatUpdate[]) =>
-        resultsOf(updates.flatMap(({ messages }) => messages));
       let since: ChatUpdate[][];
       try {
         await vi.waitFor(
           () => {
             for (const updates of pages) {
               expect(
-                sent(updates).some((text) => text.includes(depot))
+                resultsSent(updates).some((text) => text.includes(depot))
               ).toBeTruthy();
             }
           },
@@ -1066,7 +1069,7 @@ describe("what a chat shows of what it read from the Brain", () => {
           replaced: resultsOf(
             updates.flatMap(({ replaced }) => replaced ?? [])
           ),
-          again: sent(updates),
+          again: resultsSent(updates),
         }))
       ).toStrictEqual([
         { replaced: [withheldResult], again: [] },
@@ -1085,7 +1088,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says(`It keeps ${derived}.`)
       );
@@ -1172,7 +1175,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -1316,7 +1319,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const chats = await personalChatsOf(
         person.userId,
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const who = pack.items.map(({ text }) => text).join(" ").slice(0, 100); const asked = await env.workflows.start(${JSON.stringify(workflow.id)}, { who }, "greet"); return asked.status; };`
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); const who = pack.items.map(({ text }) => text).join(" ").slice(0, 100); const asked = await env.workflowsStart({ workflow: ${JSON.stringify(workflow.id)}, args: { who }, key: "greet" }); return asked.status; };`
         ),
         says("It waits for you.")
       );
@@ -1330,14 +1333,16 @@ describe("what a chat shows of what it read from the Brain", () => {
         binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
       });
       const { chat, ask } = await chats.newChat();
-      const source = await added(`${quoted} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`${quoted} ${marker}`, readers);
+      await brainWorkedNow();
       await ask(`Greet whoever ${quoted} names.`);
       const [held] = await person.api.heldStarts.list();
       const ref = {
         workspaceId: personalWorkspaceId(person.userId),
         chatId: chatIdSchema.parse(chat.id),
       };
-      /** `env.workflows` in a new code run of the chat. */
+      /** the `workflows` API in a new code run of the chat. */
       const workflows = async () =>
         new WorkflowsApi(env, {
           ...ref,
@@ -1358,11 +1363,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         await outcome(
           person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
         );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The Brain away: nothing started unchecked.
       const restore = await setObjectEnv(chats.stub, {
         BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
@@ -1455,7 +1456,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const chats = await personalChatsOf(
         builder.userId,
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const title = pack.items.map(({ text }) => text).join(" ").slice(0, 200); const answer = await env.apps.call(${JSON.stringify(app)}, new Blob([JSON.stringify({ reference: ${JSON.stringify(reference)}, args: { title } })]).stream()); return "held" in answer ? "held" : "not held"; };`
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); const title = pack.items.map(({ text }) => text).join(" ").slice(0, 200); const answer = await env.appsCall({ app: ${JSON.stringify(app)}, request: { reference: ${JSON.stringify(reference)}, args: { title } } }); return "held" in answer ? "held" : "not held"; };`
         ),
         says("It waits for you."),
         writesNote(app, release, later),
@@ -1471,7 +1472,9 @@ describe("what a chat shows of what it read from the Brain", () => {
       // Their own source, which the recall before the question finds: what
       // the chat writes for others from then on waits for them.
       await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
-      const source = await added(`${quoted} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(builder.userId);
+      const source = await added(`${quoted} ${marker}`, readers);
+      await brainWorkedNow();
       await ask(`When does depot ${depot} open? Note it.`);
       const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const ref = {
@@ -1486,11 +1489,7 @@ describe("what a chat shows of what it read from the Brain", () => {
             held?.requestHash ?? ""
           )
         );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The Brain away: nothing confirmed or listed unchecked.
       const restore = await setObjectEnv(chats.stub, {
         BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
@@ -1788,6 +1787,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         [{ name: "MAIL_READ", read: true }],
         { audience: "everyone" }
       );
+      keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
       const providers = testBinding("CONNECT_PROVIDERS");
       if (!isFetcher(providers)) {
         throw new TypeError("Expected the providers Worker");
@@ -1819,19 +1819,19 @@ describe("what a chat shows of what it read from the Brain", () => {
         actions: ["MAIL_READ"],
         binding: "MAIL",
       });
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
       const asked = { question: depot, budget: { tokens: 800 } };
       await fakeProvider(
         codeStep(
-          `export default async (self, env) => { await env.brain.recall(${JSON.stringify(asked)}); await env.connections.call("MAIL", "MAIL_READ", { query: "gate" }); return "read"; };`
+          `export default async (self, env) => { await env.brainRecall(${JSON.stringify(asked)}); await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "gate" } }); return "read"; };`
         ),
         says("Noted."),
         says("Ok.")
       );
-      const turn = await conversationTurn(
-        person.userId,
-        "Please look that up."
-      );
+      // A question of no word runs no recall before it: only the code reads.
+      const turn = await conversationTurn(person.userId, "?");
       const traced = async () =>
         await turn.object.heldWriteRefusal(
           person.userId,
@@ -1839,11 +1839,7 @@ describe("what a chat shows of what it read from the Brain", () => {
           ["messageId"]
         );
       const before = await traced();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // Its next turn's model request checks what it read first.
       await conversationTurn(
         person.userId,
@@ -2154,7 +2150,7 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 });
 
-// GRA-1982: what a chat's code read of the Brain's entities (`env.brain`
+// GRA-1982: what a chat's code read of the Brain's entities (the `brain` API
 // `getEntity`, `findEntities`) shows of what a person's erasure took (her
 // card, what is about it or relates to it) is withheld from the model and
 // replaced on screen, as any erasure for good: by a pin of every memory
@@ -2672,7 +2668,7 @@ describe("what a chat's code read of an erased member's card", () => {
 
 /** The code that recalls `question` from the Brain and returns what it found. */
 const recallCode = (question: string): string =>
-  `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify({ question, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text).join(" | "); };`;
+  `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text).join(" | "); };`;
 
 /**
  * Holds each read of a frame of a chat's transcript that carries `marker`
@@ -2731,17 +2727,16 @@ describe("what a chat shows while it reads its transcript", () => {
         codeStep(recallCode(depot)),
         answer.reply
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
       const tab = await openTab(chats.person.api.chats, chats.chat.id);
       const frames = holdingFramesWith(marker);
-      const asking = chats.ask("Please look that up.");
+      // A question of no word runs no recall before it: only the code reads.
+      const asking = chats.ask("?");
       // The frame with the step's result is read, and waits to be sent.
       await frames.held();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The chat counts the erasure meanwhile, as an open of it does.
       await chatObjectOf(chats.stub, chats.chat.id).history(
         chats.person.userId,
@@ -2770,16 +2765,15 @@ describe("what a chat shows while it reads its transcript", () => {
         codeStep(recallCode(depot)),
         answer.reply
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
       const tab = await openTab(chats.person.api.chats, chats.chat.id);
       const frames = holdingFramesWith(marker);
-      const asking = chats.ask("Please look that up.");
+      // A question of no word runs no recall before it: only the code reads.
+      const asking = chats.ask("?");
       await frames.held();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The chat finds the erasure, and is still reading which results it
       // shows as the frame goes out.
       const counting = { held: false, released: false };
@@ -2842,16 +2836,15 @@ describe("what a chat shows while it reads its transcript", () => {
         codeStep(recallCode(depot)),
         says("Noted.")
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
-      await chats.ask("Please look that up.");
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
+      // A question of no word runs no recall before it: only the code reads.
+      await chats.ask("?");
       const frames = holdingFramesWith(marker);
       const opening = openTab(chats.person.api.chats, chats.chat.id);
       await frames.held();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       await chatObjectOf(chats.stub, chats.chat.id).history(
         chats.person.userId,
         Number.MAX_SAFE_INTEGER
@@ -2882,9 +2875,12 @@ describe("what a chat shows while it reads its transcript", () => {
       onTestFinished(() => {
         cut.release();
       });
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
-      const asking = chats.ask("Please look that up.").catch(() => "cut");
+      // A question of no word runs no recall before it: only the code reads.
+      const asking = chats.ask("?").catch(() => "cut");
       // Its code ran, and the model answers it, cut short by the restart.
       await vi.waitFor(
         () => {
@@ -2892,11 +2888,7 @@ describe("what a chat shows while it reads its transcript", () => {
         },
         { timeout: 20_000, interval: 50 }
       );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       try {
         await runInDurableObject(object(), (_instance, state) => {
           state.abort("Restarted by the test");
@@ -2936,12 +2928,15 @@ describe("what a chat shows while it reads its transcript", () => {
       onTestFinished(() => {
         cut.release();
       });
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await brainWorkedNow();
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
       // Sent as a page sends it: nothing waits on the turn, so nothing
       // reaches the object after the restart before the page's read.
       await chats.stub.send(chats.chat.id, chats.person.userId, {
-        text: "Please look that up.",
+        // No word: no recall before it, only the code reads.
+        text: "?",
         model,
       });
       await vi.waitFor(
@@ -2950,11 +2945,7 @@ describe("what a chat shows while it reads its transcript", () => {
         },
         { timeout: 20_000, interval: 50 }
       );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       try {
         await runInDurableObject(object(), async (_instance, state) => {
           // No alarm wakes it first: the page's read is the first call.

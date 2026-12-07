@@ -52,18 +52,8 @@ import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
-import {
-  ChatCodeRuns,
-  newOutput,
-  outputCheckMs,
-  shownText,
-  takeLine,
-} from "./chat-code-runs.ts";
-import type {
-  CodeRunOpening,
-  MemoryUsed,
-  RunOutput,
-} from "./chat-code-runs.ts";
+import { ChatCodeRuns } from "./chat-code-runs.ts";
+import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { piTablePrefix } from "./chat-entries.ts";
 import type {
@@ -440,12 +430,12 @@ export class AgentConversation {
   readonly #host: ChatHost;
 
   /**
-   * What the chat's followers are shown besides its messages and its
-   * step's output, as its turn and the calls of its code set it, from
-   * when the object last woke (chat-updates.ts `ChatState`); whether a turn
-   * runs from before that too (`runningKey`).
+   * What the chat's followers are shown besides its messages, as its turn
+   * and the calls of its code set it, from when the object last woke
+   * (chat-updates.ts `ChatState`); whether a turn runs from before that
+   * too (`runningKey`).
    */
-  readonly shown: Omit<ChatState, "output" | "worked" | "provenance" | "waits">;
+  readonly shown: Omit<ChatState, "worked" | "provenance" | "waits">;
 
   #opened: Promise<ChatHarness> | undefined;
 
@@ -472,6 +462,9 @@ export class AgentConversation {
 
   /** Set as `erase` begins: the object takes nothing from then on. */
   erasing = false;
+
+  /** The erase under way (`erase`), which another ask of it waits for. */
+  #erasure: Promise<void> | undefined;
 
   /** The chat's turn this object takes now, while its asker waits on it (`#turn`). */
   live: LiveTurn | undefined;
@@ -548,10 +541,7 @@ export class AgentConversation {
         this.keepTurnRecord(record);
       },
       transcript: this.transcript,
-      kept: (runIds) => {
-        for (const runId of runIds) {
-          this.runs.dropOutput(runId);
-        }
+      kept: () => {
         // The list first: its call is under way before the page is sent
         // what it marks read (`Workspace.markChatRead`).
         this.#surface.kept?.();
@@ -596,10 +586,6 @@ export class AgentConversation {
           await Promise.resolve(this.#openRun(turnId, opening)),
         endTurnRun: async (_personId, runId, status) =>
           await this.#endRun(runId, status),
-        codeRunOutput: async (_personId, runId, callId, line) => {
-          this.#logLine(runId, callId, line);
-          await Promise.resolve();
-        },
         turnGuard: async (personId) => await this.#guardOf(personId),
       },
     };
@@ -901,8 +887,8 @@ export class AgentConversation {
     }
   }
 
-  // The chat's code runs (chat-code-runs.ts): each run's lease, record,
-  // calls and output, and what the chat and its runs read. Asked by core
+  // The chat's code runs (chat-code-runs.ts): each run's lease, record
+  // and calls, and what the chat and its runs read. Asked by core
   // for the chat's agent, with the person it acts for, whose chat it must
   // be: refused as no such chat otherwise.
 
@@ -998,17 +984,6 @@ export class AgentConversation {
     runId: string,
     status: CodeRunStatus
   ): Promise<{ ended: CodeRunStatus; unchecked: boolean }> {
-    // What the run logged before it ended is checked before it closes, as
-    // its lines come before its end (chat-harness.ts): a revocation is
-    // noticed where the run's own order puts it, however the calls raced.
-    const { output } = this.runs;
-    if (
-      output?.runId === runId &&
-      (output.timer !== undefined || output.check !== undefined)
-    ) {
-      output.closing = true;
-      await this.#checkNow(output);
-    }
     const admission = this.runs.admit(runId);
     const ended = this.runs.close(runId, status);
     if (admission.call !== "open" || ended === "revoked") {
@@ -1019,7 +994,6 @@ export class AgentConversation {
     if (found === "open") {
       return { ended, unchecked: false };
     }
-    this.runs.dropOutput(runId);
     this.#surface.changed();
     this.runs.markRevoked(runId, ended);
     this.#audited(
@@ -1052,13 +1026,12 @@ export class AgentConversation {
    */
   async #revokedSince(
     runId: string,
-    openedAt: number,
-    agentId = this.#scope().agentId
+    openedAt: number
   ): Promise<"open" | "revoked" | "unchecked"> {
     try {
       return (await revokedSince(
         this.#env,
-        { ...this.ref(), agentId },
+        { ...this.ref(), agentId: this.#scope().agentId },
         openedAt
       ))
         ? "revoked"
@@ -1070,132 +1043,6 @@ export class AgentConversation {
         ...errorFields(error),
       });
       return "unchecked";
-    }
-  }
-
-  /**
-   * Takes a line a code run of the chat logged, as the code step
-   * `callId`'s output: counted and bounded here, whatever the isolate
-   * claims (`takeLine`), and shown only once a read of revocations begun
-   * after it arrived finds none (`#checkOutput`, at most once a second a
-   * run). Dropped once the run has closed, so a line that arrives late
-   * reopens nothing and reaches no other step or turn.
-   */
-  async codeRunOutput(
-    personId: string,
-    runId: string,
-    callId: string,
-    line: string
-  ): Promise<void> {
-    await this.ownedBy(personId);
-    this.#logLine(runId, callId, line);
-  }
-
-  /** Keeps a line a code run of the chat's own turn logged (`codeRunOutput`). */
-  #logLine(runId: string, callId: string, line: string): void {
-    if (this.runs.admit(runId).call !== "open") {
-      return;
-    }
-    const before = this.runs.output;
-    const output =
-      before?.runId === runId
-        ? before
-        : newOutput(runId, callId, this.#scope().agentId);
-    if (!takeLine(output, line)) {
-      return;
-    }
-    this.runs.output = output;
-    this.#scheduleOutputCheck(output);
-  }
-
-  /** Reads revocations for `output` soon: at most once a second a run. */
-  #scheduleOutputCheck(output: RunOutput): void {
-    if (output.checking || output.timer !== undefined || output.ended) {
-      return;
-    }
-    const wait = Math.max(0, output.checkedAt + outputCheckMs - Date.now());
-    output.timer = setTimeout(() => {
-      void this.#checkNow(output);
-    }, wait);
-  }
-
-  /**
-   * Reads revocations for the run's output now, its timer cleared, or
-   * joins the read under way.
-   */
-  async #checkNow(output: RunOutput): Promise<void> {
-    clearTimeout(output.timer);
-    output.timer = undefined;
-    output.check ??= (async () => {
-      try {
-        await this.#checkOutput(output);
-      } finally {
-        output.check = undefined;
-      }
-    })();
-    await output.check;
-  }
-
-  /**
-   * Reads revocations since the run opened, then shows the lines that had
-   * arrived before the read began. One found closes the run's lease as
-   * revoked and shows nothing more of it. A read that fails shows nothing
-   * new and reads again soon: the lines wait unshown, and the run's end
-   * reads once more (`#endCodeRun`).
-   */
-  async #checkOutput(output: RunOutput): Promise<void> {
-    const admission = this.runs.admit(output.runId);
-    if (this.runs.output !== output || admission.call !== "open") {
-      return;
-    }
-    output.checking = true;
-    output.checkedAt = Date.now();
-    const arrived = output.lines.length;
-    let found: "open" | "revoked" | "unchecked";
-    try {
-      found = await this.#revokedSince(
-        output.runId,
-        admission.openedAt,
-        output.agentId
-      );
-    } finally {
-      output.checking = false;
-    }
-    if (this.runs.output !== output || output.ended) {
-      return;
-    }
-    if (found === "unchecked") {
-      if (!output.closing) {
-        this.#scheduleOutputCheck(output);
-      }
-      return;
-    }
-    if (found === "revoked") {
-      this.runs.dropOutput(output.runId);
-      this.#surface.changed();
-      if (this.runs.revoke(output.runId)) {
-        this.#audited(
-          agentCallEntry(
-            this.#scope(),
-            { method: "output" },
-            { outcome: "refused", reason: "agent.run_revoked" }
-          )
-        );
-      }
-      return;
-    }
-    // A run closing shows its lines with its result, never just before.
-    if (output.closing) {
-      return;
-    }
-    output.shown = arrived;
-    output.text = shownText(
-      output.lines.slice(0, arrived),
-      output.cutAt !== undefined && arrived >= output.cutAt
-    );
-    this.#surface.changed();
-    if (output.lines.length > output.shown) {
-      this.#scheduleOutputCheck(output);
     }
   }
 
@@ -1950,6 +1797,19 @@ export class AgentConversation {
   async isPrivateRead(): Promise<boolean | undefined> {
     const facts = await this.factsOrNone();
     return facts?.privateRead;
+  }
+
+  /**
+   * Whether the chat handed over something only its person may read, or
+   * what a run of it read from outside (`ChatCodeRuns.readOutside`): what
+   * its agent then writes where others read waits for its person
+   * (private-reads.ts `mustConfirmForOthers`).
+   */
+  async mustConfirmForOthers(): Promise<boolean | undefined> {
+    const facts = await this.factsOrNone();
+    return facts === undefined
+      ? undefined
+      : facts.privateRead || this.runs.readOutside();
   }
 
   /**
@@ -3199,17 +3059,12 @@ export class AgentConversation {
 
   /**
    * Ends what the object holds of `live`, the chat's turn, however it
-   * ended: its partial answer and output dropped while the chat is still
-   * its own, so they never clear a next turn's, and its list told it runs
+   * ended: its partial answer dropped while the chat is still its own,
+   * so it never clears a next turn's, and its list told it runs
    * no more, before its asker hears it ended. What it used, the cache's
    * share included, is in its record (turn-records.ts).
    */
   async endLive(live: LiveTurn): Promise<void> {
-    // A turn that stopped short of a step's result shows no output on.
-    const { output } = this.runs;
-    if (output !== undefined) {
-      this.runs.dropOutput(output.runId);
-    }
     Object.assign(this.shown, { partial: null, waiting: null });
     this.#surface.changed();
     live.underWay.resolve(false);
@@ -3262,9 +3117,24 @@ export class AgentConversation {
   /**
    * Deletes everything the chat's agent kept: the chat is being deleted,
    * or its person erased. Kept erased (`erasedKey`), so no call after
-   * opens pi again. Asking again erases again.
+   * opens pi again. Asked while it runs, it waits for that erase and
+   * answers as it does: it is marked erased only as it ends, so two at
+   * once would both get through, each telling its surface (`erasing`).
+   * Asking again after it failed erases again.
    */
   async erase(): Promise<void> {
+    this.#erasure ??= (async () => {
+      try {
+        await this.#eraseOnce();
+      } finally {
+        this.#erasure = undefined;
+      }
+    })();
+    await this.#erasure;
+  }
+
+  /** One erase (`erase`). */
+  async #eraseOnce(): Promise<void> {
     // Erased already: its tables went with it, and nothing is left to do.
     if (this.#ctx.storage.kv.get(erasedKey) === true) {
       return;

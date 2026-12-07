@@ -2,6 +2,7 @@ import {
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
+import { taggedAddress } from "@grasp-os/shared/inbound-mail";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { InputMapping } from "@grasp-os/shared/workflow-triggers";
@@ -17,14 +18,14 @@ import worker from "../src/index.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Email triggers: Email Routing hands core's email handler each message
-// for the deployment's domain, which starts the run of the independent
-// workflow whose email trigger receives mail at its address, with the
+// for the organization's inbox, which starts the run of the independent
+// workflow whose email trigger receives mail at its tag, with the
 // message mapped into its input. Tests deliver messages to the handler as
 // Email Routing does. What the tests of email triggers share; each test
 // file signs people in with an IdP of its own (`mockIdp()` registers
@@ -189,8 +190,12 @@ export const addedSince = async (
     .map((object) => object.split("@")[0] ?? object);
 };
 
-/** The deployment's mail domain: its hostname, as the router sorts by. */
-export const own = new URL(clientOrigin).hostname;
+/** The domain of the organization's inbox (`testInbox`). */
+export const inboxDomain = testInbox.slice(testInbox.indexOf("@") + 1);
+
+/** The address the organization's inbox receives mail for `tag` at. */
+export const addressFor = (tag: string): string =>
+  taggedAddress(testInbox, tag);
 
 /** An admin, straight in the database, to grant triggers their starts. */
 export const admin = async (): Promise<Identity> => {
@@ -294,8 +299,8 @@ export interface Starting {
   /** The workflow's definition, by its name. */
   definition?: (name: string) => string;
   input?: InputMapping;
-  /** The name its address takes, when not a random one of its own. */
-  address?: string;
+  /** The name it is given, its label. */
+  name?: string;
 }
 
 /**
@@ -305,17 +310,21 @@ export interface Starting {
  */
 export const emailTriggerFor = async (
   builder: Person,
-  { definition = () => definitionOf(), input = mapping, address }: Starting = {}
+  {
+    definition = () => definitionOf(),
+    input = mapping,
+    name: label,
+  }: Starting = {}
 ) => {
   const by = await admin();
   const { id, name } = await builder.api.workflowResources.create(
     `intake-${unique()}`
   );
-  await publishOverRpc(builder.api, id, definition(name));
+  await publishAs(builder, id, definition(name));
   const trigger = await builder.api.workflowResources.triggers.create({
     kind: "email",
     workflowId: id,
-    config: { input, ...(address === undefined ? {} : { address }) },
+    config: { input, ...(label === undefined ? {} : { name: label }) },
   });
   const start = await granted(by, {
     subject: { type: "trigger", triggerId: triggerIdSchema.parse(trigger.id) },
@@ -332,7 +341,7 @@ export const emailTriggerFor = async (
     name,
     trigger,
     start,
-    address: `${trigger.address ?? ""}@${own}`,
+    address: addressFor(trigger.address ?? ""),
   };
 };
 
@@ -383,11 +392,11 @@ const messageDefinitionOf = (): string =>
   });
 
 /**
- * `builder`'s email trigger at a name of its own made of `prefix`, whose
- * runs take the message as `messageFields` says: its name, and its ID.
+ * `builder`'s email trigger named after `prefix`, whose runs take the
+ * message as `messageFields` says: the tag it receives mail at, and its
+ * ID.
  */
 export const messageTriggerFor = async (builder: Person, prefix: string) => {
-  const name = `${prefix}-${unique()}`;
   const { trigger } = await emailTriggerFor(builder, {
     definition: messageDefinitionOf,
     input: {
@@ -399,9 +408,9 @@ export const messageTriggerFor = async (builder: Person, prefix: string) => {
       ),
       defaults: {},
     },
-    address: name,
+    name: `${prefix}-${unique()}`,
   });
-  return { name, id: trigger.id };
+  return { tag: trigger.address ?? "", id: trigger.id };
 };
 
 /**

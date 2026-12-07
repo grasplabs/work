@@ -17,6 +17,7 @@ import {
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
+import { captureGroupOf } from "../src/brain-next-origins.ts";
 import {
   addSource,
   eraseSource,
@@ -49,6 +50,7 @@ import {
   askIn,
   chatObjectOf,
   chatOf,
+  codeResults,
   codeStep,
   model,
   openTestRun,
@@ -56,7 +58,6 @@ import {
   readApiStep,
   returnedOf,
   says,
-  setObjectEnv,
   toolResults,
   toolStep,
 } from "./agent-chat.ts";
@@ -67,11 +68,21 @@ import {
   logHead,
   loggedEvents,
 } from "./audit-events.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
+import {
+  answering,
+  connectOwnersAnswering,
+  lookupCalls,
+  withEnv,
+} from "./chat-env-faults.ts";
+import type { Call } from "./chat-env-faults.ts";
+import { heldCallsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
+import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -356,18 +367,11 @@ const outcomesOf = (events: readonly AuditEvent[], run: string | undefined) =>
 const warned = (calls: readonly unknown[], name: string): boolean =>
   JSON.stringify(calls).includes(name);
 
-type Call = (...args: unknown[]) => Promise<unknown>;
-
 /**
- * `namespace` (a Durable Object binding) with each object's `method`
- * answered by `instead`, given the object's own: a fault where the chat
- * meets one of core's objects, as `failingAuditLog` puts one.
+ * `namespace` (a Durable Object binding) with every call on any of its
+ * objects named in `calls`, as it is made.
  */
-const answering = (
-  namespace: object,
-  method: string,
-  instead: (own: Call, ...args: unknown[]) => Promise<unknown>
-): object =>
+const counting = (namespace: object, calls: string[]): object =>
   new Proxy(namespace, {
     get: (target, name): unknown => {
       const value: unknown = Reflect.get(target, name);
@@ -376,12 +380,11 @@ const answering = (
       }
       if (name === "jurisdiction") {
         return (...args: unknown[]): object =>
-          answering(
+          counting(
             // SAFETY: a namespace's `jurisdiction` answers a namespace.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
             Reflect.apply(value, target, args) as object,
-            method,
-            instead
+            calls
           );
       }
       if (name !== "getByName" && name !== "get") {
@@ -395,34 +398,18 @@ const answering = (
         return new Proxy(stub, {
           get: (object, property): unknown => {
             const own: unknown = Reflect.get(object, property);
-            if (property !== method || typeof own !== "function") {
+            if (typeof own !== "function") {
               return own;
             }
-            return async (...called: unknown[]) =>
-              await instead(
-                async (...again: unknown[]): Promise<unknown> =>
-                  await Reflect.apply(own, object, again),
-                ...called
-              );
+            return (...called: unknown[]): unknown => {
+              calls.push(String(property));
+              return Reflect.apply(own, object, called);
+            };
           },
         });
       };
     },
   });
-
-/** Runs `work` with the shared env's `vars` set, then puts them back. */
-const withEnv = async <T>(
-  chat: { stub: Parameters<typeof setObjectEnv>[0] },
-  vars: Record<string, unknown>,
-  work: () => Promise<T>
-): Promise<T> => {
-  const restore = await setObjectEnv(chat.stub, vars);
-  try {
-    return await work();
-  } finally {
-    await restore();
-  }
-};
 
 const lookElsewhereSchema = z.object({
   lookElsewhere: z.array(z.string()).optional(),
@@ -432,71 +419,6 @@ const lookElsewhereSchema = z.object({
 const lookElsewhereIn = (recall: string): string[] | undefined =>
   lookElsewhereSchema.parse(returnedOf(recall.slice(recall.indexOf("{"))))
     .lookElsewhere;
-
-/**
- * Runs `work` with connect's `connectionOwners`, in the Workspace object
- * `stub`, answering as `answer` says: `first`, as connect does, and
- * `fails`, refusing, each with the shared store's `find` held until it
- * has, so connect has answered before the recall hands over; `never`, not
- * until `work` has ended. Whether connect was asked, and whether it had
- * answered by then.
- */
-const connectOwnersAnswering = async (
-  stub: Parameters<typeof setObjectEnv>[0],
-  answer: "first" | "fails" | "never",
-  work: () => Promise<unknown>
-): Promise<{ asked: boolean; answered: boolean }> => {
-  const connect = env.CONNECT;
-  const settled = Promise.withResolvers<boolean>();
-  const released = Promise.withResolvers<boolean>();
-  let asked = false;
-  let answered = false;
-  const owners = async (ids: string[]) => {
-    asked = true;
-    try {
-      if (answer === "fails") {
-        throw new Error("Connect isn't answering");
-      }
-      if (answer === "never") {
-        await released.promise;
-      }
-      return await connect.connectionOwners(ids);
-    } finally {
-      answered = true;
-      settled.resolve(true);
-    }
-  };
-  const proxied = new Proxy(connect, {
-    get: (target, property) => {
-      if (property === "connectionOwners") {
-        return owners;
-      }
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function"
-        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-        : value;
-    },
-  });
-  const held =
-    answer === "never"
-      ? {}
-      : {
-          BRAIN_STORE: answering(
-            env.BRAIN_STORE,
-            "find",
-            async (own, ...args) => {
-              await settled.promise;
-              return await own(...args);
-            }
-          ),
-        };
-  try {
-    await withEnv({ stub }, { CONNECT: proxied, ...held }, work);
-    return { asked, answered };
-  } finally {
-    released.resolve(true);
-  }
-};
 
 /**
  * The Brain's store, whose recalls end only once the chat's provider got
@@ -675,7 +597,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         (text) => recallPart.test(text) && text.includes(depot)
       ),
       labels: sent.filter((text) => /^\[[^\]\n]+\]/mu.test(text)),
-      declared: sent.some((text) => text.includes("whoKnows(input")),
+      declared: sent.some((text) => text.includes("brainWhoKnows(args: {")),
       cite: sent.filter((text) => /\bcite\b/iu.test(text)),
     }).toStrictEqual({ tagged: true, labels: [], declared: true, cite: [] });
   });
@@ -768,18 +690,287 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
+  it("finds the person a question of common words alone names, by the name, on a chat's first turn, and marks the chat for reading it", async () => {
+    const chat = await recallingChat(
+      says("He drives the van."),
+      says("He runs the depot.")
+    );
+    const tag = word();
+    const will = `Will drives the van for ${tag}`;
+    const ben = `Ben runs the depot for ${tag}`;
+    for (const [name, statement] of [
+      ["Will", will],
+      ["Ben", ben],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one memory at a time
+      await rememberAs(env, chat.personId, {
+        change: crypto.randomUUID(),
+        about: { kind: "person", names: [name] },
+        type: "fact",
+        statement,
+        quote: statement,
+      });
+    }
+
+    // Each word of both a common word of its language: "will", "ben".
+    await chat.ask("Who is Will?");
+    await chat.ask("Wie is Ben?");
+
+    const [first, second] = chat.provider.requests.map(({ body }) =>
+      recallIn(body)
+    );
+    expect({
+      will: first?.includes(will),
+      ben: second?.includes(ben),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
+    }).toStrictEqual({ will: true, ben: true, marked: true });
+  });
+
+  it("finds what a follow-up of common words alone points back to through the second pass", async () => {
+    const client = word();
+    const lead = word();
+    const reference = word();
+    const chat = await recallingChat(
+      says(`${lead} leads the ${client} renewal.`),
+      says("Twelve percent.")
+    );
+    await added(
+      `${lead} offered ${client} twelve percent off, offer ${reference}`,
+      owner(chat.personId)
+    );
+    // A passage holding every word of the follow-up: asked by its own
+    // words, it would find this, and never wait for the analysis.
+    await added("And him, and her, and them again.", owner(chat.personId));
+    await brainWorkedNow();
+    await chat.ask(`Who leads the ${client} renewal?`);
+    const before = chat.provider.requests.length;
+    chat.provider.analysisReplies.push(analysed(`${lead} ${client} offer`));
+
+    const reply = await chat.ask("And him?");
+
+    const recall = recallIn(chat.provider.requests[before]?.body) ?? "";
+    expect({
+      answer: reply.answer,
+      offer: recall.includes(reference),
+    }).toStrictEqual({ answer: "Twelve percent.", offer: true });
+  });
+
+  it("recalls nothing for a greeting, thanks or an acknowledgement in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { app, release } = await liveNotes(builder);
+    const title = `after-thanks-${unique()}`;
+    const said = [
+      "Hi!",
+      "Thanks!",
+      "Vielen Dank!",
+      "Dank je wel!",
+      "Merci beaucoup !",
+      "¡Muchas gracias!",
+    ];
+    const chats = await personalChatsOf(
+      builder.userId,
+      ...said.map(() => says("You're welcome.")),
+      writesNote(app, release, title),
+      says("Written.")
+    );
+    await requestGranted(idp, builder, {
+      subject: chats.agent,
+      object: { type: "app", appId: app },
+      actions: ["read", "write"],
+      binding: bindingOf("NOTES"),
+    });
+    // A record read through the person's own mailbox, kept in their own
+    // store: a chat handed it is marked twice over, for what only they
+    // may read and for what came from outside.
+    const mailbox = await mailConnection([], searches, {
+      owner: builder.userId,
+    });
+    const record = `Thanks, vielen Dank, dank je wel, merci beaucoup, muchas gracias ${word()}`;
+    await addSource(env, {
+      source: {
+        producer: "capture",
+        id: `${mailbox.id}/${crypto.randomUUID()}`,
+      },
+      change: crypto.randomUUID(),
+      text: record,
+      readers: owner(builder.userId),
+      group: captureGroupOf(mailbox.id),
+    });
+    const own = `Hi, thanks, okay, thank you ${word()}`;
+    await added(own, owner(builder.userId));
+    await brainWorkedNow();
+    const { chat, ask } = await chats.newChat();
+
+    for (const question of [...said, "Okay, thank you!"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await ask(question);
+    }
+
+    const results = await codeResults(chats.stub, chat.id);
+    const recalls = chats.provider.requests.map(
+      ({ body }) => recallIn(body) ?? ""
+    );
+    expect({
+      recalled: recalls.some(
+        (recall) => recall.includes(record) || recall.includes(own)
+      ),
+      answered: results.map(({ text }) =>
+        text.includes("held") ? "held" : "ran"
+      ),
+      held: await heldCallsOf(builder.api.chats, chat.id),
+      notes: await noteTitles(builder.userId, app, release),
+    }).toStrictEqual({
+      recalled: false,
+      answered: ["ran"],
+      held: [],
+      notes: [title],
+    });
+  });
+
+  it("skips the recall whole for a message that only greets, thanks or acknowledges: embeds nothing, asks no store of the Brain and waits for no analysis", async () => {
+    const chat = await recallingChat(
+      says("Nobody I know of."),
+      says("You're welcome."),
+      says("De rien."),
+      says("Tschüss."),
+      says("Okay.")
+    );
+    await chat.ask(`Who keeps the ${word()} keys?`);
+    const before = {
+      requests: chat.provider.requests.length,
+      analyses: chat.provider.analyses.length,
+    };
+    const calls: string[] = [];
+
+    await withEnv(
+      chat,
+      {
+        BRAIN_STORE: counting(env.BRAIN_STORE, calls),
+        EMBEDDER: counting(env.EMBEDDER, calls),
+      },
+      async () => {
+        for (const question of [
+          "Thanks!",
+          "Merci beaucoup !",
+          "Tschüß!",
+          "ok",
+        ]) {
+          // oxlint-disable-next-line no-await-in-loop -- one turn after another
+          await chat.ask(question);
+        }
+      }
+    );
+
+    expect({
+      // Every turn reads the skills it offers (`listSources`,
+      // `readCurrent`), recall or none: nothing else of the Brain, and
+      // nothing of the embedder.
+      calls: calls.filter(
+        (method) => method !== "listSources" && method !== "readCurrent"
+      ),
+      analyses: chat.provider.analyses.length - before.analyses,
+      // The first question's recall alone, in every later request.
+      recalls: chat.provider.requests
+        .slice(before.requests)
+        .map(
+          ({ body }) =>
+            stringsIn(body).filter((text) => recallPart.test(text)).length
+        ),
+    }).toStrictEqual({
+      calls: [],
+      analyses: 0,
+      recalls: [1, 1, 1, 1],
+    });
+  });
+
+  it("searches thanks in quotes for the passages holding the phrase, and skips them without", async () => {
+    const chat = await recallingChat(
+      says("Found it."),
+      says("You're welcome.")
+    );
+    const note = `"Thank you" is printed on the ${word()} cards.`;
+    await added(note, owner(chat.personId));
+
+    await chat.ask('"thank you"');
+    await chat.ask("thank you");
+
+    const [quoted, plain] = chat.provider.requests.map(({ body }) => ({
+      recalls: stringsIn(body).filter((text) => recallPart.test(text)).length,
+      found: recallIn(body)?.includes(note.replaceAll('"', '\\"')),
+    }));
+    expect({ quoted, plain }).toStrictEqual({
+      quoted: { recalls: 1, found: true },
+      // No recall of its own: the quoted question's alone.
+      plain: { recalls: 1, found: true },
+    });
+  });
+
+  it("searches a message that only looks like a greeting: a word of another language, an abbreviation or a name beside it", async () => {
+    const asked = [
+      "Hey, todos?",
+      "À revoir",
+      "Bonjour, TI?",
+      "Hola, TI?",
+      "Chao?",
+      "Hi, ERG?",
+      "Hi, AU?",
+      "Re: OK",
+    ];
+    const chat = await recallingChat(...asked.map(() => says("Noted.")));
+
+    for (const question of asked) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await chat.ask(question);
+    }
+
+    // Each a recall of its own: one more in each request than the last.
+    expect(
+      chat.provider.requests.map(
+        ({ body }) =>
+          stringsIn(body).filter((text) => recallPart.test(text)).length
+      )
+    ).toStrictEqual(asked.map((_, at) => at + 1));
+  });
+
+  it("hands over nothing and marks nothing for a follow-up of common words alone whose analysis fails, though the person's own passage holds its words", async () => {
+    const chat = await recallingChat(says("Hello."), says("I don't know."));
+    const own = `And him, and her, and them again, ${word()}`;
+    await added(own, owner(chat.personId));
+    await brainWorkedNow();
+    // Nothing before it is searched, but the chat has a message for the
+    // analysis to read.
+    await chat.ask("Hi!");
+    const before = chat.provider.analyses.length;
+    chat.provider.analysisReplies.push({ status: 500, errorType: "api_error" });
+
+    await chat.ask("And him?");
+
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    expect({
+      analysed: chat.provider.analyses.length > before,
+      handed: recallIn(chat.provider.requests.at(-1)?.body)?.includes(own),
+      privateRead: await object.isPrivateRead(),
+      mustConfirm: await object.mustConfirmForOthers(),
+    }).toStrictEqual({
+      analysed: true,
+      handed: false,
+      privateRead: false,
+      mustConfirm: false,
+    });
+  });
+
   it("makes one model call besides the answer for a follow-up that needs no recall, recorded under the analysis's purpose", async () => {
-    const chat = await recallingChat(says("Hello."), says("You're welcome."));
+    const chat = await recallingChat(says("Hello."), says("Going ahead."));
     await chat.ask("Hi!");
 
-    const reply = await chat.ask("Thanks!");
+    const reply = await chat.ask("Sounds good, go ahead.");
 
     expect({
       answer: reply.answer,
       answers: chat.provider.requests.length,
       // The first message asked none: nothing before it.
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ answer: "You're welcome.", answers: 2, analyses: 1 });
+    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 1 });
     /** The model calls made for the chat's person. */
     const callsOf = (all: AuditEvent[]) =>
       all.filter(
@@ -1064,10 +1255,12 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
         }),
       },
       async () => {
-        const asked = chat.ask(`When does depot ${depot} open?`).then(
-          () => "answered",
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
+        const asked = chat
+          .ask(`When does depot ${depot} open?`)
+          .then(() => "answered")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : ""
+          );
         await vi.waitFor(
           () => {
             expect(step.reached).toBeTruthy();
@@ -1131,10 +1324,12 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       },
       async () => {
         // Settled here, either way: a rejection is never left unhandled.
-        const asked = chat.ask(`When does depot ${depot} open?`).then(
-          () => "answered",
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
+        const asked = chat
+          .ask(`When does depot ${depot} open?`)
+          .then(() => "answered")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : ""
+          );
         await vi.waitFor(
           () => {
             expect(step.reached).toBeTruthy();
@@ -1174,6 +1369,58 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 });
+
+/**
+ * In a new person's Teams direct message, code (`env.brainRecall`)
+ * or the `searchBrain` tool recalls a company source; `change`
+ * happens to it; they ask again of something else: whether the second
+ * turn's requests still carry what the first recalled.
+ */
+const recalledResentAfter = async (
+  way: "code" | "tool",
+  change: (source: SourceRef, depot: string, teamId: string) => Promise<unknown>
+) => {
+  const person = await signedInWithRole(idp, "user");
+  const teamId = crypto.randomUUID();
+  const db = drizzle(env.DB);
+  await db.insert(teams).values({
+    id: teamId,
+    name: `Team ${unique()}`,
+    organizationId,
+    createdAt: new Date(),
+  });
+  await db.insert(teamMembers).values({
+    id: crypto.randomUUID(),
+    teamId,
+    userId: person.userId,
+    createdAt: new Date(),
+  });
+  const depot = word();
+  const marker = word();
+  const source = await forEveryone(`${depot} ${marker}`);
+  const asked = { question: depot, budget: { tokens: 800 } };
+  const step =
+    way === "code"
+      ? codeStep(
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+        )
+      : toolStep("searchBrain", { question: asked.question });
+  const provider = await fakeProvider(step, says("Noted."), says("Noted."));
+  const ask = async (text: string) =>
+    await conversationTurn(person.userId, text, { kind: "direct" });
+  // A question the recall before it finds nothing for.
+  await ask("Please look that up.");
+  const first = JSON.stringify(provider.requests.map(({ body }) => body));
+  await change(source, depot, teamId);
+  const before = provider.requests.length;
+  await ask("Thanks, and what else is new?");
+  const second = provider.requests.slice(before).map(({ body }) => body);
+  return {
+    recalled: first.includes(marker),
+    answered: second.length > 0,
+    resent: JSON.stringify(second).includes(marker),
+  };
+};
 
 describe("what the recall before a question may reach", setUpTime, () => {
   it("recalls with no grant: what the person said about themselves in their own chat, and only what everyone may read in a chat others share, and nothing with an outsider in it", async () => {
@@ -1404,10 +1651,15 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     const ownChat = await chatOf(person.userId, says("Noted."));
     await granted(ownChat.agent.agentId);
-    // Connect answers before the recall hands over: its list goes with it.
-    await connectOwnersAnswering(ownChat.stub, "first", async () => {
-      await ownChat.ask(question);
-    });
+    // The lookup ends before the recall hands over: its list goes with it.
+    const lookup = await lookupCalls(ownChat);
+    await connectOwnersAnswering(
+      { stub: ownChat.stub, calls: lookup },
+      "first",
+      async () => {
+        await ownChat.ask(question);
+      }
+    );
     const web = named(ownChat.provider.requests);
     // The platform's assistant, granted already: every chat's agent.
     const through = async (platform: string, inThread?: boolean) => {
@@ -1424,10 +1676,13 @@ describe("what the recall before a question may reach", setUpTime, () => {
               }
             : { kind: "direct" }
         );
-      // A thread others read looks nothing up: nothing to hold for.
+      // A thread others read looks nothing up: nothing to hold for. The
+      // turn makes the direct message's chat, so its lookup can't be asked
+      // before: it asks as in their own chat, each grant here being the
+      // agent's everywhere.
       await (inThread === true
         ? ask()
-        : connectOwnersAnswering(stub, "first", ask));
+        : connectOwnersAnswering({ stub, calls: lookup }, "first", ask));
       return named(provider.requests);
     };
     const direct = await through("slack");
@@ -1481,9 +1736,15 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     const question = `When does depot ${depot} open?`;
 
-    await expect(named(async (chat) => await chat.ask(question))).resolves.toBe(
-      JSON.stringify(mail.id)
-    );
+    // The lookup ends before the recall hands over: its list goes with it.
+    await expect(
+      named(
+        async (chat) =>
+          await connectOwnersAnswering(chat, "first", async () => {
+            await chat.ask(question);
+          })
+      )
+    ).resolves.toBe(JSON.stringify(mail.id));
   });
 
   it("never holds the turn for where else to look: hands over without it while connect hasn't answered, or when it failed, and says why", async () => {
@@ -1506,13 +1767,9 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const askedWith = async (answer: "never" | "fails") => {
       const warnings = vi.spyOn(console, "warn");
       try {
-        const connect = await connectOwnersAnswering(
-          chat.stub,
-          answer,
-          async () => {
-            await chat.ask(`When does depot ${depot} open?`);
-          }
-        );
+        const connect = await connectOwnersAnswering(chat, answer, async () => {
+          await chat.ask(`When does depot ${depot} open?`);
+        });
         const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
         const logged = JSON.stringify(warnings.mock.calls);
         return {
@@ -1601,7 +1858,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     /**
      * A depot of its own for one probe, held by the person's own source,
      * their team's and the company's, and the turn's model steps: code
-     * that recalls it (`env.brain.recall`), or the `searchBrain` tool.
+     * that recalls it (`env.brainRecall`), or the `searchBrain` tool.
      */
     const probeOf = async (way: "code" | "tool") => {
       const depot = word();
@@ -1616,7 +1873,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const step =
         way === "code"
           ? codeStep(
-              `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+              `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
             )
           : toolStep("searchBrain", { question: asked.question });
       /** Which sources reached the model, in `bodies`. */
@@ -2014,61 +2271,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
   });
 
   it("withholds what a chat's code or search recalled in a direct message once the person's teams may no longer read it, as in their own chat in Grasp", async () => {
-    /**
-     * In a new person's Teams direct message, code (`env.brain.recall`)
-     * or the `searchBrain` tool recalls a company source; `change`
-     * happens to it; they ask again of something else: whether the second
-     * turn's requests still carry what the first recalled.
-     */
-    const resentAfter = async (
-      way: "code" | "tool",
-      change: (
-        source: SourceRef,
-        depot: string,
-        teamId: string
-      ) => Promise<unknown>
-    ) => {
-      const person = await signedInWithRole(idp, "user");
-      const teamId = crypto.randomUUID();
-      const db = drizzle(env.DB);
-      await db.insert(teams).values({
-        id: teamId,
-        name: `Team ${unique()}`,
-        organizationId,
-        createdAt: new Date(),
-      });
-      await db.insert(teamMembers).values({
-        id: crypto.randomUUID(),
-        teamId,
-        userId: person.userId,
-        createdAt: new Date(),
-      });
-      const depot = word();
-      const marker = word();
-      const source = await forEveryone(`${depot} ${marker}`);
-      const asked = { question: depot, budget: { tokens: 800 } };
-      const step =
-        way === "code"
-          ? codeStep(
-              `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
-            )
-          : toolStep("searchBrain", { question: asked.question });
-      const provider = await fakeProvider(step, says("Noted."), says("Noted."));
-      const ask = async (text: string) =>
-        await conversationTurn(person.userId, text, { kind: "direct" });
-      // A question the recall before it finds nothing for.
-      await ask("Please look that up.");
-      const first = JSON.stringify(provider.requests.map(({ body }) => body));
-      await change(source, depot, teamId);
-      const before = provider.requests.length;
-      await ask("Thanks, and what else is new?");
-      const second = provider.requests.slice(before).map(({ body }) => body);
-      return {
-        recalled: first.includes(marker),
-        answered: second.length > 0,
-        resent: JSON.stringify(second).includes(marker),
-      };
-    };
     /** A new version only a team the person isn't in may read. */
     const narrowedAway = async (source: SourceRef, depot: string) => {
       await narrowedToTeam(source, depot, crypto.randomUUID());
@@ -2079,16 +2281,16 @@ describe("what the recall before a question may reach", setUpTime, () => {
     // as their teams, as in Grasp, so what their team still may read stays.
     expect({
       code: {
-        unchanged: await resentAfter("code", leftAlone),
-        toTheirTeam: await resentAfter("code", narrowedToTeam),
-        away: await resentAfter("code", narrowedAway),
-        erased: await resentAfter("code", erasedWhole),
+        unchanged: await recalledResentAfter("code", leftAlone),
+        toTheirTeam: await recalledResentAfter("code", narrowedToTeam),
+        away: await recalledResentAfter("code", narrowedAway),
+        erased: await recalledResentAfter("code", erasedWhole),
       },
       tool: {
-        unchanged: await resentAfter("tool", leftAlone),
-        toTheirTeam: await resentAfter("tool", narrowedToTeam),
-        away: await resentAfter("tool", narrowedAway),
-        erased: await resentAfter("tool", erasedWhole),
+        unchanged: await recalledResentAfter("tool", leftAlone),
+        toTheirTeam: await recalledResentAfter("tool", narrowedToTeam),
+        away: await recalledResentAfter("tool", narrowedAway),
+        erased: await recalledResentAfter("tool", erasedWhole),
       },
     }).toStrictEqual({
       code: {

@@ -1,3 +1,5 @@
+import { domainToASCII, domainToUnicode } from "node:url";
+
 // What the receiving server found of a message's SPF, DKIM and DMARC: what
 // a reply to a run's mail carries for the workflow to check who sent it
 // (`emailReplyData`, release-contracts.ts). Core refuses no mail on it; it
@@ -28,8 +30,8 @@
 // up to CFWS or `;`, since receiving servers write values the grammar
 // doesn't allow unquoted (`header.b=/Gj4+R==`, `smtp.remote-ip=2a00::1`,
 // `smtp.mailfrom=<>`); a value is only reported as a domain once it is one
-// (`domainOf`). And one deliberate narrowing: no `;` inside a comment or
-// quoted string (`delimited`).
+// (`domainOf`, below), as its A-labels. And one deliberate narrowing: no
+// `;` inside a comment or quoted string (`delimited`).
 
 /** The authserv-id Email Routing writes its results under. */
 export const trustedAuthservId = "mx.cloudflare.net";
@@ -439,19 +441,113 @@ const trustedResults = (headers: readonly Header[]): ResultInfo[] => {
   return authservId === trustedAuthservId ? results : [];
 };
 
+// Mail domains. Every domain a sender's authentication compares (the
+// From's with the one DMARC judged, the envelope sender's with the one
+// SPF checked, a DKIM signature's with the From's) is read by one rule,
+// `domainOf`, and compared as the string it gives. Whom mail is for, and
+// whether it comes from the inbox itself, is not this rule's: that is
+// @grasp-os/shared/inbound-mail's.
+//
+// Who controls which string: the sender writes the From header and the
+// envelope sender; Email Routing copies them into its results
+// (`header.from`, `smtp.mailfrom`), as U-labels or A-labels, which we
+// can't know, and adds only its verdict, which it reached for a name in
+// DNS. DNS holds names in ASCII alone, so a mail domain is its A-labels
+// (RFC 8616): `bücher.test` is `xn--bcher-kva.test`. The one failure
+// that matters: two different names in DNS read as the same string, so a
+// verdict for one is reported of a From that names the other.
+//
+// IDNA's mapping (UTS 46, as WHATWG's domain to ASCII runs it) makes
+// exactly that of lookalike forms: full-width letters, a Kelvin sign, a
+// long s, a soft hyphen or a percent-encoding all become a plain ASCII
+// domain. So nothing on the way rewrites a domain: the string the rule
+// gives is one name in DNS, in lower-case A-labels, and two names never
+// give the same string. It is no check that a domain is valid IDNA2008:
+// WHATWG's processing takes some labels IDNA2008 refuses (`aü-.test`,
+// `ab--ü.test`, an emoji), each still a name of its own in DNS.
+//
+// - In ASCII: read as written, in any case, by the host name grammar
+//   alone, never mapped or decoded, its `xn--` labels included. Two are
+//   then equal only where DNS, which folds ASCII case alone (RFC 4343),
+//   holds one name, whatever a runtime's parser makes of an `xn--` label.
+// - In U-labels: the Unicode its own A-labels decode to, mapped by the
+//   platform (`node:url`, WHATWG's domain to ASCII), with no label written
+//   as `xn--` beside them. A lookalike in another script keeps A-labels of
+//   its own (`аcme.test`, its `а` Cyrillic, is `xn--cme-5cd.test`), so it
+//   stays another domain. A domain written with a deviation character
+//   (UTS 46 6: ß, ς, ZWJ, ZWNJ) is none: IDNA2008 keeps it (`straße.test`
+//   is `xn--strae-oqa.test`), the older transitional processing maps it
+//   away (`strasse.test`), so it names two domains, and a verdict written
+//   of it may be of either.
+//
+// What it can't do: tell a reader that `xn--cme-5cd.test` isn't
+// `acme.test`. A domain verified is the one in A-labels, which those who
+// check a sender compare (release-contracts.ts, `methodResult`).
+
+/** UTS 46's deviation characters: ß, final sigma, ZWNJ and ZWJ. */
+const deviationPattern = /[\u00DF\u03C2\u200C\u200D]/u;
+
+const asciiPattern = /^\p{ASCII}*$/u;
+
 /**
- * The domain of `address` (a domain, or `local@domain`), lower case, when
- * it is RFC 6376 3.5's `domain-name`: two or more Keywords by dots.
+ * At most 253 code points: a U-label never has more than its A-label has
+ * octets, so a longer domain is none, and is never mapped (encoding a
+ * label takes time that grows with the square of its length).
+ */
+const mappablePattern = /^.{0,253}$/su;
+
+/**
+ * A last label WHATWG's host parser reads as a number, making the host an
+ * IPv4 address: digits, or `0x` and hexadecimal digits. No top-level
+ * domain is either (RFC 3696 2).
+ */
+const numberLabelPattern = /^(?:\d+|0x[\da-f]*)$/u;
+
+/** `text` with its ASCII letters lower case, and only those. */
+const asciiLowerCase = (text: string): string =>
+  text.replaceAll(/[A-Z]+/gu, (letters) => letters.toLowerCase());
+
+/**
+ * Whether `name`, lower case, is RFC 6376 3.5's `domain-name` and fits
+ * DNS: two or more Keywords by dots (letters, digits and inner hyphens),
+ * each of 1 to 63 octets and 253 in all (RFC 1035 2.3.4), the last no
+ * number (`numberLabelPattern`), so never an IP address.
+ */
+const isDomainName = (name: string): boolean => {
+  const labels = name.split(".");
+  return (
+    name.length <= 253 &&
+    labels.length > 1 &&
+    labels.every((label) => label.length <= 63 && keywordPattern.test(label)) &&
+    !numberLabelPattern.test(labels.at(-1) ?? "")
+  );
+};
+
+/**
+ * The domain of `address` (a domain, or `local@domain`) as its A-labels,
+ * lower case, when it is written in ASCII or in U-labels (see above) and
+ * is a domain name (`isDomainName`). Null otherwise.
  */
 export const domainOf = (address: string | undefined): string | null => {
-  // Checked before it is lower-cased: some non-ASCII letters lower-case
-  // to ASCII ones (U+212A KELVIN SIGN to `k`).
-  const domain = address?.slice(address.lastIndexOf("@") + 1);
-  const labels = domain?.split(".") ?? [];
-  return domain !== undefined &&
-    labels.length > 1 &&
-    labels.every((label) => keywordPattern.test(label))
-    ? domain.toLowerCase()
+  if (address === undefined) {
+    return null;
+  }
+  const written = asciiLowerCase(address.slice(address.lastIndexOf("@") + 1));
+  if (asciiPattern.test(written)) {
+    return isDomainName(written) ? written : null;
+  }
+  if (
+    !mappablePattern.test(written) ||
+    deviationPattern.test(written) ||
+    written.split(".").some((label) => label.startsWith("xn--"))
+  ) {
+    return null;
+  }
+  // WHATWG's domain to ASCII, empty for what isn't a domain; kept only
+  // when its A-labels decode to exactly what was written.
+  const aLabels = domainToASCII(written);
+  return domainToUnicode(aLabels) === written && isDomainName(aLabels)
+    ? aLabels
     : null;
 };
 

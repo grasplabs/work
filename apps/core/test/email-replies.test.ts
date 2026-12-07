@@ -13,7 +13,6 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   approveWorkflowBinding,
   revokeWorkflowBinding,
@@ -29,7 +28,7 @@ import { allEvents } from "./audit-events.ts";
 import { arcSet, deliver } from "./email-triggers.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { aroundEngine, liveStatus, runObject, woken } from "./runs.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -252,6 +251,10 @@ const routingResults = `${trustedAuthservId}; dkim=pass header.d=acme.test heade
 /** Email Routing's ARC set on a message from Ben, all passing. */
 const routingPass = arcSet(1, routingResults);
 
+/** Email Routing's ARC set with its DMARC pass of the From `domain`. */
+const judged = (domain: string): string[] =>
+  arcSet(1, `${trustedAuthservId}; dmarc=pass header.from=${domain}`);
+
 /** A plain reply, as it goes over the wire. */
 const replyMail = ({
   messageId = `${unique()}@acme.test`,
@@ -281,7 +284,8 @@ const replyMail = ({
     "",
   ].join("\r\n");
 
-const clientHost = new URL(clientOrigin).hostname;
+const autoReply = () =>
+  replyMail({ headers: ["Auto-Submitted: auto-replied", ...routingPass] });
 
 describe("replies to a run's mail", { timeout: 120_000 }, () => {
   let shared: ReplyWorkflow;
@@ -486,21 +490,62 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       // run reading `from` up to its first `@` would take bank.test.
       quotedLocalPart: { from: '"boss@bank.test"@acme.test' },
       trailingDot: { from: "Ben <ben@acme.test.>" },
-      // An international domain, which DMARC reports by its A-label: only
-      // a From written in A-labels compares.
+      // An international domain, compared by its A-labels, whether the From
+      // or Email Routing writes it in U-labels or A-labels. Which Email
+      // Routing writes is our assumption, so both are taken.
       aLabel: {
         from: "Ben <ben@xn--bcher-kva.test>",
-        headers: arcSet(
-          1,
-          `${trustedAuthservId}; dmarc=pass header.from=xn--bcher-kva.test`
-        ),
+        headers: judged("xn--bcher-kva.test"),
       },
       uLabel: {
         from: "Ben <ben@bücher.test>",
-        headers: arcSet(
-          1,
-          `${trustedAuthservId}; dmarc=pass header.from=xn--bcher-kva.test`
-        ),
+        headers: judged("xn--bcher-kva.test"),
+      },
+      // In U-labels with a trailing dot: no verdict, though its A-labels
+      // passed. The grammar reads no From, and with no SPF pass there is
+      // no envelope sender to give instead.
+      uLabelTrailingDot: {
+        from: "Ben <ben@bücher.test.>",
+        headers: judged("xn--bcher-kva.test"),
+      },
+      uLabelJudged: {
+        from: "Ben <ben@bücher.test>",
+        headers: judged("bücher.test"),
+      },
+      aLabelULabelJudged: {
+        from: "Ben <ben@xn--bcher-kva.test>",
+        headers: judged("bücher.test"),
+      },
+      // Forms IDNA's mapping turns into acme.test, which a sender may
+      // write: never read as acme.test, whose pass this is.
+      fullWidth: { from: "Ben <ben@\uFF41\uFF43\uFF4D\uFF45.test>" },
+      kelvin: {
+        from: "Ben <ben@\u212Araken.test>",
+        headers: judged("kraken.test"),
+      },
+      // A look-alike in another script is a domain of its own: never
+      // acme.test, whose pass this is.
+      cyrillic: { from: "Ben <ben@\u0430cme.test>" },
+      // Its owner's own pass is of its own A-labels, which is what the
+      // run gets as `dmarc.domain`, never equal to acme.test, however
+      // alike the From looks.
+      lookalikePassedAsItsALabels: {
+        from: "Ben <ben@\u0430cme.test>",
+        headers: judged("xn--cme-5cd.test"),
+      },
+      // ß is `ss` to IDNA's transitional processing, itself to IDNA2008:
+      // a domain written with it names two, so no verdict is of it.
+      sharpS: {
+        from: "Ben <ben@straße.test>",
+        headers: judged("xn--strae-oqa.test"),
+      },
+      sharpSJudged: {
+        from: "Ben <ben@xn--strae-oqa.test>",
+        headers: judged("straße.test"),
+      },
+      sharpSTransitional: {
+        from: "Ben <ben@straße.test>",
+        headers: judged("strasse.test"),
       },
     };
     await Promise.all(
@@ -514,6 +559,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
 
     const replies = await repliesIn(runId);
     const pass = { result: "pass", domain: "acme.test" };
+    const idnPass = { result: "pass", domain: "xn--bcher-kva.test" };
 
     expect(
       Object.fromEntries(
@@ -557,11 +603,21 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       longName: ["ben@acme.test", pass],
       quotedLocalPart: ['"boss@bank.test"@acme.test', null],
       trailingDot: ["bounces@acme.test", null],
-      aLabel: [
-        "ben@xn--bcher-kva.test",
-        { result: "pass", domain: "xn--bcher-kva.test" },
+      aLabel: ["ben@xn--bcher-kva.test", idnPass],
+      uLabel: ["ben@bücher.test", idnPass],
+      uLabelTrailingDot: ["", null],
+      uLabelJudged: ["ben@bücher.test", idnPass],
+      aLabelULabelJudged: ["ben@xn--bcher-kva.test", idnPass],
+      fullWidth: ["ben@\uFF41\uFF43\uFF4D\uFF45.test", null],
+      kelvin: ["ben@\u212Araken.test", null],
+      cyrillic: ["ben@\u0430cme.test", null],
+      lookalikePassedAsItsALabels: [
+        "ben@\u0430cme.test",
+        { result: "pass", domain: "xn--cme-5cd.test" },
       ],
-      uLabel: ["ben@bücher.test", null],
+      sharpS: ["ben@straße.test", null],
+      sharpSJudged: ["ben@xn--strae-oqa.test", null],
+      sharpSTransitional: ["ben@straße.test", null],
     });
   });
 
@@ -575,6 +631,8 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     const unreadable = "Doe, X <x@evil.test>";
     const injectedEnvelope = '"x) ; spf=pass smtp.helo=h (y"@bank.test';
     const signedByEvil = `${trustedAuthservId}; dkim=pass header.d=evil.test; dmarc=fail header.from=evil.test`;
+    const spfPassOf = (mailFrom: string) =>
+      arcSet(1, `${signedByEvil}; spf=pass smtp.mailfrom=${mailFrom}`);
     const cases: Record<
       string,
       { from?: string | null; headers: string[]; envelopeFrom?: string }
@@ -652,6 +710,30 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       // The same, its envelope sender in other capitals than Email
       // Routing wrote: SPF vouches for the domain, whatever the case.
       honestCased: { headers: routingPass, envelopeFrom: "Bounces@ACME.test" },
+      // An international domain, by its A-labels, whichever form each
+      // side writes.
+      honestInternational: {
+        headers: spfPassOf("bounces@xn--bcher-kva.test"),
+        envelopeFrom: "bounces@bücher.test",
+      },
+      honestInternationalJudged: {
+        headers: spfPassOf("bounces@bücher.test"),
+        envelopeFrom: "bounces@xn--bcher-kva.test",
+      },
+      // Forms IDNA's mapping turns into bank.test, and a look-alike in
+      // another script: none is the address SPF passed.
+      fullWidth: {
+        headers: spfPassOf("ceo@bank.test"),
+        envelopeFrom: "ceo@\uFF42\uFF41\uFF4E\uFF4B.test",
+      },
+      cyrillic: {
+        headers: spfPassOf("ceo@bank.test"),
+        envelopeFrom: "ceo@b\u0430nk.test",
+      },
+      sharpS: {
+        headers: spfPassOf("ceo@xn--strae-oqa.test"),
+        envelopeFrom: "ceo@straße.test",
+      },
     };
     await Promise.all(
       Object.entries(cases).map(
@@ -680,6 +762,11 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       forgedResults: "",
       honest: "bounces@acme.test",
       honestCased: "Bounces@ACME.test",
+      honestInternational: "bounces@bücher.test",
+      honestInternationalJudged: "bounces@xn--bcher-kva.test",
+      fullWidth: "",
+      cyrillic: "",
+      sharpS: "",
     });
   });
 
@@ -751,8 +838,6 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
   it("audits drops for each of a run's inboxes on their own", async () => {
     const own = await replyWorkflow(["quotes", "approvals"]);
     const { runId, inbox } = await holdingRun(own);
-    const autoReply = () =>
-      replyMail({ headers: ["Auto-Submitted: auto-replied", ...routingPass] });
 
     for (const address of Object.values(inbox)) {
       // oxlint-disable-next-line no-await-in-loop -- one inbox, then the other
@@ -971,7 +1056,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
 
   it("rejects a token no run has, or one core's key no longer derives, before reading the message", async () => {
     const { runId, address } = await holdingRun(shared);
-    const guessed = `reply-${"ab".repeat(16)}@${clientHost}`;
+    const guessed = testInbox.replace("@", `+r-${"ab".repeat(13)}@`);
 
     const unknown = await deliver(guessed, replyMail());
     const rotated = await deliver(address, replyMail(), {
@@ -989,19 +1074,5 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       rotated: { rejected: "No such address." },
       events: [],
     });
-  });
-
-  it("lets no email trigger take a reply address's shape", async () => {
-    const { admin, workflow } = shared;
-    const { address } = await holdingRun(shared);
-    const [local] = address.split("@");
-
-    await expect(
-      createTriggerResource(env, admin, {
-        kind: "email",
-        workflowId: workflow.id,
-        config: { input: {}, address: local },
-      })
-    ).rejects.toMatchObject({ code: "workflow.email_taken" });
   });
 });

@@ -28,24 +28,26 @@ import type { LeasedBuild, Standing } from "./page-delivery.ts";
 // round trip (D1 runs a batch's statements in one transaction): who calls
 // (their membership, teams and whether they are a guest), the App and
 // their role in it, what core holds for the build the call runs (its
-// delivery), the App's current release and the store it binds, and who
-// hears its forms. Each step of the call then decides from that snapshot,
-// in the order its refusals have always come, instead of reading again:
-// the App's role, the build's delivery before the call, the release, its
-// store, the call's first gate (its start) and the form a page's
-// mutation commits.
+// delivery), the App's current release, which of its package graphs are
+// still in force, the store it binds, and who hears its forms. Each step
+// of the call then decides from that snapshot, in the order its refusals
+// have always come, instead of reading again: the App's role, the build's
+// delivery before the call, the release and its packages, its store, the
+// call's first gate (its start) and the form a page's mutation commits.
 //
 // What it never replaces: a check made again on purpose, later in the
 // same call, which reads anew: the gate before each commit and each
 // resource request (`authorize`), the build's delivery before the answer
 // (`delivering`), and every check of a call that outlives its request (a
 // stream's relay, a keyed action's answer). The snapshot is the call's
-// alone, never kept past the request that read it. A page's call reads it
-// once its body has arrived (page-calls.ts), so between it and the call's
-// first gate lies only core's own work, of milliseconds, unless the
-// release had to be verified from storage, which can take seconds: then
-// that gate reads again (`rolesAdmitted`), as does one after a caller's
-// own check (an agent's permission).
+// alone, never kept past the call that read it, but for the live queries
+// of one page, which share one read after they asked for it, within a
+// second (query-subscriptions.ts `#look`). A page's call reads it
+// as it arrives (page-calls.ts), a streaming action's once its body has,
+// so between it and the call's first gate lies only core's own work, of
+// milliseconds, unless the release had to be verified from storage, which
+// can take seconds: then that gate reads again (`rolesAdmitted`), as does
+// one after a caller's own check (an agent's permission).
 
 /** A call of an App's functions as core admitted it, from one snapshot. */
 export interface AdmittedCall {
@@ -81,7 +83,11 @@ export const readCall = async (
   const current = currentVersionSql(app);
   const [membershipRead, teamsRead] = memberReads(env, db, userId);
   const [sharesRead, grantsRead] = appRoleReads(db, userId, app);
-  const [manifestRead, bindingRead] = manifestReads(db, app, current);
+  const [manifestRead, bindingRead, graphsRead] = manifestReads(
+    db,
+    app,
+    current
+  );
   const [
     membership,
     guest,
@@ -92,6 +98,7 @@ export const readCall = async (
     standing,
     manifest,
     binding,
+    graphs,
     stores,
     formListeners,
   ] = await db.batch([
@@ -104,6 +111,7 @@ export const readCall = async (
     standingRead(db, app, build),
     manifestRead,
     bindingRead,
+    graphsRead,
     listedStoreRead(db, boundStoreSql(app, current)),
     formListenersRead(db, app),
   ]);
@@ -117,7 +125,7 @@ export const readCall = async (
     shares,
     grants,
     standing,
-    release: [manifest, binding] as const,
+    release: [manifest, binding, graphs] as const,
     stores,
     formListeners,
   };
@@ -137,6 +145,28 @@ export const callerIn = (
   member: memberFrom(rows.userId, rows.membership, rows.teams),
   guest: rows.guest[0]?.guest === 1,
 });
+
+/**
+ * Who `by`, the person a connection's session says (rpc.ts), is now, as
+ * `rows` read them in the call's own batch: a member with the role and
+ * teams their membership has now, or a guest while they still are one.
+ * Undefined once they are neither, or a staff session's person no longer
+ * is staff, or a member's is: as `sessionPerson` decides it for a
+ * request's cookie (identity.ts), so a call over a connection sees a
+ * membership ended or changed as soon as a request would.
+ */
+export const callerNow = (
+  by: Identity,
+  rows: CallRows
+): Identity | undefined => {
+  const { member, guest } = callerIn(rows);
+  if (by.guest === true) {
+    return guest ? by : undefined;
+  }
+  return member !== undefined && member.staff === by.staff
+    ? { ...by, role: member.role, teams: member.teams }
+    : undefined;
+};
 
 /**
  * The call `rows` read, for `by`, decided as it always was: refused as

@@ -4,7 +4,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { mockIdp } from "./idp.ts";
-import { runMinuteTasks, runQuarterHourTasks } from "./maintenance.ts";
+import {
+  runDailyTasks,
+  runMinuteTasks,
+  runQuarterHourTasks,
+} from "./maintenance.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Apps made by a chat's agent or by a person. Every App stays until a
@@ -52,6 +56,7 @@ describe("an App, however it was made", slow, () => {
     const events = await auditedDuring(async () => {
       await runMinuteTasks();
       await runQuarterHourTasks();
+      await runDailyTasks();
     });
 
     expect({
