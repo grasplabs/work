@@ -65,6 +65,9 @@ const calendar: {
 /** A calendar shared with the person by a colleague: not their own. */
 const colleague = "colleague@acme.test";
 
+/** A calendar whose entry Google answers as primary, under another ID. */
+const elsewhere = "elsewhere@acme.test";
+
 /** Calendar's 410 for a sync token it no longer takes, as its guide shows it. */
 const tokenGone = (): Response =>
   Response.json(
@@ -106,6 +109,9 @@ const { sent } = fakeInternet((request, url) => {
     const id = decodeURIComponent(entry);
     if (isOwn(id)) {
       return Response.json({ id: calendar.owner, primary: true });
+    }
+    if (id === elsewhere) {
+      return Response.json({ id: "someone-else@acme.test", primary: true });
     }
     return id === colleague
       ? Response.json({ id: colleague })
@@ -679,22 +685,29 @@ describe("what the declared calendar sync refuses", () => {
     });
   });
 
-  it("reads no event of a calendar that isn't the person's own primary one", async () => {
+  it("reads no event of a calendar that isn't the person's own primary one, by its own ID", async () => {
     const { connectionId } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
-    const refused = await refusalOf(connectionId, colleague, "listing", null);
+    const refusal = { code: -32_603, data: { code: "failed" } };
     expect({
-      refused,
+      // Shared with them: not primary.
+      colleague: await refusalOf(connectionId, colleague, "listing", null),
+      // Google's alias: primary, but named by no ID of its own.
+      alias: await refusalOf(connectionId, "primary", "listing", null),
+      // Primary, Google says, of another ID than the place's.
+      elsewhere: await refusalOf(connectionId, elsewhere, "listing", null),
       read: sent
         .filter(({ path }) => path.includes("/events"))
         .map(({ path }) => path),
     }).toStrictEqual({
-      refused: { code: -32_603, data: { code: "failed" } },
+      colleague: refusal,
+      alias: refusal,
+      elsewhere: refusal,
       read: [],
     });
   });
 
-  it("reads an event's content only of the person's calendar, by its ID, none for one cancelled or gone since", async () => {
+  it("reads an event's content by its ID in the place's calendar, none for one cancelled or gone since", async () => {
     const { connectionId, address } = await connected();
     publish({
       "/": {

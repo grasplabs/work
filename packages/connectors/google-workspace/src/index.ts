@@ -214,7 +214,7 @@ export default withNativeSyncs(
       ...draftTools,
     },
     // The person's own calendar on the declared sync, beside its native
-    // sync of the same name until the cutover (calendar-items.ts).
+    // sync of the same name until GRA-2311's cutover (calendar-items.ts).
     events: { calendar: calendarItems },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]

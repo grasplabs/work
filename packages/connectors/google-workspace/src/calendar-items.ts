@@ -12,8 +12,8 @@ import { apisHost } from "./google.ts";
 // sync: every event in it, then what changed and what was cancelled, each
 // event's text read by its ID when the Brain asks for it. It replaces
 // calendar-sync.ts, the native sync of the same name, which stays until
-// the cutover moves core onto this one and deletes it, with the copy of
-// its event text below (`textOf`). Until then connect's tests hold both to
+// GRA-2311's cutover moves core onto this one and deletes it, with the
+// copy of its event text below (`textOf`). Until then connect's tests hold both to
 // the same items and text (google-calendar-declared-sync.test.ts).
 //
 // Which calendar: the place, the calendar's ID, is the person's address,
@@ -49,9 +49,6 @@ const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId
  * one of Google's pages is one page of the sync.
  */
 const calendarPageSize = 100;
-
-/** Every request one call of the connector may send. */
-const requestsPerCall = 50;
 
 const CalendarEntry = v.object({
   id: v.string(),
@@ -140,6 +137,10 @@ const isTokenGone = (error: unknown): boolean =>
   error.reason !== undefined &&
   tokenGoneReasons.has(error.reason);
 
+// The event's text, as the native sync writes it (`whenOf`, `personOf`,
+// `line`, `textOf`): a copy of calendar-sync.ts's, which GRA-2311's
+// cutover deletes with that file, leaving this one.
+
 /** When an event is, as its text says it, in its zone when Google names one. */
 const whenOf = (time: Infer<typeof Time>): string => {
   const when = time?.dateTime ?? time?.date ?? "";
@@ -160,11 +161,7 @@ const line = (label: string, value: string | null | undefined): string[] =>
     ? []
     : [`${label}: ${value}`];
 
-/**
- * An event's text: what people read of it in their calendar. A copy of
- * calendar-sync.ts's, the Brain's text of an event today, which the
- * cutover deletes with that file.
- */
+/** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
     `Title: ${each.summary ?? ""}`,
@@ -272,6 +269,12 @@ const eventsPage = async (
       hasMore: true,
     };
   }
+  // The changes go on from the token the listing's last page gives, not
+  // one taken before its first: Google's sync guide says "The information
+  // needed for the server to generate a correct sync token is encoded in
+  // the page token", so "You don't need to worry about any new entries
+  // appearing while you are paginating --- they won't be missed"
+  // (https://developers.google.com/workspace/calendar/api/guides/sync).
   const token = read.nextSyncToken ?? "";
   if (token === "") {
     throw new ToolError("Calendar's last page has no sync token", {
@@ -370,6 +373,6 @@ export const calendarItems = sync({
   content: {
     routes: [`GET ${event}`],
     read: async ({ ids, args: { place }, deadline }, api) =>
-      await contentsOf(api, place, ids.slice(0, requestsPerCall), deadline),
+      await contentsOf(api, place, ids, deadline),
   },
 });
