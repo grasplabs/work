@@ -27,6 +27,7 @@ import {
   signedInApi,
   signedInWithRole,
   staffPerson,
+  untilConnected,
   whoami,
 } from "./sign-in.ts";
 
@@ -215,8 +216,8 @@ describe("an area of a session, loaded at the first call into it", () => {
       ended: new AbortController(),
     };
     const leftBy = sessionOf(pageWent.closed, pageWent.ended);
-    const listed = leftBy.chats.list();
-    const watched = leftBy.chats.watchList(() => {});
+    const listed = outcome(leftBy.chats.list());
+    const watched = outcome(leftBy.chats.watchList(() => {}));
     pageWent.closed.abort();
 
     // What it may do ended (its session ended): nothing is handed out.
@@ -225,21 +226,18 @@ describe("an area of a session, loaded at the first call into it", () => {
       ended: new AbortController(),
     };
     const endedFor = sessionOf(sessionEnded.closed, sessionEnded.ended);
-    const { apps } = endedFor;
-    const watch = endedFor.chats.watchList(() => {});
+    const apps = outcome(endedFor.apps);
+    const watch = outcome(endedFor.chats.watchList(() => {}));
     sessionEnded.ended.abort();
     sessionEnded.closed.abort();
-    const after = endedFor.drafts;
+    const after = outcome(endedFor.drafts);
 
     expect({
-      connection: {
-        listed: await outcome(listed),
-        watched: await outcome(watched),
-      },
+      connection: { listed: await listed, watched: await watched },
       authority: {
-        apps: await outcome(apps),
-        watch: await outcome(watch),
-        after: await outcome(after),
+        apps: await apps,
+        watch: await watch,
+        after: await after,
       },
     }).toStrictEqual({
       connection: { listed: "ok", watched: "auth.unauthenticated" },
@@ -257,7 +255,7 @@ describe("an area of a session, loaded at the first call into it", () => {
     // the close, or made after it for another call, must not stand for a
     // call queued on an area still loading.
     const builder = await signedInApi(idp, "builder");
-    const connect = async () => {
+    const connect = async (connections: number) => {
       const { 0: page, 1: socket } = new WebSocketPair();
       socket.accept();
       page.accept();
@@ -271,6 +269,9 @@ describe("an area of a session, loaded at the first call into it", () => {
         socket
       );
       const session = api.authenticate();
+      // Its socket to the person's object open first: opening it forgets
+      // the reading, which the one below must outlast.
+      await untilConnected(builder.userId, connections);
       // A reading of the session, kept for a few seconds.
       await session.whoami();
       return {
@@ -290,10 +291,11 @@ describe("an area of a session, loaded at the first call into it", () => {
     // Revoked after the close: a call queued after it is refused.
     const { id: revokedApp } = await builder.api.apps.create({ name: "R" });
     const { id: otherApp } = await builder.api.apps.create({ name: "O" });
-    const revokedConnection = await connect();
+    // The builder's own connection is the first.
+    const revokedConnection = await connect(2);
     // Another connection, whose call after the close reads before the
     // revocation.
-    const secondConnection = await connect();
+    const secondConnection = await connect(3);
     await revokedConnection.closeByPage();
     await secondConnection.closeByPage();
     const before = await outcome(secondConnection.session.chats.list());
@@ -337,6 +339,9 @@ describe("an area of a session, loaded at the first call into it", () => {
         socket
       );
       const session = api.authenticate();
+      // Its socket to the person's object open first (opening it forgets
+      // the reading), the builder's own connection beside it.
+      await untilConnected(builder.userId, 2);
       // Two seconds before the session's time runs out, a reading of it.
       vi.setSystemTime(Date.now() + 12 * hour - 2000);
       await session.whoami();
