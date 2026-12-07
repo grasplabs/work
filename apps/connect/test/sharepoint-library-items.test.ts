@@ -824,15 +824,29 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("fails a listing page that ends with neither a next link nor a delta link, ending nothing", async () => {
+  it("fails a listing page that ends with neither a next link nor a delta link, or with a delta link that carries no token, ending nothing", async () => {
     const { connectionId } = await sharedConnection();
     sharePoint.feeds[salesDocs.id] = {
       ...sharePoint.feeds[salesDocs.id],
       "": { entries: [fileIn(salesDocs, "only")] },
     };
-    await expect(
-      refusalOf(connectionId, salesDocs.id, "listing", null)
-    ).resolves.toStrictEqual({ code: "failed", retryAfterSeconds: undefined });
+    const cut = await refusalOf(connectionId, salesDocs.id, "listing", null);
+    // Its last page's delta link is `delta?(token='')`.
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: [fileIn(salesDocs, "only")], end: "" },
+    };
+    const tokenless = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      null
+    );
+    const failed = { code: "failed", retryAfterSeconds: undefined };
+    expect({ cut, tokenless }).toStrictEqual({
+      cut: failed,
+      tokenless: failed,
+    });
   });
 
   it("fails a page of changes longer than a page takes that ends with neither link, passing none of it on", async () => {
@@ -899,7 +913,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("starts a new listing from a delta token Graph no longer knows, whatever its 410 names or without a body, and waits out a rate limit from the same checkpoint", async () => {
+  it("starts a new listing from a delta token Graph no longer knows, whatever its 410 names or without a body, or from an empty one, and waits out a rate limit from the same checkpoint", async () => {
     const { connectionId } = await sharedConnection();
     const kept = fresh();
     await readOn(connectionId, salesDocs.id, kept);
@@ -960,6 +974,13 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       );
     }
     sharePoint.gone = {};
+    // A listing's checkpoint whose token is empty: none Graph handed back.
+    const empty = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      JSON.stringify({ listing: { token: "", began: "t1", after: null } })
+    );
     const again = fresh();
     await readOn(connectionId, salesDocs.id, again);
 
@@ -968,6 +989,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       throttled,
       waited: waited.hasMore,
       expired,
+      empty,
       again: [...again.items.keys()],
     }).toStrictEqual({
       throttled: { code: "throttled", retryAfterSeconds: 7 },
@@ -975,6 +997,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       expired: Object.fromEntries(
         Object.keys(goneAnswers).map((name) => [name, restart])
       ),
+      empty: restart,
       again: [`${salesDocs.id}-file`],
     });
   });
