@@ -279,14 +279,15 @@ const lines = {
   },
   /**
    * A new message while a change of a run that ended still waits: refused
-   * until the person decides it on its card, which is still there.
+   * until the person decides it on its card, which is still there, higher
+   * up the thread. It says confirm, as the card's button (`confirm`) does.
    */
   changeWaiting: {
-    en: "A change is waiting for your OK. Decide on it first, then send your message again.",
-    nl: "Er wacht een wijziging op je akkoord. Beslis er eerst over en stuur je bericht dan opnieuw.",
-    de: "Eine Änderung wartet auf Ihr OK. Entscheiden Sie zuerst darüber und senden Sie Ihre Nachricht dann noch einmal.",
-    fr: "Une modification attend votre accord. Prenez d’abord une décision à son sujet, puis renvoyez votre message.",
-    es: "Hay un cambio esperando tu visto bueno. Decide primero sobre él y luego vuelve a enviar tu mensaje.",
+    en: "A change is waiting for you to confirm it on the card above. Decide on it first, then send your message again.",
+    nl: "Er wacht een wijziging tot je die op de kaart hierboven bevestigt. Beslis er eerst over en stuur je bericht dan opnieuw.",
+    de: "Eine Änderung wartet darauf, dass Sie sie auf der Karte oben bestätigen. Entscheiden Sie zuerst darüber und senden Sie Ihre Nachricht dann noch einmal.",
+    fr: "Une modification attend que vous la confirmiez sur la carte ci-dessus. Prenez d’abord une décision à son sujet, puis renvoyez votre message.",
+    es: "Hay un cambio esperando a que lo confirmes en la tarjeta de arriba. Decide primero y luego vuelve a enviar tu mensaje.",
   },
   /** Any other turn that failed. */
   failed: {

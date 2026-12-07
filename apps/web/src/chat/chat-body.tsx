@@ -142,6 +142,17 @@ const continuesNow = (
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
+/**
+ * Whether the question a stop cut short can be asked again now: once no
+ * turn is under way, and not while the change it stopped on still waits,
+ * as core refuses a new question until that change is decided.
+ */
+const asksAgain = ({
+  stopped,
+  running,
+}: Pick<ChatView, "stopped" | "running">): boolean =>
+  !running && stopped?.code !== "agent.held_unheard";
+
 /** How a held step's change stands (`heldStepsOf`). */
 const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
   if (calls.some(({ state }) => state === "waiting")) {
@@ -363,7 +374,9 @@ export const ChatConversation = ({
             {/* A question stopped before the agent answered that can't be
               continued (Build it's, which never got under way) is asked
               again from here: it may be the chat's first. */}
-            {stopped !== null && !view.running && lastQuestion !== undefined ? (
+            {stopped !== null &&
+            asksAgain(view) &&
+            lastQuestion !== undefined ? (
               <div>
                 <Button
                   // It goes as the question runs again: the box takes the focus.

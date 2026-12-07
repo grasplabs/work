@@ -211,7 +211,12 @@ const notTaken = async (
   }
 ): Promise<void> => {
   const line = lineFor(error);
-  log.warn("channel.not_handed", { platform, line, ...errorFields(error) });
+  // A message refused while their change waits is the expected way: info.
+  (line === "changeWaiting" ? log.info : log.warn)("channel.not_handed", {
+    platform,
+    line,
+    ...errorFields(error),
+  });
   const signal = signalOfLine[line];
   if (signal !== null) {
     await countSignal(env, platform, signal);

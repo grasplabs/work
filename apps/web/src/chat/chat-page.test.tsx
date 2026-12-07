@@ -1097,6 +1097,62 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("asks a stopped question again with Try again, but offers none while the change it stopped on still waits", async () => {
+    const heldUnheard =
+      "Something went wrong, so the answer stopped. The change is still waiting for your OK.";
+    const unchecked =
+      "Grasp couldn't check your access just now, so the answer stopped.";
+    const shownFor = async (code: string) => {
+      const { asked } = await opened(
+        "chat-a",
+        undefined,
+        endedAs({ text: "Let me put it in." }, false, {
+          code,
+          message: "Core's English.",
+        })
+      );
+      await vi.waitFor(async () => {
+        await settled();
+        expect(document.body.textContent).toMatch(/so the answer stopped/u);
+      });
+      const lines = [...document.querySelectorAll('[role="alert"]')].filter(
+        (alert) => [heldUnheard, unchecked].includes(wordsOf(alert))
+      );
+      const said = lines.map((alert) => wordsOf(alert));
+      // The way on beside the stop's line, not another failure's on the page.
+      const tryAgain = [
+        ...(lines[0]?.parentElement?.querySelectorAll("button") ?? []),
+      ].find((button) => wordsOf(button) === "Try again");
+      act(() => {
+        tryAgain?.click();
+      });
+      await settled();
+      act(() => {
+        root?.unmount();
+      });
+      await settled();
+      document.body.replaceChildren();
+      // The question asked again is on its way for good here (the watch
+      // never sends it back): not the next test's.
+      act(() => {
+        setPending("chat-a", undefined);
+      });
+      return { said, tryAgain: tryAgain !== undefined, asked };
+    };
+
+    expect({
+      waits: await shownFor("agent.held_unheard"),
+      other: await shownFor("agent.turn_unchecked"),
+    }).toStrictEqual({
+      waits: { said: [heldUnheard], tryAgain: false, asked: [] },
+      other: {
+        said: [unchecked],
+        tryAgain: true,
+        asked: ["send chat-a France?"],
+      },
+    });
+  });
+
   it("says nothing is cut off under an answer its person stopped, and keeps a rate limit's own words", async () => {
     await opened(
       "chat-a",

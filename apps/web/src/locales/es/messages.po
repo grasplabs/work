@@ -1879,7 +1879,7 @@ msgstr "Un cambio se aplica a las ejecuciones que empiezan después."
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
-msgstr "Hay un cambio esperando tu visto bueno. Decide primero sobre él y luego vuelve a enviar tu mensaje."
+msgstr "Hay un cambio esperando tu visto bueno. Decide primero y luego vuelve a enviar tu mensaje."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
@@ -17202,7 +17202,7 @@ msgstr "Hay algo que corregir antes"
 
 #: src/error-words.ts
 msgid "Something went wrong, so the answer stopped. The change is still waiting for your OK."
-msgstr "Algo ha fallado, así que la respuesta se detuvo. El cambio sigue esperando tu visto bueno."
+msgstr "Algo ha fallado, así que la respuesta se ha detenido. El cambio sigue esperando tu visto bueno."
 
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx

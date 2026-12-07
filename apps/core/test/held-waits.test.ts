@@ -2020,7 +2020,7 @@ describe(
     );
 
     it.each(waysOut)(
-      "is refused after its guard stopped the run that waited, a permission its script read with revoked, declining nothing, nothing asked, the change waiting on its card; then its person %s, and the same message is answered",
+      "is refused after its guard stopped the run that waited, a permission its script read with revoked, declining nothing, the page showing the change waiting on its card with no line and no Continue, nothing asked; then its person %s, and the same message is answered",
       async (_, way, sent) => {
         const question = "Did Ben get it?";
         const { person, admin, chat, mail, readA } = await readThenSend(
@@ -2053,18 +2053,34 @@ describe(
               (instance) => conversationIn(instance).write.get()?.id
             )) ?? null,
         };
+        // As its person's page shows it now: the card waits with its
+        // answers. The stop came as the run was set up again, with no page
+        // asking, so no line says why, and Continue isn't offered.
+        const page = await pageOf(person, chat.chat.id);
+        const shown = await followed(person, chat.chat.id);
+        await vi.waitFor(() => {
+          expect(shown.updates).toBeGreaterThan(0);
+          expect(page.step).not.toBeNull();
+        });
+        const seen = {
+          stopped: shown.stopped?.code ?? null,
+          cutOff: shown.cutOff,
+          card: page.step?.states,
+        };
         const refused = await sentWhileWaiting(person, chat, question);
         const stopped = await endedAs(person, chat, held, way);
         const next = await chat.ask(question);
 
         expect({
           stop,
+          seen,
           refused,
           stopped,
           answer: next.answer,
           sent: await sentCalls(mail),
         }).toStrictEqual({
           stop: { outcome: "waiting", code: "history_revoked", waits: held.id },
+          seen: { stopped: null, cutOff: false, card: ["waiting"] },
           refused: refusedWhileWaiting(held),
           stopped: way === "stop" ? { dropped: [] } : null,
           answer: "Answered.",
