@@ -16,7 +16,7 @@ A change of behaviour alone needs an entry too, with the hash of the entry below
 Surface: 9d0b46ee1a325bf4
 
 - Nothing to change: `InputOTP` takes the same props.
-- Behaviour: `InputOTP` no longer widens its field by 40 px when a password manager's badge is on the page (input-otp's `pushPasswordManagerStrategy` is `"none"`, where it was `"increase-width"`): a one-time code is no password, and the widened field overflowed a phone's page. An App that wants the old behaviour passes `pushPasswordManagerStrategy="increase-width"`.
+- Behaviour: `InputOTP` no longer widens its field by 40 px when a password manager's badge is on the page (input-otp's `pushPasswordManagerStrategy` is `"none"`, where it was `"increase-width"`): once the page narrowed, the widened field scrolled the page sideways until input-otp's next check, a second later. A password manager still fills the field. An App that wants the old behaviour passes `pushPasswordManagerStrategy="increase-width"`.
 
 ## A save resolves once the page shows it
 

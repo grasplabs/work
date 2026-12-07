@@ -508,11 +508,11 @@ describe("the UI kit", () => {
     }
   });
 
-  // A one-time code is no password: a password manager's badge beside it
-  // (LastPass's, which the field looks for as it takes focus and 2 and 5 s
-  // later) never widens the field past its slots. Widened on a desktop,
-  // it overflowed a phone's page by 16 px once the page narrowed.
-  it("input-otp stays inside its slots after focus with a password manager's badge on the page, and inside a phone's page", async () => {
+  // A password manager's badge on the page (LastPass's, which the field
+  // looks for as it takes focus and 2 and 5 s later) never widens the
+  // field past its row. Widened on a desktop, it scrolled a phone-width
+  // page sideways once the page narrowed, until input-otp's next check.
+  it("input-otp stays inside its row after focus with a password manager's badge on the page, and inside a phone's page", async () => {
     const badge = document.createElement("div");
     badge.dataset.lastpassIconRoot = "";
     document.body.append(badge);

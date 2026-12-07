@@ -51,7 +51,7 @@
   },
   {
     "path": "src/components/input-otp.tsx",
-    "reason": "InputOTP never widens its field for a password manager's badge (pushPasswordManagerStrategy \"none\"): a one-time code is no password, and the 40 px push, made on a wide page, overflowed a phone's page by 16 px once it narrowed.",
+    "reason": "InputOTP never widens its field for a password manager's badge (pushPasswordManagerStrategy \"none\"). input-otp's default pushes the field 40 px past its row when it finds a badge on a page with room for it; once the page narrows (a phone turned upright, a window made smaller), the page scrolls sideways until input-otp's once-a-second check takes the push back. With \"none\" that check and its timers don't run. A password manager still fills the field (autocomplete one-time-code); its badge sits at the right end of the field, which spans its row.",
     "test": "packages/app-kit/test/kit.browser.test.tsx"
   }
 ]
