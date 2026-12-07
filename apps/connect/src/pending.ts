@@ -862,6 +862,51 @@ export const take = async (
   }
 };
 
+/**
+ * Declines the held action `id` of `person`'s that nothing of core's
+ * waits on any more, as the person declines one (`decide`): whether this
+ * declined it. Core's `declineHeld` asks it for a step that was stopped,
+ * a hold core couldn't keep, and a press on a chat's card for a call no
+ * step holds (asked before an update: core refuses that press itself,
+ * `agent.held_asked_before_update`, and asks this with the ID the press
+ * named, approve or decline). One gone already was decided, with its
+ * event (its person pressed its card, its day ended, its connection was
+ * disconnected, an earlier try of this declined it): this records nothing
+ * of it. Another person's is refused and recorded under `person`, as
+ * `heldFor` refuses it. Core tells nobody what this answered, so a press
+ * learns nothing of whether an ID is held.
+ */
+export const declineUnwaited = async (
+  env: Env,
+  request: unknown
+): Promise<boolean> => {
+  const parsed = heldRequestSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const { person, id } = parsed.data;
+  const row = await drizzle(env.DB)
+    .select()
+    .from(pendingActions)
+    .where(eq(pendingActions.id, id))
+    .get();
+  if (row === undefined) {
+    return false;
+  }
+  if (row.onBehalfOf !== person.userId) {
+    await auditRefusedDecision(
+      env,
+      person,
+      "decline",
+      id,
+      "connect.pending_not_found",
+      row
+    );
+    throw connectErrors.create("connect.pending_not_found");
+  }
+  return await decide(env, person, row, "decline");
+};
+
 /** Whether the held action `row` has ended unconfirmed by `now`. */
 export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
   row.endsAt !== null && row.endsAt.getTime() <= now;

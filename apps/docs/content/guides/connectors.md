@@ -5,9 +5,19 @@ sidebar:
   order: 7
 ---
 
-A connector is how Grasp reaches one vendor's API, such as a CRM or a project tracker. It declares the vendor's hosts, how a person signs in there, and its tools: each one a few routes of the API, with what it takes and what it answers. Apps, workflows and the chat's agent call its tools through a connection someone made, and connect checks every call against the connector's declaration and the caller's permission.
+A connector is how Grasp reaches one vendor's API, such as a CRM or a project tracker. It declares the vendor's hosts, how a person signs in there, and its tools: each one an operation of the API, with what it takes and what it answers. Apps, workflows and the chat's agent call its tools through a connection someone made, and connect checks every call against the connector's declaration and the caller's permission.
 
 A connector is written on `@grasp-os/sdk/connector`. This guide shows how.
+
+## Before you write a connector
+
+Try these in order:
+
+1. **The vendor's own MCP server.** Where the vendor runs one, an admin adds it by its URL in Connectors. Grasp makes it a connector of one line, and every tool the server lists works under the server's own name, classed by Grasp's rules. See [A vendor's MCP server](#a-vendors-mcp-server).
+2. **A connector generated from its OpenAPI spec.** Grasp's generator makes one tool per operation from the vendor's spec. See [Tools from an OpenAPI spec](#tools-from-an-openapi-spec).
+3. **Tools written by hand** with `tool()`, as the rest of this guide shows.
+
+The second and third are code in Grasp's repository, under `packages/connectors/`, and reach a deployment with a Grasp release. Their tools mirror the vendor's API: one tool per operation, named after it (see [The mirror rule](#the-mirror-rule)).
 
 ## What a connector may do
 
@@ -19,19 +29,26 @@ A connector runs in connect, each call of a tool in an isolate of its own, and h
 
 ## A connector
 
-`defineConnector` takes the connector's `name` (lowercase), its vendor's `title` as people read it, every host it may reach (`hosts`, exactly), how a person signs in (`auth`) and its `tools`, by name. Its connections are its `provider`'s: its `name`, unless it names another, such as a connector `microsoft-365` whose provider is `microsoft`:
+`defineConnector` takes the connector's `name` (lowercase), its vendor's `title` as people read it, every host it may reach (`hosts`, exactly), how a person signs in (`auth`) and its `tools`, by name. `base` is the path every route is under, such as `/v1`: routes are declared without it, and `api` puts it in front. Its connections are its `provider`'s: its `name`, unless it names another, such as a connector `microsoft-365` whose provider is `microsoft`.
+
+The examples in this guide connect to Acme Billing, a made-up vendor whose API is at `api.acme-billing.test`:
 
 ```ts connector.ts
 import { auth, defineConnector, page, tool, v } from "@grasp-os/sdk/connector";
 
-const host = "api.boards.example";
+const host = "api.acme-billing.test";
 
-const Item = v.object({ id: v.string(), title: v.string(), done: v.boolean() });
+const Contact = v.object({
+  id: v.string(),
+  name: v.string(),
+  title: v.string(),
+});
 
 export default defineConnector({
-  name: "boards",
-  title: "Boards",
+  name: "acme-billing",
+  title: "Acme Billing",
   hosts: [host],
+  base: "/v1",
   auth: auth.apiKey({
     header: "x-api-key",
     account: {
@@ -42,20 +59,20 @@ export default defineConnector({
     },
   }),
   tools: {
-    "items.list": tool({
-      description: "Lists the items on a board, a page at a time",
+    "customers.contacts.list": tool({
+      description: "Lists a customer's contacts, a page at a time",
       readOnly: true,
       reach: "company",
-      resource: "board",
-      routes: ["GET /v1/boards/{board}/items"],
-      args: { board: v.string().segment(), cursor: v.string().optional() },
-      returns: page(Item),
-      handler: async ({ board, cursor }, api) => {
-        const answer = await api.get("/v1/boards/{board}/items", {
-          path: { board },
+      resource: "customer",
+      routes: ["GET /customers/{customer}/contacts"],
+      args: { customer: v.string().segment(), cursor: v.string().optional() },
+      returns: page(Contact),
+      handler: async ({ customer, cursor }, api) => {
+        const answer = await api.get("/customers/{customer}/contacts", {
+          path: { customer },
           query: { cursor },
           returns: v.object({
-            data: v.array(Item),
+            data: v.array(Contact),
             next_cursor: v.string().nullable(),
           }),
         });
@@ -66,7 +83,7 @@ export default defineConnector({
 });
 ```
 
-A tool's name is its family and its action: `items.list`. The tools of one family make one contract, named after the connector and the family: `boards.items@1`, with the action `list`. That contract is what an App's connection permission names, with the actions it uses (see [Server functions](/guides/server-functions)).
+A tool's name is its family and its action, and both follow from its route: `GET /customers/{customer}/contacts` is `customers.contacts.list` (see [The mirror rule](#the-mirror-rule)). The tools of one family make one contract, named after the connector and the family: `acme-billing.customers.contacts@1`, with the action `list`. That contract is what an App's connection permission names, with the actions it uses (see [Using a connector](#using-a-connector)).
 
 A connector of the release says how the catalog shows it with `catalog`: its `group`, one of Grasp's kinds of app, its `categories`, and the `products` it reaches, by their own names, which a routine naming one of them is matched to. The catalog names it by its `title`.
 
@@ -79,10 +96,10 @@ A connector of the release says how the catalog shows it with `catalog`: its `gr
 - `returns`: what it answers, an object. The answer is checked against it before anyone sees it: one that doesn't fit fails the call, and its caller gets the failure, never the answer.
 - `readOnly`: `true` for a tool that only reads, `false` for one that changes something at the vendor.
 - `reach`: whom it reaches, as far as any call of it can: `own` (only the person it acts for), `company` (what the company keeps together), `others` (anything that reaches other people, such as sending them something) or `conversations` (what other people said where the person was, such as a chat or a meeting's transcript). With `readOnly`, it decides the tool's class, which an admin allows or not.
-- `routes`: the only requests it may send, as `"METHOD /path"` with `{name}` for a path parameter. A connector with several hosts names the host too: `"GET api.boards.example/v1/me"`. At most one route is a write (anything but GET and HEAD). The argument named after a path parameter that fills a whole segment (`/deals/{id}`) is `v.string().segment()` (exactly what connect's egress sends in such a segment), a number, or fixed values that are each one segment; the build refuses a tool whose path argument is any other text. A parameter inside literal text, such as `/items('{id}')`, is held to a looser rule by the egress, and `api` refuses a value it wouldn't send there before anything goes out.
-- `resource`: the one string argument that names the record a call acts on, such as a board. A permission can be held to one record, and a path parameter of that name is held to the record the call's permission names.
+- `routes`: the only requests it may send, as `"METHOD /path"` with `{name}` for a path parameter. A route is a path under the connector's `base`. A connector with several hosts names the host too: `"GET files.acme-billing.test/files/{file}"`. At most one route is a write (anything but GET and HEAD). The argument named after a path parameter that fills a whole segment (`/deals/{id}`) is `v.string().segment()` (exactly what connect's egress sends in such a segment), a number, or fixed values that are each one segment; the build refuses a tool whose path argument is any other text. A parameter inside literal text, such as `/items('{id}')`, is held to a looser rule by the egress, and `api` refuses a value it wouldn't send there before anything goes out.
+- `resource`: the one string argument that names the record a call acts on, such as a customer. A permission can be held to one record, and a path parameter of that name is held to the record the call's permission names.
 - `scopes`: the OAuth scopes it needs, among those its connector's `auth` asks for.
-- `redirects`: for a GET route of its own, the hosts its answer may redirect to, as `*.<host>` where `*` is one label: `{ "GET /v1/files/{file}": ["*.storage.boards.example"] }`. Connect's egress follows one such redirect itself, without the token. Any other redirect is refused.
+- `redirects`: for a GET route of its own, the hosts its answer may redirect to, as `*.<host>` where `*` is one label: `{ "GET /customers/{customer}/files/{file}": ["*.storage.acme-billing.test"] }`. Connect's egress follows one such redirect itself, without the token. Any other redirect is refused.
 - `handler`: the call, as `(args, api, call)`. It gets the arguments, already checked, and the vendor's API. It refuses a call by throwing a `ToolError` with a `code`, such as `new ToolError("This list is shared", { code: "access_denied" })` or `invalid` for an argument `v` can't check: thrown before the tool's write, the call failed and nothing was done. Anything else it throws fails a read, and leaves a write's outcome unknown.
 
 `readOnly` and `reach` are checked against the rules that class every tool by its name, its arguments and its routes' paths, and a connector that claims less than they find isn't built:
@@ -97,16 +114,30 @@ A connector of the release says how the catalog shows it with `catalog`: its `gr
 
   A draft reaches nobody until someone sends it, so `mail.createDraft` taking `to` is fine, unless an argument of its own offers to send it, however its schema writes the offer: `mode: ["draft", "send"]`, `mode: { const: "send" }`, or such values under `anyOf`, `oneOf`, `allOf`, a `$ref` or `items`. A write that only sorts mail or messages (`mail.label`) reaches whom the connector declares.
 
-- A tool named for what Grasp never does (deleting, sharing and permissions, forwarding and mail rules, settings, payments) is refused whatever it declares, and no route is a DELETE.
+- A tool named for what Grasp never does (deleting, sharing and permissions, forwarding and mail rules, settings, payments) is refused whatever it declares, and no route is a DELETE. The rules err towards refusing: payments include invoices, refunds, purchases, subscriptions and transfers, so Acme Billing's `GET /customers/{customer}/invoices` can make no tool, though it only reads.
 - Each route's path is read by the same words, its parameters left out, so a mild name can't hide what a route does. A path that names what Grasp never does refuses the tool ("a route's path names what Grasp never does": `POST /messages/{id}/trash`). A write whose path delivers reaches `others` ("a route's path delivers to people, so it reaches others": `POST /me/sendMail`), but for a draft's own route: `create_reply_draft` may write to `createReply`, never to `reply`. So does a write to a collection of what people say or are sent, whatever the tool is named, a draft too, as the vendor posts what it adds there to people: `issues.comments.create` on `POST /repos/{owner}/{repo}/issues/{number}/comments` declares `reach: "others"`, as do tools on `POST /chats/{chat}/messages`, `POST /messages/{message}/replies` and `POST /docs/{doc}/comments:batchCreate`. The path's last segment says what it writes to, past words for how or which version and verbs that add (`/comments/batch`, `/messages_v2`, `/comments/create`, `/api/comments.add`, `/messages/new`). A reaction is added to what someone said (`POST /chats/{chat}/messages/{message}/reactions`, `/api/reactions.add`), and so is a pin where the path names a chat (`POST /chats/{chat}/pins`). A route to one item of it edits what is there (`PATCH /messages/{message}`), a custom method that only reads reads it (`POST /messages:search`, `messages:batchGet`, but not `messages:getOrCreate`), and a collection of templates holds something else (`/emailTemplates`, `/saved-replies`). A read-only tool whose path changes or delivers is refused ("it is read-only, but a route's path says it changes or delivers something": `GET /api/chat.postMessage`).
+
+So each tool has one class, from `readOnly` and `reach`: a read of `own` or `company` is `read-own` or `read-company`, and a write `change-own` or `change-company`; `others` is `reach-others`; `conversations` is `read-others` for a read and `reach-others` for a write. An admin says for whom each class is on: nobody, everyone, or some teams. Until they change it, `read-own` and `change-own` are on for everyone and the others for nobody. The chat's agent can't call a tool of a class that is off for the person it acts for. A tool the rules refuse has the class `never`, which no admin can turn on. A call of a tool that changes something can be held for a person to confirm before it goes out. What they see then is the tool's `describe` (see [Confirmation](#confirmation)).
 
 Type every value the vendor gives a shape. A free-form `v.json()` in a connector, such as a vendor's custom fields, carries a comment on the line before it saying why, and the lint refuses one without.
 
-Each call loads the connector anew, so `tools` may give a tool as a getter, `get "deals.list"() { return tool({ ... }); }`, which runs only when that tool is called, listed or described to connect. A tool that carries an event is read as the connector loads, and a tool given as a plain `tool({ ... })` value is made then too. A connector generated from a vendor's OpenAPI spec gives every tool as a getter.
+Each call loads the connector anew, so `tools` may give a tool as a getter, `get "customers.contacts.list"() { return tool({ ... }); }`, which runs only when that tool is called, listed or described to connect. A tool that carries an event is read as the connector loads, and a tool given as a plain `tool({ ... })` value is made then too. A connector generated from a vendor's OpenAPI spec gives every tool as a getter.
+
+## The mirror rule
+
+A connector's tools of its own mirror the vendor's API, so two connectors for one API, written apart, have the same tools under the same names. Connect's build holds every connector of Grasp's release that has tools of its own, generated or written by hand, to this rule, and names each tool that breaks it and why. A connector that serves a vendor's MCP server isn't held to it: its tools keep the server's names.
+
+- **One tool per operation.** A tool is one route of the vendor's API, its primary route: its one write if it has one, or else the first read it declares. Its other routes are GETs: reads before its write, such as a check of whose a record is, or what its `find` reads.
+- **Named from its route.** The family is the route's literal segments, joined by dots, without the `base` and without a version segment such as `v1`: `GET /customers/{customer}/contacts` is the family `customers.contacts`. The action follows from the method and the route's shape: `list` for a GET on a collection that answers a page, `get` for a GET on one item (the path ends in a parameter), `create` for a POST on a collection, and `update` for a PATCH or a PUT on one item. So `PATCH /customers/{customer}/contacts/{contact}` is `customers.contacts.update`.
+- **Any other route takes the vendor's name.** Where the method and shape name no action, such as a PUT on a collection (`PUT /customers/{customer}/notes`), or the rule can't read the path, the action is the vendor's own name for the operation: `customers.notes.<its name>`. Use the vendor's name: without a spec or `operations.json`, the build checks only that it is no standard action. Where the vendor's names say the last literal of a POST's or a list's route is the operation, that literal is the action: where Acme Billing names `POST /customers/{customer}/contacts/merge` `contacts.merge`, its tool is `customers.contacts.merge`, and without its names, `customers.contacts.merge.create`.
+- **The vendor's names.** A generated connector takes them from its spec. One written by hand can keep them in `operations.json` beside its entry, which `node scripts/connector-operations.ts <connector entry> [<spec URL>...]` derives from the vendor's own documents, in Grasp's repository. It must name the route each tool is named from, and no other.
+- **The vendor's own words.** Arguments and answer fields keep the vendor's names, and a list answers `page(item)`, `{ items, next }`, whatever the vendor's envelope is.
+- **Narrowing, never reshaping.** A tool may take fewer arguments than the operation, fix some of their values, keep fewer fields of the answer, and read before it writes. It may not rename an argument or a field, or answer a shape of its own. Where the connector declares the vendor's spec, every route of every tool must be one of the spec's operations, and each tool is checked against its operation field by field: an argument or a field the spec doesn't have counts as renamed.
+- **No DELETE.** No route is a DELETE, and a tool named for what Grasp never does is refused whatever its route (see [Tools](#tools)).
 
 ## The API
 
-`api` sends a request to one of the tool's routes, as the route is declared: `api.get("/v1/boards/{board}/items", { path, query, body, returns })`, and `post`, `put`, `patch` and `head` the same way. It fills in each path parameter from `path` as one segment of the path, refusing before anything is sent a value connect's egress wouldn't send there, adds `query` (leaving out undefined and null values) and sends `body` as JSON. A route the tool doesn't declare is refused before anything is sent.
+`api` sends a request to one of the tool's routes, as the route is declared: `api.get("/customers/{customer}/contacts", { path, query, body, returns })`, and `post`, `put`, `patch` and `head` the same way. It fills in each path parameter from `path` as one segment of the path, refusing before anything is sent a value connect's egress wouldn't send there, adds `query` (leaving out undefined and null values) and sends `body` as JSON. A route the tool doesn't declare is refused before anything is sent.
 
 `returns` is optional. With it, the answer is checked against it and typed by it, and one that doesn't fit fails the call. Fields it doesn't name are left out, so a field the vendor adds never breaks a call: name only what the connector reads. Without it, the answer is `unknown`: the JSON, or the text when the answer isn't JSON. Either way, the tool's own `returns` checks what the handler makes of it.
 
@@ -132,59 +163,70 @@ A tool declares one or the other, or neither. `call.key` is the call's effect ke
 ```ts write-tools.ts
 import { tool, v } from "@grasp-os/sdk/connector";
 
-const Item = v.object({ id: v.string(), title: v.string(), done: v.boolean() });
+const Contact = v.object({
+  id: v.string(),
+  name: v.string(),
+  title: v.string(),
+});
 
-/** Marks an item done: sending it twice changes nothing. */
-export const finish = tool({
-  description: "Marks an item done",
+/** Sets a contact's title: sending it twice changes nothing. */
+export const update = tool({
+  description: "Sets the title of a customer's contact",
   readOnly: false,
   reach: "company",
-  resource: "board",
-  routes: ["PATCH /v1/boards/{board}/items/{item}"],
-  args: { board: v.string().segment(), item: v.string().segment() },
-  returns: Item,
+  resource: "customer",
+  routes: ["PATCH /customers/{customer}/contacts/{contact}"],
+  args: {
+    customer: v.string().segment(),
+    contact: v.string().segment(),
+    title: v.string(),
+  },
+  returns: Contact,
   repeatable: true,
-  handler: async ({ board, item }, api) =>
-    await api.patch("/v1/boards/{board}/items/{item}", {
-      path: { board, item },
-      body: { done: true },
-      returns: Item,
+  handler: async ({ customer, contact, title }, api) =>
+    await api.patch("/customers/{customer}/contacts/{contact}", {
+      path: { customer, contact },
+      body: { title },
+      returns: Contact,
     }),
 });
 
-/** Adds an item, tagged with the call's key, so connect can find it. */
-export const add = tool({
-  description: "Adds an item to a board",
+/** Adds a contact, tagged with the call's key, so connect can find it. */
+export const create = tool({
+  description: "Adds a contact to a customer",
   readOnly: false,
   reach: "company",
-  resource: "board",
-  routes: ["GET /v1/boards/{board}/items", "POST /v1/boards/{board}/items"],
-  args: { board: v.string().segment(), title: v.string().min(1) },
-  returns: Item,
-  handler: async ({ board, title }, api, call) =>
-    await api.post("/v1/boards/{board}/items", {
-      path: { board },
-      body: { title, tag: call.key },
-      returns: Item,
+  resource: "customer",
+  routes: [
+    "GET /customers/{customer}/contacts",
+    "POST /customers/{customer}/contacts",
+  ],
+  args: { customer: v.string().segment(), name: v.string().min(1) },
+  returns: Contact,
+  handler: async ({ customer, name }, api, call) =>
+    await api.post("/customers/{customer}/contacts", {
+      path: { customer },
+      body: { name, tag: call.key },
+      returns: Contact,
     }),
-  find: async ({ board }, api, call) => {
-    const { data } = await api.get("/v1/boards/{board}/items", {
-      path: { board },
+  find: async ({ customer }, api, call) => {
+    const { data } = await api.get("/customers/{customer}/contacts", {
+      path: { customer },
       query: { tag: call.key },
-      returns: v.object({ data: v.array(Item) }),
+      returns: v.object({ data: v.array(Contact) }),
     });
     return data[0] ?? null;
   },
 });
 ```
 
-Each goes into the connector's `tools` under its name, such as `"items.finish": finish`.
+Each goes into the connector's `tools` under the name its primary route gives it: `"customers.contacts.update": update` and `"customers.contacts.create": create`.
 
 ## What a call read and changed
 
 Connect records which of the vendor's records each read returned, by their IDs, from its answer: the `id` of each of its `items`, or else the answer's own `id`, or else nothing. An `id` is a string, or a number, recorded as its text. A handler never reports it, and a write reports nothing: what it answers is what it made or changed, not what it read.
 
-So a list answers `page(item)`, `{ items, next }`, with each item's `id` in it, as the build already requires of a tool named `list`. Where the vendor keeps its list elsewhere, such as under `data`, the handler maps it into `items`, as `items.list` above does. A read of one record answers the record itself, with its `id` at the top; one that answers the vendor's envelope instead (`{ success, data: { id } }`) records nothing.
+So a list answers `page(item)`, `{ items, next }`, with each item's `id` in it, as the build already requires of a tool named `list`. Where the vendor keeps its list elsewhere, such as under `data`, the handler maps it into `items`, as `customers.contacts.list` above does. A read of one record answers the record itself, with its `id` at the top; one that answers the vendor's envelope instead (`{ success, data: { id } }`) records nothing.
 
 A read that answers one item, such as a message or a page, says `answersItem: true`. Its answer's own `id` then names exactly that item, and one without it fails the call. Core may keep what such a tool reads of the person's own things as a source in the Brain. Where the vendor names an answer's ID otherwise (a Google spreadsheet's `spreadsheetId`), the tool says which string field of its answer it is with `idField: "spreadsheetId"`.
 
@@ -197,41 +239,44 @@ A write may say how a call reads to the person asked to confirm it: `describe`, 
 ```ts notes-tools.ts
 import { tool, v } from "@grasp-os/sdk/connector";
 
-/** Replaces an item's notes, unless someone changed them since. */
-export const writeNotes = tool({
-  description: "Replaces an item's notes",
+/** Replaces a note on a customer, unless someone changed it since. */
+export const updateNote = tool({
+  description: "Replaces a note on a customer",
   readOnly: false,
   reach: "company",
-  resource: "board",
-  routes: ["PUT /v1/boards/{board}/items/{item}/notes"],
+  resource: "customer",
+  routes: ["PUT /customers/{customer}/notes/{note}"],
   args: {
-    board: v.string().segment(),
-    item: v.string().segment(),
-    notes: v.string(),
+    customer: v.string().segment(),
+    note: v.string().segment(),
+    text: v.string(),
     etag: v.string(),
   },
   describe: {
-    title: "Replace an item's notes",
+    title: "Replace a note on a customer",
     fields: [
-      { label: "Item", arg: "item" },
-      { label: "Notes", arg: "notes" },
+      { label: "Customer", arg: "customer" },
+      { label: "Note", arg: "note" },
+      { label: "Text", arg: "text" },
       { label: "Version", arg: "etag" },
     ],
   },
   returns: v.object({ id: v.string(), etag: v.string() }),
-  handler: async ({ board, item, notes, etag }, api, call) => {
-    const answer = await api.put("/v1/boards/{board}/items/{item}/notes", {
-      path: { board, item },
+  handler: async ({ customer, note, text, etag }, api, call) => {
+    const answer = await api.put("/customers/{customer}/notes/{note}", {
+      path: { customer, note },
       headers: { "if-match": etag },
-      body: notes,
+      body: text,
       contentType: "text/markdown",
       returns: v.object({ etag: v.string(), previous: v.string() }),
     });
-    call.changed({ before: answer.previous, after: notes });
-    return { id: item, etag: answer.etag };
+    call.changed({ before: answer.previous, after: text });
+    return { id: note, etag: answer.etag };
   },
 });
 ```
+
+It is `customers.notes.update`: a PUT on one note.
 
 A write that makes something a person knows by its look says so in `describe.shows`: an email it sends, an event it puts in a calendar or a task it adds, and where its args hold each of its values, as the property names from the args down. A list on the way is read item by item, so a path can reach the address of each recipient; only addresses are read through lists, and a value the card shows one of (a subject, a time) is never in one. The card then shows the call as that thing, read from those values of the call's own args, whatever the vendor names them. What each value means, such as which is the subject or who is copied, is the declaration's to say, and the card trusts it: what the card guarantees is that every text of a property it shows is on the card. A path at which the args hold no text fails the build. Connect describes a held call only for a connector bundled in Grasp's release, by that release's own copy of its declaration, as it does `describe`.
 
@@ -281,6 +326,8 @@ export const sendMail = tool({
 });
 ```
 
+It is `me.sendMail` where the vendor's names say `sendMail` is the operation, and `me.sendMail.create` without them (see [The mirror rule](#the-mirror-rule)).
+
 ## Files
 
 A read that answers a file says `answersFile: true`. It takes an `as` arg of `"text"` or `"base64"` and answers `name`, `contentType`, `encoding` and `content`, as `contentAs(bytes, as)` makes the last two. A workflow may then keep the answer as a file of its run instead of passing the bytes on. `contentAs` refuses content past the read limit (`too_large`); `checkReadable(size)` refuses it by the size the vendor reports, before any of it is fetched. `fromBase64` reads base64 or base64url, as some vendors send content inside JSON, and `toBase64` writes it.
@@ -297,65 +344,78 @@ import {
   v,
 } from "@grasp-os/sdk/connector";
 
-/** Reads an item's file, which the vendor serves from its storage. */
-export const readFile = tool({
-  description: "Reads the file on an item",
+/** Reads a file on a customer, which the vendor serves from its storage. */
+export const getFile = tool({
+  description: "Reads a file on a customer",
   readOnly: true,
   reach: "company",
   answersFile: true,
-  routes: ["GET /v1/items/{item}/file"],
-  redirects: { "GET /v1/items/{item}/file": ["*.storage.boards.example"] },
-  args: { item: v.string().segment(), as: v.enum(["text", "base64"]) },
+  routes: ["GET /customers/{customer}/files/{file}"],
+  redirects: {
+    "GET /customers/{customer}/files/{file}": ["*.storage.acme-billing.test"],
+  },
+  args: {
+    customer: v.string().segment(),
+    file: v.string().segment(),
+    as: v.enum(["text", "base64"]),
+  },
   returns: v.object({
     name: v.string(),
     contentType: v.string(),
     encoding: v.enum(["text", "base64"]),
     content: v.string(),
   }),
-  handler: async ({ item, as }, api) => {
-    const bytes = await api.get("/v1/items/{item}/file", {
-      path: { item },
+  handler: async ({ customer, file, as }, api) => {
+    const bytes = await api.get("/customers/{customer}/files/{file}", {
+      path: { customer, file },
       as: "bytes",
     });
     return {
-      name: `${item}.bin`,
+      name: `${file}.bin`,
       contentType: "application/octet-stream",
       ...contentAs(bytes, as),
     };
   },
 });
 
-/** Puts one file on an item. */
-export const putFile = tool({
-  description: "Puts a file on an item",
+/** Puts one file on a customer, under the file's ID. */
+export const updateFile = tool({
+  description: "Puts a file on a customer",
   readOnly: false,
   reach: "company",
   takesFiles: true,
-  routes: ["PUT /v1/items/{item}/file"],
-  args: { item: v.string().segment(), attachments },
+  routes: ["PUT /customers/{customer}/files/{file}"],
+  args: {
+    customer: v.string().segment(),
+    file: v.string().segment(),
+    attachments,
+  },
   describe: {
-    title: "Put a file on an item",
+    title: "Put a file on a customer",
     fields: [
-      { label: "Item", arg: "item" },
-      { label: "File", arg: "attachments" },
+      { label: "Customer", arg: "customer" },
+      { label: "File", arg: "file" },
+      { label: "Content", arg: "attachments" },
     ],
   },
   returns: v.object({ id: v.string() }),
-  handler: async ({ item, attachments: named }, api, call) => {
-    const [file, ...more] = attachedFiles(named, call);
-    if (file === undefined || more.length > 0) {
+  handler: async ({ customer, file, attachments: named }, api, call) => {
+    const [attached, ...more] = attachedFiles(named, call);
+    if (attached === undefined || more.length > 0) {
       throw new ToolError("Put exactly one file", { code: "invalid" });
     }
-    return await api.put("/v1/items/{item}/file", {
-      path: { item },
-      query: { name: file.name },
-      body: file.bytes,
-      contentType: file.type,
+    return await api.put("/customers/{customer}/files/{file}", {
+      path: { customer, file },
+      query: { name: attached.name },
+      body: attached.bytes,
+      contentType: attached.type,
       returns: v.object({ id: v.string() }),
     });
   },
 });
 ```
+
+They are `customers.files.get` and `customers.files.update`: a GET and a PUT on one file.
 
 ## Standard formats
 
@@ -383,16 +443,16 @@ Connect runs the sign-in the connector declares, and keeps the token or key:
 ```ts oauth.ts
 import { auth } from "@grasp-os/sdk/connector";
 
-export const boardsSignIn = auth.oauth2({
-  authorizeUrl: "https://boards.example/oauth/authorize",
-  tokenUrl: "https://boards.example/oauth/token",
-  revokeUrl: "https://boards.example/oauth/revoke",
+export const billingSignIn = auth.oauth2({
+  authorizeUrl: "https://acme-billing.test/oauth/authorize",
+  tokenUrl: "https://acme-billing.test/oauth/token",
+  revokeUrl: "https://acme-billing.test/oauth/revoke",
   scopes: {
-    "items:read": "Read the items on boards",
-    "items:write": "Add and change items",
+    "contacts:read": "Read contacts",
+    "contacts:write": "Add and change contacts",
   },
   account: {
-    url: "https://api.boards.example/v1/me",
+    url: "https://api.acme-billing.test/v1/me",
     id: "/id",
     email: "/email",
   },
@@ -410,12 +470,13 @@ The credential goes only to the hosts the sign-in names in `hosts`. A request to
 ```ts hosts.ts
 import { auth } from "@grasp-os/sdk/connector";
 
-// The connector's hosts are api.boards.example and files.boards.example:
-// downloads from files.boards.example go without the key.
-export const boardsKey = auth.apiKey({
+// The connector's hosts are api.acme-billing.test and
+// files.acme-billing.test: downloads from files.acme-billing.test go
+// without the key.
+export const billingKey = auth.apiKey({
   header: "x-api-key",
-  hosts: ["api.boards.example"],
-  account: { url: "https://api.boards.example/v1/me", id: "/account/id" },
+  hosts: ["api.acme-billing.test"],
+  account: { url: "https://api.acme-billing.test/v1/me", id: "/account/id" },
 });
 ```
 
@@ -427,22 +488,22 @@ Before the connector's code reads an answer, connect drops its `Set-Cookie` and 
 
 A host that differs from one connection to the next is a template in `hosts`:
 
-- `{name}.<host>`: one DNS label in front of a fixed name, such as `{company}.boards.example`.
+- `{name}.<host>`: one DNS label in front of a fixed name, such as `{company}.acme-billing.test`.
 - `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` or `auth.login` only. Only an admin gives it: its connections are shared ones.
 
-Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.boards.example.invalid` for `{company}.boards.example` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
+Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.acme-billing.test.invalid` for `{company}.acme-billing.test` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
 
 ```ts company.ts
 import { auth } from "@grasp-os/sdk/connector";
 
-// The connector's hosts are ["{company}.boards.example"].
+// The connector's hosts are ["{company}.acme-billing.test"].
 export const companySignIn = auth.oauth2({
-  authorizeUrl: "https://boards.example/oauth/authorize",
-  tokenUrl: "https://boards.example/oauth/token",
-  scopes: { "items:read": "Read the items on boards" },
-  hostsFrom: { "{company}.boards.example": "/api_domain" },
+  authorizeUrl: "https://acme-billing.test/oauth/authorize",
+  tokenUrl: "https://acme-billing.test/oauth/token",
+  scopes: { "contacts:read": "Read contacts" },
+  hostsFrom: { "{company}.acme-billing.test": "/api_domain" },
   account: {
-    url: "https://{company}.boards.example/v1/me",
+    url: "https://{company}.acme-billing.test/v1/me",
     id: "/id",
     email: "/email",
   },
@@ -565,9 +626,31 @@ export default defineConnector({
 
 An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
 
+## Tools from an OpenAPI spec
+
+Where the vendor publishes an OpenAPI spec (3.x, or Swagger 2.0, as JSON or YAML), Grasp's generator makes one tool per operation from it, named by [the mirror rule](#the-mirror-rule). It runs in Grasp's repository, from its root:
+
+```sh
+node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
+  https://api.acme-billing.test/openapi.yaml --reach company
+```
+
+`--scheme` names the spec's security scheme to sign in with, where it offers several; without it, the generator prefers OAuth 2.0. `--reach` says whom the tools reach, `own`, `company` or `others`. No spec says, so it is `others` unless you say less, and the rules can still find more. The generator keeps the spec beside the connector as it was fetched (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts`, which exports:
+
+- `openapi`: the spec's URL, the SHA-256 of its text, and the `--scheme` it was given.
+- `hosts` and `base`: from the first server the spec names.
+- `signIn`: OAuth 2.0's authorization code, asking only for the scopes its tools need; a key in a header; or a bearer token, sent as a key in `authorization` after `Bearer `. A spec whose key goes in a query or a cookie gets no `signIn`, and the operations that need that key are skipped.
+- `tools`: one getter per operation. A GET or a HEAD reads only, unless the rules find a change in it. A generated tool declares no `resource`.
+
+The connector's entry passes these to `defineConnector` as they are, with `auth: auth.apiKey({ ...signIn, account })` or `auth.oauth2({ ...signIn, account })`, and adds what no spec says: its `name`, its `title`, the `account` lookup and its `events`. It adds no tools: with `openapi` declared, every route of every tool must be one of the spec's operations. Never edit `tools.gen.ts`: run the generator again, which replaces it.
+
+Connect's build holds such a connector to its spec. The spec beside its entry must hash to `openapi.sha256`, its `base` and one of its hosts must be the spec's, and each tool is checked against its operation field by field. So a changed spec means generating the tools again, and a review.
+
+The generator skips an operation it can't type or name, or one Grasp never runs (any DELETE, or payments), and prints each one it skipped with why. It drops an answer field it can't type, and a field with no fixed shape becomes `v.json()`. It refuses a whole spec that isn't valid OpenAPI, is larger than 16 MiB, has a reference it can't resolve or names no plain HTTPS server, and says why.
+
 ## Lists
 
-`page(Item)` is what a list answers, one page at a time: `{ items, next }`, where `next` is where the next page starts, or `null` after the last. `items.list` above takes the next page's start as its `cursor` argument.
+`page(Item)` is what a list answers, one page at a time: `{ items, next }`, where `next` is where the next page starts, or `null` after the last. `customers.contacts.list` above takes the next page's start as its `cursor` argument.
 
 ## Recorded answers
 
@@ -586,8 +669,16 @@ You write the cases; a recording run fills in each call:
   "personal": ["name", "email"],
   "secret": ["signing_secret"],
   "cases": [
-    { "tool": "items.list", "args": { "board": "b-1" }, "cursor": "cursor" },
-    { "tool": "items.list", "args": { "board": "gone" }, "error": "not_found" }
+    {
+      "tool": "customers.contacts.list",
+      "args": { "customer": "c-1" },
+      "cursor": "cursor"
+    },
+    {
+      "tool": "customers.contacts.list",
+      "args": { "customer": "gone" },
+      "error": "not_found"
+    }
   ]
 }
 ```
@@ -615,7 +706,7 @@ Record on an account of Grasp's own that holds only made-up data, never a client
 
 ```sh
 RECORD_MADE_UP_DATA=yes \
-RECORD_CONNECTOR=packages/connectors/boards/src/index.ts \
+RECORD_CONNECTOR=packages/connectors/acme-billing/src/index.ts \
 RECORD_CREDENTIAL=<the API key, an access token with the tools' scopes, or a login's fields as JSON> \
 vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 ```
@@ -626,13 +717,13 @@ The run makes each call through connect, as any call goes, and writes `fixtures.
 
 ## Events
 
-An event is what a workflow can start on, such as a deal won or an item added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Connect polls a release's connector's events, each poll in its own isolate as a tool call runs, and workflows' connector triggers start on them: each such trigger names one event of its connection, with the part of it the event's tool takes, if it takes one.
+An event is what a workflow can start on, such as a deal won or a contact added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Connect polls a release's connector's events, each poll in its own isolate as a tool call runs, and workflows' connector triggers start on them: each such trigger names one event of its connection, with the part of it the event's tool takes, if it takes one.
 
 `event` declares one event:
 
 - `description`: what happened, in a short English sentence, such as "A deal is won". A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
 - `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built. A trigger keeps the tool its event had when it was made: a release that gives the event another tool, or drops the event, leaves that trigger hearing nothing, and its row says it no longer listens until someone adds it again.
-- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one board holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
+- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one customer holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
 - `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
 
@@ -643,21 +734,21 @@ import { event, v } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 /**
- * A board never has this many items created in one instant, so a cursor
- * holds at most this many digests of 17 characters: some 1.7 KB.
+ * A customer never has this many contacts added in one instant, so a
+ * cursor holds at most this many digests of 17 characters: some 1.7 KB.
  */
 const limit = 100;
 
-const Items = v.object({
+const Contacts = v.object({
   data: v.array(
-    v.object({ id: v.string(), title: v.string(), created_at: v.string() })
+    v.object({ id: v.string(), name: v.string(), created_at: v.string() })
   ),
 });
-type Item = Infer<typeof Items>["data"][number];
+type Contact = Infer<typeof Contacts>["data"][number];
 
 /**
- * Where a poll goes on from: a time, and the digests of the items of that
- * time it passed on (`digestOf`).
+ * Where a poll goes on from: a time, and the digests of the contacts of
+ * that time it passed on (`digestOf`).
  */
 interface Position {
   since: string;
@@ -665,9 +756,10 @@ interface Position {
 }
 
 /**
- * An item's ID as the cursor keeps it: the first 8 bytes of its SHA-256,
- * in hex, whatever the ID's length. Two of the at most 100 items of one
- * instant share one with a chance below one in a thousand trillion.
+ * A contact's ID as the cursor keeps it: the first 8 bytes of its
+ * SHA-256, in hex, whatever the ID's length. Two of the at most 100
+ * contacts of one instant share one with a chance below one in a thousand
+ * trillion.
  */
 const digestOf = async (id: string): Promise<string> => {
   const bytes = await crypto.subtle.digest(
@@ -687,25 +779,25 @@ const positionOf = (cursor: string): Position => {
   return { since, seen };
 };
 
-/** A board's items created at `since` or later, oldest first. */
-const createdSince = async (api: Api, board: string, since: string) => {
-  const { data } = await api.get("/v1/boards/{board}/items", {
-    path: { board },
+/** A customer's contacts added at `since` or later, oldest first. */
+const createdSince = async (api: Api, customer: string, since: string) => {
+  const { data } = await api.get("/customers/{customer}/contacts", {
+    path: { customer },
     query: { created_since: since, sort: "created_at", limit },
-    returns: Items,
+    returns: Contacts,
   });
   return data;
 };
 
 /**
- * The items a poll at `position` hasn't passed on yet, and where it goes
+ * The contacts a poll at `position` hasn't passed on yet, and where it goes
  * on from after them. The vendor writes every time alike, so times
  * compare as text.
  */
-const past = async (position: Position, items: readonly Item[]) => {
+const past = async (position: Position, items: readonly Contact[]) => {
   const digests = await Promise.all(items.map(({ id }) => digestOf(id)));
   let { since, seen } = position;
-  const fresh: Item[] = [];
+  const fresh: Contact[] = [];
   for (const [index, item] of items.entries()) {
     const digest = digests[index] ?? "";
     if (item.created_at > since) {
@@ -720,36 +812,38 @@ const past = async (position: Position, items: readonly Item[]) => {
   return { fresh, position: { since, seen } };
 };
 
-/** An item added to a board, read through `items.list`. */
+/** A contact added to a customer, read through `customers.contacts.list`. */
 export const added = event({
-  description: "An item is added to a board",
-  action: "items.list",
-  args: { board: v.string().segment() },
-  payload: v.object({ id: v.string(), title: v.string() }),
+  description: "A contact is added to a customer",
+  action: "customers.contacts.list",
+  args: { customer: v.string().segment() },
+  payload: v.object({ id: v.string(), name: v.string() }),
   poll: async ({ cursor, args }, api) => {
     if (cursor === null) {
-      // From now: past the newest item and every other of its time.
+      // From now: past the newest contact and every other of its time.
       const {
         data: [newest],
-      } = await api.get("/v1/boards/{board}/items", {
-        path: { board: args.board },
+      } = await api.get("/customers/{customer}/contacts", {
+        path: { customer: args.customer },
         query: { sort: "-created_at", limit: 1 },
-        returns: Items,
+        returns: Contacts,
       });
       const start = newest?.created_at ?? "1970-01-01T00:00:00Z";
       const items =
-        newest === undefined ? [] : await createdSince(api, args.board, start);
+        newest === undefined
+          ? []
+          : await createdSince(api, args.customer, start);
       const { position } = await past({ since: start, seen: [] }, items);
       return { events: [], cursor: cursorOf(position), hasMore: false };
     }
     const from = positionOf(cursor);
-    const items = await createdSince(api, args.board, from.since);
+    const items = await createdSince(api, args.customer, from.since);
     const { fresh, position } = await past(from, items);
     return {
       events: fresh.map((item) => ({
         id: item.id,
         timestamp: item.created_at,
-        data: { id: item.id, title: item.title },
+        data: { id: item.id, name: item.name },
       })),
       cursor: cursorOf(position),
       hasMore: items.length === limit,
@@ -758,18 +852,18 @@ export const added = event({
 });
 ```
 
-It goes into the connector's `events` under its name, lowercase words such as `item.added`: `events: { "item.added": added }`.
+It goes into the connector's `events` under its name, lowercase words such as `contact.added`: `events: { "contact.added": added }`.
 
 ## Syncs
 
-A sync keeps the records of one kind in step with the vendor's, such as a board's items or a CRM's deals, a page at a time from a checkpoint. A connector declares it with `sync`, in its `events` beside its events, and serves it as it serves them: `events/list` lists it, marked as a sync (`_meta["grasp-os/sync"]: true`), and `events/poll` reads one page of it. Connect reads a sync a page at a time, as it polls an event, and tells apart what changed by each record's hash: a record it read before, unchanged, isn't passed on again. A page's changed records and deleted IDs are passed on together, and its next page is read only once they were taken. A workflow's trigger can't start on a sync yet.
+A sync keeps the records of one kind in step with the vendor's, such as a customer's contacts or a CRM's deals, a page at a time from a checkpoint. A connector declares it with `sync`, in its `events` beside its events, and serves it as it serves them: `events/list` lists it, marked as a sync (`_meta["grasp-os/sync"]: true`), and `events/poll` reads one page of it. Connect reads a sync a page at a time, as it polls an event, and tells apart what changed by each record's hash: a record it read before, unchanged, isn't passed on again. A page's changed records and deleted IDs are passed on together, and its next page is read only once they were taken. A workflow's trigger can't start on a sync yet.
 
 `sync` declares one sync:
 
 - `description`: what it keeps, for whoever reads the connector's manifest.
 - `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
-- `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{board}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has none, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's, isn't built.
-- `place`: which of the tool's resources it reads, such as a board, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one board holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.
+- `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{customer}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has none, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's, isn't built.
+- `place`: which of the tool's resources it reads, such as a customer, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one customer holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.
 - `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 512 characters.
 - `read`: one page, as `({ checkpoint, mode, args }, api)`. It answers `{ records, deleted, checkpoint, hasMore }`.
 
@@ -790,18 +884,21 @@ A page says one thing of each record. Of two records with one ID, the last is th
 import { sync, ToolError, v } from "@grasp-os/sdk/connector";
 import type { Api, Infer, SyncPage } from "@grasp-os/sdk/connector";
 
-const Item = v.object({ id: v.string(), title: v.string() });
+const Contact = v.object({ id: v.string(), name: v.string() });
 
-/** A page of a board's items, and the token of the next, if any. */
-const Items = v.object({ items: v.array(Item), next: v.string().nullable() });
+/** A page of a customer's contacts, and the token of the next, if any. */
+const Contacts = v.object({
+  items: v.array(Contact),
+  next: v.string().nullable(),
+});
 
 /**
- * A page of a board's changes since a token: each item changed, as it is
- * now, or null once it is gone; the token they go on from; and whether
+ * A page of a customer's changes since a token: each contact changed, as it
+ * is now, or null once it is gone; the token they go on from; and whether
  * more are waiting.
  */
 const Changes = v.object({
-  changes: v.array(v.object({ id: v.string(), item: Item.nullable() })),
+  changes: v.array(v.object({ id: v.string(), contact: Contact.nullable() })),
   token: v.string(),
   more: v.boolean(),
 });
@@ -835,12 +932,12 @@ const positionOf = (checkpoint: string): Position => {
   return checked.value;
 };
 
-/** A page of a board's listing, from where `position` left off. */
+/** A page of a customer's listing, from where `position` left off. */
 const listed = async (
   api: Api,
-  board: string,
+  customer: string,
   position: Position | null
-): Promise<SyncPage<typeof Item>> => {
+): Promise<SyncPage<typeof Contact>> => {
   // A checkpoint of changes, read as a listing's: the caller asked wrong.
   if (position !== null && !("listing" in position)) {
     throw new Error("Not a listing's checkpoint");
@@ -849,15 +946,15 @@ const listed = async (
   const token =
     position?.listing.token ??
     (
-      await api.get("/v1/boards/{board}/changes/latest", {
-        path: { board },
+      await api.get("/customers/{customer}/changes/latest", {
+        path: { customer },
         returns: v.object({ token: v.string() }),
       })
     ).token;
-  const { items, next } = await api.get("/v1/boards/{board}/items", {
-    path: { board },
+  const { items, next } = await api.get("/customers/{customer}/contacts", {
+    path: { customer },
     query: { page: position?.listing.page },
-    returns: Items,
+    returns: Contacts,
   });
   return {
     records: items,
@@ -868,32 +965,36 @@ const listed = async (
   };
 };
 
-/** A page of a board's changes since `token`. */
+/** A page of a customer's changes since `token`. */
 const changed = async (
   api: Api,
-  board: string,
+  customer: string,
   token: string
-): Promise<SyncPage<typeof Item>> => {
+): Promise<SyncPage<typeof Contact>> => {
   try {
-    const page = await api.get("/v1/boards/{board}/changes", {
-      path: { board },
+    const page = await api.get("/customers/{customer}/changes", {
+      path: { customer },
       query: { token },
       returns: Changes,
     });
-    // One item per ID, as it last stood: changed and then gone is gone.
-    const latest = new Map(page.changes.map(({ id, item }) => [id, item]));
+    // One contact per ID, as it last stood: changed and then gone is gone.
+    const latest = new Map(
+      page.changes.map(({ id, contact }) => [id, contact])
+    );
     return {
-      records: [...latest.values()].flatMap((item) =>
-        item === null ? [] : [item]
+      records: [...latest.values()].flatMap((contact) =>
+        contact === null ? [] : [contact]
       ),
-      deleted: [...latest].flatMap(([id, item]) => (item === null ? [id] : [])),
+      deleted: [...latest].flatMap(([id, contact]) =>
+        contact === null ? [id] : []
+      ),
       checkpoint: JSON.stringify({ changes: page.token }),
       hasMore: page.more,
     };
   } catch (error) {
     // The vendor answers `resyncRequired` for a token too old to read.
     if (error instanceof ToolError && error.reason === "resyncRequired") {
-      throw new ToolError("The board's changes from there are gone", {
+      throw new ToolError("The customer's changes from there are gone", {
         code: "restart",
       });
     }
@@ -902,18 +1003,19 @@ const changed = async (
 };
 
 /**
- * A board's items, read through `items.list`, held to its `board`, and
- * through the board's change feed, which `items.list` doesn't read.
+ * A customer's contacts, read through `customers.contacts.list`, held to
+ * its `customer`, and through the customer's change feed, which
+ * `customers.contacts.list` doesn't read.
  */
-export const items = sync({
-  description: "A board's items",
-  action: "items.list",
+export const contacts = sync({
+  description: "A customer's contacts",
+  action: "customers.contacts.list",
   place: v.string().segment(),
   routes: [
-    "GET /v1/boards/{board}/changes/latest",
-    "GET /v1/boards/{board}/changes",
+    "GET /customers/{customer}/changes/latest",
+    "GET /customers/{customer}/changes",
   ],
-  record: Item,
+  record: Contact,
   read: async ({ checkpoint, mode, args }, api) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
@@ -927,4 +1029,13 @@ export const items = sync({
 });
 ```
 
-It goes into the connector's `events` under its name, beside its events: `events: { "item.added": added, items }`.
+It goes into the connector's `events` under its name, beside its events: `events: { "contact.added": added, contacts }`.
+
+## Using a connector
+
+A connector's tools are used through a connection: someone connects an account at the vendor, and Apps, workflows and the chat's agent call the tools through it. An App or a workflow needs a permission for the tools it calls, which an admin grants. The chat's agent may call only the tools whose class is on for the person it acts for.
+
+- **From an App.** The App declares a connection permission in `grasp.config.ts` with the contract and the actions it needs: `permission.connection("billing", { contract: "acme-billing.customers.contacts@1", actions: ["list"] })`. Its actions then call the tool as `await ctx.connections.billing.list({ ... })`. The contract is one the release's connectors serve. See [Server functions](/guides/server-functions).
+- **From a workflow.** A `call` step names the connection's alias and the tool by its whole name, such as `"action": "customers.contacts.list"`, and the workflow's `connections` permission lists it. Each run of a step goes out with the same `call.key`, so a tool that keeps the key, or finds its effect, changes something only once (see [Writes that can be recovered](#writes-that-can-be-recovered)). See [Workflows](/guides/workflows).
+- **As a workflow's trigger.** A workflow's builder adds a connection's event on its Triggers tab: a connection, then one of the events its connector declares. It starts nothing until an admin grants the trigger its start, and it hears nothing until one grants it the read of the event's tool on that connection (see [Events](#events)).
+- **From a chat.** The chat's agent finds a connection's tools by searching them, and calls one by its connection and action. See [Server functions](/guides/server-functions).

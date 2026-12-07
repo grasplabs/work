@@ -74,6 +74,8 @@ export default defineProject({
     },
   },
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     // Its tests, in workerd; build.test.ts is Node's (the root's `scripts`).
     include: ["test/**/*.test.ts"],
     // Builds the connectors the tests load, once per run.

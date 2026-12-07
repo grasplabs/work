@@ -14,6 +14,8 @@ import {
 } from "./manifest-lib.ts";
 import {
   connectionModules,
+  eagerlyImported,
+  firstSessionModules,
   pageStartupFiles,
   startupModules,
   staticFileModules,
@@ -229,6 +231,141 @@ describe("what core imports as it starts", () => {
     );
   });
 
+  it("for a signed-in connection's first round, is what opening it needs and the modules holding its session and the onboarding area, followed through, never another area or what the onboarding imports only where it is used", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    const sizes = new Map<string, number>();
+    const write = (name: string, source: string): void => {
+      writeFileSync(path.join(bundle, name), source);
+      sizes.set(name, Buffer.byteLength(source));
+    };
+    const map = (name: string, source: string): void => {
+      writeFileSync(
+        path.join(bundle, `${name}.map`),
+        JSON.stringify({
+          version: 3,
+          sources: [source],
+          sourcesContent: [""],
+          mappings: "",
+        })
+      );
+    };
+    write(
+      "index.js",
+      'export default { fetch: async (request) => (await import("./chunk-E.js")).handle(request) };\n'
+    );
+    write(
+      "chunk-E.js",
+      'export const handle = async () => (await import("./chunk-R.js")).open(await import("./chunk-I.js"));\n'
+    );
+    write(
+      "chunk-R.js",
+      'export const open = async () => (await import("./chunk-S.js")).session;\n'
+    );
+    map("chunk-R.js", "../../apps/core/src/rpc.ts");
+    write("chunk-I.js", "export const i = 2;\n");
+    map("chunk-I.js", "../../apps/core/src/isolate-start.ts");
+    write(
+      "chunk-S.js",
+      [
+        'import { g } from "./chunk-G.js";',
+        "export const session = {",
+        '  onboarding: async () => (await import("./chunk-O.js")).o + g,',
+        '  apps: async () => (await import("./chunk-A.js")).a,',
+        "};",
+        "",
+      ].join("\n")
+    );
+    map("chunk-S.js", "../../apps/core/src/session-rpc.ts");
+    write("chunk-G.js", "export const g = 3;\n");
+    write(
+      "chunk-O.js",
+      'import { k } from "./chunk-K.js";\nexport const o = async () => (await import("./chunk-D.js")).d + k;\n'
+    );
+    map("chunk-O.js", "../../apps/core/src/onboarding/rpc.ts");
+    write("chunk-K.js", "export const k = 4;\n");
+    write("chunk-A.js", `export const a = "${"a".repeat(1000)}";\n`);
+    write("chunk-D.js", `export const d = "${"d".repeat(1000)}";\n`);
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    expect(
+      firstSessionModules(await verifyRelease(out), "core").toSorted((x, y) =>
+        x.name.localeCompare(y.name)
+      )
+    ).toStrictEqual(
+      [
+        "chunk-E.js",
+        "chunk-G.js",
+        "chunk-I.js",
+        "chunk-K.js",
+        "chunk-O.js",
+        "chunk-R.js",
+        "chunk-S.js",
+        "index.js",
+      ].map((name) => ({ name, size: sizes.get(name) }))
+    );
+  });
+
+  it("fails when no module holds a signed-in session's code, rather than count less", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      'export default { fetch: async () => (await import("./chunk-R.js")).r };\n'
+    );
+    writeFileSync(path.join(bundle, "chunk-R.js"), "export const r = 1;\n");
+    for (const [name, source] of [
+      ["chunk-R.js", "../../apps/core/src/rpc.ts"],
+      ["index.js", "../../apps/core/src/isolate-start.ts"],
+    ] as const) {
+      writeFileSync(
+        path.join(bundle, `${name}.map`),
+        JSON.stringify({
+          version: 3,
+          sources: [source],
+          sourcesContent: [""],
+          mappings: "",
+        })
+      );
+    }
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => firstSessionModules(release, "core")).toThrow(
+      "no module of core's holds apps/core/src/session-rpc.ts"
+    );
+  });
+
   it("fails when no module holds the connection's code, rather than count less", async () => {
     const bundle = path.join(dir, "bundle");
     mkdirSync(bundle);
@@ -331,6 +468,52 @@ describe("what core imports as it starts", () => {
     const release = await verifyRelease(out);
     expect(() => startupModules(release, "core")).toThrow(
       "chunk-A.js imports chunk-GONE.js, which core doesn't ship"
+    );
+  });
+});
+
+/** What `source`, a module of areas, imports eagerly that it loads lazily. */
+const eagerIn = (source: string): string[] =>
+  eagerlyImported("areas.ts", source).toSorted();
+
+describe("what a module loads at its first use", () => {
+  it("is never also what it imports as it is evaluated, but for its types", () => {
+    expect({
+      types: eagerIn(
+        'import type { A } from "./a.ts";\nexport const a = async () => (await import("./a.ts")).A;\n'
+      ),
+      value: eagerIn(
+        'import { A } from "./a.ts";\nexport const a = async () => (await import("./a.ts")).A;\n'
+      ),
+      mixed: eagerIn(
+        'import { type A, B } from "./a.ts";\nexport const a = async () => (await import("./a.ts")).A + B;\n'
+      ),
+      bare: eagerIn(
+        'import "./b.ts";\nexport const b = async () => await import("./b.ts");\n'
+      ),
+      other: eagerIn(
+        'import { C } from "./c.ts";\nexport const a = async () => (await import("./a.ts")).A + C;\n'
+      ),
+      reexported: eagerIn(
+        'export { A } from "./a.ts";\nexport * from "./b.ts";\nexport * as C from "./c.ts";\nexport const all = async () => [await import("./a.ts"), await import("./b.ts"), await import("./c.ts")];\n'
+      ),
+      reexportedTypes: eagerIn(
+        'export type { A } from "./a.ts";\nexport const a = async () => await import("./a.ts");\n'
+      ),
+    }).toStrictEqual({
+      types: [],
+      value: ["./a.ts"],
+      mixed: ["./a.ts"],
+      bare: ["./b.ts"],
+      other: [],
+      reexported: ["./a.ts", "./b.ts", "./c.ts"],
+      reexportedTypes: [],
+    });
+  });
+
+  it("fails on a module that doesn't parse, rather than find nothing in it", () => {
+    expect(() => eagerlyImported("areas.ts", "export const = ;")).toThrow(
+      "areas.ts doesn't parse"
     );
   });
 });

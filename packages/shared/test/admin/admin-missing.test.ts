@@ -128,8 +128,8 @@ describe("what a piece of work still lacks", () => {
   it("names the parts around the steps nobody gave", () => {
     const none = { text: "", people: 0 };
     expect(
-      missingOf(record({ starts: none, right: none, next: none })).map(
-        (each) => (each.kind === "around" ? each.which : each.kind)
+      missingOf(record({ starts: none, right: none, next: none })).map((each) =>
+        each.kind === "around" ? each.which : each.kind
       )
     ).toStrictEqual(["starts", "right", "next"]);
   });

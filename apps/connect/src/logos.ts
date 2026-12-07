@@ -254,9 +254,9 @@ export const catalogLogo = async (
     const logoSource = listed.find(({ entry }) => entry.id === id)?.logoSource;
     return logoSource === undefined ? null : await cachedLogo(logoSource);
   } catch (error) {
-    if (
-      !(error instanceof ComposioError || error instanceof LogoUnavailableError)
-    ) {
+    if (!(
+      error instanceof ComposioError || error instanceof LogoUnavailableError
+    )) {
       throw error;
     }
     log.warn("catalog.logo_unavailable", errorFields(error));

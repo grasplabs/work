@@ -448,9 +448,14 @@ describe("sessions end", () => {
     const reads = { sessions: 0 };
     const counted = { ...env, DB: countingSessionReads(env.DB, reads) };
     const session = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
+    const { userId } = await whoami(session);
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const { core } = await openRpc(session, { coreEnv: counted });
+      // Its socket to the person's object open first: opening it drops
+      // the reading (a telling may have come before it), which counted
+      // mid-burst would be a read of its own.
+      await untilConnected(userId, 1);
       // The upgrade reads the cookie to decide what the connection gets.
       const opening = reads.sessions;
       using api = core.authenticate();
