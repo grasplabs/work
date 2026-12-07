@@ -5,12 +5,7 @@ import type { FrameLocator, Page } from "@playwright/test";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
 import { test } from "./csp.ts";
-import {
-  fileViewFiles,
-  linksFiles,
-  notesAppFiles,
-  unaskedDownloadFiles,
-} from "./notes-app.ts";
+import { fileViewFiles, linksFiles, notesAppFiles } from "./notes-app.ts";
 import {
   apiOf,
   endSession,
@@ -345,24 +340,6 @@ test("a person attaches a file to a note, previews and downloads it, and removes
   await expect(
     attachments.getByRole("status", { name: "Attaching" })
   ).toHaveText("Removed photo.png.");
-});
-
-test("a page can't download a file nobody clicked for", async ({ pageOf }) => {
-  const { builder } = peopleIn("notesApp");
-  const app = await notesApp(builder, undefined, unaskedDownloadFiles());
-  const page = await pageOf(builder);
-  await page.goto(`/apps/${app}/full`);
-  const appPage = page.frameLocator('iframe[title="App"]');
-  // A while after opening, with no act of the person's in the frame:
-  // refused in the frame, before anything is asked.
-  await expect(
-    appPage.getByRole("status", { name: "Unasked download" })
-  ).toHaveText("file.gesture_required", { timeout: 20_000 });
-  // After a click it goes on to core, which knows no such file.
-  await appPage.getByRole("button", { name: "Download" }).click();
-  await expect(
-    appPage.getByRole("status", { name: "Asked download", exact: true })
-  ).toHaveText("file.not_found");
 });
 
 /** Opens the file view page of `app`, its heading shown. */

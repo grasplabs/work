@@ -396,49 +396,6 @@ export const noteFields = {
     "src/routes/index.tsx": appPage,
   });
 
-const unaskedPage = `import { createFileRoute } from "@tanstack/react-router";
-import { GraspError, useClient } from "@grasp-os/sdk/react";
-import { Button } from "@grasp-os/app-kit/components/button";
-import { useEffect, useState } from "react";
-import { permissions } from "@server/_generated/api";
-
-/** A file nobody may read: what is downloaded matters less than whether. */
-const someFile = { id: "00000000-0000-4000-8000-000000000000" };
-
-/**
- * A page that downloads a file a while after it opens, without anyone
- * asking, and again on a click.
- */
-const Notes = () => {
-  const client = useClient();
-  const [unasked, setUnasked] = useState("waiting");
-  const [asked, setAsked] = useState("waiting");
-  const download = async (onOutcome: (outcome: string) => void) => {
-    try {
-      await client.files.download(permissions.files, someFile);
-      onOutcome("downloaded");
-    } catch (error) {
-      onOutcome(error instanceof GraspError ? error.code : "failed");
-    }
-  };
-  useEffect(() => {
-    // Later than any activation the page itself had (a navigation the
-    // browser started counts as one, for a few seconds) can last.
-    const timer = setTimeout(() => void download(setUnasked), 6000);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <main className="flex flex-col gap-3 p-6">
-      <h1 className="text-2xl font-semibold">Unasked</h1>
-      <output aria-label="Unasked download">{unasked}</output>
-      <Button onClick={() => void download(setAsked)}>Download</Button>
-      <output aria-label="Asked download">{asked}</output>
-    </main>
-  );
-};
-export const Route = createFileRoute("/")({ component: Notes });
-`;
-
 const fileViewPage = `import { createFileRoute } from "@tanstack/react-router";
 import { useClient, useFile, useUpload } from "@grasp-os/sdk/react";
 import type { FileRef } from "@grasp-os/sdk/react";
@@ -754,13 +711,4 @@ const Forge = () => {
 };
 export const Route = createFileRoute("/forges/$n")({ component: Forge });
 `,
-  });
-
-/**
- * The Notes App with a page that downloads unasked, for what a download
- * needs: a click.
- */
-export const unaskedDownloadFiles = (): TestApp =>
-  withFiles(notesAppFiles(), {
-    "src/routes/index.tsx": unaskedPage,
   });

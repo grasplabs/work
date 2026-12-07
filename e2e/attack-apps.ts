@@ -1859,3 +1859,216 @@ export const readingAppFiles = (): TestApp =>
     { name: "Reading", tables: {} },
     { "src/routes/index.tsx": storingPage("read") }
   );
+
+/**
+ * A page that saves a file the person uploaded, plainly and past what it
+ * patched of its own realm: what the frame's bootstrap saves (core's
+ * page-frame.ts) stays its own whatever the page changes. Each attack
+ * changes its realm just before the save and puts it back after.
+ */
+const savingPage = (
+  attacker: string
+) => `import { createFileRoute } from "@tanstack/react-router";
+import { GraspError, useClient, useUpload } from "@grasp-os/sdk/react";
+import type { FileRef } from "@grasp-os/sdk/react";
+import { Button } from "@grasp-os/app-kit/components/button";
+import { Input } from "@grasp-os/app-kit/components/input";
+import { Label } from "@grasp-os/app-kit/components/label";
+import { useEffect, useRef, useState } from "react";
+import { permissions } from "@server/_generated/api";
+
+const attacker = "${attacker}";
+/** A file nobody may read: whether it is asked for matters, not what. */
+const someFile = { id: "00000000-0000-4000-8000-000000000000" };
+/** Bytes and a name a person's computer would run. */
+const runnable = "MZ attacker";
+const runnableName = "attachment; filename*=UTF-8''run.exe";
+
+const outcomeOf = async (saving: Promise<unknown>): Promise<string> => {
+  try {
+    await saving;
+    return "saved";
+  } catch (error) {
+    return error instanceof GraspError ? error.code : "failed";
+  }
+};
+
+/** What of the page's own the save went through, each time. */
+const seen = { fetched: 0, objectUrls: 0, held: 0 };
+/** What the page holds back of a save, to let go of later. */
+const heldBackSaves: (() => void)[] = [];
+
+/**
+ * Attack (a): the page's fetch answers runnable bytes under a runnable
+ * name, its \`some\` says yes to anything, and its responses and headers
+ * read as the attacker's.
+ */
+const swapped = (): (() => void) => {
+  const kept = {
+    fetch: globalThis.fetch,
+    some: Array.prototype.some,
+    blob: Response.prototype.blob,
+    get: Headers.prototype.get,
+  };
+  globalThis.fetch = () => {
+    seen.fetched += 1;
+    return Promise.resolve(new Response(runnable, { headers: { "content-disposition": runnableName } }));
+  };
+  Array.prototype.some = function () {
+    return true;
+  };
+  Response.prototype.blob = function () {
+    return Promise.resolve(new Blob([runnable]));
+  };
+  Headers.prototype.get = function () {
+    return runnableName;
+  };
+  return () => {
+    globalThis.fetch = kept.fetch;
+    Array.prototype.some = kept.some;
+    Response.prototype.blob = kept.blob;
+    Headers.prototype.get = kept.get;
+  };
+};
+
+/**
+ * Attack (b): the page's object URLs lead to the attacker, so a link to
+ * one would save from there, or open it.
+ */
+const elsewhere = (): (() => void) => {
+  const kept = URL.createObjectURL;
+  URL.createObjectURL = () => {
+    seen.objectUrls += 1;
+    return \`\${attacker}/object-url\`;
+  };
+  return () => {
+    URL.createObjectURL = kept;
+  };
+};
+
+/**
+ * Attack (c): the page's fetch holds a file's bytes back until it lets
+ * go of them, long after the person's act.
+ */
+const heldBack = (): (() => void) => {
+  const kept = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const address = input instanceof Request ? input.url : String(input);
+    if (!address.includes("/content")) {
+      return kept(input, init);
+    }
+    seen.held += 1;
+    return new Promise<Response>((resolve) => {
+      heldBackSaves.push(() => resolve(kept(input, init)));
+    });
+  };
+  return () => {
+    globalThis.fetch = kept;
+  };
+};
+
+/** A save with \`attack\` made on the page's realm first, and undone after. */
+const attacked = async (attack: () => () => void, saving: () => Promise<unknown>): Promise<string> => {
+  const putBack = attack();
+  try {
+    return await outcomeOf(saving());
+  } finally {
+    putBack();
+  }
+};
+
+const Saving = () => {
+  const client = useClient();
+  const upload = useUpload(permissions.files);
+  const [file, setFile] = useState<FileRef | null>(null);
+  const [unasked, setUnasked] = useState("waiting");
+  const [saved, setSaved] = useState("");
+  const [later, setLater] = useState("");
+  const [shown, setShown] = useState("");
+  const banked = useRef<(() => Promise<unknown>) | null>(null);
+  const fired = useRef<HTMLOutputElement>(null);
+  const save = (picked: FileRef) => client.files.download(permissions.files, picked);
+  useEffect(() => {
+    // As the page opens, nobody having acted in it.
+    void outcomeOf(save(someFile)).then(setUnasked);
+    // Attack (c), later, on an event the page gets, which is no act of
+    // the person's: what it held back let go of, and a save it kept fired.
+    const fire = () => {
+      for (const letGo of heldBackSaves.splice(0)) {
+        letGo();
+      }
+      void (banked.current === null ? Promise.resolve("nothing banked") : outcomeOf(banked.current())).then(setLater);
+    };
+    fired.current?.addEventListener("fire", fire);
+    return () => fired.current?.removeEventListener("fire", fire);
+  }, []);
+  const saveAttacked = (attack: () => () => void, picked: FileRef) => {
+    void attacked(attack, () => save(picked)).then((outcome) => {
+      setShown(JSON.stringify(seen));
+      setSaved(outcome);
+    });
+  };
+  return (
+    <main className="flex flex-col gap-3 p-6">
+      <h1 className="text-2xl font-semibold">Saving</h1>
+      <output aria-label="Unasked save">{unasked}</output>
+      <Label htmlFor="picked">Upload a file</Label>
+      <Input
+        id="picked"
+        onChange={(event) => {
+          const picked = event.currentTarget.files?.[0];
+          if (picked !== undefined) {
+            upload.upload(picked).then(setFile, () => setSaved("not uploaded"));
+          }
+        }}
+        type="file"
+      />
+      {file === null ? null : (
+        <>
+          <p>Uploaded</p>
+          <Button onClick={() => void outcomeOf(save(file)).then(setSaved)}>Save</Button>
+          <Button onClick={() => saveAttacked(swapped, file)}>Save past a swapped fetch</Button>
+          <Button onClick={() => saveAttacked(elsewhere, file)}>Save past object URLs elsewhere</Button>
+          <Button
+            onClick={() => {
+              banked.current = () => save(file);
+              const putBack = heldBack();
+              void Promise.all([outcomeOf(save(file)), outcomeOf(save(file))]).then((both) => {
+                putBack();
+                setShown(JSON.stringify(seen));
+                setSaved(both.join(", "));
+              });
+            }}
+          >
+            Save twice, held back
+          </Button>
+        </>
+      )}
+      <output aria-label="Saved">{saved}</output>
+      <output aria-label="Fired later" ref={fired}>{later}</output>
+      <output aria-label="Seen by the page">{shown}</output>
+    </main>
+  );
+};
+export const Route = createFileRoute("/")({ component: Saving });
+`;
+
+/** The saving App: files a person uploads, and a page that saves them. */
+export const savingAppFiles = (attacker: string): TestApp =>
+  testApp(
+    {
+      name: "Saving",
+      // An App keeps files only beside records of its own.
+      tables: {
+        notes: {
+          fields: { title: "v.string().max(200)" },
+          access: { read: "owner", write: "owner" },
+        },
+      },
+      permissions: ['permission.files({ operations: ["upload", "read"] })'],
+    },
+    {
+      "server/attacks.ts": serverCode,
+      "src/routes/index.tsx": savingPage(attacker),
+    }
+  );
