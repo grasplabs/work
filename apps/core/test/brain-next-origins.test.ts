@@ -136,31 +136,31 @@ const failNextBucketPut = async (): Promise<void> => {
   });
 };
 
+/**
+ * A run of a builder's that ended, its result handed to the Brain. For
+ * a team of the builder alone, so it is in the shared store, whose
+ * erasure the clock's ticks finish here (a person's own store does its
+ * own work: brain-next-personal.test.ts); retention erases a run's
+ * source in the shared store whatever its readers.
+ */
+const runInBrain = async () => {
+  const builder = await signedIn("builder");
+  const { id } = await publishedWorkflow(builder, greetingTasks());
+  const runId = await startedBy(builder, id, { who: "the guest" });
+  await endedRun(builder, id, runId);
+  const mark = newMark();
+  const source = runSource(runId);
+  const readers = await soleReadersOf(builder.userId);
+  await handOver(source, markedText(mark), readers);
+  return { reader: readerOf(builder.userId, readers), readers, mark, source };
+};
+
+/** The run retention's sweep, as of 31 days on. */
+const sweep = async () => {
+  await sweepRunDetails(env, new Date(Date.now() + 31 * day));
+};
+
 describe("a run past its retention", { timeout: 120_000 }, () => {
-  /**
-   * A run of a builder's that ended, its result handed to the Brain. For
-   * a team of the builder alone, so it is in the shared store, whose
-   * erasure the clock's ticks finish here (a person's own store does its
-   * own work: brain-next-personal.test.ts); retention erases a run's
-   * source in the shared store whatever its readers.
-   */
-  const runInBrain = async () => {
-    const builder = await signedIn("builder");
-    const { id } = await publishedWorkflow(builder, greetingTasks());
-    const runId = await startedBy(builder, id, { who: "the guest" });
-    await endedRun(builder, id, runId);
-    const mark = newMark();
-    const source = runSource(runId);
-    const readers = await soleReadersOf(builder.userId);
-    await handOver(source, markedText(mark), readers);
-    return { reader: readerOf(builder.userId, readers), readers, mark, source };
-  };
-
-  /** The run retention's sweep, as of 31 days on. */
-  const sweep = async () => {
-    await sweepRunDetails(env, new Date(Date.now() + 31 * day));
-  };
-
   it("erases what the Brain took in of it with its details, and a late hand-over is refused", async () => {
     const { reader, readers, mark, source } = await runInBrain();
     const before = await recalled(reader, mark);

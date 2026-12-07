@@ -32,8 +32,8 @@ import { appHost } from "./durable-objects.ts";
 // member removed from the organization or given a lower role, members.ts)
 // and those that can take an App's data from code (its data classified
 // sensitive again, data-policy-rpc.ts; its release revoked,
-// release-retention.ts) or from people it is shared with (a grant
-// widening what it may have read, permissions.ts; a shared connection's
+// release-retention.ts) or from people it is shared with (what widens
+// what it may have read, data-policy.ts `reachWidened`; a shared connection's
 // audience narrowed or gone, connection-audiences.ts, shared-reads.ts), for
 // everyone of the App,
 // keep a revocation for each App they reached in their own batch

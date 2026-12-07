@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { voiceBudgets } from "../src/onboarding/speech.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { storedKeyOf } from "../src/speech-cache.ts";
 import { secondsPerCharacter } from "./ai-providers-fake.ts";

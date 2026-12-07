@@ -32,7 +32,7 @@ import { errorResponse } from "./errors.ts";
 import { membersOf } from "./members.ts";
 import { gateView } from "./onboarding/gate.ts";
 import { closesOn, talkingMs } from "./onboarding/rules.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { AdminInterviewFacts } from "./onboarding/store.ts";
 import { readOrganization } from "./organization.ts";
 import { staffAccessOn } from "./staff-access.ts";

@@ -483,10 +483,10 @@ describe("Cap'n Web RPC", () => {
       });
       // Asked for, as a page awaits it, so core sends its answer once it
       // has one; the session ends before it does.
-      const following = page.follow().then(
-        () => "answered",
-        () => "ended"
-      );
+      const following = page
+        .follow()
+        .then(() => "answered")
+        .catch(() => "ended");
       // Answered after the page asked for the follow's answer: core is
       // waiting on it.
       await expect(page.ping()).resolves.toBe("pong");

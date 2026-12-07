@@ -2,7 +2,6 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { callGate } from "./call-gate.ts";
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
@@ -10,15 +9,13 @@ import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
 import { goTo } from "./tabs-nav.ts";
 
-// A builder writes an independent workflow's definition in the editor:
-// core checks each save against grasp-workflow/2 and says what to fix at
-// its JSON Pointer, only a draft that passes is published to the team
-// (Publish, in its bar, as an App's), and of two people saving the
-// same draft, the second is told and keeps their text. The workflow opens
-// on its page, whose Workshop opens its Steps: the Flow, drawn from the
-// draft every builder shares; a step is changed there too, and the JSON is
-// behind it, in its Settings' Definition. A run opens on a page of its
-// own. Its History rolls back to a version. Making one with Grasp's chat is
+// An independent workflow its builder publishes, runs, pauses and rolls
+// back. Its definition is written into its draft as Grasp's chat writes
+// it (here over the RPC, as a test sets up; people don't edit it by
+// hand). The workflow opens on its page, whose Workshop opens its Steps:
+// the Flow, drawn from the draft every builder shares, read only. Publish, in its
+// bar, makes the draft the team's. A run opens on a page of its own. Its
+// History rolls back to a version. Making one with Grasp's chat is
 // workflow-drawn-decides.e2e.ts.
 
 /** How long a read from core may take to show. */
@@ -30,18 +27,15 @@ const objectOf = (fields: Record<string, unknown>) => ({
   fields,
 });
 
-/** A definition answering `status`, its one step given `extra` keys. */
-const definition = (
-  status: string,
-  extra: Record<string, unknown> = {}
-): string =>
+/** A definition answering `status`, with one step. */
+const definition = (status: string): string =>
   JSON.stringify(
     {
       $schema: workflowSchemaUrl,
       args: objectOf({}),
       returns: objectOf({ status: { kind: "string" } }),
       result: { status },
-      steps: [{ id: "finish", type: "wait", for: "1 second", ...extra }],
+      steps: [{ id: "finish", type: "wait", for: "1 second" }],
     },
     null,
     2
@@ -49,20 +43,50 @@ const definition = (
 
 /**
  * Creates a blank workflow of `person`'s, as the agent would for a
- * question (Build it, from a plan), and opens it on `page`: its name,
- * once its page shows it. Making one from Make something asks Grasp first
- * (the last test here).
+ * question (Build it, from a plan), and opens it on `page`: its ID and
+ * name, once its page shows it. Making one from Make something asks
+ * Grasp first (workflow-drawn-decides.e2e.ts).
  */
-const create = async (page: Page, person: Person): Promise<string> => {
+const create = async (
+  page: Page,
+  person: Person
+): Promise<{ id: string; name: string }> => {
   const { core, api } = apiOf(person);
   try {
-    const name = `editor-${crypto.randomUUID().slice(0, 8)}`;
+    const name = `runs-${crypto.randomUUID().slice(0, 8)}`;
     const { id } = await api.workflowResources.create(name);
     await page.goto(`/workflows/${id}`);
     await expect(page.getByRole("heading", { level: 1, name })).toBeAttached(
       pageRead
     );
-    return name;
+    return { id, name };
+  } finally {
+    core[Symbol.dispose]();
+  }
+};
+
+/**
+ * Writes `text` into workflow `id`'s draft as `person`, over the revision
+ * it is at, as Grasp's chat writes a definition; the page following the
+ * draft draws it.
+ */
+const written = async (
+  person: Person,
+  id: string,
+  text: string
+): Promise<void> => {
+  const { core, api } = apiOf(person);
+  try {
+    const { revision } = await api.workflowResources.draft(id);
+    const saved = await api.workflowResources.edit(id, {
+      revision,
+      source: text,
+    });
+    if (saved.problems.length > 0) {
+      throw new Error(
+        `The definition doesn't pass: ${saved.problems[0]?.message ?? ""}`
+      );
+    }
   } finally {
     core[Symbol.dispose]();
   }
@@ -81,11 +105,6 @@ const view = async (page: Page, name: string): Promise<void> => {
 const section = async (page: Page, name: string): Promise<void> => {
   await view(page, "Settings");
   await goTo(page.getByRole("navigation", { name: "Settings sections" }), name);
-};
-
-/** Shows the definition's JSON on `page`, in its Settings. */
-const definitionOf = async (page: Page): Promise<void> => {
-  await section(page, "Definition");
 };
 
 /** A step that waits a second, as `id`. */
@@ -116,22 +135,6 @@ const routing = (): string =>
     null,
     2
   );
-
-/**
- * Saves `text` as the draft on `page`, once core has it: the editor says
- * so only when core answered the save, where what it says of the checks
- * may still be the revision before.
- */
-const save = async (page: Page, text: string): Promise<void> => {
-  await definitionOf(page);
-  await page.getByLabel("workflow.json").fill(text);
-  await page.getByRole("button", { name: "Check and save" }).click();
-  await expect(
-    page
-      .getByRole("region", { name: "Definition", exact: true })
-      .getByRole("status")
-  ).toHaveText("Saved.");
-};
 
 /** The bar's Publish on `page`: the wide bar's, or the narrow one's icon. */
 const publishIn = (page: Page) =>
@@ -167,105 +170,28 @@ const publish = async (
 /** A workflow's version as History names it, `vN`. */
 const versionLabel = /^v\d+/u;
 
-/** What the editor says of a draft that passes. */
-const passes = "It passes its checks.";
-
-test("a builder writes a workflow's definition, fixes what core finds, shares it, and keeps their text when someone saved first", async ({
-  pageOf,
-}) => {
-  const { builder } = peopleIn("workflowEditor");
-  const page = await pageOf(builder);
-  const core = coreAnswers(page);
-  const reads = await callGate(page, '["workflowResources","draft"]');
-  await create(page, builder);
-  // Where it stands, in its bar: beside the docked chat it gives way to the
-  // name and the actions, so it is there, unseen.
-  await expect(page.getByText("Only you see this")).toBeAttached();
-
-  // A key the format doesn't know: refused at its pointer, and it can't
-  // be published until it passes.
-  await save(page, definition("done", { unknown: true }));
-  const problems = page.getByRole("region", { name: "What to fix" });
-  await expect(problems.getByText("/steps/0/unknown")).toBeVisible();
-  await expect(
-    page.getByText("It doesn't pass yet: what to fix is below.")
-  ).toBeVisible();
-  await publishIn(page).click();
-  const dialog = page.getByRole("dialog", { name: /^Publish /u });
-  await expect(
-    dialog.getByText("It can't be published yet: 1 problem")
-  ).toBeVisible(pageRead);
-  await expect(
-    dialog.getByRole("button", { name: "Publish", exact: true })
-  ).toBeDisabled();
-  await page.keyboard.press("Escape");
-
-  await save(page, definition("done"));
-  await expect(page.getByText(passes)).toBeVisible();
-  await expect(problems).toHaveCount(0);
-  await publish(page, core);
-  // Its History names the version its team has.
-  await section(page, "History");
-  await expect(page.getByText("Your team has this one")).toBeVisible(pageRead);
-  await section(page, "Definition");
-
-  // Another tab of theirs saves while this one is typing: saving here is
-  // told so, keeps its text, and can take the other instead. (Nothing
-  // typed, the editor takes what anyone saves as it lands.)
-  const mine = definition("mine");
-  await page.getByLabel("workflow.json").fill(mine);
-  const other = await pageOf(builder);
-  await other.goto(page.url());
-  // While theirs is on its way, the editor holds still: nothing typed then
-  // is overwritten when it arrives. Held from before they save, as this
-  // tab follows the shared draft and reads theirs as soon as core tells
-  // of it, which may come after the conflict below shows.
-  reads.hold();
-  await save(other, definition("theirs"));
-  // Core refuses it: theirs landed first.
-  await core.answerTo(
-    ["workflowResources", "edit"],
-    async () => {
-      await page.getByRole("button", { name: "Check and save" }).click();
-    },
-    { refused: "draft.conflict" }
-  );
-  await expect(
-    page.getByText("Someone changed this draft since you read it.", {
-      exact: false,
-    })
-  ).toBeVisible();
-  await expect(page.getByLabel("workflow.json")).toHaveValue(mine);
-  // Two reads of theirs held: the one following their save, and Take
-  // theirs.
-  await page.getByRole("button", { name: "Take theirs" }).click();
-  await expect.poll(reads.stalled).toBe(2);
-  await expect(page.getByLabel("workflow.json")).not.toBeEditable();
-  reads.release();
-  await expect(page.getByLabel("workflow.json")).toHaveValue(
-    definition("theirs")
-  );
-  await expect(page.getByLabel("workflow.json")).toBeEditable();
-});
-
 test("a builder sees every declared branch of the checked definition, a test run marks only the tasks it reached, and they pause it and roll it back", async ({
   pageOf,
 }) => {
   const { builder } = peopleIn("workflowDiagram");
   const page = await pageOf(builder);
   const core = coreAnswers(page);
-  const name = await create(page, builder);
+  const { id, name } = await create(page, builder);
 
-  await save(page, routing());
-  await expect(page.getByText(passes)).toBeVisible();
+  await written(builder, id, routing());
   await view(page, "Steps");
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
-  const route = diagram.getByRole("listitem", { name: "route" });
-  await expect(route.getByText("When it holds")).toBeVisible();
-  await expect(route.getByText("Otherwise")).toBeVisible();
-  for (const task of ["greetAda", "greetOther", "finished"]) {
+  const route = diagram.getByRole("listitem", { name: "Route" });
+  // Its ways, each a list in it, named on its line on the canvas.
+  await expect(route.getByText("Yes", { exact: true })).toBeVisible();
+  await expect(route.getByText("No", { exact: true })).toBeVisible();
+  // Each step by its ID in words, where it has no title.
+  for (const task of ["Greet ada", "Greet other", "Finished"]) {
+    // Each step's card on the canvas, a button in its item.
     // oxlint-disable-next-line no-await-in-loop -- one task at a time
-    await expect(diagram.getByRole("listitem", { name: task })).toBeVisible();
+    await expect(
+      diagram.getByRole("listitem", { name: task }).getByRole("button").first()
+    ).toBeVisible();
   }
 
   await publish(page, core);
@@ -282,8 +208,8 @@ test("a builder sees every declared branch of the checked definition, a test run
   await expect(start).toHaveCount(0);
 
   // A second version, published as the first was.
-  await save(page, definition("done"));
-  await expect(page.getByText(passes)).toBeVisible();
+  await written(builder, id, definition("done"));
+  await page.reload();
   await publish(page, core);
 
   // Runs: the run of version 1, on its own page, with what it returned to
@@ -363,35 +289,4 @@ test("a builder sees every declared branch of the checked definition, a test run
     versions.getByRole("listitem").first().getByText("Your team has this one")
   ).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name })).toBeAttached();
-});
-
-test("a builder changes one step on the Flow, saved as the draft's next change, which the JSON then holds", async ({
-  pageOf,
-}) => {
-  const { builder } = peopleIn("workflowDiagram");
-  const page = await pageOf(builder);
-  const core = coreAnswers(page);
-  await create(page, builder);
-  await save(page, routing());
-  await expect(page.getByText(passes)).toBeVisible();
-
-  await view(page, "Steps");
-  await page.getByRole("button", { name: "Change step greetAda" }).click();
-  const step = page.getByRole("dialog");
-  await expect(step.getByLabel("The step, as JSON")).toHaveValue(
-    JSON.stringify({ type: "wait", for: "1 second" }, null, 2)
-  );
-  await step
-    .getByLabel("The step, as JSON")
-    .fill(JSON.stringify({ type: "wait", for: "1 second", title: "hi ada" }));
-  // Core checks and saves it as the draft's next change; then the step
-  // closes.
-  await core.answerTo(["workflowResources", "define"], async () => {
-    await step.getByRole("button", { name: "Check and save" }).click();
-  });
-  await expect(step).toBeHidden();
-
-  await definitionOf(page);
-  await expect(page.getByLabel("workflow.json")).toHaveValue(/hi ada/u);
-  await expect(page.getByText(passes)).toBeVisible();
 });

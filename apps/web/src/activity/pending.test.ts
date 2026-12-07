@@ -145,30 +145,31 @@ describe("a pending request that names a workflow", () => {
   });
 });
 
+/**
+ * `startRequest` from a trigger of `kind`, on weekdays at 09:00 in
+ * Amsterdam where it is a schedule, on a CRM's won deals where it is a
+ * connection's.
+ */
+const triggered = (kind: "schedule" | "email" | "connector"): Permission => ({
+  ...startRequest({ [workflow]: "invoice-approval" }),
+  trigger: {
+    kind,
+    schedule:
+      kind === "schedule"
+        ? { cron: "0 9 * * 1-5", timeZone: "Europe/Amsterdam" }
+        : null,
+    event: kind === "connector" ? "sample-deals/deal.won" : null,
+    connection:
+      kind === "connector"
+        ? { connectionId: "connection-crm", resource: null }
+        : null,
+    source: null,
+    eventAction: kind === "connector" ? "deals.list" : null,
+    eventDescription: kind === "connector" ? "A deal is won" : null,
+  },
+});
+
 describe("a schedule trigger asking to start its workflow", () => {
-  /**
-   * `startRequest` from a trigger of `kind`, on weekdays at 09:00 in
-   * Amsterdam where it is a schedule, on a CRM's won deals where it is a
-   * connection's.
-   */
-  const triggered = (kind: "schedule" | "email" | "connector"): Permission => ({
-    ...startRequest({ [workflow]: "invoice-approval" }),
-    trigger: {
-      kind,
-      schedule:
-        kind === "schedule"
-          ? { cron: "0 9 * * 1-5", timeZone: "Europe/Amsterdam" }
-          : null,
-      event: kind === "connector" ? "sample-deals/deal.won" : null,
-      connection:
-        kind === "connector"
-          ? { connectionId: "connection-crm", resource: null }
-          : null,
-      source: null,
-      eventAction: kind === "connector" ? "deals.list" : null,
-      eventDescription: kind === "connector" ? "A deal is won" : null,
-    },
-  });
   // A Tuesday at noon in Amsterdam: the next run is Wednesday at 09:00 there.
   const now = new Date("2026-11-17T11:00:00.000Z");
 

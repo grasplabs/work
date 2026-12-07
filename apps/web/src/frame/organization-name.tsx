@@ -93,23 +93,17 @@ const useNameOf = (organization: () => Promise<Organization>): string => {
   return name ?? "Grasp";
 };
 
-/** The organization's name, as `useNameOf` reads it, in words of its own. */
-export const OrganizationNameOf = ({
-  organization,
-}: {
-  organization: () => Promise<Organization>;
-}) => <span data-slot="organization-name">{useNameOf(organization)}</span>;
-
 /** How the organization is read from core. */
-const organizationOf = (core: CoreConnection) => async () =>
-  await readWithin(core, async (session) => await session.organization.get());
+const organizationOf =
+  (core: Pick<CoreConnection, "withSession">) =>
+  async (): Promise<Organization> =>
+    await readWithin(core, async (session) => await session.organization.get());
 
-/** The organization's name, read from core once. */
-export const OrganizationName = ({ core }: { core: CoreConnection }) => (
-  <OrganizationNameOf organization={organizationOf(core)} />
-);
-
-/** The organization's name as words, read from core once: "Grasp" until then. */
+/**
+ * The organization's name as words, read from core once for the hook's
+ * life: "Grasp" until then. One reader serves the whole person menu, its
+ * line and its organization alike: each reader is a call to core.
+ */
 export const useOrganizationName = (core: CoreConnection): string => {
   // oxlint-disable-next-line react/hook-use-state -- one read for the hook's life, never set
   const [read] = useState(() => organizationOf(core));

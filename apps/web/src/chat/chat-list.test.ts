@@ -490,8 +490,8 @@ const followedLetGo = (
     async (session, ended) =>
       await session.chats.watchList(
         Object.assign(
-          (update: ChatListUpdate) => {
-            void update;
+          (_update: ChatListUpdate) => {
+            // What the list sends is not what this test reads.
           },
           { [Symbol.dispose]: ended }
         )

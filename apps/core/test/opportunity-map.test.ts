@@ -5,7 +5,7 @@ import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import {
@@ -17,13 +17,13 @@ import {
   mapInputOf,
   writeOpportunityMap,
 } from "../src/onboarding/opportunity-map.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { platformMistralKey, platformOpenAiKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, onLink } from "./interview-link.ts";
+import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import {
@@ -289,7 +289,7 @@ const mapWith = async (
 };
 
 describe("the opportunity map", { timeout: 180_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("is written for staff on Grasp's key and audited as theirs, shown no one's name, no interview and no dismissed opportunity", async () => {
     const heard = uniqueWord();
@@ -832,7 +832,7 @@ describe(
   "the opportunity deck in the onboarding's alarm",
   { timeout: 180_000 },
   () => {
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("puts the deck asked for together once and keeps it", async () => {
       await auditedTeam(uniqueWord());

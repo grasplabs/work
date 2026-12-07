@@ -67,7 +67,7 @@ import type { CompanyTeam } from "./onboarding/company-teams.ts";
 import { kickoffSaid } from "./onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "./onboarding/kickoff-company.ts";
 import { mondayOf } from "./onboarding/rules.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import type {
   StandingClaim,
   StandingDrawing,

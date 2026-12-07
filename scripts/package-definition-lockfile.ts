@@ -241,6 +241,12 @@ const reachable = (
 
 const isLink = (version: string): boolean => version.startsWith("link:");
 
+const registryDependencies = (importer: Importer): [string, string][] =>
+  Object.entries({
+    ...importer.dependencies,
+    ...importer.devDependencies,
+  }).filter(([, version]) => !isLink(version));
+
 /**
  * The project's pnpm-lock.yaml, as text: its importers as their manifests
  * name their dependencies, and every package they reach, each with its
@@ -253,11 +259,6 @@ export const projectLockfile = (input: LockfileInput): string => {
     addLock(lock, checkout);
   }
   const importers = Object.entries(input.importers);
-  const registryDependencies = (importer: Importer): [string, string][] =>
-    Object.entries({
-      ...importer.dependencies,
-      ...importer.devDependencies,
-    }).filter(([, version]) => !isLink(version));
   // What the locks add to the root: never what meets the kit's peers.
   const lockDirect = new Set(
     input.locks.flatMap(({ lock }) => Object.keys(lock.direct))

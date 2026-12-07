@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
@@ -69,6 +69,17 @@ const numbers = (view: OnboardingView) => ({
 
 /** Every value in the events, as text: what the audit log keeps. */
 const textOf = (events: AuditEvent[]): string => JSON.stringify(events);
+
+const withLeads = (sales: RosterInput["teams"][number]): RosterInput => ({
+  ...roster,
+  teams: roster.teams.map((team) => (team.id === "sales" ? sales : team)),
+});
+
+const inSales = (id: string) => ({
+  ...person(id, "sales"),
+  title: "",
+  away: false,
+});
 
 describe("the admin's onboarding", () => {
   it("keeps the roster and the plan and gives them back", async () => {
@@ -135,10 +146,6 @@ describe("the admin's onboarding", () => {
 
   it("keeps a team's other leads, and refuses one from another team, twice, or without a first", async () => {
     const { api } = await signedInApi(idp, "admin");
-    const withLeads = (sales: RosterInput["teams"][number]): RosterInput => ({
-      ...roster,
-      teams: roster.teams.map((team) => (team.id === "sales" ? sales : team)),
-    });
     await api.onboarding.saveRoster(
       await teamsMade(
         withLeads({ id: "sales", name: "Sales", lead: "lea", coLeads: ["sam"] })
@@ -163,11 +170,6 @@ describe("the admin's onboarding", () => {
 
   it("keeps a team's other leads through a list saved by a release from before them, counting only those still beside its lead", async () => {
     const store = env.ONBOARDING.getByName(`co-leads-${crypto.randomUUID()}`);
-    const inSales = (id: string) => ({
-      ...person(id, "sales"),
-      title: "",
-      away: false,
-    });
     await store.saveRoster(
       {
         teams: [
@@ -216,48 +218,48 @@ describe("the admin's onboarding", () => {
   });
 });
 
-describe("the admin's numbers", () => {
-  /** A store of its own, apart from the deployment's, with links out yesterday. */
-  const storeWithLinksOut = async () => {
-    const store = env.ONBOARDING.getByName(`numbers-${crypto.randomUUID()}`);
-    const by = { type: "system" } as const;
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
-    // Support has no lead, so all five of its links go out at once.
-    await store.saveRoster(
-      {
-        teams: [
-          { id: "support", name: "Support", lead: null, does: "", off: false },
-          { id: "ops", name: "Ops", lead: null, does: "", off: false },
-        ],
-        people: [
-          ...["s1", "s2", "s3", "s4", "s5"].map((id) => ({
-            ...person(id, "support"),
-            title: "",
-            away: false,
-          })),
-          { ...person("o1", "ops", sentinel), title: "", away: false },
-        ],
-      },
-      by
-    );
-    await store.savePlan({ start: yesterday.slice(0, 10), days: 14 }, by);
-    await store.setAgreements(
-      { processing: true, assessment: true, council: "none" },
-      by
-    );
-    await store.releaseDue(yesterday);
-    for (const id of ["s1", "s2", "s3", "o1"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one at a time
-      await store.noteInterview({
-        person: id,
-        kind: "own",
-        startedAt: yesterday,
-        completedAt: yesterday,
-      });
-    }
-    return store;
-  };
+/** A store of its own, apart from the deployment's, with links out yesterday. */
+const storeWithLinksOut = async () => {
+  const store = env.ONBOARDING.getByName(`numbers-${crypto.randomUUID()}`);
+  const by = { type: "system" } as const;
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  // Support has no lead, so all five of its links go out at once.
+  await store.saveRoster(
+    {
+      teams: [
+        { id: "support", name: "Support", lead: null, does: "", off: false },
+        { id: "ops", name: "Ops", lead: null, does: "", off: false },
+      ],
+      people: [
+        ...["s1", "s2", "s3", "s4", "s5"].map((id) => ({
+          ...person(id, "support"),
+          title: "",
+          away: false,
+        })),
+        { ...person("o1", "ops", sentinel), title: "", away: false },
+      ],
+    },
+    by
+  );
+  await store.savePlan({ start: yesterday.slice(0, 10), days: 14 }, by);
+  await store.setAgreements(
+    { processing: true, assessment: true, council: "none" },
+    by
+  );
+  await store.releaseDue(yesterday);
+  for (const id of ["s1", "s2", "s3", "o1"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one at a time
+    await store.noteInterview({
+      person: id,
+      kind: "own",
+      startedAt: yesterday,
+      completedAt: yesterday,
+    });
+  }
+  return store;
+};
 
+describe("the admin's numbers", () => {
   it("are shown for every team that takes part, however few were asked, and never with a name", async () => {
     const store = await storeWithLinksOut();
     const { progress } = await store.view();

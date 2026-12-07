@@ -5,7 +5,8 @@
  * changed in it and what an App must change. The newest entry names the
  * report it describes by its hash, so a report that changed with no new
  * entry fails here, with the hash the new entry names. That the report
- * is the one the build writes, CI's release job checks (ci.yml).
+ * is the one the build writes, CI's e2e-build job checks in the merge
+ * queue (ci.yml).
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";

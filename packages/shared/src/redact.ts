@@ -231,7 +231,7 @@ const outsideLink = /[\s"'<>\\^`{|}]/gu;
  */
 const serialized = (url: URL): string =>
   // `encodeURIComponent` leaves `'` as it is, one of its unreserved marks.
-  url.href.replace(outsideLink, (char) =>
+  url.href.replaceAll(outsideLink, (char) =>
     char === "'" ? "%27" : encodeURIComponent(char)
   );
 
@@ -278,7 +278,7 @@ const redactParams = (url: URL, nested: boolean): boolean => {
  * is left exactly as it was written.
  */
 const redactLinks = (text: string): string =>
-  text.replace(linkPattern, (found) => {
+  text.replaceAll(linkPattern, (found) => {
     // What ends no link stays outside it, byte for byte (`linkEndOf`).
     const end = linkEndOf(found);
     const link = decodeHTMLAttribute(found.slice(0, end));

@@ -116,8 +116,9 @@ const takes = async (
   secret: string,
   coreEnv: Env = env
 ): Promise<boolean> => {
+  const purposeSignature = await signatureOf(purpose, secret);
   const [signed, forged] = await Promise.all([
-    post(path, await signatureOf(purpose, secret), coreEnv),
+    post(path, purposeSignature, coreEnv),
     post(path, "0".repeat(64), coreEnv),
   ]);
   return signed.status !== forged.status;

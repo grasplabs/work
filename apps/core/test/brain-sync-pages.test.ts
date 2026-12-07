@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -11,7 +12,7 @@ import {
 import { z } from "zod";
 
 import { eraseSource } from "../src/brain-next.ts";
-import { runSync } from "../src/brain-sync.ts";
+import { runSync, syncForStaff } from "../src/brain-sync.ts";
 import {
   idp,
   setUpTime,
@@ -30,6 +31,10 @@ import {
   clockAt,
   later,
   sync,
+  syncAt,
+  driveReads,
+  unpause,
+  relistsAt,
   ownSourcesOnly,
   parkWorkerSources,
 } from "./brain-sync-world.ts";
@@ -48,6 +53,35 @@ const drive = (email: string, marker: string): DriveWorld => ({
 });
 
 mockIdpWith(idp);
+
+const minuteMs = 60_000;
+const dayMs = 24 * 60 * minuteMs;
+
+/**
+ * Whether the sync, run at `time`, sent `subject`'s Drive a request; the
+ * pause connect began on the connection for it lifted after (`unpause`).
+ */
+const readAt = async (
+  time: number,
+  { subject, connectionId }: { subject: string; connectionId: string }
+): Promise<boolean> => {
+  const before = await driveReads(subject);
+  await syncAt(time);
+  await unpause(connectionId);
+  return (await driveReads(subject)) > before;
+};
+
+/**
+ * Whether the Drive of `connected` was read a moment before `time` (it
+ * must not be: it waits until then) and at `time`.
+ */
+const waitedUntil = async (
+  time: number,
+  connected: { subject: string; connectionId: string }
+) => ({
+  early: await readAt(time - 1, connected),
+  due: await readAt(time, connected),
+});
 
 // Native sync (src/brain-sync.ts, GRA-1758): the ordinary page run and its commit: what a page brings, in what order, once, within D1's bound values, and a throttled read. The shared world,
 // fakes and clock are in test/brain-sync-world.ts.
@@ -654,6 +688,177 @@ describe("native sync", () => {
         throttledRun: { waiting: false, going: true },
         beforeItsTime: false,
         afterItsTime: true,
+      });
+    }
+  );
+
+  it(
+    "asks a source that rate limits naming no wait less and less often, to once an hour, until a read gets through",
+    setUpTime,
+    async () => {
+      const person = await signedInApi(idp, "user");
+      const connected = await connectDrive(person);
+      const marker = markerOf();
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        throttle: "unnamed",
+      });
+      later(pollMs);
+      let time = clockAt();
+      const first = await readAt(time, connected);
+      await relistsAt(connected.connectionId, clockAt() + dayMs);
+      const waits = [1, 2, 4, 8, 16, 32, 60, 60];
+      const asked = [];
+      for (const wait of waits) {
+        time += wait * minuteMs;
+        // oxlint-disable-next-line no-await-in-loop -- one wait after another
+        asked.push({ wait, ...(await waitedUntil(time, connected)) });
+      }
+      // A failure of another kind: tried again at the next run, its streak
+      // of rate limits kept (the next waits the hour), and ended by the
+      // read that gets through.
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        failing: true,
+      });
+      time += 60 * minuteMs;
+      const failed = await readAt(time, connected);
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        throttle: "unnamed",
+      });
+      time += minuteMs;
+      const limitedAfterFailure = await readAt(time, connected);
+      time += 60 * minuteMs;
+      const streakKept = await waitedUntil(time, connected);
+      await driveHolds(connected.subject, drive(connected.email, marker));
+      time += 60 * minuteMs;
+      const through = await readAt(time, connected);
+      const found = await finds(person.userId, marker);
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        throttle: "unnamed",
+      });
+      time += minuteMs;
+      const limitedAgain = await readAt(time, connected);
+      const afterThat = await waitedUntil(time + minuteMs, connected);
+      later(time + minuteMs - clockAt());
+
+      expect({
+        first,
+        asked,
+        failed,
+        limitedAfterFailure,
+        streakKept,
+        through,
+        found,
+        limitedAgain,
+        afterThat,
+      }).toStrictEqual({
+        first: true,
+        asked: waits.map((wait) => ({ wait, early: false, due: true })),
+        failed: true,
+        limitedAfterFailure: true,
+        streakKept: { early: false, due: true },
+        through: true,
+        found: true,
+        limitedAgain: true,
+        afterThat: { early: false, due: true },
+      });
+    }
+  );
+
+  it(
+    "asks a rate-limited source once an hour while its daily relist falls due, and goes on with both once a read gets through",
+    setUpTime,
+    async () => {
+      const person = await signedInApi(idp, "user");
+      const marker = markerOf();
+      const connected = await connectDrive(person);
+      await driveHolds(connected.subject, drive(connected.email, marker));
+      later(pollMs);
+      let time = clockAt();
+      // Its first listing done: a relist starts only after it.
+      const listed = await readAt(time, connected);
+      await relistsAt(connected.connectionId, clockAt() + dayMs);
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        throttle: "unnamed",
+      });
+      for (const wait of [1, 1, 2, 4, 8, 16, 32]) {
+        time += wait * minuteMs;
+        // oxlint-disable-next-line no-await-in-loop -- one wait after another
+        await readAt(time, connected);
+      }
+      // Waiting the hour now; its relist falls due 20 minutes in, and is
+      // refused as well.
+      await relistsAt(connected.connectionId, time + 20 * minuteMs);
+      const relistAsked = await readAt(time + 20 * minuteMs, connected);
+      // An hour on from the relist, not from the changes before it.
+      const changesWaited = !(await readAt(time + 60 * minuteMs, connected));
+      await driveHolds(connected.subject, drive(connected.email, marker));
+      time += 80 * minuteMs;
+      const through = await waitedUntil(time, connected);
+      const { connections } = await syncForStaff(env);
+      const hashed = await sha256Hex(connected.connectionId);
+      const hash = hashed.slice(0, 12);
+      later(time - clockAt());
+
+      expect({
+        listed,
+        relistAsked,
+        changesWaited,
+        through,
+        phase: connections.find(
+          ({ connection, feed }) => connection === hash && feed === "drive"
+        )?.phase,
+        found: await finds(person.userId, marker),
+      }).toStrictEqual({
+        listed: true,
+        relistAsked: true,
+        changesWaited: true,
+        through: { early: false, due: true },
+        phase: "changes",
+        found: true,
+      });
+    }
+  );
+
+  it(
+    "waits the longer of what a rate-limited read names and its own growing wait",
+    setUpTime,
+    async () => {
+      const person = await signedInApi(idp, "user");
+      const connected = await connectDrive(person);
+      const limited = async (throttle: number | "unnamed") => {
+        await driveHolds(connected.subject, {
+          ...drive(connected.email, markerOf()),
+          throttle,
+        });
+      };
+      await limited("unnamed");
+      later(pollMs);
+      let time = clockAt();
+      await readAt(time, connected);
+      await relistsAt(connected.connectionId, clockAt() + dayMs);
+      time += minuteMs;
+      await readAt(time, connected);
+      // Its third in a row: its own wait is 4 minutes, Drive asks for 20.
+      await limited(1200);
+      time += 2 * minuteMs;
+      const second = await waitedUntil(time, connected);
+      // Its fourth: Drive asks for 30 seconds, its own wait is 8 minutes.
+      await limited(30);
+      time += 20 * minuteMs;
+      const named = await waitedUntil(time, connected);
+      time += 8 * minuteMs;
+      const grown = await waitedUntil(time, connected);
+      later(time - clockAt());
+
+      expect({ second, named, grown }).toStrictEqual({
+        second: { early: false, due: true },
+        named: { early: false, due: true },
+        grown: { early: false, due: true },
       });
     }
   );

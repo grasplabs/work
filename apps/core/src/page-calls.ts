@@ -144,6 +144,10 @@ import { routeMember } from "./staff-audit.ts";
 //   still the person's, their role in the App and the build's delivery;
 //   checked on a timer, frames or not, so a silent action is checked too;
 //   a refusal ends the relay with it and cancels the invocation at once.
+// - Progress reaches someone the run itself closes the App to: a guest
+//   once it gains a source, code core didn't serve once what it reads
+//   makes the App's data sensitive again. Their frames are each checked
+//   before they go (`relay`).
 // - Access narrowed since the stream started reaches what it computed:
 //   the relay refuses once the person's role or teams differ from those
 //   it started under (`function.access_changed`), and so does the
@@ -332,10 +336,9 @@ const admitMember = async (
   const ahead =
     refusal === undefined
       ? await Promise.all([
-          boundedBody(request).then(
-            (body) => ({ body }),
-            (error: unknown) => ({ unread: error })
-          ),
+          boundedBody(request)
+            .then((body) => ({ body }))
+            .catch((error: unknown) => ({ unread: error })),
           named.success && !read.interview && admittedHere.has(named.data)
             ? appHost(env, named.data).admitRequest(read.userId)
             : undefined,
@@ -826,6 +829,17 @@ const relay = (
   const still = async (stage: "push" | "delivery"): Promise<void> => {
     await stillTheirs(env, call, { access, versions }, "stream", stage);
   };
+  // Whether what the run does itself can close its output to this caller,
+  // so each frame is checked before it goes: a guest's, once the App gains
+  // a source as it runs (GRA-2235, app-access.ts); code core didn't serve
+  // (no lease), once what the run reads makes the App's data sensitive
+  // again (data-policy.ts `reachWidened`). A page core leased gets the
+  // App's data whatever its classification, and what closes it to a
+  // member (their session, their role, a release revoked) no run does:
+  // the timer and the result's own check hold it, with no reads of the
+  // database for each frame of a chatty stream.
+  const checkedEachFrame =
+    call.person.guest === true || call.lease === undefined;
   const finish = async (): Promise<void> => {
     done = true;
     clearTimeout(timer);
@@ -918,10 +932,7 @@ const relay = (
         }
         const frame = frameOf(line);
         if (frame.type !== "result") {
-          // A guest's progress goes out only while they still have the
-          // App, read again before each frame: one that gained a source
-          // meanwhile closes to them at once (GRA-2235, app-access.ts).
-          if (call.person.guest === true) {
+          if (checkedEachFrame) {
             try {
               await still("push");
             } catch (error) {

@@ -3,6 +3,7 @@ import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
+import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
 import { chatFilePath } from "@grasp-os/shared/chat";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
@@ -15,7 +16,6 @@ import { speechPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { brainOwnExportPath } from "../src/brain-next-exports.ts";
 import { recallAs } from "../src/brain-next.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
@@ -211,6 +211,22 @@ describe("a guest", { timeout: 60_000 }, () => {
     await expect(
       Promise.all([teamMade(guest.session), teamMade(admin.session)])
     ).resolves.toStrictEqual([403, 200]);
+  });
+
+  it("is refused a member's area from its first call, made before the area loaded, as after, and answered from the first call where it is open to them", async () => {
+    const guest = await signedInGuest();
+    const { core } = await openRpc(guest.session);
+    using api = core.authenticate();
+
+    expect({
+      first: await outcome(api.chats.list()),
+      after: await outcome(api.chats.list()),
+      open: await outcome(api.pages.opensApps()),
+    }).toStrictEqual({
+      first: "auth.unauthenticated",
+      after: "auth.unauthenticated",
+      open: "ok",
+    });
   });
 
   it("is offered to share an App with only as a guest, and never put in a team", async () => {

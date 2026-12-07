@@ -519,7 +519,9 @@ describe(AppSettings, () => {
   it("lists a connection the App uses among its connections in use, though no catalog entry lists it", async () => {
     await opened(fakeCore("builder"), "workspace", "connections", "builder");
 
-    const used = document.querySelector('[aria-labelledby="app-used"]');
+    const used = document.querySelector(
+      '[aria-label="Connected accounts in use"]'
+    );
     expect({
       listed: used?.textContent.includes("Billing tracker"),
       none: used?.textContent.includes("doesn't use a connection yet"),

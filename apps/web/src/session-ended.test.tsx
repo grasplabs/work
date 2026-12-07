@@ -41,7 +41,8 @@ const ada: Identity = {
   role: "user",
   teams: [],
   staff: false,
-  expiresAt: "2026-11-26T10:00:00.000Z",
+  // Far off: the session ends elsewhere, long before it would run out.
+  expiresAt: "2100-01-01T00:00:00.000Z",
 };
 
 /** Lets every pending promise, render and timer at once settle. */

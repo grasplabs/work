@@ -205,6 +205,7 @@ import {
   dropStaleBinding,
   heldFor,
   declineChatActions,
+  declineUnwaited,
   heldCall,
   listPendingActions,
   pendingActionFor,
@@ -1004,6 +1005,10 @@ export default class Connect
 
   async declineChatActions(request: unknown): Promise<number> {
     return await declineChatActions(this.env, request);
+  }
+
+  async declineUnwaited(request: unknown): Promise<boolean> {
+    return await declineUnwaited(this.env, request);
   }
 
   async declineAction(request: unknown): Promise<void> {

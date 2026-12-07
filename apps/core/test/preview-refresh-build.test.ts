@@ -6,7 +6,7 @@ import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { appModulesOf, loadFrame } from "./page-frames.ts";
-import type { LoadedFrame } from "./page-frames.ts";
+import type { Framed, LoadedFrame } from "./page-frames.ts";
 import { chatWithDraft } from "./previews.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -57,9 +57,7 @@ const previewModules = [
 const developmentMarker = "Download the React DevTools";
 
 /** The frame core serves for an opened page or preview. */
-const framed = async (
-  open: Promise<{ artifact: string; frameToken: string }>
-): Promise<LoadedFrame> => {
+const framed = async (open: Promise<Framed>): Promise<LoadedFrame> => {
   const frame = await loadFrame(await open);
   if (frame === null) {
     throw new Error("An opened page has a frame");

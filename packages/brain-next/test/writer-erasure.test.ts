@@ -160,6 +160,39 @@ const writerErasuresRecorded = async (): Promise<number[]> =>
       .map(({ at }) => at)
   );
 
+/** A memory of `writer`'s, about an entity of its own, in an add of its own (its own stamp). */
+const rememberOne = async (
+  group: string,
+  writer: string,
+  statement: string
+): Promise<string> => {
+  const { memories } = await remember(
+    group,
+    [{ key: "c", kind: "customer", names: [`${statement} Holdings`] }],
+    [said("c", statement, { kind: "writer", writer })]
+  );
+  return memories[0] ?? "";
+};
+
+/** How many erasures still hide something the tick has to delete. */
+const erasing = async (): Promise<number> => {
+  const overview = await shared().workOverview();
+  return overview.erasing;
+};
+
+/** Ticks until the restore of `id` is no longer running, at most 40, each `ahead` past now: its state. */
+const restoredBy = async (id: string, ahead = 0): Promise<string> => {
+  let state = "running";
+  for (let ticks = 0; ticks < 40 && state === "running"; ticks += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- a tick at a time
+    await tick(shared(), new Date(Date.now() + ahead));
+    // oxlint-disable-next-line no-await-in-loop -- a tick at a time
+    const status = await shared().restoreStatus(id);
+    state = status?.state ?? "none";
+  }
+  return state;
+};
+
 describe("a writer's erasure", () => {
   /** The shared store before any test of this file added to it: empty. */
   let empty: Copy = { tables: [], others: [] };
@@ -931,39 +964,6 @@ describe("a writer's erasure", () => {
         held: 1,
       });
     });
-
-    /** A memory of `writer`'s, about an entity of its own, in an add of its own (its own stamp). */
-    const rememberOne = async (
-      group: string,
-      writer: string,
-      statement: string
-    ): Promise<string> => {
-      const { memories } = await remember(
-        group,
-        [{ key: "c", kind: "customer", names: [`${statement} Holdings`] }],
-        [said("c", statement, { kind: "writer", writer })]
-      );
-      return memories[0] ?? "";
-    };
-
-    /** How many erasures still hide something the tick has to delete. */
-    const erasing = async (): Promise<number> => {
-      const overview = await shared().workOverview();
-      return overview.erasing;
-    };
-
-    /** Ticks until the restore of `id` is no longer running, at most 40, each `ahead` past now: its state. */
-    const restoredBy = async (id: string, ahead = 0): Promise<string> => {
-      let state = "running";
-      for (let ticks = 0; ticks < 40 && state === "running"; ticks += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-        await tick(shared(), new Date(Date.now() + ahead));
-        // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-        const status = await shared().restoreStatus(id);
-        state = status?.state ?? "none";
-      }
-      return state;
-    };
 
     it("writes nothing an erasure covers when the erasure lands while a restore runs, also once the restore goes on from the start of a part", async () => {
       const group = unique("g");

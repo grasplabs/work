@@ -42,17 +42,15 @@ const summaries = async (files: Record<string, string>) => {
   return built.diagnostics.map((diagnostic) => summary(diagnostic));
 };
 
+// A pragma the transform reads only where a file starts.
+const pragma = (source: string): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(page("")).map(([path, code]) => [path, `${source}\n${code}`])
+  );
+
 // What App code may try, to reach beyond the kit or to wear the compiler out.
 describe("page sandbox", { timeout: 60_000 }, () => {
   it("refuses a JSX runtime from outside the kit", async () => {
-    // A pragma the transform reads only where a file starts.
-    const pragma = (source: string): Record<string, string> =>
-      Object.fromEntries(
-        Object.entries(page("")).map(([path, code]) => [
-          path,
-          `${source}\n${code}`,
-        ])
-      );
     await expect(
       summaries(pragma("/** @jsxImportSource evil */"))
     ).resolves.toStrictEqual([
@@ -275,13 +273,13 @@ const refusalOf = async (
   method: string,
   args: readonly unknown[]
 ): Promise<string> =>
-  await callStub(entrypoint, method, args).then(
-    () => "worked",
-    (error: unknown) =>
+  await callStub(entrypoint, method, args)
+    .then(() => "worked")
+    .catch((error: unknown) =>
       error instanceof Error && error.message.includes("refuses to work there")
         ? "refused"
         : String(error)
-  );
+    );
 
 /** Whether `compiler` builds an empty draft's pages: it ran. */
 const checked = async (compiler: unknown): Promise<string> => {

@@ -135,6 +135,9 @@ describe("the quote", () => {
   });
 });
 
+const long = (row: number) =>
+  chunk(row, `Payment terms ${row}. ${"Other words here. ".repeat(40)}`);
+
 describe("a pack", () => {
   // Under a second on a laptop; a loaded CI runner took four to seven
   // times as long for the store's tests, past Vitest's 5 s default.
@@ -185,8 +188,6 @@ describe("a pack", () => {
   );
 
   it("gives every chunk's quote before any whole chunk, best first", () => {
-    const long = (row: number) =>
-      chunk(row, `Payment terms ${row}. ${"Other words here. ".repeat(40)}`);
     const found = [long(1), long(2), long(3)];
     const quotes = [1, 2, 3].map((row) => {
       const one = passage(row, textOf(long(row)));

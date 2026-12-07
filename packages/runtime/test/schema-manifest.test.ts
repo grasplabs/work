@@ -684,9 +684,10 @@ describe("row rules", () => {
     });
   });
 
+  const of = (read: AccessMode, write: AccessMode) =>
+    codeOf(() => ruledWith(read, write));
+
   test("need an access mode that reaches every row for the direction they choose rows in", () => {
-    const of = (read: AccessMode, write: AccessMode) =>
-      codeOf(() => ruledWith(read, write));
     expect({
       ownerRead: of("owner", "appMembers"),
       ownerWrite: of("appMembers", "owner"),
@@ -711,18 +712,19 @@ describe("row rules", () => {
   });
 });
 
+const withPolicy = (onDelete?: "restrict" | "cascade") =>
+  manifestOf(
+    defineSchema({
+      people: defineTable({ name: v.string() }),
+      notes: defineTable({
+        author: v.id("people", onDelete && { onDelete }).optional(),
+      }),
+    }),
+    {}
+  );
+
 describe("references", () => {
   test("a record ID's delete policy is part of the manifest, restrict left out as the default", async () => {
-    const withPolicy = (onDelete?: "restrict" | "cascade") =>
-      manifestOf(
-        defineSchema({
-          people: defineTable({ name: v.string() }),
-          notes: defineTable({
-            author: v.id("people", onDelete && { onDelete }).optional(),
-          }),
-        }),
-        {}
-      );
     const unsaid = await schemaHash(withPolicy());
     await expect(schemaHash(withPolicy("restrict"))).resolves.toBe(unsaid);
     const cascade = withPolicy("cascade");

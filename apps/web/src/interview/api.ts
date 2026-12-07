@@ -28,7 +28,9 @@ import { interviewKindSchema } from "@grasp-os/shared/onboarding";
 import { t } from "@lingui/core/macro";
 import { z } from "zod";
 
+import { forgetTyped } from "../core-connection.ts";
 import { codeText } from "../error-words.ts";
+import { takeKeptWhileSigningIn } from "./signing-in.ts";
 
 // The interview's page talks to core over its link's endpoints only
 // (`/api/interview`, `/voice`, `/story`), with the link's secret in each
@@ -155,6 +157,9 @@ const refusalOf = async (response: Response): Promise<Refused> => {
   };
 };
 
+/** The largest body sent kept alive: under the 64 KiB browsers allow all kept-alive requests together. */
+const keepaliveMaxBytes = 60_000;
+
 /** One POST with a JSON body, its answer read with `schema`; a 409 is an answer too. */
 const posted = async <T>(
   path: string,
@@ -162,13 +167,19 @@ const posted = async <T>(
   schema: z.ZodType<T>,
   { keepalive = false }: { keepalive?: boolean } = {}
 ): Promise<T | Refused> => {
+  const sent = JSON.stringify(body);
   let response: Response;
   try {
     response = await fetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      keepalive,
+      body: sent,
+      // Browsers refuse a kept-alive request past 64 KiB, at once and
+      // without a word: a long interview's save would never go. One that
+      // big goes as a plain request, which may still land before the page goes.
+      keepalive:
+        keepalive &&
+        new TextEncoder().encode(sent).byteLength <= keepaliveMaxBytes,
       signal: AbortSignal.timeout(callTimeoutMs),
     });
   } catch {
@@ -291,27 +302,21 @@ export const withdrawInterview = async (
     withdrawnSchema
   );
 
-/** Where this tab keeps a link's secret while it is away signing in. */
-const signingInSecret = "grasp.interview.signing-in";
-/** The address's query while it is away signing in (`?jump=`, `?readback=`), kept beside the secret. */
-const signingInSearch = "grasp.interview.signing-in-search";
-
 /**
  * The secret in the page's link: what follows its `#`; or, back from
  * signing in, the one this tab kept while it was away (`keepWhileSigningIn`),
  * put back in the address and forgotten here.
+ *
+ * Back from signing in, what anyone typed in Grasp on this browser and
+ * didn't send is forgotten: this page opens no connection, so it never
+ * learns who signed in, to keep only theirs (core-connection.ts
+ * `forgetTyped`), and an interview's session alone can't use it.
  */
 export const linkSecret = (): string => {
   const inLink = window.location.hash.slice(1);
-  let kept: string | null = null;
-  let keptSearch = "";
-  try {
-    kept = sessionStorage.getItem(signingInSecret);
-    keptSearch = sessionStorage.getItem(signingInSearch) ?? "";
-    sessionStorage.removeItem(signingInSecret);
-    sessionStorage.removeItem(signingInSearch);
-  } catch {
-    // Storage refused: the link's own address is all there is.
+  const { secret: kept, search: keptSearch } = takeKeptWhileSigningIn();
+  if (kept !== null) {
+    forgetTyped();
   }
   if (inLink !== "" || kept === null) {
     return inLink;
@@ -326,20 +331,6 @@ export const linkSecret = (): string => {
     `${window.location.pathname}${search}#${kept}`
   );
   return kept;
-};
-
-/**
- * Keeps the link's secret in this tab alone while it is away signing in:
- * the company's sign-in sends it back without what follows the `#`. Never
- * in the address the sign-in keeps, which core stores until it is back.
- */
-export const keepWhileSigningIn = (secret: string): void => {
-  try {
-    sessionStorage.setItem(signingInSecret, secret);
-    sessionStorage.setItem(signingInSearch, window.location.search);
-  } catch {
-    // Storage refused: they open their link again from their email.
-  }
 };
 
 /** How long a recording may take to be written down. */

@@ -40,6 +40,9 @@ const leaf = (index: number) => ({
 /** An equality bound on `field`. */
 const eq = (field: string) => ({ field, op: "eq", value: "a" });
 
+const conditions = (count: number) =>
+  Array.from({ length: count }, (_, index) => leaf(index));
+
 describe("a query descriptor", () => {
   it("is accepted when well formed", () => {
     expect(
@@ -195,8 +198,6 @@ describe("a query descriptor", () => {
       { field: "f15", op: "gt", value: 1 },
       { field: "f15", op: "lt", value: 9 },
     ];
-    const conditions = (count: number) =>
-      Array.from({ length: count }, (_, index) => leaf(index));
     const longIn = {
       field: "rank",
       op: "in",

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
+import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
 
 // What the person typed in a chat's box and hasn't sent, kept per chat in
@@ -10,8 +12,9 @@ import type { BoxMention } from "./mentions.tsx";
 // start and the dock share the person's own. The words and what they
 // mention, never the files: a file picked for the box is the page's until
 // the question carries it, and nothing is kept of it. Every box showing a
-// chat reads the same draft (the chat's page and its dock alike), and
-// signing out forgets them all.
+// chat reads the same draft (the chat's page and its dock alike).
+// Signing out forgets them all; a session that ran out keeps them for its
+// person alone, whose next sign-in finds them (core-connection.ts).
 
 /** A chat's unsent words, and what they mention (`@`). */
 export interface Draft {
@@ -92,6 +95,10 @@ const told = (): void => {
 };
 
 const keep = (key: string, draft: Draft): void => {
+  // The session ended: the page only loads again, and keeps nothing more.
+  if (!writesTyped()) {
+    return;
+  }
   const kept = draft.text.trim() === "" ? null : JSON.stringify(draft);
   read.set(key, { kept, draft });
   try {
@@ -183,21 +190,23 @@ export const moveNewDraft = (
   }
 };
 
-/** Forgets every draft kept in this browser: the person signed out. */
-export const forgetDrafts = (): void => {
-  read.clear();
-  try {
-    const keys = Array.from(
-      { length: localStorage.length },
-      (_, index) => localStorage.key(index) ?? ""
-    );
-    for (const key of keys) {
-      if (key.startsWith(prefix)) {
-        localStorage.removeItem(key);
-      }
+/**
+ * Forgets the drafts kept in this browser `whose` names: a person's whose
+ * session ended, everyone's but the person who signed in, or everyone's.
+ */
+export const forgetDrafts = (whose?: Whose): void => {
+  const forgets = goes(whose, (key, userId) =>
+    key.startsWith(`${prefix}${userId}.`)
+  );
+  for (const key of read.keys()) {
+    if (forgets(key)) {
+      read.delete(key);
     }
-  } catch {
-    // Storage refused: nothing was kept.
   }
+  forgetStoredUnder(
+    () => localStorage,
+    prefix,
+    (key) => !forgets(key)
+  );
   told();
 };

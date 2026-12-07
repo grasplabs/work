@@ -132,7 +132,6 @@ const fakeDrafts = (revision: number) => {
             kit: [],
             kitOpened: 0,
           },
-          moduleToken: "token",
         },
       });
     },

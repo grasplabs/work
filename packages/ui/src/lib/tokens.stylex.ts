@@ -187,6 +187,7 @@ export const colors = stylex.defineConsts({
   chartTick: "var(--damsko-chart-tick)",
   chartMuted: "var(--damsko-chart-muted)",
   chartMutedBg: "var(--damsko-chart-muted-bg)",
+  chartPeer: "var(--damsko-chart-peer)",
   chart2: "var(--damsko-chart-2)",
   chart3: "var(--damsko-chart-3)",
   chart4: "var(--damsko-chart-4)",

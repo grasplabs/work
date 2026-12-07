@@ -404,7 +404,7 @@ const appClient = (
   if (raw === undefined || raw === "") {
     return undefined;
   }
-  let value: unknown = undefined;
+  let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {

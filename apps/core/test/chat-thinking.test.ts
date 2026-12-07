@@ -6,13 +6,13 @@ import {
   nameKey,
 } from "@grasp-os/shared/thinking";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolverOf, showThinking } from "../src/agent-thinking.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, onLink } from "./interview-link.ts";
+import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
 import type { Answer } from "./model-provider.ts";
 import {
   intake,
@@ -263,8 +263,38 @@ describe("a step of thinking, checked", () => {
   });
 });
 
+const steps = (said: string, teamId: string) => [
+  thinks({
+    step: "Reading the teams.",
+    shape: "same-pain",
+    move: "teams",
+    notes: ["Ops"],
+  }),
+  thinks({
+    step: "Looking at what they said.",
+    shape: "same-pain",
+    move: "said",
+    notes: [said, "st-nobody-said"],
+  }),
+  thinks({
+    step: "Looking at what they said.",
+    shape: "same-pain",
+    move: "said",
+    notes: [said],
+  }),
+  thinks({
+    step: "Ops says it on its own.",
+    shape: "same-pain",
+    move: "together",
+    notes: [teamId, said],
+  }),
+  // Only thinking, no words: asked once, it answers.
+  says(""),
+  says("Only Ops says tickets come in through Zendesk."),
+];
+
 describe("show_thinking in a chat", slow, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("is never offered in a chat others share: a shared thread's turn names no claim of the brain", async () => {
     const ids = await teamInTheBrain();
@@ -307,35 +337,6 @@ describe("show_thinking in a chat", slow, () => {
 
   it("shows only what is in the brain, keeps the steps with the answer, and asks once for words", async () => {
     const ids = await teamInTheBrain();
-    const steps = (said: string, teamId: string) => [
-      thinks({
-        step: "Reading the teams.",
-        shape: "same-pain",
-        move: "teams",
-        notes: ["Ops"],
-      }),
-      thinks({
-        step: "Looking at what they said.",
-        shape: "same-pain",
-        move: "said",
-        notes: [said, "st-nobody-said"],
-      }),
-      thinks({
-        step: "Looking at what they said.",
-        shape: "same-pain",
-        move: "said",
-        notes: [said],
-      }),
-      thinks({
-        step: "Ops says it on its own.",
-        shape: "same-pain",
-        move: "together",
-        notes: [teamId, said],
-      }),
-      // Only thinking, no words: asked once, it answers.
-      says(""),
-      says("Only Ops says tickets come in through Zendesk."),
-    ];
     // The ids are the brain's: read them before scripting the model.
     const first = await askedWithBrain(ids);
     const { member, chats, teamId, said } = await askedWithBrain(

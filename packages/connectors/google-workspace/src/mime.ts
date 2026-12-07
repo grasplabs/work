@@ -11,7 +11,10 @@ const crlf = "\r\n";
 
 /** Base64url without padding, as Gmail takes a raw message. */
 const toBase64Url = (bytes: Uint8Array): string =>
-  toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+  toBase64(bytes)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/[=]+$/u, "");
 
 /** Base64 in lines of 76 characters, as MIME wants it. */
 const folded = (base64: string): string =>

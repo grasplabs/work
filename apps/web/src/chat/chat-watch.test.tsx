@@ -124,6 +124,17 @@ const message = (id: number): ChatMessage =>
         at: "2026-11-26T09:00:00.000Z",
       };
 
+const pageUpdate = (ids: number[], older?: boolean): ChatUpdate => ({
+  messages: ids.map(message),
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  worked: [],
+  seenUpTo: 4,
+  ...(older === undefined ? {} : { older }),
+});
+
 describe("a chat shown twice from one watch", () => {
   afterEach(() => {
     act(() => {
@@ -613,16 +624,6 @@ describe("a chat shown twice from one watch", () => {
       older: boolean;
     }>();
     let push: ((update: ChatUpdate) => void) | undefined;
-    const update = (ids: number[], older?: boolean): ChatUpdate => ({
-      messages: ids.map(message),
-      partial: null,
-      running: false,
-      stopped: null,
-      cutOff: false,
-      worked: [],
-      seenUpTo: 4,
-      ...(older === undefined ? {} : { older }),
-    });
     const asked: number[] = [];
     const chats = {
       watch: async (
@@ -631,7 +632,7 @@ describe("a chat shown twice from one watch", () => {
         onUpdate: (next: ChatUpdate) => void
       ) => {
         push = onUpdate;
-        onUpdate(update([3, 4], true));
+        onUpdate(pageUpdate([3, 4], true));
         return await Promise.withResolvers<never>().promise;
       },
       history: async (_chatId: string, before: number) => {
@@ -665,7 +666,7 @@ describe("a chat shown twice from one watch", () => {
       // A second read while the first goes is the same read.
       void readOlder(shownChat);
       // An answer comes live meanwhile.
-      push?.(update([5, 6]));
+      push?.(pageUpdate([5, 6]));
       await Promise.resolve();
     });
     const meanwhile = seen.at(-1);

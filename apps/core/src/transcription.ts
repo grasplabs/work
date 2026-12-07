@@ -149,7 +149,7 @@ const settlingOf = (events: EventQueue): Settling => {
   /** When each commit not yet answered was made, oldest first. */
   const commits: number[] = [];
   let lastWordAt = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const settle = (): void => {
     timer = undefined;
     const [oldest] = commits;

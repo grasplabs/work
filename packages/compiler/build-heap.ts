@@ -80,6 +80,14 @@ const blueprintsSchema = z.record(z.string(), z.record(z.string(), z.string()));
 /** The blueprint an App at its limits is made from (app-at-limits.ts). */
 const limitsBase = "hello";
 
+/** A blueprint's file's default export, or undefined without the file. */
+const defaultOf = async (dir: string, file: string): Promise<unknown> =>
+  existsSync(path.join(dir, file))
+    ? defaultExport.parse(
+        await import(pathToFileURL(path.join(dir, file)).href)
+      ).default
+    : undefined;
+
 /**
  * Each blueprint's files, by path relative to the App, and the modules
  * the host generates for it, by its config and schema with the
@@ -122,13 +130,6 @@ const blueprintFiles = async (
         .map((name) => ({ name, dir: path.join(folder, name, "files") }))
     )
     .toSorted((one, other) => one.name.localeCompare(other.name));
-  /** A blueprint's file's default export, or undefined without the file. */
-  const defaultOf = async (dir: string, file: string): Promise<unknown> =>
-    existsSync(path.join(dir, file))
-      ? defaultExport.parse(
-          await import(pathToFileURL(path.join(dir, file)).href)
-        ).default
-      : undefined;
   for (const { name, dir } of blueprints) {
     const files: Record<string, string> = {};
     for (const found of readdirSync(dir, {

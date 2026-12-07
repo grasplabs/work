@@ -14,7 +14,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionEnded } from "../core-connection.ts";
+import { keptKey } from "../onboarding/kept.ts";
 import { Route } from "../routes/interview.tsx";
+import { keepWhileSigningIn } from "./signing-in.ts";
 
 // The page of an interview link that opens nothing (`/interview#<secret>`),
 // through its route, against core's interview route faked as `fetch`
@@ -22,7 +24,11 @@ import { Route } from "../routes/interview.tsx";
 // one signed in, which core refuses alike (`interview.link_invalid`), so
 // the page tells nothing about whose it is. It says the interview can't be
 // opened, in core's words, and offers the way out to sign in as someone
-// else: signing out. A link with no secret at all needs no way out.
+// else: signing out. A link with no secret at all needs no way out. Back
+// from signing in for it, what anyone typed in Grasp on this browser and
+// didn't send is forgotten: the page never learns who signed in. A core
+// that is busy or failing for a moment is no link that opens nothing: the
+// page says to wait a moment, and asks again.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -48,12 +54,28 @@ const until = async (ready: () => boolean, what: string): Promise<void> => {
 
 const text = (): string => document.body.textContent ?? "";
 
+/** Core refusing the link to whoever is signed in. */
+const linkInvalid = (): Response =>
+  Response.json(
+    {
+      code: "interview.link_invalid",
+      // Core's own words, in English: the page says it in theirs.
+      message: "No interview opens on this link.",
+    },
+    { status: 404 }
+  );
+
 /**
- * The link's page opened with `secret`, someone signed in whom core
- * refuses it to: every address the page asked, and how the tab's
+ * The link's page opened with `secret`, core answering it as `answer`
+ * does (by default refusing it to whoever is signed in), once the page
+ * says `showing`: every address the page asked, and how the tab's
  * session was ended.
  */
-const shown = async (secret: string) => {
+const shown = async (
+  secret: string,
+  answer: () => Response = linkInvalid,
+  showing = "This interview can't be opened"
+) => {
   const posted: string[] = [];
   const ended: SessionEnded[] = [];
   vi.stubGlobal(
@@ -61,20 +83,14 @@ const shown = async (secret: string) => {
     vi.fn<(input: string) => Promise<Response>>(async (input) => {
       await Promise.resolve();
       posted.push(input);
-      return input === "/api/auth/sign-out"
-        ? Response.json({})
-        : Response.json(
-            {
-              code: "interview.link_invalid",
-              // Core's own words, in English: the page says it in theirs.
-              message: "No interview opens on this link.",
-            },
-            { status: 404 }
-          );
+      return input === "/api/auth/sign-out" ? Response.json({}) : answer();
     })
   );
   window.history.replaceState(null, "", `/interview#${secret}`);
   const core = {
+    signOutPressed: () => () => {
+      // Core signs out every sign-out in these tests.
+    },
     end: (why: SessionEnded) => {
       ended.push(why);
     },
@@ -104,10 +120,7 @@ const shown = async (secret: string) => {
     );
     await router.load();
   });
-  await until(
-    () => text().includes("This interview can't be opened"),
-    "the refusal"
-  );
+  await until(() => text().includes(showing), showing);
   return { posted, ended };
 };
 
@@ -125,6 +138,8 @@ const unmounted = (): void => {
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
 };
 
 describe("an interview link that opens nothing", () => {
@@ -155,6 +170,49 @@ describe("an interview link that opens nothing", () => {
       refused: { said: true, wayOut: true },
       signedOut: "/api/auth/sign-out",
       ended: ["signed-out"],
+    });
+  });
+
+  it("forgets what anyone typed in Grasp on this browser and didn't send once back from signing in for the link, whoever signed in", async () => {
+    const draft = "grasp.chat.draft.ada.chat-1";
+    localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
+    localStorage.setItem(keptKey("ada"), JSON.stringify({ message: "Hi" }));
+    // Away signing in: the sign-in sends the page back without its `#`.
+    keepWhileSigningIn("s".repeat(43));
+
+    await shown("");
+
+    expect({
+      draft: localStorage.getItem(draft),
+      setup: localStorage.getItem(keptKey("ada")),
+    }).toStrictEqual({ draft: null, setup: null });
+  });
+
+  it("says to wait a moment while core is busy or failing, never that the link opens nothing, and asks again on a press", async () => {
+    const { posted } = await shown(
+      "s".repeat(43),
+      () => Response.json({ message: "Busy." }, { status: 503 }),
+      "One moment"
+    );
+    const said = {
+      busy: text().includes(
+        "Grasp is busy for a moment. Your interview opens by itself shortly."
+      ),
+      deadEnd: text().includes("This interview can't be opened"),
+    };
+    const asked = posted.length;
+    const again = [...document.querySelectorAll("button")].find(
+      (each) => each.textContent === "Try again"
+    );
+    await act(async () => {
+      again?.click();
+      await Promise.resolve();
+    });
+    await until(() => posted.length > asked, "the next ask");
+
+    expect({ said, askedAgain: posted.at(-1) === posted[0] }).toStrictEqual({
+      said: { busy: true, deadEnd: false },
+      askedAgain: true,
     });
   });
 

@@ -346,6 +346,9 @@ const tickNoting = async (embedders: Embedders): Promise<string> => {
   }
 };
 
+const trapAsked = () =>
+  asked.filter((passage) => passage.includes(poisonWord)).length;
+
 describe("embedding through the queue", () => {
   beforeAll(async () => {
     [int8, float] = await Promise.all([
@@ -723,8 +726,6 @@ describe("embedding through the queue", () => {
     ).join("\n\n");
     const version = await add("doc", text, readBy("anna"));
     await breakBulk("trap");
-    const trapAsked = () =>
-      asked.filter((passage) => passage.includes(poisonWord)).length;
 
     await tick(embeddersOf(int8));
     await tick(embeddersOf(int8));

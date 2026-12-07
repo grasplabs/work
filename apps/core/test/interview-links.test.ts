@@ -25,7 +25,7 @@ import {
 import { z } from "zod";
 
 import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -981,6 +981,11 @@ describe("someone's own link", () => {
   });
 });
 
+const caller = (person: string) => ({
+  account: `account-${person}`,
+  address: emailOf(person),
+});
+
 describe("when a link opens", () => {
   beforeEach(onTestDay);
   afterEach(() => {
@@ -1108,10 +1113,6 @@ describe("when a link opens", () => {
     const oli = await sha256Hex(secrets.oli);
     const lead = await sha256Hex(secrets.lead);
     const now = new Date(testDayStartsAt + 60 * 60 * 1000).toISOString();
-    const caller = (person: string) => ({
-      account: `account-${person}`,
-      address: emailOf(person),
-    });
     const answers = [];
     for (let call = 0; call < 61; call += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one call after another

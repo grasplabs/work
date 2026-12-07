@@ -299,7 +299,7 @@ export const readOpenInvoices = async ({
   const read = await settled(signal, async (): Promise<StripeInvoice[]> => {
     const open: StripeInvoice[] = [];
     const cursors = new Set<string>();
-    let after: string | undefined = undefined;
+    let after: string | undefined;
     for (let page = 0; page < pagesRead; page += 1) {
       const answer: z.output<typeof invoicePage> = parsed(
         invoicePage,

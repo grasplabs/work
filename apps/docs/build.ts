@@ -7,7 +7,7 @@
  * The reference is generated on every build into `content/reference/`,
  * which git ignores: it is build output, like the frontend's `dist/`, so
  * it can never drift from the SDK it was built from, and CI's release
- * build makes it with every pull request.
+ * build makes it in the merge queue and on every push to main.
  *
  * Usage: node build.ts [<dir>]: with a directory, the site is copied
  * there too; core's build passes `../web/dist/docs`, so the frontend's

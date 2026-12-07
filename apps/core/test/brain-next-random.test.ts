@@ -814,6 +814,9 @@ const problemsOf = ({
   return problems;
 };
 
+const described = (found: FoundChunk): string =>
+  `${placeKey(found)} ${roundedScore(found.score)}`;
+
 /**
  * One seed's scenario, through core, with the brute-force answer beside
  * it: what it added, who is in which team, and what went wrong.
@@ -1337,8 +1340,6 @@ const scenario = (people: readonly string[], seed: number) => {
       limit: vectorLimit,
     });
     const expected = nearest(person, question, vectorLimit, true);
-    const described = (found: FoundChunk): string =>
-      `${placeKey(found)} ${roundedScore(found.score)}`;
     const got = chunks.map(described);
     const wanted = expected.map(({ chunk, score }) =>
       described({ ...chunk, score })
@@ -1416,22 +1417,22 @@ const scenario = (people: readonly string[], seed: number) => {
   return { run, end };
 };
 
-describe("recall, against a brute-force answer", { timeout: 60_000 }, () => {
-  /**
-   * The seed's own people, signed in in its test (the identity provider
-   * answers inside a test only): another seed's sources are never theirs,
-   * whatever stop words they share.
-   */
-  const signedInPeople = async (): Promise<string[]> => {
-    const people: string[] = [];
-    while (people.length < peopleCount) {
-      // oxlint-disable-next-line no-await-in-loop -- one sign-in at a time
-      const { userId } = await signedInWithRole(idp, "user");
-      people.push(userId);
-    }
-    return people;
-  };
+/**
+ * The seed's own people, signed in in its test (the identity provider
+ * answers inside a test only): another seed's sources are never theirs,
+ * whatever stop words they share.
+ */
+const signedInPeople = async (): Promise<string[]> => {
+  const people: string[] = [];
+  while (people.length < peopleCount) {
+    // oxlint-disable-next-line no-await-in-loop -- one sign-in at a time
+    const { userId } = await signedInWithRole(idp, "user");
+    people.push(userId);
+  }
+  return people;
+};
 
+describe("recall, against a brute-force answer", { timeout: 60_000 }, () => {
   it.for(seeds)(
     "returns only what the reader may read, uncrowded and in the same order, and history to its readers only, for seed %i",
     async (seed) => {

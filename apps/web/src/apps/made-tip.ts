@@ -2,9 +2,19 @@
 // "Open" under a chat's finished build (chat/build-progress.tsx) marks
 // the App it made as it takes the person there, and the tip shows until they dismiss it, which this
 // browser remembers. Kept in the browser alone: a tip is a convenience,
-// and storage that is blocked or cleared only means no tip.
+// and storage that is blocked or cleared only means no tip. Forgotten when
+// the session ends (core-connection.ts): which Apps someone made is theirs.
 
-const keyOf = (app: string): string => `grasp:made-tip:${app}`;
+import { forgetStoredUnder } from "../stored.ts";
+
+const prefix = "grasp:made-tip:";
+
+const keyOf = (app: string): string => `${prefix}${app}`;
+
+/** Forgets every App's tip: the session ended. */
+export const forgetMadeTips = (): void => {
+  forgetStoredUnder(() => localStorage, prefix);
+};
 
 /** Marks `app` as just made here: its workspace shows the tip. */
 export const markMade = (app: string): void => {

@@ -340,20 +340,20 @@ describe("a host set per connection", () => {
   });
 });
 
+/** The person's account at the app, its token response naming `apiDomain`. */
+const connectCompany = async (
+  person: ConnectionPerson,
+  apiDomain: string | undefined,
+  id?: string
+) =>
+  await connectCompanyApp(
+    company,
+    person,
+    companyAccountOf(person, apiDomain, id)
+  );
+
 describe("a host the token response names", () => {
   const acme = "acme.sample-company.test";
-
-  /** The person's account at the app, its token response naming `apiDomain`. */
-  const connectCompany = async (
-    person: ConnectionPerson,
-    apiDomain: string | undefined,
-    id?: string
-  ) =>
-    await connectCompanyApp(
-      company,
-      person,
-      companyAccountOf(person, apiDomain, id)
-    );
 
   it("is the host the connection signs in with when it fits the template: the lookup and every call go there alone, with the token (CH7)", async () => {
     const person = someone();

@@ -121,6 +121,12 @@ const staticContext = async (step: WorkflowStep) =>
     (context) => context
   );
 
+const shared = (output: unknown): unknown => ({
+  first: field(output, "first"),
+  second: field(output, "second"),
+  attempts: field(output, "attempts"),
+});
+
 const checks: Record<Family, () => void> = {
   "definition-event": () => {
     test("Workerflow's event type is Cloudflare's", () => {
@@ -189,11 +195,6 @@ const checks: Record<Family, () => void> = {
 
     test("occurrences of a name count from 1, attempts count from 1 across retries, and a given config comes back resolved", async () => {
       const { reference, engine } = await ran("context");
-      const shared = (output: unknown): unknown => ({
-        first: field(output, "first"),
-        second: field(output, "second"),
-        attempts: field(output, "attempts"),
-      });
       expect(shared(engine.output)).toStrictEqual(shared(reference.output));
       expect(shared(engine.output)).toStrictEqual({
         first: { name: "same", count: 1 },
@@ -802,6 +803,9 @@ const checks: Record<Family, () => void> = {
   },
 };
 
+const errorName = (noted: unknown[]): unknown =>
+  field(field(noted.at(0), "error"), "name");
+
 const discrepancyChecks: Record<DiscrepancyName, () => Promise<void>> = {
   "default-retry-delay": async () => {
     const { reference, engine } = await ran("context");
@@ -980,8 +984,6 @@ const discrepancyChecks: Record<DiscrepancyName, () => Promise<void>> = {
       await instance.terminate({ rollback: true });
       await reached(instance);
     });
-    const errorName = (noted: unknown[]): unknown =>
-      field(field(noted.at(0), "error"), "name");
     const undone = notes(instances);
     expect(errorName(undone.engine)).toBe("Terminated");
     expect(errorName(undone.reference)).toBe("Error");

@@ -34,7 +34,7 @@ const bundle: PageBundle = {
   name: "Notes",
   version: 1,
   artifact: "artifact",
-  frameToken: "token",
+  frame: { address: "https://app.example", code: "code", key: "key" },
   lease: "lease",
 };
 
@@ -83,7 +83,7 @@ const tabOn = (frame: (n: number) => Promise<void>, previewLease?: string) => {
             app: bundle.app,
             name: bundle.name,
             artifact: bundle.artifact,
-            frameToken: bundle.frameToken,
+            frame: bundle.frame,
             revision: 1,
             ...(previewLease === undefined ? {} : { lease: previewLease }),
           });
@@ -180,12 +180,14 @@ const opening = (core: CoreConnection, preview = false) => {
           atRoot
         )
   );
+  // As the browser sends it: from the frame's window, at its App's own
+  // address.
   const tell = (data: Record<string, unknown>): void => {
     window.dispatchEvent(
       Object.assign(new Event("message"), {
         data,
         source: frameWindow,
-        origin: "null",
+        origin: bundle.frame.address,
       })
     );
   };

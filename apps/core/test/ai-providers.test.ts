@@ -46,7 +46,7 @@ import { modelUsage } from "../src/db/core/schema.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   aiProvidersControlUrl,
   compatibleHost,
@@ -409,6 +409,12 @@ const fallingBack = async (): Promise<{ openai: string; claude: string }> => {
     fallbacks: [anthropicCase.model],
   });
   return { openai, claude };
+};
+
+/** How many requests carried Grasp's Anthropic key so far. */
+const onGraspKey = async (): Promise<number> => {
+  const carried = await carrying(platformAnthropicKey);
+  return carried.length;
 };
 
 describe("AI providers", { timeout: 60_000 }, () => {
@@ -1528,12 +1534,6 @@ describe("AI providers", { timeout: 60_000 }, () => {
         .delete(modelUsage)
         .where(eq(modelUsage.personId, graspSpender));
     });
-
-    /** How many requests carried Grasp's Anthropic key so far. */
-    const onGraspKey = async (): Promise<number> => {
-      const carried = await carrying(platformAnthropicKey);
-      return carried.length;
-    };
 
     it("is never used until one of the organization's own admins chooses it: not with no provider of its own, nor when its own key is refused", async () => {
       const { admin: by } = await admin();
