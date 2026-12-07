@@ -1220,6 +1220,42 @@ const brainOf = async (env: Env, personId: string) => {
 };
 
 /** Why `error` stopped a turn, as the hook or the turn's setup said it. */
+/**
+ * Whether pi's record of `task` is the task that waits on held write `id`
+ * (held-steps.ts `heldWaits`), still waiting: its input this write, not
+ * abort-marked, and asleep on `HeldDecided` key `key`, or pending or
+ * running as it asks connect after the write.
+ */
+const waitsOn = (
+  task: NonNullable<Awaited<ReturnType<Harness["getTask"]>>>,
+  id: string,
+  key: number
+): boolean => {
+  const { input, state } = task;
+  if (
+    task.kind !== heldWaitsName ||
+    task.abortRequested ||
+    typeof input !== "object" ||
+    input === null ||
+    Array.isArray(input) ||
+    input.id !== id
+  ) {
+    return false;
+  }
+  // Asking connect after it: pending or running. Waiting on a child, or
+  // ending, it waits no more.
+  if (state.status === "pending" || state.status === "running") {
+    return true;
+  }
+  return (
+    state.status === "sleeping" &&
+    (state.signals ?? []).some(
+      (signal) =>
+        signal.signal === HeldDecided.name && signal.key === String(key)
+    )
+  );
+};
+
 const stopOf = (error: unknown): TurnStop => {
   if (!isExpectedError(error)) {
     return "unreadable";
@@ -2704,58 +2740,34 @@ export class ChatHarness {
     id: string,
     runOpen: boolean
   ): Promise<"parked" | "running" | "ended"> {
+    // pi's record first: what this object holds is read after, with no
+    // await between it and the answer, so a stop meanwhile is seen.
+    const wait =
+      (await this.#harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
+    const taskId = heldWaitTask(wait);
+    const task =
+      taskId === undefined || wait.id !== id
+        ? undefined
+        : await this.#harness.getTask(taskId, context);
+    const stopped = await this.#harness.snapshot(StoppedDoc, context);
     const held = this.#write.get();
     const live =
       this.#active !== undefined &&
       this.#stopped === undefined &&
+      stopped?.turnId !== this.#active &&
       (held === undefined || held.turnId === this.#active);
     if (!live || (held !== undefined && held.id !== id)) {
-      return "ended";
-    }
-    const stopped = await this.#harness.snapshot(StoppedDoc, context);
-    if (stopped?.turnId === this.#active) {
       return "ended";
     }
     if (held === undefined) {
       return runOpen ? "running" : "ended";
     }
-    return await this.#taskStanding(id);
-  }
-
-  /**
-   * Where pi's own record of the task that waits on the chat's held write
-   * `id` puts its turn (`#standing`), the turn still under way: `running`
-   * until its round started the task and the task said where it waits.
-   */
-  async #taskStanding(id: string): Promise<"parked" | "running" | "ended"> {
-    const wait =
-      (await this.#harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
-    const taskId = heldWaitTask(wait);
     if (taskId === undefined || wait.id !== id) {
       return this.#running ? "running" : "ended";
     }
-    const task = await this.#harness.getTask(taskId, context);
-    if (
-      task === undefined ||
-      task.kind !== heldWaitsName ||
-      task.abortRequested ||
-      task.state.status === "completing" ||
-      task.state.status === "terminal"
-    ) {
-      return "ended";
-    }
-    const { input, state } = task;
-    const waits =
-      typeof input === "object" &&
-      input !== null &&
-      !Array.isArray(input) &&
-      input.id === id &&
-      (state.status !== "sleeping" ||
-        (state.signals ?? []).some(
-          ({ signal, key }) =>
-            signal === HeldDecided.name && key === String(wait.key)
-        ));
-    return waits ? "parked" : "ended";
+    return task !== undefined && waitsOn(task, id, wait.key)
+      ? "parked"
+      : "ended";
   }
 
   /**
