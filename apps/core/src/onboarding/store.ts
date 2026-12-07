@@ -253,6 +253,12 @@ import type { CompanyTeam } from "./company-teams.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
+import {
+  isLinkAccount,
+  linkAccountPrefix,
+  linkCallerFor,
+  linkOpenEnabled,
+} from "./interview-caller.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -307,7 +313,15 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 // - A link opening what isn't its own (GRA-287, GRA-1790, links.ts): the
 //   store is given only the hash of a link's secret and the account signed
 //   in, and opens one person's interview for the one account it belongs
-//   to: the first whose verified address it was sent to (`#heldAt`).
+//   to: the first whose verified address it was sent to (`#heldAt`). On a
+//   staging test company only, where a link's secret alone opens it
+//   (interview-caller.ts `linkOpenEnabled`), the link's own account opens
+//   it too (`#openByLink`), once opened by its secret, and every other check
+//   below holds as ever. That account is nobody's: it never takes a link
+//   from a person's account, opens nothing once the store's own env no
+//   longer lets it, leaves the link for its person to take by their
+//   verified address, puts nothing in a personal Brain, and is erased
+//   with the entry (`isLinkAccount`).
 //   What each person does on their link is in the onboarding's own log,
 //   which only staff read, never in the audit log, which the company's
 //   admin reads: what someone does with what they said is theirs. A
@@ -1183,6 +1197,16 @@ const interviewDueSql = `CASE WHEN l.user_id IS NULL OR l.erased_at IS NOT NULL 
   || '|' || coalesce((SELECT p.withdrawn_at FROM participations p WHERE p.person = l.person), '-')
   || '|' || (SELECT count(*) || ':' || coalesce(max(a.at), '') FROM approvals a WHERE a.person = l.person)
   END`;
+
+/**
+ * A link no person's account holds: none, or only its own (a link's
+ * secret alone, `isLinkAccount`). Mail sent with it still says where it
+ * went, so its person can take it by that address.
+ */
+const unownedLink = or(
+  isNull(links.account),
+  like(links.account, `${linkAccountPrefix}%`)
+);
 
 /** A drawing as the store keeps it; null when there is none. */
 const drawingOf = (stored: string | null): DrawnWork | null =>
@@ -2640,58 +2664,13 @@ export class Onboarding extends CoreObject {
       if (!opened.ok) {
         return opened;
       }
-      const { person, link, roster } = opened.value;
-      // On a local stack, the account that opened it last (`#heldAt`).
-      const local =
-        import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
-      const takenOver = local && link.account !== caller.account;
-      if (link.account === null || link.openedAt === null || takenOver) {
-        // An account has one interview. One it still holds under someone
-        // the list no longer has (a list made again gave them a new entry)
-        // is let go: that link opens nothing any more. One under someone
-        // still listed stays theirs, and this link opens nothing for it;
-        // on a local stack, the newest opening takes it.
-        const elsewhere = this.#db
-          .select({ person: links.person })
-          .from(links)
-          .where(
-            and(eq(links.account, caller.account), ne(links.person, person.id))
-          )
-          .all();
-        for (const other of elsewhere) {
-          if (!local && roster.people.some(({ id }) => id === other.person)) {
-            return refused("interview.link_invalid");
-          }
-        }
-        if (elsewhere.length > 0) {
-          this.#db
-            .update(links)
-            .set({ account: null })
-            .where(
-              inArray(
-                links.person,
-                elsewhere.map((other) => other.person)
-              )
-            )
-            .run();
-        }
-        // Theirs from this moment, in the same transaction that found the
-        // address theirs (`#holds`).
-        this.#db
-          .update(links)
-          .set({
-            openedAt: link.openedAt ?? now,
-            account: caller.account,
-            // The address it was opened under stays its address.
-            sentTo: link.sentTo ?? foldedAddress(caller.address ?? ""),
-          })
-          .where(eq(links.person, person.id))
-          .run();
-        if (link.openedAt === null) {
-          this.#noted(person.id, "interview.opened", now);
-        }
-      }
-      return opened;
+      const taken = this.#takeLink(
+        opened.value,
+        caller,
+        this.#openByLink(secretMark, caller),
+        now
+      );
+      return taken ?? opened;
     });
     if (!found.ok) {
       return found;
@@ -2722,6 +2701,115 @@ export class Onboarding extends CoreObject {
       // yet): the page says so until it lands.
       removing: this.owedErasures({ person: person.id }).length > 0,
     });
+  }
+
+  /**
+   * For `openLink`, in its transaction: makes `link` the caller's when
+   * this opening is what takes it, and notes its first opening; on a
+   * local stack, the account that opened it last (`#heldAt`); by its
+   * secret alone (`byLink`), the link's own account, never over a
+   * person's. A refusal when the caller's account holds the interview of
+   * someone still listed; null otherwise.
+   */
+  #takeLink(
+    {
+      person,
+      link,
+      roster,
+    }: {
+      person: Roster["people"][number];
+      link: typeof links.$inferSelect;
+      roster: Roster;
+    },
+    caller: LinkCaller,
+    byLink: boolean,
+    now: string
+  ): LinkAnswer<never> | null {
+    const local =
+      import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
+    // A link's own account (`isLinkAccount`) holds it for nobody: its
+    // person takes it by their verified address as one no account has.
+    const unowned = link.account === null || isLinkAccount(link.account);
+    const takenOver = local && link.account !== caller.account;
+    if (
+      !(unowned && link.account !== caller.account) &&
+      link.openedAt !== null &&
+      !takenOver
+    ) {
+      return null;
+    }
+    if (
+      !this.#letGoElsewhere(person.id, caller.account, roster, local || byLink)
+    ) {
+      return refused("interview.link_invalid");
+    }
+    // Theirs from this moment, in the same transaction that found the
+    // address theirs (`#holds`). The address it was opened under stays
+    // its address: by its secret alone, the list's, as no sign-in
+    // verified one, and none where the list has none. By its secret
+    // alone, a link a person's account holds stays theirs.
+    const openedUnder = foldedAddress(
+      byLink ? person.email : (caller.address ?? "")
+    );
+    this.#db
+      .update(links)
+      .set({
+        openedAt: link.openedAt ?? now,
+        account: byLink && !unowned ? link.account : caller.account,
+        sentTo:
+          link.sentTo ?? (byLink && openedUnder === "" ? null : openedUnder),
+      })
+      .where(eq(links.person, person.id))
+      .run();
+    if (link.openedAt === null) {
+      this.#noted(person.id, "interview.opened", now);
+    }
+    return null;
+  }
+
+  /**
+   * For `#takeLink`, in its transaction: lets go of any other interview
+   * `account` holds, so it holds `person`'s alone; false, letting go of
+   * nothing, when one of them is still listed, unless it is taken
+   * `anyway` (on a local stack, or by a link's secret alone).
+   */
+  #letGoElsewhere(
+    person: string,
+    account: string,
+    roster: Roster,
+    anyway: boolean
+  ): boolean {
+    // An account has one interview. One it still holds under someone
+    // the list no longer has (a list made again gave them a new entry)
+    // is let go: that link opens nothing any more. One under someone
+    // still listed stays theirs, and this link opens nothing for it;
+    // on a local stack, the newest opening takes it.
+    const elsewhere = this.#db
+      .select({ person: links.person })
+      .from(links)
+      .where(and(eq(links.account, account), ne(links.person, person)))
+      .all();
+    if (
+      !anyway &&
+      elsewhere.some((other) =>
+        roster.people.some(({ id }) => id === other.person)
+      )
+    ) {
+      return false;
+    }
+    if (elsewhere.length > 0) {
+      this.#db
+        .update(links)
+        .set({ account: null })
+        .where(
+          inArray(
+            links.person,
+            elsewhere.map((other) => other.person)
+          )
+        )
+        .run();
+    }
+    return true;
   }
 
   /** Whose interviews are kept. */
@@ -7300,9 +7388,12 @@ export class Onboarding extends CoreObject {
       .run();
     // A link someone else's account opened is theirs (GRA-1790), and so is
     // its interview: only the address that was the erased person's goes.
+    // A link's own account (`isLinkAccount`) is nobody's: its entry's
+    // erasure takes all of it.
     if (
       link !== undefined &&
       link.account !== null &&
+      !isLinkAccount(link.account) &&
       link.account !== account
     ) {
       return { erased: "address", forgetting: [] };
@@ -7366,7 +7457,8 @@ export class Onboarding extends CoreObject {
    * (`email`, as the list had it) and the one its link went to. Leaving
    * deletes the link, the one tie between them and the account, so an
    * erasure of the account later still finds them (`eraseEntries`). None
-   * for a link no account opened: nothing shows whose address it was.
+   * for a link no account opened, nor one only its own account did
+   * (`isLinkAccount`): nothing shows whose address it was.
    */
   #keepLeftAddresses(
     person: string,
@@ -7378,7 +7470,11 @@ export class Onboarding extends CoreObject {
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null) {
+    if (
+      link === undefined ||
+      link.account === null ||
+      isLinkAccount(link.account)
+    ) {
       return;
     }
     for (const address of [email, link.sentTo]) {
@@ -8342,7 +8438,7 @@ export class Onboarding extends CoreObject {
     this.#db
       .update(links)
       .set({ sentTo: null })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .where(and(eq(links.person, person), unownedLink))
       .run();
   }
 
@@ -9528,7 +9624,7 @@ export class Onboarding extends CoreObject {
     this.#db
       .update(links)
       .set({ sentTo: address })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .where(and(eq(links.person, person), unownedLink))
       .run();
   }
 
@@ -9593,7 +9689,10 @@ export class Onboarding extends CoreObject {
    * they approved, readable by the account it belongs to, and its mark,
    * which names exactly that: the account and each approved fact at its
    * revision (`#admittedKeys`, a hash of what was read back and kept).
-   * Null for nothing (no account, erased, withdrawn, or nothing approved).
+   * Null for nothing (no account, erased, withdrawn, or nothing approved),
+   * and for a link only its own account opened (`isLinkAccount`): that
+   * account is nobody's, so no personal Brain of anyone's gets it. What the
+   * team's claims take of it is read by person, not account, as ever.
    */
   #interviewWanted(
     person: string
@@ -9603,7 +9702,12 @@ export class Onboarding extends CoreObject {
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null || link.erasedAt !== null) {
+    if (
+      link === undefined ||
+      link.account === null ||
+      isLinkAccount(link.account) ||
+      link.erasedAt !== null
+    ) {
       return null;
     }
     const text = this.#admitted(person)
@@ -12091,7 +12195,13 @@ export class Onboarding extends CoreObject {
     if (
       link === undefined ||
       link.erasedAt !== null ||
-      this.#heldAt(link, person.email, caller, use === "open") === null
+      this.#heldAt(
+        link,
+        person.email,
+        caller,
+        use === "open",
+        this.#openByLink(secretMark, caller)
+      ) === null
     ) {
       return refused("interview.link_invalid");
     }
@@ -12142,29 +12252,59 @@ export class Onboarding extends CoreObject {
    * that belongs to no account yet, an account whose verified address is
    * the one the link was last sent to (`listed`, the list's address, for a
    * link no mail carried), that no other link went to, and that holds no
-   * other interview. A link with no address at all is held by nobody.
+   * other interview. A link with no address at all is held by nobody,
+   * but by its own account where its secret alone opens it (`byLink`):
+   * opened by it first, as by anyone. That account (`isLinkAccount`)
+   * holds nothing otherwise, whatever the link says, so nothing opens by a
+   * secret alone once the store's own env no longer lets it; a link it
+   * holds counts as one no account has.
    */
   #heldAt(
     link: typeof links.$inferSelect,
     listed: string,
     caller: { account: string; address?: string },
-    open: boolean
+    open: boolean,
+    byLink: boolean
   ): string | null {
     if (caller.account === "") {
       return null;
     }
     // On a local stack only (`vp run dev`): whoever is signed in holds
     // every link, so whoever works on the interview opens it under any
-    // account (`devLinkFor`). Never set anywhere else.
+    // account (`devLinkFor`). Never set anywhere else. On a staging test
+    // company where its secret alone opens it, its own account holds it.
     if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
       return link.sentTo ?? foldedAddress(listed);
     }
-    if (link.account !== null) {
+    if (byLink) {
+      return open || link.openedAt !== null
+        ? (link.sentTo ?? foldedAddress(listed))
+        : null;
+    }
+    if (isLinkAccount(caller.account)) {
+      return null;
+    }
+    if (link.account !== null && !isLinkAccount(link.account)) {
       return link.account === caller.account ? (link.sentTo ?? "") : null;
     }
+    return open ? this.#heldByAddress(link, listed, caller) : null;
+  }
+
+  /**
+   * For `#heldAt`, to open a link no person's account holds: the address
+   * under which `caller` takes it, the one it was last sent to (`listed`,
+   * the list's, for a link no mail carried), when the company's sign-in
+   * verified it as theirs, no other link went to it, and their account
+   * holds no other interview; null otherwise.
+   */
+  #heldByAddress(
+    link: typeof links.$inferSelect,
+    listed: string,
+    caller: { account: string; address?: string }
+  ): string | null {
     const address = foldedAddress(caller.address ?? "");
     const to = link.sentTo ?? foldedAddress(listed);
-    if (!open || to === "" || address !== to) {
+    if (to === "" || address !== to) {
       return null;
     }
     const others = this.#db
@@ -12181,6 +12321,19 @@ export class Onboarding extends CoreObject {
       ({ id, email }) => id !== link.person && foldedAddress(email) === address
     );
     return others.length === 0 && !listedElsewhere ? address : null;
+  }
+
+  /**
+   * Whether `caller` holds the link whose secret's hash is `secretMark` by
+   * the secret alone: only where that opens it here (`linkOpenEnabled`,
+   * asked again of the store's own env), and only as the link's own
+   * account, which no session's account ever is.
+   */
+  #openByLink(secretMark: string, caller: { account: string }): boolean {
+    return (
+      linkOpenEnabled(this.env) &&
+      caller.account === linkCallerFor(secretMark).account
+    );
   }
 
   /** Counts a call on someone's link; false past `linkCallsPerMinute`. */

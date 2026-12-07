@@ -30,6 +30,12 @@ interface __BaseEnv_Env {
    * `usualHostsOf`). Ignored on production.
    */
   PLATFORM_AI_USUAL_HOSTS?: string;
+  /**
+   * Staging only, for testing: "true" gives every client's core
+   * `INTERVIEW_LINK_OPEN`, so an interview link opens by its secret alone
+   * (src/deploy/context.ts, `interviewLinkOpenOf`). Ignored on production.
+   */
+  INTERVIEW_LINK_OPEN?: string;
 }
 
 // workerd's streaming digest (src/deploy/release.ts): workers-types puts it

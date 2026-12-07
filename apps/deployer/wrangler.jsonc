@@ -321,6 +321,13 @@
         // Never set for production, and the deployer ignores it there
         // (src/deploy/context.ts, `usualHostsOf`).
         "PLATFORM_AI_USUAL_HOSTS": "openai",
+        // For testing only, and on staging only: every staging client's
+        // core opens an interview link by its secret alone, with no
+        // sign-in, as core allows only on a staging client's own origin
+        // (apps/core, `linkOpenEnabled`). Never set for production, and the
+        // deployer ignores it there (src/deploy/context.ts,
+        // `interviewLinkOpenOf`).
+        "INTERVIEW_LINK_OPEN": "true",
         // The admin's Access application's tag, as the admin's
         // wrangler.jsonc has it: see there.
         "CF_ACCESS_AUD": "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",

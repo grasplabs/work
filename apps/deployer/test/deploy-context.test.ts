@@ -2,7 +2,11 @@ import { MissingStoreSecretError } from "@grasp-os/shared/deployer/secrets-store
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deploySecrets, usualHostsOf } from "../src/deploy/context.ts";
+import {
+  deploySecrets,
+  interviewLinkOpenOf,
+  usualHostsOf,
+} from "../src/deploy/context.ts";
 import {
   emptyStoreSecret,
   setStoreSecret,
@@ -183,6 +187,35 @@ describe("the providers a deploy sends to their usual host", () => {
       undefined,
       undefined,
       undefined,
+    ]);
+  });
+});
+
+// Opening an interview link by its secret alone is for testing on staging.
+// These start from the way it can fail: production's admin giving it to a
+// client, or a var that isn't exactly "true" giving it anywhere.
+describe("whether a deploy opens interview links by their secret alone", () => {
+  it('is staging\'s alone, at exactly "true": production gives it to none, whatever its vars say', () => {
+    expect([
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ STAGE: "production", INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ STAGE: "Staging", INTERVIEW_LINK_OPEN: "true" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "1" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "TRUE" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "false" }),
+      interviewLinkOpenOf({ STAGE: "staging", INTERVIEW_LINK_OPEN: "" }),
+      interviewLinkOpenOf({ STAGE: "staging" }),
+    ]).toStrictEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
     ]);
   });
 });
