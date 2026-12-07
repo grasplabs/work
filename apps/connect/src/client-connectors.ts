@@ -54,6 +54,17 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   built-in: its ID is `cc_` and 32 hex digits, which no other
 //   connector's name or provider takes, and its manifest, read from its
 //   code here, must be named and provided by that ID.
+// - Its key sent anywhere but where an admin approved it: it signs in
+//   with an API key alone, so its account lookup is its one sign-in
+//   endpoint; that lookup is on a host its key goes to, and those hosts
+//   are among its hosts (the manifest's schema), all in the manifest kept
+//   with the version, which is what an admin approves and the only one
+//   its egress goes by.
+// - Its account lookup vouching for whose account a key is: a lookup that
+//   names an email address is refused, as connect would take that address
+//   as proof that a personal connection is its owner's (oauth.ts
+//   `isOwnAccount`) and as the account's address where a reader list goes
+//   by one. A client's builder chooses what that lookup answers.
 // - A manifest that answers differently when read again: it is read once
 //   per version, in an isolate that reaches nothing, and what is kept is
 //   the only one an approval, the connector's tools and its egress ever
@@ -112,20 +123,26 @@ const issues = {
     "manifest.addresses: A connector built in Grasp can't reach a company network yet.",
   syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
+  accountEmail:
+    "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
   hashClash:
     "code: Another version's code shares this code's ID. Change the code slightly and propose it again.",
 } as const;
 
 /**
  * The issues of `manifest` with v1's rules for a client's connector `id`:
- * named and provided by its ID, signing in with an API key, and with no
- * MCP server, syncs, events or addresses of its own. OAuth, logins,
- * syncs and events come later (GRA-1378). None when it keeps them.
+ * named and provided by its ID, signing in with an API key whose account
+ * lookup names no email address, and with no MCP server, syncs, events or
+ * addresses of its own. OAuth, logins, syncs and events come later
+ * (GRA-1378). None when it keeps them.
  */
 const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
   [
     (manifest.name !== id || manifest.provider !== id) && issues.notNamedById,
     manifest.signIn?.kind !== "api_key" && issues.signInNotKey,
+    manifest.signIn?.kind === "api_key" &&
+      manifest.signIn.account.email !== undefined &&
+      issues.accountEmail,
     manifest.mcp !== undefined && issues.mcp,
     manifest.catalog !== undefined && issues.catalog,
     manifest.addresses !== undefined && issues.addresses,
