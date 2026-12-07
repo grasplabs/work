@@ -427,6 +427,17 @@ const declared = (
     handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
   });
 
+/** What `stock`'s manifest is refused for with one sync reading `path`. */
+const syncing = (path: string) =>
+  connectorManifestSchema
+    .safeParse({
+      ...stock.manifest,
+      syncs: {
+        products: { kind: "file", routes: [{ method: "GET", host, path }] },
+      },
+    })
+    .error?.issues.map(({ message }) => message) ?? [];
+
 const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
   defineConnector({
     name: "stock",
@@ -1251,15 +1262,6 @@ describe("a connector's definition", () => {
   });
 
   it("refuses a native sync's manifest whose path delivers to people, as it would on every run, but not one that reads an invitation's word as a noun", () => {
-    const syncing = (path: string) =>
-      connectorManifestSchema
-        .safeParse({
-          ...stock.manifest,
-          syncs: {
-            products: { kind: "file", routes: [{ method: "GET", host, path }] },
-          },
-        })
-        .error?.issues.map(({ message }) => message) ?? [];
     expect({
       postMessage: syncing("/api/chat.postMessage"),
       declineReasons: syncing("/v1/orders/{id}/decline-reasons"),
