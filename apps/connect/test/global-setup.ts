@@ -330,6 +330,45 @@ export default defineConnector({
   );
 };
 
+/**
+ * A connector a client built in Grasp with `probe.*` tools
+ * (fixtures/client-probe/connector.ts), as core builds it from its draft,
+ * its ID and title placeholders each replaced by what a test proposes
+ * (client-connector-runs.test.ts `probeCode`).
+ */
+export const testClientProbeConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/client-probe-connector.js"
+);
+
+const writeClientProbeConnector = async (): Promise<void> => {
+  const source = readFileSync(
+    path.join(import.meta.dirname, "fixtures/client-probe/connector.ts"),
+    "utf-8"
+  );
+  const built = await (
+    await connectorBuilder()
+  )({
+    entry: mcpConnectorEntry,
+    read: (file) => (file === mcpConnectorEntry ? source : undefined),
+  });
+  if (!built.ok) {
+    throw new Error(built.refusals.join("\n"));
+  }
+  const { id, title } = clientConnectorPlaceholders;
+  for (const placeholder of [id, title]) {
+    if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
+      throw new Error(
+        `${placeholder} isn't in the built probe connector once, as written`
+      );
+    }
+  }
+  writeFileSync(
+    testClientProbeConnectorFile,
+    `export default ${JSON.stringify(built.code)};\n`
+  );
+};
+
 const setup = async (project: TestProject): Promise<void> => {
   project.provide(
     "recording",
@@ -369,6 +408,7 @@ const setup = async (project: TestProject): Promise<void> => {
   withRelayConnector(testConnectorsFile);
   await writeUrlConnector();
   await writeClientConnector();
+  await writeClientProbeConnector();
 };
 
 export default setup;

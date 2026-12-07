@@ -1,0 +1,426 @@
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import builtProbe from "#test-client-probe-connector";
+
+import type Connect from "../src/index.ts";
+import { clientConnectorPlaceholders } from "./client-connector-placeholders.ts";
+import {
+  agentFor,
+  callAs,
+  choose,
+  connectWith,
+  outcome,
+  someone,
+} from "./connect.ts";
+import type { Call } from "./connect.ts";
+import { connectorCodeContract } from "./connector-code-contract.ts";
+import { api, connectionOf, probe } from "./connectors-harness.ts";
+import { sampleHost } from "./fixtures/sample-connector.ts";
+import { claimedAgo, outputOf, retryable } from "./tool-calls.ts";
+import type { Connection, Extra } from "./tool-calls.ts";
+
+// A client's connector, run once an admin approved its version
+// (src/connector-lookup.ts): its connections' tools run as a release
+// connector's do, in a fresh isolate with an empty env, the same limits
+// and the same egress, from its live version alone. It passes the
+// contract a release's connector does (connector-code-contract.ts), and
+// these attacks, from the threat model in src/client-connectors.ts:
+// - code that reaches a host it doesn't declare: the contract's;
+// - an approved version's code swapped under its approval: refused, as
+//   its hash isn't the one approved;
+// - a version that reads another connection's data: each call carries
+//   its own connection's key (the contract's), and a connection runs only
+//   its own connector's code;
+// - globals or the Cache API kept from one load to the next: the
+//   contract's, tested here as a client's code runs;
+// - a call that floods its vendor or spins: the same isolate limits as a
+//   release's connector (connector-isolate.ts), which only Cloudflare
+//   enforces, so nothing runs elsewhere (the last test); plain workerd
+//   enforces neither its CPU time nor its subrequests, so neither is
+//   tested here;
+// - a version not approved, or withdrawn, asked to run: nothing runs;
+// - another version recovering a call of unknown outcome: only the
+//   version that claimed it does;
+// - a deployment that doesn't enforce a connector isolate's limits (plain
+//   workerd, on-prem): nothing runs.
+
+/** Connect as a hosted client's runs: on Cloudflare (the admin says so). */
+const hosted = connectWith({ RUNTIME_PROFILE: "cloudflare" });
+
+/** Connect on plain workerd, as on-prem runs. */
+const onPrem = connectWith({ RUNTIME_PROFILE: "workerd" });
+
+/** An ID for a client's connector, as core makes one for its draft. */
+const clientConnectorId = (): string =>
+  `cc_${crypto.randomUUID().replaceAll("-", "")}`;
+
+/**
+ * The probe connector's code (fixtures/client-probe/connector.ts) as core
+ * would build it for connector `id`, with title `title`: another title is
+ * other code.
+ */
+const probeCode = (id: string, title = "Acme probe"): string =>
+  builtProbe
+    .replace(JSON.stringify(clientConnectorPlaceholders.id), () =>
+      JSON.stringify(id)
+    )
+    .replace(JSON.stringify(clientConnectorPlaceholders.title), () =>
+      JSON.stringify(title)
+    );
+
+/** Connector `id`'s revision, as a page loaded now would show it. */
+const revisionOf = async (id: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT revision FROM client_connectors WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ revision: number }>();
+  return row?.revision ?? 0;
+};
+
+/** A builder proposes the probe connector's code, titled `title`, for `id`. */
+const propose = async (id: string, title?: string) =>
+  await hosted.proposeConnectorVersion({
+    person: someone("builder"),
+    id,
+    code: probeCode(id, title),
+    compiler: "test",
+  });
+
+/** `admin` approves `version` of connector `id`, from a page loaded now. */
+const approve = async (
+  admin: ConnectionPerson,
+  id: string,
+  { number, codeSha256 }: { number: number; codeSha256: string }
+): Promise<void> => {
+  await hosted.approveConnectorVersion({
+    person: admin,
+    id,
+    number,
+    codeSha256,
+    revision: await revisionOf(id),
+  });
+};
+
+/** Connector `id` with its version titled `title` proposed and approved. */
+const live = async (id: string, title?: string) => {
+  const proposed = await propose(id, title);
+  await approve(someone("admin"), id, proposed);
+  return proposed;
+};
+
+/**
+ * An admin's shared connection to client connector `id`, with a key of
+ * its own, made through its sign-in on `via`: its account lookup isn't
+ * what a test reads back.
+ */
+const connectTo = async (
+  id: string,
+  via: Connect = hosted
+): Promise<{ connection: Connection; secret: string }> => {
+  const person = someone("admin");
+  const secret = `key-${crypto.randomUUID()}`;
+  const { connectionId } = await via.connectWithKey({
+    person,
+    provider: id,
+    scope: "shared",
+    key: secret,
+  });
+  api.sent.length = 0;
+  return { connection: { id: connectionId, person }, secret };
+};
+
+/** The probe connector's tools that may change something. */
+const writes: ReadonlySet<string> = new Set(["items.send", "probe.send"]);
+
+/**
+ * Calls `action` of `connection` on `via`, as an agent's workflow run for
+ * its admin, once the admin chose it as what it is.
+ */
+const callOn =
+  (via: Connect) =>
+  async (
+    connection: Connection,
+    action: string,
+    input: Call["input"],
+    extra: Extra = {}
+  ) => {
+    await choose(connection.id, action, writes.has(action) ? "write" : "read");
+    return await callAs(
+      agentFor(connection.person.userId),
+      { connectionId: connection.id, action, input, ...extra },
+      {},
+      via
+    );
+  };
+
+const call = callOn(hosted);
+
+/** Lists `mailbox`'s items through `connection`, on `via`. */
+const list = async (
+  connection: Connection,
+  mailbox = "invoices@acme.test",
+  via: Connect = hosted
+) => await callOn(via)(connection, "items.list", { mailbox });
+
+/** The connector the contract runs against, approved once for the file. */
+let contracted: Promise<string> | undefined;
+
+connectorCodeContract("a client's approved connector", {
+  connect: async () => {
+    contracted ??= (async () => {
+      const id = clientConnectorId();
+      await live(id);
+      return id;
+    })();
+    return await connectTo(await contracted);
+  },
+  call,
+});
+
+/** The build that claimed each call `connection` stored. */
+const claimedBy = async ({ id }: Connection): Promise<(string | null)[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT connector_version FROM idempotent_calls WHERE connection_id = ?"
+  )
+    .bind(id)
+    .all<{ connector_version: string | null }>();
+  return results.map(({ connector_version }) => connector_version);
+};
+
+describe("a client's connector", { timeout: 60_000 }, () => {
+  it("runs its live version, as approved, on its own connections", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection, secret } = await connectTo(id);
+
+    const listed = await outputOf(list(connection));
+    const sent = await outputOf(
+      call(
+        connection,
+        "items.send",
+        { mailbox: "invoices@acme.test", subject: "Paid" },
+        { resource: "invoices@acme.test", idempotencyKey: "run-1:send" }
+      )
+    );
+
+    expect({
+      listed,
+      sent,
+      claimedBy: await claimedBy(connection),
+      reached: api.sent.map(({ method, host, path, headers }) => ({
+        method,
+        host,
+        path,
+        authorization: headers.authorization,
+      })),
+    }).toStrictEqual({
+      listed: {
+        items: [{ id: "invoices@acme.test/item-1", subject: "Invoice" }],
+      },
+      sent: { id: "invoices%40acme.test-sent" },
+      claimedBy: [version],
+      reached: [
+        {
+          method: "GET",
+          host: sampleHost,
+          path: "/v1/mailboxes/invoices%40acme.test/items",
+          authorization: `Bearer ${secret}`,
+        },
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/invoices%40acme.test/items",
+          authorization: `Bearer ${secret}`,
+        },
+      ],
+    });
+  });
+
+  it("runs nothing of a version not approved, nor of one withdrawn, and runs the one approved after it", async () => {
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    const first = await propose(id);
+    // Not approved: nothing to connect to.
+    const unapproved = await outcome(connectTo(id));
+    await approve(admin, id, first);
+    const { connection } = await connectTo(id);
+    const whileLive = await outcome(list(connection));
+    await hosted.withdrawConnectorVersion({
+      person: admin,
+      id,
+      number: first.number,
+      revision: await revisionOf(id),
+    });
+    const sentBefore = api.sent.length;
+    const withdrawn = await outcome(list(connection));
+    const sentWhileWithdrawn = api.sent.length - sentBefore;
+    const second = await propose(id, "Acme probe, again");
+    await approve(admin, id, second);
+    await call(
+      connection,
+      "items.send",
+      { mailbox: "invoices@acme.test", subject: "Paid" },
+      { resource: "invoices@acme.test", idempotencyKey: "run-2:send" }
+    );
+
+    expect({
+      unapproved,
+      whileLive,
+      withdrawn,
+      sentWhileWithdrawn,
+      claimedBy: await claimedBy(connection),
+    }).toStrictEqual({
+      unapproved: "connection.provider_unavailable",
+      whileLive: "ok",
+      withdrawn: "connect.server_unavailable",
+      sentWhileWithdrawn: 0,
+      claimedBy: [second.id],
+    });
+  });
+
+  it("refuses an approved version whose code was swapped under its approval, sending nothing", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    // What no statement of connect's can do (migration 0055's triggers):
+    // the trigger dropped, the code changed, the trigger made again.
+    const trigger = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'connector_versions_unchanged'"
+    ).first<{ sql: string }>();
+    if (trigger === null) {
+      throw new Error("Expected the trigger that keeps versions unchanged");
+    }
+    await env.DB.batch([
+      env.DB.prepare("DROP TRIGGER connector_versions_unchanged"),
+      env.DB.prepare(
+        "UPDATE connector_versions SET code = ? WHERE id = ?"
+      ).bind(probeCode(id, "Swapped"), version),
+      env.DB.prepare(trigger.sql),
+    ]);
+
+    expect({
+      listed: await outcome(list(connection)),
+      sent: api.sent,
+    }).toStrictEqual({
+      listed: "connect.server_unavailable",
+      sent: [],
+    });
+  });
+
+  it("runs only on a connection to itself: never one of another connector or provider pointed at it", async () => {
+    const id = clientConnectorId();
+    const other = clientConnectorId();
+    await Promise.all([live(id), live(other)]);
+    const [ofOther, ofApp] = await Promise.all([
+      connectTo(other),
+      connectionOf("sample-key", "sample-key"),
+    ]);
+    // Each connection pointed at the connector, as its own provider's
+    // isn't: its key must never go to another connector's code.
+    await env.DB.batch(
+      [ofOther.connection.id, ofApp.id].map((connectionId) =>
+        env.DB.prepare("UPDATE connections SET server = ? WHERE id = ?").bind(
+          id,
+          connectionId
+        )
+      )
+    );
+    api.sent.length = 0;
+
+    expect({
+      ofOther: await outcome(list(ofOther.connection)),
+      ofApp: await outcome(list(ofApp)),
+      sent: api.sent,
+    }).toStrictEqual({
+      ofOther: "connect.server_unavailable",
+      ofApp: "connect.server_unavailable",
+      sent: [],
+    });
+  });
+
+  it("can't read connect's env or a key from its isolate", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection, secret } = await connectTo(id);
+
+    const { output } = await call(connection, "probe.escape", {});
+
+    expect({
+      key: output.includes(secret),
+      egress: output.includes("ConnectorEgress"),
+      signingKey: output.includes("CAPABILITY_SIGNING_KEY"),
+      tokenKey: output.includes("TOKEN_ENCRYPTION_KEY"),
+    }).toStrictEqual({
+      key: false,
+      egress: false,
+      signingKey: false,
+      tokenKey: false,
+    });
+  });
+
+  it("recovers a call of unknown outcome only by the version that claimed it", async () => {
+    const id = clientConnectorId();
+    const first = await live(id);
+    const { connection } = await connectTo(id);
+    const send = async (key: string) =>
+      await call(
+        connection,
+        "items.send",
+        { mailbox: "invoices@acme.test", subject: "Paid" },
+        { resource: "invoices@acme.test", idempotencyKey: key }
+      );
+    // Each write carried out, and answered as a failure: unknown.
+    api.actingRefusals = [500, 500];
+    const sentFirst = await outcome(send("run-3:first"));
+    const sentSecond = await outcome(send("run-3:second"));
+    // The first is recovered while the version that claimed it is live.
+    await claimedAgo(connection);
+    const recovered = await outputOf(send("run-3:first"));
+    await live(id, "Acme probe, again");
+    await claimedAgo(connection);
+    const byAnother = await retryable(send("run-3:second"));
+
+    expect({
+      unknown: [sentFirst, sentSecond],
+      recovered,
+      byAnother,
+      written: api.written,
+      claimedBy: await claimedBy(connection),
+    }).toStrictEqual({
+      unknown: ["connect.outcome_unknown", "connect.outcome_unknown"],
+      recovered: { id: "invoices%40acme.test-sent" },
+      byAnother: { code: "connect.outcome_unknown" },
+      written: 3,
+      claimedBy: [first.id, first.id],
+    });
+  });
+
+  it("runs nothing on plain workerd, as on-prem, where its isolate's limits aren't enforced", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    api.sent.length = 0;
+
+    expect({
+      connecting: await outcome(connectTo(id, onPrem)),
+      listed: await outcome(list(connection, "invoices@acme.test", onPrem)),
+      probed: await outcome(
+        probe(
+          connection,
+          { url: `https://${sampleHost}/v1/probe/ok` },
+          {},
+          callOn(onPrem)
+        )
+      ),
+      sent: api.sent,
+    }).toStrictEqual({
+      connecting: "connection.provider_unavailable",
+      listed: "connect.server_unavailable",
+      probed: "connect.server_unavailable",
+      sent: [],
+    });
+  });
+});

@@ -776,10 +776,16 @@ export const connectWithKeySchema = z
   .strictObject({
     person: connectionPersonSchema,
     /**
-     * An app's provider, or an HR platform's read-only admin connection,
-     * which no connector's calls use.
+     * An app's provider, a client's connector by its ID (its own
+     * provider), or an HR platform's read-only admin connection, which no
+     * connector's calls use.
      */
-    provider: z.union([appProviderSchema, hrProviderSchema, connectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      clientConnectorIdSchema,
+      hrProviderSchema,
+      connectorIdSchema,
+    ]),
     scope: connectionScopeSchema,
     /** Printable ASCII only: it goes into a request header as it is. */
     key: z

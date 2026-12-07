@@ -4,6 +4,7 @@ import { defineProject } from "vite-plus";
 import { startCompanyNetwork } from "./test/company-network-fake.ts";
 import {
   testClientConnectorFile,
+  testClientProbeConnectorFile,
   testConnectorsFile,
   testUrlConnectorFile,
 } from "./test/global-setup.ts";
@@ -75,6 +76,8 @@ export default defineProject({
       // A connector a client built in Grasp, as core builds it (see the
       // setup).
       "#test-client-connector": testClientConnectorFile,
+      // One with `probe.*` tools, which connect runs once it is approved.
+      "#test-client-probe-connector": testClientProbeConnectorFile,
     },
   },
   test: {

@@ -15,6 +15,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { issuesOf } from "@grasp-os/shared/errors";
+import { log } from "@grasp-os/shared/log";
 import { canBuild, isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -23,14 +24,15 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
 import { oneRow, recordEventIf } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
-import { manifestIn, releaseNamed } from "./connectors.ts";
+import { manifestIn, releaseNamed } from "./connector-isolate.ts";
 import { clientConnectors, connectorVersions } from "./db/schema.ts";
 
 // A client's connectors (GRA-1378, GRA-2455): connector code a client's
 // builders write in Grasp, which core builds and proposes here as a
 // version, numbered per connector, and which runs only once an admin
-// approves it. This keeps the versions and their approval; running the
-// live one is a later issue's.
+// approves it. This keeps the versions and their approval, and finds a
+// connector's live version for connect to run (`liveClientConnector`),
+// as it runs a release's connector (connector-lookup.ts, connectors.ts).
 //
 // Threat model, and what holds each:
 // - Approved code swapped under its approval: a version never changes
@@ -78,7 +80,29 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   refused before it is loaded.
 // - On plain workerd the Worker Loader enforces no CPU limit, so code read
 //   there could stall connect (GRA-2352): refused unless the deployment
-//   runs on Cloudflare.
+//   runs on Cloudflare, and none of it is run there either.
+//
+// Running a live version, as a release's connector runs
+// (connector-lookup.ts, connectors.ts, egress.ts):
+// - A version not approved, or withdrawn, asked to run: only the live
+//   version runs, read with its connector in one statement, and only while
+//   it is approved; with none, its connections' calls and sign-ins find
+//   no connector, and nothing falls back to an older version.
+// - Approved code swapped under its approval, past the triggers: its code
+//   is hashed again as it is read, and runs only while that hash is the
+//   one it was proposed and approved with, under its version's ID.
+// - A stored manifest a later release no longer takes: held to the
+//   manifest's schema and v1's rules again as it is read, as a release's
+//   connectors are as connect loads them; one that fails doesn't run.
+// - Code that reaches what it doesn't declare, reads another connection's
+//   credential or connect's env, or keeps state from one call for the
+//   next: run as a release's connector is, in a fresh isolate per call
+//   with an empty env and the same limits, its egress held to the routes
+//   its kept manifest declares and given only that call's connection's
+//   credential, on a connection to it alone (connectors.ts
+//   `nativeAction`, `nativeServer`).
+// - A call of unknown outcome recovered by other code: a version's ID is
+//   its build, which only the build that claimed a call recovers (call.ts).
 
 /**
  * Most bytes of a version's manifest as kept: with its code (at most
@@ -185,6 +209,62 @@ const manifestOrIssues = (
     return { issues: [issues.manifestTooLarge] };
   }
   return { manifest: read.data };
+};
+
+/**
+ * Connector `id`'s live version, as connect runs it: its kept manifest
+ * and code, and its ID as its build. None while it has no live version,
+ * where client connectors don't run (`clientConnectorsRun`), or when
+ * what is kept isn't what was approved: code whose hash isn't its
+ * version's, or a manifest that no longer keeps v1's rules. Each of those
+ * is logged as an error, naming the version alone.
+ */
+export const liveClientConnector = async (
+  env: Env,
+  id: string
+): Promise<
+  { manifest: ConnectorManifest; code: string; release: string } | undefined
+> => {
+  if (!clientConnectorsRun(env)) {
+    return undefined;
+  }
+  // One statement: the pointer, and the version it points to while that
+  // is still an approved version of this connector.
+  const live = await drizzle(env.DB)
+    .select({
+      version: connectorVersions.id,
+      code: connectorVersions.code,
+      manifest: connectorVersions.manifest,
+      codeSha256: connectorVersions.codeSha256,
+    })
+    .from(clientConnectors)
+    .innerJoin(
+      connectorVersions,
+      and(
+        eq(connectorVersions.id, clientConnectors.liveVersion),
+        eq(connectorVersions.connector, clientConnectors.id),
+        eq(connectorVersions.status, "approved")
+      )
+    )
+    .where(eq(clientConnectors.id, id))
+    .get();
+  if (live === undefined) {
+    return undefined;
+  }
+  const codeSha256 = await sha256Hex(live.code);
+  if (
+    codeSha256 !== live.codeSha256 ||
+    releaseNamed(id, codeSha256) !== live.version
+  ) {
+    log.error("client_connector.code_changed", { version: live.version });
+    return undefined;
+  }
+  const read = manifestOrIssues(live.manifest, id);
+  if ("issues" in read) {
+    log.error("client_connector.manifest_refused", { version: live.version });
+    return undefined;
+  }
+  return { manifest: read.manifest, code: live.code, release: live.version };
 };
 
 type VersionAction =

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import bundled from "#connectors";
 
-import { manifestIn } from "../src/connectors.ts";
+import { manifestIn } from "../src/connector-isolate.ts";
 import {
   appFor,
   auditEvents,
