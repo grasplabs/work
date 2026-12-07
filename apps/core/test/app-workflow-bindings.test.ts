@@ -17,7 +17,7 @@ import {
   requestsApp,
 } from "./json-workflow-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition, publishOverRpc } from "./workflow-publishing.ts";
+import { publishDefinition, publishAs } from "./workflow-publishing.ts";
 
 // Which workflows an App binds, and how an App and the workflows it binds
 // change without either waiting on the other (app-workflow-bindings.ts).
@@ -38,11 +38,7 @@ const setUp = async () => {
   const builder = await signedInApi(idp, "builder");
   const { id: app } = await builder.api.apps.create({ name: "Ledger" });
   const flow = await builder.api.workflowResources.create(`bound-${unique()}`);
-  await publishOverRpc(
-    builder.api,
-    flow.id,
-    greetingOf(undefined, "Version 1")
-  );
+  await publishAs(builder, flow.id, greetingOf(undefined, "Version 1"));
   return { builder, app, flow };
 };
 
@@ -155,10 +151,7 @@ const refusedOf = async (
 };
 
 /** `refused` without its words, and whether they say `said`. */
-const saying = (
-  refused: Awaited<ReturnType<typeof refusedOf>>,
-  said: string
-) =>
+const saying = (refused: Awaited<ReturnType<typeof refusedOf>>, said: string) =>
   refused === "ok"
     ? "ok"
     : {
@@ -179,7 +172,7 @@ const contractSetUp = async () => {
   const flow = await api.create(`bound-${unique()}`);
   const { id: app } = await builder.api.apps.create({ name: "Requests" });
   const publish = async (definition: string) =>
-    await refusedOf(publishOverRpc(builder.api, flow.id, definition));
+    await refusedOf(publishAs(builder, flow.id, definition));
   /**
    * Binds the workflow again in the App's draft, declaring what `chosen`
    * names of its live version (all of it without), and publishes it.
@@ -493,8 +486,8 @@ describe("an App and the workflow it binds, changing", () => {
         {
           ...env,
           DB: racingDb(async () => {
-            await publishOverRpc(
-              builder.api,
+            await publishAs(
+              builder,
               flow.id,
               jobWaitingOf(events, { label: "Version 2" })
             );

@@ -6,6 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import {
   isValidElement,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -16,6 +17,7 @@ import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import type { Pose } from "../onboarding/field/engine.ts";
 import { beside } from "../onboarding/field/poses.ts";
+import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
   giveFeedback,
@@ -364,13 +366,20 @@ const BeforeTalk = ({
     setRefusal(null);
     setBefore({ at: "start" });
   };
+  // Read and set at once, unlike `asking`, which a press in the same tick
+  // still reads as before: a double click agrees once.
+  const agreeing = useRef(false);
   /** Core keeps that they take part, then they talk; or it says why not. */
   const agree = async (): Promise<void> => {
     const link = linkNow();
-    if (link === null) {
+    if (link === null || agreeing.current) {
       return;
     }
+    agreeing.current = true;
+    setAsking(true);
     const answer = await participate(link.secret);
+    agreeing.current = false;
+    setAsking(false);
     if (isRefused(answer)) {
       setRefusal(answer.message);
       return;
@@ -382,7 +391,8 @@ const BeforeTalk = ({
   };
   // The times to be reminded at, while any is left before the interviews
   // close; none where Grasp can't email them a reminder.
-  const times = session.reminds ? remindTimes(new Date(), session.closes) : [];
+  const now = useMinute();
+  const times = session.reminds ? remindTimes(now, session.closes) : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
     const link = linkNow();

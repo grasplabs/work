@@ -30,9 +30,7 @@ export const directoryProviders: Readonly<
 };
 
 /** The suite a directory connection reads. */
-export const directorySuiteOf = (
-  provider: DirectoryProvider
-): DirectorySuite =>
+export const directorySuiteOf = (provider: DirectoryProvider): DirectorySuite =>
   provider === "microsoft-directory" ? "microsoft" : "google";
 
 /** Bounds on what connect answers, so no directory can bloat a read. */

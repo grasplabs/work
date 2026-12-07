@@ -94,7 +94,7 @@ const accessOfPrincipals = (
  * every principal.
  */
 export const addsReaders = (before: string, access: Access): boolean => {
-  let parsed: unknown = undefined;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(before);
   } catch {
@@ -117,7 +117,7 @@ export const addsReaders = (before: string, access: Access): boolean => {
  * never read as someone's.
  */
 export const accessOfKey = (key: string): Access | undefined => {
-  let parsed: unknown = undefined;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(key);
   } catch {

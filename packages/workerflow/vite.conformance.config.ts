@@ -8,6 +8,8 @@ import { defineProject } from "vite-plus";
 // and its entrypoint), which the engine's tests have no use for.
 export default defineProject({
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     name: "@grasp-os/workerflow:conformance",
     root: import.meta.dirname,
     include: ["test/conformance.test.ts"],

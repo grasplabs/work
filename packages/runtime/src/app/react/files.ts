@@ -48,6 +48,15 @@ type UploadHandle = UploadView & {
   readonly cancel: () => Promise<void>;
 };
 
+/** Cancels `transfer`: its failure is the transfer's own state, shown no more. */
+const cancelQuietly = async (transfer: UploadTransfer): Promise<void> => {
+  try {
+    await transfer.cancel();
+  } catch {
+    // Nothing waits on it.
+  }
+};
+
 /**
  * An upload through `resource`, a files resource the App declares with
  * `upload`: its view (idle, uploading, verifying, completed,
@@ -86,15 +95,7 @@ export const useUpload = <Reference extends FilesReference>(
   const { transfer } = current;
   useEffect(
     () => () => {
-      // Its failure is the transfer's own state, shown no more.
-      const cancelling = async (): Promise<void> => {
-        try {
-          await transfer.cancel();
-        } catch {
-          // Nothing waits on it.
-        }
-      };
-      void cancelling();
+      void cancelQuietly(transfer);
     },
     [transfer]
   );

@@ -22,11 +22,12 @@ const graspHostOf = (env: Env): string | undefined => {
 /**
  * Answers a request that has passed the router-secret check. The
  * frontend's page and built files, which every first load asks for by
- * the hundred, are answered here (frontend.ts); anything else by core's
- * routes (routes.ts), whose code loads with the first request that needs
- * it, as each Durable Object's does (index.ts). So a new isolate answers a
- * static file without first evaluating all of core's routes, some 5 MB of
- * modules (December 2026).
+ * the hundred, are answered here (frontend.ts); a browser's connection
+ * (`/rpc`) by its own code (rpc.ts); anything else by core's routes
+ * (routes.ts). Each loads with the first request that needs it, as each
+ * Durable Object's code does (index.ts). So a new isolate answers a static
+ * file, or opens a connection, without first evaluating all of core's
+ * routes, some 5 MB of modules (December 2026).
  */
 const answer = async (
   request: Request,
@@ -38,6 +39,14 @@ const answer = async (
 ): Promise<Response> => {
   if (!app && isFrontendFile(url.pathname)) {
     return await frontendResponse(url.pathname, request, env, requestId);
+  }
+  const { startIsolate } = await import("./isolate-start.ts");
+  startIsolate(env, ctx);
+  // A browser's connection, opened on every load: its own code, and what
+  // a session reaches only for one signed in (rpc.ts).
+  if (!app && url.pathname === "/rpc") {
+    const { rpcResponse } = await import("./rpc.ts");
+    return await rpcResponse(request, env, requestId);
   }
   const { route } = await import("./routes.ts");
   return await route(request, url, app, env, requestId, ctx);

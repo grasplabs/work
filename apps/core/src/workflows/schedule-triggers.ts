@@ -480,21 +480,20 @@ export const startDueScheduleTriggers = async (
     .orderBy(asc(triggerSchedules.nextAt))
     .limit(schedulesPerRun);
   await Promise.all(
-    due.flatMap(
-      ({ nextAt, cron, timeZone, input, liveVersion, ...schedule }) =>
-        nextAt === null ||
-        cron === null ||
-        timeZone === null ||
-        input === null ||
-        liveVersion === null
-          ? []
-          : [
-              startScheduled(
-                env,
-                { ...schedule, nextAt, cron, timeZone, input },
-                now
-              ),
-            ]
+    due.flatMap(({ nextAt, cron, timeZone, input, liveVersion, ...schedule }) =>
+      nextAt === null ||
+      cron === null ||
+      timeZone === null ||
+      input === null ||
+      liveVersion === null
+        ? []
+        : [
+            startScheduled(
+              env,
+              { ...schedule, nextAt, cron, timeZone, input },
+              now
+            ),
+          ]
     )
   );
 };

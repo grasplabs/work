@@ -29,12 +29,8 @@ import {
 import { draftOf } from "../src/app-drafted.ts";
 import { startAppBinding } from "../src/app-workflow-bindings.ts";
 import { blueprintsDigestText } from "../src/builtin-digest.ts";
-import {
-  builtins,
-  fingerprintOf,
-  installBuiltins,
-  loadBuiltinRelease,
-} from "../src/builtins.ts";
+import { builtins, fingerprintOf } from "../src/builtins-start.ts";
+import { installBuiltins, loadBuiltinRelease } from "../src/builtins.ts";
 import type { Release } from "../src/builtins.ts";
 import { appOf } from "./app-definitions.ts";
 import { commitApp, grantReviewed, racingDb } from "./apps.ts";

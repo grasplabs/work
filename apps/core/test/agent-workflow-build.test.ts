@@ -28,7 +28,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { checkerDown, publishOverRpc } from "./workflow-publishing.ts";
+import { checkerDown, publishAs } from "./workflow-publishing.ts";
 
 // the `workflowBuild` API and the `workflows` API' independent runs in a chat's
 // code: the chat's agent building an independent workflow for its person,
@@ -142,7 +142,7 @@ describe("the agent building an independent workflow", () => {
     // Made as Build it makes one, and published once by the person: the
     // agent creates and publishes none.
     const made = await person.api.workflowResources.create(name);
-    await publishOverRpc(person.api, made.id, definitionOf("first"));
+    await publishAs(person, made.id, definitionOf("first"));
     const subject = { kind: "workflow", id: made.id } as const;
     const before = await allEvents(subject);
     const earlier = new Set(before.map(({ id }) => id));
@@ -488,7 +488,7 @@ describe("the agent building an independent workflow", () => {
       `theirs-${unique()}`
     );
     const mine = await builder.api.workflowResources.create(`mine-${unique()}`);
-    await publishOverRpc(builder.api, mine.id, definitionOf());
+    await publishAs(builder, mine.id, definitionOf());
     const id = JSON.stringify(theirs.id);
     const calls = tryEach({
       draft: `await env.workflowBuildDraft({ workflow: ${id} })`,
@@ -585,7 +585,7 @@ describe("the agent following independent workflows", () => {
     const flow = await builder.api.workflowResources.create(
       `followed-${unique()}`
     );
-    await publishOverRpc(builder.api, flow.id, definitionOf());
+    await publishAs(builder, flow.id, definitionOf());
     const { id: run } = await builder.api.workflowResources.start(flow.id, {
       expected: 1,
       args: { who: "Ada" },

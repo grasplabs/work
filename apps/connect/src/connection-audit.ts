@@ -29,6 +29,9 @@ export const connectionEvent = (
     | "connector.tools.changed"
     | "connector.tool.blocked"
     | "connector.tool.unblocked"
+    | "connector.version.proposed"
+    | "connector.version.approved"
+    | "connector.version.withdrawn"
     | "connection.tool.chosen",
   connectionId: string | undefined,
   detail: Record<string, AuditDetailValue>
@@ -113,6 +116,9 @@ export const auditRefusal = async (
     | "connector.added"
     | "connector.tool.blocked"
     | "connector.tool.unblocked"
+    | "connector.version.proposed"
+    | "connector.version.approved"
+    | "connector.version.withdrawn"
     | "connection.tool.chosen",
   detail: Record<string, AuditDetailValue>,
   connectionId?: string

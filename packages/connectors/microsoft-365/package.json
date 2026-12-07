@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./graph": "./src/graph.ts",
+    "./library-items": "./src/library-items.ts",
     "./mail-sync": "./src/mail-sync.ts"
   },
   "dependencies": {

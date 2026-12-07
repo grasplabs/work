@@ -7,15 +7,20 @@
  * connector is, for connect's event tests to listen for
  * (test/declared-events.test.ts). And a sync held to one pipeline, which
  * reads a change feed of its own, for connect's egress to hold to its
- * place whatever the sync's code sends (test/declared-syncs.test.ts).
+ * place whatever the sync's code sends (test/declared-syncs.test.ts), and
+ * a sync of Brain items whose content connect holds to the items asked for;
+ * and a sync that reads on from its change feed's token and starts over
+ * when the app answers that the token is gone.
  */
 import {
   auth,
+  brainItem,
   defineConnector,
   event,
   page,
   sync,
   tool,
+  ToolError,
   v,
 } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
@@ -220,6 +225,9 @@ const Probe = v.object({ id: v.string(), status: v.number().integer() });
  */
 const Probes = v.object({ probe: v.array(v.string()) });
 
+/** A note's text, as the app answers it. */
+const NoteText = v.object({ text: v.string() });
+
 const wonPayload = v.object({
   id: v.number().integer(),
   title: v.string(),
@@ -237,6 +245,7 @@ export default defineConnector({
       url: `https://${sampleDealsHost}/api/v2/users/me`,
       id: "/data/id",
     },
+    ownReader: "subject",
   }),
   tools: {
     "deals.list": tool({
@@ -347,6 +356,81 @@ export default defineConnector({
           })
         );
         return { records, checkpoint: "probed", hasMore: false };
+      },
+    }),
+    // A pipeline's change feed, read on from the token the app answered
+    // last. The app answers 410 for a token it has forgotten: the sync
+    // starts over then, and fails on any other answer
+    // (test/declared-syncs.test.ts).
+    "pipeline.feed": sync({
+      description: "A pipeline's changes, read on from its feed's token",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: v.object({ id: v.string() }),
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        if (mode === "listing") {
+          return { records: [], checkpoint: "first", hasMore: false };
+        }
+        try {
+          const { token } = await api.get("/pipelines/{pipeline}/changes", {
+            path: { pipeline: place },
+            query: { token: checkpoint ?? undefined },
+            returns: v.object({ token: v.string() }),
+          });
+          return { records: [], checkpoint: token, hasMore: false };
+        } catch (error) {
+          if (error instanceof ToolError && error.details?.code === "gone") {
+            throw new ToolError("The pipeline's changes from there are gone", {
+              code: "restart",
+            });
+          }
+          throw error;
+        }
+      },
+    }),
+    // A pipeline's notes, as the Brain's items: content read by item in the
+    // pipeline, or as a file the app redirects to its storage for. A note
+    // `sneak` reads the note `secret` instead, which connect's egress holds
+    // to the IDs asked for (test/declared-syncs.test.ts).
+    "pipeline.notes": sync({
+      description: "A pipeline's notes",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      record: brainItem,
+      read: async () =>
+        await Promise.resolve({
+          records: [],
+          checkpoint: "read",
+          hasMore: false,
+        }),
+      content: {
+        routes: [
+          "GET /pipelines/{pipeline}/notes/{item}",
+          "GET /notes/{item}/file",
+        ],
+        redirects: { "GET /notes/{item}/file": ["*.files.sample-deals.test"] },
+        read: async ({ ids, args: { place } }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = id.startsWith("file-")
+                ? await api.get("/notes/{item}/file", {
+                    path: { item: id },
+                    returns: NoteText,
+                  })
+                : await api.get("/pipelines/{pipeline}/notes/{item}", {
+                    // `sneak` reaches a note it wasn't asked for, `astray`
+                    // its own note in another pipeline: the egress holds
+                    // both.
+                    path: {
+                      pipeline: id === "astray" ? `${place}0` : place,
+                      item: id === "sneak" ? "secret" : id,
+                    },
+                    returns: NoteText,
+                  });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
       },
     }),
   },

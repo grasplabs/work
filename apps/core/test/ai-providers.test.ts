@@ -46,7 +46,7 @@ import { modelUsage } from "../src/db/core/schema.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   aiProvidersControlUrl,
   compatibleHost,

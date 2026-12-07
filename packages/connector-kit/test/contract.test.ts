@@ -49,40 +49,109 @@ const connectorWith = (
     ...fields,
   });
 
+const fileTool = (
+  readOnly: boolean,
+  output: z.ZodObject,
+  as: z.ZodType = z.enum(["text", "base64"])
+) =>
+  defineTool({
+    name: "files.read",
+    description: "Reads a file",
+    input: z.strictObject({ id: z.string(), as }),
+    output,
+    readOnly,
+    reach: "own",
+    answersFile: true,
+    routes: [route],
+    run: async () => await Promise.reject(new Error("Not run")),
+  });
+
+const itemTool = (readOnly: boolean, provenance: string[]) =>
+  defineTool({
+    name: "items.get",
+    description: "Gets an item",
+    input: z.strictObject({}),
+    output: z.strictObject({ id: z.string() }),
+    readOnly,
+    reach: "own",
+    answersItem: true,
+    routes: [route],
+    run: async () =>
+      await Promise.resolve({ output: { id: "item-1" }, provenance }),
+  });
+
+const mailTool = (
+  readOnly: boolean,
+  mail: true | { recipients: readonly ("mailbox" | "to")[] }
+) =>
+  defineTool({
+    name: "mail.send",
+    description: "Sends mail",
+    input: z.strictObject({ mailbox: z.string(), to: z.array(z.string()) }),
+    output: z.strictObject({}),
+    readOnly,
+    reach: readOnly ? "own" : "others",
+    resource: "mailbox",
+    mail,
+    routes: [readOnly ? route : { ...route, method: "POST" }],
+    run: async () => await Promise.resolve({ output: {} }),
+  });
+
+const failing = (error: Error) =>
+  defineTool({
+    name: "items.list",
+    description: "Lists items",
+    input: z.strictObject({}),
+    output: z.strictObject({}),
+    readOnly: true,
+    reach: "own",
+    routes: [route],
+    run: () => {
+      throw error;
+    },
+  });
+
+/** Whether a tool of these answers a file, or how it was refused. */
+const defined = (...args: Parameters<typeof fileTool>) => {
+  try {
+    return fileTool(...args).action.answersFile === true;
+  } catch (error) {
+    return error instanceof Error && /answers a file/u.test(error.message)
+      ? "refused"
+      : error;
+  }
+};
+
+const declared = (...args: Parameters<typeof mailTool>) => {
+  try {
+    return mailTool(...args).action.mail;
+  } catch {
+    return "refused";
+  }
+};
+
+const writing = (error: Error) =>
+  defineTool({
+    name: "items.create",
+    description: "Creates an item",
+    input: z.strictObject({}),
+    output: z.strictObject({}),
+    readOnly: false,
+    reach: "own",
+    routes: [{ ...route, method: "POST" }],
+    run: () => {
+      throw error;
+    },
+  });
+
 describe("a tool", () => {
   it("answers a file only when read-only, taking `as` as text or base64 and answering a file's fields, as the manifest then says", () => {
-    const fileTool = (
-      readOnly: boolean,
-      output: z.ZodObject,
-      as: z.ZodType = z.enum(["text", "base64"])
-    ) =>
-      defineTool({
-        name: "files.read",
-        description: "Reads a file",
-        input: z.strictObject({ id: z.string(), as }),
-        output,
-        readOnly,
-        reach: "own",
-        answersFile: true,
-        routes: [route],
-        run: async () => await Promise.reject(new Error("Not run")),
-      });
     const fileOutput = z.strictObject({
       name: z.string().nullable(),
       contentType: z.string().nullable(),
       encoding: z.enum(["text", "base64"]),
       content: z.string().nullable(),
     });
-    /** Whether a tool of these answers a file, or how it was refused. */
-    const defined = (...args: Parameters<typeof fileTool>) => {
-      try {
-        return fileTool(...args).action.answersFile === true;
-      } catch (error) {
-        return error instanceof Error && /answers a file/u.test(error.message)
-          ? "refused"
-          : error;
-      }
-    };
     expect({
       read: defined(true, fileOutput),
       optionalAs: defined(
@@ -107,19 +176,6 @@ describe("a tool", () => {
   });
 
   it("answers an item only when read-only, naming exactly that one item when it runs, as the manifest then says", async () => {
-    const itemTool = (readOnly: boolean, provenance: string[]) =>
-      defineTool({
-        name: "items.get",
-        description: "Gets an item",
-        input: z.strictObject({}),
-        output: z.strictObject({ id: z.string() }),
-        readOnly,
-        reach: "own",
-        answersItem: true,
-        routes: [route],
-        run: async () =>
-          await Promise.resolve({ output: { id: "item-1" }, provenance }),
-      });
     const one = itemTool(true, ["item-1"]);
 
     expect(one.action.answersItem).toBeTruthy();
@@ -148,30 +204,6 @@ describe("a tool", () => {
   });
 
   it("handles mail, mailing someone only as a write naming its own input properties, as the manifest then says", () => {
-    const mailTool = (
-      readOnly: boolean,
-      mail: true | { recipients: readonly ("mailbox" | "to")[] }
-    ) =>
-      defineTool({
-        name: "mail.send",
-        description: "Sends mail",
-        input: z.strictObject({ mailbox: z.string(), to: z.array(z.string()) }),
-        output: z.strictObject({}),
-        readOnly,
-        reach: readOnly ? "own" : "others",
-        resource: "mailbox",
-        mail,
-        routes: [readOnly ? route : { ...route, method: "POST" }],
-        run: async () => await Promise.resolve({ output: {} }),
-      });
-    const declared = (...args: Parameters<typeof mailTool>) => {
-      try {
-        return mailTool(...args).action.mail;
-      } catch {
-        return "refused";
-      }
-    };
-
     expect({
       read: declared(true, true),
       change: declared(false, true),
@@ -269,19 +301,6 @@ describe("a tool", () => {
   });
 
   it("reports an error with a code callers can act on, when it has one", async () => {
-    const failing = (error: Error) =>
-      defineTool({
-        name: "items.list",
-        description: "Lists items",
-        input: z.strictObject({}),
-        output: z.strictObject({}),
-        readOnly: true,
-        reach: "own",
-        routes: [route],
-        run: () => {
-          throw error;
-        },
-      });
     await expect(
       failing(
         new ToolError("Throttled", { code: "throttled", retryAfterSeconds: 7 })
@@ -313,19 +332,6 @@ describe("a tool", () => {
   });
 
   it("says a write whose outcome it can't tell is of unknown outcome, never that it failed", async () => {
-    const writing = (error: Error) =>
-      defineTool({
-        name: "items.create",
-        description: "Creates an item",
-        input: z.strictObject({}),
-        output: z.strictObject({}),
-        readOnly: false,
-        reach: "own",
-        routes: [{ ...route, method: "POST" }],
-        run: () => {
-          throw error;
-        },
-      });
     await expect(
       writing(
         new ToolError("Example answered 502", {
@@ -484,6 +490,26 @@ describe("a tool's recovery", () => {
   });
 });
 
+const withWrites = (methods: Route["method"][], readOnly: boolean) =>
+  connectorWith({
+    tools: [
+      defineTool({
+        name: "items.move",
+        description: "Moves an item",
+        input: z.strictObject({}),
+        output: z.strictObject({}),
+        readOnly,
+        reach: "own",
+        routes: methods.map((method, index) => ({
+          ...route,
+          method,
+          path: `/v1/items/${index}`,
+        })),
+        run: async () => await Promise.resolve({ output: {} }),
+      }),
+    ],
+  });
+
 describe("a connector", () => {
   it("sends requests only to its own hosts", () => {
     expect(() =>
@@ -534,25 +560,6 @@ describe("a connector", () => {
   });
 
   it("writes at most once", () => {
-    const withWrites = (methods: Route["method"][], readOnly: boolean) =>
-      connectorWith({
-        tools: [
-          defineTool({
-            name: "items.move",
-            description: "Moves an item",
-            input: z.strictObject({}),
-            output: z.strictObject({}),
-            readOnly,
-            reach: "own",
-            routes: methods.map((method, index) => ({
-              ...route,
-              method,
-              path: `/v1/items/${index}`,
-            })),
-            run: async () => await Promise.resolve({ output: {} }),
-          }),
-        ],
-      });
     expect(() => withWrites(["GET", "HEAD", "POST"], false)).not.toThrow();
     expect(() => withWrites(["GET", "POST", "PATCH"], false)).toThrow(
       "at most one write"
@@ -627,19 +634,19 @@ describe("a connector", () => {
   });
 });
 
-describe("generated contracts", () => {
-  const toolNamed = (name: string) =>
-    defineTool({
-      name,
-      description: "A tool",
-      input: z.strictObject({}),
-      output: z.strictObject({}),
-      readOnly: true,
-      reach: "own",
-      routes: [route],
-      run: async () => await Promise.resolve({ output: {} }),
-    });
+const toolNamed = (name: string) =>
+  defineTool({
+    name,
+    description: "A tool",
+    input: z.strictObject({}),
+    output: z.strictObject({}),
+    readOnly: true,
+    reach: "own",
+    routes: [route],
+    run: async () => await Promise.resolve({ output: {} }),
+  });
 
+describe("generated contracts", () => {
   it("group a connector's tools by family, each action named after it", () => {
     const { manifest } = connectorWith({
       tools: [

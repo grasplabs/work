@@ -24,9 +24,8 @@ wrangler.local.jsonc
 # Cloudflare cf CLI build output and generated types (apps/admin)
 .cloudflare/
 
-# Vitest browser mode's failure screenshots and attachments
-__screenshots__/
-.vitest-attachments/
+# Vitest's artifacts: browser mode's failure screenshots and attachments
+.vitest/
 
 # What vp run ui:update keeps aside while it swaps packages/ui/src, and
 # leaves only when putting it back failed (scripts/ui-sync-lib.ts)

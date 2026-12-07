@@ -15,7 +15,7 @@ import { adminSigned } from "../console-signed.ts";
 import { errorResponse } from "../errors.ts";
 import { gateView } from "./gate.ts";
 import { closesOn } from "./rules.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // The onboarding as the admin's grid shows it (GRA-325): where it
 // stands, in numbers only, for the admin alone (console-signed.ts). The

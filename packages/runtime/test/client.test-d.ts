@@ -143,8 +143,8 @@ expectTypeOf(
   })
 ).toEqualTypeOf<Promise<Note>>();
 expectTypeOf(client.action(api.notes.tally)).toEqualTypeOf<Promise<number>>();
-// @ts-expect-error -- the client's internals aren't App code's
-void client.entry;
+// The client's internals aren't App code's.
+expectTypeOf(client).not.toHaveProperty("entry");
 
 // Failures are structured errors to branch on.
 declare const failure: GraspError;

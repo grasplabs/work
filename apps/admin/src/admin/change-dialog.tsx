@@ -36,6 +36,7 @@ import { useEffect, useState } from "react";
 import { previewChangeFn } from "./deployer-reads.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";
+import { useMinute } from "./use-minute.ts";
 import { plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -180,7 +181,7 @@ const changesShown = 5;
 
 /** The dialog's body once `preview` is read: what should make staff stop, what it does, and what's in it. */
 const PreviewBody = ({ preview }: { preview: ChangePreview }) => {
-  const now = new Date();
+  const now = useMinute();
   return (
     <DialogBody>
       {preview.cautions.length === 0 ? null : (

@@ -27,7 +27,7 @@ import { activeMember } from "../auth/membership-sql.ts";
 import { onboardingGate, sessions, users } from "../db/core/schema.ts";
 import { identityChanged } from "../identity-changes.ts";
 import { closesOn } from "./rules.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // The gate of a deployment that is onboarding (`@grasp-os/shared/onboarding-gate`).
 // From the threat model (GRA-307, W10), what it can't let happen, and what

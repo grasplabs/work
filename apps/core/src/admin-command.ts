@@ -33,7 +33,7 @@ import {
   setGateThreshold,
 } from "./onboarding/gate.ts";
 import { eraseOwedOfPersonQuietly } from "./onboarding/new-brain.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import { staffAccessOn } from "./staff-access.ts";
 
 // Commands from Grasp's admin (`@grasp-os/shared/admin-command`, which
