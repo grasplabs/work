@@ -225,6 +225,42 @@ const Probes = v.object({ probe: v.array(v.string()) });
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
+/**
+ * The text of the note or attachment `id` in pipeline `place`, read as the
+ * notes sync's content reads it, `asked` the IDs read with it (above).
+ */
+const noteText = async (
+  api: Api,
+  place: string,
+  id: string,
+  asked: readonly string[]
+) => {
+  const [note = "", attachment] = id.split("/");
+  if (attachment !== undefined) {
+    const next = asked[asked.indexOf(id) + 1]?.split("/")[1];
+    return await api.get("/notes/{note}/attachments/{attachment}", {
+      path: {
+        note,
+        attachment: attachment === "crossed" ? (next ?? "") : attachment,
+      },
+      returns: NoteText,
+    });
+  }
+  if (id.startsWith("file-")) {
+    return await api.get("/notes/{item}/file", {
+      path: { item: id },
+      returns: NoteText,
+    });
+  }
+  return await api.get("/pipelines/{pipeline}/notes/{item}", {
+    path: {
+      pipeline: id === "astray" ? `${place}0` : place,
+      item: id === "sneak" ? "secret" : id,
+    },
+    returns: NoteText,
+  });
+};
+
 const wonPayload = v.object({
   id: v.number().integer(),
   title: v.string(),
@@ -355,10 +391,14 @@ export default defineConnector({
         return { records, checkpoint: "probed", hasMore: false };
       },
     }),
-    // A pipeline's notes, as the Brain's items: content read by item in the
-    // pipeline, or as a file the app redirects to its storage for. A note
-    // `sneak` reads the note `secret` instead, which connect's egress holds
-    // to the IDs asked for (test/declared-syncs.test.ts).
+    // A pipeline's notes, as the Brain's items, and their attachments,
+    // `<note>/<attachment>`: content read by item in the pipeline, as a
+    // file the app redirects to its storage for, or as an attachment by
+    // its note's and its own ID. Some reach past what they were asked for,
+    // which connect's egress holds (test/declared-syncs.test.ts): `sneak`
+    // reads the note `secret`, `astray` its own note in another pipeline,
+    // and an attachment `crossed`, under its own note, the attachment the
+    // next ID asked for names.
     "pipeline.notes": sync({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",
@@ -374,26 +414,14 @@ export default defineConnector({
         routes: [
           "GET /pipelines/{pipeline}/notes/{item}",
           "GET /notes/{item}/file",
+          "GET /notes/{note}/attachments/{attachment}",
         ],
         redirects: { "GET /notes/{item}/file": ["*.files.sample-deals.test"] },
+        itemId: ["{note}", "{note}/{attachment}"],
         read: async ({ ids, args: { place } }, api) =>
           await Promise.all(
             ids.map(async (id) => {
-              const { text } = id.startsWith("file-")
-                ? await api.get("/notes/{item}/file", {
-                    path: { item: id },
-                    returns: NoteText,
-                  })
-                : await api.get("/pipelines/{pipeline}/notes/{item}", {
-                    // `sneak` reaches a note it wasn't asked for, `astray`
-                    // its own note in another pipeline: the egress holds
-                    // both.
-                    path: {
-                      pipeline: id === "astray" ? `${place}0` : place,
-                      item: id === "sneak" ? "secret" : id,
-                    },
-                    returns: NoteText,
-                  });
+              const { text } = await noteText(api, place, id, ids);
               return { id, content: { type: "text" as const, text } };
             })
           ),

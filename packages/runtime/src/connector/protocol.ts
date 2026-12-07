@@ -377,6 +377,134 @@ export const syncContentMethod = "grasp-os/sync-content";
 export const contentItemParameter = "item";
 
 /**
+ * Most shapes a sync of Brain items' item IDs come in (`content.itemId`):
+ * a message and its attachment are two.
+ */
+export const maxItemIdTemplates = 8;
+
+/** A template's own separators: characters no part of an ID can hold. */
+const itemIdSeparator = /^[/:]+$/u;
+
+/**
+ * The parts a sync of Brain items' item ID template names, in order, and
+ * the separators between them; or why it isn't one. A template is one
+ * `{name}` or more, each pair joined by `/` or `:` characters, which no
+ * part can hold (`isPathSegment`), so an ID is split one way only:
+ * `{message}/{attachment}`. No name is `item`, the whole ID's, or twice.
+ */
+export const itemIdTemplateOf = (
+  template: string
+): { names: string[]; separators: string[] } | string => {
+  const pieces = template.split(/\{(?<name>[A-Za-z_]\w*)\}/u);
+  const names = pieces.filter((_, index) => index % 2 === 1);
+  const separators = pieces.slice(2, -1).filter((_, index) => index % 2 === 0);
+  if (
+    names.length === 0 ||
+    pieces[0] !== "" ||
+    pieces.at(-1) !== "" ||
+    !separators.every((separator) => itemIdSeparator.test(separator))
+  ) {
+    return `${template} isn't {name} parts joined by / or :`;
+  }
+  if (names.includes(contentItemParameter)) {
+    return `${template} names {${contentItemParameter}}, which is the whole ID`;
+  }
+  if (new Set(names).size !== names.length) {
+    return `${template} names a part twice`;
+  }
+  return { names, separators };
+};
+
+/**
+ * Why a sync of Brain items' item ID templates can't split its IDs, if
+ * they can't: each must be one (`itemIdTemplateOf`), at most
+ * `maxItemIdTemplates`, and no two may split the same ID, which they
+ * would with the same separators.
+ */
+export const itemIdTemplatesIssue = (
+  templates: readonly string[]
+): string | undefined => {
+  if (templates.length > maxItemIdTemplates) {
+    return `At most ${maxItemIdTemplates} shapes of item ID`;
+  }
+  const shapes = new Set<string>();
+  for (const template of templates) {
+    const parsed = itemIdTemplateOf(template);
+    if (typeof parsed === "string") {
+      return parsed;
+    }
+    const shape = JSON.stringify(parsed.separators);
+    if (shapes.has(shape)) {
+      return `${template} splits the same IDs as another shape`;
+    }
+    shapes.add(shape);
+  }
+  return undefined;
+};
+
+/** The names every one of `templates` gives an ID's parts. */
+export const itemIdPartNames = (templates: readonly string[]): string[] => [
+  ...new Set(
+    templates.flatMap((template) => {
+      const parsed = itemIdTemplateOf(template);
+      return typeof parsed === "string" ? [] : parsed.names;
+    })
+  ),
+];
+
+/**
+ * `id`'s parts by name, as the one of `templates` with its separators
+ * splits it, each a path segment; undefined where none splits it so.
+ */
+const itemPartsOf = (
+  templates: readonly string[],
+  id: string
+): Record<string, string> | undefined => {
+  for (const template of templates) {
+    const parsed = itemIdTemplateOf(template);
+    if (typeof parsed === "string") {
+      continue;
+    }
+    const values: string[] = [];
+    let rest = id;
+    for (const separator of parsed.separators) {
+      const at = rest.indexOf(separator);
+      // A part holds no separator character: it ends at the first.
+      if (at <= 0 || /[/:]/u.test(rest.slice(0, at))) {
+        break;
+      }
+      values.push(rest.slice(0, at));
+      rest = rest.slice(at + separator.length);
+    }
+    values.push(rest);
+    if (
+      values.length === parsed.names.length &&
+      values.every((value) => isPathSegment(value))
+    ) {
+      return Object.fromEntries(
+        parsed.names.map((name, index) => [name, values[index] ?? ""])
+      );
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The rows connect's egress binds a content read's routes to
+ * (`pathMatches`): one per ID it reads, its `{item}` and the parts its
+ * shape gives it (`content.itemId`), so a request takes the parts of one
+ * ID, never one part of each of two.
+ */
+export const contentRowsOf = (
+  templates: readonly string[],
+  ids: readonly string[]
+): Record<string, string>[] =>
+  ids.map((id) => ({
+    ...itemPartsOf(templates, id),
+    [contentItemParameter]: id,
+  }));
+
+/**
  * Most bytes (UTF-8) of an event's cursor, and of a sync's checkpoint,
  * which goes as its cursor: room for a serialised position. Opaque to
  * everyone but its connector, which reads it back on the next poll.
@@ -458,49 +586,92 @@ const isValueAllowed = (
 };
 
 /**
- * Whether a URL's path (as `URL.pathname` gives it: dot segments resolved,
- * still percent-encoded) is one the template allows. A `{name}` segment
- * takes one non-empty value that decodes to plain text: no path of its own
+ * Path parameters bound together, one row each: a request's values of the
+ * names in `rows` must all be those of one row, never one from each of
+ * two (a sync of Brain items' `{item}` and its ID's parts, each row one
+ * ID a content read asks for: `contentRowsOf`).
+ */
+export type BoundRows = readonly Readonly<Record<string, string>>[];
+
+/**
+ * The decoded values a URL's path (as `URL.pathname` gives it: dot
+ * segments resolved, still percent-encoded) gives the template's
+ * parameters, if it is one the template allows. A `{name}` segment takes
+ * one non-empty value that decodes to plain text: no path of its own
  * (`..`, a slash), nothing a server could read as a delimiter, and no
- * percent sign to decode again. Where `values` names a parameter, its
- * value must decode to exactly that (the resource a capability names),
- * or to one of its values (the items a content read asks for).
+ * percent sign to decode again. A name the template gives twice takes
+ * one value. Where `values` names a parameter, its value must decode to
+ * exactly that (the resource a capability names).
+ */
+const pathValues = (
+  template: string,
+  pathname: string,
+  values: Readonly<Record<string, string>>
+): Map<string, string> | undefined => {
+  const expected = template.split("/");
+  const actual = pathname.split("/");
+  if (expected.length !== actual.length) {
+    return undefined;
+  }
+  const given = new Map<string, string>();
+  for (const [index, segment] of expected.entries()) {
+    const part = actual[index] ?? "";
+    const parameter = parameterSegment.exec(segment);
+    if (parameter === null) {
+      if (part !== segment) {
+        return undefined;
+      }
+      continue;
+    }
+    const { prefix = "", name = "", suffix = "" } = parameter.groups ?? {};
+    if (
+      part.length < prefix.length + suffix.length ||
+      !part.startsWith(prefix) ||
+      !part.endsWith(suffix)
+    ) {
+      return undefined;
+    }
+    const decoded = decodedSegment(
+      part.slice(prefix.length, part.length - suffix.length)
+    );
+    const bound = Object.hasOwn(values, name) ? values[name] : undefined;
+    if (
+      decoded === undefined ||
+      !isValueAllowed(decoded, prefix, suffix) ||
+      (bound !== undefined && decoded !== bound) ||
+      (given.has(name) && given.get(name) !== decoded)
+    ) {
+      return undefined;
+    }
+    given.set(name, decoded);
+  }
+  return given;
+};
+
+/**
+ * Whether a URL's path is one the template allows (`pathValues`), its
+ * parameters bound to `values`, and those `rows` name all bound to one
+ * row: a request naming two IDs' parts at once, each asked for, is
+ * refused.
  */
 export const pathMatches = (
   template: string,
   pathname: string,
-  values: Readonly<Record<string, string | readonly string[]>> = {}
+  values: Readonly<Record<string, string>> = {},
+  rows: BoundRows = []
 ): boolean => {
-  const expected = template.split("/");
-  const actual = pathname.split("/");
+  const given = pathValues(template, pathname, values);
+  if (given === undefined) {
+    return false;
+  }
+  const named = new Set(rows.flatMap((row) => Object.keys(row)));
+  const joint = [...given].filter(([name]) => named.has(name));
   return (
-    expected.length === actual.length &&
-    expected.every((segment, index) => {
-      const given = actual[index] ?? "";
-      const parameter = parameterSegment.exec(segment);
-      if (parameter === null) {
-        return given === segment;
-      }
-      const { prefix = "", name = "", suffix = "" } = parameter.groups ?? {};
-      if (
-        given.length < prefix.length + suffix.length ||
-        !given.startsWith(prefix) ||
-        !given.endsWith(suffix)
-      ) {
-        return false;
-      }
-      const decoded = decodedSegment(
-        given.slice(prefix.length, given.length - suffix.length)
-      );
-      const bound = Object.hasOwn(values, name) ? values[name] : undefined;
-      return (
-        decoded !== undefined &&
-        isValueAllowed(decoded, prefix, suffix) &&
-        (bound === undefined ||
-          (typeof bound === "string"
-            ? decoded === bound
-            : bound.includes(decoded)))
-      );
-    })
+    joint.length === 0 ||
+    rows.some((row) =>
+      joint.every(
+        ([name, value]) => Object.hasOwn(row, name) && row[name] === value
+      )
+    )
   );
 };

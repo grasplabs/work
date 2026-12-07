@@ -190,6 +190,7 @@ export {
   syncMethod,
   syncModeMetaKey,
   connectorIsolateRequests,
+  contentRowsOf,
   contentItemParameter,
   syncContentMethod,
   syncModes,

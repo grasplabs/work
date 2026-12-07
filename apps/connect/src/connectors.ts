@@ -1,7 +1,4 @@
-import {
-  contentItemParameter,
-  manifestMethod,
-} from "@grasp-os/runtime/connector";
+import { contentRowsOf, manifestMethod } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
   EventManifest,
@@ -287,7 +284,7 @@ const isolateServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  egress: Pick<EgressProps, "callId" | "routes" | "values">,
+  egress: Pick<EgressProps, "callId" | "routes" | "values" | "rows">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): Promise<NativeMcpServer> =>
@@ -415,9 +412,10 @@ export const eventServer = async (
  * The server for one content read of a sync of Brain items `declared` of
  * `connector`, in a fresh isolate: the egress lets through only what a
  * poll of it may send (`eventServer`) and its content routes, with the
- * read action's resource bound to `resource`, and `{item}` to `ids`
- * alone, the records the source's index holds (declared-syncs.ts
- * `readSyncContent`).
+ * read action's resource bound to `resource`, and `{item}` and the parts
+ * its shapes split an ID into (`content.itemId`) bound together, each
+ * request to one of `ids` (`contentRowsOf`), the records the source's index holds
+ * (declared-syncs.ts `readSyncContent`).
  */
 export const contentServer = async (
   env: Env,
@@ -438,12 +436,11 @@ export const contentServer = async (
         ...(declared.routes ?? []),
         ...(declared.content?.routes ?? []),
       ],
-      values: {
-        ...(action.resource === null || resource === null
+      values:
+        action.resource === null || resource === null
           ? {}
-          : { [action.resource]: resource }),
-        [contentItemParameter]: [...ids],
-      },
+          : { [action.resource]: resource },
+      rows: contentRowsOf(declared.content?.itemId ?? [], ids),
     },
     // A page's content (8 MiB of JSON, `syncPageLimits.contentBytes`) with
     // room to spare; and connect's hard bound on the read, twice the

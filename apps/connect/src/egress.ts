@@ -211,11 +211,15 @@ const egressPropsSchema = z.strictObject({
   routes: z.array(routeSchema),
   /**
    * Path parameters bound to one value: the action's resource property, to
-   * the resource the call's capability names; or to one of several: a
-   * sync of Brain items' `{item}`, to the IDs a content read asks for
-   * (declared-syncs.ts `readSyncContent`).
+   * the resource the call's capability names.
    */
-  values: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
+  values: z.record(z.string(), z.string()),
+  /**
+   * Path parameters bound together, one row each (`pathMatches`): a sync
+   * of Brain items' `{item}` and its ID's parts, one row per ID a content
+   * read asks for (declared-syncs.ts `readSyncContent`).
+   */
+  rows: z.array(z.record(z.string(), z.string())).optional(),
   /**
    * The connection's credential, for this call only: its access token as
    * a bearer token, or an app's API key in the header its record names.
@@ -284,7 +288,7 @@ const refuse = (
 
 /** The route the request is for, on `host` as declared, if the call declares it. */
 const routeFor = (
-  { routes, values }: Pick<EgressProps, "routes" | "values">,
+  { routes, values, rows }: Pick<EgressProps, "routes" | "values" | "rows">,
   method: string,
   host: string,
   url: URL
@@ -293,7 +297,7 @@ const routeFor = (
     (route) =>
       route.method === method &&
       route.host === host &&
-      pathMatches(route.path, url.pathname, values)
+      pathMatches(route.path, url.pathname, values, rows)
   );
 
 /** Redirects a route's `redirects` hosts may be followed for. */

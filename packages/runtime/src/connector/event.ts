@@ -27,6 +27,8 @@ import {
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   maxEventCursorBytes,
   maxEventDataBytes,
   maxEventIdLength,
@@ -946,11 +948,21 @@ export interface ContentDeclaration<Place extends PlaceSchema | undefined> {
    * Reads of its own besides its action's routes and the sync's own, GETs
    * and HEADs, such as a message's body or a file's download:
    * `"GET /files/{item}/content"`. Each may name the item as `{item}`,
-   * which connect's egress holds to the IDs asked for, and the place's
-   * parameter, which it holds to the place; a route of a sync with a
-   * place names at least one of them. No other parameter.
+   * which connect's egress holds to the IDs asked for, the parts of an ID
+   * `itemId` names, and the place's parameter, which it holds to the
+   * place; a route of a sync with a place names at least one of them. No
+   * other parameter.
    */
   routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * The shapes its item IDs come in, each splitting an ID into parts a
+   * route may name: `["{message}", "{message}/{attachment}"]`. Parts are
+   * joined by `/` or `:`, which no part holds, and no two shapes split the
+   * same ID. Connect's egress binds a request's `{item}` and parts
+   * together, to one ID asked for: never one ID's message with another's
+   * attachment. An ID no shape splits is read by `{item}` alone.
+   */
+  itemId?: readonly string[];
   /**
    * For one of `routes`, the hosts its answer may redirect to
    * (`*.<host>`), which connect's egress follows once, without the token:
@@ -998,10 +1010,12 @@ const askedIds = (ids: AnySchema, given: unknown): string[] | undefined => {
 /**
  * A sync of Brain items' content routes (`ContentDeclaration.routes`), with
  * their redirects: GETs and HEADs on the connector's hosts, delivering to
- * nobody, each naming no path parameter but `{item}` and the place's,
- * and, for a sync with a place, at least one of them, so connect's egress
- * holds each to the place or to the IDs asked for. Throws for one that
- * isn't, and for redirects of a route it doesn't declare, or of a HEAD.
+ * nobody, each naming no path parameter but `{item}`, the parts of an ID
+ * (`itemId`) and the place's, and, for a sync with a place, at least one
+ * of them, so connect's egress holds each to the place or to the IDs
+ * asked for. Throws for one that isn't, for item ID shapes that can't
+ * split an ID one way, and for redirects of a route it doesn't declare,
+ * or of a HEAD.
  */
 const contentRoutesOf = (
   connector: EventConnector,
@@ -1009,11 +1023,24 @@ const contentRoutesOf = (
   content: ContentDeclaration<PlaceSchema | undefined>
 ): Route[] => {
   const { resource } = connector.read;
-  if (resource === contentItemParameter) {
+  const shapesIssue = itemIdTemplatesIssue(content.itemId ?? []);
+  if (shapesIssue !== undefined) {
+    throw new Error(`${name}: ${shapesIssue}`);
+  }
+  const parts = itemIdPartNames(content.itemId ?? []);
+  if (
+    resource !== undefined &&
+    [contentItemParameter, ...parts].includes(resource)
+  ) {
     throw new Error(
-      `${name}: its read action's resource is named {${contentItemParameter}}, which content routes name an item by`
+      `${name}: its read action's resource is named {${resource}}, which content routes name an item or its part by`
     );
   }
+  const bound = [
+    contentItemParameter,
+    ...parts,
+    ...(resource === undefined ? [] : [resource]),
+  ];
   const texts: readonly string[] = content.routes ?? [];
   const redirects = content.redirects ?? {};
   for (const text of Object.keys(redirects)) {
@@ -1036,10 +1063,6 @@ const contentRoutesOf = (
         `${name}: content is read on its own, so its routes may not deliver to people, as ${text} does`
       );
     }
-    const bound = [
-      contentItemParameter,
-      ...(resource === undefined ? [] : [resource]),
-    ];
     const parameters = pathParameters(path);
     if (
       parameters.some((each) => !bound.includes(each)) ||
@@ -1226,7 +1249,14 @@ const builtSync = <
             record: "brainItem",
             ...(content === undefined
               ? {}
-              : { content: { routes: contentRoutes } }),
+              : {
+                  content: {
+                    routes: contentRoutes,
+                    ...(content.itemId === undefined
+                      ? {}
+                      : { itemId: [...content.itemId] }),
+                  },
+                }),
           },
         }
       : {}),

@@ -118,6 +118,15 @@ const { sent } = fakeInternet((_request, url) => {
     if (note !== undefined) {
       return Response.json({ text: `Note ${note}` });
     }
+    const attached =
+      /^\/api\/v2\/notes\/(?<note>[^/]+)\/attachments\/(?<attachment>[^/]+)$/u.exec(
+        url.pathname
+      )?.groups;
+    if (attached !== undefined) {
+      return Response.json({
+        text: `Attachment ${attached.attachment} of ${attached.note}`,
+      });
+    }
     const file = /^\/api\/v2\/notes\/(?<id>[^/]+)\/file$/u.exec(url.pathname)
       ?.groups?.id;
     if (file !== undefined) {
@@ -415,7 +424,8 @@ describe("a declared sync", () => {
 // read for core by ID: the sample CRM's notes of a pipeline. The ways it
 // can go wrong first: content read for a note the sync never listed, or
 // listed in another pipeline, or in one no longer synced; a read reaching
-// a note it wasn't asked for, or another pipeline, past the egress; a sync
+// a note it wasn't asked for, another pipeline, or one ID's note with
+// another's attachment, past the egress; a sync
 // that carries no Brain items, or isn't the release's; more IDs than a
 // page may request.
 
@@ -567,6 +577,35 @@ describe("a sync of Brain items' content", () => {
       sneak: "sync.provider_failed",
       astray: "sync.provider_failed",
       sent: [],
+    });
+  });
+
+  it("reads an attachment by its note's ID and its own, and never one ID's note with another's attachment", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["n1/a1", "n1/crossed", "n2/a2"]);
+    const before = noteRequests().length;
+    const read = await contentOf(id, ["n1/a1"]);
+    // `n1/crossed` asks for note n1's attachment a2, which is n2's: each
+    // part was asked for, never the two together.
+    const crossed = await contentOf(id, ["n1/crossed", "n2/a2"]);
+    expect({
+      read,
+      crossed,
+      sent: noteRequests()
+        .slice(before)
+        .filter((each) => each.includes("/notes/n1/")),
+    }).toStrictEqual({
+      read: {
+        contents: [
+          {
+            id: "n1/a1",
+            content: { type: "text", text: "Attachment a1 of n1" },
+          },
+        ],
+        notHeld: [],
+      },
+      crossed: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/notes/n1/attachments/a1`],
     });
   });
 

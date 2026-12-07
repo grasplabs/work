@@ -21,6 +21,8 @@ import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   connectorIsolateRequests,
   contentItemParameter,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   httpMethods,
@@ -478,6 +480,17 @@ export const eventManifestSchema = z
               ),
             "Content only reads: its routes are GETs and HEADs, delivering to nobody"
           ),
+        /** The shapes its item IDs come in (event.ts `ContentDeclaration`). */
+        itemId: z
+          .array(z.string().min(1).max(256))
+          .min(1)
+          .optional()
+          .superRefine((templates, context) => {
+            const issue = itemIdTemplatesIssue(templates ?? []);
+            if (issue !== undefined) {
+              context.addIssue({ code: "custom", message: issue });
+            }
+          }),
       })
       .optional(),
   })
@@ -1093,12 +1106,15 @@ export const connectorManifestSchema = z
         const resource = Object.hasOwn(actions, action)
           ? (actions[action]?.resource ?? null)
           : null;
+        const parts = itemIdPartNames(content?.itemId ?? []);
         const bound = new Set([
           contentItemParameter,
+          ...parts,
           ...(resource === null ? [] : [resource]),
         ]);
         return (
-          resource !== contentItemParameter &&
+          (resource === null ||
+            ![contentItemParameter, ...parts].includes(resource)) &&
           (content?.routes ?? []).every(({ path }) => {
             const parameters = pathParameters(path);
             return (
@@ -1108,10 +1124,11 @@ export const connectorManifestSchema = z
           })
         );
       }),
-    // The egress binds `{item}` to the IDs a content read asks for, and the
-    // resource to the place: a route with another parameter would reach
-    // anything there, and one of a place without either anything in it.
-    `Content routes name no path parameter but {${contentItemParameter}} and their read action's resource, and one of them where it has a resource`
+    // The egress binds `{item}` and an ID's parts to the IDs a content read
+    // asks for, and the resource to the place: a route with another
+    // parameter would reach anything there, and one of a place without
+    // any of them anything in it.
+    `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID and their read action's resource, and one of them where it has a resource`
   )
   .refine(
     ({ actions }) =>

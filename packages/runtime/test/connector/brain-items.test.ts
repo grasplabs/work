@@ -213,6 +213,21 @@ const withRoutes = (routes: string[], redirects = {}) =>
     }),
   });
 
+/** A store whose content splits its item IDs by `itemId`, sending `routes`. */
+const withShapes = (
+  itemId: readonly string[],
+  routes: readonly `GET ${string}`[] = [
+    "GET /folders/{folder}/docs/{doc}/attachments/{attachment}",
+  ]
+) =>
+  folders({
+    docs: docsSync({
+      routes,
+      itemId,
+      read: async () => await Promise.resolve([]),
+    }),
+  });
+
 describe("a sync of Brain items' definition", () => {
   withVendor();
 
@@ -272,6 +287,39 @@ describe("a sync of Brain items' definition", () => {
     ).toThrow(
       'docs: "GET /docs/{item}/download": content\'s redirects are for its own GET routes'
     );
+  });
+
+  it("splits its item IDs by the shapes it declares, each one way only, and its routes name no part they don't give", () => {
+    const attachments = withShapes(["{doc}", "{doc}/{attachment}"]);
+    expect(attachments.manifest.events?.docs?.content).toMatchObject({
+      itemId: ["{doc}", "{doc}/{attachment}"],
+      routes: [
+        {
+          method: "GET",
+          host,
+          path: "/folders/{folder}/docs/{doc}/attachments/{attachment}",
+        },
+      ],
+    });
+    for (const [shapes, refused] of [
+      [["{doc}{attachment}"], "isn't {name} parts joined by / or :"],
+      [["doc-{doc}"], "isn't {name} parts joined by / or :"],
+      [["{doc}/{item}"], "names {item}, which is the whole ID"],
+      [["{doc}/{doc}"], "names a part twice"],
+      [["{doc}/{attachment}", "{a}/{b}"], "splits the same IDs as another"],
+      [["{folder}/{doc}"], "its read action's resource is named {folder}"],
+    ] as const) {
+      expect(() => withShapes(shapes)).toThrow(refused);
+    }
+    expect(() =>
+      withShapes(["{doc}"], ["GET /folders/{folder}/docs/{doc}/{other}"])
+    ).toThrow("which GET /folders/{folder}/docs/{doc}/{other} doesn't");
+    const manifest = structuredClone(attachments.manifest);
+    const content = manifest.events?.docs?.content;
+    if (content !== undefined) {
+      content.itemId = ["{doc}/{doc}"];
+    }
+    expect(connectorManifestSchema.safeParse(manifest).success).toBeFalsy();
   });
 
   it("is refused on a connector made from a URL, and on one whose sign-in can't name its own account among the readers", () => {

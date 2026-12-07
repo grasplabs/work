@@ -576,8 +576,9 @@ export const pageOfEvent = (eventId: string): string =>
 //   begun. A connector made from a URL declares none.
 // - A read reaching past the sync: the isolate's egress lets through only
 //   the read action's routes, the sync's own and its content routes, the
-//   read action's resource bound to the place and `{item}` to the IDs
-//   read (`contentServer`).
+//   read action's resource bound to the place, and `{item}` and the parts
+//   of an ID (`content.itemId`) bound together to one ID read, never one
+//   ID's part with another's (`contentServer`).
 // - A read past a page's bounds: at most `syncPageLimits.requests` IDs,
 //   each once, or the request is refused whole; the answer checked again
 //   as outside input (`syncContentResultSchemaOf`: only the IDs read, each
