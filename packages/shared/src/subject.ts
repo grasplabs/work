@@ -15,3 +15,20 @@ export const subjectSchema = z.strictObject({
   id: z.string().min(1).max(256),
 });
 export type Subject = z.infer<typeof subjectSchema>;
+
+/**
+ * The kinds of subject a chat works on and is asked about: an App or a
+ * workflow. A client connector's draft is written through `drafts`, never
+ * by a chat yet.
+ */
+export const chatSubjectKinds = [
+  "app",
+  "workflow",
+] as const satisfies readonly SubjectKind[];
+export type ChatSubjectKind = (typeof chatSubjectKinds)[number];
+
+/** One App or workflow a chat is about, by its kind and ID. */
+export const chatSubjectSchema = subjectSchema.extend({
+  kind: z.enum(chatSubjectKinds),
+});
+export type ChatSubject = z.infer<typeof chatSubjectSchema>;

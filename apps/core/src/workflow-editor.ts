@@ -1,6 +1,6 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
   uncheckedProblemCode,
   workflowDraftEditSchema,
@@ -235,7 +235,7 @@ export const workflowDraft = async (
  * and code step for the workflow it writes), and admitted.
  */
 interface Edit {
-  chat?: (subject: Subject) => Promise<ChatWriter>;
+  chat?: (subject: ChatSubject) => Promise<ChatWriter>;
   admit?: () => Promise<void>;
 }
 
@@ -264,7 +264,7 @@ const saveText = async (
   const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check before the write.
-  const writer = await chat?.(drafted.subject);
+  const writer = await chat?.({ kind: "workflow", id: drafted.subject.id });
   await admit?.();
   const draft = await writeToObject(drafted, by, {
     revision,
