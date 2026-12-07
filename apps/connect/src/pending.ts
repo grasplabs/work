@@ -1094,14 +1094,20 @@ export const takeToSend = async (
 };
 
 /**
- * Declines every held action whose day ended by `at`, each as
- * `connection.action.expired` by core itself: nobody can confirm them,
- * so nothing keeps their inputs. Run by connect's clock every minute.
+ * Declines every held action whose day ended by `at` (only held action
+ * `id`, given one), each as `connection.action.expired` by core itself:
+ * nobody can confirm them, so nothing keeps their inputs. Run by
+ * connect's clock every minute, and by a chat reading one (`heldCall`).
  */
-export const expireHeldActions = async (env: Env, at: Date): Promise<void> => {
+export const expireHeldActions = async (
+  env: Env,
+  at: Date,
+  id?: string
+): Promise<void> => {
+  const ended = lte(pendingActions.endsAt, at);
   await dropPendingActions(
     env,
-    lte(pendingActions.endsAt, at),
+    id === undefined ? ended : sql`${and(eq(pendingActions.id, id), ended)}`,
     "expired",
     null,
     "connection.action.expired"
@@ -1269,7 +1275,8 @@ const failedReasonOf = (
  * How it stands says nothing the call read: what it answered is read
  * with a capability for the call (`heldOutcome`). One that waits names
  * when its day ends, if it does (`endsAt`): the chat that waits on it
- * wakes then; past that, it is expired.
+ * wakes then; past that, this expires it (`expireHeldActions`) and reads
+ * its stored call, so only a Confirm that took it first reads as sent.
  */
 export const heldCall = async (
   env: Env,
@@ -1304,21 +1311,20 @@ export const heldCall = async (
     .get();
   if (waiting !== undefined) {
     const { connection, endsAt, ...call } = waiting;
-    const shown = {
-      ...call,
-      ...(await shownCallOf(env, call.action, connection)),
-      idempotencyKey,
-    };
-    // Past its day's end it can't be confirmed any more, whether the clock
-    // dropped it yet or not (`refuseEnded`).
-    if (hasEnded(waiting)) {
-      return { ...shown, state: "expired" };
+    const now = Date.now();
+    if (!hasEnded(waiting, now)) {
+      return {
+        ...call,
+        ...(await shownCallOf(env, call.action, connection)),
+        idempotencyKey,
+        state: "waiting",
+        ...(endsAt === null ? {} : { endsAt: endsAt.getTime() }),
+      };
     }
-    return {
-      ...shown,
-      state: "waiting",
-      ...(endsAt === null ? {} : { endsAt: endsAt.getTime() }),
-    };
+    // Past its day's end it can't be confirmed any more: expired here, as
+    // connect's clock expires it, unless a Confirm took it first, still in
+    // its day. Its stored call says which (spent as expired, or sent).
+    await expireHeldActions(env, new Date(now), id);
   }
   const taken = await db
     .select({

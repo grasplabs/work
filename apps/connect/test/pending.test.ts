@@ -2001,7 +2001,7 @@ describe("a write held from a chat platform", () => {
     });
   });
 
-  it("reads as expired to the chat that held it once its day ended, before connect's clock drops it", async () => {
+  it("reads as expired to the chat that held it once its day ended, before connect's clock drops it, and is declined as expired there and then, once however many read it", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const midnight = Date.now() + hourMs;
@@ -2014,17 +2014,112 @@ describe("a write held from a chat platform", () => {
     };
     const before = await exports.default.heldCall(chat);
     later(hourMs + 1);
-    const after = await exports.default.heldCall(chat);
+    // Read twice at once: the chat, and a page of it.
+    const after = await Promise.all([
+      exports.default.heldCall(chat),
+      exports.default.heldCall(chat),
+    ]);
     const left = await leftFor(connectionId);
+    // Connect's clock comes by after: nothing is left for it.
+    await runMaintenance();
     expect({
       before: { state: before.state, endsAt: before.endsAt },
-      after: { state: after.state, endsAt: after.endsAt },
+      after: after.map(({ state, endsAt }) => ({ state, endsAt })),
       stillHeld: left.held.map(({ id }) => id),
+      spent: left.answers.map(({ state, output }) => ({ state, output })),
+      pressed: await outcome(confirm(anna, held)),
+      ran: server.ran,
     }).toStrictEqual({
       before: { state: "waiting", endsAt: midnight },
-      after: { state: "expired", endsAt: undefined },
-      stillHeld: [held.id],
+      after: [
+        { state: "expired", endsAt: undefined },
+        { state: "expired", endsAt: undefined },
+      ],
+      stillHeld: [],
+      spent: [{ state: "declined", output: "expired" }],
+      pressed: "connect.pending_not_found",
+      ran: [],
     });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      {
+        action: "connection.action.expired",
+        actor: "system",
+        outcome: "expired",
+      },
+    ]);
+  });
+
+  it("reads as sent to the chat that held it once its person's Confirm took it just before its day ended, read after it ended: sent once, never expired", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const held = await holdFromTeams(anna, connectionId, Date.now() + hourMs);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      ...originChat,
+      id: held.id,
+    };
+    // The chat's read finds the action still held. Its person's Confirm
+    // takes it, still in its day, before the read goes on, which it does
+    // only after the day ended.
+    const prepare = env.DB.prepare.bind(env.DB);
+    let raced = false;
+    const thenConfirmed = (
+      statement: D1PreparedStatement
+    ): D1PreparedStatement =>
+      new Proxy(statement, {
+        get: (target, property) => {
+          const value: unknown = Reflect.get(target, property);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (property === "bind") {
+            return (...values: unknown[]) =>
+              thenConfirmed(target.bind(...values));
+          }
+          return async (...args: unknown[]): Promise<unknown> => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            if (!raced) {
+              raced = true;
+              await confirm(anna, held);
+              later(hourMs + 1);
+            }
+            return answer;
+          };
+        },
+      });
+    vi.spyOn(env.DB, "prepare").mockImplementation((query) =>
+      !raced &&
+      query.includes('from "pending_actions" left join "connections"') &&
+      query.includes('"pending_actions"."idempotency_key" = ?')
+        ? thenConfirmed(prepare(query))
+        : prepare(query)
+    );
+    const read = await exports.default.heldCall(chat);
+    vi.restoreAllMocks();
+    // Connect's clock comes by after: nothing is left for it.
+    await runMaintenance();
+    const again = await exports.default.heldCall(chat);
+    const left = await leftFor(connectionId);
+    expect({
+      raced,
+      state: read.state,
+      again: again.state,
+      ran: server.ran.length,
+      stillHeld: left.held,
+    }).toStrictEqual({
+      raced: true,
+      state: "done",
+      again: "done",
+      ran: 1,
+      stillHeld: [],
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.confirmed", actor: "person", outcome: null },
+      { action: "connection.call", actor: "agent", outcome: "ok" },
+    ]);
   });
 
   it("runs nothing pressed after its day ended, is declined as expired, and is audited", async () => {
