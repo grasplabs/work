@@ -1438,6 +1438,32 @@ const keepRead = async (
     ...(source.resource === "" ? {} : { resource: source.resource }),
     ...consumerOf(source.consumer),
   };
+  // A listing of the Brain's that saw nothing still tells core its end
+  // (declared-syncs.ts): the gap is recorded as when it tells nothing.
+  const empty = emptyOf(sync);
+  const gap =
+    Object.keys(empty).length === 0
+      ? []
+      : [
+          {
+            from: kept.from,
+            where: kept.where,
+            entry: sourceEntry("connection.events.truncated", source, empty),
+          },
+        ];
+  const others = [
+    ...rest.map((group) => ({
+      from: kept.from,
+      where: kept.where,
+      entry: {
+        ...common,
+        action: "connection.events.read.provenance",
+        provenance: group,
+        detail: where,
+      },
+    })),
+    ...gap,
+  ];
   const writes = [...inserts, update];
   // Every event's condition is read before the update moves the cursor:
   // the writes go with the last of them.
@@ -1455,18 +1481,11 @@ const keepRead = async (
           ...(dropped > 0 ? { dropped } : {}),
         },
       },
-      writes: rest.length === 0 ? writes : [],
+      writes: others.length === 0 ? writes : [],
     },
-    ...rest.map((group, at) => ({
-      from: kept.from,
-      where: kept.where,
-      entry: {
-        ...common,
-        action: "connection.events.read.provenance",
-        provenance: group,
-        detail: where,
-      },
-      writes: at === rest.length - 1 ? writes : [],
+    ...others.map((other, at) => ({
+      ...other,
+      writes: at === others.length - 1 ? writes : [],
     })),
   ]);
   return wrote;

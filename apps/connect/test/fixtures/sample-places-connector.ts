@@ -10,7 +10,8 @@
  * place for test/sync-listeners.test.ts: `notes`, read by its own
  * account's read, and `receipts`, whose read reaches others. And three of
  * the Brain's items for test/brain-sources.test.ts: `brain-notes`, the
- * account's notes, a page of the app's at a time; `brain-sites`, at the
+ * account's notes, a page of the app's at a time, each note's text read
+ * by its ID (`GET /texts/{item}`); `brain-sites`, at the
  * sites an admin picked; and `brain-receipts`, whose read reaches others;
  * beside them `notes-pages`, the same notes read the same way, but none
  * of the Brain's items.
@@ -85,6 +86,9 @@ const NotePage = v.object({
   ),
   next: v.string().nullable(),
 });
+
+/** A note's text, as the app answers it. */
+const NoteText = v.object({ text: v.string() });
 
 export default defineConnector({
   name: "sample-places",
@@ -292,6 +296,19 @@ export default defineConnector({
           checkpoint: next ?? "end",
           hasMore: next !== null,
         };
+      },
+      content: {
+        routes: ["GET /texts/{item}"],
+        read: async ({ ids }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await api.get("/texts/{item}", {
+                path: { item: id },
+                returns: NoteText,
+              });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
       },
     }),
     "brain-sites": sync({

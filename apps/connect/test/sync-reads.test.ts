@@ -26,7 +26,9 @@ import {
   connectWith,
   ownAccount,
   someone,
+  steeredIndexes,
 } from "./connect.ts";
+import type { IndexMethod } from "./connect.ts";
 import { gmailInvoice } from "./fixtures/google-events.ts";
 import { googleEventsFake } from "./google-events-fake.ts";
 import { fakeInternet } from "./internet.ts";
@@ -536,50 +538,6 @@ const truncations = async () => {
     .filter(({ action }) => action === "connection.events.truncated")
     .map(({ detail }) => detail);
 };
-
-/** A method of an index, as a steered one calls on to it. */
-type IndexMethod = (...args: unknown[]) => Promise<unknown>;
-
-/**
- * Connect, each sync index it reaches steered: a method `steer` names
- * runs as it says, given the index's own.
- */
-const steeredIndexes = (
-  steer: Partial<
-    Record<string, (own: IndexMethod, args: unknown[]) => Promise<unknown>>
-  >,
-  vars: Partial<Env> = {}
-) =>
-  connectWith({
-    ...vars,
-    SYNC_INDEX: new Proxy(env.SYNC_INDEX, {
-      get: (namespace, property): unknown =>
-        property === "getByName"
-          ? (name: string) =>
-              new Proxy(namespace.getByName(name), {
-                get: (stub, method): unknown => {
-                  const own: unknown = Reflect.get(stub, method, stub);
-                  if (typeof own !== "function") {
-                    return own;
-                  }
-                  const call: IndexMethod = async (...args) => {
-                    const answer: unknown = await Reflect.apply(
-                      own,
-                      stub,
-                      args
-                    );
-                    return answer;
-                  };
-                  const steered =
-                    typeof method === "string" ? steer[method] : undefined;
-                  return steered === undefined
-                    ? call
-                    : async (...args: unknown[]) => await steered(call, args);
-                },
-              })
-          : Reflect.get(namespace, property, namespace),
-    }),
-  });
 
 /**
  * Connect stopping in each of core's acks once it removed the events

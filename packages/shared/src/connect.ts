@@ -25,7 +25,7 @@ import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
-import { eventTypeSchema } from "./workflows.ts";
+import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
 
 export { catalogGroups } from "./connect-names.ts";
 export type { CatalogGroup } from "./connect-names.ts";
@@ -2820,6 +2820,33 @@ export const brainConnectionsMax = eventListenersMax;
 export const brainConnectionsSchema = z
   .array(connectionIdSchema)
   .max(brainConnectionsMax);
+
+/**
+ * Which stream of its source a page of the Brain's was read from, as its
+ * parts say (`brainPagePartSchema`): a listing from the start
+ * (`listing`), the daily relist included, which reads the source in full
+ * again; the changes since the last page (`changes`); or what a finished
+ * listing or relist didn't see, deleted (`deletions`). Connect deletes
+ * what a listing didn't see itself, as `deletions` pages, so no listing's
+ * end asks core to take out what it didn't name.
+ */
+export const brainPageStreams = ["listing", "changes", "deletions"] as const;
+
+/**
+ * The payload of an event of a page of the Brain's sources
+ * (`takeBrainPages`): a part of the page (`records.changed`), with the
+ * stream it was read from (`stream`) and whether that stream has more
+ * pages after this one (`more`). A listing's end is always told: its
+ * last page, `more` false, has at least one part, with no records where
+ * nothing it saw changed.
+ */
+export const brainPagePartSchema = recordsChangedSchema.extend({
+  stream: z.enum(brainPageStreams),
+  more: z.boolean(),
+});
+
+/** A part of a page of the Brain's sources, as its event carries it. */
+export type BrainPagePart = z.infer<typeof brainPagePartSchema>;
 
 /** Most connector events connect hands core at once. */
 export const connectorEventsTakeMax = 100;
