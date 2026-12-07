@@ -153,6 +153,16 @@ const asksAgain = ({
 }: Pick<ChatView, "stopped" | "running">): boolean =>
   !running && stopped?.code !== "agent.held_unheard";
 
+/**
+ * `retry`, the answer's Ask again, unless the change a stop left waiting
+ * is undecided (`agent.held_unheard`): core refuses the question then.
+ */
+const whileAsked = (
+  { stopped }: Pick<ChatView, "stopped">,
+  retry: () => void
+): (() => void) | undefined =>
+  stopped?.code === "agent.held_unheard" ? undefined : retry;
+
 /** How a held step's change stands (`heldStepsOf`). */
 const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
   if (calls.some(({ state }) => state === "waiting")) {
@@ -326,13 +336,14 @@ export const ChatConversation = ({
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken
-        // to the box, not left on the page.
-        onRetry={() => {
+        // to the box, not left on the page. Not while the change a stop
+        // left waiting is undecided, as core refuses the question then.
+        onRetry={whileAsked(view, () => {
           if (lastQuestion !== undefined) {
             focusBox();
             void ask(lastQuestion.text);
           }
-        }}
+        })}
         // It goes on in the answer it cut off: the person is taken to the
         // box, as the button goes. Not while a question is on its way.
         onContinue={

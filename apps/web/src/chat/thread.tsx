@@ -1935,8 +1935,8 @@ export const ChatThread = ({
    * The calls the chat's code made: what it reads, while it reads it.
    */
   tools?: readonly ChatToolEvent[];
-  /** Asks the last question again. */
-  onRetry: () => void;
+  /** Asks the last question again; none while it can't be asked again. */
+  onRetry: (() => void) | undefined;
   /**
    * Picks the last turn up where it was cut off (`ChatView.cutOff`): under
    * the answer it cut off, or after the thread when it cut off before an

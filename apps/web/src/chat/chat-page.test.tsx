@@ -1097,7 +1097,7 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("asks a stopped question again with Try again, but offers none while the change it stopped on still waits", async () => {
+  it("asks a stopped question again with Try again or Ask again, but offers neither while the change it stopped on still waits", async () => {
     const heldUnheard =
       "Something went wrong, so the answer stopped. The change is still waiting for your OK.";
     const unchecked =
@@ -1123,6 +1123,9 @@ describe("a chat's own page", () => {
       const tryAgain = [
         ...(lines[0]?.parentElement?.querySelectorAll("button") ?? []),
       ].find((button) => wordsOf(button) === "Try again");
+      // The answer's own Ask again, offered on the last answer.
+      const askAgain =
+        document.querySelector('[aria-label="Ask again"]') !== null;
       act(() => {
         tryAgain?.click();
       });
@@ -1137,17 +1140,23 @@ describe("a chat's own page", () => {
       act(() => {
         setPending("chat-a", undefined);
       });
-      return { said, tryAgain: tryAgain !== undefined, asked };
+      return { said, tryAgain: tryAgain !== undefined, askAgain, asked };
     };
 
     expect({
       waits: await shownFor("agent.held_unheard"),
       other: await shownFor("agent.turn_unchecked"),
     }).toStrictEqual({
-      waits: { said: [heldUnheard], tryAgain: false, asked: [] },
+      waits: {
+        said: [heldUnheard],
+        tryAgain: false,
+        askAgain: false,
+        asked: [],
+      },
       other: {
         said: [unchecked],
         tryAgain: true,
+        askAgain: true,
         asked: ["send chat-a France?"],
       },
     });
