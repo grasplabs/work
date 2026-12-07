@@ -3092,8 +3092,8 @@ msgid "And over here on the right, you’ll find the transcript. You can read ev
 msgstr "Und hier auf der rechten Seite findest du das Transkript. Da kannst du alles in Ruhe nachlesen, etwas anpassen oder rausnehmen, wenn du möchtest."
 
 #: src/interview/guide.tsx
-msgid "And with this one, you mute your microphone for a moment, whenever you need to."
-msgstr "Und mit diesem schaltest du dein Mikrofon kurz stumm, wann immer du das brauchst."
+msgid "And with the button right next to it, you mute your microphone for a moment, whenever you need to."
+msgstr "Und mit dem Knopf direkt daneben schaltest du dein Mikrofon kurz stumm, wann immer du das brauchst."
 
 #: src/onboarding/people-add.tsx
 msgid "anna@example.com, tom@example.com"
@@ -14526,12 +14526,12 @@ msgid "Randomize"
 msgstr "Zufällig"
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press here."
-msgstr "Lieber schreiben? Hier klicken."
+msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
+msgstr "Lieber schreiben? Drück auf den Knopf, der unten auf deinem Bildschirm markiert ist, dann schreibst du deine Antworten stattdessen. Beides klappt genauso gut."
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press this button, and you can write your answers instead. Both work just as well."
-msgstr "Lieber schreiben? Drück auf diesen Knopf, dann schreibst du deine Antworten stattdessen. Beides klappt genauso gut."
+msgid "Rather type? Press here."
+msgstr "Lieber schreiben? Hier klicken."
 
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
@@ -23503,6 +23503,10 @@ msgstr "Dein Interview ist schon in einem anderen Fenster geöffnet. Schließ es
 #: src/error-words.ts
 msgid "Your interview isn't open yet. Come back to this link once it is."
 msgstr "Dein Interview ist noch nicht geöffnet. Komm über diesen Link zurück, sobald es so weit ist."
+
+#: src/interview/page.tsx
+msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
+msgstr "Dein Interview ist noch nicht gespeichert, deshalb wurden deine Worte nicht gesendet. Versuch es gleich noch einmal."
 
 #: src/onboarding/language-cards.tsx
 msgid "Your language"

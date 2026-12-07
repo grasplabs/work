@@ -47,6 +47,14 @@ interface Kept {
    * stay, still on its way, holds up no save of this one.
    */
   saving: number | null;
+  /** What `saving` waits on: the save or approval on its way, to wait for in turn. */
+  sending: Promise<void>;
+  /**
+   * Core keeps that it was completed (`completedAt`): it held it so as the
+   * page opened, or kept a save or another copy that says so. Never undone:
+   * core keeps it through going back to add something.
+   */
+  completed: boolean;
   /**
    * This page, as its saves name it, and how many it sent: core takes a
    * later save of the page over a version an earlier one made that the
@@ -173,6 +181,7 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
 const takenOver = (mine: Kept, progress: InterviewProgress): void => {
   mine.progress = progress;
   mine.held = progress;
+  mine.completed ||= progress.person === "completed";
   mine.dirty = false;
   mine.again = false;
   mine.approving = false;
@@ -221,6 +230,7 @@ const saveOnce = async (mine: Kept): Promise<void> => {
   mine.failed = 0;
   mine.version = answer.version;
   if (answer.saved) {
+    mine.completed ||= sent.person === "completed";
     if (!mine.approving) {
       mine.held = sent;
     }
@@ -337,11 +347,13 @@ const save = async (mine: Kept): Promise<void> => {
     return;
   }
   mine.saving = stay;
-  try {
-    // Once all is kept, what they agreed to goes.
-    await (mine.approving && !(mine.dirty || mine.again)
+  // Once all is kept, what they agreed to goes.
+  mine.sending =
+    mine.approving && !(mine.dirty || mine.again)
       ? approveOnce(mine)
-      : saveOnce(mine));
+      : saveOnce(mine);
+  try {
+    await mine.sending;
   } finally {
     if (mine.saving === stay) {
       mine.saving = null;
@@ -365,6 +377,58 @@ export const keepNow = (): void => {
   if (kept !== null && kept.dirty) {
     void save(kept);
   }
+};
+
+/** Until the save or approval of `mine` on its way is answered, while core isn't known to keep it completed. */
+const answeredUnlessCompleted = async (mine: Kept): Promise<void> => {
+  if (!mine.completed && mine.saving === mine.stay) {
+    await mine.sending;
+  }
+};
+
+/**
+ * Whether core keeps that the interview was completed, as what is given
+ * beside it needs (their words with the rating). A save on its way is
+ * answered first; when it went through and what waits here isn't kept
+ * yet, that goes at once, past the pause before a save and any wait to
+ * try again (or the one another asker sent just now is answered). A save
+ * on its way that couldn't reach core is tried again after its own wait,
+ * never at once beside it. Not kept by then, it says so at once, with
+ * core's words when core refused it for good (deleted, closed, or held
+ * for the notice): nothing waits on the tries after it, which go on as
+ * before.
+ */
+export const keptCompleted = async (): Promise<
+  { ok: true } | { ok: false; refused?: string }
+> => {
+  const mine = kept;
+  if (mine === null) {
+    return { ok: false };
+  }
+  const failedBefore = mine.failed;
+  const awaitedInFlight = !mine.completed && mine.saving === mine.stay;
+  await answeredUnlessCompleted(mine);
+  // The save it waited for couldn't reach core: it waits to be tried again.
+  const waitsToRetry = awaitedInFlight && mine.failed > failedBefore;
+  if (
+    !waitsToRetry &&
+    !mine.completed &&
+    mine.saving !== mine.stay &&
+    (mine.dirty || mine.again)
+  ) {
+    void save(mine);
+  }
+  await answeredUnlessCompleted(mine);
+  if (kept !== mine) {
+    return { ok: false };
+  }
+  if (mine.completed) {
+    return { ok: true };
+  }
+  if ((mine.gone || mine.toRead) && saveState.state === "refused") {
+    return { ok: false, refused: saveState.message };
+  }
+  return { ok: false };
 };
 
 /** They agreed to the read-back: core is told, once what was read back is kept. */
@@ -492,6 +556,8 @@ export const holdInterview = ({
     progress: progress ?? freshProgress,
     held: progress ?? freshProgress,
     saving: null,
+    sending: Promise.resolve(),
+    completed: progress?.person === "completed",
     page: { id: crypto.randomUUID(), saves: 0 },
     away: false,
     stay: 0,
