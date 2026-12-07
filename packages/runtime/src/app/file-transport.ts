@@ -35,11 +35,7 @@ export interface FileTransport {
     signal?: AbortSignal
   ) => Promise<{ description: FileDescription; preview: Blob | null }>;
   /** Hands file `file` to the browser's own download, once it accepts it. */
-  download: (
-    resource: string,
-    file: string,
-    signal?: AbortSignal
-  ) => Promise<void>;
+  download: (resource: string, file: string) => Promise<void>;
   /** Deletes file `file`, resolving on core's durable record of it. */
   delete: (
     resource: string,

@@ -1507,6 +1507,9 @@ const pixel = Buffer.from(
   "base64"
 );
 
+/** How long one input's activation lasts at most (page-links.ts). */
+const activationLifetimeMs = 5000;
+
 /** Whether `url` is a save's address, which Grasp's page follows. */
 const isSave = (url: URL): boolean =>
   url.pathname.startsWith(`${appFilesPath}/`) &&
@@ -1536,6 +1539,9 @@ const uploadedIn = async (
     }
   });
   const app = await releaseApp(builder, "Saving", savingAppFiles());
+  // The page's clock, which the page's rule of one save for one click
+  // reads (apps/web/src/pages/page-links.ts), moved on by the test.
+  await page.clock.install();
   await open(page, pagePath(app));
   const appPage = page.frameLocator('iframe[title="App"]');
   await appPage
@@ -1546,6 +1552,9 @@ const uploadedIn = async (
     /^[\da-f-]{36}$/u,
     { timeout: 60_000 }
   );
+  // Past what activation the page had of its own as it opened can last,
+  // which counts for no frame.
+  await page.clock.fastForward(activationLifetimeMs);
   return { appPage, saves, followed: () => followed };
 };
 

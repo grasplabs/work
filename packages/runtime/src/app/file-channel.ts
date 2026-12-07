@@ -126,9 +126,6 @@ export const channelFiles = (
       );
     return { description, preview: fits ? preview : null };
   },
-  download: async (resource, file, signal) => {
-    signal?.throwIfAborted();
-    await save(resource, file);
-  },
+  download: save,
   delete: channel.delete,
 });

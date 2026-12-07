@@ -316,6 +316,48 @@ describe("an upload's transfer", () => {
     });
   });
 
+  it("stops waiting for a download its caller stopped, while Grasp's page goes on with a save it took, and sends none stopped before it began", async () => {
+    const saving = Promise.withResolvers<null>();
+    const asked: string[] = [];
+    const client = new GraspClient({
+      call: async () => await Promise.reject(new Error("No calls here")),
+      watch: async () => await Promise.reject(new Error("No follows here")),
+      files: {
+        upload: async () => await Promise.reject(new Error("Not here")),
+        read: async () => await Promise.reject(new Error("Not here")),
+        download: async (_resource, file) => {
+          asked.push(file);
+          await saving.promise;
+        },
+        delete: async () => {
+          await Promise.reject(new Error("Not here"));
+        },
+      },
+    });
+    const files = { ...resource, operations: ["read"] } as const;
+    const id = crypto.randomUUID();
+    const stopping = new AbortController();
+    const stopped = codeOf(
+      client.files.download(files, { id }, { signal: stopping.signal })
+    );
+    stopping.abort();
+    const stoppedCode = await stopped;
+    const before = await codeOf(
+      client.files.download(
+        files,
+        { id: crypto.randomUUID() },
+        { signal: stopping.signal }
+      )
+    );
+    saving.resolve(null);
+
+    expect({ stoppedCode, before, asked }).toStrictEqual({
+      stoppedCode: "file.stopped",
+      before: "file.stopped",
+      asked: [id],
+    });
+  });
+
   it("tells every view of a deleted file, and resolves the deletion, though one view fails", async () => {
     const client = new GraspClient({
       call: async () => await Promise.reject(new Error("No calls here")),

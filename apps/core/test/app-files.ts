@@ -318,13 +318,12 @@ export const pageOf = async (person: Person, app: string) => {
 export const savedFrom = async (
   frame: AppFrame,
   address: string,
-  headers: Record<string, string | null> = {},
-  signal?: AbortSignal
+  headers: Record<string, string | null> = {}
 ): Promise<Response> =>
   await fromOwnFrame(
     frame,
     pathOf(address),
-    signal === undefined ? {} : { signal },
+    {},
     {
       "sec-fetch-site": "cross-site",
       "sec-fetch-mode": "navigate",
@@ -339,10 +338,9 @@ export const savedFrom = async (
 export const contentOf = async (
   page: Pick<Page, "own" | "save">,
   resource: string,
-  file: string,
-  signal?: AbortSignal
+  file: string
 ): Promise<Response> =>
-  await savedFrom(page.own, await page.save(resource, file), {}, signal);
+  await savedFrom(page.own, await page.save(resource, file));
 
 /** What the browser downloaded: each file's bytes, by ID. */
 type Downloads = Map<string, Uint8Array>;
@@ -359,8 +357,8 @@ const pageFiles = (page: Page, downloads: Downloads): FileTransport => ({
     const content = await page.channel.preview(resource, file, signal);
     return { description, preview: await content.blob() };
   },
-  download: async (resource, file, signal) => {
-    const response = await contentOf(page, resource, file, signal);
+  download: async (resource, file) => {
+    const response = await contentOf(page, resource, file);
     downloads.set(file, await response.bytes());
   },
   delete: page.channel.delete,
