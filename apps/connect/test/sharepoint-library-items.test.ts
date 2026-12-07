@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
@@ -291,6 +291,11 @@ const held = async (
       createdAt: now,
       updatedAt: now,
     })
+    .onConflictDoNothing();
+  // Read only where an admin picked it.
+  await drizzle(env.DB)
+    .insert(syncPicks)
+    .values({ connectionId, feed: declared, place, pickedAt: now })
     .onConflictDoNothing();
   const source = await drizzle(env.DB)
     .select({ id: eventSources.id })

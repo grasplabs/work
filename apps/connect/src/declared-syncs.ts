@@ -31,11 +31,17 @@ import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
 import { and, eq, not, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Connection } from "./connections.ts";
 import { contentServer } from "./connectors.ts";
-import { connectorEvents, connections, eventSources } from "./db/schema.ts";
+import {
+  connectorEvents,
+  connections,
+  eventSources,
+  syncPicks,
+} from "./db/schema.ts";
 import {
   declaredSyncOf,
   pollDeclaredSync,
@@ -1011,6 +1017,13 @@ export const pageOfEvent = (eventId: string): string =>
 //   it acks it, and keeps nothing owed of its own. Any other is answered
 //   as not held (`notHeld`), never sent: a page core hasn't taken yet, or
 //   an item deleted since, is a race, not a fault.
+// - Content of a place the Brain may no longer read, or never could: the
+//   statement that finds the source checks, as the read's guard, that an
+//   admin still has a picked place picked on a shared connection, and
+//   that a sync of no places is read on a personal connection alone,
+//   never a shared connection's own account (`brainMayRead`, as events.ts
+//   `brainPlacesOf` starts sources): an unpick refuses the read at once,
+//   before the next sync stops the source.
 // - Content of a page the Brain doesn't hold: the outbox's pages are read
 //   for the source found alone, which is the Brain's, so never another
 //   source's page, a workflow's or one at another place. The index serves
@@ -1104,14 +1117,37 @@ const checkedContents = (
 };
 
 /**
- * The pages of the source `source` whose events wait in the outbox, by
- * their outbox keys (`[source, "<page>.<part>"]`, `pageOfEvent`): of a
+ * That the Brain may read `sync` at `place` of a connection now, as SQL
+ * over `connections` (events.ts `brainPlacesOf`): a place of a sync of
+ * picked places on a shared connection while an admin has it picked, so
+ * an unpick refuses the read before the next sync stops its source; a
+ * sync of no places, whose read takes none, only on a personal
+ * connection, never a shared connection's own account.
+ */
+const brainMayRead = (sync: DeclaredEvent, place: string): SQL => {
+  const kind = sync.declared.places?.kind;
+  if (kind === "picked") {
+    return sql`${connections.scope} = 'shared' AND EXISTS (SELECT 1 FROM ${syncPicks}
+      WHERE ${syncPicks.connectionId} = ${connections.id}
+        AND ${syncPicks.feed} = ${sync.name}
+        AND ${syncPicks.place} = ${place})`;
+  }
+  if (kind === undefined && sync.action.resource === null) {
+    return sql`${connections.scope} = 'personal'`;
+  }
+  return sql`1`;
+};
+
+/**
+ * The pages of the source `source` of `connectionId` whose events wait in
+ * the outbox, by their outbox keys (`[source, "<page>.<part>"]`, `pageOfEvent`): of a
  * source of the Brain's, the page its lane holds for core, taken and not
  * yet settled, one at most (events.ts keeps a source's page only while
  * none of its other pages is there).
  */
 const pagesHeldFor = async (
   db: D1Database,
+  connectionId: string,
   source: string
 ): Promise<string[]> => {
   const rows = await drizzle(db)
@@ -1119,7 +1155,12 @@ const pagesHeldFor = async (
       event: sql<string>`json_extract(${connectorEvents.key}, '$[1]')`,
     })
     .from(connectorEvents)
-    .where(sql`json_extract(${connectorEvents.key}, '$[0]') = ${source}`);
+    .where(
+      and(
+        eq(connectorEvents.connectionId, connectionId),
+        sql`json_extract(${connectorEvents.key}, '$[0]') = ${source}`
+      )
+    );
   return [...new Set(rows.map(({ event }) => pageOfEvent(event)))];
 };
 
@@ -1162,7 +1203,8 @@ export const readSyncContent = async (
   // Only a source the Brain still reads, read as that source: a place no
   // longer synced is read no more (events.ts `stopSource` erases its
   // index, then deletes its row), and the index answers for the source it
-  // names, never for one erased (sync-index.ts `held`).
+  // names, never for one erased (sync-index.ts `held`). Only where the
+  // Brain may read it now, in the same statement (`brainMayRead`).
   const found = await drizzle(env.DB)
     .select({ connection: connections, source: eventSources.id })
     .from(connections)
@@ -1176,7 +1218,11 @@ export const readSyncContent = async (
       )
     )
     .where(
-      and(eq(connections.id, connectionId), not(ownerErased(connectionId)))
+      and(
+        eq(connections.id, connectionId),
+        not(ownerErased(connectionId)),
+        brainMayRead(sync, place)
+      )
     )
     .get();
   const connection = found?.connection;
@@ -1195,7 +1241,11 @@ export const readSyncContent = async (
     connectionId,
     feed: type,
     place,
-  }).held(found.source, ids, await pagesHeldFor(env.DB, found.source));
+  }).held(
+    found.source,
+    ids,
+    await pagesHeldFor(env.DB, connectionId, found.source)
+  );
   // A source erased here ended, its row going next: nothing of it is read.
   if (holds === "erased") {
     throw syncErrors.create("sync.not_found");
