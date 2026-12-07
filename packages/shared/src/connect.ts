@@ -2463,6 +2463,17 @@ export const heldRequestSchema = z.strictObject({
 export type HeldRequest = z.input<typeof heldRequestSchema>;
 
 /**
+ * One held action core declines for the person it waits for, as nothing
+ * of core's waits on it any more: by their ID alone, as one who left is
+ * no member to name.
+ */
+export const unwaitedRequestSchema = z.strictObject({
+  userId: identifierSchema,
+  id: z.uuid(),
+});
+export type UnwaitedRequest = z.input<typeof unwaitedRequestSchema>;
+
+/**
  * Which call a held action of a chat was, for the chat's agent, which has
  * only the ID the call was answered with: core names the agent, its person
  * and the chat from the chat's own scope.
@@ -3325,14 +3336,14 @@ export interface ConnectApi
   /** Drops a held action its person declined. */
   declineAction: (request: DeclineAction) => Promise<void>;
   /**
-   * Declines a held action of `person`'s that nothing of core's waits on
-   * any more (a stopped step, a hold core couldn't keep, a press on a
-   * chat's card for a call no step holds), recorded as `declineAction`
-   * records it: whether this declined it. One already gone was decided,
+   * Declines a held action of the person `userId` names that nothing of
+   * core's waits on any more (its turn ended, a hold core couldn't keep, a
+   * press on a chat's card for a call no step holds), recorded as core's
+   * own decline: whether this declined it. One already gone was decided,
    * and recorded, meanwhile: this records nothing of it. Another person's
-   * is refused, and recorded, as `declineAction` refuses it.
+   * is refused, and recorded as refused.
    */
-  declineUnwaited: (request: HeldRequest) => Promise<boolean>;
+  declineUnwaited: (request: UnwaitedRequest) => Promise<boolean>;
   /**
    * Declines every held action of one chat waiting for the person, each
    * recorded as `declineAction` records it, however many there are (a

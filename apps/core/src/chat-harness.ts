@@ -368,12 +368,22 @@ export type TurnStop =
   | "held_unheard";
 
 /**
- * What the turn's guard decides of the write the chat waits on
- * (`ChatHarness.heldChecked`): the turn may go on, and so may its write
- * (`goes`); or it may not, and its write, if any, was declined (`stops`),
- * or couldn't be, its holder out of reach (`undeclined`).
+ * What the one check of a held write of the chat answers
+ * (`ChatHarness.heldChecked`): it may go (`goes`); not yet, nothing
+ * declined (`later`); never, declined with its holder (`ended`); or its
+ * holder holds it waiting no more, as it was decided (`decided`).
  */
-export type HeldCheck = "goes" | "stops" | "undeclined";
+export type HeldCheck = "goes" | "later" | "ended" | "decided";
+
+/** What the one check of a held write reads besides the chat's own record. */
+export interface HeldCheckOf {
+  /** The person it waits for. */
+  personId: string;
+  /** Whether a code run of the chat is open, which may still keep it. */
+  runOpen: boolean;
+  /** The turn's guard, read only when its run is parked on the write. */
+  guard: () => Promise<TurnGuard>;
+}
 
 /** How a turn ended, as its Workspace reads it. */
 export interface TurnEnd {
@@ -2164,11 +2174,18 @@ export class ChatHarness {
       this.#active = undefined;
     }
     this.#syncSoon();
-    // Its turn over, the chat asks after a write it held once: connect may
-    // have decided it before the chat kept it, its word then lost.
+    // Its turn over, however it ended, nothing waits on a write it held:
+    // declined with its holder now, or what became of it heard, when it was
+    // decided before (`#decline`). One its holder can't be reached for
+    // waits, refused by the one check (`heldChecked`), which declines it
+    // again.
     const held = this.#write.get();
     if (request !== null && held?.turnId === turnId) {
-      this.#host.waitUntil(this.#askAfter(() => held.id));
+      try {
+        await this.#decline(held);
+      } catch {
+        // Logged as it failed (`#declined`).
+      }
     }
     if (request === null || end === undefined) {
       return undefined;
@@ -2569,65 +2586,164 @@ export class ChatHarness {
 
   /**
    * Withholds `withheld`'s results from the chat's context (`withhold`)
-   * when it doesn't yet: only while idle, and only once the write the
-   * chat waits on is declined (`heldChecked`). Refused
-   * (`agent.held_not_cancelled`) while it can't be: nothing is recorded,
-   * so the next check finds it again.
+   * when it doesn't yet: only while idle, and only once a write a turn
+   * held is declined (`#decline`), which its turn's end tried already.
+   * Refused (`agent.held_not_cancelled`) while it can't be: nothing is
+   * recorded, so the next check finds it again.
    */
   async #withholdNow(withheld: readonly string[]): Promise<void> {
-    const check = await this.heldChecked({ withheld });
-    if (check === "undeclined") {
-      throw agentErrors.create("agent.held_not_cancelled");
+    if (!(await this.#withholds(withheld))) {
+      return;
     }
-    if (check === "stops") {
-      await withhold(
-        this.#harness,
-        this.#conversation,
-        new Set(withheld),
-        context
-      );
+    const held = this.#write.get();
+    if (held !== undefined) {
+      await this.#decline(held);
     }
+    await withhold(
+      this.#harness,
+      this.#conversation,
+      new Set(withheld),
+      context
+    );
   }
 
   /**
-   * Whether the chat's turn may go on now, as its guard (`guard`) reads
-   * it: not once its person may no longer act (`stop`), nor once its
-   * context must withhold more (chat-agent.ts `mustWithhold`), for a
-   * revocation or an erasure, whichever run read it. A write the chat
-   * waits on lives and dies with its turn: then it ends as access was
-   * lost (`#lost`), awaited, before anything else is recorded or
-   * answered. `undeclined` while its holder can't be reached: nothing
-   * counts as done, so the next check declines it again. The one check of
-   * a held write: its person's yes, its card and the Inbox, and an
-   * erasure as it is found (agent-conversation.ts `heldChecked`), the
-   * turn set up again (`setUpStored`), and what the context withholds for
-   * good (`#withholdNow`) all ask it.
+   * Whether the chat's context must withhold more (chat-agent.ts
+   * `mustWithhold`): `withheld`'s results, for a revocation or an
+   * erasure, whichever run read them.
    */
-  async heldChecked(guard: {
-    withheld: readonly string[];
-    stop?: TurnGuard["stop"];
-  }): Promise<HeldCheck> {
-    if (
-      guard.stop === undefined &&
-      !(await mustWithhold(
-        this.#conversation,
-        new Set(guard.withheld),
-        context
-      ))
-    ) {
-      return "goes";
-    }
+  async #withholds(withheld: readonly string[]): Promise<boolean> {
+    return await mustWithhold(this.#conversation, new Set(withheld), context);
+  }
+
+  /**
+   * The one check of the chat's held write `id` before it is listed,
+   * shown, approved or sent (agent-conversation.ts `heldChecked`): it goes
+   * only while its turn's run is parked on exactly it, as pi's own record
+   * of the task that waits says (`#standing`), and the turn's guard
+   * (`check.guard`) is clean.
+   * - `later`: its turn still runs and may yet park on it (a code run of
+   *   it open, `check.runOpen`, or its round before its task sleeps), or
+   *   what this reads can't be read now: nothing is declined.
+   * - `ended`: anything else (its turn ended or stopped, for any reason;
+   *   pi holds no live task that waits on it; its guard isn't clean):
+   *   declined with its holder, awaited, the turn stopped when its guard
+   *   says so; `later` while its holder can't be reached.
+   * - `decided`: its holder held it waiting no more: decided already, and
+   *   its holder answers for it.
+   */
+  async heldChecked(id: string, check: HeldCheckOf): Promise<HeldCheck> {
     const held = this.#write.get();
-    if (held === undefined) {
-      return "stops";
-    }
+    let standing: "parked" | "running" | "ended";
     try {
-      await this.#lost(held, guard.stop ?? "history_revoked");
+      standing = await this.#standing(id, check.runOpen);
     } catch {
-      // Logged as it failed (`#declined`).
-      return "undeclined";
+      return "later";
     }
-    return "stops";
+    if (standing === "running") {
+      return "later";
+    }
+    if (standing === "parked") {
+      let stop: TurnStop | undefined;
+      try {
+        const guard = await check.guard();
+        stop =
+          guard.stop ??
+          ((await this.#withholds(guard.withheld))
+            ? "history_revoked"
+            : undefined);
+      } catch {
+        return "later";
+      }
+      if (stop === undefined) {
+        return "goes";
+      }
+      if (this.#active === held?.turnId) {
+        this.#stop(stop);
+      }
+    }
+    let declined: boolean;
+    try {
+      declined = await declineInConnect(this.#env, check.personId, id);
+    } catch (error) {
+      log.warn("chat.held_decline_failed", {
+        chatSession: this.#name,
+        ...errorFields(error),
+      });
+      return "later";
+    }
+    if (!declined) {
+      // What became of it its agent reads next, once connect says.
+      await this.#askAfter(() => (held?.id === id ? id : undefined));
+      return "decided";
+    }
+    if (this.#write.get()?.id === id) {
+      this.#heard(id);
+    }
+    return "ended";
+  }
+
+  /**
+   * Where the chat's turn stands on its held write `id`: `parked` while
+   * its run waits for its person's decision on exactly it, as pi's own
+   * record of the task that waits says (held-steps.ts `heldWaits`: asleep
+   * on the `HeldDecided` key it said, its input this write, not
+   * abort-marked); `running` while the turn runs and may yet park on it:
+   * its round still runs, before its task sleeps, or a code run of it is
+   * open (`runOpen`) with no write kept yet; `ended` otherwise, a turn
+   * stopped or settled included, and one whose task pi no longer holds.
+   */
+  async #standing(
+    id: string,
+    runOpen: boolean
+  ): Promise<"parked" | "running" | "ended"> {
+    const held = this.#write.get();
+    const live =
+      this.#active !== undefined &&
+      this.#stopped === undefined &&
+      (held === undefined || held.turnId === this.#active);
+    if (!live || (held !== undefined && held.id !== id)) {
+      return "ended";
+    }
+    if (held === undefined) {
+      return runOpen ? "running" : "ended";
+    }
+    return await this.#taskStanding(id);
+  }
+
+  /**
+   * Where pi's own record of the task that waits on the chat's held write
+   * `id` puts its turn (`#standing`), the turn still under way: `running`
+   * until its round started the task and the task sleeps.
+   */
+  async #taskStanding(id: string): Promise<"parked" | "running" | "ended"> {
+    const wait =
+      (await this.#harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
+    const taskId = heldWaitTask(wait);
+    if (taskId === undefined || wait.id !== id) {
+      return this.#running ? "running" : "ended";
+    }
+    const task = await this.#harness.getTask(taskId, context);
+    if (
+      task === undefined ||
+      task.abortRequested ||
+      task.state.status === "completing" ||
+      task.state.status === "terminal"
+    ) {
+      return "ended";
+    }
+    const { input } = task;
+    const asleep =
+      task.state.status === "sleeping" &&
+      typeof input === "object" &&
+      input !== null &&
+      !Array.isArray(input) &&
+      input.id === id &&
+      (task.state.signals ?? []).some(
+        ({ signal, key }) =>
+          signal === HeldDecided.name && key === String(wait.key)
+      );
+    return asleep ? "parked" : "running";
   }
 
   /**
@@ -2697,10 +2813,9 @@ export class ChatHarness {
       const { messages } = await this.#conversation.context(context);
       await this.#setUp(request, this.#codeTurn(request), messages);
       this.#setUpAgain = request;
-      // Its write declined first (`heldChecked`); stopped as revoked all
-      // the same while it can't be, which withholds nothing for good until
-      // it is (`#withholdNow`).
-      if ((await this.heldChecked({ withheld })) !== "goes") {
+      // Stopped as revoked: its end declines its write (`#settle`), and
+      // withholds nothing for good until it is (`#withholdNow`).
+      if (await this.#withholds(withheld)) {
         this.#stopped = "history_revoked";
         await this.#halt();
       }
@@ -3371,48 +3486,15 @@ export class ChatHarness {
   }
 
   /**
-   * Ends the write the chat waits on, `held`, as access it rests on was
-   * lost: its person may no longer act, a permission it rests on was
-   * revoked, or what its turn read erased (`reason`). Declined with its
-   * holder by this, the chat waits on it no more (`#heard`), its agent
-   * told nothing of it, and its turn stops for `reason` (`#endOf`), which
-   * says why. Decided there already, by its person or by another such
-   * check, nothing is done here: never read as its person's decline. The
-   * word of a decision of its person's reaches the chat as any does
-   * (`heldDecided`, `askAfterHeld`): its run reads how, and its guard
-   * stops it then. Throws `agent.held_not_cancelled` while its holder
-   * can't be reached, the chat waiting on it as before.
+   * Stops the turn whose code step `step` held the write the chat waits
+   * on, as a permission it rests on was revoked, or what it read can't be
+   * checked (`reason`): the run that held it answers nothing more, and its
+   * end declines the write (`#settle`).
    */
-  async #lost(held: PendingWriteRow, reason: TurnStop): Promise<void> {
-    if (!(await this.#declined(held))) {
-      return;
-    }
-    this.#heard(held.id);
-    if (this.#active === held.turnId) {
-      this.#stop(reason);
-    }
-  }
-
-  /**
-   * Ends the write the chat waits on, held by code step `step`, as a
-   * permission it rests on was revoked, or what it read can't be checked
-   * (`#lost`): as far as its holder can be reached now, else it waits as
-   * it was, and its person's yes to it is refused (agent-conversation.ts
-   * `heldChecked`). Not reached, the run that held it answers nothing more
-   * all the same: it stops for `reason`, as a turn its guard stopped does.
-   */
-  async revoked(step: string, reason: TurnStop): Promise<void> {
+  revoked(step: string, reason: TurnStop): void {
     const held = this.#write.get();
-    if (held?.step !== step) {
-      return;
-    }
-    try {
-      await this.#lost(held, reason);
-    } catch {
-      // Logged as it failed (`#declined`): it ends here all the same.
-      if (this.#active === held.turnId) {
-        this.#stop(reason);
-      }
+    if (held?.step === step && this.#active === held.turnId) {
+      this.#stop(reason);
     }
   }
 
@@ -3430,46 +3512,11 @@ export class ChatHarness {
    * only while that turn is the chat's, so a stop that comes late, or is
    * sent again, never stops the question after it: a run parked on its
    * person's decision too, the task that waits aborted with it
-   * (held-steps.ts `heldWaits`). The write the chat waits on (of turn
-   * `turnId` alone, when given) is declined with its holder, the agent
-   * told nothing of it (`#decline`): refused (`agent.held_not_cancelled`)
-   * while its holder can't be reached, the chat waiting on it still, for
-   * its person to try again. With `decline` false (an erase, whose deletion
-   * declines what its holder still holds), it is left as it is. Decided
-   * there before the stop reached it, the agent reads what became of it
-   * next (`#react`). The words of the questions queued into it that the
-   * stop dropped, oldest first.
+   * (held-steps.ts `heldWaits`). Its end declines the write it held
+   * (`#settle`). The words of the questions queued into it that the stop
+   * dropped, oldest first.
    */
-  async abort(turnId?: string, decline = true): Promise<string[]> {
-    const held = this.#write.get();
-    const ours =
-      decline &&
-      held !== undefined &&
-      (turnId === undefined || held.turnId === turnId)
-        ? held
-        : undefined;
-    // Declined beside the stop, whose run may wait on the decision: the
-    // stop never waits on connect, nor connect on the stop.
-    const [dropped, declined] = await Promise.allSettled([
-      this.#stopNow(turnId),
-      ours === undefined ? undefined : this.#decline(ours),
-    ]);
-    if (declined.status === "rejected") {
-      throw declined.reason;
-    }
-    if (dropped.status === "rejected") {
-      throw dropped.reason;
-    }
-    // Decided before the decline reached connect, as the run that waited
-    // on it stopped: the agent reads what became of it next.
-    if (ours !== undefined && this.#write.get()?.id === ours.id) {
-      await this.#react(ours.id);
-    }
-    return dropped.value;
-  }
-
-  /** Stops the turn `abort` stops: the words of the questions it dropped. */
-  async #stopNow(turnId: string | undefined): Promise<string[]> {
+  async abort(turnId?: string): Promise<string[]> {
     if (turnId === undefined) {
       return await this.#halt();
     }

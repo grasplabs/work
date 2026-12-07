@@ -215,7 +215,8 @@ const heldOnHost = async (person: SetUp["person"], chat: SetUp["chat"]) => {
     await hosted.parkedNow();
     return hosted.harness().heldStep();
   });
-  const [held] = await inboxHeld(person);
+  // As connect holds it: the Inbox would open the chat's own Harness.
+  const [held] = await heldFor(person, "grasp");
   if (held === undefined || step === null) {
     throw new Error("Expected a held change");
   }
@@ -1384,7 +1385,8 @@ const heldMidScript = async () => {
   await vi.waitFor(
     async () => {
       await expect(set.mail.holding()).resolves.toBeTruthy();
-      await expect(inboxHeld(set.person)).resolves.toHaveLength(1);
+      // As connect holds it: the Inbox lists it only once its run parks.
+      await expect(heldFor(set.person, "grasp")).resolves.toHaveLength(1);
     },
     { timeout: 20_000, interval: 50 }
   );
@@ -1427,7 +1429,7 @@ describe(
 
     it("still refuses every later call of its script once its change was decided in the Inbox before the restart, and its run reads the decision once", async () => {
       const { person, mail, chat, reply } = await heldMidScript();
-      const [held] = await inboxHeld(person);
+      const [held] = await heldFor(person, "grasp");
       if (held === undefined) {
         throw new Error("Expected a held change");
       }
@@ -2584,3 +2586,378 @@ describe(
     });
   }
 );
+
+/**
+ * Connect, as the chat's object reaches it: the answer to the send of
+ * `subject` kept on its way back until `gate` opens, and its first
+ * `failing` declines out of reach.
+ */
+const connectHoldingSend = (subject: string, failing: number) => {
+  const gate = { open: false, waiting: false };
+  const declines = { failing };
+  const CONNECT = new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (name === "declineUnwaited") {
+        return async (...args: unknown[]): Promise<unknown> => {
+          await Promise.resolve();
+          if (declines.failing > 0) {
+            declines.failing -= 1;
+            throw new Error("Connect is out of reach");
+          }
+          return await Reflect.apply(value, target, args);
+        };
+      }
+      return name === "call"
+        ? async (...args: unknown[]): Promise<unknown> => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            if (JSON.stringify(args).includes(`"subject":"${subject}"`)) {
+              gate.waiting = true;
+              while (!gate.open) {
+                // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+                await scheduler.wait(10);
+              }
+            }
+            return answer;
+          }
+        : (...args: unknown[]): unknown => Reflect.apply(value, target, args);
+    },
+  });
+  return { gate, declines, CONNECT };
+};
+
+/** Whether `batches` hold a write of the task that waits on a held write. */
+const writesTheWait = (batches: readonly (readonly StorageWrite[])[]) =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "task" && write.value.kind === "grasp.held-waits"
+    )
+  );
+
+/**
+ * What became of the one change `person`'s chat held, once its turn
+ * ended: whether the Inbox lists it, how its approval is answered, what
+ * connect still holds, and what was sent.
+ */
+const afterItsTurn = async (
+  person: SetUp["person"],
+  mail: SetUp["mail"],
+  id: string,
+  inputHash: string
+) => {
+  const listed = await inboxHeld(person);
+  const approved = await settledOutcome(
+    person.api.pendingActions.confirm(id, inputHash)
+  );
+  const held = await heldFor(person, "grasp");
+  return {
+    listed: listed.map((action) => action.id),
+    approved,
+    held: held.map((action) => action.id),
+    sent: await sentCalls(mail),
+  };
+};
+
+/** A change no turn of its chat waits on any more: declined, never sent. */
+const declinedForGood = {
+  listed: [],
+  approved: "connect.pending_not_found",
+  held: [],
+  sent: 0,
+};
+
+describe("a held change whose turn ended", setUpTime, () => {
+  it("is declined once its run ends revoked after connect held it, though connect couldn't be reached as the turn stopped: never listed, approved nor sent", async () => {
+    const { person, mail, chat } = await setUp(
+      [],
+      codeStep(
+        `const asked = async (call) => { try { return (await call()).pending?.id ?? "ran"; } catch (error) { return String(error.message); } }; const [, one] = await Promise.all([${heldSearch}.catch(() => null), asked(() => ${send("One")})]); return { one, after: await asked(() => tools.chatInfo()) };`
+      ),
+      says("Not sent.")
+    );
+    const admin = await signedInApi(idp, "admin");
+    const other = await mailConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    // A permission of its agent the script never reads with.
+    const extra = await requestGranted(idp, admin, {
+      subject: chat.agent,
+      object: { type: "connection", connectionId: other.id },
+      actions: ["mail.search"],
+      binding: "OTHER",
+    });
+    // Connect out of reach for every decline until the turn has ended.
+    const connect = connectHoldingSend("none", Number.POSITIVE_INFINITY);
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CONNECT: connect.CONNECT,
+    });
+    let held: PendingAction | undefined;
+    try {
+      const reply = (async () => {
+        try {
+          await chat.ask("Send Ben the mail.");
+        } catch {
+          // Ended either way.
+        }
+      })();
+      // Connect held the change and the chat kept it, the script still
+      // under way at the search.
+      await vi.waitFor(
+        async () => {
+          await expect(mail.holding()).resolves.toBeTruthy();
+          await expect(chatWaitsOn(chat)).resolves.not.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await admin.api.permissions.revoke(extra);
+      await mail.release();
+      await reply;
+      await turnEnded(chat);
+      [held] = await heldFor(person, "grasp");
+    } finally {
+      connect.declines.failing = 0;
+      await restore();
+    }
+    if (held === undefined) {
+      throw new Error("Expected connect to hold the change");
+    }
+
+    await expect(
+      afterItsTurn(person, mail, held.id, held.inputHash)
+    ).resolves.toStrictEqual(declinedForGood);
+  });
+
+  it("is declined once its turn, set up again after a restart, can't be checked, though connect couldn't be reached as the turn stopped", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const { held } = await heldOnHost(person, chat);
+    const connect = connectFailing("declineUnwaited", 1);
+    const stopped = await hostedOn(
+      chat,
+      {
+        env: { CONNECT: connect.CONNECT },
+        turnGuard: async () => {
+          await Promise.resolve();
+          throw agentErrors.create("agent.turn_unchecked");
+        },
+      },
+      async (hosted) => {
+        await hosted.settled();
+        return hosted.records().map(({ outcome }) => outcome);
+      }
+    );
+
+    expect({
+      stopped: stopped.length,
+      declineTried: connect.left.times,
+      ...(await afterItsTurn(person, mail, held.id, held.inputHash)),
+    }).toStrictEqual({ stopped: 1, declineTried: 0, ...declinedForGood });
+  });
+
+  it("is declined as its person stops the turn while connect is still answering the call that holds it", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const connect = connectHoldingSend("One", 0);
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CONNECT: connect.CONNECT,
+    });
+    let held: PendingAction | undefined;
+    try {
+      const reply = (async () => {
+        try {
+          await chat.ask("Send Ben the mail.");
+        } catch {
+          // Ended either way.
+        }
+      })();
+      await vi.waitFor(
+        () => {
+          expect(connect.gate.waiting).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      [held] = await heldFor(person, "grasp");
+      await person.api.chats.cancel(chat.chat.id);
+      connect.gate.open = true;
+      await reply;
+      await turnEnded(chat);
+      await vi.waitFor(
+        async () => {
+          await expect(heldFor(person, "grasp")).resolves.toStrictEqual([]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    } finally {
+      connect.gate.open = true;
+      await restore();
+    }
+    if (held === undefined) {
+      throw new Error("Expected connect to hold the change");
+    }
+
+    await expect(
+      afterItsTurn(person, mail, held.id, held.inputHash)
+    ).resolves.toStrictEqual(declinedForGood);
+  });
+
+  it("is declined as the turn its person stopped settles after a restart that came before the stop reached connect", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const { held } = await heldOnHost(person, chat);
+    // The stop's decline never reaches connect before the restart.
+    const unreached = { open: false, cut: 1 };
+    const gates: HostGates = {
+      env: {
+        CONNECT: connectBefore("declineUnwaited", async () => {
+          if (unreached.cut === 0) {
+            return;
+          }
+          unreached.cut -= 1;
+          while (!unreached.open) {
+            // oxlint-disable-next-line no-await-in-loop -- until the restart
+            await scheduler.wait(10);
+          }
+          throw new Error("The object restarted");
+        }),
+      },
+    };
+    const outcomes = await hostedOn(chat, gates, async (hosted) => {
+      let cut = false;
+      gates.stored = () => {
+        if (!cut) {
+          cut = true;
+          throw new Error("The object restarted");
+        }
+      };
+      const stopping = (async () => {
+        try {
+          await hosted.harness().abort();
+        } catch {
+          // Cut short by the restart.
+        }
+      })();
+      await vi.waitFor(
+        () => {
+          expect(cut).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 10 }
+      );
+      gates.stored = undefined;
+      unreached.open = true;
+      await stopping;
+      await hosted.reopen();
+      await hosted.settled();
+      return { cut, records: hosted.records().map(({ outcome }) => outcome) };
+    });
+
+    expect({
+      outcomes,
+      ...(await afterItsTurn(person, mail, held.id, held.inputHash)),
+    }).toStrictEqual({
+      outcomes: { cut: true, records: ["cancelled"] },
+      ...declinedForGood,
+    });
+  });
+
+  it("is declined as its watchdog stops the turn overdue after connect held it, before its run parked on it", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const gate = { reached: false, open: false };
+    const stopped = await hostedOn(
+      chat,
+      {
+        // Its watchdog stops any turn that committed nothing for 1 ms.
+        env: { CHAT_TURN_IDLE_MS: "1" },
+        committing: async (batches) => {
+          if (gate.open || !writesTheWait(batches)) {
+            return;
+          }
+          gate.reached = true;
+          while (!gate.open) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+        },
+      },
+      async (hosted) => {
+        const running = hosted
+          .harness()
+          .run(await hosted.request("Send Ben the mail."));
+        await vi.waitFor(
+          () => {
+            expect(gate.reached).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 10 }
+        );
+        const kept = waitsOn(hosted);
+        const { person: decider } = await deciderOf(chat.personId);
+        const action = await env.CONNECT.pendingAction({
+          person: decider,
+          id: kept ?? "",
+        });
+        // The object's alarm, as its heartbeat checks the turn.
+        hosted.harness().resume();
+        gate.open = true;
+        const end = await running;
+        await hosted.settled();
+        return {
+          kept: action?.id === kept,
+          stopped: end.stopped ?? null,
+          held: action,
+        };
+      }
+    );
+    const { held, ...seen } = stopped;
+    if (held === null) {
+      throw new Error("Expected connect to hold the change");
+    }
+
+    expect({
+      seen,
+      ...(await afterItsTurn(person, mail, held.id, held.inputHash)),
+    }).toStrictEqual({
+      seen: { kept: true, stopped: "overdue" },
+      ...declinedForGood,
+    });
+  });
+
+  it("is declined in connect once its person is no longer a member, as the turn that waited on it is set up again and stops for them", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const { held } = await heldOnHost(person, chat);
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(person.userId)
+      .run();
+    const stopped = await hostedOn(chat, {}, async (hosted) => {
+      await hosted.settled();
+      return hosted.records().map(({ outcome }) => outcome);
+    });
+    const { results } = await connectDb()
+      .prepare("SELECT id FROM pending_actions WHERE id = ?")
+      .bind(held.id)
+      .all();
+
+    expect({
+      stopped: stopped.length,
+      inConnect: results.length,
+      sent: await sentCalls(mail),
+    }).toStrictEqual({ stopped: 1, inConnect: 0, sent: 0 });
+  });
+
+  it("is declined once pi no longer holds the task its run waited on, after a restart", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const { held } = await heldOnHost(person, chat);
+    await runInDurableObject(
+      chatObjectOf(chat.stub, chat.chat.id),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM pi_tasks WHERE json_extract(record, '$.kind') = 'grasp.held-waits'"
+        );
+      }
+    );
+    await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+
+    await expect(
+      afterItsTurn(person, mail, held.id, held.inputHash)
+    ).resolves.toStrictEqual(declinedForGood);
+  });
+});

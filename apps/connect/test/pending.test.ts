@@ -729,15 +729,15 @@ describe("a side effect from chat", () => {
     const neverHeld = crypto.randomUUID();
     // Core asks again after a crash, not knowing the first one landed.
     const first = await exports.default.declineUnwaited({
-      person: anna,
+      userId: anna.userId,
       id: held.id,
     });
     const again = await exports.default.declineUnwaited({
-      person: anna,
+      userId: anna.userId,
       id: held.id,
     });
     const unknown = await exports.default.declineUnwaited({
-      person: anna,
+      userId: anna.userId,
       id: neverHeld,
     });
     const events = await audit.events();
@@ -825,7 +825,7 @@ describe("a side effect from chat", () => {
             await pressed;
           }),
         },
-        { person: anna, id: held.id }
+        { userId: anna.userId, id: held.id }
       );
     };
     const afterConfirm = await declinedAs(
@@ -863,7 +863,7 @@ describe("a side effect from chat", () => {
     await hold(inChat(anna), mail(connectionId));
     const held = await heldFor(anna);
     const byBen = await outcome(
-      exports.default.declineUnwaited({ person: ben, id: held.id })
+      exports.default.declineUnwaited({ userId: ben.userId, id: held.id })
     );
     const events = await audit.events();
     const stillWaiting = await waitingFor(anna);
@@ -882,7 +882,7 @@ describe("a side effect from chat", () => {
       stillWaiting: [held.id],
       refused: [
         {
-          actor: { type: "person", userId: ben.userId },
+          actor: { type: "system" },
           pendingActionId: held.id,
           reason: "connect.pending_not_found",
         },
@@ -2290,7 +2290,7 @@ describe("a write held from a chat platform", () => {
           await expired;
         }),
       },
-      { person: anna, id: held.id }
+      { userId: anna.userId, id: held.id }
     );
     expect({ declined, waiting: await waitingFor(anna) }).toStrictEqual({
       declined: false,

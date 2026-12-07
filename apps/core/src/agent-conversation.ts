@@ -30,7 +30,6 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { declineInConnect } from "./agent-connections.ts";
 import {
   agentCallEntry,
   chatAgentId,
@@ -1025,9 +1024,9 @@ export class AgentConversation {
 
   /**
    * Ends a code run of the chat's own turn (`endTurnRun`). One that ended
-   * revoked has the write it held declined first, as far as connect can
-   * be reached (`#heldRevoked`), and the run that waited on it stops:
-   * as revoked, or as unchecked when its revocations couldn't be read.
+   * revoked stops the turn that waits on the write it held
+   * (`#heldRevoked`): as revoked, or as unchecked when its revocations
+   * couldn't be read; that turn's end declines the write.
    */
   async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
     const { ended, unchecked } = await this.#endCodeRun(runId, status);
@@ -1153,10 +1152,9 @@ export class AgentConversation {
   }
 
   /**
-   * Declines the write the chat waits on that run `runId`'s step held, as
-   * a permission it rests on was revoked, or that couldn't be checked
-   * (`ChatHarness.revoked`, stopping its run for `reason`): as far as its
-   * holder can be reached, else it waits as it was.
+   * Stops the turn that waits on the write run `runId`'s step held, as a
+   * permission it rests on was revoked, or that couldn't be checked
+   * (`ChatHarness.revoked`, for `reason`): its end declines the write.
    */
   async #heldRevoked(runId: string, reason: TurnStop): Promise<void> {
     const { callId } = this.runs.codeRunOf(runId);
@@ -1164,8 +1162,8 @@ export class AgentConversation {
       return;
     }
     try {
-      await this.work(async (harness) => {
-        await harness.revoked(callId, reason);
+      await this.work((harness) => {
+        harness.revoked(callId, reason);
       });
     } catch (error) {
       log.warn("chat.held_decline_failed", {
@@ -1848,7 +1846,7 @@ export class AgentConversation {
    *   held-starts.ts `withdrawHeldStarts`), and its agent is told of
    *   those too;
    * - the write to a connection the chat waits on, checked as any yes to
-   *   it is (`#heldCheck`): ended once the turn that holds it must
+   *   it is (`heldChecked`): ended once the turn that holds it must
    *   withhold a run the erasure took that its context doesn't withhold
    *   yet, the turn stopped as revoked; left waiting when its context
    *   withheld each already, as nothing the write rests on was.
@@ -1869,8 +1867,17 @@ export class AgentConversation {
         this.#outboxEntry(entry);
       });
     });
-    if (withdrawn !== null && this.write.get() !== undefined) {
-      this.#ctx.waitUntil(this.#heldCheck(this.#scope().personId));
+    const held = this.write.get();
+    if (withdrawn !== null && held !== undefined) {
+      this.#ctx.waitUntil(
+        (async () => {
+          try {
+            await this.heldChecked(this.#scope().personId, held.id);
+          } catch {
+            // What it refuses, it declined or left for the next check.
+          }
+        })()
+      );
     }
     const appWrites = withdrawn ?? [];
     if (appWrites.length === 0 && startsWithdrawn.length === 0) {
@@ -3060,81 +3067,40 @@ export class AgentConversation {
   }
 
   /**
-   * Refuses `personId`'s yes to the write `id` the chat waits on, and what
-   * it would send to its card or the Inbox, unless its turn's guard
-   * (`#guardOf`) would let the turn go on now (`ChatHarness.heldChecked`):
-   * whichever run read what the chat may no longer read, revoked or
-   * erased. Then the write is declined with connect, awaited, and the yes
-   * refused (`permission.denied`); refused unchecked
-   * (`agent.erasure_unchecked`) while the guard can't be read or connect
-   * reached, the write still waiting, to be declined at the next check.
-   * One the chat doesn't wait on has no turn to go on with
-   * (`#unheldChecked`). A decline or a stop never asks this.
+   * The one check of `personId`'s held write `id` of the chat before it
+   * is listed, shown, approved or sent (`ChatHarness.heldChecked`): it
+   * goes only while the chat's turn is parked on exactly it and the turn's
+   * guard (`#guardOf`) is clean. Refused as unchecked
+   * (`agent.erasure_unchecked`) while its turn may still park on it, or
+   * what it reads can't be read, nothing declined; refused
+   * (`permission.denied`) once it was declined with connect for anything
+   * else. One connect holds waiting no more goes on, as connect answers
+   * for a decided one (already answered).
    */
   async heldChecked(personId: string, id: string): Promise<void> {
     await this.ownedBy(personId);
-    if (this.write.get()?.id !== id) {
-      await this.#unheldChecked(personId, id);
-      return;
-    }
-    const check = await this.#heldCheck(personId);
-    if (check === "undeclined") {
-      throw agentErrors.create("agent.erasure_unchecked");
-    }
-    if (check === "stops") {
-      throw permissionErrors.create("permission.denied");
-    }
-  }
-
-  /**
-   * Whether the turn of the write the chat waits on may go on, as its
-   * guard (`#guardOf`) reads it now (`ChatHarness.heldChecked`), which
-   * ends the write once it may not: `undeclined` while the guard can't be
-   * read or connect reached. Never throws.
-   */
-  async #heldCheck(personId: string): Promise<HeldCheck> {
+    const runOpen = this.runs.anyOpen();
+    let check: HeldCheck;
     try {
-      const guard = await this.#guardOf(personId);
-      // A guard with nothing withheld and no stop lets the turn go on
-      // (`mustWithhold` withholds nothing then): pi isn't opened for it, as
-      // the Inbox asks this of every change it lists.
-      return guard.stop === undefined && guard.withheld.length === 0
-        ? "goes"
-        : await this.work(async (harness) => await harness.heldChecked(guard));
-    } catch {
-      // Logged as it failed (`#guardOf`, `#harness`).
-      return "undeclined";
-    }
-  }
-
-  /**
-   * Refuses `personId`'s yes to the write `id` of the chat that the chat
-   * doesn't wait on, and what would list it, unless the chat's agent read
-   * its decision here (`decidedKey`), or connect holds it no longer: one
-   * connect held as its run was refused, and couldn't decline then
-   * (agent-connections.ts `keepHeld`), has no turn to go on with, so it
-   * is declined with connect, awaited (`permission.denied`). Refused
-   * unchecked (`agent.erasure_unchecked`) while connect can't be reached,
-   * or while a run of the chat is open, which may still wait on it.
-   */
-  async #unheldChecked(personId: string, id: string): Promise<void> {
-    if (this.#decided()?.id === id) {
-      return;
-    }
-    if (this.runs.anyOpen()) {
-      throw agentErrors.create("agent.erasure_unchecked");
-    }
-    let declined: boolean;
-    try {
-      declined = await declineInConnect(this.#env, personId, id);
+      check = await this.work(
+        async (harness) =>
+          await harness.heldChecked(id, {
+            personId,
+            runOpen,
+            guard: async () => await this.#guardOf(personId),
+          })
+      );
     } catch (error) {
-      log.warn("chat.held_decline_failed", {
+      log.warn("chat.held_unchecked", {
         chatSession: this.#ctx.id.name,
         ...errorFields(error),
       });
+      check = "later";
+    }
+    if (check === "later") {
       throw agentErrors.create("agent.erasure_unchecked");
     }
-    if (declined) {
+    if (check === "ended") {
       throw permissionErrors.create("permission.denied");
     }
   }
@@ -3215,13 +3181,16 @@ export class AgentConversation {
           if ((await this.activeTurn()) !== undefined) {
             throw agentErrors.create("agent.busy");
           }
-          // A change a run that ended held still waits, as connect says
-          // once asked (`ChatHarness.askAfterHeld`): its person decides it
-          // on its card first, as nothing goes on before their decision.
-          if (!continues && this.write.get() !== undefined) {
-            await this.work(async (harness) => {
-              await harness.askAfterHeld();
-            });
+          // A change a turn that ended held is declined first (the one
+          // check, `heldChecked`), or heard of once decided: refused while
+          // it can't be.
+          const held = this.write.get();
+          if (!continues && held !== undefined) {
+            try {
+              await this.heldChecked(personId, held.id);
+            } catch {
+              // Declined, or left for the next check, as said below.
+            }
             if (this.write.get() !== undefined) {
               throw agentErrors.create("agent.change_waiting");
             }
@@ -3452,8 +3421,8 @@ export class AgentConversation {
         // the object then resets, and the erase is asked again.
         await this.#withinOrReset(async () => {
           // What the chat waits on is declined with the rest the deletion
-          // declines (`deleteOutside`).
-          await harness.abort(undefined, false);
+          // declines (`deleteOutside`), if its turn's end didn't.
+          await harness.abort();
           await harness.close();
         });
       } catch {

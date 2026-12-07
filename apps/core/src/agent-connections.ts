@@ -73,7 +73,7 @@ import {
 import type { AskableConnection, AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
 import { captureRead } from "./connection-capture.ts";
-import { connectionOwnersOf, memberOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connections.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
@@ -895,26 +895,20 @@ export const heldReadOf = async (
 };
 
 /**
- * Declines the held action `id` in connect for `personId`, a member, as
- * nothing waits on it any more (its person stopped, or a permission it
- * rests on went): whether this declined it, false when it no longer
- * waited (decided, or being carried out). Through `declineUnwaited`, never
- * `declineAction`: one its person decided meanwhile stays as they decided
- * it, and connect records no refusal nobody received. Throws when connect
- * can't be reached, or they are no longer a member, for whom nothing is
- * declined.
+ * Declines the held action `id` in connect for `personId`, as nothing
+ * waits on it any more (its turn ended, for any reason): whether this
+ * declined it, false when it no longer waited (decided, or being carried
+ * out). Through `declineUnwaited`, never `declineAction`: one its person
+ * decided meanwhile stays as they decided it, and connect records no
+ * refusal nobody received. By their ID alone, so one no longer a member
+ * is declined for too. Throws when connect can't be reached.
  */
 export const declineInConnect = async (
   env: Env,
   personId: string,
   id: string
-): Promise<boolean> => {
-  const decider = await memberOf(env, personId);
-  if (decider === null) {
-    throw permissionErrors.create("permission.person_inactive");
-  }
-  return await env.CONNECT.declineUnwaited({ person: decider.person, id });
-};
+): Promise<boolean> =>
+  await env.CONNECT.declineUnwaited({ userId: personId, id });
 
 /**
  * Declines in connect each held call of `ids` still waiting for
@@ -930,29 +924,15 @@ export const declineHeld = async (
   personId: string,
   ids: readonly string[]
 ): Promise<void> => {
-  if (ids.length === 0) {
-    return;
-  }
-  try {
-    const decider = await memberOf(env, personId);
-    if (decider === null) {
-      return;
-    }
-    await Promise.all(
-      ids.map(async (id) => {
-        try {
-          await env.CONNECT.declineUnwaited({ person: decider.person, id });
-        } catch (error) {
-          log.warn("chat.held_decline_failed", { id, ...errorFields(error) });
-        }
-      })
-    );
-  } catch (error) {
-    log.warn("chat.held_decline_failed", {
-      ids: ids.join(","),
-      ...errorFields(error),
-    });
-  }
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        await declineInConnect(env, personId, id);
+      } catch (error) {
+        log.warn("chat.held_decline_failed", { id, ...errorFields(error) });
+      }
+    })
+  );
 };
 
 /** Connections, as a chat's code calls them. */

@@ -20,6 +20,7 @@ import {
   heldCallRequestSchema,
   heldInSchema,
   heldRequestSchema,
+  unwaitedRequestSchema,
   refuseConfirmationSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -896,26 +897,27 @@ export const take = async (
 };
 
 /**
- * Declines the held action `id` of `person`'s that nothing of core's
- * waits on any more, as the person declines one (`decide`): whether this
- * declined it. Core asks it (`declineInConnect`, `declineHeld`) for a
- * step that was stopped, a hold core couldn't keep, and a revocation or
- * erasure of what the step's turn read. One gone already was decided, with its
- * event (its person pressed its card, its day ended, its connection was
- * disconnected, an earlier try of this declined it): this records nothing
- * of it. Another person's is refused and recorded under `person`, as
- * `heldFor` refuses it. Core tells nobody what this answered, so a press
- * learns nothing of whether an ID is held.
+ * Declines the held action `id` of the person `userId` names that nothing
+ * of core's waits on any more: whether this declined it. Core asks it
+ * (`declineInConnect`, `declineHeld`) as the turn that held it ended, for
+ * any reason, for a hold core couldn't keep, and for one no turn waits on.
+ * Core's own decline, its event naming the system, so it needs nothing of
+ * the person but their ID: one who left is declined for all the same. One
+ * gone already was decided, with its event (its person pressed its card,
+ * its day ended, its connection was disconnected, an earlier try of this
+ * declined it): this records nothing of it. Another person's is refused,
+ * and recorded as refused. Core tells nobody what this answered, so a
+ * press learns nothing of whether an ID is held.
  */
 export const declineUnwaited = async (
   env: Env,
   request: unknown
 ): Promise<boolean> => {
-  const parsed = heldRequestSchema.safeParse(request);
+  const parsed = unwaitedRequestSchema.safeParse(request);
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  const { person, id } = parsed.data;
+  const { userId, id } = parsed.data;
   const row = await drizzle(env.DB)
     .select()
     .from(pendingActions)
@@ -924,18 +926,38 @@ export const declineUnwaited = async (
   if (row === undefined) {
     return false;
   }
-  if (row.onBehalfOf !== person.userId) {
-    await auditRefusedDecision(
-      env,
-      person,
-      "decline",
-      id,
-      "connect.pending_not_found",
-      row
-    );
+  const core = { type: "system" as const };
+  const target = { type: "connection", id: row.connectionId };
+  if (row.onBehalfOf !== userId) {
+    try {
+      await recordEvents(env, [
+        {
+          actor: core,
+          action: "connection.action.decline_refused",
+          target,
+          detail: {
+            ...detailOf(row),
+            pendingActionId: id,
+            reason: "connect.pending_not_found",
+          },
+        },
+      ]);
+    } catch (error) {
+      log.error("audit.record_failed", errorFields(error));
+    }
     throw connectErrors.create("connect.pending_not_found");
   }
-  return await decide(env, person, row, "decline");
+  return await deleteWith(
+    env,
+    row,
+    {
+      actor: core,
+      action: "connection.action.declined",
+      target,
+      detail: detailOf(row),
+    },
+    "declined"
+  );
 };
 
 /** Whether the held action `row` has ended unconfirmed by `now`. */
