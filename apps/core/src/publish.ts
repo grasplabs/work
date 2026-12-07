@@ -141,14 +141,14 @@ export const kinds: Readonly<Record<PublishedKind, DraftKind & PublishSteps>> =
   };
 
 /**
- * `kind`'s publishing (`kinds`): refused with `draft.invalid` for a kind
- * that doesn't publish.
+ * `kind`, one that publishes (`kinds`): the one place a kind that doesn't
+ * is refused, with `draft.invalid`.
  */
-export const publishedKind = (kind: SubjectKind): DraftKind & PublishSteps => {
+const published = (kind: SubjectKind): PublishedKind => {
   if (kind === "connector") {
     throw draftErrors.create("draft.invalid");
   }
-  return kinds[kind];
+  return kind;
 };
 
 /** How a kind lets a caller in to its draft, kept in its own object. */
@@ -196,12 +196,8 @@ const publishableDrafted = async (
   kind: SubjectKind,
   input: unknown,
   access: { writes: boolean }
-): Promise<Publishable> => {
-  if (kind === "connector") {
-    throw draftErrors.create("draft.invalid");
-  }
-  return await publishable[kind](env, by, input, access);
-};
+): Promise<Publishable> =>
+  await publishable[published(kind)](env, by, input, access);
 
 /** A draft read whole from its object, as publishing takes it. */
 const stateOf = (read: DraftFiles): DraftState => ({
@@ -252,7 +248,7 @@ export const check = async (
   by: Identity,
   input: unknown
 ): Promise<DraftCheck> => {
-  const steps = publishedKind(kind.kind);
+  const steps = kinds[published(kind.kind)];
   const drafted = await objectDrafted(env, by, kind.kind, input);
   const read = await filesOfObject(drafted);
   const checked = await steps.check(env, by, drafted.subject.id, {
@@ -278,7 +274,7 @@ export const outdatedLive = async (
   live: number | null
 ): Promise<boolean> =>
   live !== null &&
-  (await publishedKind(kind).outdated?.(env, id, live)) === true;
+  (await kinds[published(kind)].outdated?.(env, id, live)) === true;
 
 /**
  * Publishes `drafted`'s draft at `revision`, which changes nothing over
@@ -304,7 +300,7 @@ const publishedAsIs = async (
   const claimed = await callObject(
     async () => await object().claim(live, whoOf(by), { over: revision, key })
   );
-  const steps = publishedKind(subject.kind);
+  const steps = kinds[published(subject.kind)];
   if (!claimed && (await steps.currentVersion(env, subject.id)) !== version) {
     throw draftErrors.create("draft.conflict");
   }
@@ -363,7 +359,7 @@ export const publish = async (
     }
     return await publishedAsIs(env, by, drafted, revision, read.base);
   }
-  const steps = publishedKind(kind.kind);
+  const steps = kinds[published(kind.kind)];
   const version = await steps.build(env, by, id, {
     draft,
     files: new Map(Object.entries(read.files)),

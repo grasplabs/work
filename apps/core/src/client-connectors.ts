@@ -4,9 +4,11 @@ import {
   clientConnectorErrors,
   clientConnectorFileChangesSchema,
   clientConnectorIdSchema,
+  clientConnectorLimits,
   clientConnectorTitleSchema,
 } from "@grasp-os/shared/client-connectors";
 import type { ClientConnectorId } from "@grasp-os/shared/client-connectors";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -22,7 +24,7 @@ import { targetTypes } from "./draft-store.ts";
 import type { Live } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
 import { connectorDraft } from "./durable-objects.ts";
-import { writeToObject } from "./object-drafts.ts";
+import { filesOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
 
 // A client's own connector, built in Grasp for a system no catalogue
@@ -35,11 +37,12 @@ import type { Drafted } from "./object-drafts.ts";
 //
 // Threat model, and how each is closed:
 //
-// - Someone who doesn't build writes or reads a connector's source: its
-//   draft is the company's builders' to write, as Apps are theirs to make
-//   (`canBuild`, the role read for this call), and nobody else reads it.
-//   Checked once per call, right before its object is called
-//   (`connectorDrafted`).
+// - Someone who doesn't build writes or reads a connector's source: any
+//   admin or builder of the company reads and writes every connector's
+//   draft, as they may make Apps (`canBuild`, the role read for this
+//   call); nobody else reads it, which matters as its source can name the
+//   company's internal hosts. Checked once per call, right before its
+//   object is called (`connectorDrafted`).
 // - A call that names another kind's draft: an App's, a workflow's and a
 //   connector's drafts are kept in objects of different classes, each of
 //   which holds only its own kind's (subject-draft-object.ts), and each
@@ -49,8 +52,10 @@ import type { Drafted } from "./object-drafts.ts";
 //   its object is erased once the deletion lands (draft-erasures.ts), the
 //   clock's when that fails; a write under way as it was erased writes
 //   nothing (draft-store.ts).
-// - Growth: a file is bounded by the store's row (`clientConnectorFileLength`),
-//   a write's files as an App's.
+// - Growth: a draft holds at most so many files and characters together
+//   (`clientConnectorLimits`), checked against the draft read at the
+//   revision a write is over, which the store then lands it on or
+//   refuses; a draft over them may still shrink.
 
 /** A client connector as its builders see it. */
 export interface ClientConnector {
@@ -62,7 +67,7 @@ export interface ClientConnector {
 /** The audit entry of `action` on connector `id` by `by`. */
 const entryOf = (
   by: Acting,
-  action: "connector.created" | "connector.deleted",
+  action: "client_connector.created" | "client_connector.deleted",
   id: string,
   detail: AuditEntry["detail"] = {}
 ): AuditEntry => ({
@@ -162,15 +167,30 @@ export const createClientConnector = async (
       createdBy: by.userId,
       createdAt,
     }),
-    outboxed(db, entryOf(by, "connector.created", id, { title: parsed })),
+    outboxed(
+      db,
+      entryOf(by, "client_connector.created", id, { title: parsed })
+    ),
   ]);
   return { id, title: parsed, createdAt: createdAt.toISOString() };
+};
+
+/** How large a draft's files are, against `clientConnectorLimits`. */
+const sizeOf = (
+  files: ReadonlyMap<string, string>
+): { files: number; length: number } => {
+  let length = 0;
+  for (const content of files.values()) {
+    length += content.length;
+  }
+  return { files: files.size, length };
 };
 
 /**
  * Writes `changes` into connector `input`'s draft over `revision`, the one
  * `by` read, as their own checkpoint: only while they build and it isn't
- * deleted. `draft.conflict` once another change landed.
+ * deleted. `draft.conflict` once another change landed; `connector.too_large`
+ * when it would grow the draft past `clientConnectorLimits`.
  */
 export const writeConnectorDraft = async (
   env: Env,
@@ -184,7 +204,34 @@ export const writeConnectorDraft = async (
     clientConnectorFileChangesSchema,
     changes
   );
-  return await writeToObject(await connectorDrafted(env, by, input), by, {
+  const drafted = await connectorDrafted(env, by, input);
+  const read = await filesOfObject(drafted);
+  if (read.revision !== revision) {
+    throw draftErrors.create("draft.conflict");
+  }
+  const files = new Map(Object.entries(read.files));
+  const before = sizeOf(files);
+  for (const [path, content] of Object.entries(parsed)) {
+    if (content === null) {
+      files.delete(path);
+    } else {
+      files.set(path, content);
+    }
+  }
+  const after = sizeOf(files);
+  const over =
+    after.files > clientConnectorLimits.files ||
+    after.length > clientConnectorLimits.totalLength;
+  // Only growth is refused: a draft over the limits may still shrink.
+  if (over && (after.files > before.files || after.length > before.length)) {
+    throw clientConnectorErrors.create("connector.too_large", {
+      files: after.files,
+      maxFiles: clientConnectorLimits.files,
+      length: after.length,
+      maxLength: clientConnectorLimits.totalLength,
+    });
+  }
+  return await writeToObject(drafted, by, {
     revision,
     changes: parsed,
     detail: { files: Object.keys(parsed).length },
@@ -210,7 +257,7 @@ export const deleteClientConnector = async (
         and(eq(clientConnectors.id, id), isNull(clientConnectors.deletedAt))
       )
       .returning({ id: clientConnectors.id }),
-    outboxedIfChanged(db, entryOf(by, "connector.deleted", id)),
+    outboxedIfChanged(db, entryOf(by, "client_connector.deleted", id)),
   ]);
   if (deleted.length === 0) {
     throw notFound();

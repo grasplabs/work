@@ -223,8 +223,8 @@ export interface DraftsApi {
    * checkpoint; refused with `draft.conflict` once anyone wrote since. An
    * App's TypeScript is fixed and formatted as the lint does safely, and
    * its definition changes only through `apps.define`. A client
-   * connector's is written as it is sent, each file within
-   * `clientConnectorFileLength`. Not a workflow's: its draft is written
+   * connector's is written as it is sent, within
+   * `clientConnectorLimits` (`connector.too_large` past them). Not a workflow's: its draft is written
    * with `workflowResources.edit` (`draft.invalid` here). For builders.
    */
   write: (

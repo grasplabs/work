@@ -1,3 +1,4 @@
+import { clientConnectorLimits } from "@grasp-os/shared/client-connectors";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -10,19 +11,22 @@ import {
   createClientConnector,
   deleteClientConnector,
 } from "../src/client-connectors.ts";
+import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { connectorDraft } from "../src/durable-objects.ts";
 import { writeToObject } from "../src/object-drafts.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // A client connector's draft, kept in its own object (connector-draft.ts)
 // and read and written through `drafts` as an App's is, from its threat
-// model: only the company's builders read or write it; an App's or a
-// workflow's draft is never reached as a connector's, nor a connector's
-// as theirs; a deleted connector's draft is erased, and a write read
-// before its deletion lands nothing. Each test makes its own people and
-// connectors.
+// model: only the company's admins and builders read or write it; it
+// grows only within its limits; an App's or a workflow's draft is never
+// reached as a connector's, nor a connector's as theirs; a deleted
+// connector's draft is erased, by the clock when that fails as it is
+// deleted, and a write read before its deletion lands nothing. Each test
+// makes its own people and connectors.
 
 const idp = mockIdp();
 
@@ -62,6 +66,54 @@ const rowsOf = async (
       .toArray();
     return row?.n ?? 0;
   });
+
+/** Whether connector `id`'s draft is recorded erased: 1, or 0 while owed. */
+const erasedOf = async (id: string): Promise<number | undefined> => {
+  const row = await env.DB.prepare(
+    "SELECT draft_erased_at IS NOT NULL AS erased FROM client_connectors WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ erased: number }>();
+  return row?.erased;
+};
+
+/**
+ * The log's events on connector `subject`, their actions and target types,
+ * by action: its database's and its draft object's outboxes reach the log
+ * in either order.
+ */
+const eventsOn = async (subject: Subject) => {
+  const events = await allEvents(subject);
+  return events
+    .filter(({ target }) => target?.id === subject.id)
+    .map(({ action, target }) => ({ action, type: target?.type }))
+    .toSorted((one, other) => one.action.localeCompare(other.action));
+};
+
+/** Core's env with every connector draft object refusing `erase`, as one out of reach. */
+const eraseFailing = (): Env => ({
+  ...env,
+  CONNECTOR_DRAFTS: new Proxy(env.CONNECTOR_DRAFTS, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "getByName" && typeof value === "function") {
+        return (key: string): unknown =>
+          new Proxy(Reflect.apply(value, target, [key]), {
+            get: (stub, called): unknown =>
+              called === "erase"
+                ? async () => {
+                    await Promise.resolve();
+                    throw new Error("Network connection lost.");
+                  }
+                : Reflect.get(stub, called),
+          });
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  }),
+});
 
 /** A connector's source as an agent writes it. */
 const source = (tool: string): string =>
@@ -111,6 +163,7 @@ describe("a client connector's draft", () => {
       stale,
       files: await drafts.files(subject),
       draft: await drafts.get(subject),
+      events: await eventsOn(subject),
     }).toMatchObject({
       id: true,
       empty: {},
@@ -122,6 +175,11 @@ describe("a client connector's draft", () => {
         "README.txt": "Stock levels.\n",
       },
       draft: { subject, base: null, revision: 2 },
+      events: [
+        { action: "client_connector.created", type: "client_connector" },
+        { action: "draft.saved", type: "client_connector" },
+        { action: "draft.saved", type: "client_connector" },
+      ],
     });
   });
 
@@ -139,6 +197,65 @@ describe("a client connector's draft", () => {
       bytes: new TextEncoder().encode(files["openapi.yaml"]).byteLength,
       same: files["openapi.yaml"] === spec,
     }).toStrictEqual({ bytes: 1_111_491, same: true });
+  });
+
+  it("grows only within its limits, read whole at them, and a write past them changes nothing", async () => {
+    const ada = await builder();
+    const full = await connectorOf(ada.by);
+    const many = await connectorOf(ada.by);
+    const { drafts } = ada.api;
+    // At the limit, in the character JSON escapes longest (six code
+    // units): the most one read of the whole draft carries.
+    const widest = "\u0001".repeat(clientConnectorLimits.totalLength);
+    await drafts.write(full, 0, { "openapi.yaml": widest });
+    const read = await drafts.files(full);
+    const past = await outcome(drafts.write(full, 1, { "README.txt": "x" }));
+    const after = {
+      files: await drafts.files(full),
+      draft: await drafts.get(full),
+    };
+    const shrunk = await drafts.write(full, 1, {
+      "openapi.yaml": "openapi: 3.1.0\n",
+      "README.txt": "x",
+    });
+    // As many files as it may hold, then one more.
+    const files = Object.fromEntries(
+      Array.from({ length: clientConnectorLimits.files }, (_, at) => [
+        `src/tool-${at}.ts`,
+        "export {};\n",
+      ])
+    );
+    await drafts.write(many, 0, files);
+    const oneMore = await outcome(
+      drafts.write(many, 1, { "src/extra.ts": "export {};\n" })
+    );
+    const oneFile = await outcome(
+      drafts.write(full, shrunk.revision, {
+        "big.txt": "x".repeat(clientConnectorLimits.totalLength + 1),
+      })
+    );
+
+    expect({
+      read: read["openapi.yaml"] === widest,
+      past,
+      unchanged: {
+        same: after.files["openapi.yaml"] === widest,
+        paths: Object.keys(after.files),
+        revision: after.draft.revision,
+      },
+      shrunk: shrunk.revision,
+      oneMore,
+      oneFile,
+      manyLeft: Object.keys(await drafts.files(many)).length,
+    }).toStrictEqual({
+      read: true,
+      past: "connector.too_large",
+      unchanged: { same: true, paths: ["openapi.yaml"], revision: 1 },
+      shrunk: 2,
+      oneMore: "connector.too_large",
+      oneFile: "connector.invalid",
+      manyLeft: clientConnectorLimits.files,
+    });
   });
 
   it("is refused to someone who doesn't build, from making one to reading and writing it", async () => {
@@ -220,12 +337,8 @@ describe("a client connector's draft", () => {
         changes: { "src/connector.ts": source("late") },
       })
     );
-    const erased = await env.DB.prepare(
-      "SELECT draft_erased_at IS NOT NULL AS erased FROM client_connectors WHERE id = ?"
-    )
-      .bind(subject.id)
-      .first<{ erased: number }>();
 
+    const events = await eventsOn(subject);
     expect({
       late,
       read: await outcome(ada.api.drafts.files(subject)),
@@ -235,13 +348,46 @@ describe("a client connector's draft", () => {
         rowsOf(subject.id, "checkpoints"),
         rowsOf(subject.id, "blobs"),
       ]),
-      erased: erased?.erased,
+      erased: await erasedOf(subject.id),
+      deleted: events.filter(({ action }) =>
+        action.startsWith("client_connector.")
+      ),
     }).toStrictEqual({
       late: "draft.conflict",
       read: "connector.not_found",
       again: "connector.not_found",
       rows: [0, 0, 0],
       erased: 1,
+      deleted: [
+        { action: "client_connector.created", type: "client_connector" },
+        { action: "client_connector.deleted", type: "client_connector" },
+      ],
+    });
+  });
+
+  it("is erased by the clock when its object couldn't erase it as the connector was deleted", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    await ada.api.drafts.write(subject, 0, {
+      "src/connector.ts": source("internal.example"),
+    });
+
+    await deleteClientConnector(eraseFailing(), ada.by, subject.id);
+    const owed = {
+      checkpoints: await rowsOf(subject.id, "checkpoints"),
+      erased: await erasedOf(subject.id),
+    };
+    await eraseOwedDrafts(env);
+
+    expect({
+      owed,
+      after: {
+        checkpoints: await rowsOf(subject.id, "checkpoints"),
+        erased: await erasedOf(subject.id),
+      },
+    }).toStrictEqual({
+      owed: { checkpoints: 1, erased: 0 },
+      after: { checkpoints: 0, erased: 1 },
     });
   });
 });
