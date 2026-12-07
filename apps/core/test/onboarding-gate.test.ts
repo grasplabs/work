@@ -5,7 +5,6 @@ import {
   defaultFlow,
   flowPresets,
   flowScreens,
-  setupSteps,
 } from "@grasp-os/shared/onboarding-flow";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
 import { runInDurableObject } from "cloudflare:test";
@@ -16,6 +15,7 @@ import { signInConfig } from "../src/auth/config.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { gateView, mayComeIn, memberMayBeIn } from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -37,8 +37,8 @@ import {
 // while it is closed, only the company's admins and Grasp's staff come in. From the threat model (GRA-307, W10), the ways it can fail,
 // tried here:
 //
-// - Someone in the company signing in before Grasp's go, or keeping a
-//   session from before the gate closed.
+// - Someone in the company signing in while it is closed, or keeping a
+//   session from before it closed.
 // - Closing or opening it without a trace of the staff member, from
 //   Grasp's admin (admin-command.ts tries who may give a command).
 
@@ -92,6 +92,26 @@ const fromDirectory = async (role: "admin" | "user") => {
 /** Every test leaves the deployment open, as it found it. */
 const reopen = async () => {
   await adminCommands().open();
+};
+
+/**
+ * Every screen of the default flow kept as finished, as the last screen
+ * does, without the opening it then makes: as where that failed.
+ */
+const finishedWithoutOpening = async () => {
+  await runInDurableObject(onboardingStore(env), (store: Onboarding) => {
+    store.finishSteps(flowScreens(defaultFlow), {
+      type: "person",
+      userId: "admin",
+    });
+  });
+};
+
+/** Every screen unfinished again: a later flow's screens start undone. */
+const unfinished = async () => {
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    state.storage.sql.exec("UPDATE onboarding SET place = NULL");
+  });
 };
 
 /** The gate as Grasp's admin reads it, in the snapshot. */
@@ -163,7 +183,7 @@ describe("while the company is onboarding", () => {
     });
   });
 
-  it("tells anyone signed in whether the onboarding is behind the company: not until Grasp's go where its people are interviewed", async () => {
+  it("tells anyone signed in whether the onboarding is behind the company: not while its screens are unfinished and the gate closed", async () => {
     const admin = await signedInApi(idp, "admin");
     await adminCommands().close();
     const waiting = await admin.api.onboarding.behind();
@@ -182,16 +202,13 @@ describe("while the company is onboarding", () => {
     });
   });
 
-  it("tells an admin who finished every screen that it is behind them, while it waits for Grasp's go for everyone else", async () => {
+  it("tells an admin who finished every screen that it is behind the company, though its people are interviewed", async () => {
     const admin = await signedInApi(idp, "admin");
     await adminCommands().close();
     const halfWay = await admin.api.onboarding.behind();
-    await admin.api.onboarding.finishSteps([...setupSteps]);
+    await admin.api.onboarding.finishSteps(flowScreens(defaultFlow));
     const finished = await admin.api.onboarding.behind();
-    // Every screen unfinished again: a later flow's screens start undone.
-    await runInDurableObject(onboardingStore(env), (_instance, state) => {
-      state.storage.sql.exec("UPDATE onboarding SET place = NULL");
-    });
+    await unfinished();
     expect({ halfWay, finished }).toStrictEqual({
       halfWay: false,
       finished: true,
@@ -498,9 +515,9 @@ const asAdmin = async () => {
 // How a company's Grasp opens by its flow (`openAsFlowSays`). The ways it
 // can go wrong, tried here:
 //
-// - Opening to the whole company before its admin finished an onboarding
-//   that interviews nobody, or at all while people are still to be
-//   interviewed, without Grasp's go.
+// - Opening to the whole company before its admin finished every screen
+//   of its onboarding, or keeping it closed once they did, whether or not
+//   its people are interviewed.
 // - A flow closing a Grasp that is open, or leaving one closed that goes
 //   through no onboarding.
 // - An opening with no trace of who caused it, or why.
@@ -584,24 +601,101 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 
-  it("stays closed until Grasp's go while people are to be interviewed, whatever its admin finished", async () => {
+  it("opens once its admin finished the last screen of an onboarding that interviews its people, so a member signs in straight away", async () => {
+    await unfinished();
     const commands = adminCommands();
     await commands.close();
     const admin = await asAdmin();
-    await admin.onboarding.finishSteps([...setupSteps]);
-    const closed = await gateNow();
-    const member = await signIn(idp, "microsoft", entraPerson(acmeTenant));
+    const screens = flowScreens(defaultFlow);
+    await admin.onboarding.finishSteps(screens.slice(0, -1));
+    const oneLeft = await gateNow();
+    const waiting = await signIn(idp, "microsoft", entraPerson(acmeTenant));
     const events = await auditedDuring(async () => {
-      await commands.open();
+      await admin.onboarding.finishSteps(screens);
     });
+    const finished = await gateNow();
+    const member = await signIn(idp, "microsoft", entraPerson(acmeTenant));
+    await unfinished();
     expect({
-      closed: closed.open,
-      member: member.session,
+      interviews: screens.includes("team"),
+      oneLeft: oneLeft.open,
+      waiting: new URL(
+        waiting.location ?? "",
+        "https://x.test"
+      ).searchParams.get("error"),
+      finished: finished.open,
       openings: openings(events),
+      member: member.session !== undefined,
     }).toStrictEqual({
-      closed: false,
-      member: undefined,
-      openings: [["staff", "go"]],
+      interviews: true,
+      oneLeft: false,
+      waiting: "not_open_yet",
+      finished: true,
+      openings: [["person", "finished"]],
+      member: true,
+    });
+  });
+
+  it("opens, as its admin asks whether it is behind them, where every screen was finished and the opening then failed", async () => {
+    await unfinished();
+    await adminCommands().close();
+    await finishedWithoutOpening();
+    const before = await gateNow();
+    const admin = await asAdmin();
+    let behind = false;
+    const events = await auditedDuring(async () => {
+      behind = await admin.onboarding.behind();
+    });
+    const after = await gateNow();
+    const member = await signIn(idp, "microsoft", entraPerson(acmeTenant));
+    await unfinished();
+    expect({
+      before: [before.open, before.openedAt],
+      behind,
+      after: after.open,
+      openings: openings(events),
+      member: member.session !== undefined,
+    }).toStrictEqual({
+      before: [false, null],
+      behind: true,
+      after: true,
+      openings: [["person", "finished"]],
+      member: true,
+    });
+  });
+
+  it("stays closed, as its admin asks whether it is behind them, where staff closed it again after it opened: the admin goes on, a member waits", async () => {
+    await unfinished();
+    const commands = adminCommands();
+    await commands.close();
+    await commands.open();
+    const member = await signedInApi(idp, "user");
+    await commands.close();
+    await finishedWithoutOpening();
+    const admin = await asAdmin();
+    let behind = false;
+    const events = await auditedDuring(async () => {
+      behind = await admin.onboarding.behind();
+    });
+    const after = await gateNow();
+    const memberAsks = await outcome(member.api.onboarding.behind());
+    const signingIn = await signIn(idp, "microsoft", entraPerson(acmeTenant));
+    await unfinished();
+    expect({
+      behind,
+      after: after.open,
+      openings: openings(events),
+      memberAsks,
+      signingIn: new URL(
+        signingIn.location ?? "",
+        "https://x.test"
+      ).searchParams.get("error"),
+    }).toStrictEqual({
+      behind: true,
+      after: false,
+      openings: [],
+      memberAsks: "auth.unauthenticated",
+      signingIn: "not_open_yet",
     });
   });
 

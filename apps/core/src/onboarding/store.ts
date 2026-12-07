@@ -8088,7 +8088,8 @@ export class Onboarding extends CoreObject {
    * Thursday after the interviews started and until they close, once a
    * day: the numbers they see themselves (`view()`), nothing more. False
    * when none goes, or it went already, and where the deployment sends no
-   * mail (`mailSends`): they read the same numbers on the campaign page.
+   * mail (`mailSends`): they read the same numbers under Settings ›
+   * Interviews.
    */
   async sendUpdate(now: string = new Date().toISOString()): Promise<boolean> {
     const { replyTo: to, ...said } = await this.#mailContext();

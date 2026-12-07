@@ -138,6 +138,52 @@ export const hostFences: {
 export const fencesOf = (run: string) =>
   hostFences.filter((fence) => fence.run === run);
 
+/**
+ * What the host heard after each turn's writes of a run committed
+ * (`WorkflowRun.committed`): the run as its journal then stood, in order.
+ */
+export const hostCommits: { run: string; status: string; events: number }[] =
+  [];
+
+/** What the host heard of `run`'s committed writes, in order. */
+export const commitsOf = (run: string) =>
+  hostCommits.filter((commit) => commit.run === run);
+
+/** The statuses a run ends in. */
+const endStatuses = new Set(["complete", "errored", "terminated"]);
+
+/** Who waits for the host to hear which run's end. */
+const hearingEnds = new Set<{ run: string; resolve: () => void }>();
+
+/** The host heard `commit`: recorded, and whoever waits on its end told. */
+export const heardCommit = (commit: (typeof hostCommits)[number]): void => {
+  hostCommits.push(commit);
+  if (!endStatuses.has(commit.status)) {
+    return;
+  }
+  for (const waiter of hearingEnds) {
+    if (waiter.run === commit.run) {
+      hearingEnds.delete(waiter);
+      waiter.resolve();
+    }
+  }
+};
+
+/** Resolves once the host heard `run`'s end committed. */
+export const heardEnd = async (run: string): Promise<void> => {
+  if (commitsOf(run).some(({ status }) => endStatuses.has(status))) {
+    return;
+  }
+  const heard = Promise.withResolvers<true>();
+  hearingEnds.add({
+    run,
+    resolve: () => {
+      heard.resolve(true);
+    },
+  });
+  await heard.promise;
+};
+
 /** How many more deliveries the host fails, by instance ID. */
 export const notifyFailures = new Map<string, number>();
 

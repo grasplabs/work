@@ -5,6 +5,7 @@ import { calendarItems } from "./calendar-items.ts";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
+import { sharedDriveItems } from "./drive-items.ts";
 import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
@@ -252,9 +253,14 @@ export default withNativeSyncs(
       ...sheetsTools,
       ...draftTools,
     },
-    // The person's own calendar on the declared sync, beside its native
-    // sync of the same name until GRA-2311's cutover (calendar-items.ts).
-    events: { calendar: calendarItems },
+    events: {
+      // The person's own calendar on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (calendar-items.ts).
+      calendar: calendarItems,
+      // The picked shared drives on the declared sync, beside their native
+      // sync until GRA-2311's cutover (drive-items.ts).
+      "shared-drives-declared": sharedDriveItems,
+    },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]
 );
