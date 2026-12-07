@@ -201,6 +201,18 @@ const item = (id: string, changes: Record<string, unknown> = {}) => ({
   ...changes,
 });
 
+/** A store whose content declares `routes` and `redirects`, whatever its types say. */
+const withRoutes = (routes: string[], redirects = {}) =>
+  folders({
+    docs: docsSync({
+      // SAFETY: routes a connector's code might declare, whatever its types say.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      routes: routes as `GET ${string}`[],
+      redirects,
+      read: async () => await Promise.resolve([]),
+    }),
+  });
+
 describe("a sync of Brain items' definition", () => {
   withVendor();
 
@@ -244,16 +256,6 @@ describe("a sync of Brain items' definition", () => {
     ).toThrow(
       "docs: only a sync of Brain items (record: brainItem) answers content"
     );
-    const withRoutes = (routes: string[], redirects = {}) =>
-      folders({
-        docs: docsSync({
-          // SAFETY: routes a connector's code might declare, whatever its types say.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-          routes: routes as `GET ${string}`[],
-          redirects,
-          read: async () => await Promise.resolve([]),
-        }),
-      });
     expect(() => withRoutes(["GET /docs/{doc}/text"])).toThrow(
       "docs: connect's egress holds a content route's {item} and {folder} alone, so each names one of them and no other, which GET /docs/{doc}/text doesn't"
     );
