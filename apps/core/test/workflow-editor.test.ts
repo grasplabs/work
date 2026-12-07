@@ -6,6 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { memberOf } from "../src/auth/identity.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
 import { publish } from "../src/publish.ts";
@@ -504,17 +505,50 @@ describe("a workflow's draft", () => {
     });
   });
 
-  it("is written through its editor alone, never as files through `drafts.write`", async () => {
-    const ada = await signedInApi(idp, "builder");
+  it("is written whole over `/rpc` only by its builders, over the revision read, never as files through `drafts.write`", async () => {
+    const [ada, user] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "user"),
+    ]);
     const { id } = await ada.api.workflowResources.create(`files-${unique()}`);
     const subject = { kind: "workflow", id } as const;
-    const refused = await outcome(
+    await ada.api.workflowResources.members.add(id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const asFiles = await outcome(
       ada.api.drafts.write(subject, 0, { "workflow.json": definitionOf() })
     );
-    const draft = await ada.api.drafts.get(subject);
-    expect({ refused, revision: draft.revision }).toStrictEqual({
-      refused: "draft.invalid",
+    const byUser = await outcome(
+      user.api.workflowResources.edit(id, {
+        revision: 0,
+        source: definitionOf(),
+      })
+    );
+    const saved = await ada.api.workflowResources.edit(id, {
       revision: 0,
+      source: definitionOf(),
+    });
+    const stale = await outcome(
+      ada.api.workflowResources.edit(id, {
+        revision: 0,
+        source: definitionOf({ status: "late" }),
+      })
+    );
+    const draft = await ada.api.drafts.get(subject);
+    expect({
+      asFiles,
+      byUser,
+      saved: [saved.revision, saved.problems],
+      stale,
+      revision: draft.revision,
+    }).toStrictEqual({
+      asFiles: "draft.invalid",
+      byUser: "role.forbidden",
+      saved: [1, []],
+      stale: "draft.conflict",
+      revision: 1,
     });
   });
 
@@ -616,6 +650,10 @@ const counted = async <T>(
 describe("a draft whose check can't run", () => {
   it("saves a person's edit and opens it as not checked yet, never tests or publishes it, and checks it at the next read", async () => {
     const ada = await signedInApi(idp, "builder");
+    const by = await memberOf(env, ada.userId);
+    if (by === undefined) {
+      throw new Error("Expected Ada to be a member");
+    }
     const { id } = await ada.api.workflowResources.create(`down-${unique()}`);
     const subject = { kind: "workflow", id } as const;
     const source = unmetDefinition();
@@ -623,7 +661,7 @@ describe("a draft whose check can't run", () => {
     env.LOADER = checkerDown(loader);
     let down: Record<string, unknown>;
     try {
-      const saved = await ada.api.workflowResources.edit(id, {
+      const saved = await editWorkflowDraft(env, by, id, {
         revision: 0,
         source,
       });
@@ -720,11 +758,11 @@ describe("a draft whose check can't run", () => {
   });
 
   it("checks each save once, and still answers what it finds without refusing the save", async () => {
-    const ada = await signedInApi(idp, "builder");
-    const { id } = await ada.api.workflowResources.create(`once-${unique()}`);
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
     const passing = await counted(
       async () =>
-        await ada.api.workflowResources.edit(id, {
+        await editWorkflowDraft(env, ada, id, {
           revision: 0,
           source: unmetDefinition(),
         })
@@ -745,12 +783,12 @@ describe("a draft whose check can't run", () => {
     });
     const failing = await counted(
       async () =>
-        await ada.api.workflowResources.edit(id, {
+        await editWorkflowDraft(env, ada, id, {
           revision: 1,
           source: mistyped,
         })
     );
-    const read = await ada.api.workflowResources.draft(id);
+    const read = await workflowDraft(env, ada, id);
     expect({
       checks: [passing.checks, failing.checks],
       passing: passing.answer.problems,
