@@ -21,6 +21,7 @@ import {
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -126,7 +127,10 @@ const listener = (
 });
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
-  await exports.default.syncEventSources(listeners);
+  await exports.default.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 /**

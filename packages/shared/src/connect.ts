@@ -1815,6 +1815,30 @@ export const toolReaches = [
 export const toolReachSchema = z.enum(toolReaches);
 export type ToolReach = z.infer<typeof toolReachSchema>;
 
+/** The longest address a connector's spec may be read from. */
+export const specUrlMaxLength = 2048;
+
+/** The longest name of a spec's security scheme. */
+export const specSchemeMaxLength = 256;
+
+/** Printable ASCII without spaces: a spec scheme's name. */
+export const specSchemePattern = /^[!-~]+$/u;
+
+/**
+ * Where a connector's OpenAPI spec was read from: an absolute HTTPS URL,
+ * which a relative server in it is read against and its generated tools
+ * record (connect's build holds them to it).
+ */
+export const specUrlSchema = z
+  .url({ protocol: /^https$/u })
+  .max(specUrlMaxLength);
+
+/** The name of the security scheme a connector's spec was read for, as its generated tools record it. */
+export const specSchemeSchema = z
+  .string()
+  .max(specSchemeMaxLength)
+  .regex(specSchemePattern);
+
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`
  * is the platform's own rule, for what Grasp never does whatever a company
@@ -2807,6 +2831,20 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
+/**
+ * What core tells connect each minute (`ConnectApi.syncEventSources`):
+ * who listens for events where, and the classes on for anyone, as a
+ * call's capability carries them (capability.ts `classesOn`). A poll the
+ * vendor refuses is weighed by them as a refused call is: connect marks
+ * its connection for connecting again only where the grant lacks a right
+ * of a class that is on, which connecting again would give.
+ */
+export const syncEventSourcesSchema = z.strictObject({
+  listeners: eventListenersSchema,
+  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
+});
+export type SyncEventSources = z.input<typeof syncEventSourcesSchema>;
+
 /** Most connector events connect hands core at once. */
 export const connectorEventsTakeMax = 100;
 
@@ -3377,9 +3415,11 @@ export interface ConnectApi
    * what changed at the sources that are due, into the event outbox. Core
    * sends every listener each time, so a workflow removed, a version made
    * current without the trigger, or a permission revoked stops its
-   * listening at the next call.
+   * listening at the next call. A declared event's or sync's poll the
+   * vendor refuses marks its connection for connecting again by the rule
+   * of a refused call, weighed by `classesOn`.
    */
-  syncEventSources: (listeners: readonly EventListener[]) => Promise<void>;
+  syncEventSources: (request: SyncEventSources) => Promise<void>;
   /**
    * The events connection `connectionId` reports, by type: for a native
    * connection, connect's own types for its provider and those its

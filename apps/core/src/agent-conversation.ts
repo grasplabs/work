@@ -1227,16 +1227,19 @@ export class AgentConversation {
    * pages see, once it lands (`draftWritten`).
    * Only while the run is open, as its write is admitted only then: a run
    * its stopped turn left never moves a subject off a later turn that
-   * wrote it. Nulls for a run that isn't there.
+   * wrote it. Without `subject`, for the draft of what no chat lists as
+   * its work (a client connector's), only the turn and step. Nulls for a
+   * run that isn't there.
    */
   async codeRunOf(
     personId: string,
     runId: string,
-    subject: ChatSubject
+    subject?: ChatSubject
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
     if (
+      subject !== undefined &&
       this.runs.admit(runId).call === "open" &&
       this.#worked.settingOut(subject, run)
     ) {
