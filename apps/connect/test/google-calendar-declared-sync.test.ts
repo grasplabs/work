@@ -3,6 +3,7 @@ import {
   syncModeMetaKey,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
+import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -13,6 +14,7 @@ import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
+import { rightsFor } from "../src/provider-rights.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { scopeRefusal, syncGrant } from "./google-scopes.ts";
@@ -35,7 +37,8 @@ import { fakeProviders } from "./oauth-provider.ts";
 // The grant is a personal connection's today (`syncGrant`): the classes
 // on by default, whose `calendar.events` and
 // `calendar.calendarlist.readonly` are what Calendar takes for each of the
-// three reads (google-scopes.ts).
+// three reads (google-scopes.ts); and, as a company may have it, read own
+// and read company alone, the sync's read action's class.
 
 const providers = fakeProviders();
 
@@ -54,8 +57,9 @@ interface CalendarPage {
  * as Google writes it, its pages by sync token and page token ("" for
  * none), each event as `events.get` answers it now, those it answers as
  * deleted for good (410 `deleted`), those it refuses with a 400 that
- * names `deleted`, and what it answers the next listing of events
- * instead, once.
+ * names `deleted`, whether the person's entry for it no longer says it
+ * is their primary calendar, and what it answers the next listing of
+ * events instead, once.
  */
 const calendar: {
   owner: string;
@@ -64,6 +68,7 @@ const calendar: {
   /** Events deleted for good, by ID: the reason Calendar's 410 names. */
   deletedForGood: Map<string, string>;
   refusedAsDeleted: Set<string>;
+  notPrimary: boolean;
   answer: (() => Response) | undefined;
 } = {
   owner: "",
@@ -71,6 +76,7 @@ const calendar: {
   events: new Map(),
   deletedForGood: new Map(),
   refusedAsDeleted: new Set(),
+  notPrimary: false,
   answer: undefined,
 };
 
@@ -193,7 +199,11 @@ const { sent } = fakeInternet((request, url) => {
   if (entry !== undefined) {
     const id = decodeURIComponent(entry);
     if (isOwn(id)) {
-      return Response.json({ id: calendar.owner, primary: true });
+      return Response.json(
+        calendar.notPrimary
+          ? { id: calendar.owner }
+          : { id: calendar.owner, primary: true }
+      );
     }
     if (id === elsewhere) {
       return Response.json({ id: "someone-else@acme.test", primary: true });
@@ -240,20 +250,33 @@ const publish = (pages: Record<string, CalendarPage>): void => {
   }
 };
 
-/** Someone's own Google account, connected: its ID and their address. */
-const connected = async () => {
+/**
+ * Someone's own Google account, connected, the company having `classes`
+ * on (the defaults, else) and Google granting their rights: its ID and
+ * their address.
+ */
+const connected = async (classes?: ("read-own" | "read-company")[]) => {
   const person = someone();
   calendar.pages = {};
   calendar.events = new Map();
   calendar.answer = undefined;
   calendar.deletedForGood = new Map();
   calendar.refusedAsDeleted = new Set();
+  calendar.notPrimary = false;
   // Google writes the owner's ID in its own case.
   calendar.owner = person.email.replace(/^p/u, "P").replace("acme", "Acme");
-  const connectionId = await connectAccount(providers, person, {
-    ...ownAccount(person, "google"),
-    granted: syncGrant,
-  });
+  const connectionId = await connectAccount(
+    providers,
+    person,
+    {
+      ...ownAccount(person, "google"),
+      granted:
+        classes === undefined
+          ? syncGrant
+          : (rightsFor("google", classes) ?? []).join(" "),
+    },
+    classes === undefined ? {} : { classes }
+  );
   return { connectionId, address: person.email };
 };
 
@@ -761,7 +784,122 @@ describe("the person's own calendar, declared as the native sync is", () => {
   });
 });
 
+describe("the grant the declared calendar sync needs", () => {
+  it("lists and reads content on a grant of read own and read company alone", async () => {
+    const { connectionId, address } = await connected([
+      "read-own",
+      "read-company",
+    ]);
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    const listed = await declaredPage(connectionId, address, "listing", null);
+    await held(connectionId, address, ["review"]);
+    const read = await contentOf(connectionId, address, ["review"]);
+    expect({
+      ids: listed.records.map(({ id }) => id),
+      contents: read.contents.map(({ id, content }) => ({
+        id,
+        type: content?.type,
+      })),
+    }).toStrictEqual({
+      ids: ["review"],
+      contents: [{ id: "review", type: "text" }],
+    });
+  });
+
+  it("fails a page and a content read whose calendar Google refuses the grant for, never starting over", async () => {
+    // Read own alone holds none of Calendar's scopes: Google answers 403.
+    const { connectionId, address } = await connected(["read-own"]);
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    const before = sent.length;
+    const page = await refusalOf(connectionId, address, "listing", null);
+    const changes = await refusalOf(
+      connectionId,
+      address,
+      "changes",
+      JSON.stringify({ changes: { sync: "sync-1" } })
+    );
+    await held(connectionId, address, ["review"]);
+    const content = await contentOf(connectionId, address, ["review"]).catch(
+      (error: unknown) => syncErrors.codeOf(error)
+    );
+    expect({
+      page,
+      changes,
+      content,
+      // The calendar's entry alone, each time: no event asked for.
+      read: sent
+        .slice(before)
+        .filter(({ host }) => host === apisHost)
+        .map(({ path }) => path.split("?")[0]),
+    }).toStrictEqual({
+      page: { code: -32_024, data: { code: "access_denied" } },
+      changes: { code: -32_024, data: { code: "access_denied" } },
+      content: "sync.provider_failed",
+      read: Array.from(
+        { length: 3 },
+        () =>
+          `/calendar/v3/users/me/calendarList/${encodeURIComponent(address)}`
+      ),
+    });
+  });
+});
+
 describe("what the declared calendar sync refuses", () => {
+  it("reads nothing of a calendar that stopped being the person's primary one, neither its changes nor an event's content", async () => {
+    const { connectionId, address } = await connected();
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    const listed = await declaredPage(connectionId, address, "listing", null);
+    await held(connectionId, address, ["review"]);
+    publish({ "sync-1/": { items: [review], nextSyncToken: "sync-2" } });
+    calendar.notPrimary = true;
+    const before = sent.length;
+    const changes = await refusalOf(
+      connectionId,
+      address,
+      "changes",
+      listed.cursor
+    );
+    const content = await contentOf(connectionId, address, ["review"]).catch(
+      (error: unknown) => syncErrors.codeOf(error)
+    );
+    expect({
+      changes,
+      content,
+      events: sent.slice(before).filter(({ path }) => path.includes("/events")),
+    }).toStrictEqual({
+      changes: { code: -32_603, data: { code: "failed" } },
+      content: "sync.provider_failed",
+      events: [],
+    });
+  });
+
+  it("starts the listing over when Calendar no longer takes the page token of its next page", async () => {
+    const { connectionId, address } = await connected();
+    publish({ "/": { items: [review], nextPageToken: "l2" } });
+    const first = await declaredPage(connectionId, address, "listing", null);
+    calendar.answer = () => tokenGone();
+    const second = await refusalOf(
+      connectionId,
+      address,
+      "listing",
+      first.cursor
+    );
+    const asked = sent.findLast(({ path }) => path.includes("/events?"));
+    const query = new URL(`https://${apisHost}${asked?.path ?? ""}`)
+      .searchParams;
+    expect({
+      first: first.cursor,
+      second,
+      pageToken: query.get("pageToken"),
+      syncToken: query.get("syncToken"),
+    }).toStrictEqual({
+      first: JSON.stringify({ listing: { page: "l2" } }),
+      second: { code: -32_603, data: { code: "restart" } },
+      pageToken: "l2",
+      syncToken: null,
+    });
+  });
+
   it("fails a listing's last page that gives no sync token to go on from", async () => {
     const { connectionId, address } = await connected();
     publish({ "/": { items: [review] } });

@@ -148,8 +148,12 @@ const googleAuth = auth.oauth2({
         googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.file"),
       ],
+      // The calendar sync of the Brain reads the person's entry for their
+      // calendar (calendarList.get) beside its events: read company runs
+      // it, so it holds what that read takes.
       "read-company": [
         googleScope("calendar.events.readonly"),
+        googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.readonly"),
       ],
       "change-company": [],

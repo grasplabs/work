@@ -40,7 +40,10 @@ const event = `${events}/{item}`;
 /**
  * The person's own entry for the calendar: whose it is, and whether it is
  * their primary one. calendarList.get needs only
- * `calendar.calendarlist.readonly`, which a personal connection holds.
+ * `calendar.calendarlist.readonly`, which read company holds beside
+ * `calendar.events.readonly`, the read action's class (change own holds
+ * it too), so a company with read company on reads its people's own
+ * calendars without change own.
  * https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get
  */
 const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
@@ -403,14 +406,22 @@ const contentOf = async (
   }
 };
 
+/**
+ * The fewest bytes an event's answer takes: none's (`null`). With less
+ * room left, no event's answer fits, so none is asked for.
+ */
+const leastAnswerBytes = new TextEncoder().encode(
+  JSON.stringify(null)
+).byteLength;
+
 /** What `content` takes of a read's answer: its bytes as JSON. */
 const bytesOf = (content: BrainContent["content"]): number =>
   new TextEncoder().encode(JSON.stringify(content)).byteLength;
 
 /**
  * The content of `ids`, one event at a time, in order, until `deadline`
- * (ms since the epoch) or the read's `room` in bytes: an event takes one
- * request. One that doesn't fit what is left ends the read, unless it is
+ * (ms since the epoch) or the read's `room` in bytes, while it can hold
+ * an answer at all: an event takes one request. One that doesn't fit what is left ends the read, unless it is
  * the first, which alone takes more than a read answers and so has none.
  * The IDs left out are the Brain's to ask for again.
  */
@@ -421,7 +432,7 @@ const contentsOf = async (
   { deadline, room, first }: { deadline: number; room: number; first: boolean }
 ): Promise<BrainContent[]> => {
   const [id, ...rest] = ids;
-  if (id === undefined || Date.now() >= deadline) {
+  if (id === undefined || Date.now() >= deadline || room < leastAnswerBytes) {
     return [];
   }
   const read = await contentOf(api, calendarId, id);

@@ -156,6 +156,25 @@ describe("reading the calendar's content for the Brain", () => {
     });
   });
 
+  it("asks for no event once what is left of a read can't hold even an answer of none", async () => {
+    // "a" fills the read but for 3 bytes, less than the 4 of `null`.
+    const none = new TextEncoder().encode(JSON.stringify(null)).byteLength;
+    const empty = new TextEncoder().encode(
+      JSON.stringify({
+        type: "text",
+        text: "Title: Event a\nStart: 2026-12-08\nEnd: 2026-12-09\n\n",
+      })
+    ).byteLength;
+    described = new Map([
+      ["a", syncPageLimits.contentBytes - empty - (none - 1)],
+    ]);
+    const answer = await contentRead(["a", "b"]);
+    expect({ answer, asked }).toMatchObject({
+      answer: { result: { contents: [{ id: "a" }] } },
+      asked: [place, "a"],
+    });
+  });
+
   it("answers none for an event too large to read, and reads the others", async () => {
     tooComplex = new Set(["many"]);
     await expect(contentRead(["a", "many", "b"])).resolves.toMatchObject({
