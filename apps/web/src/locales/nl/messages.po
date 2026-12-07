@@ -23891,3 +23891,537 @@ msgstr "Zoomen naar passend"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zürich"
+
+msgid "{0, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
+msgstr "{0, plural, one {{readers} leest wat hij teruggeeft: verwijder je hem, dan werkt die stap niet meer tot hij is aangepast.} other {{readers} lezen wat hij teruggeeft: verwijder je hem, dan werken ze niet meer tot ze zijn aangepast.}}"
+
+msgid "{conversations, plural, one {# conversation} other {# conversations}}"
+msgstr "{conversations, plural, one {# gesprek} other {# gesprekken}}"
+
+msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
+msgstr "{count, plural, one {# medewerker geïnterviewd} other {# medewerkers geïnterviewd}}"
+
+msgid "{count, plural, one {# step} other {# steps}}"
+msgstr "{count, plural, one {# stap} other {# stappen}}"
+
+msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
+msgstr "{count, plural, one {De uren van # workflow optellen} other {De uren van # workflows optellen}}"
+
+msgid "{count, plural, one {Once more} other {Up to # more times}}"
+msgstr "{count, plural, one {Nog één keer} other {Nog maximaal # keer}}"
+
+msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
+msgstr "{count, plural, one {# workflow lezen} other {# workflows lezen}}"
+
+msgid "{documents, plural, one {# document} other {# documents}}"
+msgstr "{documents, plural, one {# document} other {# documenten}}"
+
+msgid "{gaps, plural, one {# gap} other {# gaps}}"
+msgstr "{gaps, plural, one {# leemte} other {# leemtes}}"
+
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# doel} other {# doelen}}"
+
+msgctxt "an action a connected app can take, after the app's name"
+msgid "{holder}: {member}"
+msgstr "{holder}: {member}"
+
+msgid "{name} is invited but not interviewed yet."
+msgstr "{name} is uitgenodigd, maar nog niet geïnterviewd."
+
+msgid "{name} is named, but not seen in use yet."
+msgstr "{name} wordt genoemd, maar is nog niet in gebruik gezien."
+
+msgid "{open, plural, one {# open question} other {# open questions}}"
+msgstr "{open, plural, one {# open vraag} other {# open vragen}}"
+
+msgid "{open} still open"
+msgstr "{open} nog open"
+
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# team} other {# teams}}"
+
+msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
+msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# uitspraak} other {# uitspraken}}, {candidates, plural, one {# workflow} other {# workflows}}"
+
+msgid "{uninterviewed} of {total} not interviewed yet"
+msgstr "{uninterviewed} van {total} nog niet geïnterviewd"
+
+msgid "{unnamed} of {total} seen in use, never named"
+msgstr "{unnamed} van {total} in gebruik gezien, nooit genoemd"
+
+msgid "{unseen} of {total} named, not seen in use"
+msgstr "{unseen} van {total} genoemd, niet in gebruik gezien"
+
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# stuk werk} other {# stukken werk}}"
+
+msgid "A little longer each time"
+msgstr "Elke keer iets langer"
+
+msgid "A short error label, like invoice.rejected. Leave it empty to catch any failure."
+msgstr "Een kort foutlabel, zoals invoice.rejected. Laat leeg om elke fout op te vangen."
+
+msgid "Add a step after {after}"
+msgstr "Stap toevoegen na {after}"
+
+msgid "Add a step after {name}"
+msgstr "Stap toevoegen na {name}"
+
+msgid "Add a step before {name}"
+msgstr "Stap toevoegen vóór {name}"
+
+msgid "Add a step to {way}"
+msgstr "Stap toevoegen aan {way}"
+
+msgid "Add a way to {name}"
+msgstr "Tak toevoegen aan {name}"
+
+msgid "Add branch"
+msgstr "Tak toevoegen"
+
+msgid "Add step"
+msgstr "Stap toevoegen"
+
+msgid "Add the first step"
+msgstr "Eerste stap toevoegen"
+
+msgid "Advanced"
+msgstr "Geavanceerd"
+
+msgid "AI and logic"
+msgstr "AI en logica"
+
+msgid "An expression for the list: the steps inside run once for each item."
+msgstr "Een expressie voor de lijst: de stappen erin draaien één keer per item."
+
+msgid "An expression for the moment it goes on."
+msgstr "Een expressie voor het moment waarop hij verdergaat."
+
+msgid "An expression for the people who decide."
+msgstr "Een expressie voor de mensen die beslissen."
+
+msgid "An expression: the step runs only when it holds. Leave it empty to always run."
+msgstr "Een expressie: de stap draait alleen als die klopt. Laat leeg om altijd te draaien."
+
+msgid "An expression: the Yes way runs when it holds, the No way when it doesn't."
+msgstr "Een expressie: de Ja-route draait als die klopt, de Nee-route als die niet klopt."
+
+msgctxt "a kind of value"
+msgid "Any value"
+msgstr "Elke waarde"
+
+msgid "As JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "Als JSON: een waarde uit de run is {\"$expr\": \"…\"}."
+
+msgid "Ask Grasp in the chat to give back a result."
+msgstr "Vraag Grasp in de chat om een resultaat terug te geven."
+
+msgid "Ask Grasp in the chat to give this workflow AI first."
+msgstr "Vraag Grasp eerst in de chat om deze workflow AI te geven."
+
+msgid "Ask Grasp in the chat to set up an event first."
+msgstr "Vraag Grasp eerst in de chat om een gebeurtenis in te stellen."
+
+msgid "Ask Grasp in the chat to set up who decides first."
+msgstr "Vraag Grasp eerst in de chat om in te stellen wie beslist."
+
+msgid "Attaches files from"
+msgstr "Voegt bestanden toe uit"
+
+msgid "Automatic retries"
+msgstr "Automatisch opnieuw proberen"
+
+msgid "Between tries"
+msgstr "Tussen pogingen"
+
+msgctxt "a workflow step that goes one way or another"
+msgid "Branch"
+msgstr "Splitsing"
+
+msgid "Branch (If)"
+msgstr "Vertakking (If)"
+
+msgctxt "the ways a workflow step goes on, on its canvas"
+msgid "Branches"
+msgstr "Takken"
+
+msgid "Catches"
+msgstr "Vangt op"
+
+msgid "Connected app"
+msgstr "Gekoppelde app"
+
+msgid "Connected apps"
+msgstr "Gekoppelde apps"
+
+msgctxt "a kind of value"
+msgid "Date and time"
+msgstr "Datum en tijd"
+
+msgid "Delete anyway"
+msgstr "Toch verwijderen"
+
+msgid "Details shown"
+msgstr "Getoonde details"
+
+msgid "Discard"
+msgstr "Weggooien"
+
+msgid "Don't retry"
+msgstr "Niet opnieuw proberen"
+
+msgid "Dotted words, like invoice.paid; more than one with a comma between."
+msgstr "Woorden met punten, zoals invoice.paid; meerdere met een komma ertussen."
+
+msgid "Duplicate"
+msgstr "Dupliceren"
+
+msgctxt "a kind of value"
+msgid "Duration"
+msgstr "Duur"
+
+msgid "Email addresses or groups, comma between."
+msgstr "E-mailadressen of groepen, met een komma ertussen."
+
+msgctxt "where a workflow's run ends"
+msgid "End"
+msgstr "Einde"
+
+msgid "Ends the run and says why."
+msgstr "Beëindigt de run en zegt waarom."
+
+msgid "Expires after"
+msgstr "Verloopt na"
+
+msgid "Fallback"
+msgstr "Alternatief"
+
+msgctxt "a kind of value"
+msgid "Fields"
+msgstr "Velden"
+
+msgctxt "a kind of value"
+msgid "File"
+msgstr "Bestand"
+
+msgid "Finishes cleanly: the run ends here and gives nothing back."
+msgstr "Eindigt netjes: de run stopt hier en geeft niets terug."
+
+msgid "Gap"
+msgstr "Leemte"
+
+msgid "Gap noticed: {question}"
+msgstr "Leemte opgemerkt: {question}"
+
+msgid "Gaps"
+msgstr "Leemtes"
+
+msgid "Give up after"
+msgstr "Opgeven na"
+
+msgid "Gives back a list"
+msgstr "Geeft een lijst terug"
+
+msgid "Gives back a number"
+msgstr "Geeft een getal terug"
+
+msgid "Gives back a result"
+msgstr "Geeft een resultaat terug"
+
+msgid "Gives back fields"
+msgstr "Geeft velden terug"
+
+msgid "Gives back text"
+msgstr "Geeft tekst terug"
+
+msgid "Gives back yes or no"
+msgstr "Geeft ja of nee terug"
+
+msgid "Goes on to each next item only while this holds. Leave it empty for every item."
+msgstr "Gaat alleen door naar het volgende item zolang dit klopt. Laat leeg voor elk item."
+
+msgid "Grasp App"
+msgstr "Grasp-App"
+
+msgid "Grasp is updating the draft…"
+msgstr "Grasp werkt het concept bij…"
+
+msgid "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
+msgstr "Grasp of iemand anders schreef er tegelijk in, dus ongedaan maken zou hun wijziging terugdraaien. Vernieuw om het concept te zien zoals het nu is."
+
+msgid "Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs."
+msgstr "Grasp of iemand anders heeft het tegelijk bewerkt. Je wijziging blijft bewaard: voer hem opnieuw uit op het concept zoals het nu is, of vernieuw om die van de ander te zien."
+
+msgid "Hours"
+msgstr "Uren"
+
+msgid "How many"
+msgstr "Hoeveel"
+
+msgid "Input fields"
+msgstr "Invoervelden"
+
+msgid "Inputs"
+msgstr "Invoer"
+
+msgid "Keeps the file in"
+msgstr "Bewaart het bestand in"
+
+msgid "Leave it empty for the usual limit."
+msgstr "Laat leeg voor de gebruikelijke limiet."
+
+msgid "Leave it empty to wait until someone answers."
+msgstr "Laat leeg om te wachten tot iemand antwoordt."
+
+msgctxt "a kind of value"
+msgid "List"
+msgstr "Lijst"
+
+msgid "List to loop over"
+msgstr "Lijst om door te lopen"
+
+msgctxt "a workflow step that repeats"
+msgid "Loop"
+msgstr "Lus"
+
+msgid "Loop (For each)"
+msgstr "Lus (For each)"
+
+msgid "Match field"
+msgstr "Veld om te vergelijken"
+
+msgid "Match value"
+msgstr "Waarde om te vergelijken"
+
+msgid "Minutes"
+msgstr "Minuten"
+
+msgctxt "a kind of value"
+msgid "Money"
+msgstr "Bedrag"
+
+msgid "Name at least one person."
+msgstr "Noem minstens één persoon."
+
+msgid "Name the event it waits for."
+msgstr "Noem de gebeurtenis waarop hij wacht."
+
+msgid "Nobody is named yet to approve a new tool."
+msgstr "Er is nog niemand genoemd die een nieuwe tool goedkeurt."
+
+msgid "Not confirmed by the board yet"
+msgstr "Nog niet bevestigd door het bestuur"
+
+msgctxt "a kind of value"
+msgid "Number"
+msgstr "Getal"
+
+msgctxt "a kind of value"
+msgid "One of a set"
+msgstr "Keuze uit een reeks"
+
+msgid "Only run when…"
+msgstr "Alleen draaien als…"
+
+msgid "Organization default"
+msgstr "Standaard van de organisatie"
+
+msgid "Other steps read this one"
+msgstr "Andere stappen lezen deze"
+
+msgid "People and timing"
+msgstr "Mensen en timing"
+
+msgctxt "a kind of value"
+msgid "Person"
+msgstr "Persoon"
+
+msgid "Reads info from"
+msgstr "Leest info uit"
+
+msgid "Reason"
+msgstr "Reden"
+
+msgid "Redo"
+msgstr "Opnieuw"
+
+msgid "Refresh"
+msgstr "Vernieuwen"
+
+msgid "Result"
+msgstr "Resultaat"
+
+msgid "Runs steps, with a way for when they fail."
+msgstr "Voert stappen uit, met een route voor als ze mislukken."
+
+msgid "Say why the run stops."
+msgstr "Zeg waarom de run stopt."
+
+msgid "Search actions…"
+msgstr "Acties zoeken…"
+
+msgid "Seconds"
+msgstr "Seconden"
+
+msgid "Set its triggers"
+msgstr "Triggers instellen"
+
+msgid "Short error label"
+msgstr "Kort foutlabel"
+
+msgid "Step ID"
+msgstr "Stap-ID"
+
+msgid "Steps inside"
+msgstr "Stappen erin"
+
+msgid "Steps it tries"
+msgstr "Stappen die hij probeert"
+
+msgctxt "a workflow step that ends it"
+msgid "Stop"
+msgstr "Stop"
+
+msgid "Stop · Ends the run and says why"
+msgstr "Stop · Beëindigt de run en zegt waarom"
+
+msgid "Stop with an error"
+msgstr "Stoppen met een fout"
+
+msgid "Stops the run"
+msgstr "Stopt de run"
+
+msgctxt "a kind of value"
+msgid "Text"
+msgstr "Tekst"
+
+msgid "The board"
+msgstr "Het bestuur"
+
+msgid "The draft changed meanwhile"
+msgstr "Het concept is intussen gewijzigd"
+
+msgid "The model is set for the whole workflow, or by your organization."
+msgstr "Het model wordt ingesteld voor de hele workflow, of door je organisatie."
+
+msgid "The monthly budget for AI is not set yet."
+msgstr "Het maandbudget voor AI is nog niet vastgesteld."
+
+msgid "The new name wasn't saved."
+msgstr "De nieuwe naam is niet opgeslagen."
+
+msgid "The same wait each time"
+msgstr "Elke keer even lang wachten"
+
+msgid "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
+msgstr "De stap die je hebt gewijzigd staat niet meer in het concept: Grasp of iemand anders heeft hem verwijderd. Vernieuw om het concept te zien zoals het nu is."
+
+msgid "the workflow's result"
+msgstr "het resultaat van de workflow"
+
+msgid "This doesn't pass yet"
+msgstr "Dit komt nog niet door de controle"
+
+msgid "This isn't valid JSON."
+msgstr "Dit is geen geldige JSON."
+
+msgid "Title"
+msgstr "Titel"
+
+msgctxt "what starts a workflow, the first stage on its canvas"
+msgid "Trigger"
+msgstr "Trigger"
+
+msgid "Try / Catch"
+msgstr "Try / Catch"
+
+msgid "Try / On failure"
+msgstr "Try / Bij fout"
+
+msgid "Twice as long each time"
+msgstr "Elke keer twee keer zo lang"
+
+msgid "Two or more dotted lower-case words, like invoice.rejected."
+msgstr "Twee of meer woorden in kleine letters met punten ertussen, zoals invoice.rejected."
+
+msgid "Unit"
+msgstr "Eenheid"
+
+msgid "Uses"
+msgstr "Gebruikt"
+
+msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
+msgstr "Visie bevat de doelen van de directie, Teams hoe elk team werkt, Workflows het tijdrovende werk dat geautomatiseerd kan worden, Tools de apps die in gebruik zijn, Leemtes wat nog onbekend is, en Bronnen elk gesprek en document, woord voor woord."
+
+msgid "Wait for an event"
+msgstr "Wachten op een gebeurtenis"
+
+msgid "Waits between tries"
+msgstr "Wacht tussen pogingen"
+
+msgid "Waits for a set time."
+msgstr "Wacht een vaste tijd."
+
+msgid "Waits until something happens, at most so long."
+msgstr "Wacht tot er iets gebeurt, maximaal zo lang."
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Weeks"
+msgstr "Weken"
+
+msgid "What it must equal, as JSON: {\"$expr\": \"…\"} for a value from the run."
+msgstr "Waaraan het gelijk moet zijn, als JSON: {\"$expr\": \"…\"} voor een waarde uit de run."
+
+msgid "What it passes, as JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "Wat hij doorgeeft, als JSON: een waarde uit de run is {\"$expr\": \"…\"}."
+
+msgid "What starts it: {startTitle}"
+msgstr "Wat hem start: {startTitle}"
+
+msgid "What the AI does with what it reads, in plain words."
+msgstr "Wat de AI doet met wat hij leest, in gewone woorden."
+
+msgid "What the run gives back, as Returns says. Empty it to give nothing back."
+msgstr "Wat de run teruggeeft, zoals bij Geeft terug staat. Maak het leeg om niets terug te geven."
+
+msgid "What they see with the question, as JSON."
+msgstr "Wat ze bij de vraag zien, als JSON."
+
+msgid "Where in the event's data to look, like /orderId. Leave it empty to take any."
+msgstr "Waar in de gegevens van de gebeurtenis te kijken, zoals /orderId. Laat leeg om elke te nemen."
+
+msgid "Why the run stops, as people see it."
+msgstr "Waarom de run stopt, zoals mensen het zien."
+
+msgctxt "a kind of note in the brain: work worth turning into a workflow"
+msgid "Workflow"
+msgstr "Workflow"
+
+msgctxt "a group of workflow steps on its canvas"
+msgid "Workflow action"
+msgstr "Workflowactie"
+
+msgid "Workflow finishes"
+msgstr "Workflow eindigt"
+
+msgctxt "a group of notes in the brain: work worth turning into workflows"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "note property: the workflows a source spoke about"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "note property: the workflows a tool or team is part of"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "a kind of value"
+msgid "Yes or no"
+msgstr "Ja of nee"
+
+msgid "Your change didn't go through"
+msgstr "Je wijziging is niet doorgevoerd"
