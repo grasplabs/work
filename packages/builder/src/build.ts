@@ -15,6 +15,7 @@ import path from "node:path";
 
 import {
   graspLockSchema,
+  packageBuilderContract,
   packageEntrySchema,
   packageTypesLockSchema,
 } from "@grasp-os/shared/packages";
@@ -26,15 +27,17 @@ import type { BuilderLimits } from "./settings.ts";
 import { codeOf, isSystemError, StoreError, storeAt } from "./store.ts";
 import { packageTypes } from "./types.ts";
 
-/** A build request (`POST /build`): a lock, a target and what the App imports of it. */
+/** A build request (`POST /build`): the contract it speaks, a lock, a target and what the App imports of it. */
 export const buildRequestSchema = z.strictObject({
+  contract: z.literal(packageBuilderContract),
   lock: graspLockSchema,
   target: z.enum(["browser", "worker"]),
   imports: z.record(packageEntrySchema, z.array(z.string().min(1))),
 });
 
-/** A types request (`POST /types`): a lock and its types-only part. */
+/** A types request (`POST /types`): the contract it speaks, a lock and its types-only part. */
 export const typesRequestSchema = z.strictObject({
+  contract: z.literal(packageBuilderContract),
   lock: graspLockSchema,
   types: packageTypesLockSchema,
 });
