@@ -19,7 +19,7 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -151,13 +151,9 @@ const styles = stylex.create({
     rowGap: space["2"],
     paddingBlockStart: space["6"],
   },
-  // The suggested time: its dither clipped to the Item's own corner, above its fill.
-  suggested: {
-    position: "relative",
-    isolation: "isolate",
-    overflow: "hidden",
-    borderRadius: radius.lg,
-  },
+  // The suggested time's words, above its dither: a layer of their own as a flex item, never the
+  // box the Item's stretched press measures from, so the whole row still takes the press.
+  suggested: { zIndex: 0 },
 });
 
 /** The title's sizes, from the largest: a step down before a line of it would break. */
@@ -522,28 +518,23 @@ export const NotNow = ({
       />
       <ItemGroup aria-label={t`Remind me`}>
         {times.map((each) => {
-          const item = (
+          // The one we would pick carries the header's calm dither, over its fill, under its words.
+          const dithered = each.id === suggested;
+          return (
             <Item
+              key={each.id}
               onClick={() => {
                 onPick(each);
               }}
               size="sm"
               variant="outline"
             >
-              <ItemContent>
+              {dithered ? <DitherOver /> : null}
+              <ItemContent style={dithered ? styles.suggested : undefined}>
                 <ItemTitle>{clock(each.at)}</ItemTitle>
                 <ItemDescription>{dayOf[each.id]}</ItemDescription>
               </ItemContent>
             </Item>
-          );
-          // The one we would pick carries the header's calm dither.
-          return each.id === suggested ? (
-            <div key={each.id} {...stylex.props(styles.suggested)}>
-              {item}
-              <DitherOver />
-            </div>
-          ) : (
-            <div key={each.id}>{item}</div>
           );
         })}
       </ItemGroup>
