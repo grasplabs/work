@@ -4,6 +4,7 @@ import {
   connectorEventsAckSchema,
   connectorEventsTakeMax,
   eventListenersSchema,
+  toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionEvent,
@@ -15,6 +16,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
+import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
@@ -43,7 +45,12 @@ import {
 } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import type { Connection } from "./connections.ts";
-import { connections, connectorEvents, eventSources } from "./db/schema.ts";
+import {
+  connections,
+  connectorEvents,
+  eventSources,
+  syncPicks,
+} from "./db/schema.ts";
 import {
   declaredEventOf,
   declaredSyncOf,
@@ -122,7 +129,8 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // (declared-events.ts), each polled in a fresh isolate of the connector,
 // held to the event's read action as a call of it is, and its answer
 // checked as outside input. And its declared syncs, polled where a
-// listener names one, by the same rule, a page a poll, staged in the
+// listener names one, by the same rule and only where a workflow may read
+// the sync (`mayReadSync`), a page a poll, staged in the
 // source's index and kept as `records.changed` (declared-syncs.ts): a
 // sync's source keeps no cursor here, is never primed, and reads its next
 // page only once core took the one before, the deletions a finished
@@ -489,18 +497,75 @@ const listenedOf = (type: string): Listened | undefined => {
   return sync === undefined ? undefined : { ...listenedAsDeclared(sync), sync };
 };
 
+/** The places picked on connections, each as `pickKey` names it. */
+type Picked = ReadonlySet<string>;
+
+/** A pick of `place` on `connectionId` for its sync `feed`, as `Picked` holds it. */
+const pickKey = (connectionId: string, feed: string, place: string): string =>
+  JSON.stringify([connectionId, feed, place]);
+
+/**
+ * Whether a workflow's listener may have connect read declared sync
+ * `sync` on `connection`. Never a sync of the Brain's items: their titles
+ * and readers are the Brain's to apply, by its reader rules, and a run
+ * would get them without that filter (the Brain listens through a
+ * listener of its own). Never one whose read action reaches others (a
+ * read receipt, attendees told): a source reads every minute, unattended.
+ * And by its places as a native sync's are read (sync.ts `mayRead`), at
+ * `place` (the listener's part of the connection): one that lists places
+ * of the account itself only on a personal connection, one whose places
+ * an admin picks only on a shared one where an admin picked `place` for
+ * it (`picked`), any other on either. A place of either kind is a place
+ * (`syncPlaceSchema`): one path segment, never `own`.
+ */
+const mayReadSync = (
+  sync: DeclaredEvent,
+  connection: Connection,
+  place: string | null,
+  picked: Picked
+): boolean => {
+  if (
+    sync.declared.record === "brainItem" ||
+    toolClassOf(sync.action) === "reach-others"
+  ) {
+    return false;
+  }
+  const places = sync.declared.places?.kind;
+  if (places === undefined) {
+    return true;
+  }
+  if (place === null || !syncPlaceSchema.safeParse(place).success) {
+    return false;
+  }
+  switch (places) {
+    case "listed": {
+      return connection.scope === "personal";
+    }
+    case "picked": {
+      return (
+        connection.scope === "shared" &&
+        picked.has(pickKey(connection.id, sync.name, place))
+      );
+    }
+    default: {
+      return places satisfies never;
+    }
+  }
+};
+
 /**
  * Whether `listener` may have connect listen on `connection` for its
  * type: one not disconnected, shared or its own, that reports the type;
- * where the listener's permission allows the type's own read action; and
- * on a part of the connection exactly as the type has its sources (the
- * whole connection, a part, or either), a part only of the kind the type
- * reads.
+ * where the listener's permission allows the type's own read action; on a
+ * part of the connection exactly as the type has its sources (the whole
+ * connection, a part, or either), a part only of the kind the type reads;
+ * and a sync only as `mayReadSync` lets it, by the places `picked`.
  */
 const mayListen = (
   listener: EventListener,
   listened: Listened,
-  connection: Connection | undefined
+  connection: Connection | undefined,
+  picked: Picked
 ): connection is Connection =>
   connection !== undefined &&
   connection.status !== "disconnected" &&
@@ -510,7 +575,9 @@ const mayListen = (
   listener.action === listened.action &&
   (listener.resource === null
     ? listened.resource !== "required"
-    : listened.resource !== "none" && listened.isSource(listener.resource));
+    : listened.resource !== "none" && listened.isSource(listener.resource)) &&
+  (listened.sync === undefined ||
+    mayReadSync(listened.sync, connection, listener.resource, picked));
 
 /**
  * `column IN (...ids)`, the IDs bound as one JSON parameter however many
@@ -530,6 +597,45 @@ const connectionsOf = async (
     .where(among(connections.id, ids));
   return new Map(rows.map((row) => [row.id, row]));
 };
+
+/** The places picked on `connectionIds` (`sync_picks`), for any sync. */
+const picksOf = async (
+  db: D1Database,
+  connectionIds: readonly string[]
+): Promise<Picked> => {
+  const rows = await drizzle(db)
+    .select({
+      connectionId: syncPicks.connectionId,
+      feed: syncPicks.feed,
+      place: syncPicks.place,
+    })
+    .from(syncPicks)
+    .where(among(syncPicks.connectionId, connectionIds));
+  return new Set(
+    rows.map(({ connectionId, feed, place }) =>
+      pickKey(connectionId, feed, place)
+    )
+  );
+};
+
+/** The pick a source of a sync of picked places starts at. */
+interface SourcePick {
+  connectionId: string;
+  feed: string;
+  place: string;
+}
+
+/**
+ * That `pick` is still picked, as SQL, for a source starting at it: true
+ * for a source with no pick to hold to.
+ */
+const stillPickedSql = (pick: SourcePick | undefined): SQL =>
+  pick === undefined
+    ? sql`1`
+    : sql`EXISTS (SELECT 1 FROM ${syncPicks}
+        WHERE ${syncPicks.connectionId} = ${pick.connectionId}
+          AND ${syncPicks.feed} = ${pick.feed}
+          AND ${syncPicks.place} = ${pick.place})`;
 
 /**
  * The events connection `connectionId` reports (`ConnectApi.connectionEvents`):
@@ -660,31 +766,53 @@ const stopSource = async (env: Env, source: EventSource): Promise<void> => {
  * and stops where no listener is left (`stopSource`), each recorded in
  * the audit log exactly when it happens. A source that can't be stopped
  * now (its index unreachable) stays, for the next sync, and the others
- * go on.
+ * go on; its ID is returned, so this sync doesn't poll it.
+ *
+ * A sync of picked places is wanted only at a place picked when the picks
+ * are read here, and starts only where it is still picked, read in the
+ * statement that starts it. An admin's unpick after that read leaves a
+ * running source until the next sync's reconcile, which reads the picks
+ * afresh before it polls anything and stops it: what is read meanwhile
+ * is at most this sync's one poll of it.
  */
 const reconcile = async (
   env: Env,
   listeners: readonly EventListener[]
-): Promise<void> => {
+): Promise<string[]> => {
   const db = drizzle(env.DB);
-  const found = await connectionsOf(env.DB, [
-    ...new Set(listeners.map(({ connection }) => connection)),
-  ]);
-  const wanted = new Map<string, SourceKey>();
+  const ids = [...new Set(listeners.map(({ connection }) => connection))];
+  const found = await connectionsOf(env.DB, ids);
+  const picked = await picksOf(env.DB, ids);
+  const wanted = new Map<string, SourceKey & { pick?: SourcePick }>();
   for (const listener of listeners) {
     const listened = listenedOf(listener.type);
     const connection = found.get(listener.connection);
-    if (listened !== undefined && mayListen(listener, listened, connection)) {
+    if (
+      listened !== undefined &&
+      mayListen(listener, listened, connection, picked)
+    ) {
       const resource = listener.resource ?? "";
       wanted.set(keyOf(connection.id, listener.type, resource), {
         connectionId: connection.id,
         type: listener.type,
         resource,
+        ...(listened.sync?.declared.places?.kind === "picked"
+          ? {
+              pick: {
+                connectionId: connection.id,
+                feed: listened.sync.name,
+                place: resource,
+              },
+            }
+          : {}),
       });
     }
   }
   const existing = await db.select().from(eventSources);
   const kept = new Set<string>();
+  // Sources whose stop failed: none is polled in this sync, which may not
+  // have moved its next read past the lease (`stopSource`'s first step).
+  const unstopped: string[] = [];
   for (const source of existing) {
     const key = keyOf(source.connectionId, source.type, source.resource);
     if (wanted.has(key)) {
@@ -695,6 +823,7 @@ const reconcile = async (
       // oxlint-disable-next-line no-await-in-loop -- one change at a time, each audited
       await stopSource(env, source);
     } catch (error) {
+      unstopped.push(source.id);
       log.error("events.source_stop_failed", {
         type: source.type,
         ...errorFields(error),
@@ -714,20 +843,29 @@ const reconcile = async (
     // oxlint-disable-next-line no-await-in-loop -- one change at a time, each audited
     await recordEventIf(
       env,
-      sourceEntry("connection.events.started", source),
+      sourceEntry("connection.events.started", {
+        connectionId: source.connectionId,
+        type: source.type,
+        resource: source.resource,
+      }),
       {
         from: connections,
-        // Nowhere for a connection whose owner's erasure began.
+        // Nowhere for a connection whose owner's erasure began, nor at a
+        // place unpicked since the picks were read.
         where:
           and(
             eq(connections.id, source.connectionId),
             notExists(db.select().from(eventSources).where(same)),
-            sql`NOT ${ownerErased(source.connectionId)}`
+            sql`NOT ${ownerErased(source.connectionId)}`,
+            stillPickedSql(source.pick)
           ) ?? sql`0`,
       },
       // Under the same condition in its own statement: the event's
       // condition gates only the event, and a connection whose owner's
-      // erasure began starts listening nowhere (person-erasure.ts).
+      // erasure began starts listening nowhere (person-erasure.ts), nor a
+      // sync of picked places at a place no longer picked: the pick is
+      // read in the statement that starts the source, never only before
+      // it.
       [
         db
           .insert(eventSources)
@@ -736,6 +874,7 @@ const reconcile = async (
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
               0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL
               WHERE NOT ${ownerErased(source.connectionId)}
+                AND ${stillPickedSql(source.pick)}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${eventSources}
                   WHERE ${eventSources.connectionId} = ${source.connectionId}
@@ -747,6 +886,7 @@ const reconcile = async (
       ]
     );
   }
+  return unstopped;
 };
 
 /**
@@ -2011,12 +2151,15 @@ const dueSources = async (
  * of the sync (`connectorShareMs`), the sync polls none of its other
  * sources, and the places they held go to the sources due after them
  * (`dueSources`): a connector whose sources fill every place still leaves
- * the rest of the sync to the others.
+ * the rest of the sync to the others. It polls none of `skipped`: the
+ * sources this sync's reconcile meant to stop and couldn't, which the
+ * next sync stops again.
  */
 const pollDue = async (
   env: Env,
   budget: RequestBudget,
-  until: number
+  until: number,
+  skipped: readonly string[]
 ): Promise<void> => {
   const db = drizzle(env.DB);
   let room = outboxMax - (await outboxHeld(env.DB));
@@ -2026,7 +2169,7 @@ const pollDue = async (
   }
   const shares = connectorShares();
   const places: Places = { prime: primesPerSync, read: readsPerSync };
-  const polled: string[] = [];
+  const polled: string[] = [...skipped];
   let due = await dueSources(env.DB, places, reading, polled, []);
   for (let next = due.shift(); next !== undefined; next = due.shift()) {
     const { source, connection, place } = next;
@@ -2146,10 +2289,10 @@ export const syncEventSources = async (
     eventListenersSchema,
     request
   );
-  await reconcile(env, listeners);
+  const unstopped = await reconcile(env, listeners);
   await dropDisconnected(env);
   const budget = requestBudget(requestsPerSync);
-  await pollDue(env, budget, Date.now() + syncTimeMs);
+  await pollDue(env, budget, Date.now() + syncTimeMs, unstopped);
 };
 
 /**
