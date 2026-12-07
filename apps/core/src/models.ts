@@ -3754,6 +3754,12 @@ const largestConversed: ConversedRecord = {
 const agentVoiceMs = 10 * 60_000;
 /** The voice each agent was read with, and when, in this isolate. */
 const agentVoices = new Map<string, { voice: string; at: number }>();
+/**
+ * How long reading an agent's voice may take, in ms: a line waits on it
+ * before it is said, so a slow read gives up soon and the line is said in
+ * the voice kept before, or the one fixed in code.
+ */
+const agentVoiceReadMs = 3000;
 
 const agentSetupSchema = z.object({
   conversation_config: z.object({
@@ -3764,8 +3770,9 @@ const agentSetupSchema = z.object({
 /**
  * The voice one of Grasp's own agents speaks with, as its dashboard sets
  * it: read from the agent through connect with Grasp's key (no model is
- * called, nothing is said), and kept a few minutes. Undefined when it
- * can't be read; the caller keeps the voice fixed in code.
+ * called, nothing is said), and kept a few minutes. A read that takes
+ * longer than `agentVoiceReadMs` gives up. Undefined when it can't be
+ * read; the caller keeps the voice fixed in code.
  */
 const agentVoice = async (
   env: Env,
@@ -3792,7 +3799,8 @@ const agentVoice = async (
       { method: "GET", headers: { accept: "application/json" } },
       {
         providerRequest: crypto.randomUUID(),
-        endsAt: Date.now() + agentTokenRequestMs,
+        endsAt: Date.now() + agentVoiceReadMs,
+        signal: AbortSignal.timeout(agentVoiceReadMs),
       }
     );
     const setup = agentSetupSchema.safeParse(

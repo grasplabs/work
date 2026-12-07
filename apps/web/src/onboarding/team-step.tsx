@@ -13,10 +13,11 @@ import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
+import { roundsOf } from "./plan.ts";
 import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
 import { choiceHolds, choiceShown, replanOf } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
-import { useRefresh } from "./step-parts.ts";
+import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
 import { planDraft } from "./visit.ts";
@@ -65,6 +66,40 @@ const styles = stylex.create({
 
 /** What Stephen answers as the message is copied. */
 const copied = msg`Copied. Send it from your own email.`;
+
+/**
+ * Who gets their link first, and when, as "What happens next" says it:
+ * the leads of the `going` teams on the day, everyone else once their lead
+ * has talked; with no lead marked in them, everyone taking part on the day,
+ * as the plan's story tells it (plan-story.tsx).
+ */
+const useFirstWords = ({
+  leads,
+  going,
+  held,
+  when,
+}: {
+  leads: number;
+  going: number;
+  held: number;
+  when: string;
+}): string => {
+  const { t } = useLingui();
+  if (leads === 0) {
+    return held === 0
+      ? t`Everyone taking part gets their link ${when}.`
+      : t`${plural(going, {
+          one: `Everyone taking part in # team gets their link ${when}.`,
+          other: `Everyone taking part in # teams gets their link ${when}.`,
+        })}`;
+  }
+  return held === 0
+    ? t`Leads get their link ${when}. Everyone else right after their lead has talked to me.`
+    : t`${plural(going, {
+        one: `The lead of # team gets their link ${when}. Everyone else right after their lead has talked to me.`,
+        other: `The leads of # teams get their link ${when}. Everyone else right after their lead has talked to me.`,
+      })}`;
+};
 
 export const TeamStep = ({
   data,
@@ -140,13 +175,15 @@ export const TeamStep = ({
           one: `${heldNames} gets theirs ${heldWhen}.`,
           other: `${heldNames} get theirs ${heldWhen}.`,
         });
-  const first =
-    heldCount === 0
-      ? t`Leads get their link ${when}. Everyone else right after their lead has talked to me.`
-      : t`${plural(going, {
-          one: `The lead of # team gets their link ${when}. Everyone else right after their lead has talked to me.`,
-          other: `The leads of # teams get their link ${when}. Everyone else right after their lead has talked to me.`,
-        })}`;
+  const { leadCount } = roundsOf(view.roster, {
+    later: Object.fromEntries(choice.held.map((id) => [id, null])),
+  });
+  const first = useFirstWords({
+    leads: leadCount,
+    going,
+    held: heldCount,
+    when,
+  });
   const next = heldCount === 0 ? first : `${first} ${later}`;
   const holds =
     !wrong.first &&
@@ -166,9 +203,7 @@ export const TeamStep = ({
         )
     );
     if (saved !== undefined) {
-      setRefreshing(true);
-      await refresh();
-      setRefreshing(false);
+      await refreshWhileBusy(refresh, setRefreshing);
       void onward();
     }
   };
