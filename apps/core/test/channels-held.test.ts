@@ -1768,7 +1768,14 @@ describe(
         shown: await postedWith(conversation, subject),
         waiting: await waitingFor(person),
         sent: await sentCalls(mail),
-      }).toStrictEqual({ decided: true, shown: false, waiting: 0, sent: 0 });
+        failed: await timesSaid(conversation, say("failed", "en")),
+      }).toStrictEqual({
+        decided: true,
+        shown: false,
+        waiting: 0,
+        sent: 0,
+        failed: 0,
+      });
     });
   }
 );

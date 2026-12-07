@@ -1223,13 +1223,12 @@ const brainOf = async (env: Env, personId: string) => {
 /**
  * Whether pi's record of `task` is the task that waits on held write `id`
  * (held-steps.ts `heldWaits`), still waiting: its input this write, not
- * abort-marked, and asleep on `HeldDecided` key `key`, or pending or
- * running as it asks connect after the write.
+ * abort-marked, and asleep on `HeldDecided`, or pending or running as it
+ * asks connect after the write.
  */
 const waitsOn = (
   task: NonNullable<Awaited<ReturnType<Harness["getTask"]>>>,
-  id: string,
-  key: number
+  id: string
 ): boolean => {
   const { input, state } = task;
   if (
@@ -1249,10 +1248,7 @@ const waitsOn = (
   }
   return (
     state.status === "sleeping" &&
-    (state.signals ?? []).some(
-      (signal) =>
-        signal.signal === HeldDecided.name && signal.key === String(key)
-    )
+    (state.signals ?? []).some(({ signal }) => signal === HeldDecided.name)
   );
 };
 
@@ -2667,7 +2663,6 @@ export class ChatHarness {
    *   its holder answers for it.
    */
   async heldChecked(id: string, check: HeldCheckOf): Promise<HeldCheck> {
-    const held = this.#write.get();
     let standing: "parked" | "running" | "ended";
     try {
       standing = await this.#standing(id, check.runOpen);
@@ -2699,7 +2694,7 @@ export class ChatHarness {
         if (standing !== "ended") {
           return standing === "parked" ? "goes" : "running";
         }
-      } else if (this.#active === held?.turnId) {
+      } else if (this.#active === this.#write.get()?.turnId) {
         this.#stop(stop);
       }
     }
@@ -2715,7 +2710,7 @@ export class ChatHarness {
     }
     if (!declined) {
       // What became of it its agent reads next, once connect says.
-      await this.#askAfter(() => (held?.id === id ? id : undefined));
+      await this.#askAfter(() => id);
       return "decided";
     }
     if (this.#write.get()?.id === id) {
@@ -2728,8 +2723,8 @@ export class ChatHarness {
    * Where the chat's turn stands on its held write `id`: `parked` while
    * its run waits for its person's decision on exactly it, as pi's own
    * record of the task that waits says (held-steps.ts `heldWaits`: that
-   * task, its input this write, not abort-marked, asleep on the
-   * `HeldDecided` key it said or asking connect after it); `running` while
+   * task, its input this write, not abort-marked, asleep on `HeldDecided`
+   * or asking connect after it); `running` while
    * the turn runs and may yet park on it: its round still runs, before its
    * task says where it waits, or a code run of it is open (`runOpen`) with
    * no write kept yet; `ended` otherwise, a turn stopped (its person's
@@ -2765,9 +2760,7 @@ export class ChatHarness {
     if (taskId === undefined || wait.id !== id) {
       return this.#running ? "running" : "ended";
     }
-    return task !== undefined && waitsOn(task, id, wait.key)
-      ? "parked"
-      : "ended";
+    return task !== undefined && waitsOn(task, id) ? "parked" : "ended";
   }
 
   /**

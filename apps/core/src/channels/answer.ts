@@ -234,8 +234,8 @@ const notTaken = async (
  * they run, nothing changing until the person presses Confirm, each kept
  * with the request `requestId`, so a press on it is that request's; the
  * card to confirm warns of mail one of its writes was held after
- * (`mailed`, by their IDs). Each card with the writes it shows, and every
- * write that still waits.
+ * (`mailed`, by their IDs). Each card with the writes it shows, every
+ * write that still waits, and which of those are writes to an App.
  */
 export const heldCards = async (
   env: Env,
@@ -259,6 +259,7 @@ export const heldCards = async (
 ): Promise<{
   cards: { card: PostableCard; writes: string[] }[];
   waiting: string[];
+  apps: string[];
 }> => {
   const held = await turnHeldWrites(
     env,
@@ -267,8 +268,11 @@ export const heldCards = async (
   );
   const writes = held.filter(({ id }) => !shown.includes(id));
   const waiting = held.map(({ id }) => id);
+  const apps = held.flatMap(({ id, chatId }) =>
+    chatId === undefined ? [] : [id]
+  );
   if (writes.length === 0) {
-    return { cards: [], waiting };
+    return { cards: [], waiting, apps };
   }
   await keepCardsOf(
     env,
@@ -286,7 +290,7 @@ export const heldCards = async (
       ? { check: { read: "mail" } as const }
       : {}),
   });
-  return { cards, waiting };
+  return { cards, waiting, apps };
 };
 
 /** What a refused post's error says, as the Chat SDK's adapters throw it. */

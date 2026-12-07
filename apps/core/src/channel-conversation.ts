@@ -634,7 +634,10 @@ export class ChannelConversation extends ConversationObject {
     const { locale, request } = askedBy(asking?.key ?? null);
     // Read before what waits: only these can be known decided after it.
     const mailed = runs.mailed();
-    const { cards, waiting } = await heldCards(
+    // Read before any card goes: a refusal stops the turn that waits on
+    // it, never one started since.
+    const held = this.conversation.write.get();
+    const { cards, waiting, apps } = await heldCards(
       this.ownEnv,
       {
         chat: this.conversation.ref(),
@@ -647,9 +650,6 @@ export class ChannelConversation extends ConversationObject {
       turn.since,
       this.#heldShown(turn.turnId)
     );
-    // Read before any card goes: a refusal stops the turn that waits on
-    // it, never one started since.
-    const held = this.conversation.write.get();
     for (const { card, writes } of cards) {
       const parked = held !== undefined && writes.includes(held.id);
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
@@ -661,7 +661,7 @@ export class ChannelConversation extends ConversationObject {
         // oxlint-disable-next-line no-await-in-loop -- once a card refused
         await this.#declineUnshown(
           where,
-          writes.filter((id) => id !== held?.id)
+          writes.filter((id) => apps.includes(id))
         );
         if (parked) {
           // oxlint-disable-next-line no-await-in-loop -- once, then no card follows

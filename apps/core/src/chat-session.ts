@@ -1062,10 +1062,6 @@ export class ChatSession extends ConversationObject {
     if (turnId !== undefined) {
       return { dropped: await this.abort(turnId) };
     }
-    // Only its person's decision is awaited: nothing waits after the stop.
-    if ((await this.conversation.settled()) === "parked") {
-      return { dropped: await this.abort() };
-    }
     return false;
   }
 
