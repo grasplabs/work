@@ -760,9 +760,9 @@ describe("a side effect from chat", () => {
     });
     await expect(eventsFor(connectionId)).resolves.toStrictEqual([
       { action: "connection.call", actor: "agent", outcome: "held" },
-      { action: "connection.action.declined", actor: "person", outcome: null },
+      { action: "connection.action.declined", actor: "system", outcome: null },
     ]);
-    // The one decline, whole: by Anna, of her held action.
+    // The one decline, whole: core's own, of Anna's held action.
     const made: unknown = expect.any(String);
     expect(
       events.filter(({ action }) => action === "connection.action.declined")
@@ -771,7 +771,7 @@ describe("a side effect from chat", () => {
         id: made,
         at: made,
         source: "connect",
-        actor: { type: "person", userId: anna.userId },
+        actor: { type: "system" },
         action: "connection.action.declined",
         target: { type: "connection", id: connectionId },
         provenance: [],

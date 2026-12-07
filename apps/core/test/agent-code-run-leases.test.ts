@@ -33,7 +33,7 @@ import {
   withRevocationReads,
 } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
-import { inboxHeld } from "./held-in-connect.ts";
+import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -366,7 +366,8 @@ describe("chat agent code run leases", () => {
     await vi.waitFor(
       async () => {
         await expect(mail.holding()).resolves.toBeTruthy();
-        await expect(inboxHeld(person)).resolves.toHaveLength(1);
+        // As connect holds it: the Inbox lists it only once its run parks.
+        await expect(heldFor(person, "grasp")).resolves.toHaveLength(1);
       },
       { timeout: 20_000, interval: 50 }
     );
@@ -431,7 +432,7 @@ describe("chat agent code run leases", () => {
     });
   });
 
-  it("stops a run that held a change for its person as revoked when a permission it ran on is revoked before it ends, though connect can't be reached to decline the change: it still waits, never sent", async () => {
+  it("stops a run that held a change for its person as revoked when a permission it ran on is revoked before it ends, though connect can't be reached to decline the change as it stops: declined at its next check, never listed or sent", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], mailWithSearch, {
@@ -462,7 +463,8 @@ describe("chat agent code run leases", () => {
       await vi.waitFor(
         async () => {
           await expect(mail.holding()).resolves.toBeTruthy();
-          await expect(inboxHeld(person)).resolves.toHaveLength(1);
+          // As connect holds it: the Inbox lists it only once its run parks.
+          await expect(heldFor(person, "grasp")).resolves.toHaveLength(1);
         },
         { timeout: 20_000, interval: 50 }
       );
@@ -473,9 +475,11 @@ describe("chat agent code run leases", () => {
       await restore();
     }
     const waiting = await inboxHeld(person);
+    const held = await heldFor(person, "grasp");
 
     expect({
       stopped,
+      held: held.length,
       requests: chat.provider.requests.length,
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
@@ -483,10 +487,11 @@ describe("chat agent code run leases", () => {
       notes: decidedNotes(chat.provider),
     }).toStrictEqual({
       stopped: "agent.history_revoked",
+      held: 0,
       requests: 1,
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },
-      waiting: ["mail.send"],
+      waiting: [],
       notes: [],
     });
     await turnEnded(chat);
@@ -535,7 +540,8 @@ describe("chat agent code run leases", () => {
           await vi.waitFor(
             async () => {
               await expect(mail.holding()).resolves.toBeTruthy();
-              await expect(inboxHeld(person)).resolves.toHaveLength(1);
+              // As connect holds it: the Inbox lists it only once its run parks.
+              await expect(heldFor(person, "grasp")).resolves.toHaveLength(1);
             },
             { timeout: 20_000, interval: 50 }
           );

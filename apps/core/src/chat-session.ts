@@ -1394,8 +1394,15 @@ export class ChatSession extends ConversationObject {
         if (ids.size === 0) {
           return [];
         }
-        // Each checked as the Inbox lists it (`heldChecked`): one that may
-        // not go is left out.
+        // Never listed with what the run that held it may no longer
+        // read: declined then, and refused unchecked. One decided already
+        // shows as its step says, unchecked.
+        for (const call of step?.calls ?? []) {
+          if (call.state === "waiting") {
+            // oxlint-disable-next-line no-await-in-loop -- one write waits
+            await conversation.heldChecked(userId, call.id);
+          }
+        }
         const actions = await heldInGrasp(env, await identity());
         return actions.flatMap((action) =>
           ids.has(action.id) ? [{ kind: "action", item: action }] : []
