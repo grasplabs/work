@@ -110,9 +110,13 @@ import { pausedWait } from "./tokens.ts";
 //   before its row and its waiting events go (events.ts `stopSource`,
 //   person-erasure.ts), and refuses every write of it from then on, so
 //   the read stages nothing, or what it staged is gone, and no ack
-//   commits it. A source picked again at the same place is another: it
-//   lists from the start, under other event IDs. Connecting again makes
-//   a new connection with its own index.
+//   commits it. One whose stop died after the erase, its row left while
+//   a trigger still listens there, is stopped by its next read before
+//   its vendor is asked anything (`nextDeletions` answers `erased`), so
+//   it neither calls the vendor nor counts its failures. A source picked
+//   again at the same place is another: it lists from the start, under
+//   other event IDs. Connecting again makes a new connection with its own
+//   index.
 // - A crash in the ack between removing the page's last events and the
 //   commit, or a commit that fails: the index didn't move, and the page is
 //   read again and sent again, nothing lost. Read from the same place
@@ -549,9 +553,10 @@ export const readSyncPage = async (
   began: ReadPosition
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
   const index = indexOf(env, source);
+  // A source erased here is stopped before its vendor is asked anything.
   const deletions = await index.nextDeletions(source.id, leaseEnds);
-  if (deletions === "stale") {
-    return { notStaged: "stale" };
+  if (deletions === "stale" || deletions === "erased") {
+    return { notStaged: deletions };
   }
   if (deletions !== null) {
     return await deletionsRead(env, source, deletions);
