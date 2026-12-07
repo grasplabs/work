@@ -203,11 +203,11 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   and that event is never offered to it again. A connection's event is
 //   handed to at most `waitsPerDelivery` waits a delivery, within its
 //   share of D1's queries (`deliveryQueries`), and to at most
-//   `waitsPerDeliveryAgain` once a run took it, tried to or refused it.
-//   Waits that can never take it are passed over in the query that finds
-//   them: those handed it or refusing it, a wait holding another event
-//   (handed it, or taking it), and a run's other wait once one
-//   of its waits took it. The rest go the untried first, then the least
+//   `waitsPerDeliveryAgain` once a run took it or refused it. Waits that
+//   can never take it are passed over in the query that finds them: those
+//   whose run took it or that refused it, a wait whose take is recorded
+//   (after its run answered), and a run's other wait once one of its
+//   waits took it. The rest go the untried first, then the least
 //   recently tried (`event_waits.tried_at`, marked when a hand-off comes
 //   to nothing it could keep, its run unreadable or not admitting the
 //   event, which grants nothing), so the waits whose hand-off keeps
@@ -1452,7 +1452,8 @@ const waitingFor = async (
   const waits = await drizzle(env.DB)
     .select({
       wait: eventWaits,
-      // Routed before: some run took it, tried to, or refused it.
+      // Routed before: some run took it (recorded after its answer), or a
+      // wait refused it.
       again: sql<number>`(EXISTS (SELECT 1 FROM ${keptEventTakes}
           WHERE ${keptEventTakes.eventId} = ${event.same})
         OR EXISTS (SELECT 1 FROM ${eventWaitRefusals}
@@ -1509,7 +1510,7 @@ const waitingFor = async (
  * (`kept`), for waits reached later, so a wait registering meanwhile
  * finds it either way. A connector delivery (`bounded`) hands it to at
  * most `waitsPerDelivery` waits, `waitsPerDeliveryAgain` once a run took
- * it, tried to or refused it, those handed it or refusing it passed over,
+ * it or refused it, those whose run took it or refusing it passed over,
  * the untried first and then the least recently tried, so the waits whose
  * hand-off keeps failing never hold back those behind them; the rest take
  * it as it is delivered again (`retry`), whether or not it was kept. A source's delivery, a request of its own,
@@ -2013,8 +2014,9 @@ const handKept = async (
  * Reaches `wait` (until `until`, its deadline): registers it for the
  * events of its match (`event_waits`), then takes the oldest kept event
  * of its match its run hasn't taken, if any (`claimKept`), and hands it to
- * its run. A kept event its run refuses for good is let go for its next
- * wait. Refused (`workflow.event_denied`) when the run's binding takes no
+ * its run, recorded once the run answered (`handed`). A kept event its
+ * run refuses is recorded as this wait's refusal and stays kept for the
+ * run's next wait. Refused (`workflow.event_denied`) when the run's binding takes no
  * outside events of the wait's types from where its approval names
  * (`originOfBinding`). The host runs it as a step it journals, so a
  * replay reaches nothing again.

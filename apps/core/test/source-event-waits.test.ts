@@ -1,4 +1,5 @@
 import { v } from "@grasp-os/runtime/app";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { eventSourcePath } from "@grasp-os/shared/event-source-path";
 import { eventSourceHeaders } from "@grasp-os/shared/event-sources";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
@@ -29,6 +30,7 @@ import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
   enterMatchWait,
   keptPerSource,
+  sourceUriOf,
   sweepEventWaits,
   waitsPerDelivery,
 } from "../src/workflows/event-waits.ts";
@@ -36,6 +38,7 @@ import { RunHost } from "../src/workflows/host.ts";
 import type { HostHooks, RunStep } from "../src/workflows/host.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { eventIdOf } from "../src/workflows/run-events.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -451,6 +454,27 @@ const inboxOf = async (runId: string): Promise<unknown[]> => {
         .object({ data: z.object({ invoice: z.string() }) })
         .parse(decode(each.payload)).data.invoice
   );
+};
+
+/** The ID and amount of each event in run `runId`'s inbox, oldest first. */
+const inboxEventsOf = async (runId: string) => {
+  const journal = await runObject(runId).journal();
+  return (journal?.events ?? []).map((each) => {
+    const { id, data } = z
+      .object({ id: z.string(), data: z.object({ amount: z.number() }) })
+      .parse(decode(each.payload));
+    return { id, amount: data.amount };
+  });
+};
+
+/** Each take run `runId` recorded, as `<kept event>:<step>`, by step. */
+const takesOf = async (runId: string): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT event_id, step FROM kept_event_takes WHERE run_id = ? ORDER BY step"
+  )
+    .bind(runId)
+    .all<{ event_id: string; step: string }>();
+  return results.map((take) => `${take.event_id}:${take.step}`);
 };
 
 /** Run `runId` of `paying` at its wait for INV-1's payment, entered on `coreEnv`. */
@@ -1205,29 +1229,56 @@ describe(
         const paying = await paymentWorkflow();
         const runId = await waitingRun(paying, "INV-1");
         await enteredWait(paying, runId);
+        const [firstId, secondId] = [`msg_${unique()}`, `msg_${unique()}`];
         let second = 0;
         const racing = interleaving(
           { pattern: /^insert into "kept_event_takes"/u, bound: runId },
           async () => {
-            second = await send(paying.source, invoice("INV-1", amount));
+            second = await send(paying.source, invoice("INV-1", amount), {
+              id: secondId,
+            });
           }
         );
         const first = await send(paying.source, invoice("INV-1"), {
+          id: firstId,
           coreEnv: racing,
         });
-        const answered = await inboxOf(runId);
+        const answered = await inboxEventsOf(runId);
+        const recorded = await takesOf(runId);
         await enteredWait(paying, runId, env, "awaitPaidAgain");
+        // Each event by its own ID: kept by its `webhook-id`, and in the
+        // run's inbox by its delivery's (run-events.ts `eventIdOf`).
+        const matchHash = await matchHashOf("/invoice", "INV-1");
+        const keptIdOf = async (id: string) =>
+          await sha256Hex(`webhook:${paying.source.id}:${id}`);
+        const [firstKept, secondKept] = await Promise.all(
+          [firstId, secondId].map(keptIdOf)
+        );
+        const inboxIdOf = async (kept: string | undefined) =>
+          await eventIdOf({
+            runId,
+            binding: "payments",
+            source: sourceUriOf(paying.source.id),
+            key: `${kept}:${matchHash}`,
+          });
 
         expect({
           first,
           second,
           answered,
-          later: await inboxOf(runId),
+          recorded,
+          later: await inboxEventsOf(runId),
+          takes: await takesOf(runId),
         }).toStrictEqual({
           first: 202,
           second: 202,
-          answered: ["INV-1"],
-          later: ["INV-1", "INV-1"],
+          answered: [{ id: await inboxIdOf(firstKept), amount: 120 }],
+          recorded: [`${firstKept}:awaitPaid`],
+          later: [
+            { id: await inboxIdOf(firstKept), amount: 120 },
+            { id: await inboxIdOf(secondKept), amount },
+          ],
+          takes: [`${firstKept}:awaitPaid`, `${secondKept}:awaitPaidAgain`],
         });
       }
     );
