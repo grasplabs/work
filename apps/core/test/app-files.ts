@@ -7,12 +7,14 @@ import {
   appFilesPath,
   fileChunkHashHeader,
   fileLimits,
+  fileSavePart,
 } from "@grasp-os/shared/app-file-limits";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
@@ -293,20 +295,29 @@ export const pageOf = async (person: Person, app: string) => {
 };
 
 /**
- * File `file` of `resource`'s bytes, as core's attachment answers them to
- * the frame's start-up script, which saves them (core's page-frame.ts
- * `save`): its own request of its App's address.
+ * File `file` of `resource`'s bytes, as the frame's start-up script saves
+ * them (core's page-frame.ts \`save\`): a link of one use asked of its
+ * App's address, then followed, answered with core's attachment. A
+ * refused ask is its answer.
  */
 export const contentOf = async (
   page: Pick<Page, "fetch">,
   resource: string,
   file: string,
   signal?: AbortSignal
-): Promise<Response> =>
-  await page.fetch(
-    `${appFilesPath}/${encodeURIComponent(resource)}/files/${encodeURIComponent(file)}/content`,
-    signal === undefined ? {} : { signal }
+): Promise<Response> => {
+  const asked = await page.fetch(
+    `${appFilesPath}/${encodeURIComponent(resource)}/files/${encodeURIComponent(file)}/${fileSavePart}`,
+    { method: "POST", ...(signal === undefined ? {} : { signal }) }
   );
+  if (!asked.ok) {
+    return asked;
+  }
+  const { address } = z
+    .object({ address: z.string() })
+    .parse(await asked.json());
+  return await page.fetch(address, signal === undefined ? {} : { signal });
+};
 
 /** What the browser downloaded: each file's bytes, by ID. */
 type Downloads = Map<string, Uint8Array>;

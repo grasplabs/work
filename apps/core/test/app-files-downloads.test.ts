@@ -1,9 +1,16 @@
-import { fileLimits } from "@grasp-os/shared/app-file-limits";
+import {
+  appFilesPath,
+  fileLimits,
+  fileSavePart,
+} from "@grasp-os/shared/app-file-limits";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
+import { pageBuildHeader } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
+import { signInConfig } from "../src/auth/config.ts";
 import type { DataStore } from "../src/data-store.ts";
 import {
   finishClaimMs,
@@ -11,8 +18,9 @@ import {
   removalRetryMs,
   sweepPage as sweepPageSize,
 } from "../src/file-host.ts";
+import { saveLinkMs } from "../src/frame-codes.ts";
 import { revokeRelease } from "../src/release-retention.ts";
-import { inertAppPolicy } from "../src/security-headers.ts";
+import { savedFilePolicy } from "../src/security-headers.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
@@ -29,6 +37,7 @@ import {
   gatedReads,
   lossyChunkAnswers,
   onStore,
+  pageOf,
   png,
   rawChannel,
   refusal,
@@ -43,6 +52,8 @@ import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { fromOwnFrame } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { callAuth } from "./sign-in.ts";
 
@@ -53,9 +64,141 @@ import { callAuth } from "./sign-in.ts";
 // rest of a download after its file was deleted, a person's and a store's
 // budgets, and a chunk's write that settled late or not at all.
 
-const { openedApp, colleagueOf } = appsOf(mockIdp());
+const { openedApp, colleagueOf, releasedApp } = appsOf(mockIdp());
+
+/** Grasp's own address, which alone may frame what an App's address answers. */
+const graspOrigin = signInConfig(env)?.origin ?? "";
+
+/** A save link of file `file` of the files resource, as `page`'s start-up script asks for one. */
+const saveLinkOf = async (
+  page: { fetch: (path: string, init: RequestInit) => Promise<Response> },
+  file: string
+): Promise<string> => {
+  const asked = await page.fetch(
+    `${appFilesPath}/files/files/${file}/${fileSavePart}`,
+    { method: "POST" }
+  );
+  return z.object({ address: z.string() }).parse(await asked.json()).address;
+};
+
+/**
+ * `address` followed as a frame follows a save link: its own navigation,
+ * which carries no build's mark.
+ */
+const followed = async (
+  frame: AppFrame,
+  address: string,
+  headers: Record<string, string> = {}
+): Promise<Response> =>
+  await fromOwnFrame(
+    frame,
+    address,
+    {},
+    { "sec-fetch-dest": "iframe", [pageBuildHeader]: null, ...headers }
+  );
 
 describe("an App's files", { timeout: 120_000 }, () => {
+  it("saves a file through a link of one use the frame follows: core's attachment once, then nothing", async () => {
+    const { page } = await openedApp();
+    const bytes = png(64);
+    const id = await upload(page.channel, blobOf(bytes, "image/png"));
+    const address = await saveLinkOf(page, id);
+
+    const saved = await followed(page.own, address);
+    const again = await followed(page.own, address);
+
+    expect({
+      status: saved.status,
+      disposition: saved.headers.get("content-disposition")?.split(";")[0],
+      sniffed: saved.headers.get("x-content-type-options"),
+      policy: saved.headers.get("content-security-policy"),
+      bytes: new Uint8Array(await saved.arrayBuffer()),
+      again: again.status,
+      againBody: await again.text(),
+    }).toStrictEqual({
+      status: 200,
+      disposition: "attachment",
+      sniffed: "nosniff",
+      policy: savedFilePolicy(graspOrigin),
+      bytes,
+      again: 204,
+      againBody: "",
+    });
+  });
+
+  it("saves nothing through a link followed for another file, by another person, at another App's address, as a tab, or past its time", async () => {
+    const { builder, app, client, api, page } = await openedApp();
+    const colleague = await colleagueOf(builder, app);
+    // The same person, at the address of another App of theirs.
+    const another = await releasedApp(builder);
+    const elsewhere = await pageOf(builder, another.app);
+    const id = await upload(page.channel, blobOf(png(64), "image/png"));
+    const other = await upload(page.channel, blobOf(png(65), "image/png"));
+    // The colleague reads the file too, through a note: a link of their
+    // own saves it, so only the link they were handed is wrong.
+    const note = await client.mutation(api.create, { title: "Shared" });
+    await client.mutation(api.attachFile, { id: note, file: { id } });
+    const colleagueOwn = await followed(
+      colleague.page.own,
+      await saveLinkOf(colleague.page, id)
+    );
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+      const forId = await saveLinkOf(page, id);
+      const otherFile = await followed(page.own, forId.replace(id, other));
+      const otherPerson = await followed(
+        colleague.page.own,
+        await saveLinkOf(page, id)
+      );
+      const otherAddress = await followed(
+        elsewhere.own,
+        await saveLinkOf(page, id)
+      );
+      const asTab = await followed(page.own, await saveLinkOf(page, id), {
+        "sec-fetch-dest": "document",
+      });
+      const late = await saveLinkOf(page, id);
+      vi.setSystemTime(now + saveLinkMs + 1);
+      const pastItsTime = await followed(page.own, late);
+
+      expect({
+        colleagueOwn: colleagueOwn.status,
+        otherFile: otherFile.status,
+        otherPerson: otherPerson.status,
+        otherAddress: otherAddress.status,
+        asTab: [
+          asTab.status,
+          asTab.headers.get("location")?.endsWith(`/apps/${app}`),
+        ],
+        pastItsTime: pastItsTime.status,
+      }).toStrictEqual({
+        colleagueOwn: 200,
+        otherFile: 204,
+        otherPerson: 204,
+        otherAddress: 204,
+        asTab: [303, true],
+        pastItsTime: 204,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands no save link to a request without its frame's build", async () => {
+    const { page } = await openedApp();
+    const id = await upload(page.channel, blobOf(png(64), "image/png"));
+
+    const asked = await fromOwnFrame(
+      page.own,
+      `${appFilesPath}/files/files/${id}/${fileSavePart}`,
+      { method: "POST" },
+      { [pageBuildHeader]: null }
+    );
+
+    await expect(answerOf(asked)).resolves.toBe("request.forbidden");
+  });
+
   it("delivers none of a download's remaining bytes once its file is deleted", async () => {
     const { page } = await openedApp();
     const id = await upload(
@@ -199,7 +342,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ).resolves.toStrictEqual({
       disposition: `attachment; filename="Q3-report.html.txt"; filename*=UTF-8''Q3-report.html.txt`,
       type: "text/plain; charset=utf-8",
-      policy: inertAppPolicy,
+      policy: savedFilePolicy(graspOrigin),
       resourcePolicy: "same-origin",
     });
     await expect(
