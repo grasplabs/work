@@ -87,6 +87,9 @@ let cycling = false;
  */
 let expiredBefore: string | null = null;
 
+/** The cursor of a list by ID that Pipedrive fails every time, if any. */
+let brokenCursor: string | null = null;
+
 /** The accounts Pipedrive has signed in so far: each key is another's. */
 let accounts = 0;
 
@@ -123,6 +126,15 @@ const putEach = (from: number, to: number, changes: Partial<Deal> = {}) => {
   for (let id = from; id <= to; id += 1) {
     put(id, changes);
   }
+};
+
+/**
+ * Deals `from` to `to` gone from Pipedrive without a trace, as a record
+ * the vendor purged or the connection can no longer see: no change names
+ * them, only a listing that no longer finds them.
+ */
+const purge = (from: number, to = from): void => {
+  deals = deals.filter((deal) => deal.id < from || deal.id > to);
 };
 
 /** Where a list goes on after the page at `offset` of `limit`, of `found`. */
@@ -199,6 +211,13 @@ const { sent } = fakeInternet(async (request, url) => {
   }
   if (url.pathname !== "/api/v2/deals") {
     return Response.json({ error: "No such route" }, { status: 404 });
+  }
+  if (
+    brokenCursor !== null &&
+    url.searchParams.get("sort_by") === "id" &&
+    url.searchParams.get("cursor") === brokenCursor
+  ) {
+    return Response.json({ error: "Broken" }, { status: 500 });
   }
   const answer = instead;
   instead = undefined;
@@ -622,6 +641,7 @@ describe("a sync connect reads where a listener names it", () => {
     cycling = false;
     sameAccount = false;
     expiredBefore = null;
+    brokenCursor = null;
     google = googleEventsFake();
     clock = clockStart;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -2112,26 +2132,32 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("counts failures afresh once a failed listing reads on: two outages each one short of the limit tell nothing, a stray one waits a minute, a refusal is one", async () => {
+  it("counts failures afresh once a failed listing finishes: two outages each one short of the stall tell nothing, a stray one waits a minute, a refusal is one", async () => {
     const { id, listener } = await connected();
-    putEach(1, 900);
+    putEach(1, 250);
     /** `times` reads in a row that Pipedrive answers with `status`. */
     const outage = async (times: number, status = 500) => {
       for (let read = 0; read < times; read += 1) {
+        later(60 * 60_000);
         instead = () => Response.json({ error: "Broken" }, { status });
         // oxlint-disable-next-line no-await-in-loop -- one read a sync
         await sync([listener]);
-        later(60 * 60_000);
       }
     };
-    /** A page read and taken by core. */
+    /** A page read, once the source is due, and taken by core. */
     const page = async () => {
+      later(60 * 60_000);
       await sync([listener]);
       await delivered();
     };
     await outage(syncStallLimit - 1);
+    // The listing, its first page to its last.
+    await page();
+    const listing = await theSource(id);
     await page();
     await page();
+    // A page of changes that fails.
+    later();
     instead = () => Response.json({ error: "Broken" }, { status: 500 });
     await sync([listener]);
     const stray = await theSource(id);
@@ -2140,17 +2166,23 @@ describe("a sync connect reads where a listener names it", () => {
     await page();
     await outage(syncStallLimit - 1);
     await page();
+    // Once due: a quiet page has the next wait longer than a minute.
+    const quiet = await theSource(id);
+    vi.setSystemTime(quiet.poll_at);
     instead = () => Response.json({ error: "Refused" }, { status: 403 });
     await sync([listener]);
     const refused = await theSource(id);
     const events = await audited();
     expect({
+      listing: listing.failures,
       stray: [stray.failures, strayWait],
       refused: [refused.failures, refused.poll_at - Date.now()],
       told: events
         .filter(([action]) => action !== "connection.events.read")
         .map(([action]) => action),
     }).toStrictEqual({
+      // Still failing until the listing finishes.
+      listing: syncStallLimit - 1,
       stray: [1, 60_000],
       refused: [1, 60_000],
       told: [],
@@ -2529,16 +2561,184 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const listing = told(await delivered());
     const source = await theSource(id);
+    later();
+    // The changes on from the listing: no deletion went before them.
+    await sync([listener]);
     expect({
       changes,
       listing,
       lost: source.lost_at,
-      deletions: await indexOf(id).nextDeletions(),
+      next: told(await delivered()),
     }).toStrictEqual({
       changes: [],
       listing: [],
       lost: null,
-      deletions: null,
+      next: [],
+    });
+  });
+
+  it("tells core what a finished listing didn't see, in pages of deletions of their own each committed once core took them, before it reads on", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    for (let page = 0; page < 3; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    purge(1, 150);
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    later();
+    // The listing, whole in one page: every deal left as it was.
+    await sync([listener]);
+    const listed = told(await delivered());
+    const asked = dealRequests().length;
+    const deletions = [];
+    for (let page = 0; page < 2; page += 1) {
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      deletions.push(await delivered());
+    }
+    const duringDeletions = dealRequests().slice(asked);
+    put(200, { status: "won" });
+    later();
+    await sync([listener]);
+    const changes = await delivered();
+    const events = await audited();
+    const sequences = [...deletions.flat(), ...changes].map(
+      ({ payload }) => payload.sequence
+    );
+    // In the order of their IDs as text, as the index hands them out.
+    const purged = ids(1, 150).toSorted();
+    expect({
+      listed,
+      told: [...deletions, changes].map(told),
+      duringDeletions,
+      ordered: sequences.toSorted((x, y) => x - y),
+      audited: events.slice(-3),
+    }).toStrictEqual({
+      listed: [],
+      told: [
+        [{ records: [], deleted: purged.slice(0, 100) }],
+        [{ records: [], deleted: purged.slice(100) }],
+        // The changes from when the listing began: deal 200, and deal 250
+        // read again, unchanged, so not told.
+        [{ records: ["200"], deleted: [] }],
+      ],
+      // Read from the index alone.
+      duringDeletions: [],
+      ordered: sequences,
+      audited: [
+        ["connection.events.read", { type, count: 0, deleted: 100 }],
+        ["connection.events.read", { type, count: 0, deleted: 50 }],
+        ["connection.events.read", { type, count: 1, deleted: 0 }],
+      ],
+    });
+  });
+
+  it("holds a page of deletions core hasn't settled, and sends it again under the same event IDs, losing nothing, when connect stopped before its commit", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    purge(2);
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart, then the listing that no longer finds deal 2.
+    await sync([listener]);
+    later();
+    await sync([listener]);
+    await delivered();
+    later();
+    await sync([listener]);
+    // Core takes the page of deletions and never answers.
+    const unsettled = asCoreReads(await exports.default.takeConnectorEvents());
+    const asked = dealRequests().length;
+    later(leaseOutrun);
+    await sync([listener]);
+    const held = await exports.default.takeConnectorEvents();
+    const waiting = {
+      requests: dealRequests().length - asked,
+      outbox: held.length,
+    };
+    // Core settles it, and connect stops in its ack before the commit.
+    const stopped = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const again = await delivered();
+    put(3, { status: "won" });
+    later();
+    await sync([listener]);
+    const after = await delivered();
+    expect({
+      told: [unsettled, stopped, again, after].map(told),
+      waiting,
+      sameIds: sameKeys(again, unsettled),
+    }).toStrictEqual({
+      told: [
+        [{ records: [], deleted: ["2"] }],
+        [{ records: [], deleted: ["2"] }],
+        // Not committed: the same page again, read from the index.
+        [{ records: [], deleted: ["2"] }],
+        [{ records: ["3"], deleted: [] }],
+      ],
+      // Nothing read and nothing more kept while core holds it.
+      waiting: { requests: 0, outbox: 1 },
+      sameIds: true,
+    });
+  });
+
+  it("gives up a listing whose source failed too often in a row, deleting nothing, and the next listing deletes only what it didn't see", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    await sync([listener]);
+    await delivered();
+    // Deal 50, which the listing saw, and deal 150, which it never reached.
+    purge(50);
+    purge(150);
+    for (let read = 0; read < 10; read += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+    }
+    const failed = await theSource(id);
+    const failedWait = failed.poll_at - Date.now();
+    const listing = await indexOf(id).checkpoint("listing");
+    const asked = dealRequests().length;
+    const pages = [];
+    for (let page = 0; page < 4; page += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      pages.push(...told(await delivered()));
+    }
+    const events = await audited();
+    expect({
+      failed: [failed.failures, failedWait],
+      listing: listing.checkpoint,
+      fromStart: dealRequests()
+        .slice(asked)
+        .filter((path) => path.includes("sort_by=id"))
+        .map((path) => path.includes("cursor=")),
+      deleted: pages.flatMap(({ deleted }) => deleted),
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      failed: [10, 60 * 60_000],
+      // Given up: the source lists from the start.
+      listing: null,
+      fromStart: [false, true, true],
+      deleted: ["50"],
+      // Told only if it stalls (`syncStallLimit`).
+      failedEvents: [],
     });
   });
 
@@ -2578,7 +2778,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("counts a listing that saw nothing while the source had records as a failed read, deleting nothing, and reads that page again", async () => {
+  it("finishes a listing that saw nothing while the source had records, deleting nothing and failing nothing, records the gap it may leave, and reads the changes on from it", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
     await sync([listener]);
@@ -2593,26 +2793,135 @@ describe("a sync connect reads where a listener names it", () => {
     const empty = {
       told: told(await delivered()),
       source: await theSource(id),
+      now: Date.now(),
     };
     hidden = false;
+    put(2, { status: "won" });
     const listed = dealRequests().length;
-    later(60 * 60_000);
+    later();
     await sync([listener]);
-    const after = await theSource(id);
+    const events = await audit.events();
     expect({
-      empty: [empty.told, empty.source.failures, empty.source.lost_at !== null],
-      again: dealRequests()
+      empty: [
+        empty.told,
+        empty.source.failures,
+        empty.source.lost_at,
+        empty.source.poll_at - empty.now,
+      ],
+      next: dealRequests()
         .slice(listed)
-        .filter((path) => path.includes("sort_by=id")),
-      after: [told(await delivered()), after.failures, after.lost_at],
-      deletions: await indexOf(id).nextDeletions(),
+        .map((path) => path.includes("updated_since")),
+      changes: told(await delivered()),
+      audited: events
+        .filter(({ action }) =>
+          [
+            "connection.events.truncated",
+            "connection.events.failed",
+            "connection.events.refused",
+          ].includes(action)
+        )
+        .map(({ action, target, detail }) => [action, target, detail]),
     }).toStrictEqual({
-      empty: [[], 2, true],
-      // The listing's one page, from its start, again.
-      again: ["/api/v2/deals?sort_by=id&sort_direction=asc&limit=100"],
-      after: [[], 0, null],
-      deletions: null,
+      empty: [[], 0, null, pollIntervalMs],
+      // Its changes, from the time it began: every deal Pipedrive answers
+      // again, deals 1 and 3 unchanged, and no deletion before them.
+      next: [true],
+      changes: [{ records: ["2"], deleted: [] }],
+      // Changes made before it began may never be read: the audit log says
+      // so, with the records kept.
+      audited: [
+        [
+          "connection.events.truncated",
+          { type: "connection", id },
+          { type, emptyListing: true, records: 3 },
+        ],
+      ],
     });
+  });
+
+  it("stalls a listing whose page always fails at its 48th failure across the listings it gives up, telling once, reading nothing more", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    brokenCursor = btoa("100");
+    const counts: number[] = [];
+    for (let read = 0; read < 100; read += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+      // oxlint-disable-next-line no-await-in-loop -- the source as it stands
+      const { failures } = await theStalled(id);
+      counts.push(failures);
+    }
+    const source = await theStalled(id);
+    const listing = await indexOf(id).checkpoint("listing");
+    expect({
+      // From the start: the first, then once each listing given up, from
+      // the tenth failure on, every other read, until it stalls.
+      fromStart: dealRequests().filter(
+        (path) => path.includes("sort_by=id") && !path.includes("cursor=")
+      ).length,
+      // The first page read again after each listing given up leaves the
+      // count as it was: it never falls back once it reached ten.
+      fellBack: counts.some(
+        (count, at) => count >= 10 && count < (counts[at - 1] ?? 0)
+      ),
+      stalled: [source.failures, source.poll_at],
+      listing: listing.checkpoint,
+      told: await failedAudited(),
+    }).toStrictEqual({
+      fromStart: 1 + (syncStallLimit - 10),
+      fellBack: false,
+      stalled: [syncStallLimit, null],
+      // Given up at the stall too: once signed in again, it lists from the start.
+      listing: null,
+      told: [["connection.events.failed", { type, failures: 48 }]],
+    });
+  });
+
+  it("gives up nothing of a listing when a read that outlived its lease fails at what would be its source's limit", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 350);
+    await sync([listener]);
+    await delivered();
+    for (let read = 0; read < 9; read += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+    }
+    const reached = gate();
+    const held = gate();
+    // The first sync's read, held once it knows where it reads from.
+    const slow = steeredIndexes({
+      nextDeletions: async (own, args) => {
+        reached.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    later(60 * 60_000);
+    const first = sync([listener], slow);
+    await reached.passed;
+    later(leaseOutrun);
+    // The second reads the listing's second page, which core takes.
+    await sync([listener]);
+    await delivered();
+    const listing = await indexOf(id).checkpoint("listing");
+    // The first reads that page late, and fails.
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    held.open();
+    await first;
+    const source = await theSource(id);
+    const events = await audited();
+    expect({
+      kept: await indexOf(id).checkpoint("listing"),
+      failures: source.failures,
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({ kept: listing, failures: 0, failedEvents: [] });
   });
 
   it("hands core a page well over what one event may carry whole, as parts core takes, each record and ID once and in order", async () => {
