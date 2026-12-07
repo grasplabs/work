@@ -1741,7 +1741,8 @@ export interface ChatsApi {
    * Decides the write the chat waits on (`ChatWaits.step`), as the Inbox
    * decides one: with connect, which takes it once whoever decides it,
    * runs one approved with the input the person was shown (`inputHash`),
-   * and the chat then tells its agent in a turn of its own. Only a write
+   * and the chat then tells its agent, whose run waited on it in the turn
+   * that held it and goes on there. Only a write
    * held in that very chat, the person's own: another chat's or an App's
    * is refused, and so is any through a chat that isn't theirs (or is
    * being deleted), as no such chat. Each answers once connect did:

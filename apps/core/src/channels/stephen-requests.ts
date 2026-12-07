@@ -458,8 +458,8 @@ const changeDone = async (
  * Adds what one of request `id`'s turns did (its tools, what was missing
  * and the kind of work it was) to what its turns before did, as soon as
  * it answered, before any card of its answer can be pressed: a press then
- * has the tools it changes. A message is answered by every turn that
- * follows from it (a turn that held a change, and each that hears it
+ * has the tools it changes. A message may be answered more than once (as
+ * its run waits on a change it held, and once that same run heard it
  * decided), so a record is never overwritten: its tools are all of theirs,
  * and its kind the strongest. What the record is now; what `calls` say
  * should it not be read. It still stands as `stopped`, unbilled, until it

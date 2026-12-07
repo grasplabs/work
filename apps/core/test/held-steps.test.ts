@@ -1088,7 +1088,7 @@ describe("a step that held calls", setUpTime, () => {
       }
       const before = chat.provider.requests.length;
       await person.api.chats.decide(chat.chat.id, [approve(held)]);
-      // The chat goes on by itself in a turn of its own.
+      // The run that waited goes on by itself, in the same turn.
       await vi.waitFor(
         () => {
           expect(decidedNotes(chat.provider)).not.toHaveLength(0);

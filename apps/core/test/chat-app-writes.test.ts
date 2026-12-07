@@ -193,7 +193,7 @@ const outcomeOf = async (
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    // The chat goes on in a turn of its own once they are decided.
+    // The run that waited goes on, in the same turn, once they are decided.
     await vi.waitFor(
       () => {
         expect(decidedNotes(provider).length).toBeGreaterThan(heard);

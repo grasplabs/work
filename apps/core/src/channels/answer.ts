@@ -535,8 +535,9 @@ export const afterAnswers = async (
     await countAnswered(env, platform, Date.now() - first.askedAt);
   }
   // What the turns did is added to each request once: a request answered
-  // twice here (a turn that held a change, and the one that heard it
-  // decided) is still settled for each answer, as the strongest of them.
+  // twice here (as its run waited on a change it held, and once that same
+  // run heard it decided) is still settled for each answer, as the
+  // strongest of them.
   const heard = new Map<string, Heard>();
   for (const { request, question, text, line } of answers) {
     if (request === null) {

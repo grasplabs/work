@@ -258,7 +258,7 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   await chat.getByRole("button", { name: `Details: ${event}` }).click();
   await expect(chat).toContainText(`"mailbox": "${account}"`);
 
-  // Declined, the chat goes on in a turn of its own: its next step's task
+  // Declined, the same run goes on: its next step's task
   // waits, what matters after the blank lines too, and once that is
   // declined too, it says neither was added.
   await chat.getByRole("button", { name: `Decline: ${event}` }).click();
