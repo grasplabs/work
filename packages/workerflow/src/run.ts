@@ -944,8 +944,44 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     () => {
       this.#wakeObservers();
       this.#deliverSoon();
+      this.#committedSoon();
     }
   );
+
+  /**
+   * Called after the run's writes commit, once for the writes of one turn
+   * (every write that changes the run's state is one: sharingAlarm), for
+   * a host that tells others a run changed, as the run's own
+   * subscriptions are woken by them. A microtask after the write, so the
+   * host's code never runs inside the run's own turn. It should not write
+   * the run's storage: a write it makes calls it no more. One that throws
+   * is logged, and the run goes on. By default the host hears nothing.
+   */
+  // oxlint-disable-next-line class-methods-use-this -- the host's hook; by default it hears nothing
+  protected committed(): void {
+    // Nothing to tell.
+  }
+
+  /** Whether `committed` is called already for the writes since it was last. */
+  #committing = false;
+
+  /** Calls the host's `committed` once for the writes of this turn. */
+  #committedSoon(): void {
+    if (this.#committing) {
+      return;
+    }
+    this.#committing = true;
+    queueMicrotask(() => {
+      try {
+        this.committed();
+      } catch (error) {
+        warnRecovered("workflow_committed_failed", error);
+      } finally {
+        // Only now: a write the host made inside it calls it no more.
+        this.#committing = false;
+      }
+    });
+  }
 
   /**
    * When the host next needs the object's alarm for work of its own beside

@@ -454,6 +454,9 @@ const typeRules: readonly {
   // publish.ts), each naming its App or workflow as the target.
   { action: "draft", type: "config" },
   { action: "version", type: "config" },
+  // A client's own connector created or deleted by its builders (core's
+  // client-connectors.ts).
+  { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
   // Improvement signals: the daily computation, and reading them.
   { action: "improvement.signals.computed", type: "action" },

@@ -1417,6 +1417,7 @@ const Building = ({
       {theirs ? <TeamViewBar app={app.id} /> : null}
       {changesLine && draft !== undefined ? (
         <UnpublishedChanges
+          subject={{ kind: "app", id: app.id }}
           draft={draft}
           onChanged={reread}
           running={busy}

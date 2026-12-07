@@ -25,9 +25,10 @@ import {
 import { migrateOnWake } from "./db/migrate.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 
-// The draft of one App or workflow, kept in that subject's own object (a
-// workflow's: draft-watch.ts): its revision, its checkpoints and their
-// contents, and the version it is over. One store, the same for every
+// The draft of one App, workflow or client connector, kept in that
+// subject's own object (a workflow's and a connector's: subject-draft-object.ts):
+// its revision, its checkpoints and their contents, and the version it is
+// over. One store, the same for every
 // kind; what differs by kind (who may read or write it, what a version's
 // files are) is core's, which checks the caller before it calls, and
 // hands the store what is live (`Live`) with every call.
@@ -171,6 +172,7 @@ export interface Versions {
 export const targetTypes: Readonly<Record<SubjectKind, string>> = {
   app: "app",
   workflow: "workflow_resource",
+  connector: "client_connector",
 };
 
 /** Most checkpoints one `checkpoints` call answers. */

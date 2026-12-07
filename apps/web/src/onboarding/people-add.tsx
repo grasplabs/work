@@ -1,3 +1,7 @@
+import {
+  onboardingPeopleMax,
+  onboardingTeamsMax,
+} from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -26,7 +30,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatList } from "../format.ts";
+import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import type { AddTo, Picks, Typed } from "./people-picks.ts";
 import { typedOf } from "./people-picks.ts";
@@ -145,10 +149,12 @@ export const PeopleAdd = ({
       close(false);
       return;
     }
+    const peopleMost = formatNumber(onboardingPeopleMax);
+    const teamsMost = formatNumber(onboardingTeamsMax);
     const why = {
       headings: t`I could not find the columns. The first row should name them: name, email, team and job.`,
       empty: t`There is nobody in this list.`,
-      large: t`That’s more people than I can take: up to 2,000 in up to 120 teams.`,
+      large: t`That’s more people than I can take: up to ${peopleMost} in up to ${teamsMost} teams.`,
       unreadable: t`I could not read this file. A CSV or an Excel file works.`,
     }[read];
     setProblem(why);
