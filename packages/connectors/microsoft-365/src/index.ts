@@ -42,7 +42,7 @@ import { workbookTools } from "./workbook.ts";
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
  * `Files.ReadWrite.All` for a library's drive, delta and content; the
  * same libraries as the Brain's items (library-items.ts), carried by
- * `drives.items.content.download`, until the cutover deletes the first.
+ * `drives.items.content.download`, until GRA-2311 deletes the first.
  */
 export default withNativeSyncs(
   defineConnector({
@@ -76,8 +76,8 @@ export default withNativeSyncs(
       ...meetingTools,
     },
     // The picked SharePoint libraries as the Brain's items, beside
-    // library-sync.ts until the cutover renames it `libraries`
-    // (library-items.ts).
+    // library-sync.ts until GRA-2311 deletes that and renames this
+    // `libraries` (library-items.ts).
     events: { "libraries-declared": libraryItems },
   }),
   [onedriveSync, mailSync, calendarSync, librarySync]

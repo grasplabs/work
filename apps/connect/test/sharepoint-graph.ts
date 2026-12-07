@@ -142,8 +142,15 @@ export interface SharePoint {
   sizes: Record<string, number>;
   /** IDs whose item and download Graph refuses (403). */
   refused: Set<string>;
+  /** IDs whose download alone Graph refuses (403): a file blocked from download. */
+  blocked: Set<string>;
   /** How many of the next delta reads Graph rate limits (429). */
   throttledDeltas: number;
+  /**
+   * How Graph answers a delta token it no longer knows, by token: a 410
+   * naming `resyncChangesApplyDifferences` where unset.
+   */
+  gone: Record<string, { status: number; error: Record<string, unknown> }>;
 }
 
 export const sharePoint: SharePoint = {
@@ -153,7 +160,9 @@ export const sharePoint: SharePoint = {
   contents: {},
   sizes: {},
   refused: new Set(),
+  blocked: new Set(),
   throttledDeltas: 0,
+  gone: {},
 };
 
 /** Graph's clock, as its `Date` header gives it. */
@@ -248,7 +257,9 @@ export const reset = (): void => {
   );
   sharePoint.sizes = {};
   sharePoint.refused = new Set();
+  sharePoint.blocked = new Set();
   sharePoint.throttledDeltas = 0;
+  sharePoint.gone = {};
 };
 
 const selectsOnly = (url: URL, properties: ReadonlySet<string>): boolean =>
@@ -273,7 +284,12 @@ const deltaPage = (driveId: string, url: URL): Response => {
       { status: 429, headers: { "retry-after": "7" } }
     );
   }
-  const at = sharePoint.feeds[driveId]?.[url.searchParams.get("token") ?? ""];
+  const token = url.searchParams.get("token") ?? "";
+  const gone = sharePoint.gone[token];
+  if (gone !== undefined) {
+    return Response.json({ error: gone.error }, { status: gone.status });
+  }
+  const at = sharePoint.feeds[driveId]?.[token];
   if (at === undefined) {
     // "the service returns an HTTP 410 Gone error with an error response
     // containing one of the error codes below"
@@ -369,7 +385,7 @@ const driveCall = (library: Library, rest: string, url: URL): Response => {
   if (content === undefined) {
     return itemCall(library, decodeURIComponent(item), url);
   }
-  if (sharePoint.refused.has(item)) {
+  if (sharePoint.refused.has(item) || sharePoint.blocked.has(item)) {
     return accessDenied();
   }
   if (sharePoint.contents[item] !== undefined) {

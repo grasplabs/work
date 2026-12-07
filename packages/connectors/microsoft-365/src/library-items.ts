@@ -26,11 +26,12 @@ import { drive, graphHost, nextOf, positionOf } from "./graph.ts";
 // It replaces library-sync.ts, and keeps what that sync says of each
 // item exactly (its ID, the eTag as its version, its title, when it
 // changed, who changed it, no readers), so the cutover neither adds the
-// Brain's items again nor leaves old ones behind. Until that cutover (the
-// pull request that has the Brain apply `records.changed` and deletes
-// library-sync.ts) it is named `libraries-declared`, as no declared sync
-// that lists places may share a native sync's name; that pull request
-// renames it to `libraries`, the name the admins' picks are kept by.
+// Brain's items again nor leaves old ones behind. Until that cutover
+// (GRA-2311, which deletes library-sync.ts) it is named
+// `libraries-declared`, as no declared sync that lists places may share a
+// native sync's name; GRA-2311 renames it to `libraries`, the name the
+// admins' picks are kept by. The listing of places below is a copy of
+// library-sync.ts's, whose deletion in GRA-2311 leaves this one alone.
 //
 // What a place is: a drive whose `driveType` is `documentLibrary`, which
 // Graph gives SharePoint's document libraries alone ("OneDrive personal
@@ -131,9 +132,18 @@ const contentOverheadBytes = 1024;
 /** The content type of a file Graph names none for. */
 const unknownType = "application/octet-stream";
 
-/** Graph's codes for a delta token it no longer knows (410 Gone). */
+/**
+ * Graph's codes for a delta token it no longer knows (410 Gone): the
+ * delta page's two, and the error page's (`resyncRequired`, its code for
+ * that, and two detailed ones,
+ * https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors).
+ * The SDK's API passes on an error's code, not its status, so a 410 that
+ * names none of them fails the page rather than starting a new listing.
+ */
 const resyncCodes: ReadonlySet<string> = new Set([
   "resyncRequired",
+  "resyncApplyDifferences",
+  "resyncUploadDifferences",
   "resyncChangesApplyDifferences",
   "resyncChangesUploadDifferences",
 ]);
@@ -475,9 +485,13 @@ const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
 
 /**
  * The content of the file `id` of `place`, or null where none is
- * readable (not a file, a shortcut, empty, past `maxFileBytes`, or one
- * Graph refuses or no longer has); "full" where it would take the read
- * past `room` bytes; and the requests it took.
+ * readable (not a file, a shortcut, empty, past `maxFileBytes`, one Graph
+ * no longer has, or one whose download it refuses); "full" where it would
+ * take the read past `room` bytes; and the requests it took. A refusal of
+ * the item itself fails the read: the SDK can't tell a 401 (the token
+ * revoked, Conditional Access) from a 403, and the item's metadata is
+ * the delta's, which the account reads; a file blocked for download alone
+ * is refused at its download.
  */
 const contentOf = async (
   api: Api,
@@ -496,8 +510,7 @@ const contentOf = async (
       returns: Item,
     });
   } catch (error) {
-    const code = codeOf(error);
-    if (code === "not_found" || code === "access_denied") {
+    if (codeOf(error) === "not_found") {
       return { content: null, requests: 1 };
     }
     throw error;
@@ -529,11 +542,12 @@ const contentOf = async (
     }
     throw error;
   }
-  if (
-    bytes.byteLength > maxFileBytes ||
-    base64Length(bytes.byteLength) + contentOverheadBytes > room
-  ) {
+  if (bytes.byteLength > maxFileBytes) {
     return { content: null, requests: 2 };
+  }
+  // Larger than Graph said: left for a read with room for it.
+  if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
+    return { content: "full", requests: 2 };
   }
   return {
     content: {
@@ -548,7 +562,8 @@ const contentOf = async (
 /**
  * The content of `ids`, one file at a time, in order, while time,
  * requests and room last: a file takes up to two requests. The IDs left
- * out are the Brain's to ask for again.
+ * out are the Brain's to ask for again. Exported for connect's test of
+ * its deadline alone, which the isolate sets itself and no test can pass.
  */
 export const libraryContent = async (
   {

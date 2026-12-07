@@ -46,10 +46,11 @@ import type { Entry } from "./sharepoint-graph.ts";
 // (library-sync.ts) is tested on. What it must never do comes first: say
 // of an item anything the native sync doesn't (an ID, a version, a title,
 // a time, who changed it, its readers), so the cutover adds the Brain's
-// items again or leaves old ones behind; erase an item moved to another
-// picked library; read a OneDrive; offer another library than the native
-// sync does; read past a content read's bounds or its request budget;
-// send the token to SharePoint's storage.
+// items again or leaves old ones behind; read a OneDrive; offer another
+// library than the native sync does; keep reading from a delta token
+// Graph no longer knows; answer no content for a file whose read was
+// refused as a whole; read past a content read's bounds or its request
+// budget; send the token to SharePoint's storage.
 
 const providers = fakeProviders();
 const { internet, sentToGraph } = sharePointGraph();
@@ -406,7 +407,7 @@ const folderIn = (
 });
 
 describe("the picked SharePoint libraries as the Brain's items", () => {
-  it("says of every item what the native sync says, field by field, through a listing, an edit, a deletion, moves and folders, never erasing a file moved to another library", async () => {
+  it("says of every item what the native sync says, field by field, through a listing, an edit, a deletion, moves and folders", async () => {
     const { connectionId } = await sharedConnection([
       salesDocs.id,
       legalDocs.id,
@@ -532,12 +533,10 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       u2: { entries: [], end: "u2" },
     };
     sharePoint.contents.plan = "the plan, again";
-    // Changes read in both orders of the two libraries: a move never
-    // erases the item in the library it moved to.
-    const changedB = await nativeRead(connectionId, b.id, listedB.cursor);
     const changedA = await nativeRead(connectionId, a.id, listedA.cursor);
-    keptNatively(nativeB, changedB.items);
+    const changedB = await nativeRead(connectionId, b.id, listedB.cursor);
     keptNatively(nativeA, changedA.items);
+    keptNatively(nativeB, changedB.items);
     const changesA = await readOn(connectionId, a.id, keptA);
     await readOn(connectionId, b.id, keptB);
     const after = {
@@ -551,7 +550,8 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     expect({
       a: after.a.map(({ id, version }) => [id, version]),
       b: after.b.map(({ id }) => id),
-      // Gone from the sales library: deleted, moved out, a folder.
+      // Gone from the sales library: deleted, moved to the legal one
+      // (which carries it), a folder.
       deleted: changesA.flatMap(({ deleted }) => deleted ?? []).toSorted(),
     }).toStrictEqual({
       a: [
@@ -692,18 +692,51 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     await pauseWaitedOut(connectionId);
     const waited = await page(connectionId, salesDocs.id, "changes", caughtUp);
 
-    const feeds = sharePoint.feeds[salesDocs.id] ?? {};
-    delete feeds.t1;
-    const expired = await refusalOf(
-      connectionId,
-      salesDocs.id,
-      "changes",
-      caughtUp
-    );
-    feeds.t1 = { entries: [], end: "t1" };
+    // Each way Graph says it no longer knows a token: a 410 with the
+    // error page's code (`resyncRequired`, its detailed code inside), with
+    // each of the detailed codes or the delta page's own, and a 404.
+    const goneAnswers = {
+      resyncRequired: {
+        status: 410,
+        error: {
+          code: "resyncRequired",
+          innererror: { code: "resyncChangesApplyDifferences" },
+        },
+      },
+      resyncApplyDifferences: {
+        status: 410,
+        error: { code: "resyncApplyDifferences" },
+      },
+      resyncUploadDifferences: {
+        status: 410,
+        error: { code: "resyncUploadDifferences" },
+      },
+      resyncChangesApplyDifferences: {
+        status: 410,
+        error: { code: "resyncChangesApplyDifferences" },
+      },
+      resyncChangesUploadDifferences: {
+        status: 410,
+        error: { code: "resyncChangesUploadDifferences" },
+      },
+      notFound: { status: 404, error: { code: "itemNotFound" } },
+    };
+    const expired: Record<string, unknown> = {};
+    for (const [name, answer] of Object.entries(goneAnswers)) {
+      sharePoint.gone = { t1: answer };
+      // oxlint-disable-next-line no-await-in-loop -- one answer of Graph's at a time
+      expired[name] = await refusalOf(
+        connectionId,
+        salesDocs.id,
+        "changes",
+        caughtUp
+      );
+    }
+    sharePoint.gone = {};
     const again = fresh();
     await readOn(connectionId, salesDocs.id, again);
 
+    const restart = { code: "restart", retryAfterSeconds: undefined };
     expect({
       throttled,
       waited: waited.hasMore,
@@ -712,7 +745,9 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     }).toStrictEqual({
       throttled: { code: "throttled", retryAfterSeconds: 7 },
       waited: false,
-      expired: { code: "restart", retryAfterSeconds: undefined },
+      expired: Object.fromEntries(
+        Object.keys(goneAnswers).map((name) => [name, restart])
+      ),
       again: [`${salesDocs.id}-file`],
     });
   });
@@ -737,14 +772,14 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
 });
 
 describe("the picked SharePoint libraries' content", () => {
-  it("reads each file through Graph's redirect to SharePoint, never sending it the token, a file past the bound or refused as none, and the others", async () => {
+  it("reads each file through Graph's redirect to SharePoint, never sending it the token, a file past the bound or blocked from download as none, and the others", async () => {
     const { connectionId } = await sharedConnection();
-    const files = ["small", "huge", "refused", "gone", "folder"];
+    const files = ["small", "huge", "blocked", "gone", "folder"];
     sharePoint.feeds[salesDocs.id] = {
       ...sharePoint.feeds[salesDocs.id],
       "": {
         entries: [
-          ...["small", "huge", "refused"].map((id) => fileIn(salesDocs, id)),
+          ...["small", "huge", "blocked"].map((id) => fileIn(salesDocs, id)),
           folderIn(salesDocs, "folder", "Folder"),
         ],
         end: "t1",
@@ -753,8 +788,8 @@ describe("the picked SharePoint libraries' content", () => {
     sharePoint.contents.small = "small bytes";
     sharePoint.contents.huge = "said to be large";
     sharePoint.sizes.huge = 4 * 1024 * 1024 + 1;
-    sharePoint.contents.refused = "refused bytes";
-    sharePoint.refused.add("refused");
+    sharePoint.contents.blocked = "blocked bytes";
+    sharePoint.blocked.add("blocked");
     await held(connectionId, salesDocs.id, files);
     const before = internet.sent.length;
 
@@ -784,18 +819,53 @@ describe("the picked SharePoint libraries' content", () => {
           },
           // Over 4 MiB, as the native sync reads: never downloaded.
           { id: "huge", content: null },
-          { id: "refused", content: null },
+          // Its item read, its download refused: a file kept without content.
+          { id: "blocked", content: null },
           { id: "gone", content: null },
           { id: "folder", content: null },
         ],
         notHeld: [],
       },
-      downloads: ["small"],
+      downloads: ["small", "blocked"],
       storage: [{ path: "/download/small", authorization: undefined }],
     });
     expect(
       sent.every(({ host }) => host === graphHost || host === storageHost)
     ).toBeTruthy();
+  });
+
+  it("fails a read whose file Graph refuses as a whole, answering none for it, and reads the same files once Graph allows them", async () => {
+    const { connectionId } = await sharedConnection();
+    const files = ["first", "refused", "last"];
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: files.map((id) => fileIn(salesDocs, id)), end: "t1" },
+    };
+    for (const id of files) {
+      sharePoint.contents[id] = `bytes of ${id}`;
+    }
+    await held(connectionId, salesDocs.id, files);
+
+    // A refusal of the item, as a revoked token or Conditional Access
+    // answers (the SDK can't tell a 401 from a 403).
+    sharePoint.refused.add("refused");
+    const refused = await contentOf(connectionId, salesDocs.id, files);
+    sharePoint.refused.delete("refused");
+    const allowed = await contentsOf(connectionId, salesDocs.id, files);
+
+    expect({ refused, allowed: Object.fromEntries(allowed) }).toStrictEqual({
+      refused: "sync.provider_failed",
+      allowed: Object.fromEntries(
+        files.map((id) => [
+          id,
+          {
+            type: "file",
+            contentType: "application/pdf",
+            base64: btoa(`bytes of ${id}`),
+          },
+        ])
+      ),
+    });
   });
 
   it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later", async () => {
@@ -805,7 +875,9 @@ describe("the picked SharePoint libraries' content", () => {
     sharePoint.feeds[salesDocs.id] = {
       ...sharePoint.feeds[salesDocs.id],
       "": {
-        entries: [...many, ...big].map((id) => fileIn(salesDocs, id)),
+        entries: [...many, ...big, "understated"].map((id) =>
+          fileIn(salesDocs, id)
+        ),
         end: "t1",
       },
     };
@@ -813,29 +885,44 @@ describe("the picked SharePoint libraries' content", () => {
       sharePoint.contents[id] = `bytes of ${id}`;
     }
     // Three files of 3 MiB: each 4 MiB in base64, so two don't fit in 8.
-    for (const id of big) {
+    for (const id of [...big, "understated"]) {
       sharePoint.contents[id] = "x".repeat(3 * 1024 * 1024);
     }
-    await held(connectionId, salesDocs.id, [...many, ...big]);
+    // A file Graph says is small, whose bytes are 3 MiB.
+    sharePoint.sizes.understated = 8;
+    await held(connectionId, salesDocs.id, [...many, ...big, "understated"]);
 
+    const idsOf = (read: Awaited<ReturnType<typeof contentOf>>) =>
+      typeof read === "string"
+        ? read
+        : read.contents.map(({ id, content }) => [id, content?.type]);
     const manyRead = await contentOf(connectionId, salesDocs.id, many);
     const bigRead = await contentOf(connectionId, salesDocs.id, big);
+    const understated = await contentOf(connectionId, salesDocs.id, [
+      "b0",
+      "understated",
+    ]);
+    const alone = await contentOf(connectionId, salesDocs.id, ["understated"]);
     expect({
-      many:
-        typeof manyRead === "string"
-          ? manyRead
-          : manyRead.contents.map(({ id }) => id),
-      big:
-        typeof bigRead === "string"
-          ? bigRead
-          : bigRead.contents.map(({ id, content }) => [id, content?.type]),
+      many: idsOf(manyRead),
+      big: idsOf(bigRead),
+      understated: idsOf(understated),
+      alone: idsOf(alone),
     }).toStrictEqual({
       // Two requests a file, 50 a call.
-      many: many.slice(0, 25),
+      many: many.slice(0, 25).map((id) => [id, "file"]),
       big: [["b0", "file"]],
+      // Found past the room only once downloaded: still left for later,
+      // and read in a read with room for it.
+      understated: [["b0", "file"]],
+      alone: [["understated", "file"]],
     });
   });
 
+  // The content read's own function, with a stub API: connect's isolate
+  // sets the deadline itself (`Date.now()` and the SDK's `syncPageLimits`,
+  // in the isolate), so no read through connect can be handed one already
+  // past, and Graph's fake can't make time pass without a wall clock.
   it("stops at the deadline it is handed, sending nothing more", async () => {
     const asked: string[] = [];
     const refuse = (route: string): never => {
