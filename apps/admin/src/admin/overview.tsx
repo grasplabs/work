@@ -843,6 +843,7 @@ const ways: readonly Exclude<OrgSection, "overview">[] = [
   "interviews",
   "workflows",
   "setup",
+  "monitoring",
   "integrations",
   "usage",
   "value",
@@ -966,6 +967,10 @@ const SectionLine = ({
     }
     case "setup": {
       return setupLine(organization);
+    }
+    case "monitoring": {
+      // Cloudflare is read only once the page opens: nothing to say before.
+      return "Requests, speed, storage and cost, from Cloudflare";
     }
     case "integrations": {
       return connectorsLine(organization);

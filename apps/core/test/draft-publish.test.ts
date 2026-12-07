@@ -672,10 +672,10 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const outcomes = await Promise.all(
       [builder, other].map(
         async (person) =>
-          await person.api.drafts.publish(subject, revision).then(
-            ({ version }) => version,
-            (error: unknown) => draftErrors.codeOf(error)
-          )
+          await person.api.drafts
+            .publish(subject, revision)
+            .then(({ version }) => version)
+            .catch((error: unknown) => draftErrors.codeOf(error))
       )
     );
     const events = await allEvents();

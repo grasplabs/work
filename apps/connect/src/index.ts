@@ -141,6 +141,8 @@ import {
   nativeOperation,
 } from "./contracts.ts";
 import { requireDecision } from "./decisions.ts";
+import { readSyncContent } from "./declared-syncs.ts";
+import type { SyncContents } from "./declared-syncs.ts";
 import {
   readDirectoryGroup,
   searchDirectoryGroups,
@@ -206,6 +208,7 @@ import {
   dropStaleBinding,
   heldFor,
   declineChatActions,
+  declineUnwaited,
   heldCall,
   listPendingActions,
   pendingActionFor,
@@ -820,6 +823,10 @@ export default class Connect
   // Native sync (src/sync.ts): one page of a source's changes, for core's
   // sync run, which applies it to the Brain and keeps the cursor.
 
+  async readSyncContent(request: unknown): Promise<SyncContents> {
+    return await readSyncContent(this.env, request);
+  }
+
   async readSyncPage(request: unknown): Promise<SyncPage> {
     return await readSyncPage(this.env, request);
   }
@@ -1022,6 +1029,10 @@ export default class Connect
     return await declineChatActions(this.env, request);
   }
 
+  async declineUnwaited(request: unknown): Promise<boolean> {
+    return await declineUnwaited(this.env, request);
+  }
+
   async declineAction(request: unknown): Promise<void> {
     const parsed = declineActionSchema.safeParse(request);
     if (!parsed.success) {
@@ -1173,6 +1184,7 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
+        mailbox: progress.mailbox,
         ...versionAudited(progress),
       });
       throw reason === "connect.outcome_unknown"
@@ -1198,6 +1210,7 @@ export default class Connect
       provider: progress.provider,
       ...versionAudited(progress),
       pendingActionId: done.pending?.id ?? held?.id,
+      mailbox: progress.mailbox,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);

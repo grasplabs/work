@@ -259,14 +259,17 @@ export const tools = bundled.flatMap(({ manifest }) => {
   // `sample-relay`, written in after the build too, whose code answers
   // nothing but polls (declared-events.test.ts), with whatever its vendor
   // says; Pipedrive, generated from its spec, there for its sync alone
-  // (declared-syncs.test.ts), whose tools are its generator's; and
-  // `sample-login-host`, there for the catalog to leave out alone
-  // (catalog.test.ts), whose one tool is the sample login app's.
+  // (declared-syncs.test.ts), whose tools are its generator's;
+  // `sample-places`, there for its syncs' places alone
+  // (declared-sync-places.test.ts); and `sample-login-host`, there for
+  // the catalog to leave out alone (catalog.test.ts), whose one tool is
+  // the sample login app's.
   if (
     !parsed.success ||
     parsed.data.mcp !== undefined ||
     parsed.data.name === "sample-relay" ||
     parsed.data.name === "pipedrive" ||
+    parsed.data.name === "sample-places" ||
     parsed.data.name === "sample-login-host"
   ) {
     return [];

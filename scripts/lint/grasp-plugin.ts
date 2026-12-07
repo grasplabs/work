@@ -662,6 +662,9 @@ const isV = (context: JsonContext, node: Node | undefined): boolean => {
   );
 };
 
+const explains = ({ value }: Token): boolean =>
+  hasWords.test(value) && !toolDirective.test(value);
+
 const noUnexplainedJson = {
   meta: {
     type: "problem",
@@ -676,8 +679,6 @@ const noUnexplainedJson = {
   },
   create: (context: JsonContext) => {
     const { sourceCode } = context;
-    const explains = ({ value }: Token): boolean =>
-      hasWords.test(value) && !toolDirective.test(value);
     // The comments right before `node`, each on lines of its own and
     // ending on the line before the next, read back from `node` until one
     // explains it.

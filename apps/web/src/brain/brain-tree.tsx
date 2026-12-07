@@ -48,7 +48,12 @@ export interface TreeNode {
   children?: TreeNode[];
   /** What stands at the row's end, after its words: a count. */
   end?: ReactNode;
-  /** The router's link the row is drawn as: it takes the row's look, its words and `aria-current`. */
+  /**
+   * The router's link the row is drawn as: it takes the row's look and its
+   * words; the tree's item, not the link, says it is the page open
+   * (`aria-current`), so the link is one that never marks itself
+   * (`UnmarkedLink`).
+   */
   render?: RenderProp;
 }
 
@@ -317,11 +322,9 @@ const toData = (nodes: TreeNode[]): TreeItemData[] =>
 /** A row's icon (or its empty seat), words and end; in the row's link when it leads somewhere. */
 const RowInside = ({
   node,
-  current,
   seatless,
 }: {
   node: TreeNode;
-  current: boolean;
   seatless: boolean;
 }) => {
   const inside = (
@@ -349,7 +352,6 @@ const RowInside = ({
     {
       tabIndex: -1,
       "data-tree-link": "",
-      "aria-current": current ? "page" : undefined,
       className: stylex.props(styles.link).className,
       children: inside,
     },
@@ -390,11 +392,9 @@ const Guide = ({ last, toWords }: { last: boolean; toWords: boolean }) => (
 /** A level's items, each a row and, for a branch, its children under it. */
 const Items = ({
   nodes,
-  current,
   nested = false,
 }: {
   nodes: TreeNode[];
-  current: string | null;
   nested?: boolean;
 }) =>
   nodes.map((node, index) => {
@@ -428,15 +428,11 @@ const Items = ({
               )}
             />
           ) : null}
-          <RowInside
-            current={current === node.value}
-            node={node}
-            seatless={seatless}
-          />
+          <RowInside node={node} seatless={seatless} />
         </LabelPrimitive>
         {branch ? (
           <GroupPrimitive {...stylex.props(styles.group)}>
-            <Items current={current} nested nodes={node.children ?? []} />
+            <Items nested nodes={node.children ?? []} />
           </GroupPrimitive>
         ) : null}
       </ItemPrimitive>
@@ -465,6 +461,6 @@ export const BrainTree = ({
     onKeyDown={handleTreeKeyDown}
     {...stylex.props(styles.tree)}
   >
-    <Items current={current} nodes={items} />
+    <Items nodes={items} />
   </TreePrimitive>
 );

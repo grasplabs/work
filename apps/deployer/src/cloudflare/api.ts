@@ -235,6 +235,12 @@ export interface ApiCall {
   carriesSecrets?: boolean;
 }
 
+/** What a GraphQL query answered: its data, and the datasets that failed beside it, each with what Cloudflare said. */
+export interface GraphqlAnswer<T> {
+  data: T;
+  failed: ReadonlyMap<string, string>;
+}
+
 /** A result, with the page of a list it is. */
 export interface Page<T> {
   result: T;
@@ -247,15 +253,18 @@ export interface CloudflareApi {
   /** The same, with the page it was: for lists. */
   page: <T>(call: ApiCall, schema: z.ZodType<T>) => Promise<Page<T>>;
   /**
-   * The data a GraphQL Analytics API `query` answers with `variables`,
-   * checked against `schema`. Data it answers alongside errors (a field it
-   * couldn't read) is taken; errors alone throw.
+   * The data a GraphQL Analytics API account `query` answers with
+   * `variables`, checked against `schema`, and the datasets that failed
+   * beside it: each field under the account that an error's path names (a
+   * dataset it couldn't read, such as a span too long for it), whose data
+   * reads as nothing counted and must not be shown. An error that names
+   * no such field, or no data at all, throws.
    */
   graphql: <T>(
     query: string,
     variables: Record<string, unknown>,
     schema: z.ZodType<T>
-  ) => Promise<T>;
+  ) => Promise<GraphqlAnswer<T>>;
   /** What the client saw of the rate limit, every call made through it so far. */
   usage: () => ApiUsage;
 }
@@ -302,14 +311,45 @@ const envelopeSchema = z.object({
 });
 type Envelope = z.infer<typeof envelopeSchema>;
 
-/** A GraphQL answer: its data, and its errors, if any. */
+/** A GraphQL answer: its data, and its errors, if any, each with where it is. */
 const graphqlSchema = z.object({
   data: z.unknown().nullish(),
   errors: z
-    .array(z.object({ message: z.string() }))
+    .array(
+      z.object({
+        message: z.string(),
+        path: z.array(z.union([z.string(), z.number()])).nullish(),
+      })
+    )
     .nullish()
     .transform((errors) => errors ?? []),
 });
+
+/** The field under the account an error's path names (`viewer.accounts[0].<field>`); undefined for none. */
+const failedField = (path: readonly (string | number)[] | null | undefined) =>
+  path?.[0] === "viewer" &&
+  path[1] === "accounts" &&
+  typeof path[3] === "string"
+    ? path[3]
+    : undefined;
+
+/** The errors a refused GraphQL query names, in its own answer or the API's envelope; null for neither. */
+const refusalOf = async (response: Response): Promise<ApiMessage[] | null> => {
+  try {
+    const body: unknown = await response.json();
+    const graphqlErrors = graphqlSchema.safeParse(body);
+    if (graphqlErrors.success && graphqlErrors.data.errors.length > 0) {
+      return graphqlErrors.data.errors.map(({ message }) => ({
+        code: 0,
+        message,
+      }));
+    }
+    const envelope = envelopeSchema.safeParse(body);
+    return envelope.success ? envelope.data.errors : null;
+  } catch {
+    return null;
+  }
+};
 
 /** The envelope of a response, or null when it has none (an edge error page). */
 const envelopeOf = async (response: Response): Promise<Envelope | null> => {
@@ -320,6 +360,16 @@ const envelopeOf = async (response: Response): Promise<Envelope | null> => {
     return null;
   }
 };
+
+/**
+ * Whether a call that got `status` (0 for no answer) may be tried again
+ * after attempt `attempt` (from 0): a server error or no answer, for a
+ * call sending which twice does no more than once.
+ */
+const retryable = (call: ApiCall, status: number, attempt: number) =>
+  attempt + 1 < maxAttempts &&
+  (status === 0 || status >= 500) &&
+  (call.idempotent ?? idempotentMethods.has(call.method));
 
 /** A client for the API with `token`. */
 export const cloudflareApi = ({
@@ -413,16 +463,6 @@ export const cloudflareApi = ({
   };
 
   /**
-   * Whether a call that got `status` (0 for no answer) may be tried again
-   * after attempt `attempt` (from 0): a server error or no answer, for a
-   * call sending which twice does no more than once.
-   */
-  const retryable = (call: ApiCall, status: number, attempt: number) =>
-    attempt + 1 < maxAttempts &&
-    (status === 0 || status >= 500) &&
-    (call.idempotent ?? idempotentMethods.has(call.method));
-
-  /**
    * How long to wait before the attempt after `attempt`, doubling;
    * undefined when that would take a call that waited `waited` already
    * past its budget.
@@ -474,7 +514,7 @@ export const cloudflareApi = ({
     schema: z.ZodType<T>,
     attempt = 0,
     waited = 0
-  ): Promise<T> => {
+  ): Promise<GraphqlAnswer<T>> => {
     // A query changes nothing, so it's safe to send again.
     const call: ApiCall = {
       method: "POST",
@@ -486,7 +526,12 @@ export const cloudflareApi = ({
     const status = response?.status ?? 0;
     if (response?.ok === true) {
       const answer = graphqlSchema.parse(await response.json());
-      if (answer.data === null || answer.data === undefined) {
+      const fields = answer.errors.map(({ path }) => failedField(path));
+      if (
+        fields.includes(undefined) ||
+        answer.data === null ||
+        answer.data === undefined
+      ) {
         throw new CloudflareApiError(
           call.method,
           call.path,
@@ -494,13 +539,25 @@ export const cloudflareApi = ({
           answer.errors.map(({ message }) => ({ code: 0, message }))
         );
       }
-      return schema.parse(answer.data);
+      const failed = new Map<string, string>();
+      for (const { path, message } of answer.errors) {
+        const field = failedField(path) ?? "";
+        const before = failed.get(field);
+        failed.set(
+          field,
+          before === undefined ? message : `${before}; ${message}`
+        );
+      }
+      return { data: schema.parse(answer.data), failed };
     }
     const wait = retryable(call, status, attempt)
       ? waitBefore(attempt, waited)
       : undefined;
     if (wait === undefined) {
-      throw new CloudflareApiError(call.method, call.path, status, []);
+      // A refused query (400) says why in its own errors, or in the
+      // API's envelope: kept, as the dataset it names is the one to fix.
+      const said = response === null ? null : await refusalOf(response);
+      throw new CloudflareApiError(call.method, call.path, status, said ?? []);
     }
     await pause(call, wait);
     return await graphql(query, variables, schema, attempt + 1, waited + wait);

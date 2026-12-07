@@ -1,5 +1,17 @@
 import { defineErrorFamily } from "./errors.ts";
 
+// Exports of the Brain and their restore, over core's own site (core's
+// src/brain-next-exports.ts).
+
+/** Where exports are started, followed and downloaded. */
+export const brainExportsPath = "/api/brain/exports";
+
+/** Where a person starts, follows and downloads their own export. */
+export const brainOwnExportPath = "/api/brain/own-export";
+
+/** Where an admin restores the company's export. */
+export const brainRestorePath = "/api/brain/restore";
+
 /**
  * Why the Brain's exports and restores refused a call (core's
  * src/brain-next.ts and src/brain-next-exports.ts): refusals for the state

@@ -19,10 +19,9 @@ import {
   builtinsInstaller,
   builtinsRetryMs,
   fingerprintOf,
-  installBuiltins,
-  loadBuiltinRelease,
   thisRelease,
-} from "../src/builtins.ts";
+} from "../src/builtins-start.ts";
+import { installBuiltins, loadBuiltinRelease } from "../src/builtins.ts";
 import worker from "../src/index.ts";
 import { releaseContracts } from "../src/release-contracts.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
@@ -286,11 +285,12 @@ describe("the built-ins", () => {
     await forgetInstall(...firstNames(1));
 
     const events = await auditedDuring(async () => {
+      const fingerprint = await thisFingerprint();
       await expect(
         Promise.all([
-          builtins(env).ensureInstalled(await thisFingerprint()),
-          builtins(env).ensureInstalled(await thisFingerprint()),
-          builtins(env).ensureInstalled(await thisFingerprint()),
+          builtins(env).ensureInstalled(fingerprint),
+          builtins(env).ensureInstalled(fingerprint),
+          builtins(env).ensureInstalled(fingerprint),
         ])
       ).resolves.toStrictEqual([true, true, true]);
     });

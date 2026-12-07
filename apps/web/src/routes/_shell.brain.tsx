@@ -1,11 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import {
-  createFileRoute,
-  Outlet,
-  useMatchRoute,
-  useParams,
-} from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
@@ -25,6 +20,7 @@ import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
+import { useShownPage } from "../current-page.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
@@ -107,12 +103,19 @@ const BrainLayout = () => {
   const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
-  const { noteId, sectionId } = useParams({ strict: false });
-  const matchRoute = useMatchRoute();
+  // The bar names the page shown (current-page.ts): the one beneath it,
+  // its skeleton included, never one still being opened or one left.
+  const shown = useShownPage();
+  const noteId =
+    shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
+  const sectionId =
+    shown.route === "/brain/sections/$sectionId"
+      ? shown.params.sectionId
+      : undefined;
   // The brain's log and its sources, each a page of its own beside the brain.
-  const activity = Boolean(matchRoute({ to: "/brain/activity" }));
-  const sources = Boolean(matchRoute({ to: "/brain/sources" }));
-  const opportunities = Boolean(matchRoute({ to: "/brain/opportunities" }));
+  const activity = shown.route === "/brain/activity";
+  const sources = shown.route === "/brain/sources";
+  const opportunities = shown.route === "/brain/opportunities";
   const brainLabel = t`Brain`;
   if (loaded.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: brainLabel }]} page={loaded} />;
@@ -193,10 +196,15 @@ export const Route = createFileRoute("/_shell/brain")({
       data: { workspace: read.data, brain: buildBrain(read.data) },
     };
   },
-  // No `shouldReload`: going from note to note keeps what was read (each
-  // read is a page of the brain's records per type), as the router reads a
-  // layout again only when it is entered; so
-  // coming back to the Brain shows what the chat saved meanwhile.
+  // Never read again while it stays (`stay`): not going from note to note
+  // (each read is a page of the brain's records per type), nor when a page
+  // of it reads its own data again (an `invalidate` filtered to that page,
+  // which otherwise reloads every match still stale). As it is entered or
+  // read ahead, the router's own rules (undefined): coming back reads it
+  // again, so it shows what the chat saved meanwhile, and a read ahead by
+  // a link is kept for the click. An `invalidate` of the Brain itself
+  // reads it again. As the App's page does.
+  shouldReload: ({ cause }) => (cause === "stay" ? false : undefined),
   // Every page of the brain waits for this read on the way in: the
   // skeleton is the page the address names, under its bar.
   pendingComponent: BrainPending,

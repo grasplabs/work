@@ -102,7 +102,7 @@ export const mcpInternet = (): void => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM connector_blocked_tools"),
       env.DB.prepare("DELETE FROM connectors"),
-      // A client's versions are never deleted (migration 0055), and
+      // A client's versions are never deleted (migration 0056), and
       // each client connector test has its own.
       env.DB.prepare("DELETE FROM connector_versions WHERE number IS NULL"),
     ]);

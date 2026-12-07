@@ -124,10 +124,8 @@ describe("Workspace schema", () => {
         id: chatIdSchema.parse("direct"),
         key: "start-1",
       })
-      .then(
-        () => "made",
-        (error: unknown) => error
-      );
+      .then(() => "made")
+      .catch((error: unknown) => error);
     expect(reused).toMatchObject({ code: "agent.chat_not_found" });
 
     // What a new chat in Grasp says is found as its own, and none of its

@@ -249,8 +249,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.decision_timed_out": msg`Nobody answered in time, so the run stopped.`,
   "workflow.model_call_limit": msg`This run stopped because it reached the limit of ${aiRequestsMax} AI requests per run.`,
   "workflow.paused": msg`This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.`,
-  "workflow.step_not_found": msg`This step no longer exists. Reload the page, then try again.`,
-  "workflow.draft_not_json": msg`This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.`,
   "workflow.candidate_unfixtured": msg`This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.`,
   "workflow.test_unfixtured": msg`This App test needs a sample answer for every AI call. Ask Grasp in the chat to add them.`,
   "workflow.candidate_unavailable": msg`This test run no longer exists, or you can't see it.`,

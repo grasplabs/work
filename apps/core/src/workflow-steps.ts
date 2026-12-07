@@ -4,7 +4,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { stepListPaths } from "@grasp-os/workflow-schema/format";
 import type { z } from "zod";
 
-// One step of a draft edited on the canvas or by the agent (GRA-514): a
+// One step of a draft edited by a chat's agent (GRA-514): a
 // change of a step's fields, or a step inserted into a list of steps,
 // applied to the draft's grasp-workflow/2 text as JSON. Pure: the draft
 // saves what it answers as its next revision (workflow-editor.ts,

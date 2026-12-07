@@ -922,49 +922,49 @@ describe("projection of unions", () => {
   });
 });
 
-describe("projection of unions of every kind", () => {
-  /** A store of notes whose `shape` is `shape`, holding `stored` shapes. */
-  const shapesRead = async (
-    shape: ValueShape[string],
-    ...stored: StoreFields[string][]
-  ): Promise<unknown> => {
-    const store = await openStore(env, await storeOfNewApp(env, builder));
-    const pinned = await appliedTables(
-      store,
-      memberNotes({ title: v.string(), shape })
-    );
-    const fixture: Fixture = {
-      store,
-      schemaHash: pinned.schemaHash,
-      text: "",
-      tableId: pinned.tables.notes ?? "",
-    };
-    for (const [position, value] of stored.entries()) {
-      // One record each, by owners of their own.
-      // oxlint-disable-next-line no-await-in-loop -- one at a time
-      await insertMany(
-        fixture,
-        1,
-        { title: String(position), shape: value },
-        `owner${position}`
-      );
-    }
-    const answer = await refusal(
-      valueOf(store, scopeOf(pinned.schemaHash), queryRequest({}))
-    );
-    return Array.isArray(answer)
-      ? answer
-          .map((note: unknown) => [
-            fieldOf(note, "title"),
-            fieldOf(note, "shape"),
-          ])
-          .toSorted(([left], [right]) =>
-            String(left).localeCompare(String(right))
-          )
-          .map(([, value]) => value)
-      : answer;
+/** A store of notes whose `shape` is `shape`, holding `stored` shapes. */
+const shapesRead = async (
+  shape: ValueShape[string],
+  ...stored: StoreFields[string][]
+): Promise<unknown> => {
+  const store = await openStore(env, await storeOfNewApp(env, builder));
+  const pinned = await appliedTables(
+    store,
+    memberNotes({ title: v.string(), shape })
+  );
+  const fixture: Fixture = {
+    store,
+    schemaHash: pinned.schemaHash,
+    text: "",
+    tableId: pinned.tables.notes ?? "",
   };
+  for (const [position, value] of stored.entries()) {
+    // One record each, by owners of their own.
+    // oxlint-disable-next-line no-await-in-loop -- one at a time
+    await insertMany(
+      fixture,
+      1,
+      { title: String(position), shape: value },
+      `owner${position}`
+    );
+  }
+  const answer = await refusal(
+    valueOf(store, scopeOf(pinned.schemaHash), queryRequest({}))
+  );
+  return Array.isArray(answer)
+    ? answer
+        .map((note: unknown) => [
+          fieldOf(note, "title"),
+          fieldOf(note, "shape"),
+        ])
+        .toSorted(([left], [right]) =>
+          String(left).localeCompare(String(right))
+        )
+        .map(([, value]) => value)
+    : answer;
+};
 
+describe("projection of unions of every kind", () => {
   it("keeps money, files and schedules whole, and drops what their kinds don't hold", async () => {
     expect({
       money: await shapesRead(

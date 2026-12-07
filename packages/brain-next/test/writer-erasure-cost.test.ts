@@ -17,6 +17,15 @@ import { tick } from "./export-reads.ts";
 /** Every cursor the store's statements opened since the count was last cleared. */
 const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
 
+/** The rows `ask` has the store's SQL read. */
+const countRowsReadBy = async (
+  ask: () => Promise<unknown>
+): Promise<number> => {
+  cursors.length = 0;
+  await ask();
+  return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
+};
+
 /** The shared store, from empty storage, its SQL's reads counted. */
 const countedStore = async () => {
   await reset();
@@ -32,13 +41,7 @@ const countedStore = async () => {
       },
     });
   });
-  /** The rows `ask` has the store's SQL read. */
-  const rowsReadBy = async (ask: () => Promise<unknown>): Promise<number> => {
-    cursors.length = 0;
-    await ask();
-    return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
-  };
-  return { stub, rowsReadBy };
+  return { stub, rowsReadBy: countRowsReadBy };
 };
 
 type Store = Awaited<ReturnType<typeof countedStore>>["stub"];

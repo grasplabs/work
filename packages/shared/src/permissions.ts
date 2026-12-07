@@ -257,6 +257,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // One App's preview of its draft (core's src/app-preview.ts).
   "APP_PREVIEWS",
   "APPS",
+  // Where the Apps' addresses are (core's src/app-addresses.ts).
+  "APPS_ORIGIN",
   "ASSETS",
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",

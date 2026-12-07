@@ -108,13 +108,11 @@ const readTable = (name: string, input: unknown): AnyTable => {
   // a declaration does. `defineTable` checks the names.
   let table = declareTable(shape);
   for (const [index, definition] of Object.entries(indexes)) {
-    if (
-      !(
-        hasExactly(definition, ["fields"]) &&
-        Array.isArray(definition.fields) &&
-        definition.fields.length <= schemaLimits.fieldsPerIndex
-      )
-    ) {
+    if (!(
+      hasExactly(definition, ["fields"]) &&
+      Array.isArray(definition.fields) &&
+      definition.fields.length <= schemaLimits.fieldsPerIndex
+    )) {
       return invalid(
         `${quoted(index, "Index")} is \`{ fields }\`, a short list.`
       );
@@ -122,11 +120,9 @@ const readTable = (name: string, input: unknown): AnyTable => {
     table = table.index(index, definition.fields);
   }
   if (Object.hasOwn(input, "searchIndex")) {
-    if (
-      !(
-        hasExactly(searchIndex, ["fields"]) && Array.isArray(searchIndex.fields)
-      )
-    ) {
+    if (!(
+      hasExactly(searchIndex, ["fields"]) && Array.isArray(searchIndex.fields)
+    )) {
       return invalid(
         `${quoted(name, "Table")}'s search index is \`{ fields }\`, a list.`
       );

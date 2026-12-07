@@ -97,6 +97,8 @@ const signInDetailsOf = async (clientId: string) => {
   );
 };
 
+const withAdmins = (...admins: string[]) => ({ ...signIn, admins });
+
 describe("a client's settings", () => {
   useStoreSecrets({ deployer: "test-deployer-token-settings-2b9d41" });
 
@@ -183,7 +185,6 @@ describe("a client's settings", () => {
   it("tell which admins each sign-in change set: another fingerprint for another admin, the same for the same people in any order, and another at another client", async () => {
     const clientId = await recordClient();
     const elsewhere = await recordClient();
-    const withAdmins = (...admins: string[]) => ({ ...signIn, admins });
 
     await setSignIn(env, staff, {
       clientId,

@@ -170,6 +170,11 @@ const attemptsOf = async (runId: string, steps: readonly string[]) => {
   }
 };
 
+const caughtWhen = async (when: string) =>
+  await outcomeOf([
+    guarded([deny], { when: { $expr: when }, do: [mark("caught")] }),
+  ]);
+
 describe("raise and catch", () => {
   it("lets a failure a catch's filter doesn't name go on unchanged, to the catch around it", async () => {
     const inner = guarded(
@@ -195,10 +200,6 @@ describe("raise and catch", () => {
   });
 
   it("takes a failure only when its when holds, reading the error it would take", async () => {
-    const caughtWhen = async (when: string) =>
-      await outcomeOf([
-        guarded([deny], { when: { $expr: when }, do: [mark("caught")] }),
-      ]);
     expect({
       holds: await caughtWhen('error.code === "invoice.conflict"'),
       doesnt: await caughtWhen('error.code === "invoice.missing"'),

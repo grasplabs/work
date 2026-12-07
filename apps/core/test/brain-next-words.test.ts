@@ -382,7 +382,7 @@ const toFirstRules = async (marks: readonly string[]): Promise<void> => {
   const firstFold = (text: string): string =>
     text
       .normalize("NFKD")
-      .replace(accents, "$<letter>")
+      .replaceAll(accents, "$<letter>")
       .normalize("NFC")
       .toLowerCase();
   await runInDurableObject(store(), (_instance, state) => {

@@ -27,6 +27,57 @@
 globalThis.__zod_globalConfig = { jitless: true };
 
 {
+  // The page's address as the router reads it, whatever its case and with
+  // a trailing slash or none (src/boot-path.ts).
+  const path = location.pathname.toLowerCase().replace(/\/+$/u, "");
+
+  // The sign-in page is night in either mode (frame/sign-in/sign-in.tsx): its
+  // ground is night from the first paint (styles.css's `data-night`), not the
+  // theme's until the page draws. Not the sign-in with a guest's code, which
+  // stands on the page's own ground.
+  if (path === "/sign-in" && !/[?&]by=code(?:&|$)/u.test(location.search)) {
+    document.documentElement.dataset.night = "";
+  }
+
+  // It also opens the tab's connection to core, here, while the page's code
+  // is still on its way: the app takes this socket over as its first
+  // connection (src/core.ts `connectCore`), so the round trip that opens it
+  // is behind it by the time the app asks who is signed in. Never where the
+  // page opens none as it starts: at an interview link (src/boot-path.ts).
+  // Whatever core says before the app listens is noted, and such a socket,
+  // or one closed by then, is let go of: the app opens its own, as always.
+  // One the app never takes, as when its code didn't load, is closed after
+  // half a minute, so no connection is held for a page that holds none.
+  if (path !== "/interview") {
+    try {
+      const url = new URL("/rpc", location.href);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      const socket = new WebSocket(url.href);
+      // Aborted as the app takes the socket over (src/core.ts).
+      const taken = new AbortController();
+      const early = { socket, taken, heard: false };
+      socket.addEventListener(
+        "message",
+        () => {
+          early.heard = true;
+        },
+        { once: true, signal: taken.signal }
+      );
+      const unused = setTimeout(() => {
+        delete globalThis.__graspCoreSocket;
+        socket.close();
+      }, 30_000);
+      taken.signal.addEventListener("abort", () => {
+        clearTimeout(unused);
+      });
+      globalThis.__graspCoreSocket = early;
+    } catch {
+      // No socket here: the app opens its own.
+    }
+  }
+}
+
+{
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const ids = new Set(["evergreen", "pine", "paper"]);
   const apply = () => {

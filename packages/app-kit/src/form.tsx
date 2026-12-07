@@ -1254,15 +1254,16 @@ const FileUpload = <Reference extends FilesReference>({
       ? control.value.id
       : undefined;
   const busy = upload.status === "uploading" || upload.status === "verifying";
+  const stop = async (): Promise<void> => {
+    try {
+      await upload.cancel();
+    } catch {
+      // Nothing to cancel any more: it ended on its own.
+    }
+  };
+
   /** Cancels the upload, which then fails as cancelled and so ends. */
   const stopUpload = (): void => {
-    const stop = async (): Promise<void> => {
-      try {
-        await upload.cancel();
-      } catch {
-        // Nothing to cancel any more: it ended on its own.
-      }
-    };
     void stop();
   };
   /** Uploads `file`, picked or dropped, and holds its reference. */

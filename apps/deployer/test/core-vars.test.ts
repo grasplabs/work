@@ -1,5 +1,12 @@
+import {
+  appLabel,
+  appOriginOf,
+  appsOriginSchema,
+  clientOfAppLabel,
+} from "@grasp-os/shared/app-addresses";
 import { mailInboxSchema } from "@grasp-os/shared/deployment-config";
 import {
+  appsDomain,
   clientDomain,
   platformMailSender,
   stages,
@@ -57,6 +64,7 @@ describe("a placed client's core vars", () => {
       change: vars.PLATFORM_CHANGE,
     }).toStrictEqual({
       names: [
+        "APPS_ORIGIN",
         "CLIENT_ID",
         "CLIENT_NAME",
         "MAIL_FROM",
@@ -101,21 +109,71 @@ describe("a placed client's core vars", () => {
   });
 });
 
-describe("a hosted client's sign-in, in relay mode", () => {
-  /** Client acme's derived `SIGN_IN` under `servedUnder`, as an admin with `vars` deploys it. */
-  const signInWith = (stage: string, servedUnder: string): unknown => {
-    const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
-    return derivedCoreConfig({
+describe("a placed client's Apps' addresses", () => {
+  it("puts each stage's clients' Apps on that stage's Apps' domain, in a label the router reads the client back from", async () => {
+    const seen = await Promise.all(
+      stages.map(async (stage) => {
+        const appsOrigin = derivedCoreConfig({
+          clientId: "noord-kade",
+          name: "Noordkade",
+          stage,
+          signIn: null,
+          domain: clientDomain(stage),
+          apps: signInApps(env),
+        }).APPS_ORIGIN;
+        const parsed = appsOriginSchema.safeParse(appsOrigin);
+        const draft = new URL(
+          appOriginOf(String(appsOrigin), await appLabel("app_1", "draft"))
+        );
+        const label = draft.hostname.slice(0, -`.${appsDomain(stage)}`.length);
+        return {
+          taken: parsed.success,
+          domain: draft.hostname.endsWith(`.${appsDomain(stage)}`),
+          client: clientOfAppLabel(label),
+        };
+      })
+    );
+
+    expect(seen).toStrictEqual([
+      { taken: true, domain: true, client: "noord-kade" },
+      { taken: true, domain: true, client: "noord-kade" },
+    ]);
+  });
+});
+
+/** Client acme's derived `SIGN_IN` under `servedUnder`, as an admin with `vars` deploys it. */
+const signInWith = (stage: string, servedUnder: string): unknown => {
+  const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
+  return derivedCoreConfig({
+    clientId: "acme",
+    name: "Acme",
+    stage: "production",
+    signIn: JSON.stringify(signIn),
+    domain: servedUnder,
+    apps: signInApps(env),
+    ...(relay === undefined ? {} : { oauthRelay: relay }),
+  }).SIGN_IN;
+};
+
+/** What deriving acme's config in relay mode under staging's domain gives: its error's code, or that it was taken. */
+const refusal = (): unknown => {
+  try {
+    derivedCoreConfig({
       clientId: "acme",
       name: "Acme",
       stage: "production",
       signIn: JSON.stringify(signIn),
-      domain: servedUnder,
+      domain: clientDomain("staging"),
       apps: signInApps(env),
-      ...(relay === undefined ? {} : { oauthRelay: relay }),
-    }).SIGN_IN;
-  };
+      oauthRelay: "production",
+    });
+  } catch (error) {
+    return error instanceof Error && "code" in error ? error.code : "thrown";
+  }
+  return "taken";
+};
 
+describe("a hosted client's sign-in, in relay mode", () => {
   it("sends each stage's hosted clients back through that stage's relay", () => {
     expect(
       stages.map((stage) => signInWith(stage, clientDomain(stage)))
@@ -141,25 +199,6 @@ describe("a hosted client's sign-in, in relay mode", () => {
   });
 
   it("refuses relay mode for a client under a domain its stage's relay doesn't serve", () => {
-    const refusal = (): unknown => {
-      try {
-        derivedCoreConfig({
-          clientId: "acme",
-          name: "Acme",
-          stage: "production",
-          signIn: JSON.stringify(signIn),
-          domain: clientDomain("staging"),
-          apps: signInApps(env),
-          oauthRelay: "production",
-        });
-      } catch (error) {
-        return error instanceof Error && "code" in error
-          ? error.code
-          : "thrown";
-      }
-      return "taken";
-    };
-
     expect(refusal()).toBe("sign_in_incomplete");
   });
 

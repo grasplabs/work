@@ -1,8 +1,4 @@
-import type {
-  DirectoryPlacement,
-  Member,
-  OrganizationTeam,
-} from "@grasp-os/shared/members";
+import type { Member, OrganizationTeam } from "@grasp-os/shared/members";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -55,17 +51,15 @@ import { radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { DirectoryPlacementSections } from "./directory-placement.tsx";
-import { LoadingLines, RowNote, SettingsGroup } from "./section.tsx";
+import { RowNote, SettingsGroup } from "./section.tsx";
 import { createTeam, deleteTeam } from "./team-changes.ts";
 import { isTaken, TeamDialog } from "./team-members-dialog.tsx";
+import type { TeamsData } from "./teams-read.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
 // Teams, for admins (GRA-1296): the organization's teams, each with how
@@ -93,31 +87,6 @@ const styles = stylex.create({
   },
   ends: { display: "flex", alignItems: "center", gap: space["3"] },
 });
-
-/** What the tab shows: the teams, and the members to put in them. */
-interface TeamsData {
-  teams: OrganizationTeam[];
-  members: Member[];
-  /** Whom the directory leaves for an admin to place (directory-placement.tsx). */
-  placement: DirectoryPlacement;
-}
-
-const readTeams = async (
-  core: Pick<CoreConnection, "withSession">,
-  left?: AbortSignal
-): Promise<Loaded<TeamsData>> =>
-  await loadFromCore(
-    core,
-    async (session) => {
-      const [teams, members, placement] = await Promise.all([
-        session.members.teams(),
-        session.members.list(),
-        session.members.directoryPlacement(),
-      ]);
-      return { teams, members, placement };
-    },
-    left
-  );
 
 /** A team's name, asked for in a dialog: for a new team, or a new name. */
 const TeamNameDialog = ({
@@ -444,39 +413,23 @@ const TeamsList = ({
   );
 };
 
-/** The Teams tab: read when it is first opened, and again after each change. */
-export const TeamsPanel = () => {
+/**
+ * The Teams tab, as its route read it (`readTeams`); `reread` has the
+ * route read it again after each change, and waits for that.
+ */
+export const TeamsPanel = ({
+  loaded,
+  reread,
+}: {
+  loaded: Loaded<TeamsData>;
+  reread: () => Promise<void>;
+}) => {
   const { t } = useLingui();
-  const core = useCore();
-  const [loaded, setLoaded] = useState<Loaded<TeamsData>>();
-  useEffect(() => {
-    const left = new AbortController();
-    const read = async (): Promise<void> => {
-      const first = await readTeams(core, left.signal);
-      if (!left.signal.aborted) {
-        setLoaded(first);
-      }
-    };
-    void read();
-    return () => {
-      left.abort();
-    };
-  }, [core]);
-  const reload = async (): Promise<void> => {
-    setLoaded(await readTeams(core));
-  };
-  if (loaded === undefined) {
-    return (
-      <SettingsGroup title={t`Teams`}>
-        <LoadingLines lines={3} />
-      </SettingsGroup>
-    );
-  }
   return loaded.state === "ready" ? (
-    <TeamsList data={loaded.data} onChanged={reload} />
+    <TeamsList data={loaded.data} onChanged={reread} />
   ) : (
     <SettingsGroup title={t`Teams`}>
-      <NotLoadedState heading="h3" page={loaded} reread={reload} />
+      <NotLoadedState heading="h3" page={loaded} reread={reread} />
     </SettingsGroup>
   );
 };

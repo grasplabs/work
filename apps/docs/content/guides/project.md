@@ -105,9 +105,9 @@ A function's name is its module and export: these are `tasks.list`, `tasks.add` 
 A Page is a file in `src/routes/`, a [TanStack Router](https://tanstack.com/router) file route: `index.tsx` is the App's first Page, at `/`. It calls server functions through `api`, which Grasp generates from them:
 
 ```tsx src/routes/index.tsx
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Spinner } from "@grasp-os/app-kit/components/spinner";
+import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { api } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 

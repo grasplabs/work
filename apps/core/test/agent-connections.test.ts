@@ -32,6 +32,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -1156,11 +1157,16 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       actions: ["mail.send"],
       binding: "MAIL",
     });
-    await askDeclining(
-      person,
-      chat,
-      "What can you reach, then send the invoice."
-    );
+    // The recall never waits for its lookup of where else to look
+    // (turn-recall.ts `lookElsewhere`): it ends first here, so its list
+    // goes with the recall.
+    await connectOwnersAnswering(chat, "first", async () => {
+      await askDeclining(
+        person,
+        chat,
+        "What can you reach, then send the invoice."
+      );
+    });
 
     const [listed, sent] = await codeResults(chat.stub, chat.chat.id);
     const did = await mail.did();
@@ -1282,6 +1288,24 @@ describe("a person's own connections in their own chat", setUpTime, () => {
     ]);
   });
 });
+
+/** Whether `personId`'s code found `connectionId` listed, and read it. */
+const readBy = async (personId: string, connectionId: string) => {
+  const chat = await chatOf(
+    personId,
+    codeStep(
+      "export default async (self, env) => await env.connectionsList();"
+    ),
+    calling(connectionId, "mail.search", { query: "invoice" }),
+    says("Done.")
+  );
+  await chat.ask("Find it.");
+  const [listed, read] = await codeResults(chat.stub, chat.chat.id);
+  return {
+    listed: listed?.text.includes(connectionId) === true,
+    read: read?.text.includes("connect.connection_not_found") !== true,
+  };
+};
 
 // A shared connection, read with no grant in a person's own chat when its
 // audience holds them (GRA-2219, ungranted-reads.ts). The ways it can
@@ -1406,23 +1430,6 @@ describe(
         kind: "team",
         teamId: await newTeam(admin, [member]),
       });
-      /** Whether `personId`'s code found `connectionId` listed, and read it. */
-      const readBy = async (personId: string, connectionId: string) => {
-        const chat = await chatOf(
-          personId,
-          codeStep(
-            "export default async (self, env) => await env.connectionsList();"
-          ),
-          calling(connectionId, "mail.search", { query: "invoice" }),
-          says("Done.")
-        );
-        await chat.ask("Find it.");
-        const [listed, read] = await codeResults(chat.stub, chat.chat.id);
-        return {
-          listed: listed?.text.includes(connectionId) === true,
-          read: read?.text.includes("connect.connection_not_found") !== true,
-        };
-      };
 
       const none = { listed: false, read: false };
       expect({

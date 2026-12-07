@@ -945,8 +945,11 @@ export const declineIn = async (
 /**
  * Declines in connect each held call of `ids` still waiting for
  * `personId`: no step waits on them any more, so nothing stays held behind
- * it. Idempotent, and never throws: a failure is logged, and that call
- * waits in connect until its person decides it or its day ends.
+ * it. Through `declineUnwaited`, never `declineAction`: one its person
+ * decided meanwhile (in the Inbox, on a card) stays as they decided it,
+ * and nobody was refused anything, so connect records no refusal.
+ * Idempotent, and never throws: a failure is logged, and that call waits
+ * in connect until its person decides it or its day ends.
  */
 export const declineHeld = async (
   env: Env,
@@ -964,13 +967,7 @@ export const declineHeld = async (
     await Promise.all(
       ids.map(async (id) => {
         try {
-          const held = await env.CONNECT.pendingAction({
-            person: decider.person,
-            id,
-          });
-          if (held !== null) {
-            await declineIn(env, decider.person, id);
-          }
+          await env.CONNECT.declineUnwaited({ person: decider.person, id });
         } catch (error) {
           log.warn("chat.held_decline_failed", { id, ...errorFields(error) });
         }

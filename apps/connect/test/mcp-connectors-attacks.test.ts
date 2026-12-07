@@ -137,6 +137,11 @@ const addUnchecked = async (title: string, url: string) =>
     })
   );
 
+const add = async (url: string) => await outcome(addUnchecked("A server", url));
+
+const named = async (title: string) =>
+  await outcome(addUnchecked(title, linear.url));
+
 describe("a connector's server", () => {
   it("is cut off for an answer too large, malformed, or of another request", async () => {
     const { connectionId, agent } = await connected();
@@ -661,8 +666,6 @@ describe("a connector's server", () => {
     dns.set("v6inside.example", { A: ["34.120.10.5"], AAAA: ["fd00::1"] });
     dns.set("down.example", { A: "unavailable", AAAA: [] });
     dns.set("servfail.example", { A: "servfail", AAAA: "servfail" });
-    const add = async (url: string) =>
-      await outcome(addUnchecked("A server", url));
 
     expect({
       http: await add("http://mcp.linear.app/mcp"),
@@ -713,9 +716,6 @@ describe("a connector's server", () => {
   });
 
   it("is named only in characters that show, never turning or hiding the text around it", async () => {
-    const named = async (title: string) =>
-      await outcome(addUnchecked(title, linear.url));
-
     expect({
       rightToLeft: await named("Linear\u202Etxt.exe"),
       isolate: await named("\u2067Linear"),

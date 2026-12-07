@@ -1,3 +1,4 @@
+import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
@@ -17,6 +18,7 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
+import { eventsStopReasons } from "@grasp-os/shared/notifications";
 import type {
   PackageTypesLock,
   StoredPackage,
@@ -1015,6 +1017,21 @@ export const permissions = sqliteTable(
     // The permissions on one object, found from it: by object, not
     // subject.
     index("permissions_object_idx").on(table.objectType, table.objectId),
+    // The permissions in one status, in the order they were asked for: the
+    // requests waiting on a decision (the Inbox) and the active grants
+    // (`listPermissions`), without reading every permission ever asked
+    // for, or sorting them.
+    index("permissions_status_idx").on(
+      table.status,
+      table.requestedAt,
+      table.id
+    ),
+    // Grants to read the Brain that name teams: none in most deployments,
+    // so asking whether any was granted (`teamGrantRead`, on each App
+    // read) reads nothing rather than every grant of the platform.
+    index("permissions_team_grant_idx")
+      .on(table.objectType)
+      .where(sql`teams IS NOT NULL AND granted_at IS NOT NULL`),
     // A binding name is one stub in the subject's env, so it is unique
     // among the permissions that aren't revoked: those that hold anywhere,
     // and within each chat, those that hold in it alone.
@@ -1417,6 +1434,62 @@ export const appOrigins = sqliteTable("app_origins", {
  * here beside it. Versions count up from 1 per App, and the primary key
  * makes two commits of the same version conflict instead of both landing.
  */
+/**
+ * The addresses an App answers at (app-addresses.ts), each its own origin
+ * apart from Grasp's, by its whole host: every request on one is answered
+ * by looking its host up here, never by reading the App from its name.
+ * An App's own two, its published pages' and its draft's preview's
+ * (`draft`), are recorded as it is first opened under the deployment's
+ * `APPS_ORIGIN`; a custom domain would be one more row.
+ */
+export const appAddresses = sqliteTable("app_addresses", {
+  /** The host as a request names it, lower case, its port when not the default. */
+  host: text().primaryKey(),
+  appId: text("app_id")
+    .notNull()
+    .references(() => apps.id, { onDelete: "cascade" }),
+  /**
+   * What it runs: the App's published pages (`published`), its draft's
+   * preview (`draft`), or its card picture (`picture`), each an origin of
+   * its own (@grasp-os/shared/app-addresses).
+   */
+  kind: text().$type<AppAddressKind>().notNull(),
+});
+
+/**
+ * The one-time codes, keys and seals a frame opens and enters an App's
+ * address with (app-hosts.ts), by their hash, each taken once (`DELETE …
+ * RETURNING`) and gone a minute after it was made.
+ */
+export const appFrameCodes = sqliteTable(
+  "app_frame_codes",
+  {
+    hash: text().primaryKey(),
+    /** What it does: opens the document (`open`), begins the entry (`enter`), finishes it (`seal`). */
+    use: text().$type<"open" | "enter" | "seal">().notNull(),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    /** Whose it is: the person its grant opens for, so erasing them takes it (person-erasure.ts). */
+    userId: text("user_id").notNull(),
+    /** What it opens, as JSON: whose, on which host, which build. */
+    grant: text().notNull(),
+    /** An open's: the hash of the key it goes with. */
+    key: text(),
+    /**
+     * A key's and a seal's: the hash of the value its own document's
+     * start-up script holds, set as that document's open takes its code.
+     * Unset, nothing enters with it.
+     */
+    binding: text(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    index("app_frame_codes_expires_at").on(table.expiresAt),
+    index("app_frame_codes_user_id").on(table.userId),
+  ]
+);
+
 export const appVersions = sqliteTable(
   "app_versions",
   {
@@ -2522,12 +2595,15 @@ export const dependencyRequests = sqliteTable(
       table.status,
       table.decidedAt
     ),
-    // Whether a graph is approved for a subject: a proposal, and admission.
+    // Whether a graph is in force: for anyone, as each App call's
+    // admission asks of its release's graphs (`releaseGraphsRevokedRead`),
+    // or for a subject, as a proposal asks. Led by the graph, so neither
+    // reads the requests of every App.
     index("dependency_requests_graph_idx").on(
-      table.subjectType,
-      table.subjectId,
       table.graphHash,
-      table.status
+      table.status,
+      table.subjectType,
+      table.subjectId
     ),
     // The approvals the malware re-check is due to read: by when each was
     // last found clean, never checked first. Led by that time, not the
@@ -2738,7 +2814,9 @@ export const connectionBrainErasures = sqliteTable(
  * `:places`, its cursor where the listing goes on, and, for a shared
  * connection's picked places, the version of the picks whose un-picked
  * places core last hid (`picksVersion`: connect's, one up with each save;
- * brain-sync.ts `hideUnpickedPlaces`).
+ * brain-sync.ts `hideUnpickedPlaces`). And how many of its reads in a
+ * row its source rate limited (`throttled`), by which the next one waits
+ * longer: raised with the wait it sets, back to 0 when a read gets through.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2772,6 +2850,7 @@ export const brainSyncSources = sqliteTable(
     seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
+    throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
@@ -3361,17 +3440,13 @@ export const notifications = sqliteTable(
      * or an `events_dropped` row that it began leaving out records that
      * don't fit (notifications.ts): the connection, the event type, the
      * part of it (a mailbox, a drive; null for the account's own), and,
-     * for a stop, why
-     * (`refused`: the provider refused access; `failed`: its reads kept
-     * failing; `service_off`: they did, as the service isn't switched on
-     * for Grasp).
+     * for a stop, why (`EventsStopReason`: the provider refused access,
+     * or its reads kept failing, and for what cause).
      */
     connectionId: text("connection_id"),
     eventType: text("event_type"),
     eventResource: text("event_resource"),
-    stopReason: text("stop_reason", {
-      enum: ["refused", "failed", "service_off"],
-    }),
+    stopReason: text("stop_reason", { enum: eventsStopReasons }),
     /**
      * What an `app_message` row's App told the person
      * (app-notifications.ts): its title and its body (null for none); its
@@ -3534,6 +3609,12 @@ export const workflowResources = sqliteTable(
       table.name,
       table.nameReleasedAt
     ),
+    // The newest live workflows, whose bindings wait on an admin's approval
+    // in the Inbox (`pendingWorkflowBindings`): read in order and no
+    // further than its page, deleted and unpublished ones never.
+    index("workflow_resources_live_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`deleted_at IS NULL AND current_version IS NOT NULL`),
   ]
 );
 
@@ -3726,6 +3807,9 @@ export const triggerResources = sqliteTable(
     index("trigger_resources_connection")
       .on(table.connectionId, table.eventType)
       .where(sql`${table.connectionId} IS NOT NULL`),
+    // A workflow's triggers: its page and the workflows list read them by
+    // workflow, never every trigger.
+    index("trigger_resources_workflow_idx").on(table.workflowResourceId),
   ]
 );
 
@@ -4589,6 +4673,11 @@ export const workflowBindingApprovals = sqliteTable(
         table.fingerprint
       )
       .where(sql`${table.status} = 'active'`),
+    // A workflow's approvals, revoked ones too: its activity, and the walk
+    // of what an App holds (`outsideIn`) on each read of an App.
+    index("workflow_binding_approvals_workflow_idx").on(
+      table.workflowResourceId
+    ),
   ]
 );
 
@@ -5298,6 +5387,13 @@ export const brainUploads = sqliteTable(
     index("brain_uploads_removal_owed_idx")
       .on(table.removedAt)
       .where(sql.raw("removal_owed = 1")),
+    // The uploads shared with a team or everyone, newest first, for an
+    // admin's list (brain-uploads.ts `sharedUploadsFor`): a page reads its
+    // own rows, never everyone's own uploads. Its condition a literal, as
+    // the query writes it.
+    index("brain_uploads_shared_idx")
+      .on(table.createdAt, table.id)
+      .where(sql.raw("readers <> 'me'")),
   ]
 );
 

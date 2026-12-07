@@ -737,10 +737,9 @@ export declare const more: readonly string[];
       { ...env, LOADER: noBuilds },
       files,
       "app-test"
-    ).then(
-      () => "served",
-      (error: unknown) => (error instanceof Error ? error.message : "")
-    );
+    )
+      .then(() => "served")
+      .catch((error: unknown) => (error instanceof Error ? error.message : ""));
     const rebuilt = await buildPages(env, files, "app-test");
     expect({
       kept,

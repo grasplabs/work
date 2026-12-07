@@ -52,7 +52,8 @@ import {
   scopeOf,
 } from "./idempotency.ts";
 import type { Repeat, Row, StoredAnswer } from "./idempotency.ts";
-import { requirePointedMailbox } from "./mailboxes.ts";
+import { mailboxOfCall, requirePointedMailbox } from "./mailboxes.ts";
+import type { CallMailbox } from "./mailboxes.ts";
 import { connectorAction } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
 import type {
@@ -246,6 +247,8 @@ export interface CallProgress extends Repeat, BuildRan {
   recovery?: RecoveryMode;
   /** Set once its connection is found: its connector, as the catalog names it. */
   provider?: string;
+  /** Set once its tool is found: the mailbox a mail tool's call named. */
+  mailbox?: CallMailbox;
 }
 
 type Input = Record<string, Json>;
@@ -1132,12 +1135,16 @@ export const carryOut = async (
 
   const { tool, recovery, release, takesFiles, open, openLookup } =
     await actionFor(env, connection, claims, call.action, progress);
+  // The mailbox a mail tool's call names, read once: what its event
+  // records, refused or not, and what a chat's agent is held to below.
+  const mailbox = mailboxOfCall(claims, connection, tool, input);
+  progress.mailbox = mailbox;
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
   requireAllowedEffect(claims, tool);
   checkResourceScope(resource, tool, input);
-  requirePointedMailbox(claims, connection, tool, input);
+  requirePointedMailbox(claims, mailbox);
   requirePointedResource(claims, connection, call.action, input);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {

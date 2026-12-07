@@ -38,7 +38,7 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 // - Approved code swapped under its approval: a version never changes
 //   once written, is never replaced by a second row of its ID or its
 //   number, is written only as proposed and, a client's, never deleted
-//   (migration 0055's triggers); its hash is connect's own, never core's,
+//   (migration 0056's triggers); its hash is connect's own, never core's,
 //   and its ID carries the hash's first digits.
 // - Code that changed between the admin reading it and approving: an
 //   approval names the version's number and its code's full hash, and
@@ -50,7 +50,7 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   only at that revision, which each of them moves on by one.
 // - A live pointer to anything but an approved version of its own
 //   connector, or one moved without an act: the pointer moves only by an
-//   approval or a withdrawal, in its transaction, and 0055's triggers
+//   approval or a withdrawal, in its transaction, and 0056's triggers
 //   refuse any other.
 // - A proposal posing as another connector, a suite's provider or a
 //   built-in: its ID is `cc_` and 32 hex digits, which no other
@@ -465,7 +465,7 @@ export const proposeConnectorVersion = async (
     // Counted before the insert, in its transaction: the number it takes.
     { from: oneRow, where: isNew, counted: { number: nextNumberOf(id) } },
     [
-      // Written once (0055's triggers refuse a second row of its ID, even
+      // Written once (0056's triggers refuse a second row of its ID, even
       // one that would be ignored): only with a new version, and only when
       // it isn't there yet.
       db.insert(clientConnectors).select(
@@ -617,7 +617,7 @@ export const approveConnectorVersion = async (
     // Both writes go by whether the approval was recorded: the first
     // changes what `approvable` reads.
     (approved) => [
-      // The status first: a live version is an approved one (0055's
+      // The status first: a live version is an approved one (0056's
       // triggers). Then the connector, by one revision.
       db
         .update(connectorVersions)
@@ -731,7 +731,7 @@ export const withdrawConnectorVersion = async (
     // Both writes go by whether the withdrawal was recorded.
     (withdrawn) => [
       // The connector first, by one revision, its pointer cleared if it
-      // is this version: a live version is an approved one (0055's
+      // is this version: a live version is an approved one (0056's
       // triggers). Then the status.
       db
         .update(clientConnectors)

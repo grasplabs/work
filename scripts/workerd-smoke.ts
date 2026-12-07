@@ -1,11 +1,15 @@
 /**
- * On-prem smoke run: bundles core as it ships, minified, checks the bundle
- * still does what it did (workerd-minified-checks.ts), and serves it on plain workerd
+ * On-prem smoke run, of a built release (`vp run release:build --out
+ * <dir>`, then `vp run smoke:workerd <dir>`): writes core as the release
+ * ships it, minified, checks the bundle still does what it did
+ * (workerd-minified-checks.ts), and serves it on plain workerd
  * (no Wrangler, no Miniflare), checks it answers, and waits for its built-in
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
- * service, and delivers signed raw mail to core's ingress, as the router
- * does in the cloud and a mail bridge on-prem. Connect, built as it ships,
+ * service, and an App's address of the install's own name, over the
+ * static files the release build left in apps/web/dist, and delivers
+ * signed raw mail to core's ingress, as the router does in the cloud and
+ * a mail bridge on-prem. Connect, as the release ships it,
  * runs beside core with an install's three networks (workerd-smoke-config
  * .ts), and the run waits for core's clock to reach it over core's
  * `CONNECT` binding: every task of core's clock run, those that call
@@ -14,7 +18,7 @@
  * Keeps the code on-prem ready: only platform APIs that also run on
  * workerd.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -28,6 +32,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -35,10 +41,10 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
+import { brotliDecompressSync } from "node:zlib";
 
 import { z } from "zod";
 
-import { bundleCore } from "../apps/core/bundle.ts";
 import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
 import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
@@ -50,6 +56,7 @@ import {
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
 import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
+import { verifyRelease, writeWorkerModules } from "./release/manifest-lib.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
 import { bundledModules, checkMinified } from "./workerd-minified-checks.ts";
@@ -59,6 +66,7 @@ import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import {
   connectWranglerConfig,
   coreWranglerConfig,
+  smokeAppsOrigin,
   smokeConfig,
   smokeInbox,
 } from "./workerd-smoke-config.ts";
@@ -87,22 +95,25 @@ const CLOCKS_TIMEOUT_MS = 60_000;
  * be complete.
  */
 const knownGaps: KnownGap[] = [];
-const core = path.dirname(coreWranglerConfig);
-const connect = path.dirname(connectWranglerConfig);
-const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
-// Connect's bundle, in a directory of its own beside core's.
-const connectOut = path.join(out, "connect");
+const [releaseDir] = process.argv.slice(2);
+if (releaseDir === undefined) {
+  throw new Error("Usage: node scripts/workerd-smoke.ts <release dir>");
+}
 
-// The same build and bundle core's release runs, so what's served below
-// is what ships. First: bundling core empties `out`.
-execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
-await bundleCore(out);
-// And connect's, which its release bundles with Wrangler's dry run.
-execFileSync("vp", ["run", "build"], { cwd: connect, stdio: "inherit" });
-execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", connectOut], {
-  cwd: connect,
-  stdio: "inherit",
-});
+// Core's and connect's modules as the release ships them, each checked
+// against its manifest, so what's served below is what ships. Checked
+// before anything is written, so a wrong directory leaves nothing behind.
+const built = await verifyRelease(releaseDir);
+const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
+// Connect's modules, in a directory of their own beside core's.
+const connectOut = path.join(out, "connect");
+// Durable Objects keep their SQLite databases on disk, as on-prem. Removed
+// with the rest of `out`.
+const storage = path.join(out, "storage");
+// And connect's, apart from core's: both have a class named `Clock`.
+const connectStorage = path.join(out, "connect-storage");
+// And the R2 service its objects' bodies, as files.
+const files = path.join(out, "files");
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -118,37 +129,6 @@ const freePort = async (): Promise<number> => {
   return address.port;
 };
 const PORT = await freePort();
-
-// Core's chunks, its Durable Object migrations, the Grasp skills and
-// oxc-parse.wasm are bundled next to index.js (`bundledModules`).
-const modules = [
-  `(name = "index.js", esModule = embed "index.js")`,
-  ...bundledModules(out),
-];
-await checkMinified(out);
-
-// The on-prem profile's D1 service, and core's and connect's D1 migrations
-// for it.
-writeD1Service(out, [
-  ...d1DatabasesOf(coreWranglerConfig),
-  ...d1DatabasesOf(connectWranglerConfig),
-]);
-// And its R2 service, and its assets service (over apps/web/dist, which
-// `vp run --filter @grasp-os/web build` fills and core's build adds the
-// compiler to).
-writeR2Service(out);
-writeAssetsService(out);
-
-// Durable Objects keep their SQLite databases on disk, as on-prem. Removed
-// with the rest of `out`.
-const storage = path.join(out, "storage");
-mkdirSync(storage);
-// And connect's, apart from core's: both have a class named `Clock`.
-const connectStorage = path.join(out, "connect-storage");
-mkdirSync(connectStorage);
-// And the R2 service its objects' bodies, as files.
-const files = path.join(out, "files");
-mkdirSync(files);
 
 /** A message to `to`, as Email Routing hands it over, sent now. */
 const rawMail = (to: string): RawMail => ({
@@ -262,13 +242,63 @@ const frontendServed = async (origin: string): Promise<void> => {
 };
 
 /**
- * A file of the kit, as a frame imports it through core and the on-prem
- * assets service: compressed as the release built it, under the length
- * of what it built, to a client that takes Brotli, and as it is to one
- * that doesn't, each decoding to the bytes its name is the hash of.
- * Node's `fetch` decodes Brotli.
+ * What core on `port` answers for `path` at `host`, one of the install's
+ * Apps' addresses, as an App's frame asks it (`Sec-Fetch-Site:
+ * same-origin`): its status, headers and the bytes it sent, as they came.
+ * Node's `fetch` takes no Host of the caller's, so it goes over `http`
+ * itself, to this machine, as the install's own DNS sends it there.
  */
-const kitServed = async (origin: string): Promise<void> => {
+const askedAt = async (
+  port: number,
+  host: string,
+  pathname: string,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; bytes: Buffer }> => {
+  const answered = Promise.withResolvers<{
+    status: number;
+    headers: IncomingHttpHeaders;
+    bytes: Buffer;
+  }>();
+  const asked = httpRequest(
+    {
+      host: "127.0.0.1",
+      port,
+      path: pathname,
+      headers: {
+        host,
+        [routerSecretHeader]: ROUTER_SECRET,
+        "sec-fetch-site": "same-origin",
+        ...headers,
+      },
+    },
+    (answer) => {
+      const chunks: Buffer[] = [];
+      answer.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      answer.on("end", () => {
+        answered.resolve({
+          status: answer.statusCode ?? 0,
+          headers: answer.headers,
+          bytes: Buffer.concat(chunks),
+        });
+      });
+      answer.on("error", answered.reject);
+    }
+  );
+  asked.on("error", answered.reject);
+  asked.end();
+  return await answered.promise;
+};
+
+/**
+ * A file of the kit, as a frame imports it through core and the on-prem
+ * assets service, at an App's address of the install: compressed as the
+ * release built it, under the length of what it built, to a client that
+ * takes Brotli, and as it is to one that doesn't, each decoding to the
+ * bytes its name is the hash of.
+ */
+const kitServed = async (port: number): Promise<void> => {
   const version = /"(?<version>[0-9a-f]+)"/u.exec(
     readFileSync(
       path.join(import.meta.dirname, "../packages/compiler/dist/version.js"),
@@ -292,30 +322,33 @@ const kitServed = async (origin: string): Promise<void> => {
   const twinBytes = statSync(
     path.join(release, brotliTwinPath(kitFilePath(file)))
   ).size;
+  const { host } = new URL(smokeAppsOrigin.replace("*", "check"));
   for (const accept of ["gzip, deflate, br", "gzip, deflate"]) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other
-    const response = await fetch(new URL(`${pageKitPath}/${file}.js`, origin), {
-      headers: {
-        [routerSecretHeader]: ROUTER_SECRET,
-        "accept-encoding": accept,
-      },
+    const response = await askedAt(port, host, `${pageKitPath}/${file}.js`, {
+      "accept-encoding": accept,
     });
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    const bytes = Buffer.from(await response.arrayBuffer());
-    const encoding = response.headers.get("content-encoding");
-    const length = Number(response.headers.get("content-length"));
+    const encoding = response.headers["content-encoding"] ?? null;
+    const bytes =
+      encoding === "br" ? brotliDecompressSync(response.bytes) : response.bytes;
+    const length = Number(response.headers["content-length"]);
     const served = {
       named: createHash("sha256").update(bytes).digest("hex") === file,
       encoding,
       length:
-        encoding === "br" ? length === twinBytes : length === bytes.length,
+        encoding === "br"
+          ? length === twinBytes
+          : length === response.bytes.length,
     };
     const expected = {
       named: true,
       encoding: accept.includes("br") ? "br" : null,
       length: true,
     };
-    if (!response.ok || JSON.stringify(served) !== JSON.stringify(expected)) {
+    if (
+      response.status !== 200 ||
+      JSON.stringify(served) !== JSON.stringify(expected)
+    ) {
       throw new Error(
         `the kit's file ${file} for ${accept}: core answered ${String(response.status)} ${JSON.stringify(served)}`
       );
@@ -405,6 +438,30 @@ const clocksRan = async (signal: AbortSignal): Promise<void> => {
 let sandbox: SandboxSupervisor | undefined;
 let server: ChildProcess | undefined;
 try {
+  writeWorkerModules(built, "core", out);
+  writeWorkerModules(built, "connect", connectOut);
+  // Core's chunks, its Durable Object migrations, the Grasp skills and
+  // oxc-parse.wasm are bundled next to index.js (`bundledModules`).
+  const modules = [
+    `(name = "index.js", esModule = embed "index.js")`,
+    ...bundledModules(out),
+  ];
+  await checkMinified(out);
+  // The on-prem profile's D1 service, and core's and connect's D1
+  // migrations for it.
+  writeD1Service(out, [
+    ...d1DatabasesOf(coreWranglerConfig),
+    ...d1DatabasesOf(connectWranglerConfig),
+  ]);
+  // And its R2 service, and its assets service (over apps/web/dist, which
+  // the release build fills with the frontend and core's build adds the
+  // compiler to).
+  writeR2Service(out);
+  writeAssetsService(out);
+  for (const dir of [storage, connectStorage, files]) {
+    mkdirSync(dir);
+  }
+
   // The sandbox supervisor core's SANDBOX_HOST reaches, with its pool of
   // workerd processes, as on-prem runs it beside core.
   sandbox = await startSandboxSupervisor({ workerd: nativeWorkerd });
@@ -473,7 +530,7 @@ try {
     console.warn(`known on-prem gap: ${why}`);
   }
   await frontendServed(`http://127.0.0.1:${PORT}`);
-  await kitServed(`http://127.0.0.1:${PORT}`);
+  await kitServed(PORT);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
   await checkedOnWorkerd(
     coreProcess,
@@ -485,8 +542,8 @@ try {
   );
   console.info(
     excused.length === 0
-      ? "core runs on workerd, its built-in content installed, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
-      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+      ? "core runs on workerd, its built-in content installed, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
   );
 } finally {
   server?.kill();

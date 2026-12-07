@@ -6,9 +6,8 @@ import { test } from "./csp.ts";
 import { peopleIn } from "./people.ts";
 
 // Settings in a real browser: what a page reads when the tab's connection
-// to core drops, and a scene drawn behind Chat's start. Each section's
-// page is the web's component tests (apps/web/src/settings), and what
-// core keeps of it core's.
+// to core drops. Each section's page is the web's component tests
+// (apps/web/src/settings), and what core keeps of it core's.
 
 /** A section of the page, by its heading. */
 const sectionOf = (page: Page, name: string) =>
@@ -64,21 +63,4 @@ test("what a page reads when the tab's connection to core drops is read again on
   expect(nameSaved.made()).toBe(1);
   await page.reload();
   await expect(name).toHaveValue(renamed);
-});
-
-test("someone chooses a scene in Appearance, and Chat draws it behind its start", async ({
-  pageOf,
-}) => {
-  const { admin } = peopleIn("settings");
-  const page = await pageOf(admin);
-  await page.goto("/settings/appearance");
-  // Chosen by sight: the tile's radio, in a row that scrolls sideways.
-  await page.getByRole("radio", { name: "Cliffs" }).check({ force: true });
-  await page.goto("/");
-  const canvas = page.locator(
-    '[data-slot="backdrop"][data-backdrop="cliffs"] [data-slot="backdrop-canvas"]'
-  );
-  await expect
-    .poll(async () => Number((await canvas.getAttribute("data-drawn")) ?? "0"))
-    .toBeGreaterThan(1);
 });

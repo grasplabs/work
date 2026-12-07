@@ -330,7 +330,7 @@ const companyPaths = async (): Promise<string[]> => {
 
 /**
  * Replaces what is kept of version `version` with `change`, as no
- * statement of connect's can (migration 0055's triggers): the trigger
+ * statement of connect's can (migration 0056's triggers): the trigger
  * dropped, the row changed, the trigger made again.
  */
 const changeKept = async (

@@ -19,7 +19,7 @@ import { boundedBytes } from "../request-body.ts";
 import { transcriptionModel } from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import { heardBudgets } from "./transcription.ts";
 
 // `POST /api/interview/hear` (`@grasp-os/shared/interview-hear`): a
@@ -180,7 +180,7 @@ const writtenDown = async (
     log.warn("hear.failed", { requestId });
     return undefined;
   }
-  let body: unknown = undefined;
+  let body: unknown;
   try {
     body = answer.ok ? await answer.json() : undefined;
   } catch {

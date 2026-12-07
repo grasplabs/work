@@ -20,6 +20,8 @@ import {
   oauthFlows,
   pendingActions,
 } from "./db/schema.ts";
+import { eraseIndexOf } from "./declared-syncs.ts";
+import { mayHoldIndex } from "./events.ts";
 import { disconnectPersonal } from "./oauth.ts";
 import { revokeOwedOf } from "./revocations.ts";
 
@@ -46,12 +48,22 @@ import { revokeOwedOf } from "./revocations.ts";
 // mark in the statement that writes, so nothing lands after the batch
 // below emptied what was theirs.
 //
+// Then the index of each sync source of their connections (sync-index.ts),
+// erased for good: the record IDs, hashes and checkpoints of what their
+// accounts held. Each is erased before its source's row goes, which lists
+// it until then: one that fails throws, with nothing below done, and
+// core's clock asks again, so their erasure completes only once no index
+// of theirs is left. A read of theirs still in flight writes nothing
+// after it: its index refuses its source, and their mark refuses its
+// events.
+//
 // Then, in one batch, everything of theirs left in connect: who their
 // accounts were at each provider, on their disconnected connections only,
 // what the calls made through those connections returned and changed,
-// and any flow or held action of theirs, recorded every time. Should one
-// of their connections be live again after it (a flow finishing as this
-// ran), this refuses, and the next try stops it. Their connections' rows
+// and any flow or held action of theirs, recorded every time it runs to
+// the end, with how many indexes it erased. Should one of their
+// connections be live again after it (a flow finishing as this ran), this
+// refuses, and the next try stops it. Their connections' rows
 // stay, empty of them, as the IDs the audit log and the company's records
 // name. Calls made for them through the company's shared connections are
 // the company's (Nick's D3), and stay.
@@ -149,6 +161,23 @@ export const erasePersonal = async (
   // each made at Composio is deleted there by the clock.
   await dropToolkitFlowsOf(env, [ownerUserId]);
   const db = drizzle(env.DB);
+  // Their sources that may have a sync index: no source of theirs starts
+  // once their erasure began (events.ts), so these are all there are.
+  const sources = await db
+    .select()
+    .from(eventSources)
+    .where(
+      sql`${eventSources.connectionId} IN (
+        SELECT ${connections.id} FROM ${connections}
+        WHERE ${theirConnections(ownerUserId)}
+      )`
+    );
+  const indexed = sources.filter((source) => mayHoldIndex(source.type));
+  await Promise.all(
+    indexed.map(async (source) => {
+      await eraseIndexOf(env, source);
+    })
+  );
   const [owned] = await db
     .select({ count: sql<number>`count(*)` })
     .from(connections)
@@ -170,7 +199,11 @@ export const erasePersonal = async (
         actor: { type: "system" },
         action: "connection.person_erased",
         target: { type: "person", id: ownerUserId },
-        detail: { ownerUserId, connections: count },
+        detail: {
+          ownerUserId,
+          connections: count,
+          syncIndexes: indexed.length,
+        },
       },
     ],
     [

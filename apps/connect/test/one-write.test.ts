@@ -365,7 +365,7 @@ describe("a native connector's call", () => {
     });
   });
 
-  it.each([400, 404])(
+  it.each([400, 404, 503])(
     "is of unknown outcome when its vendor carried out its write and answered %i, and it says it did nothing: a repeat under its key writes nothing",
     async (status) => {
       const send = await sendWith("items.send-said-undone");
@@ -779,10 +779,9 @@ describe("the egress handler, for one run of a connector", () => {
 
   it("opens a run once: opening it again is refused", async () => {
     const props = await itemsRun();
-    const reopened = await openRun(env, props.run, props.expiresAt + 1).then(
-      () => "opened",
-      () => "refused"
-    );
+    const reopened = await openRun(env, props.run, props.expiresAt + 1)
+      .then(() => "opened")
+      .catch(() => "refused");
     expect(reopened).toBe("refused");
   });
 

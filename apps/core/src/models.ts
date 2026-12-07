@@ -662,7 +662,7 @@ const parseOutput = <Output>(
   schema: z.ZodType<Output>
 ): { ok: true; output: Output } | { ok: false; problem: string } => {
   const trimmed = text.trim();
-  let value: unknown = undefined;
+  let value: unknown;
   try {
     value = JSON.parse(jsonFencePattern.exec(trimmed)?.groups?.body ?? trimmed);
   } catch {
@@ -918,7 +918,7 @@ const maxRefusalChars = 64 * 1024;
 /** What the log keeps of a refusal's body (`ProviderRefusal`). */
 const refusalOf = (text: string): ProviderRefusal => {
   const body = text.slice(0, maxRefusalChars);
-  let parsed: Record<string, unknown> | undefined = undefined;
+  let parsed: Record<string, unknown> | undefined;
   try {
     const value: unknown = JSON.parse(body);
     parsed = isRecord(value) ? value : undefined;
@@ -1233,7 +1233,7 @@ const providerErrorType = (text: string): string | undefined => {
   if (start === -1) {
     return undefined;
   }
-  let body: unknown = undefined;
+  let body: unknown;
   try {
     body = JSON.parse(text.slice(start));
   } catch {
@@ -2748,7 +2748,7 @@ const relayEvents = async (
   limit: Deadline
 ): Promise<Route | undefined> => {
   // The answer as far as it came, as the adapter's last event had it.
-  let partial: AssistantMessage | undefined = undefined;
+  let partial: AssistantMessage | undefined;
   for await (const event of events) {
     if (event.type === "error") {
       const sent: Sent = { answer: event.error, ...response };
@@ -2887,7 +2887,7 @@ const relay = async (
     });
     return;
   }
-  let route: Route | undefined = undefined;
+  let route: Route | undefined;
   try {
     route = {
       ...(await admit(env, session, via)),
@@ -3270,7 +3270,7 @@ const sendSpeechOnce = async (
     return "done";
   }
   const id = crypto.randomUUID();
-  let answered: Response | undefined = undefined;
+  let answered: Response | undefined;
   try {
     answered = await route.send(id, limit);
   } catch {
@@ -3943,7 +3943,7 @@ const openConversation = async (
   }
   const way = platformWay(ref.provider, target.platform, "conversation");
   const id = crypto.randomUUID();
-  let answered: Response | undefined = undefined;
+  let answered: Response | undefined;
   try {
     answered = await connectRequest(
       env,

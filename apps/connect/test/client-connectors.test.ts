@@ -1556,8 +1556,8 @@ describe("a client connector's versions", () => {
         await env.DB.prepare(statement)
           .bind(...values)
           .run()
-          .then(
-            () => `changed: ${statement}`,
+          .then(() => `changed: ${statement}`)
+          .catch(
             (error: unknown) =>
               error instanceof Error &&
               /connector versions never change|client connectors are kept|a live version is|a client version is written as proposed|CHECK constraint failed/u.test(

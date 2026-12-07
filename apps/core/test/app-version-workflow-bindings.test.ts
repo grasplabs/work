@@ -21,7 +21,7 @@ import {
 } from "./json-workflow-apps.ts";
 import { failure } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // A workflow bound from an App's draft (`bindWorkflow`) is recorded with
 // the App version the draft becomes, and bound as that version is made
@@ -50,7 +50,7 @@ const declaredWorkflow = async (
 ): Promise<string> => {
   const api = owner.api.workflowResources;
   const flow = await api.create(`bound-${unique()}`);
-  await publishOverRpc(owner.api, flow.id, jobWaitingOf(events));
+  await publishAs(owner, flow.id, jobWaitingOf(events));
   for (const builder of builders) {
     // oxlint-disable-next-line no-await-in-loop -- one share at a time
     await api.members.add(flow.id, {
@@ -317,8 +317,8 @@ describe(
       const live = await rebound(builder, app, then);
       // Bound by no App now, the first workflow goes live waiting for
       // another event in place of the one version 1 declares.
-      await publishOverRpc(
-        builder.api,
+      await publishAs(
+        builder,
         first,
         jobWaitingOf(events, { task: "awaitJob" })
       );

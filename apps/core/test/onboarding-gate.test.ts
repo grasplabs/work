@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { signInConfig } from "../src/auth/config.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { gateView, mayComeIn, memberMayBeIn } from "../src/onboarding/gate.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -488,6 +488,13 @@ const openings = (events: AuditEvent[]) =>
     .filter(({ action }) => action === "onboarding.gate.opened")
     .map(({ actor, detail }) => [actor.type, detail.reason]);
 
+/** The configured admin, on a connection of their own. */
+const asAdmin = async () => {
+  const session = await signedIn(idp, "microsoft", configuredAdmin());
+  const { core } = await openRpc(session);
+  return await core.authenticate();
+};
+
 // How a company's Grasp opens by its flow (`openAsFlowSays`). The ways it
 // can go wrong, tried here:
 //
@@ -508,13 +515,6 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     await adminCommands().setFlow(null);
     await reopen();
   });
-
-  /** The configured admin, on a connection of their own. */
-  const asAdmin = async () => {
-    const session = await signedIn(idp, "microsoft", configuredAdmin());
-    const { core } = await openRpc(session);
-    return await core.authenticate();
-  };
 
   it("opens once its admin finished the last screen of an onboarding that interviews nobody, and not a screen sooner", async () => {
     const commands = adminCommands();

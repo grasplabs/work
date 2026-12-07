@@ -257,7 +257,7 @@ export const connections = sqliteTable(
  * that module in an isolate of its own that reaches nothing, never one it
  * was handed. `id` names the build as `releaseNamed` names a release's:
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
- * Never changed once written: migration 0055's triggers refuse an update
+ * Never changed once written: migration 0056's triggers refuse an update
  * of its code, manifest, hash, connector or number, a second row of its ID
  * or of a client version's number (an `INSERT OR REPLACE` too), a client
  * version written as anything but proposed, and deleting a client's
@@ -347,7 +347,7 @@ export const connectorVersions = sqliteTable(
  * A connector a client builds in Grasp (GRA-1378), by the ID core made
  * for its draft (`clientConnectorIdSchema`), written as its first version
  * is proposed. Its title is its versions' manifests', never kept here; who
- * made it and when are its first version's. Migration 0055's triggers
+ * made it and when are its first version's. Migration 0056's triggers
  * write it once, with no live version at revision 0 (no second row of its
  * ID, an `INSERT OR REPLACE` too), never change its ID or delete it, and
  * move its live pointer only as its revision moves, by one: by an
@@ -362,7 +362,7 @@ export const clientConnectors = sqliteTable("client_connectors", {
    * The version an admin approved last, which its connections run
    * (src/connector-lookup.ts); none until one is approved, and none again
    * once the live one is withdrawn. Only ever an approved version of this
-   * connector: migration 0055's triggers refuse a pointer to any other,
+   * connector: migration 0056's triggers refuse a pointer to any other,
    * and a status other than approved for the version it points to.
    */
   liveVersion: text("live_version").references(() => connectorVersions.id),
@@ -487,7 +487,9 @@ export const suiteBlockedTools = sqliteTable(
  * (only for a tool that only reads) or `write` (held for its person as a
  * change). One row per connection and tool, set by an admin for a shared
  * connection and by its owner for a personal one (src/tool-choices.ts). A
- * tool with no row is refused, as one set to `never` is. Composio's own
+ * tool with no row is refused, as one set to `never` is. A connector's
+ * tool's row goes with the first read of its list kept that doesn't hold
+ * it (src/mcp-connectors.ts `currentList`). Composio's own
  * choices stay in `connections.tools` until GRA-2329 deletes them.
  */
 export const connectionToolChoices = sqliteTable(
@@ -1065,8 +1067,14 @@ export const callChanges = sqliteTable(
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
  * first read sets it. Reading is due at `poll_at`; `failures` counts reads
- * that failed in a row, each waiting longer. `read_at` is when the last
- * read that reached the end of what the provider had began (one that
+ * that failed in a row, each waiting longer, back to none with each read
+ * kept. `failing_told_at` is when the audit log was told the source is
+ * failing (`connection.events.failed` or `refused`, at `failedLimit`
+ * failures in a row), until the stretch of failing ends: a read kept, or
+ * for a sync's source, a page kept that ends a listing or isn't one of
+ * its (src/events.ts `toldKept`), so a listing read again from the start
+ * up to a page that keeps failing tells it once. `read_at` is when the
+ * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
  * it last lost its place, until the listing it then reads from the start
@@ -1092,6 +1100,7 @@ export const eventSources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
+    failingToldAt: timestamp("failing_told_at"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

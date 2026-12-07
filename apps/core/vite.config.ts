@@ -66,6 +66,7 @@ export const pageTests = [
   "test/migration-run.test.ts",
   "test/app-functions.test.ts",
   "test/app-packages.test.ts",
+  "test/app-packages-bundling.test.ts",
   "test/app-invocation-isolation.test.ts",
   "test/release-retention.test.ts",
   "test/release-controls.test.ts",
@@ -92,6 +93,7 @@ export const pageTests = [
   "test/agent-builds*.test.ts",
   "test/app-chat-build.test.ts",
   "test/app-preview.test.ts",
+  "test/app-preview-rebuilds.test.ts",
   "test/workflow-ai-steps.test.ts",
   "test/decisions.test.ts",
   "test/decision-confirmations.test.ts",
@@ -147,6 +149,8 @@ export const coreProject = (
 ) =>
   defineProject({
     test: {
+      // No module cache on disk: the root vite.config.ts says why.
+      fsModuleCache: false,
       // Writes the assets the tests serve and bundles connect, once per run,
       // so each project also runs on its own.
       globalSetup: [

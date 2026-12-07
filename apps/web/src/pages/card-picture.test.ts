@@ -59,7 +59,11 @@ const coreWith = (
                 app: stuck,
                 version: 2,
                 artifact: "build",
-                frameToken: "token",
+                frame: {
+                  address: "https://app.example",
+                  code: "code",
+                  key: "key",
+                },
               };
         },
         pictureSamples: async () => await Promise.resolve({}),

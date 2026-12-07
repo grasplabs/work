@@ -164,6 +164,10 @@ const holding = async () => {
   const page = await pageAsking(bound.builder, bound.app, bound.reference);
   const runId = await page.start();
   await sleeping(runId, "hold:task");
+  // The engine says the sleep began a moment before the run reads as
+  // waiting: a control sent in between finds it running, and only pauses
+  // it at its next boundary.
+  await until(async () => (await liveStatus(runId)) === "waiting");
   return { ...bound, page, runId };
 };
 

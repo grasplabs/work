@@ -2,7 +2,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowTitleMaxLength } from "@grasp-os/shared/workflow-resources";
 import type {
   SteeredWrite,
-  WorkflowDraft,
   WorkflowParams,
   WorkflowResource,
   WorkflowResourceVersion,
@@ -43,7 +42,6 @@ import {
   ProcessPicker,
   processCovers,
 } from "./business-process.tsx";
-import { DefinitionEditor } from "./definition-editor.tsx";
 import { DeleteWorkflow } from "./delete-workflow.tsx";
 import { FilesAndApps } from "./files-and-apps.tsx";
 import { KeptState } from "./kept-state.tsx";
@@ -60,8 +58,7 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 // what it serves and whose it is (General), whom it is shared with and as
 // what (Sharing), what starts it on its own (Triggers), the files its runs
 // wrote and the apps and Brain it works in (Files and apps), its
-// parameters and what it keeps between runs (Parameters), the JSON behind
-// its Flow, for its builders (Definition), and its changes and published
+// parameters and what it keeps between runs (Parameters), and its changes and published
 // versions, as an App's History has them (drafts/draft-history.tsx). Each
 // section is an address of its own (`?section=`).
 
@@ -84,10 +81,6 @@ const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> = {
   }),
   parameters: msg({
     message: "Parameters",
-    context: "a workflow's settings section",
-  }),
-  definition: msg({
-    message: "Definition",
     context: "a workflow's settings section",
   }),
   history: msg({
@@ -276,12 +269,6 @@ const FactRow = ({
 /** What the workflow's page read, and what changes it, as its sections need. */
 interface WorkflowRead {
   resource: WorkflowResource;
-  /** Its draft, for its builders alone. */
-  draft: Loaded<WorkflowDraft> | undefined;
-  /** The draft the page goes by: its editor's last save, or the page's read. */
-  latest: WorkflowDraft | undefined;
-  /** Takes what a save of the draft left. */
-  onDraft: (next: WorkflowDraft) => void;
   /** When its draft was last saved, for its builders. */
   savedAt: string | null;
   versions: Loaded<WorkflowResourceVersion[]>;
@@ -437,19 +424,6 @@ const SectionBody = ({
       </>
     );
   }
-  if (section === "definition" && read.draft !== undefined) {
-    return read.draft.state === "ready" ? (
-      <DefinitionEditor
-        loaded={read.latest ?? read.draft.data}
-        onDraft={(next) => {
-          read.onDraft(next);
-        }}
-        workflow={resource.id}
-      />
-    ) : (
-      <NotLoadedState page={read.draft} />
-    );
-  }
   if (section === "history") {
     return (
       <>
@@ -501,8 +475,8 @@ const SectionLink = ({
 
 /**
  * A workflow's settings: the sections the reader sees as a list, and the
- * one open (`section`, or General) beside it. Sharing and Definition are
- * its builders' alone, who read its draft.
+ * one open (`section`, or General) beside it. Sharing is its builders'
+ * alone.
  */
 export const WorkflowSettings = ({
   section: asked,
@@ -513,8 +487,7 @@ export const WorkflowSettings = ({
 }) => {
   const { t, i18n } = useLingui();
   const sections = workflowSettingsSections.filter(
-    (each) =>
-      (each !== "definition" && each !== "sharing") || read.draft !== undefined
+    (each) => each !== "sharing" || read.resource.role === "builder"
   );
   const section =
     asked === undefined || !sections.includes(asked) ? "general" : asked;

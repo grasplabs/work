@@ -187,6 +187,13 @@ const quietly = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+const holdUntil = async (expiresAt: Date) => {
+  await db
+    .insert(leases)
+    .values({ id: "releases", holder: "another run", expiresAt })
+    .onConflictDoUpdate({ target: leases.id, set: { expiresAt } });
+};
+
 describe("what starts an import", () => {
   it("runs the rollout pass every minute, and provisioning on the fifth minute only", async () => {
     const clientId = await stoppedForAPerson();
@@ -209,12 +216,6 @@ describe("what starts an import", () => {
 
   it("imports nothing while another run holds the import, and takes over a hold that expired", async () => {
     const release = await publishRelease({ notes: "feat(core): held" });
-    const holdUntil = async (expiresAt: Date) => {
-      await db
-        .insert(leases)
-        .values({ id: "releases", holder: "another run", expiresAt })
-        .onConflictDoUpdate({ target: leases.id, set: { expiresAt } });
-    };
 
     await holdUntil(new Date(Date.now() + 60_000));
     const clientId = await stoppedForAPerson();

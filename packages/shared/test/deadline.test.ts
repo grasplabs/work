@@ -7,7 +7,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { idleDeadline, withinTime } from "../src/deadline.ts";
+import { deadline, idleDeadline, withinTime } from "../src/deadline.ts";
 
 /** What a race ends with: its value, or what it was rejected with. */
 const outcomeOf = async <T>(race: Promise<T>) => {
@@ -61,6 +61,60 @@ describe("racing work against a deadline", () => {
     await expect(race).resolves.toStrictEqual({
       error: ["Error", "erased"],
     });
+  });
+});
+
+describe("a deadline inside another's", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // A caller's own deadline (the Brain's item time) inside which a callee
+  // sets its own, longer one (the model gateway's): the callee tells time
+  // running out from a cancel by the reason its caller's signal gives.
+  it("says time ran out when the outer one's time is up first", async () => {
+    const outer = deadline(1000);
+    const inner = deadline(5000, outer.signal);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const reason: unknown = inner.signal.reason;
+    const stopped = inner.stopped();
+    inner.clear();
+    outer.clear();
+
+    expect({
+      stopped,
+      reason: reason instanceof DOMException ? reason.name : reason,
+    }).toStrictEqual({ stopped: "timeout", reason: "TimeoutError" });
+  });
+
+  it("says a cancel is a cancel when the outer one is cancelled", () => {
+    const caller = new AbortController();
+    const outer = deadline(1000, caller.signal);
+    const inner = deadline(5000, outer.signal);
+
+    caller.abort();
+    const stopped = { outer: outer.stopped(), inner: inner.stopped() };
+    inner.clear();
+    outer.clear();
+
+    expect(stopped).toStrictEqual({ outer: "cancelled", inner: "cancelled" });
+  });
+
+  it("says time ran out when the outer one went quiet too long", async () => {
+    const outer = idleDeadline(1000, 60_000);
+    const inner = deadline(5000, outer.signal);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const stopped = inner.stopped();
+    inner.clear();
+    outer.clear();
+
+    expect(stopped).toBe("timeout");
   });
 });
 

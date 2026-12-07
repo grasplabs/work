@@ -172,6 +172,83 @@ const hiddenByErasure = async (person: string): Promise<void> => {
   }
 };
 
+/** A drawn add whose memory about a customer, relating it to the person of `email`, replaces one there: what is current after. */
+const after = async (email: string) => {
+  const at = setUp();
+  const old = await add(at, requirement("old", at.writer));
+  const source = `test:${crypto.randomUUID()}`;
+  await shared().addSource({
+    source,
+    change: crypto.randomUUID(),
+    text: "drawn",
+    access: at.access,
+  });
+  await shared().addMemories({
+    change: crypto.randomUUID(),
+    access: at.access,
+    entities: [
+      { key: "c", kind: "customer", id: old.entity },
+      {
+        key: "p",
+        kind: "person",
+        identifiers: [{ type: "email", value: email }],
+      },
+    ],
+    memories: [
+      {
+        about: "c",
+        attribute: "contact",
+        object: "p",
+        type: "fact",
+        statement: "Their contact",
+        speaker: { kind: "system" },
+        basis: { kind: "writer", writer: at.writer },
+        replaces: [old.memory],
+      },
+    ],
+    extracted: { source, version: 1 },
+    reader: at.reader,
+  });
+  return await currentOf(old.entity, at.reader);
+};
+
+/** An add drawn from a source, with a writer's memory about the person of `email` replacing nothing there is. */
+const refusedReplacement = async (email: string) => {
+  const at = setUp();
+  const source = `test:${crypto.randomUUID()}`;
+  await shared().addSource({
+    source,
+    change: crypto.randomUUID(),
+    text: "drawn",
+    access: at.access,
+  });
+  return await shared()
+    .addMemories({
+      change: crypto.randomUUID(),
+      access: at.access,
+      entities: [
+        {
+          key: "c",
+          kind: "person",
+          identifiers: [{ type: "email", value: email }],
+        },
+      ],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Leads sales",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: at.writer },
+          replaces: [crypto.randomUUID()],
+        },
+      ],
+      extracted: { source, version: 1 },
+    })
+    .then(() => "added")
+    .catch((error: unknown) => (error instanceof Error ? error.message : ""));
+};
+
 describe("a memory that replaces earlier ones of its writer", () => {
   /** The shared store before any test of this file added to it: empty. */
   let empty: Copy = { tables: [], others: [] };
@@ -276,13 +353,13 @@ describe("a memory that replaces earlier ones of its writer", () => {
           change,
           ...(reader === undefined ? {} : { reader }),
         }
-      ).then(
-        () => "added",
-        (error: unknown) =>
+      )
+        .then(() => "added")
+        .catch((error: unknown) =>
           error instanceof Error && refusal.test(error.message)
             ? "refused"
             : String(error)
-      );
+        );
       // Nothing of it was kept, its change included: the change is free.
       // oxlint-disable-next-line no-await-in-loop -- one add after another
       await add(at, requirement(`retried ${name}`, at.writer), {
@@ -304,44 +381,6 @@ describe("a memory that replaces earlier ones of its writer", () => {
   });
 
   it("refuses a replacement it may not make with the same answer whether or not an erasure would leave its memory out", async () => {
-    /** An add drawn from a source, with a writer's memory about the person of `email` replacing nothing there is. */
-    const asked = async (email: string) => {
-      const at = setUp();
-      const source = `test:${crypto.randomUUID()}`;
-      await shared().addSource({
-        source,
-        change: crypto.randomUUID(),
-        text: "drawn",
-        access: at.access,
-      });
-      return await shared()
-        .addMemories({
-          change: crypto.randomUUID(),
-          access: at.access,
-          entities: [
-            {
-              key: "c",
-              kind: "person",
-              identifiers: [{ type: "email", value: email }],
-            },
-          ],
-          memories: [
-            {
-              about: "c",
-              type: "fact",
-              statement: "Leads sales",
-              speaker: { kind: "system" },
-              basis: { kind: "writer", writer: at.writer },
-              replaces: [crypto.randomUUID()],
-            },
-          ],
-          extracted: { source, version: 1 },
-        })
-        .then(
-          () => "added",
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
-    };
     const kept = `kept-${unique("p")}@example.test`;
     const erased = `erased-${unique("p")}@example.test`;
     await shared().erasePersonShared({
@@ -349,7 +388,10 @@ describe("a memory that replaces earlier ones of its writer", () => {
       identifiers: [{ type: "email", value: erased }],
       reason: "person_erased",
     });
-    const answers = { kept: await asked(kept), erased: await asked(erased) };
+    const answers = {
+      kept: await refusedReplacement(kept),
+      erased: await refusedReplacement(erased),
+    };
 
     expect({
       same: answers.kept === answers.erased,
@@ -409,10 +451,11 @@ describe("a memory that replaces earlier ones of its writer", () => {
           speaker: { kind: "internal", person },
         },
         { entity: old.entity, reader: at.reader }
-      ).then(
-        () => "added",
-        (error: unknown) => (error instanceof Error ? error.message : "")
-      );
+      )
+        .then(() => "added")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : ""
+        );
     const answers = {
       kept: await asked(unique("person")),
       erased: await asked(erased),
@@ -425,45 +468,6 @@ describe("a memory that replaces earlier ones of its writer", () => {
   });
 
   it("writes no replacement of a memory an erasure leaves out of the add, and ends nothing", async () => {
-    /** A drawn add whose memory about a customer, relating it to the person of `email`, replaces one there: what is current after. */
-    const after = async (email: string) => {
-      const at = setUp();
-      const old = await add(at, requirement("old", at.writer));
-      const source = `test:${crypto.randomUUID()}`;
-      await shared().addSource({
-        source,
-        change: crypto.randomUUID(),
-        text: "drawn",
-        access: at.access,
-      });
-      await shared().addMemories({
-        change: crypto.randomUUID(),
-        access: at.access,
-        entities: [
-          { key: "c", kind: "customer", id: old.entity },
-          {
-            key: "p",
-            kind: "person",
-            identifiers: [{ type: "email", value: email }],
-          },
-        ],
-        memories: [
-          {
-            about: "c",
-            attribute: "contact",
-            object: "p",
-            type: "fact",
-            statement: "Their contact",
-            speaker: { kind: "system" },
-            basis: { kind: "writer", writer: at.writer },
-            replaces: [old.memory],
-          },
-        ],
-        extracted: { source, version: 1 },
-        reader: at.reader,
-      });
-      return await currentOf(old.entity, at.reader);
-    };
     const erased = `erased-${unique("p")}@example.test`;
     await shared().erasePersonShared({
       person: unique("person"),

@@ -390,8 +390,15 @@
     {
       "idx": 55,
       "version": "6",
-      "when": 1796393132085,
-      "tag": "0055_client_connector_versions",
+      "when": 1796619550112,
+      "tag": "0055_event_sources_failing_told_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1796631315300,
+      "tag": "0056_client_connector_versions",
       "breakpoints": true
     }
   ]

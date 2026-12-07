@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { auditOutbox } from "./db/schema.ts";
 import { effectKeyHashOf, scopeOf } from "./idempotency.ts";
+import type { CallMailbox } from "./mailboxes.ts";
 
 /**
  * Records events: stored in the outbox, in one batch with `alongside` (the
@@ -154,29 +155,46 @@ export const recordEventsIf = async (
 };
 
 /**
- * Makes `writes`, then records one event only if a row of `from` matches
- * `where`, its `counted` read after them, all in one transaction: for a
- * change whose event says what the writes did (how many rows they took),
- * which only after them is known. Whether it was recorded, and each
- * write's result (the rows a `returning` write gave back).
+ * Makes `writes` and records one event only if a row of `from` matches
+ * `where`, all in one transaction. Its condition and `counted` are read
+ * after the writes, for a change whose event says what they did (how
+ * many rows they took), which only after them is known; or before them
+ * (`read: "before"`), for a change whose caller needs to know what its
+ * writes did whether or not the event was recorded. Whether it was
+ * recorded, and each write's result (the rows a `returning` write gave
+ * back).
  */
-export const recordEventAfter = async (
+export const recordEventWith = async (
   env: Env,
   writes: readonly [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
   entry: AuditEntry,
-  { from, where, counted }: Pick<GuardedChange, "from" | "where" | "counted">
+  {
+    from,
+    where,
+    counted,
+    read = "after",
+  }: Pick<GuardedChange, "from" | "where" | "counted"> & {
+    read?: "before" | "after";
+  }
 ): Promise<{ recorded: boolean; written: unknown[] }> => {
   const db = drizzle(env.DB);
+  const event = guardedEvent(db, createAuditEvent(entry, "connect"), {
+    from,
+    where,
+    counted,
+  });
+  if (read === "before") {
+    const [inserted, ...written]: unknown[] = await db.batch([
+      event,
+      ...writes,
+    ]);
+    return {
+      recorded: Array.isArray(inserted) && inserted.length > 0,
+      written,
+    };
+  }
   const [first, ...rest] = writes;
-  const results: unknown[] = await db.batch([
-    first,
-    ...rest,
-    guardedEvent(db, createAuditEvent(entry, "connect"), {
-      from,
-      where,
-      counted,
-    }),
-  ]);
+  const results: unknown[] = await db.batch([first, ...rest, event]);
   const inserted = results.at(-1);
   return {
     recorded: Array.isArray(inserted) && inserted.length > 0,
@@ -253,6 +271,12 @@ export interface CallRecord {
   versionRefused?: string;
   /** The held action it made, or the one its person confirmed. */
   pendingActionId?: string;
+  /**
+   * The mailbox a native mail tool's call named (mailboxes.ts
+   * `mailboxOfCall`): the one it reached when the outcome is ok, the one it
+   * asked for otherwise.
+   */
+  mailbox?: CallMailbox;
   /**
    * The SHA-256 of the old and new values it changed, as connect keeps
    * them (`call_changes`), for a write that said what it changed.
@@ -333,9 +357,10 @@ const receiptOf = async ({
 /**
  * Records one call: who made it (the platform, while its capability isn't
  * verified), on which connection, what it did and read, and how it ended.
- * Identifiers only, never the input or the output. A call that read more
- * than one event holds continues in `connection.call.provenance` events
- * with the same request ID. `alongside` is the call's stored answer, for a
+ * Identifiers only, never the input or the output: of the input, only the
+ * address of the mailbox a mail tool's call named, or its hash. A call
+ * that read more than one event holds continues in
+ * `connection.call.provenance` events with the same request ID. `alongside` is the call's stored answer, for a
  * side effect: it is never kept without its events.
  */
 export const auditCall = async (
@@ -364,6 +389,19 @@ export const auditCall = async (
   add("connectorVersion", record.connectorVersion);
   add("versionRefused", record.versionRefused);
   add("resource", call?.resource);
+  // The mailbox the call named: the one it reached when the outcome is ok,
+  // the one it asked for otherwise. In plain only where it is a mailbox for
+  // certain: the connection's own, one pointed at for its person, or one
+  // the call reached, whose provider answered from it. Any other is text
+  // the caller chose, so the log gets a hash, as of a key below.
+  const address = record.mailbox?.address;
+  if (address !== undefined) {
+    if (record.mailbox?.known === true || outcome === "ok") {
+      add("mailbox", address);
+    } else {
+      add("mailboxHash", await sha256Hex(address));
+    }
+  }
   // App code chooses keys, so the log gets a hash, never the key itself.
   add(
     "idempotencyKeyHash",

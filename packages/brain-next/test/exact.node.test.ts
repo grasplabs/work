@@ -14,6 +14,11 @@ const partsOf = (question: string) =>
 const holds = (question: string, text: string): boolean =>
   foundIn(text, exactsOf(question), [0]).length === 1;
 
+const idsOf = (question: string): string[] =>
+  partsOf(question)
+    .filter(({ kind }) => kind === "id")
+    .map(({ asked }) => asked);
+
 describe("the exact parts of a question", () => {
   it("reads quoted phrases, IDs and dates, each once, and leaves names to the words way", () => {
     expect(
@@ -74,10 +79,6 @@ describe("the exact parts of a question", () => {
   });
 
   it("takes a word with a letter and two digits, or five digits in a row, as an ID, and nothing else", () => {
-    const idsOf = (question: string): string[] =>
-      partsOf(question)
-        .filter(({ kind }) => kind === "id")
-        .map(({ asked }) => asked);
     // What a question writes, and the IDs read from it, as written.
     const table: [string, string[]][] = [
       ["PO-17", ["PO-17"]],
