@@ -252,6 +252,14 @@ const failureOf = async (
       reason: code,
     });
   }
+  // After the connector's own `invalid` and `isThrottled`: a 410 either
+  // names keeps that meaning.
+  if (status === 410) {
+    return new ToolError(`${name} no longer has this item${named}`, {
+      code: "gone",
+      reason: code,
+    });
+  }
   return new ToolError(`${name} answered ${status}${named}`, {
     code: "failed",
     outcomeUnknown: status >= 500 && isWrite(method),
