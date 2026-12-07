@@ -88,11 +88,15 @@ const specialNames = /(?:^|\.)(?:invalid|localhost)$/u;
  * server: not a special-use name, a private network's or the machine's
  * own (`.local`, `.internal`, `localhost`), a cloud metadata service's,
  * a name that carries an address for a wildcard DNS service to answer
- * with (`10.0.0.1.nip.io`), nor the platform's own. The one rule a typed
- * host meets when it is given and every request meets again in the
- * egress, so what is stored can't lead anywhere this refuses. Names
- * aren't resolved here: a public name that leads to a private address is
- * stopped by the network a request goes out on.
+ * with (`10.0.0.1.nip.io`), nor a name in the platform's zones
+ * (`isPlatformHost`: its cores, admin, relay, Apps and inbound mail). The
+ * account's storage endpoint (`*.r2.cloudflarestorage.com`) is not one:
+ * it answers only requests signed with the account's own keys, which no
+ * connection carries. The one rule a typed host meets when it is given
+ * and every request meets again in the egress, so what is stored can't
+ * lead anywhere this refuses. Names aren't resolved here: a public name
+ * that leads to a private address is stopped by the network a request
+ * goes out on.
  */
 const reachableHost = (host: string): boolean =>
   hostPattern.test(host) &&
