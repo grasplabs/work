@@ -18,6 +18,42 @@ import { isDocsPath } from "./security-headers.ts";
 export const isFrontendFile = (pathname: string): boolean =>
   pathname === "/" || pathname.startsWith(frontendAssets);
 
+/**
+ * The frontend's entry module, as its page loads it: the build names it
+ * `<script type="module" crossorigin src="/assets/<name>.js">`.
+ */
+const entryScript = new RegExp(
+  `<script\\b[^>]*\\btype="module"[^>]*\\bsrc="${frontendAssets}(?<file>[^"/]+\\.js)"`,
+  "u"
+);
+
+/** The frontend build this isolate serves, once read (`frontendBuild`). */
+let servedBuild: string | null | undefined;
+
+/**
+ * The build of the frontend core serves: its entry file's name, which the
+ * page names its own build by (`entryBuild`), read from the frontend's
+ * page in `assets` once per isolate, as a release brings new isolates
+ * with its files; null where the page loads no entry (core without a
+ * frontend). The same on-prem, where core serves the frontend's files
+ * too (on-prem/assets.ts). A read that fails is tried again next time.
+ */
+export const frontendBuild = async (
+  assets: Fetcher
+): Promise<string | null> => {
+  if (servedBuild !== undefined) {
+    return servedBuild;
+  }
+  // The static files read the path alone (as the compiler's reads do).
+  const page = await assets.fetch("https://assets/");
+  if (!page.ok) {
+    await page.body?.cancel();
+    return null;
+  }
+  servedBuild = entryScript.exec(await page.text())?.groups?.file ?? null;
+  return servedBuild;
+};
+
 /** An escaped `/` or `\`, which decoding turns into a path separator. */
 const escapedSeparator = /%(?:2f|5c)/iu;
 
