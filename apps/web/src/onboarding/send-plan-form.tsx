@@ -101,6 +101,13 @@ const styles = stylex.create({
   },
   day: { width: "11rem" },
   hour: { width: "7rem" },
+  // The hour and, under it, whose clock it is on: a little air between them.
+  hourPart: {
+    display: "grid",
+    justifyItems: "start",
+    gap: space[1],
+    minWidth: 0,
+  },
   // The teams as pills, each with its tick: on, it gets links on the day; off, it waits.
   pills: { display: "flex", flexWrap: "wrap", gap: space[2] },
   pill: {
@@ -453,7 +460,7 @@ export const SendPlanForm = ({
               <label htmlFor={timeField} {...stylex.props(styles.label)}>
                 {t({ message: "Time", context: "the hour the links go out" })}
               </label>
-              <div>
+              <div {...stylex.props(styles.hourPart)}>
                 <Input
                   id={timeField}
                   onValueChange={(time) => {

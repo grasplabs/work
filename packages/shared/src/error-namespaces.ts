@@ -27,6 +27,7 @@ export const familyNamespaces = [
   "channel",
   "connect",
   "connection",
+  "connector",
   "contract",
   "data",
   "decision",

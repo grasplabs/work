@@ -191,11 +191,22 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     if (busy) {
       return;
     }
+    const toConnect = connectable(source) ?? null;
+    // Noted with nothing to connect, pressed again: no longer noted, as a named place pressed again
+    // is no longer asked for (a tile pressed by mistake).
+    if (noted.includes(source.id) && toConnect === null) {
+      await save({
+        ...choices,
+        sources: noted.filter((id) => id !== source.id),
+      });
+      // Pressed away again before he answered it: nothing to answer.
+      answer(null);
+      return;
+    }
     const kept =
       noted.includes(source.id) ||
       (await save({ ...choices, sources: [...noted, source.id] }));
     if (kept) {
-      const toConnect = connectable(source) ?? null;
       if (toConnect !== null) {
         answer(connectAnswer);
       }
@@ -359,16 +370,27 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           {typed.map((name) => {
             const integration = integrationNamed(name);
             const toConnect = connectableNamed(name);
+            // Connected already: nothing to press, as a place offered as a tile once it is.
+            const connected =
+              integration !== undefined &&
+              (stateOf(integration) === "shared" ||
+                stateOf(integration) === "personal");
             return (
               <Item
                 size="sm"
                 status="complete"
                 key={name}
-                {...(toConnect === undefined
+                // One that connects opens its sign-in; any other not connected, pressed again, is no
+                // longer asked for.
+                {...(connected
                   ? {}
                   : {
                       onClick: () => {
-                        setConnecting(toConnect);
+                        if (toConnect === undefined) {
+                          void toggleAsked(name);
+                        } else {
+                          setConnecting(toConnect);
+                        }
                       },
                     })}
                 variant="outline"
