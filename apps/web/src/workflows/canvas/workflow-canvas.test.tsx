@@ -181,6 +181,14 @@ const figure = (): string =>
 const focused = (): string | null | undefined =>
   document.activeElement?.closest("li")?.getAttribute("aria-label");
 
+/** What a step's card says about where the run goes after it, read from its description. */
+const said = (id: string): string | undefined => {
+  const words = card(id).getAttribute("aria-describedby");
+  return words === null
+    ? undefined
+    : (document.querySelector(`#${words}`)?.textContent ?? undefined);
+};
+
 describe("a workflow's canvas", () => {
   afterEach(() => {
     act(() => {
@@ -352,13 +360,6 @@ describe("a workflow's canvas", () => {
         step("file"),
       ],
     });
-    const said = (id: string): string | undefined => {
-      const words = card(id).getAttribute("aria-describedby");
-      return words === null
-        ? undefined
-        : (document.querySelector(`#${words}`)?.textContent ?? undefined);
-    };
-
     expect({
       stop: said("stop"),
       maybe: said("maybe"),

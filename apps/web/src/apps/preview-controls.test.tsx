@@ -106,7 +106,7 @@ const settled = async () => {
 /** Presses the element. */
 const press = async (element: Element | undefined) => {
   if (!(element instanceof HTMLElement)) {
-    throw new Error("Nothing to press");
+    throw new TypeError("Nothing to press");
   }
   await act(async () => {
     element.click();
