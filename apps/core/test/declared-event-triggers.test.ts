@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { personOf } from "../src/connections.ts";
 import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
+import { classesOn } from "../src/tool-classes.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { delivered, minute, ownOutbox } from "./connector-outbox.ts";
 import { mockIdp } from "./idp.ts";
@@ -198,7 +199,10 @@ const outboxed = async (connectionId: string) => {
  * events of it outboxed for core: no delivery yet.
  */
 const readByConnect = async (connectionId: string) => {
-  await env.CONNECT.syncEventSources(await listenersOf(env));
+  await env.CONNECT.syncEventSources({
+    listeners: await listenersOf(env),
+    classesOn: await classesOn(env),
+  });
   return await outboxed(connectionId);
 };
 

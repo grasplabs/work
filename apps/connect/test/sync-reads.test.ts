@@ -26,6 +26,7 @@ import {
 import { syncIndex } from "../src/sync-index.ts";
 import {
   auditEvents,
+  classesNow,
   connectAccount,
   connectWith,
   ownAccount,
@@ -328,7 +329,10 @@ const sync = async (
   listeners: EventListener[],
   connect: Pick<typeof exports.default, "syncEventSources"> = exports.default
 ): Promise<void> => {
-  await connect.syncEventSources(listeners);
+  await connect.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 /** A minute (or `ms`) passes. */

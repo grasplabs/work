@@ -18,6 +18,7 @@ import type {
 } from "@grasp-os/shared/workflows";
 
 import { countingQueries } from "../db/d1.ts";
+import { classesOn } from "../tool-classes.ts";
 import {
   startConnectorTriggers,
   triggerListenerCount,
@@ -340,7 +341,9 @@ const routedAll = async (
 
 /**
  * Every minute, from the clock (`at`, its time): tells connect who
- * listens for events where, takes the events it read, and settles them.
+ * listens for events where, and the classes on for anyone, by which
+ * connect weighs a poll the vendor refuses (`classesOn`), takes the
+ * events it read, and settles them.
  * Those read before are delivered even when telling connect fails.
  *
  * Connect hands two queues (connect's events.ts `takeConnectorEvents`):
@@ -369,7 +372,10 @@ export const pumpConnectorEvents = async (
   at: Date = new Date()
 ): Promise<void> => {
   try {
-    await env.CONNECT.syncEventSources(await listenersOf(env));
+    await env.CONNECT.syncEventSources({
+      listeners: await listenersOf(env),
+      classesOn: await classesOn(env),
+    });
   } catch (error) {
     log.error("workflow.event_sync_failed", errorFields(error));
   }

@@ -9,7 +9,7 @@ import { log } from "@grasp-os/shared/log";
 
 import { errorResponse } from "../errors.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
 import type { NoCaller } from "./interview-caller.ts";
 import { eraseOwedOfPersonQuietly } from "./new-brain.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -160,11 +160,12 @@ export const interviewResponse = async (
     );
   }
   // Who asks, before anything they sent is read.
-  const caller = await interviewCaller(env, request.headers);
-  if (typeof caller === "string") {
-    return noCallerRefusal(caller, requestId);
+  const asking = await interviewCaller(env, request.headers, {
+    allowLinkOpen: true,
+  });
+  if (isNoCaller(asking)) {
+    return noCallerRefusal(asking, requestId);
   }
-  const { account } = caller;
   const length = Number(request.headers.get("content-length") ?? 0);
   const raw =
     length > interviewRequestMaxBytes
@@ -179,6 +180,8 @@ export const interviewResponse = async (
   const body = parsed.data;
   const store = onboardingStore(env);
   const secretMark = await sha256Hex(body.secret);
+  const caller = linkHolder(asking, secretMark);
+  const { account } = caller;
   // What a request of their own took out of their interview leaves the
   // new Brain in the same request, and what it added goes in: the store
   // says whose link it is, and the teams whose claims they backed before

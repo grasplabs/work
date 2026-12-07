@@ -2813,6 +2813,20 @@ export const eventListenersSchema = z
   .max(eventListenersMax);
 
 /**
+ * What core tells connect each minute (`ConnectApi.syncEventSources`):
+ * who listens for events where, and the classes on for anyone, as a
+ * call's capability carries them (capability.ts `classesOn`). A poll the
+ * vendor refuses is weighed by them as a refused call is: connect marks
+ * its connection for connecting again only where the grant lacks a right
+ * of a class that is on, which connecting again would give.
+ */
+export const syncEventSourcesSchema = z.strictObject({
+  listeners: eventListenersSchema,
+  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
+});
+export type SyncEventSources = z.input<typeof syncEventSourcesSchema>;
+
+/**
  * Most connector events of each queue connect hands core at once: those
  * whose triggers haven't started, and those whose triggers started and
  * whose routing to waiting runs core put off (`triggered`).
@@ -3413,9 +3427,11 @@ export interface ConnectApi
    * what changed at the sources that are due, into the event outbox. Core
    * sends every listener each time, so a workflow removed, a version made
    * current without the trigger, or a permission revoked stops its
-   * listening at the next call.
+   * listening at the next call. A declared event's or sync's poll the
+   * vendor refuses marks its connection for connecting again by the rule
+   * of a refused call, weighed by `classesOn`.
    */
-  syncEventSources: (listeners: readonly EventListener[]) => Promise<void>;
+  syncEventSources: (request: SyncEventSources) => Promise<void>;
   /**
    * The events connection `connectionId` reports, by type: for a native
    * connection, connect's own types for its provider and those its
