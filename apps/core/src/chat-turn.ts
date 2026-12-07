@@ -227,6 +227,9 @@ export const turnStopError = (stop: TurnStop): Error => {
     case "lost": {
       return agentErrors.create("agent.turn_lost");
     }
+    case "held_unheard": {
+      return agentErrors.create("agent.held_unheard");
+    }
     case "person_inactive": {
       return permissionErrors.create("permission.person_inactive");
     }

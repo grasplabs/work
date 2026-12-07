@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
+import { turnStopError } from "../src/chat-turn.ts";
 import { memberOf } from "../src/connections.ts";
 import {
   chatObjectOf,
@@ -251,6 +252,17 @@ const abortsTheWait = (batches: readonly (readonly StorageWrite[])[]) =>
         write.value.kind === "grasp.held-waits" &&
         write.value.state.status === "terminal" &&
         write.value.state.outcome.status === "aborted"
+    )
+  );
+
+/** Whether `batches` put the task that waits on a held write to sleep. */
+const sleepsTheWait = (batches: readonly (readonly StorageWrite[])[]) =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "task" &&
+        write.value.kind === "grasp.held-waits" &&
+        write.value.state.status === "sleeping"
     )
   );
 
@@ -970,6 +982,123 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       ],
       sent: 1,
     });
+  });
+
+  it("stops its turn plainly once pi ended the task that waits on it, cut off as it asked connect: no request goes without the decision, the change still waits, and once decided the chat goes on to answer what was sent meanwhile", async () => {
+    const question = "Can Cleo have a copy?";
+    const answered = "Sent. Cleo can have a copy too.";
+    const { person, mail, chat } = await setUp([], sendStep, says(answered));
+    // Connect's read of the change, held until the test lets it go.
+    const read = { reached: false, go: Promise.withResolvers<boolean>() };
+    let cut = false;
+    const gates: HostGates = {
+      env: {
+        // pi ends a task of ours once cut off this many times as it ran.
+        CHAT_RESTART_LIMIT: "1",
+        CONNECT: connectBefore("heldCall", async () => {
+          read.reached = true;
+          await read.go.promise;
+        }),
+      },
+      // The object restarts as the task would sleep: cut off as it ran.
+      storing: (batches) => {
+        if (!cut && sleepsTheWait(batches)) {
+          cut = true;
+          throw new Error("The object restarted");
+        }
+      },
+    };
+    const seen = await hostedOn(chat, gates, async (hosted) => {
+      const asked = await hosted.request("Send Ben the mail.");
+      void (async () => {
+        try {
+          await hosted.harness().run(asked);
+        } catch {
+          // Ends with the Harness the restart closed.
+        }
+      })();
+      await vi.waitFor(
+        () => {
+          expect(read.reached).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // Sent as the task asks connect: queued into the run that waits.
+      const queued = await hosted.harness().queueQuestion(asked.turnId, {
+        id: crypto.randomUUID(),
+        text: question,
+        files: [],
+      });
+      read.go.resolve(true);
+      await vi.waitFor(
+        () => {
+          expect(cut).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      await hosted.reopen();
+      // Asked for again, as its Workspace does after a call that broke.
+      const end = await hosted.harness().run(asked);
+      await hosted.settled();
+      return {
+        queued,
+        task: hosted.sql
+          .exec<{ outcome: string }>(
+            "SELECT json_extract(record, '$.state.outcome.status') AS outcome FROM pi_tasks WHERE json_extract(record, '$.kind') = 'grasp.held-waits'"
+          )
+          .toArray()
+          .map(({ outcome }) => outcome),
+        stopped: end.stopped,
+        said:
+          end.stopped === undefined
+            ? undefined
+            : turnStopError(end.stopped).message,
+        code: hosted.records().at(-1)?.code,
+        waits: waitsOn(hosted),
+        requests: chat.provider.requests.length,
+      };
+    });
+    const held = await waitingOne(person, chat.chat.id);
+    const listed = await inboxHeld(person);
+    expect({
+      ...seen,
+      waiting: listed.map(({ id }) => id),
+    }).toStrictEqual({
+      queued: true,
+      task: ["faulted"],
+      stopped: "held_unheard",
+      said: "Something went wrong, so the answer stopped. The change is still waiting for your OK.",
+      code: "held_unheard",
+      waits: held.id,
+      requests: 1,
+      waiting: [held.id],
+    });
+    await person.api.chats.decide(chat.chat.id, [
+      { id: held.id, decision: "approve", inputHash: held.inputHash },
+    ]);
+    // Its note in pi, the chat waits on it no more: the turn goes on.
+    await vi.waitFor(
+      async () => {
+        await expect(
+          heldStepIn(chatObjectOf(chat.stub, chat.chat.id), chat.personId)
+        ).resolves.toBeNull();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await person.api.chats.continueTurn(chat.chat.id, { model });
+    const answer = await decidedTurnEnded(chat);
+    const last = JSON.stringify(chat.provider.requests.at(-1)?.body);
+
+    expect({
+      answer,
+      notes: decidedNotes(chat.provider).length,
+      // Both read, in the order they came: the question sent meanwhile,
+      // placed as the run went on, then the decision.
+      read:
+        last.includes(question) &&
+        last.indexOf(question) < last.indexOf("<decided"),
+      sent: await sentCalls(mail),
+    }).toStrictEqual({ answer: answered, notes: 1, read: true, sent: 1 });
   });
 
   it("is sent once though its person stops while connect sends it: the run stops, and the agent reads what was sent in its next turn", async () => {

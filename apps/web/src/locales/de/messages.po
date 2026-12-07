@@ -17094,6 +17094,10 @@ msgstr "Während der Name freigegeben wurde, hat sich ständig etwas geändert. 
 msgid "Something to fix first"
 msgstr "Erst etwas beheben"
 
+#: src/error-words.ts
+msgid "Something went wrong, so the answer stopped. The change is still waiting for your OK."
+msgstr "Etwas ist schiefgelaufen, deshalb wurde die Antwort beendet. Die Änderung wartet noch auf Ihr OK."
+
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts

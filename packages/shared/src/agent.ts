@@ -104,6 +104,9 @@ export const agentErrors = defineErrorFamily({
   "agent.turn_overdue": "This answer took too long, so it was stopped.",
   "agent.turn_lost":
     "Grasp couldn't reach this chat for a while, so the answer stopped.",
+  // The run that held a change went on before it heard the decision.
+  "agent.held_unheard":
+    "Something went wrong, so the answer stopped. The change is still waiting for your OK.",
   "agent.run_calls_spent":
     "This code run has made all the API calls one run may. Run the rest in another code step.",
   "agent.run_waits":

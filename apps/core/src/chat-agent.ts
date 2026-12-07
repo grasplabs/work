@@ -136,6 +136,13 @@ export interface ChatAgent {
    * asked before every model request and every compaction.
    */
   withheld: () => Promise<ReadonlySet<string>>;
+  /**
+   * Whether a change this turn's code held still waits on its person
+   * (pending-write.ts): its run waits on it in pi's own round
+   * (held-steps.ts `heldWaits`), so no request of the turn goes meanwhile
+   * (`requestRefusal`).
+   */
+  holds: () => boolean;
   /** Called as each of the turn's requests starts, before its guard. */
   asking: () => void;
   /**
@@ -727,15 +734,20 @@ const unreadable = (error: unknown): Error =>
     : new Error("What this chat may read could not be told.");
 
 /**
- * Why no request of `chat` may go now, or none: once its context holds
- * what is withheld, until the host withheld it (`withhold`), or when that
- * can't be told. Never throws.
+ * Why no request of `chat` may go now, or none: while a change its turn
+ * held still waits, as only a run that went on without the decision asks
+ * then (pi ends a waiting task cut off too often, and its round with it);
+ * once its context holds what is withheld, until the host withheld it
+ * (`withhold`), or when that can't be told. Never throws.
  */
 export const requestRefusal = async (
-  agent: Pick<ChatAgent, "withheld">,
+  agent: Pick<ChatAgent, "withheld" | "holds">,
   chat: ChatReader,
   context: Context
 ): Promise<Error | undefined> => {
+  if (agent.holds()) {
+    return agentErrors.create("agent.held_unheard");
+  }
   try {
     return (await mayRead(agent, chat, context))
       ? undefined
@@ -837,7 +849,7 @@ export const relayedStream = (
  */
 export const guardedStream =
   (
-    agent: Pick<ChatAgent, "withheld" | "stop">,
+    agent: Pick<ChatAgent, "withheld" | "holds" | "stop">,
     chat: () => ChatReader,
     context: Context,
     stream: ModelStream

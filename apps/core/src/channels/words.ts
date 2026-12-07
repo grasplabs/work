@@ -266,6 +266,17 @@ const lines = {
     fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Posez-moi à nouveau la question, et je le laisserai de côté.",
     es: "Me he detenido porque esto usaba algo a lo que ya no tienes acceso. Vuelve a preguntarme y lo dejaré fuera.",
   },
+  /**
+   * The run that held a change went on before it heard the decision: it
+   * stopped, and the change still waits on its card.
+   */
+  heldUnheard: {
+    en: "Something went wrong, so I stopped. The change is still waiting for you to confirm it.",
+    nl: "Er ging iets mis, dus ben ik gestopt. De wijziging wacht nog tot je die bevestigt.",
+    de: "Etwas ist schiefgelaufen, deshalb habe ich aufgehört. Die Änderung wartet noch darauf, dass Sie sie bestätigen.",
+    fr: "Un problème est survenu, je me suis donc arrêté. La modification attend toujours que vous la confirmiez.",
+    es: "Algo ha fallado, así que me he detenido. El cambio sigue esperando a que lo confirmes.",
+  },
   /** Any other turn that failed. */
   failed: {
     en: "I couldn't answer just now. Try again in a moment.",

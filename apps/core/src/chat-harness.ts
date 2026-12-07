@@ -360,7 +360,8 @@ export type TurnStop =
   | "person_inactive"
   | "unreadable"
   | "overdue"
-  | "lost";
+  | "lost"
+  | "held_unheard";
 
 /** How a turn ended, as its Workspace reads it. */
 export interface TurnEnd {
@@ -1215,6 +1216,9 @@ const stopOf = (error: unknown): TurnStop => {
     }
     case "permission.person_inactive": {
       return "person_inactive";
+    }
+    case "agent.held_unheard": {
+      return "held_unheard";
     }
     default: {
       return "unreadable";
@@ -3095,8 +3099,10 @@ export class ChatHarness {
    *   lost otherwise.
    * - The round that held it still runs: nothing yet, as the task it ends
    *   on asks connect as it begins.
-   * - Its run ended without waiting on it (stopped, failed): what became
-   *   of it, once connect says, is a note its agent reads next.
+   * - Its run ended without waiting on it (stopped, failed; or pi ended
+   *   the task that waited, cut off too often, and the turn's guard
+   *   stopped the run, chat-agent.ts `requestRefusal`): what became of it,
+   *   once connect says, is a note its agent reads next.
    * Exactly once, by the note's request ID (`decidedNoteOf`); connect
    * keeps what became of the write itself.
    */
@@ -3112,7 +3118,16 @@ export class ChatHarness {
     const wait =
       (await this.#harness.snapshot(HeldWaitDoc, context)) ?? noHeldWait;
     const taskId = heldWaitTask(wait);
-    if (taskId !== undefined && wait.id === id) {
+    // One pi ended itself, cut off too often, waits no more.
+    const task =
+      taskId === undefined || wait.id !== id
+        ? undefined
+        : await this.#harness.getTask(taskId, context);
+    if (
+      taskId !== undefined &&
+      task !== undefined &&
+      task.state.status !== "terminal"
+    ) {
       const value = told === undefined ? {} : { told };
       const woke = await this.#harness.signal(
         taskId,
@@ -3478,11 +3493,18 @@ export class ChatHarness {
         }
       }
     );
-    // The turn's guard: what the chat may read now, asked before each
-    // request and each summary. One that stops the turn is its answer, as
-    // one that can't be read is: no request goes (`guardedStream`), and no
-    // summary is made (`beforeCompact`).
+    // The write the turn's code held, while it waits on its person.
+    const waiting = () => {
+      const held = this.#write.get();
+      return held?.turnId === request.turnId ? held : undefined;
+    };
+    // The turn's guard: no request while the write it held waits, and what
+    // the chat may read now, asked before each request and each summary.
+    // One that stops the turn is its answer, as one that can't be read is:
+    // no request goes (`guardedStream`), and no summary is made
+    // (`beforeCompact`).
     const guard = {
+      holds: () => waiting() !== undefined,
       withheld: async () => {
         const checked = await this.#guard(scope);
         this.#sources = checked.sources;
@@ -3550,10 +3572,7 @@ export class ChatHarness {
     const extensions = [
       // First: its gate decides before any other opens a run for a call.
       heldWaits({
-        waiting: () => {
-          const held = this.#write.get();
-          return held?.turnId === request.turnId ? held : undefined;
-        },
+        waiting,
         hear: async (held, told) => await this.#hear(held, told),
         waited: async (tx, ms) => {
           const record = await tx.doc(TurnDoc);

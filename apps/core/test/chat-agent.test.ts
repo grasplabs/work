@@ -285,6 +285,7 @@ const openChat = async (
     codeTimeoutMs: 10_000,
     history: [],
     withheld: async () => await Promise.resolve(withheldNow()),
+    holds: () => false,
     asking: () => {
       // pi's retry isn't what these tests are about.
     },
@@ -585,6 +586,7 @@ describe("a model's stream that breaks", () => {
           stopping.abort();
           return await Promise.resolve(new Set<string>());
         },
+        holds: () => false,
         stop: () => {
           // Stopped by its own signal.
         },

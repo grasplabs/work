@@ -297,6 +297,7 @@ const stops = new Set<string>([
   "unreadable",
   "overdue",
   "lost",
+  "held_unheard",
 ] satisfies TurnStop[]);
 
 const isStop = (code: string | null): code is TurnStop =>
