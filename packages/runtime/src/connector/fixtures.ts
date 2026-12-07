@@ -35,11 +35,18 @@ const recordedRequestSchema = z.strictObject({
   text: z.string().optional(),
 });
 
+/** The headers of an answer a recording keeps (`keptHeaders`). */
+const keptHeaderNames = ["content-type", "link", "retry-after"] as const;
+
 /** The vendor's answer, as recorded. */
 const recordedAnswerSchema = z.strictObject({
   status: z.int().min(100).max(599),
-  /** Only those of `keptHeaders`. */
-  headers: z.record(z.string(), z.string()),
+  /**
+   * Only those a connector reads to page and to wait (`keptHeaders`): a
+   * recording keeps no other, and fixtures hold none, so none hands a
+   * connector a session or a key.
+   */
+  headers: z.partialRecord(z.enum(keptHeaderNames), z.string()),
   body: z.json().optional(),
   text: z.string().optional(),
 });
@@ -115,7 +122,7 @@ export type Fixtures = z.infer<typeof fixturesSchema>;
  * wait. Not `location`: connect's egress doesn't follow a redirect, and a
  * redirect's URL can carry a signature of its own.
  */
-const keptHeaders = new Set(["content-type", "link", "retry-after"]);
+const keptHeaders: ReadonlySet<string> = new Set(keptHeaderNames);
 
 /** What a recording run saw of one request, before anything is removed. */
 export interface Captured {

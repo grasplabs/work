@@ -23,7 +23,9 @@ import { quoted } from "./connector-imports.ts";
 //   kind it is recorded with.
 //
 // How a call is replayed is the caller's: connect's build runs the
-// connector's bundle in workerd with the recordings as its only network.
+// connector's bundle in workerd with the recordings as its only network,
+// and connect replays a client's draft in a Loader isolate the same way
+// (connect's src/draft-replay.ts).
 
 /** One call of a tool, replayed. */
 export interface Replayed {
@@ -248,6 +250,33 @@ const checkCase = async (
   return problems;
 };
 
+/** What replaying one case found: its tool, and its problems, if any. */
+export interface ReplayedCase {
+  tool: string;
+  /** One line each, naming the tool and the case; none if it replays. */
+  problems: string[];
+}
+
+/**
+ * Each case of `fixtures` replayed through `call`, in order, with the
+ * problems it finds: connect's replay of a client's draft says, case by
+ * case, which pass.
+ */
+export const checkFixtureCases = async (
+  fixtures: Fixtures,
+  call: ReplayCall
+): Promise<ReplayedCase[]> => {
+  const replayed: ReplayedCase[] = [];
+  for (const [index, fixture] of fixtures.cases.entries()) {
+    replayed.push({
+      tool: fixture.tool,
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time, as the vendor is replaced for each
+      problems: await checkCase(fixture, labelOf(fixture, index), call),
+    });
+  }
+  return replayed;
+};
+
 /**
  * The problems replaying each case of `fixtures` through `call` finds,
  * one line each, naming the tool and the case; none if every case
@@ -257,10 +286,6 @@ export const checkFixtures = async (
   fixtures: Fixtures,
   call: ReplayCall
 ): Promise<string[]> => {
-  const problems: string[] = [];
-  for (const [index, fixture] of fixtures.cases.entries()) {
-    // oxlint-disable-next-line no-await-in-loop -- one case at a time, as the vendor is replaced for each
-    problems.push(...(await checkCase(fixture, labelOf(fixture, index), call)));
-  }
-  return problems;
+  const replayed = await checkFixtureCases(fixtures, call);
+  return replayed.flatMap(({ problems }) => problems);
 };

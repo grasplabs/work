@@ -4,6 +4,7 @@ import { defineProject } from "vite-plus";
 import { startCompanyNetwork } from "./test/company-network-fake.ts";
 import {
   testClientConnectorFile,
+  testClientDraftConnectorFile,
   testClientProbeConnectorFile,
   testConnectorsFile,
   testUrlConnectorFile,
@@ -78,6 +79,8 @@ export default defineProject({
       "#test-client-connector": testClientConnectorFile,
       // One with `probe.*` tools, which connect runs once it is approved.
       "#test-client-probe-connector": testClientProbeConnectorFile,
+      // A draft of one, which connect replays against its fixtures.
+      "#test-client-draft-connector": testClientDraftConnectorFile,
     },
   },
   test: {

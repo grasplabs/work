@@ -693,6 +693,54 @@ export interface FetchedConnectorSpec {
   contentType: string | null;
 }
 
+/**
+ * Most bytes of a draft's fixtures connect replays, as JSON: what one row
+ * of a draft's object holds.
+ */
+export const connectorFixturesMaxBytes = 2 * 1024 * 1024;
+
+/**
+ * Most tool calls one replay of a draft's fixtures makes, its pages
+ * counted, each in an isolate of its own.
+ */
+export const connectorReplayMaxCalls = 100;
+
+/**
+ * A client connector's draft core asks connect to replay
+ * (`ConnectApi.replayConnectorDraft`): its connector's ID, the one ES
+ * module the compiler's `connector` target built from it, and its recorded
+ * fixtures, which connect holds to their schema
+ * (@grasp-os/runtime/connector's `fixturesSchema`) and its limits itself.
+ */
+export const replayConnectorDraftSchema = z.strictObject({
+  person: connectionPersonSchema,
+  id: clientConnectorIdSchema,
+  code: z.string().min(1).max(connectorCodeMaxLength),
+  fixtures: z.unknown(),
+});
+export type ReplayConnectorDraft = z.input<typeof replayConnectorDraftSchema>;
+
+/** One case of a draft's fixtures, replayed. */
+export interface ReplayedFixtureCase {
+  /** The tool the case calls, as the fixtures name it. */
+  tool: string;
+  passed: boolean;
+  /** What failed, one line each, naming the tool and the case. */
+  problems: string[];
+}
+
+/**
+ * A draft's fixtures, replayed: each case in their order, what else keeps
+ * the draft from "Recorded", and whether it is: every tool it declares has
+ * a case, every case passes, one of them pages and one ends in an error.
+ */
+export interface ReplayedConnectorDraft {
+  recorded: boolean;
+  cases: ReplayedFixtureCase[];
+  /** A tool with no case, no paged case, no error case: one line each. */
+  missing: string[];
+}
+
 /** Starts connecting an account through OAuth. */
 export const startConnectionSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -3162,6 +3210,18 @@ export interface ConnectApi
   fetchConnectorSpec: (
     request: FetchConnectorSpec
   ) => Promise<FetchedConnectorSpec>;
+  /**
+   * Replays a client connector's draft against its recorded fixtures, for
+   * a builder or an admin: each case's calls in a fresh isolate, as an
+   * approved version runs, whose only network answers as recorded. Says
+   * case by case which pass, and whether the draft is "Recorded", which a
+   * draft must be to be sealed. Changes nothing, and reaches no network
+   * and no credential. `connection.invalid`, with issues, for code or
+   * fixtures connect can't replay.
+   */
+  replayConnectorDraft: (
+    request: ReplayConnectorDraft
+  ) => Promise<ReplayedConnectorDraft>;
   /**
    * The stored choice of each tool of each connection to a connector or a
    * native suite in `connectionIds` (at most `connectionOwnersMax`), by

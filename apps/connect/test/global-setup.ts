@@ -341,15 +341,30 @@ export const testClientProbeConnectorFile = path.join(
   "../dist/test/client-probe-connector.js"
 );
 
-const writeClientProbeConnector = async (): Promise<void> => {
+/**
+ * A draft of a client's connector (fixtures/client-draft/connector.ts),
+ * as core builds it, its ID and title placeholders each replaced by what
+ * a test replays (draft-replay.test.ts).
+ */
+export const testClientDraftConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/client-draft-connector.js"
+);
+
+/**
+ * Builds the client's connector at `entry` (a fixture's, beside this
+ * file) as core builds a draft, into `outFile`, its ID and title
+ * placeholders in its code once each, as written.
+ */
+const writeBuiltClientConnector = async (
+  entry: string,
+  outFile: string
+): Promise<void> => {
   const { connectorBuilder } =
     await import("@grasp-os/compiler/build-connectors");
   const { mcpConnectorEntry } =
     await import("@grasp-os/compiler/connector-source");
-  const source = readFileSync(
-    path.join(import.meta.dirname, "fixtures/client-probe/connector.ts"),
-    "utf-8"
-  );
+  const source = readFileSync(path.join(import.meta.dirname, entry), "utf-8");
   const built = await (
     await connectorBuilder()
   )({
@@ -363,14 +378,11 @@ const writeClientProbeConnector = async (): Promise<void> => {
   for (const placeholder of [id, title]) {
     if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
       throw new Error(
-        `${placeholder} isn't in the built probe connector once, as written`
+        `${placeholder} isn't in the built ${entry} once, as written`
       );
     }
   }
-  writeFileSync(
-    testClientProbeConnectorFile,
-    `export default ${JSON.stringify(built.code)};\n`
-  );
+  writeFileSync(outFile, `export default ${JSON.stringify(built.code)};\n`);
 };
 
 /** What a live recording run records, as the build below writes it for the setup. */
@@ -423,7 +435,14 @@ const buildTestConnectors = async (): Promise<void> => {
   withRelayConnector(testConnectorsFile);
   await writeUrlConnector();
   await writeClientConnector();
-  await writeClientProbeConnector();
+  await writeBuiltClientConnector(
+    "fixtures/client-probe/connector.ts",
+    testClientProbeConnectorFile
+  );
+  await writeBuiltClientConnector(
+    "fixtures/client-draft/connector.ts",
+    testClientDraftConnectorFile
+  );
   writeFileSync(recordingFile, JSON.stringify(recorded));
 };
 

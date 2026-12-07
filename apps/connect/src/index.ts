@@ -35,6 +35,7 @@ import type {
   CheckedConnectorDraft,
   ClientConnectorVersions,
   FetchedConnectorSpec,
+  ReplayedConnectorDraft,
   ConnectionOwner,
   ConnectorToolView,
   ConnectionToolChoice,
@@ -166,6 +167,7 @@ import {
   readPlaceItems,
   readPlaces,
 } from "./document-places.ts";
+import { replayConnectorDraft } from "./draft-replay.ts";
 import {
   ackConnectorEvents,
   connectionEvents,
@@ -250,6 +252,7 @@ import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
 export { ConnectorEgress } from "./egress.ts";
+export { ReplayEgress } from "./draft-replay.ts";
 // The writes of each run of a connector that can write (src/call-writes.ts).
 export { CallWrites } from "./call-writes.ts";
 
@@ -722,6 +725,16 @@ export default class Connect
 
   async fetchConnectorSpec(request: unknown): Promise<FetchedConnectorSpec> {
     return await fetchConnectorSpec(this.env, request);
+  }
+
+  // A draft of a client's connector, replayed against its recorded
+  // fixtures before core seals it (src/draft-replay.ts): case by case,
+  // each call in an isolate as an approved version runs, reaching nothing.
+
+  async replayConnectorDraft(
+    request: unknown
+  ): Promise<ReplayedConnectorDraft> {
+    return await replayConnectorDraft(this.env, request, this.#listed);
   }
 
   async webhookPost(post: unknown): Promise<WebhookOutcome> {

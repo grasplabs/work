@@ -263,7 +263,7 @@ const declaredHost = (hosts: readonly string[], url: URL): string | undefined =>
  * method only: a host or method the connector's code made up could carry
  * data out into the logs.
  */
-const refuse = (
+export const refuse = (
   call: { connector: string; callId?: string; hosts: readonly string[] },
   reason: string,
   url: URL,
@@ -468,7 +468,11 @@ const capped = (
  * Through the company network, its only one. None for any other.
  */
 const reachedHost = (
-  { hosts, connectionHosts, companyNetwork }: EgressProps,
+  {
+    hosts,
+    connectionHosts,
+    companyNetwork,
+  }: Pick<EgressProps, "hosts" | "connectionHosts" | "companyNetwork">,
   url: URL
 ): { declared: string; target: URL } | undefined => {
   const declared = declaredHost(hosts, url);
@@ -488,6 +492,28 @@ const reachedHost = (
   const target = new URL(url);
   target.hostname = host;
   return { declared, target };
+};
+
+/**
+ * Whether connect's egress lets a request of `call` with `method` to
+ * `url` out at all: to one of its hosts (`reachedHost`), on a route the
+ * called action declares (`routeFor`). A draft's replay (draft-replay.ts)
+ * holds its requests to the same, so a draft that replays sends only
+ * what its approved version could.
+ */
+export const egressAllows = (
+  call: Pick<
+    EgressProps,
+    "hosts" | "connectionHosts" | "companyNetwork" | "routes" | "values"
+  >,
+  method: string,
+  url: URL
+): boolean => {
+  const reached = reachedHost(call, url);
+  return (
+    reached !== undefined &&
+    routeFor(call, method, reached.declared, url) !== undefined
+  );
 };
 
 /**

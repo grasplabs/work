@@ -13,3 +13,9 @@ declare module "#test-client-probe-connector" {
   const code: string;
   export default code;
 }
+
+// A draft of one (fixtures/client-draft/connector.ts), built the same way.
+declare module "#test-client-draft-connector" {
+  const code: string;
+  export default code;
+}

@@ -86,5 +86,6 @@ export {
   Clock,
   ConnectorEgress,
   default,
+  ReplayEgress,
   SyncIndex,
 } from "../apps/connect/src/index.ts";

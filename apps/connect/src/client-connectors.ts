@@ -280,10 +280,11 @@ const manifestOrIssues = (
  * The manifest client connector `id`'s built `code` answers, held to the
  * schema and v1's rules, or the issues that keep it from being proposed:
  * what proposing goes by, and what a check of a draft answers, so the two
- * never disagree. The code is checked before it runs at all, then read in
- * an isolate that reaches nothing; its title, against what `listed` gives,
- * the catalogue's entries now (index.ts passes them in, as the catalogue
- * lists this module's connectors).
+ * never disagree, and what a replay of a draft is refused for
+ * (draft-replay.ts). The code is checked before it runs at all, then read
+ * in an isolate that reaches nothing; its title, against what `listed`
+ * gives, the catalogue's entries now (index.ts passes them in, as the
+ * catalogue lists this module's connectors).
  */
 export const draftManifestOrIssues = async (
   env: Env,
