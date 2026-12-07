@@ -39,9 +39,12 @@ import type { Part } from "./mime.ts";
 // or to spam: Gmail deletes either for good after 30 days, and spam
 // reports its sender to Google.
 
-const users = `${gmailHost}/gmail/v1/users/{userId}`;
-const messages = `${users}/messages`;
-const message = `${messages}/{id}`;
+// The mailbox, its messages and one message: exported for the Gmail sync
+// of Brain items (gmail-items.ts), which reads through the list tool's
+// routes as they are declared here.
+export const users = `${gmailHost}/gmail/v1/users/{userId}`;
+export const messages = `${users}/messages`;
+export const message = `${messages}/{id}`;
 const attachment = `${messages}/{messageId}/attachments/{id}`;
 const labels = `${users}/labels`;
 const modify = `${message}/modify`;
@@ -49,7 +52,7 @@ const send = `${messages}/send`;
 const drafts = `${users}/drafts`;
 
 /** A mailbox: its address (`checkAddressed`). Google's `me` alias isn't one. */
-const userIdArg = v.string().max(256).segment();
+export const userIdArg = v.string().max(256).segment();
 
 /**
  * What each Gmail tool's description says of its mailbox, as no argument
