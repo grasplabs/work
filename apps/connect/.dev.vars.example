@@ -17,6 +17,18 @@ OPENROUTER_API_KEY=
 # its lines aren't said aloud. A key without EU residency also needs
 # PLATFORM_AI_USUAL_HOSTS=elevenlabs here and in core's .dev.vars.
 ELEVENLABS_API_KEY=
+# Optional: the onboarding's own OAuth apps at Google and Microsoft, the
+# directory's for its staff import and the documents' for picking files in
+# Drive and SharePoint (src/providers.ts). While an app's are unset,
+# connecting what it's for is refused.
+GOOGLE_DIRECTORY_CLIENT_ID=
+GOOGLE_DIRECTORY_CLIENT_SECRET=
+MICROSOFT_DIRECTORY_CLIENT_ID=
+MICROSOFT_DIRECTORY_CLIENT_SECRET=
+GOOGLE_DOCUMENTS_CLIENT_ID=
+GOOGLE_DOCUMENTS_CLIENT_SECRET=
+MICROSOFT_DOCUMENTS_CLIENT_ID=
+MICROSOFT_DOCUMENTS_CLIENT_SECRET=
 # On-prem only (RUNTIME_PROFILE=workerd): the private hosts an organization's
 # OpenAI-compatible endpoint may be at, comma-separated, exactly as their URLs
 # name them, e.g. `models.acme.lan,10.0.0.8`. Open workerd's network to each

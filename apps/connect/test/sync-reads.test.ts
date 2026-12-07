@@ -444,8 +444,8 @@ const failedAudited = async () => {
   return events.filter(([action]) => action !== "connection.events.read");
 };
 
-/** The audit log's records of the gaps empty listings found. */
-const gaps = async () => {
+/** What the audit log's `connection.events.truncated` events say. */
+const truncations = async () => {
   const events = await audit.events();
   return events
     .filter(({ action }) => action === "connection.events.truncated")
@@ -2864,7 +2864,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
     later();
     await sync([listener], stopping);
-    const lost = await gaps();
+    const lost = await truncations();
     // Read again, it is kept and committed: at least once.
     later(60 * 60_000);
     await sync([listener]);

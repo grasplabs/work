@@ -1483,11 +1483,18 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * session's recheck interval, asks again), so a burst of pushes costs
    * one look, and a change is seen within that second at most; for whom
    * nothing is kept (`uncached`), one begun after the push was asked for.
+   * A query closed meanwhile is refused as one nobody may read (`#end`
+   * pushes nothing for it), at the start and before the gate is passed
+   * again: its subscriptions were let go of (`#close`), so nothing more is
+   * read for it.
    */
   async #gate(
     evaluation: Evaluation,
     since?: number
   ): Promise<{ refusal: Result } | { roles: string; by: By; looked: Access }> {
+    if (evaluation.closed) {
+      return { refusal: refusalResult(appErrors.create("app.not_found")) };
+    }
     const asked = this.#looksBegun;
     const { app, build } = evaluation;
     let by: By;
@@ -1534,6 +1541,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         return { refusal: refusalResult(error) };
       }
       if (fresh !== by) {
+        // Refused at its start if the query closed meanwhile.
         return await this.#gate(evaluation, since);
       }
       this.#rolesSeen.set(app, roles);
