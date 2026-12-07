@@ -200,7 +200,6 @@ type Feed = Infer<typeof DeltaPage>;
 
 /** A file as its content is read: its size and type, what it is and where. */
 const Item = v.object({
-  id: v.string(),
   size: v.number().min(0).nullable().optional(),
   file: v
     .object({ mimeType: v.string().nullable().optional() })
@@ -214,7 +213,7 @@ const Item = v.object({
     .optional(),
 });
 
-const itemFields = "id,size,file,remoteItem,deleted,parentReference";
+const itemFields = "size,file,remoteItem,deleted,parentReference";
 
 /** An ID a path can carry as `{item}`: the egress's own rule for a segment. */
 const itemId = v.string().segment();
@@ -271,21 +270,44 @@ const checkpointPosition = (checkpoint: string): Position => {
   return checked.value;
 };
 
-/** The token of one of Graph's delta links: `token=` or `(token='...')`. */
-const quotedToken = /\(token='?(?<token>[^')]+)'?\)/u;
+/**
+ * The token at the end of a delta link's path, as Graph writes it:
+ * `delta(token='…')` or `delta(token=…)`, percent-encoded as the link has
+ * it.
+ */
+const pathToken = /\/delta\(token=(?<quote>'?)(?<token>[^')/]+)\k<quote>\)$/u;
 
+/**
+ * The token a delta link's whole query carries, as Graph writes it:
+ * `delta?(token='…')`, the URL's parser having written its quotes as
+ * `%27` (as it writes one the token holds).
+ */
+const queryToken = /^\?\(token=(?<quote>(?:%27)?)(?<token>[^)]+?)\k<quote>\)$/u;
+
+/**
+ * The delta token of a link Graph handed back, in each form the delta
+ * page's examples write it (above) or as `?token=…`; only from Graph, over
+ * HTTPS. The link itself is never followed.
+ */
 const tokenOf = (link: string): string => {
-  let url: URL;
+  let token: string | null = null;
   try {
-    url = new URL(link);
+    const url = new URL(link);
+    if (url.protocol === "https:" && url.hostname === graphHost) {
+      const quoted =
+        pathToken.exec(url.pathname)?.groups?.token ??
+        queryToken.exec(url.search)?.groups?.token;
+      token =
+        quoted === undefined
+          ? url.searchParams.get("token")
+          : decodeURIComponent(quoted);
+    }
   } catch {
-    throw new ToolError("Graph's delta link isn't a URL", { code: "failed" });
+    throw new ToolError("Graph's delta link can't be read", {
+      code: "failed",
+    });
   }
-  const token =
-    quotedToken.exec(decodeURIComponent(url.href))?.groups?.token ??
-    url.searchParams.get("token") ??
-    undefined;
-  if (url.hostname !== graphHost || token === undefined || token === "") {
+  if (token === null || token === "") {
     throw new ToolError("Graph's delta link has no token", { code: "failed" });
   }
   return token;
@@ -478,6 +500,7 @@ const listed = async (
       code: "failed",
     });
   }
+  const nextToken = next === undefined ? null : tokenOf(next);
   /** Where the listing goes on: in this Graph page, its next, or its changes. */
   const goOn = (checkpoint: Position) => ({
     records,
@@ -487,10 +510,10 @@ const listed = async (
   if (rest !== null) {
     return goOn({ listing: { token, began, after: rest } });
   }
-  if (next === undefined) {
+  if (nextToken === null) {
     return goOn({ changes: { token: began, after: null } });
   }
-  return goOn({ listing: { token: tokenOf(next), began, after: null } });
+  return goOn({ listing: { token: nextToken, began, after: null } });
 };
 
 /** A page of `place`'s changes since `token`. */
@@ -501,6 +524,16 @@ const changed = async (
 ): Promise<SyncPage<typeof brainItem>> => {
   await requireLibrary(api, place);
   const feed = await feedPage(api, place, token);
+  const next = feed["@odata.nextLink"];
+  const end = next ?? feed["@odata.deltaLink"];
+  // Checked before any of the page is passed on: a page cut short, or
+  // with a link no token can be read from, passes on none of it.
+  if (end === undefined) {
+    throw new ToolError("Graph's delta page has no link on", {
+      code: "failed",
+    });
+  }
+  const onward = tokenOf(end);
   const { entries, rest } = portionOf(feed, after);
   const { records, deleted } = said(place, entries);
   if (rest !== null) {
@@ -511,19 +544,10 @@ const changed = async (
       hasMore: true,
     };
   }
-  const next = feed["@odata.nextLink"];
-  const end = next ?? feed["@odata.deltaLink"];
-  if (end === undefined) {
-    throw new ToolError("Graph's delta page has no link on", {
-      code: "failed",
-    });
-  }
   return {
     records,
     deleted,
-    checkpoint: JSON.stringify({
-      changes: { token: tokenOf(end), after: null },
-    }),
+    checkpoint: JSON.stringify({ changes: { token: onward, after: null } }),
     hasMore: next !== undefined,
   };
 };

@@ -788,6 +788,49 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     ).resolves.toStrictEqual({ code: "failed", retryAfterSeconds: undefined });
   });
 
+  it("fails a page of changes longer than a page takes that ends with neither link, passing none of it on", async () => {
+    const { connectionId } = await sharedConnection();
+    const kept = fresh();
+    await readOn(connectionId, salesDocs.id, kept);
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      t1: {
+        entries: Array.from({ length: 150 }, (_, at) =>
+          fileIn(salesDocs, `f${at}`)
+        ),
+      },
+    };
+    await expect(
+      refusalOf(connectionId, salesDocs.id, "changes", kept.checkpoint)
+    ).resolves.toStrictEqual({ code: "failed", retryAfterSeconds: undefined });
+  });
+
+  it("reads on from a delta token that holds an encoded quote, and fails a delta link whose token can't be decoded", async () => {
+    const { connectionId } = await sharedConnection();
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      // Graph's link is `delta?(token='t%27x')`: the token is `t'x`.
+      latest: { entries: [], end: "t%27x" },
+      "t'x": { entries: [fileIn(salesDocs, "after")], end: "t1" },
+    };
+    const kept = fresh();
+    await readOn(connectionId, salesDocs.id, kept);
+    await readOn(connectionId, salesDocs.id, kept);
+    const caughtUp = kept.checkpoint;
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      // A bare `%`, which no percent-decoding takes.
+      t1: { entries: [fileIn(salesDocs, "later")], end: "t%zz" },
+    };
+    expect({
+      kept: [...kept.items.keys()].toSorted(),
+      broken: await refusalOf(connectionId, salesDocs.id, "changes", caughtUp),
+    }).toStrictEqual({
+      kept: ["after", `${salesDocs.id}-file`],
+      broken: { code: "failed", retryAfterSeconds: undefined },
+    });
+  });
+
   it("passes Graph's refusal of a library on as a refusal, and fails one Graph doesn't have", async () => {
     const { connectionId } = await sharedConnection();
     sharePoint.refused.add(salesDocs.id);
@@ -1111,14 +1154,27 @@ describe("the picked SharePoint libraries' content", () => {
     }
   });
 
-  it("answers none, sending no download, for an item Graph says is in another drive, names in no drive, is empty or is a shortcut", async () => {
+  it("answers none, sending no download, for an item Graph says is deleted, in another drive, in no drive, empty or a shortcut, and reads one whose drive it names in other case", async () => {
     const { connectionId } = await sharedConnection();
-    const files = ["mine", "moved", "unplaced", "empty", "shortcut"];
+    const files = [
+      "mine",
+      "upper",
+      "removed",
+      "moved",
+      "unplaced",
+      "empty",
+      "shortcut",
+    ];
     sharePoint.feeds[salesDocs.id] = {
       ...sharePoint.feeds[salesDocs.id],
       "": {
         entries: [
           fileIn(salesDocs, "mine"),
+          // Graph's drive IDs compare without case.
+          fileIn(salesDocs, "upper", {
+            parentReference: { driveId: salesDocs.id.toUpperCase() },
+          }),
+          fileIn(salesDocs, "removed", { deleted: { state: "deleted" } }),
           // Moved to the legal library under the same ID, new bytes there,
           // before the sales library's delta says so.
           fileIn(legalDocs, "moved"),
@@ -1133,6 +1189,8 @@ describe("the picked SharePoint libraries' content", () => {
       sharePoint.contents[id] = `bytes of ${id}`;
     }
     sharePoint.contents.empty = "";
+    // Graph answers its read with the `deleted` facet, not as not found.
+    sharePoint.answersDeleted.add("removed");
     await held(connectionId, salesDocs.id, files);
     const before = internet.sent.length;
 
@@ -1150,12 +1208,18 @@ describe("the picked SharePoint libraries' content", () => {
           contentType: "application/pdf",
           base64: btoa("bytes of mine"),
         },
+        upper: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("bytes of upper"),
+        },
+        removed: null,
         moved: null,
         unplaced: null,
         empty: null,
         shortcut: null,
       },
-      downloads: ["mine"],
+      downloads: ["mine", "upper"],
     });
   });
 

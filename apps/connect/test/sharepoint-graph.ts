@@ -144,6 +144,11 @@ export interface SharePoint {
   refused: Set<string>;
   /** IDs whose download alone Graph refuses (403): a file blocked from download. */
   blocked: Set<string>;
+  /**
+   * IDs of deleted items Graph answers as its delta last said them, the
+   * `deleted` facet included, rather than as not found.
+   */
+  answersDeleted: Set<string>;
   /** How many of the next delta reads Graph rate limits (429). */
   throttledDeltas: number;
   /**
@@ -161,6 +166,7 @@ export const sharePoint: SharePoint = {
   sizes: {},
   refused: new Set(),
   blocked: new Set(),
+  answersDeleted: new Set(),
   throttledDeltas: 0,
   gone: {},
 };
@@ -258,6 +264,7 @@ export const reset = (): void => {
   sharePoint.sizes = {};
   sharePoint.refused = new Set();
   sharePoint.blocked = new Set();
+  sharePoint.answersDeleted = new Set();
   sharePoint.throttledDeltas = 0;
   sharePoint.gone = {};
 };
@@ -343,13 +350,19 @@ const siteSearch = (url: URL): Response => {
   });
 };
 
-/** An item of `library` as its delta last said it, unless deleted since. */
+/**
+ * An item of `library` as its delta last said it, unless deleted since
+ * and not one Graph answers deleted (`answersDeleted`).
+ */
 const itemIn = (library: Library, item: string): Entry | undefined => {
   const said = Object.values(sharePoint.feeds[library.id] ?? {})
     .flatMap(({ entries }) => entries)
     .filter(({ id }) => id === item);
   const last = said.at(-1);
-  return last === undefined || last.deleted !== undefined ? undefined : last;
+  return last === undefined ||
+    (last.deleted !== undefined && !sharePoint.answersDeleted.has(item))
+    ? undefined
+    : last;
 };
 
 /** An item, as `GET /drives/{drive}/items/{item}` answers it. */
