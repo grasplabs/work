@@ -21,6 +21,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
 import { inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
+import { loadAnewForFailedStart } from "../newer-build.ts";
 import { frameActs } from "./frame-acts.ts";
 import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
@@ -650,12 +651,19 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
+    const starting = !told;
     tell(state.status === "failed" ? state.reason : state.status);
     stop();
     // Unloaded, not only left without an address: a document whose
     // frame merely lost its `src` runs on.
     frame.contentWindow?.location.replace("about:blank");
     frame.removeAttribute("src");
+    // A start that failed where another build of Grasp's page is live:
+    // this one may no longer speak to the frame core served, so it loads
+    // anew, once for that build, and the failure isn't shown.
+    if (starting && state.status === "failed" && loadAnewForFailedStart()) {
+      return;
+    }
     onState(state);
   };
 
@@ -895,7 +903,9 @@ export const appPage = (
         let updated = false;
         const frame = { open: true };
         // Asked again, after a pause that grows, while core can't answer
-        // and the frame runs: no timer asks later in its place.
+        // and the frame runs: no timer asks later in its place. Once the
+        // connection is back, the App's version is followed again, and
+        // its first push asks again (app-versions.ts).
         const recheck = async (): Promise<void> => {
           for (
             let attempt = 0;

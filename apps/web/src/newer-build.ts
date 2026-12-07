@@ -27,6 +27,10 @@ import { notYetInTab, rememberInTab } from "./first-in-tab.ts";
 //   gone there already. A change of the search alone (a filter, a tab)
 //   never loads anew, nor does an App's frame starting, or anything
 //   coming in from core.
+// - Or an App's frame that failed to start (`loadAnewForFailedStart`):
+//   this page may no longer speak to the frames core serves now, so it
+//   loads itself anew in place, instead of showing the failure. Under the
+//   same rule: once per live build, never while something is on its way.
 // - Once per live build: the page remembers, in the tab's storage, each
 //   live build it loaded anew for, and never does so again for that
 //   build. So a page whose load doesn't bring the live build (an old
@@ -103,6 +107,35 @@ export const onItsWay = (): (() => void) => {
 };
 
 /**
+ * The live build this page may load anew for now, by the rule above:
+ * another than its own, not loaded anew for in this tab yet, and nothing
+ * on its way.
+ */
+const newerBuild = (): string | undefined =>
+  ownBuild === undefined ||
+  live === undefined ||
+  live === ownBuild ||
+  underWay > 0 ||
+  !notYetInTab(loadedFor(live))
+    ? undefined
+    : live;
+
+/**
+ * Loads the page anew in place, where an App's frame failed to start on
+ * it, if the rule above lets it (see the header). Whether it does: the
+ * failure is then not shown.
+ */
+export const loadAnewForFailedStart = (): boolean => {
+  const build = newerBuild();
+  if (build === undefined) {
+    return false;
+  }
+  leavingFor = build;
+  window.location.reload();
+  return true;
+};
+
+/**
  * Has each navigation the person starts to another path load the page
  * anew by the rule above, before any other check of `history` runs: the
  * browser then asks before leaving where a page holds what would be lost,
@@ -122,16 +155,15 @@ export const loadAnewOnNavigation = (history: RouterHistory): void => {
     blockerFn: ({ action, currentLocation, nextLocation }) => {
       if (
         (action !== "PUSH" && action !== "REPLACE") ||
-        nextLocation.pathname === currentLocation.pathname ||
-        ownBuild === undefined ||
-        live === undefined ||
-        live === ownBuild ||
-        underWay > 0 ||
-        !notYetInTab(loadedFor(live))
+        nextLocation.pathname === currentLocation.pathname
       ) {
         return false;
       }
-      leavingFor = live;
+      const build = newerBuild();
+      if (build === undefined) {
+        return false;
+      }
+      leavingFor = build;
       if (action === "REPLACE") {
         window.location.replace(nextLocation.href);
       } else {

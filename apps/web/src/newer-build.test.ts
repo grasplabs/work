@@ -46,7 +46,8 @@ const person: Identity = {
  */
 const tab = async (served: string, { staying = false } = {}) => {
   vi.resetModules();
-  const { runsEntry, loadAnewOnNavigation } = await import("./newer-build.ts");
+  const { runsEntry, loadAnewOnNavigation, loadAnewForFailedStart } =
+    await import("./newer-build.ts");
   const { CoreConnection } = await import("./core-connection.ts");
   const { coreStandIn } = await import("./test-core.ts");
   runsEntry(ownEntry);
@@ -65,16 +66,18 @@ const tab = async (served: string, { staying = false } = {}) => {
   // history's next entry, or in place of this one.
   const loads: string[] = [];
   const next = { loaded: Promise.withResolvers<string>() };
-  const loadsBy = (way: "assign" | "replace") => (href: string | URL) => {
-    loads.push(`${way} ${String(href)}`);
-    if (!staying) {
-      window.dispatchEvent(new Event("pagehide"));
-    }
-    next.loaded.resolve(String(href));
-    next.loaded = Promise.withResolvers<string>();
-  };
+  const loadsBy =
+    (way: "assign" | "replace" | "reload") => (href?: string | URL) => {
+      loads.push(href === undefined ? way : `${way} ${String(href)}`);
+      if (!staying) {
+        window.dispatchEvent(new Event("pagehide"));
+      }
+      next.loaded.resolve(String(href ?? router.history.location.href));
+      next.loaded = Promise.withResolvers<string>();
+    };
   vi.spyOn(window.location, "assign").mockImplementation(loadsBy("assign"));
   vi.spyOn(window.location, "replace").mockImplementation(loadsBy("replace"));
+  vi.spyOn(window.location, "reload").mockImplementation(loadsBy("reload"));
   // What core says it serves, which the test waits for as the page does.
   const build = Promise.resolve(served);
   const core = new CoreConnection({
@@ -104,6 +107,8 @@ const tab = async (served: string, { staying = false } = {}) => {
     router,
     core,
     loads,
+    /** An App's frame failed to start: whether the page loads anew for it. */
+    failedStart: loadAnewForFailedStart,
     /**
      * Opens the tab's connection, and waits for core's answer of which
      * build it serves, which the page heard first: it asked first.
@@ -299,6 +304,55 @@ describe("a page open across a release of Grasp", () => {
         meanwhile: { how: "client", at: "/a" },
         next: { how: "loaded anew", at: "/a" },
         loads: ["assign /b"],
+      });
+    } finally {
+      page.close();
+    }
+  });
+
+  it("loads itself anew in place where an App's frame failed to start once core says another build is live: once for that build, never while something is on its way", async () => {
+    const page = await tab(nextBuild);
+    try {
+      const before = page.failedStart();
+      await page.connect();
+      const answer = Promise.withResolvers<"taken">();
+      const going = page.core.withSession(async () => await answer.promise);
+      const meanwhile = page.failedStart();
+      answer.resolve("taken");
+      await going;
+      const failed = page.failedStart();
+      const again = page.failedStart();
+      const next = await page.go("/b");
+
+      expect({
+        before,
+        meanwhile,
+        failed,
+        again,
+        next,
+        loads: page.loads,
+      }).toStrictEqual({
+        before: false,
+        meanwhile: false,
+        failed: true,
+        again: false,
+        next: { how: "client", at: "/b" },
+        loads: ["reload"],
+      });
+    } finally {
+      page.close();
+    }
+  });
+
+  it("shows a frame's failed start as it is while core serves the page's own build", async () => {
+    const page = await tab(ownBuild);
+    try {
+      await page.connect();
+      const failed = page.failedStart();
+
+      expect({ failed, loads: page.loads }).toStrictEqual({
+        failed: false,
+        loads: [],
       });
     } finally {
       page.close();

@@ -138,6 +138,10 @@ const bundle: PageBundle = {
   frame: { address: "https://app.example", code: "code", key: "key" },
 };
 
+/** Whether `value` is one core can let go of, as a push's callback is. */
+const isDisposable = (value: object): value is Disposable =>
+  Symbol.dispose in value;
+
 /** The notes App's page, running for Ada. */
 const runningPage = async (
   present: () => Promise<string>,
@@ -235,6 +239,55 @@ describe("what a running page asks core for its frame", () => {
           { approved: true },
           "c1",
         ],
+      ],
+    });
+  });
+
+  it("asks core where to save a file only for the person's click, for the build the page opened, and passes core's refusal on in the person's words", async () => {
+    const asked: unknown[][] = [];
+    const tab = tabAsAda(() => ({
+      pages: {
+        saveFile: async (...args: unknown[]) => {
+          asked.push(args);
+          await Promise.resolve();
+          throw Object.assign(new Error("That file isn't available."), {
+            code: "file.not_found",
+          });
+        },
+      },
+    }));
+    const clicks = [false, true];
+    const cleanups: (() => void)[] = [];
+    const { target } = appPage(
+      bundle.app,
+      confirmNothing,
+      confirmNoLink,
+      noNavigation
+    ).connect(tab.link, bundle, neverRefused, cleanups, {
+      acted: () => false,
+      take: () => clicks.shift() ?? false,
+    });
+    const file = "00000000-0000-4000-8000-000000000001";
+    const outcome = async (): Promise<string> => {
+      try {
+        await target.save?.("attachments", file);
+        return "saved";
+      } catch (error) {
+        return error instanceof Error ? error.message : "refused";
+      }
+    };
+    const unclicked = await outcome();
+    const clicked = await outcome();
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    tab.leave();
+
+    expect({ unclicked, clicked, asked }).toStrictEqual({
+      unclicked: "A file is downloaded only when you ask for it, with a click.",
+      clicked: "This file no longer exists, or it isn't shared with you.",
+      asked: [
+        ["notes", { artifact: "artifact", version: 1 }, "attachments", file],
       ],
     });
   });
@@ -401,6 +454,78 @@ describe("a running page as its App's version changes", () => {
       cleanup();
     }
     expect(unasked).toStrictEqual([]);
+  });
+
+  it("asks core about its build again once its connection is back, when every ask before failed, and stops once it no longer gets the data", async () => {
+    vi.useFakeTimers();
+    // Core can't answer until the connection is back, then says the build
+    // gets no data.
+    let back = false;
+    let asked = 0;
+    const refused: string[] = [];
+    const subscriptions: ((push: AppVersionPush) => void)[] = [];
+    const link = linkAsAda(
+      async () => {
+        asked += 1;
+        await Promise.resolve();
+        if (!back) {
+          throw new Error("Peer closed WebSocket: 1006");
+        }
+        return "revoked";
+      },
+      async (_app, onVersion) => {
+        subscriptions.push(onVersion);
+        return await Promise.resolve({
+          release: async () => {
+            await Promise.resolve();
+          },
+        });
+      }
+    );
+    const cleanups: (() => void)[] = [];
+    const { running } = appPage(
+      bundle.app,
+      confirmNothing,
+      confirmNoLink,
+      noNavigation
+    ).connect(
+      link,
+      bundle,
+      (reason) => {
+        refused.push(reason);
+      },
+      cleanups,
+      untouched
+    );
+    running?.(() => {
+      // Only core's refusal of the build matters here.
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // Access may have dropped; core can't answer, ask after ask, and the
+    // page stops asking for now.
+    subscriptions[0]?.({ type: "current", version: 1, recheck: true });
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    const failedAsks = asked;
+    // The connection is back: core lets go of the subscription it held,
+    // the page follows the App again, and core pushes the version, with
+    // nothing said of access.
+    back = true;
+    const [first] = subscriptions;
+    if (first !== undefined && isDisposable(first)) {
+      first[Symbol.dispose]();
+    }
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    subscriptions[1]?.({ type: "current", version: 1, recheck: false });
+    await vi.advanceTimersByTimeAsync(0);
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    vi.useRealTimers();
+
+    expect({ failedAsks, refused }).toStrictEqual({
+      failedAsks: 6,
+      refused: ["revoked"],
+    });
   });
 
   it.each(["page.rate_limited", "page.too_many_subscriptions"])(
