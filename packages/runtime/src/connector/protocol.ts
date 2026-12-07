@@ -527,6 +527,9 @@ export const contentItemParameter = "item";
  */
 export const maxItemIdTemplates = 8;
 
+/** Most characters of one shape of a sync of Brain items' item IDs. */
+export const maxItemIdTemplateLength = 256;
+
 /** A template's own separators: characters no part of an ID can hold. */
 const itemIdSeparator = /^[/:]+$/u;
 
@@ -535,11 +538,15 @@ const itemIdSeparator = /^[/:]+$/u;
  * the separators between them; or why it isn't one. A template is one
  * `{name}` or more, each pair joined by `/` or `:` characters, which no
  * part can hold (`isPathSegment`), so an ID is split one way only:
- * `{message}/{attachment}`. No name is `item`, the whole ID's, or twice.
+ * `{message}/{attachment}`. No name is `item`, the whole ID's, or twice,
+ * and it is at most `maxItemIdTemplateLength` characters.
  */
 export const itemIdTemplateOf = (
   template: string
 ): { names: string[]; separators: string[] } | string => {
+  if (template.length > maxItemIdTemplateLength) {
+    return `A shape of item ID is at most ${maxItemIdTemplateLength} characters`;
+  }
   const pieces = template.split(/\{(?<name>[A-Za-z_]\w*)\}/u);
   const names = pieces.filter((_, index) => index % 2 === 1);
   const separators = pieces.slice(2, -1).filter((_, index) => index % 2 === 0);
@@ -838,9 +845,11 @@ const pathValues = (
  * Whether a URL's path is one the template allows (`pathValues`), its
  * parameters bound to `values`, and, for a content route (`joint`), every
  * other parameter bound to one of its rows, together, or its free
- * parameter, last and under row-bound ones (`freeRouteIssue`, checked
- * again here). A request naming two IDs' parts at once, each asked for,
- * or a part of no ID asked for, is refused.
+ * parameter, last and under row-bound ones alone (the rule
+ * `freeRouteIssue` checks a declared route by, held here again for each
+ * request). A request naming two IDs' parts at once, each asked for, or a
+ * part of no ID asked for, is refused; so is every request where the free
+ * parameter is `{item}`, the place's or a row's.
  */
 export const pathMatches = (
   template: string,
@@ -856,13 +865,26 @@ export const pathMatches = (
     return true;
   }
   const { rows, free } = joint;
+  // A free parameter that is one a row or the place binds would let a
+  // request drop that binding: refused, whatever the request.
+  if (
+    free !== undefined &&
+    (free === contentItemParameter ||
+      Object.hasOwn(values, free) ||
+      rows.some((row) => Object.hasOwn(row, free)))
+  ) {
+    return false;
+  }
   const bound = [...given].filter(
     ([name]) => !Object.hasOwn(values, name) && name !== free
   );
+  // `freeRouteIssue`'s rule: named once, last, under parameters that are
+  // all bound to a row, never beside the place.
   if (
     free !== undefined &&
     given.has(free) &&
     (bound.length === 0 ||
+      bound.length !== given.size - 1 ||
       pathParameters(template).filter((name) => name === free).length !== 1 ||
       template.split("/").at(-1) !== `{${free}}`)
   ) {

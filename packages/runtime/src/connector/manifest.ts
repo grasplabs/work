@@ -156,6 +156,16 @@ export const routeSchema = z
   );
 export type Route = z.infer<typeof routeSchema>;
 
+/**
+ * A route that only reads, a GET or a HEAD: what a content read sends by
+ * its own routes, which connect's egress binds to the items it reads
+ * (its `joint`). Its one-write rule counts no request of them.
+ */
+export const readRouteSchema = routeSchema.refine(
+  ({ method }) => method === "GET" || method === "HEAD",
+  "A content read's own routes are GETs and HEADs"
+);
+
 /** Most requests one action may declare. */
 const maxRoutes = 32;
 
@@ -1324,6 +1334,30 @@ export const connectorManifestSchema = z
     // names a child of an item read: last, under that item's own bound
     // parameters (`freeRouteIssue`), never a name they bind.
     `A content route names its free parameter once, as its last segment, under {${contentItemParameter}} or an item ID's parts alone; and it is none of those, nor the read action's resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], content }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (content?.routes ?? []).every(
+          (route) => !reads.some((read) => routesOverlap(route, read))
+        );
+      }),
+    // Connect's egress tries the read action's routes and the sync's own
+    // first: a request one of them could match goes by it, without the
+    // content route's binding or redirects.
+    "A content route overlaps none of its read action's routes or its sync's own"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], details }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (details?.routes ?? []).every(
+          (route) => !reads.some((read) => routesOverlap(route, read))
+        );
+      }),
+    // As a content route's (above): the egress would take theirs.
+    "A details route overlaps none of its read action's routes or its sync's own"
   )
   .refine(
     ({ actions }) =>

@@ -8,6 +8,7 @@ import {
   pathMatches,
   redirectHostMatches,
   requestHost,
+  readRouteSchema,
   routeSchema,
 } from "@grasp-os/runtime/connector";
 import type { EgressKind, Route } from "@grasp-os/runtime/connector";
@@ -222,7 +223,7 @@ const egressPropsSchema = z.strictObject({
    */
   joint: z
     .strictObject({
-      routes: z.array(routeSchema),
+      routes: z.array(readRouteSchema),
       rows: z.array(z.record(z.string(), z.string())).min(1),
       free: z.string().min(1).optional(),
     })
