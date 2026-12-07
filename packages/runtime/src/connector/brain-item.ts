@@ -201,6 +201,8 @@ export const fitContents = (
       left -= size;
       kept.push({ id, content });
     } else if (kept.length === 0) {
+      // Answered with none, which takes its own bytes of what's left.
+      left -= utf8Bytes(JSON.stringify(null));
       kept.push({ id, content: null });
     } else {
       break;

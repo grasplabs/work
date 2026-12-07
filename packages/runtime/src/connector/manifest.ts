@@ -1166,6 +1166,11 @@ export const connectorManifestSchema = z
   .refine(
     ({ actions, events = {} }) =>
       Object.values(events).every(({ action, content }) => {
+        // Only content routes name `{item}`: an event without any may read
+        // with an action whose resource is named so.
+        if (content === undefined) {
+          return true;
+        }
         const resource = Object.hasOwn(actions, action)
           ? (actions[action]?.resource ?? null)
           : null;
@@ -1175,7 +1180,7 @@ export const connectorManifestSchema = z
         ]);
         return (
           resource !== contentItemParameter &&
-          (content?.routes ?? []).every(({ path }) => {
+          content.routes.every(({ path }) => {
             const parameters = pathParameters(path);
             return (
               parameters.every((each) => bound.has(each)) &&

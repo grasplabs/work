@@ -18,13 +18,6 @@ export {
 } from "@grasp-os/shared/poll-limits";
 
 /**
- * Requests a connector's isolate may send per call, every one through
- * connect's egress: the limit connect loads each isolate with
- * (connect's connector-isolate.ts).
- */
-export const connectorIsolateRequests = 50;
-
-/**
  * Tool `_meta` key: the name of the one input property that selects the
  * resource (a mailbox, a calendar) a call of the tool acts on.
  */
@@ -318,6 +311,13 @@ export const syncMethod = "grasp-os/sync";
  * which GRA-2311 removes.
  */
 export const syncPlacesMethod = "grasp-os/sync-places";
+
+/**
+ * Requests a connector's isolate may send per call, every one through
+ * connect's egress: the limit connect loads each isolate with
+ * (connect's connector-isolate.ts).
+ */
+export const connectorIsolateRequests = 50;
 
 /**
  * How long after it starts a sync's read (a page, or a read of its
