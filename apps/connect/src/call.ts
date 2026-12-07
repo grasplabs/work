@@ -40,6 +40,7 @@ import {
   usableConnection,
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
+import { manifestsFor } from "./connector-lookup.ts";
 import { nativeAction, nativeServer } from "./connectors.ts";
 import type { BuildRan } from "./connectors.ts";
 import {
@@ -1080,7 +1081,7 @@ export const requireHeldFiles = async (
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = await heldFilesOf(env, call, connection);
+  const entries = await heldFilesOf(manifestsFor(env), call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");
@@ -1092,6 +1093,27 @@ export const requireHeldFiles = async (
     !(await attachmentsMatch(entries, supplied ?? {}))
   ) {
     throw connectErrors.create("connect.files_changed");
+  }
+};
+
+/**
+ * Tells `progress` what `ran` says of the build a call found: all of it
+ * for a first call. A call taken up to recover `recovering` is the one
+ * the build that claimed it made, so its event names that build (as the
+ * earlier call's row told `progress`), whichever is live now, and why a
+ * version isn't run only of that build.
+ */
+const tellBuild = (
+  progress: CallProgress,
+  ran: BuildRan,
+  recovering: Row | undefined
+): void => {
+  if (
+    recovering === undefined ||
+    recovering.connectorVersion === null ||
+    recovering.connectorVersion === ran.connectorVersion
+  ) {
+    Object.assign(progress, ran);
   }
 };
 
@@ -1141,9 +1163,22 @@ export const carryOut = async (
     progress.sideEffect = true;
     return { ...stored, sideEffect: true, replayed: true };
   }
+  // A call of unknown outcome taken up to recover is no repeat on its way
+  // there: a refusal before `requireRecoverable` (its action gone from the
+  // version live now, its tool turned off) is this call's own.
+  if (recovering !== undefined) {
+    progress.replayed = undefined;
+  }
 
+  const ran: BuildRan = {};
+  let found: Awaited<ReturnType<typeof actionFor>>;
+  try {
+    found = await actionFor(env, connection, claims, call.action, ran);
+  } finally {
+    tellBuild(progress, ran, recovering);
+  }
   const { tool, recovery, release, takesFiles, rights, open, openLookup } =
-    await actionFor(env, connection, claims, call.action, progress);
+    found;
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
@@ -1157,10 +1192,9 @@ export const carryOut = async (
   requirePointedResource(claims, connection, call.action, input);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {
-    // The call taken up is the one the build that claimed it made: its
-    // event names that build, whichever runs now, refused or not.
-    progress.connectorVersion =
-      recovering.connectorVersion ?? progress.connectorVersion;
+    // Refused here, it is answered as the repeat it is: the earlier call's
+    // outcome, still unknown. A recovery clears it again (`recover`).
+    progress.replayed = true;
     // Recovered only as the call itself would run now: every check above
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,

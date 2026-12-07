@@ -1,8 +1,12 @@
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
 
 import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
-import { liveClientConnector } from "./client-connectors.ts";
+import {
+  liveClientConnector,
+  liveClientManifest,
+} from "./client-connectors.ts";
 import type { RefusedVersion } from "./client-connectors.ts";
 import { releaseOf } from "./connector-isolate.ts";
 
@@ -11,7 +15,8 @@ import { releaseOf } from "./connector-isolate.ts";
 // live version, which an admin approved (client-connectors.ts
 // `liveClientConnector`). Either runs the same way from here on: in a
 // fresh isolate with an empty env, the same limits and the same egress
-// (connectors.ts). Events and syncs read the release's connectors directly
+// (connectors.ts). What runs none of its code reads its manifest alone
+// (`manifestFor`), never its code. Events and syncs read the release's connectors directly
 // (declared-events.ts, sync.ts), as do the lists of all of the release's
 // connectors: a client's connector has neither in v1.
 
@@ -73,4 +78,60 @@ export const connectorFor = async (
 ): Promise<Connector | undefined> => {
   const found = await connectorLookup(env, id);
   return found === undefined || "refused" in found ? undefined : found;
+};
+
+/** A connector's manifest and build, without its code. */
+export interface ConnectorManifestOf {
+  manifest: ConnectorManifest;
+  /** Its build, as `Connector` says. */
+  release: string;
+}
+
+/**
+ * The manifest of the connector `connectorFor` finds for `id`, and its
+ * build, for what runs none of its code: a client's read without its code
+ * (client-connectors.ts `liveClientManifest`). None where `connectorFor`
+ * finds none or a refused one, but a client's version whose code changed
+ * under its approval: only what runs the code reads and hashes it.
+ */
+export const manifestFor = async (
+  env: Env,
+  id: string
+): Promise<ConnectorManifestOf | undefined> => {
+  if (clientConnectorIdSchema.safeParse(id).success) {
+    const live = await liveClientManifest(env, id);
+    return live === undefined || "refused" in live
+      ? undefined
+      : { manifest: live.manifest, release: live.release };
+  }
+  const native = nativeConnector(id);
+  if (native === undefined) {
+    return undefined;
+  }
+  const { manifest, release } = await ofRelease(native);
+  return { manifest, release };
+};
+
+/** Each connector's manifest by its ID, looked up once (`manifestsFor`). */
+export type Manifests = (id: string) => Promise<ConnectorManifest | undefined>;
+
+/**
+ * The manifests `manifestFor` finds, each connector's looked up once
+ * however often it is asked for: for one request's list, whose rows share
+ * a few connectors. Made per request, never kept between them.
+ */
+export const manifestsFor = (env: Env): Manifests => {
+  const found = new Map<string, Promise<ConnectorManifest | undefined>>();
+  return async (id) => {
+    const kept = found.get(id);
+    if (kept !== undefined) {
+      return await kept;
+    }
+    const looking = (async () => {
+      const each = await manifestFor(env, id);
+      return each?.manifest;
+    })();
+    found.set(id, looking);
+    return await looking;
+  };
 };

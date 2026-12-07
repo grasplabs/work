@@ -27,8 +27,8 @@ import { listedRecord, listedRecords } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { liveClientManifests } from "./client-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
-import { connectorFor } from "./connector-lookup.ts";
-import type { Connector } from "./connector-lookup.ts";
+import { manifestFor, manifestsFor } from "./connector-lookup.ts";
+import type { ConnectorManifestOf, Manifests } from "./connector-lookup.ts";
 import {
   builtIns,
   manifestOf,
@@ -50,17 +50,17 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 /**
  * The connector that carries out the actions of `provider`, an app the
  * catalog lists (`listedRecord`): a suite, an app that signs in with a
- * login, or a client's connector, by its live version (`connectorFor`).
+ * login, or a client's connector, by its live version (`manifestFor`).
  */
 const listedConnector = async (
   env: Env,
   provider: string
-): Promise<Connector | undefined> => {
+): Promise<ConnectorManifestOf | undefined> => {
   if (clientConnectorIdSchema.safeParse(provider).success) {
-    return await connectorFor(env, provider);
+    return await manifestFor(env, provider);
   }
   const server = listedRecord(provider)?.server;
-  return server === undefined ? undefined : await connectorFor(env, server);
+  return server === undefined ? undefined : await manifestFor(env, server);
 };
 
 /**
@@ -69,7 +69,8 @@ const listedConnector = async (
  * Composio connection's toolkit by its slug (its name is Composio's to
  * list, and not asked for here). By the connection's kind, never the
  * provider alone: a toolkit slugged like a native provider isn't shown as
- * its connector.
+ * its connector. Its connector's manifest is read from `manifests`, a
+ * list's, which looks each connector up once for all its rows.
  */
 export const providerName = async (
   env: Env,
@@ -79,11 +80,18 @@ export const providerName = async (
   }: {
     serverKind: "native" | "composio" | "connector";
     provider: string;
-  }
+  },
+  manifests: Manifests = manifestsFor(env)
 ): Promise<string> => {
-  const connector =
-    serverKind === "native" ? await listedConnector(env, provider) : undefined;
-  return connector?.manifest.title ?? provider;
+  // The server `listedConnector` finds the connector on.
+  const server = clientConnectorIdSchema.safeParse(provider).success
+    ? provider
+    : listedRecord(provider)?.server;
+  const manifest =
+    serverKind === "native" && server !== undefined
+      ? await manifests(server)
+      : undefined;
+  return manifest?.title ?? provider;
 };
 
 /**
@@ -132,7 +140,7 @@ const signInOf = (
 /**
  * The apps the catalog lists (`listedRecords`: the release's suites and
  * its apps that sign in with a login), as their connectors, each found by
- * `connectorFor`, declare them: by title, as their manifests show them
+ * `manifestFor`, declare them: by title, as their manifests show them
  * (`shownAs`), and how each signs in (`signInOf`). They carry no
  * description: the web words the suites in each of its languages, by their
  * ids. The app that reaches the most comes first (the most tools, then by
@@ -142,7 +150,7 @@ const signInOf = (
 const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
   const apps = await Promise.all(
     listedRecords().map(async (record) => {
-      const connector = await connectorFor(env, record.server);
+      const connector = await manifestFor(env, record.server);
       return connector === undefined
         ? []
         : [{ record, manifest: connector.manifest }];
