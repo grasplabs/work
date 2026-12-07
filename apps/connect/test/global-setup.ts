@@ -69,6 +69,12 @@ export const testConnectorsFile = path.join(
   "../dist/test/connectors.js"
 );
 
+/** A built manifest's declared events and syncs, as far as these read them. */
+const eventsSchema = z.record(
+  z.string(),
+  z.looseObject({ record: z.string().optional() })
+);
+
 const builtSchema = z.array(
   z.object({
     manifest: z.looseObject({
@@ -207,11 +213,18 @@ const withSuiteDeals = (file: string): void => {
     throw new Error("The sample-deals connector wasn't built");
   }
   // It signs in as the suite does, through Microsoft's connections: not
-  // with the key the sample CRM takes.
-  const { signIn: _ownSignIn, ...manifest } = deals.manifest;
+  // with the key the sample CRM takes. Nor does it carry the CRM's Brain
+  // items, which only a connector that names its own account among their
+  // readers may (`ownReader`).
+  const { signIn: _ownSignIn, events, ...manifest } = deals.manifest;
   built.push({
     manifest: {
       ...manifest,
+      events: Object.fromEntries(
+        Object.entries(eventsSchema.parse(events)).filter(
+          ([, { record }]) => record !== "brainItem"
+        )
+      ),
       name: "sample-suite-deals",
       provider: "microsoft",
       title: "Sample suite deals",

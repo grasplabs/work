@@ -80,10 +80,15 @@ const readCompany = [
   "Tasks.Read",
 ];
 
-/** Classes on but Read company, the class of the sample CRM's reads. */
-const withoutReadCompany: CompanyToolClass[] = classesNow.classes.filter(
-  (each) => each !== "read-company"
-);
+/**
+ * The classes on by default and Read company, the class of the sample
+ * CRM's reads, which a company turns on: what these syncs run with, but
+ * where a class is off.
+ */
+const withReadCompany: CompanyToolClass[] = [
+  ...classesNow.classes,
+  "read-company",
+];
 
 /**
  * Someone's Microsoft connection whose grant holds `scopes`, run by the
@@ -132,7 +137,7 @@ const dealWon = ({ id, person }: Connected): EventListener => ({
 /** Core's clock telling connect who listens, with the classes on. */
 const sync = async (
   listeners: EventListener[],
-  classesOn: CompanyToolClass[] = classesNow.classes
+  classesOn: CompanyToolClass[] = withReadCompany
 ): Promise<void> => {
   await exports.default.syncEventSources({ listeners, classesOn });
 };
@@ -217,7 +222,8 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
   it("never marks a connection for a class that is off, which connecting again wouldn't give", async () => {
     refusing = true;
     const connection = await connected(readOwn);
-    await sync([dealsSync(connection)], withoutReadCompany);
+    // As a company has them until an admin changes them: Read company off.
+    await sync([dealsSync(connection)], classesNow.classes);
 
     expect({
       status: await statusOf(connection),

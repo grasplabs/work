@@ -1444,7 +1444,9 @@ describe("connector events", () => {
       outcome(exports.default.ackConnectorEvents({ done: ["x"], failed: [] }))
     ).resolves.toBe("connect.invalid");
     await expect(
-      outcome(exports.default.syncEventSources({ listeners: [{}], classesOn: [] }))
+      outcome(
+        exports.default.syncEventSources({ listeners: [{}], classesOn: [] })
+      )
     ).resolves.toBe("connect.invalid");
   });
 });
