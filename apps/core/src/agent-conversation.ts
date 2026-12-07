@@ -3092,9 +3092,15 @@ export class AgentConversation {
     let check: HeldCheck;
     try {
       const guard = await this.#guardOf(personId);
-      check = await this.work(
-        async (harness) => await harness.heldChecked(guard)
-      );
+      // A guard with nothing withheld and no stop lets the turn go on
+      // (`mustWithhold` withholds nothing then): pi isn't opened for it, as
+      // the Inbox asks this of every change it lists.
+      check =
+        guard.stop === undefined && guard.withheld.length === 0
+          ? "goes"
+          : await this.work(
+              async (harness) => await harness.heldChecked(guard)
+            );
     } catch {
       // Logged as it failed (`#guardOf`, `#harness`).
       throw agentErrors.create("agent.erasure_unchecked");

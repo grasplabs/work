@@ -28,6 +28,26 @@ export const heldFor = async (
   );
 
 /**
+ * `connect` unable to decline a held call (`declineUnwaited`), as one out
+ * of reach is, every other call as it is.
+ */
+export const declineUnreachable = (connect: Env["CONNECT"]): Env["CONNECT"] =>
+  new Proxy(connect, {
+    get: (target, name): unknown => {
+      if (name === "declineUnwaited") {
+        return async (): Promise<never> => {
+          await Promise.resolve();
+          throw new Error("Connect is out of reach");
+        };
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+
+/**
  * The writes held for `person` to decide, as the Inbox shows them
  * (`waiting.list`, its `heldWrite` items), the newest first. Throws when
  * the Inbox couldn't read them, rather than showing none.

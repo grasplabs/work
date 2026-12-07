@@ -18,7 +18,7 @@ import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
 import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { heldFor, inboxHeld } from "./held-in-connect.ts";
+import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, stephenRequestCalls } from "./model-provider.ts";
@@ -1217,7 +1217,7 @@ describe(
   "a Teams message while a change waits that no run is parked on",
   setUpTime,
   () => {
-    it("is refused with one line that points at the card, nothing asked, and a press on the card still decides the change; the same message is answered after", async () => {
+    it("is refused with one line that points at the card, nothing asked, once its run stopped while connect couldn't decline it; a press on the card then declines it, as what its turn read was revoked, and the same message is answered after", async () => {
       const answered = `It went out. ${unique()}`;
       const admin = await signedInApi(idp, "admin");
       // A read on one connection, and the send on another.
@@ -1265,49 +1265,56 @@ describe(
         messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
       );
       const card = await lastCard(conversation);
-      // The read's permission goes, and the conversation's object restarts:
-      // its guard stops the run that waited as it is set up again. The step
-      // that held the change read nothing, so it still waits, with no run
-      // parked on it.
+      // The read's permission goes, and the conversation's object restarts
+      // while connect can't be reached to decline the change: its guard
+      // stops the run that waited as it is set up again, and the change,
+      // undeclined, still waits, with no run parked on it.
       await admin.api.permissions.revoke(readGrant);
-      await restart(await conversationObject(person));
-      const object = await conversationObject(person);
-      await vi.waitFor(
-        async () => {
-          await expect(
-            runInDurableObject(
-              object,
-              async (instance) => await conversationIn(instance).activeTurn()
-            )
-          ).resolves.toBeUndefined();
-        },
-        { timeout: 20_000, interval: 50 }
-      );
-      const asked = person.provider.requests.length;
+      const { CONNECT: connect } = env;
+      Reflect.set(env, "CONNECT", declineUnreachable(connect));
       const line = say("changeWaiting", "en");
-
-      await handOver(messageFrom(person.teams, { text: "Did it go?" }));
-      await vi.waitFor(
-        async () => {
-          await expect(timesSaid(conversation, line)).resolves.toBe(1);
-        },
-        { timeout: 20_000, interval: 50 }
-      );
-      const refused = {
-        lines: await timesSaid(conversation, line),
-        asked: person.provider.requests.length - asked,
-        waiting: await waitingFor(person),
-        parked: await runInDurableObject(
-          object,
-          async (instance) => await conversationIn(instance).settled()
-        ),
-      };
+      let refused: unknown;
+      try {
+        await restart(await conversationObject(person));
+        const stub = await conversationObject(person);
+        await vi.waitFor(
+          async () => {
+            await expect(
+              runInDurableObject(
+                stub,
+                async (instance) => await conversationIn(instance).activeTurn()
+              )
+            ).resolves.toBeUndefined();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        const asked = person.provider.requests.length;
+        await handOver(messageFrom(person.teams, { text: "Did it go?" }));
+        await vi.waitFor(
+          async () => {
+            await expect(timesSaid(conversation, line)).resolves.toBe(1);
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        refused = {
+          lines: await timesSaid(conversation, line),
+          asked: person.provider.requests.length - asked,
+          waiting: await waitingFor(person),
+          parked: await runInDurableObject(
+            stub,
+            async (instance) => await conversationIn(instance).settled()
+          ),
+        };
+      } finally {
+        Reflect.set(env, "CONNECT", connect);
+      }
       expect(refused).toStrictEqual({
         lines: 1,
         asked: 0,
         waiting: 1,
         parked: "parked",
       });
+      const object = await conversationObject(person);
       await post(pressOn(person.teams, await pressFor(person, card)));
       await vi.waitFor(
         async () => {
@@ -1335,7 +1342,7 @@ describe(
       expect({
         pressed,
         lines: await timesSaid(conversation, line),
-      }).toStrictEqual({ pressed: { sent: 1, waiting: 0 }, lines: 1 });
+      }).toStrictEqual({ pressed: { sent: 0, waiting: 0 }, lines: 1 });
     });
   }
 );

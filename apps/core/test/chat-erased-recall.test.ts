@@ -70,7 +70,7 @@ import {
   waitsOf,
 } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
-import { heldFor, inboxHeld } from "./held-in-connect.ts";
+import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import {
@@ -576,23 +576,6 @@ const sentSoFar = (provider: FakeProvider, text: string): boolean =>
 
 const resultsSent = (updates: readonly ChatUpdate[]) =>
   resultsOf(updates.flatMap(({ messages }) => messages));
-
-/** Connect, as the chat's object reaches it, unable to decline a held call (`declineUnwaited`). */
-const declineUnreachable = (connect: Env["CONNECT"]): Env["CONNECT"] =>
-  new Proxy(connect, {
-    get: (target, name): unknown => {
-      if (name === "declineUnwaited") {
-        return async (): Promise<never> => {
-          await Promise.resolve();
-          throw new Error("Connect is out of reach");
-        };
-      }
-      const value: unknown = Reflect.get(target, name);
-      return typeof value === "function"
-        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-        : value;
-    },
-  });
 
 /**
  * A new member's own chat whose turn read a marked source of a team of
