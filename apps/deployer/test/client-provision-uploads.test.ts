@@ -917,6 +917,12 @@ describe("provisioning a placed client", () => {
         ({ type, name }) => type === "send_email" || name === "EMAIL"
       ),
       routed: await routed(clientId),
+      // Both run on Cloudflare, which enforces their isolates' limits:
+      // connect runs a client's connectors only where it says so.
+      profile: {
+        core: liveBindings(account, core).RUNTIME_PROFILE,
+        connect: liveBindings(account, connect).RUNTIME_PROFILE,
+      },
     }).toMatchObject({
       operation: { status: "done" },
       ai: [],
@@ -933,6 +939,10 @@ describe("provisioning a placed client", () => {
         },
       ],
       routed: true,
+      profile: {
+        core: { type: "json", json: "cloudflare" },
+        connect: { type: "json", json: "cloudflare" },
+      },
     });
   });
 
