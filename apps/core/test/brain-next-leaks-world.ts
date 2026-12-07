@@ -59,6 +59,7 @@ import type { Finding } from "./brain-next-leaks-harness.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import type { Probing } from "./brain-next-surfaces.ts";
 import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
+import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
@@ -1254,11 +1255,21 @@ const plantWorld = async () => {
   const runSource: SourceRef = { producer: "run", id: runId ?? "" };
   await answeringProvider(() => says(`${sharedWord} ${answerMarker}`));
   const chat = await startedChat(holderApi, "Questions");
-  await askIn(
-    workspace(env, personalWorkspaceId(holder)),
-    chatIdSchema.parse(chat.id),
-    { text: `${sharedWord} ${askedMarker}?`, model: testModel }
-  );
+  const holderChat = {
+    stub: workspace(env, personalWorkspaceId(holder)),
+    id: personalWorkspaceId(holder),
+    chat: { id: chatIdSchema.parse(chat.id) },
+    personId: holder,
+  };
+  // Its recall names where else to look (turn-recall.ts `lookElsewhere`),
+  // the connections whose IDs hold markers among them, once that lookup
+  // has ended, which the recall never waits for.
+  await connectOwnersAnswering(holderChat, "first", async () => {
+    await askIn(holderChat.stub, holderChat.chat.id, {
+      text: `${sharedWord} ${askedMarker}?`,
+      model: testModel,
+    });
+  });
   // And a turn of their direct message on Teams (GRA-1821), handed
   // over as its conversation's own producer's: its answer marks
   // nothing.
