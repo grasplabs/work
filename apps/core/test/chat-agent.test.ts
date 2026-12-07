@@ -14,6 +14,7 @@ import {
   createRegistry,
   Harness,
   InboxDoc,
+  LiveDoc,
   MemoryStorage,
   UserEntry,
 } from "@earendil-works/pi-durable";
@@ -1219,6 +1220,24 @@ describe("compaction", () => {
       secret: sent.includes(secretWord),
       summary: sent.includes("summary saw"),
     }).toStrictEqual({ summarized: [true], secret: false, summary: false });
+  });
+
+  it("is declined while a change the turn held waits for its person, no summary asked and no failure kept", async () => {
+    const held = { waits: false };
+    const chat = await openChat(
+      { holds: () => held.waits },
+      { settings: compacting }
+    );
+    await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
+    held.waits = true;
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    const live = await harness.snapshot(LiveDoc, root.id, context);
+    expect({
+      summaries: chat.summaries.length,
+      failure: live?.compactionFailure ?? null,
+      stopped: chat.stopped.length,
+    }).toStrictEqual({ summaries: 0, failure: null, stopped: 0 });
   });
 });
 

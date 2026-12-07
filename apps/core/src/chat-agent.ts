@@ -140,7 +140,7 @@ export interface ChatAgent {
    * Whether a change this turn's code held still waits on its person
    * (pending-write.ts): its run waits on it in pi's own round
    * (held-steps.ts `heldWaits`), so no request of the turn goes meanwhile
-   * (`requestRefusal`).
+   * (`requestRefusal`), nor a compaction starts (`beforeCompact`).
    */
   holds: () => boolean;
   /** Called as each of the turn's requests starts, before its guard. */
@@ -1164,9 +1164,14 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           },
         }),
         // pi's summarizer reads the context as stored: declined while it
-        // holds what is withheld, until the host withheld it.
+        // holds what is withheld, until the host withheld it; and while a
+        // change the turn held waits, as its request would stop the turn
+        // (`requestRefusal`).
         hook(CompactionTask, {
           beforeCompact: async (_part, api, context) => {
+            if (agent.holds()) {
+              return { kind: "decline" as const };
+            }
             try {
               return (await mayRead(
                 agent,
