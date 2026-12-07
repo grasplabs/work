@@ -11,13 +11,13 @@ A connector is written on `@grasp-os/sdk/connector`. This guide shows how.
 
 ## Before you write a connector
 
-Try these in order, and write code only when the ones before don't fit:
+Try these in order:
 
-1. **The system's own MCP server.** Where the vendor runs one, an admin adds it by its URL in Connectors. Grasp makes it a connector of one line, and every tool the server lists works, classed by Grasp's rules. See [A vendor's MCP server](#a-vendors-mcp-server).
-2. **A connector generated from its OpenAPI spec.** Where the vendor publishes a spec, Grasp's generator makes one tool per operation from it, and you add only what no spec says. See [Tools from an OpenAPI spec](#tools-from-an-openapi-spec).
-3. **Tools written by hand.** For an API with neither, write each tool with `tool()`, as the rest of this guide shows.
+1. **The vendor's own MCP server.** Where the vendor runs one, an admin adds it by its URL in Connectors. Grasp makes it a connector of one line, and every tool the server lists works under the server's own name, classed by Grasp's rules. See [A vendor's MCP server](#a-vendors-mcp-server).
+2. **A connector generated from its OpenAPI spec.** Grasp's generator makes one tool per operation from the vendor's spec. See [Tools from an OpenAPI spec](#tools-from-an-openapi-spec).
+3. **Tools written by hand** with `tool()`, as the rest of this guide shows.
 
-Whichever you pick, the connector's tools mirror the vendor's API: one tool per operation, named after it (see [The mirror rule](#the-mirror-rule)).
+The second and third are code in Grasp's repository, under `packages/connectors/`, and reach a deployment with a Grasp release. Their tools mirror the vendor's API: one tool per operation, named after it (see [The mirror rule](#the-mirror-rule)).
 
 ## What a connector may do
 
@@ -109,19 +109,7 @@ A connector of the release says how the catalog shows it with `catalog`: its `gr
 - A tool named for what Grasp never does (deleting, sharing and permissions, forwarding and mail rules, settings, payments) is refused whatever it declares, and no route is a DELETE. The rules err towards refusing: payments include invoices, refunds, purchases, subscriptions and transfers, so Acme Billing's `GET /customers/{customer}/invoices` can make no tool, though it only reads.
 - Each route's path is read by the same words, its parameters left out, so a mild name can't hide what a route does. A path that names what Grasp never does refuses the tool ("a route's path names what Grasp never does": `POST /messages/{id}/trash`). A write whose path delivers reaches `others` ("a route's path delivers to people, so it reaches others": `POST /me/sendMail`), but for a draft's own route: `create_reply_draft` may write to `createReply`, never to `reply`. A read-only tool whose path changes or delivers is refused ("it is read-only, but a route's path says it changes or delivers something": `GET /api/chat.postMessage`).
 
-So each tool has one class, from `readOnly` and `reach`. An admin says for whom each class is on: nobody, everyone, or some teams. Until they change it, `read-own` and `change-own` are on for everyone and the others for nobody. The chat's agent can't call a tool of a class that is off for the person it acts for.
-
-| `readOnly` | `reach`         | Class            |
-| ---------- | --------------- | ---------------- |
-| `true`     | `own`           | `read-own`       |
-| `true`     | `company`       | `read-company`   |
-| `true`     | `conversations` | `read-others`    |
-| `false`    | `own`           | `change-own`     |
-| `false`    | `company`       | `change-company` |
-| either     | `others`        | `reach-others`   |
-| `false`    | `conversations` | `reach-others`   |
-
-A tool the rules refuse is in no class: nobody can turn it on. A call of a tool that changes something can be held for a person to confirm before it goes out. What they see then is the tool's `describe` (see [Confirmation](#confirmation)).
+So each tool has one class, from `readOnly` and `reach`: a read of `own` or `company` is `read-own` or `read-company`, and a write `change-own` or `change-company`; `others` is `reach-others`; `conversations` is `read-others` for a read and `reach-others` for a write. An admin says for whom each class is on: nobody, everyone, or some teams. Until they change it, `read-own` and `change-own` are on for everyone and the others for nobody. The chat's agent can't call a tool of a class that is off for the person it acts for. A tool the rules refuse has the class `never`, which no admin can turn on. A call of a tool that changes something can be held for a person to confirm before it goes out. What they see then is the tool's `describe` (see [Confirmation](#confirmation)).
 
 Type every value the vendor gives a shape. A free-form `v.json()` in a connector, such as a vendor's custom fields, carries a comment on the line before it saying why, and the lint refuses one without.
 
@@ -129,13 +117,14 @@ Each call loads the connector anew, so `tools` may give a tool as a getter, `get
 
 ## The mirror rule
 
-A connector's tools mirror the vendor's API. Two connectors for one API, written apart, then have the same tools under the same names. Connect's build holds every connector of Grasp's release written on `@grasp-os/sdk/connector` to this rule, however its tools were made, and refuses one that breaks it, naming each tool and what is wrong, such as the name its route gives it.
+A connector's tools of its own mirror the vendor's API, so two connectors for one API, written apart, have the same tools under the same names. Connect's build holds every connector of Grasp's release that has tools of its own, generated or written by hand, to this rule, and names each tool that breaks it and why. A connector that serves a vendor's MCP server isn't held to it: its tools keep the server's names.
 
 - **One tool per operation.** A tool is one route of the vendor's API, its primary route: its one write if it has one, or else the first read it declares. Its other routes are GETs: reads before its write, such as a check of whose a record is, or what its `find` reads.
 - **Named from its route.** The family is the route's literal segments, joined by dots, without the `base` and without a version segment such as `v1`: `GET /customers/{customer}/contacts` is the family `customers.contacts`. The action follows from the method and the route's shape: `list` for a GET on a collection that answers a page, `get` for a GET on one item (the path ends in a parameter), `create` for a POST on a collection, and `update` for a PATCH or a PUT on one item. So `PATCH /customers/{customer}/contacts/{contact}` is `customers.contacts.update`.
-- **Any other route takes the vendor's name.** Where the method and shape name no action, such as a PUT on a collection (`PUT /customers/{customer}/notes`), the action is the vendor's name for the operation: `customers.notes.<the vendor's operation name>`. So is a route whose path the rule can't read. Where the vendor's own names say the last literal of a POST's or a list's route is the operation, not a collection, that literal is the action: where Acme Billing names `POST /customers/{customer}/contacts/merge` `contacts.merge`, its tool is `customers.contacts.merge`. The vendor's names come from its OpenAPI spec, for a generated connector, or from an `operations.json` beside the connector's entry, read from the vendor's own documents. Without either, a POST is a `create`, and that route's tool is `customers.contacts.merge.create`.
-- **The vendor's own words.** Arguments and answer fields keep the vendor's names: an argument named after a path parameter, a body field as the vendor names it. A list answers `page(item)`, `{ items, next }`, whatever the vendor's envelope is. Connect checks the names against the vendor's spec where the connector declares one.
-- **Narrowing, never reshaping.** A tool may take fewer arguments than the operation, fix some of their values, keep fewer fields of the answer, and read before it writes. It may not rename an argument or a field, or answer a shape of its own. Where the connector declares the vendor's spec, each tool is checked against its operation field by field, and an argument or a field the spec doesn't have counts as renamed.
+- **Any other route takes the vendor's name.** Where the method and shape name no action, such as a PUT on a collection (`PUT /customers/{customer}/notes`), or the rule can't read the path, the action is the vendor's own name for the operation: `customers.notes.<its name>`. Use the vendor's name: without a spec or `operations.json`, the build checks only that it is no standard action. Where the vendor's names say the last literal of a POST's or a list's route is the operation, that literal is the action: where Acme Billing names `POST /customers/{customer}/contacts/merge` `contacts.merge`, its tool is `customers.contacts.merge`, and without its names, `customers.contacts.merge.create`.
+- **The vendor's names.** A generated connector takes them from its spec. One written by hand can keep them in `operations.json` beside its entry, which `node scripts/connector-operations.ts <connector entry> [<spec URL>...]` derives from the vendor's own documents, in Grasp's repository. It must name the route each tool is named from, and no other.
+- **The vendor's own words.** Arguments and answer fields keep the vendor's names, and a list answers `page(item)`, `{ items, next }`, whatever the vendor's envelope is.
+- **Narrowing, never reshaping.** A tool may take fewer arguments than the operation, fix some of their values, keep fewer fields of the answer, and read before it writes. It may not rename an argument or a field, or answer a shape of its own. Where the connector declares the vendor's spec, every route of every tool must be one of the spec's operations, and each tool is checked against its operation field by field: an argument or a field the spec doesn't have counts as renamed.
 - **No DELETE.** No route is a DELETE, and a tool named for what Grasp never does is refused whatever its route (see [Tools](#tools)).
 
 ## The API
@@ -328,6 +317,8 @@ export const sendMail = tool({
   },
 });
 ```
+
+It is `me.sendMail` where the vendor's names say `sendMail` is the operation, and `me.sendMail.create` without them (see [The mirror rule](#the-mirror-rule)).
 
 ## Files
 
@@ -629,128 +620,25 @@ An MCP server an admin adds by its URL in Connectors becomes this same one-line 
 
 ## Tools from an OpenAPI spec
 
-Where the vendor publishes an OpenAPI spec, Grasp's generator makes the connector's tools from it: one tool per operation, named by [the mirror rule](#the-mirror-rule). It reads OpenAPI 3.x, and Swagger 2.0 upgraded to 3.1, as JSON or YAML. It writes `tools.gen.ts`, and the spec is kept beside it as it was fetched, as `openapi.yaml` or `openapi.json`. The file exports what the spec says:
+Where the vendor publishes an OpenAPI spec (3.x, or Swagger 2.0, as JSON or YAML), Grasp's generator makes one tool per operation from it, named by [the mirror rule](#the-mirror-rule). It runs in Grasp's repository, from its root:
 
-- `openapi`: the spec's URL, the SHA-256 of its text, and the name of the security scheme it was read for, when the generator was given one.
-- `hosts` and `base`: the host and base path of the spec's one server.
-- `signIn`: how the spec signs in, as `auth` takes it. OAuth 2.0's authorization code becomes `authorizeUrl`, `tokenUrl` and `scopes`, asking only for the scopes its tools need (all of them, where no operation names one). A key in a header becomes `header`, and an HTTP bearer token a key in `authorization` after `Bearer `. Where the spec offers several, the generator takes OAuth 2.0 unless it is told which scheme to use.
-- `tools`: one getter per operation. A tool reads only (`readOnly: true`) when its method is GET or HEAD and the rules find no change in it. No spec says whom a tool reaches, so each reaches `others` unless the generator is told less (`own` or `company`), and the rules can still find more. A generated tool declares no `resource`.
-
-Here is a short excerpt of such a file:
-
-```ts generated/tools.gen.ts
-// Generated by @grasp-os/compiler from the OpenAPI spec at `openapi.url`,
-// whose text hashes to `openapi.sha256`. Regeneration replaces this file:
-// change the connector in a file of its own.
-
-import { page, tool, v } from "@grasp-os/sdk/connector";
-
-export const openapi = {
-  url: "https://api.acme-billing.test/openapi.yaml",
-  sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-} as const;
-
-export const hosts = ["api.acme-billing.test"];
-
-export const base = "/v1";
-
-export const signIn = { header: "x-api-key" } as const;
-
-const items = {
-  get "customers.contacts.list"() {
-    return v.object({
-      id: v.string().optional(),
-      name: v.string().optional(),
-    });
-  },
-};
-
-const answers = {
-  get "customers.contacts.list"() {
-    return v.object({
-      data: v.array(items["customers.contacts.list"]).optional(),
-      next_cursor: v.string().nullable().optional(),
-    });
-  },
-};
-
-export const tools = {
-  get "customers.contacts.list"() {
-    const schema = answers["customers.contacts.list"];
-    return tool({
-      description: "List a customer's contacts",
-      readOnly: true,
-      reach: "company",
-      routes: ["GET /customers/{customer}/contacts"],
-      args: {
-        customer: v.string().segment(),
-        cursor: v.string().optional(),
-      },
-      returns: page(items["customers.contacts.list"]),
-      handler: async (args, api) => {
-        const answer = await api.get("/customers/{customer}/contacts", {
-          path: { customer: args.customer },
-          query: { cursor: args.cursor },
-          returns: schema,
-        });
-        return { items: answer.data ?? [], next: answer.next_cursor ?? null };
-      },
-    });
-  },
-};
+```sh
+node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
+  https://api.acme-billing.test/openapi.yaml --reach company
 ```
 
-The connector's own file adds what no spec says: its name and title, whose account a key or token is, and its events. Never edit `tools.gen.ts`: generating it again replaces it.
+`--scheme` names the spec's security scheme to sign in with, where it offers several; without it, the generator prefers OAuth 2.0. `--reach` says whom the tools reach, `own`, `company` or `others`. No spec says, so it is `others` unless you say less, and the rules can still find more. The generator keeps the spec beside the connector as it was fetched (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts`, which exports:
 
-```ts generated/connector.ts
-import { auth, defineConnector } from "@grasp-os/sdk/connector";
+- `openapi`: the spec's URL, the SHA-256 of its text, and the `--scheme` it was given.
+- `hosts` and `base`: from the first server the spec names.
+- `signIn`: OAuth 2.0's authorization code, asking only for the scopes its tools need; a key in a header; or a bearer token, sent as a key in `authorization` after `Bearer `. A spec whose key goes in a query or a cookie gets no `signIn`, and the operations that need that key are skipped.
+- `tools`: one getter per operation. A GET or a HEAD reads only, unless the rules find a change in it. A generated tool declares no `resource`.
 
-import { base, hosts, openapi, signIn, tools } from "./tools.gen.ts";
+The connector's entry passes these to `defineConnector` as they are, with `auth: auth.apiKey({ ...signIn, account })` or `auth.oauth2({ ...signIn, account })`, and adds what no spec says: its `name`, its `title`, the `account` lookup and its `events`. It adds no tools: with `openapi` declared, every route of every tool must be one of the spec's operations. Never edit `tools.gen.ts`: run the generator again, which replaces it.
 
-export default defineConnector({
-  name: "acme-billing",
-  title: "Acme Billing",
-  hosts,
-  base,
-  openapi,
-  auth: auth.apiKey({
-    ...signIn,
-    account: {
-      url: "https://api.acme-billing.test/v1/me",
-      id: "/account/id",
-      name: "/account/name",
-      email: "/account/email",
-    },
-  }),
-  tools,
-});
-```
+Connect's build holds such a connector to its spec. The spec beside its entry must hash to `openapi.sha256`, its `base` and one of its hosts must be the spec's, and each tool is checked against its operation field by field. So a changed spec means generating the tools again, and a review.
 
-A connector that declares `openapi` is held to that spec when connect builds it. The spec beside its entry must hash to `openapi.sha256`, so a changed spec means generating the tools again and a review, never a silent drift. The connector's `base` and one of its hosts must be the spec's. Each tool on one of the spec's routes is checked against its operation field by field: it may narrow the operation, never rename what it takes or answers. Such a connector keeps no `operations.json`: the spec names its operations.
-
-### What the generator leaves out
-
-An operation it can't make a tool of is skipped, with the reason, and the other operations still become tools. An optional parameter or answer field it can't type is dropped, which makes the tool narrower. An operation is skipped when:
-
-- its method is one a connector never sends, such as DELETE, or its path is one no route may take;
-- it is served from a server of its own;
-- it needs a sign-in the connector doesn't use, or a scope its sign-in doesn't declare;
-- its path names a parameter the operation doesn't declare;
-- a parameter it requires, its body or its answer can't be typed, its body isn't an object, or a body field has a parameter's name;
-- it declares no success answer, or answers something other than an object (on a GET of a collection, a bare list, or a list in an envelope that names its next cursor, becomes a page);
-- its arguments take a free-form value, or are too large;
-- another operation already takes its name, or it needs the vendor's operation name and has none;
-- its name, or its path, names what Grasp never does: deleting, sharing and permissions, payments and the rest (see [Tools](#tools)).
-
-### What the generator refuses
-
-A spec it can't read makes no tools at all, and the generator says why. It refuses a spec that:
-
-- is larger than 16 MiB, isn't JSON or YAML, or isn't valid OpenAPI;
-- refers to a document outside itself, to a part it doesn't have, or back to itself, or nests too deeply to read;
-- names no server, a server variable without a default, a server that isn't a plain HTTPS address, or a server whose host or path a connector can't call;
-- has no operation that signs in with the scheme the generator was told to use;
-- signs in with OAuth 2.0 and would ask for no scope, or for more than 64.
+The generator skips an operation it can't type or name, or one Grasp never runs (any DELETE, or payments), and prints each one it skipped with why. It drops an answer field it can't type, and a field with no fixed shape becomes `v.json()`. It refuses a whole spec that isn't valid OpenAPI, is larger than 16 MiB, has a reference it can't resolve or names no plain HTTPS server, and says why.
 
 ## Lists
 
