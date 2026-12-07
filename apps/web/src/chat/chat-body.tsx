@@ -142,27 +142,6 @@ const continuesNow = (
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
-/**
- * Whether the question a stop cut short can be asked again now: once no
- * turn is under way, and not while the change it stopped on still waits,
- * as core refuses a new question until that change is decided.
- */
-const asksAgain = ({
-  stopped,
-  running,
-}: Pick<ChatView, "stopped" | "running">): boolean =>
-  !running && stopped?.code !== "agent.held_unheard";
-
-/**
- * `retry`, the answer's Ask again, unless the change a stop left waiting
- * is undecided (`agent.held_unheard`): core refuses the question then.
- */
-const whileAsked = (
-  { stopped }: Pick<ChatView, "stopped">,
-  retry: () => void
-): (() => void) | undefined =>
-  stopped?.code === "agent.held_unheard" ? undefined : retry;
-
 /** How a held step's change stands (`heldStepsOf`). */
 const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
   if (calls.some(({ state }) => state === "waiting")) {
@@ -202,6 +181,23 @@ const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
     )
   );
 };
+
+/**
+ * Whether the question a stop cut short can be asked again now: once no
+ * turn is under way, and not while a change waits (`changeWaitsIn`),
+ * whatever stopped the turn, as core refuses a new question until then.
+ */
+const asksAgain = ({
+  running,
+  waits,
+}: Pick<ChatView, "running" | "waits">): boolean =>
+  !running && !changeWaitsIn(waits);
+
+/** `retry`, the answer's Ask again, unless a change waits (`asksAgain`). */
+const whileAsked = (
+  { waits }: Pick<ChatView, "waits">,
+  retry: () => void
+): (() => void) | undefined => (changeWaitsIn(waits) ? undefined : retry);
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
@@ -336,8 +332,7 @@ export const ChatConversation = ({
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken
-        // to the box, not left on the page. Not while the change a stop
-        // left waiting is undecided, as core refuses the question then.
+        // to the box, not left on the page. Not while a change waits.
         onRetry={whileAsked(view, () => {
           if (lastQuestion !== undefined) {
             focusBox();

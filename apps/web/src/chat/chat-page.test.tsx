@@ -1097,26 +1097,58 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("asks a stopped question again with Try again or Ask again, but offers neither while the change it stopped on still waits", async () => {
+  it("asks a stopped question again with Try again or Ask again, but offers neither while a change still waits, whatever stopped the turn", async () => {
     const heldUnheard =
       "Something went wrong, so the answer stopped. The change is still waiting for your OK.";
+    const notCancelled =
+      "The change that was waiting couldn't be cancelled. Try again.";
     const unchecked =
       "Grasp couldn't check your access just now, so the answer stopped.";
-    const shownFor = async (code: string) => {
+    /**
+     * The page on an answer that stopped as `code` says (none: core said
+     * nothing, as after a restart), with the step that holds a change as
+     * connect's record has its call (none: no step holds one).
+     */
+    const shownFor = async (
+      code: string | null,
+      state: "waiting" | "done" | null
+    ) => {
       const { asked } = await opened(
         "chat-a",
         undefined,
-        endedAs({ text: "Let me put it in." }, false, {
-          code,
-          message: "Core's English.",
-        })
+        async (chatId, after, onUpdate) =>
+          await endedAs(
+            { text: "Let me put it in." },
+            false,
+            code === null ? null : { code, message: "Core's English." }
+          )(chatId, after, (update) => {
+            onUpdate(
+              state === null
+                ? update
+                : {
+                    ...update,
+                    waits: {
+                      at: 1,
+                      waiting: [
+                        {
+                          kind: "step",
+                          item: {
+                            step: "call-1",
+                            calls: [{ id: crypto.randomUUID(), state }],
+                          },
+                        },
+                      ],
+                      more: {},
+                      refused: [],
+                    },
+                  }
+            );
+          })
       );
-      await vi.waitFor(async () => {
-        await settled();
-        expect(document.body.textContent).toMatch(/so the answer stopped/u);
-      });
+      await endingShown();
       const lines = [...document.querySelectorAll('[role="alert"]')].filter(
-        (alert) => [heldUnheard, unchecked].includes(wordsOf(alert))
+        (alert) =>
+          [heldUnheard, notCancelled, unchecked].includes(wordsOf(alert))
       );
       const said = lines.map((alert) => wordsOf(alert));
       // The way on beside the stop's line, not another failure's on the page.
@@ -1142,23 +1174,25 @@ describe("a chat's own page", () => {
       });
       return { said, tryAgain: tryAgain !== undefined, askAgain, asked };
     };
+    const neither = { tryAgain: false, askAgain: false, asked: [] };
+    const both = {
+      tryAgain: true,
+      askAgain: true,
+      asked: ["send chat-a France?"],
+    };
 
     expect({
-      waits: await shownFor("agent.held_unheard"),
-      other: await shownFor("agent.turn_unchecked"),
+      unheard: await shownFor("agent.held_unheard", "waiting"),
+      notCancelled: await shownFor("agent.held_not_cancelled", "waiting"),
+      unsaid: await shownFor(null, "waiting"),
+      decided: await shownFor("agent.held_unheard", "done"),
+      other: await shownFor("agent.turn_unchecked", null),
     }).toStrictEqual({
-      waits: {
-        said: [heldUnheard],
-        tryAgain: false,
-        askAgain: false,
-        asked: [],
-      },
-      other: {
-        said: [unchecked],
-        tryAgain: true,
-        askAgain: true,
-        asked: ["send chat-a France?"],
-      },
+      unheard: { said: [heldUnheard], ...neither },
+      notCancelled: { said: [notCancelled], ...neither },
+      unsaid: { said: [], ...neither },
+      decided: { said: [heldUnheard], ...both },
+      other: { said: [unchecked], ...both },
     });
   });
 
