@@ -403,6 +403,8 @@ const endedAs =
       stopped,
       cutOff,
       worked: [],
+      // What waits, read: nothing.
+      waits: { at: 1, waiting: [], more: {}, refused: [] },
     });
     return await Promise.withResolvers<never>().promise;
   };
@@ -1107,11 +1109,12 @@ describe("a chat's own page", () => {
     /**
      * The page on an answer that stopped as `code` says (none: core said
      * nothing, as after a restart), with the step that holds a change as
-     * connect's record has its call (none: no step holds one).
+     * connect's record has its call (none: no step holds one; unread: what
+     * waits not read yet).
      */
     const shownFor = async (
       code: string | null,
-      state: "waiting" | "done" | null
+      state: "waiting" | "done" | null | "unread"
     ) => {
       const { asked } = await opened(
         "chat-a",
@@ -1122,27 +1125,28 @@ describe("a chat's own page", () => {
             false,
             code === null ? null : { code, message: "Core's English." }
           )(chatId, after, (update) => {
-            onUpdate(
-              state === null
-                ? update
-                : {
-                    ...update,
-                    waits: {
-                      at: 1,
-                      waiting: [
-                        {
-                          kind: "step",
-                          item: {
-                            step: "call-1",
-                            calls: [{ id: crypto.randomUUID(), state }],
-                          },
-                        },
-                      ],
-                      more: {},
-                      refused: [],
+            const { waits: _read, ...unread } = update;
+            if (state === null || state === "unread") {
+              onUpdate(state === null ? update : unread);
+              return;
+            }
+            onUpdate({
+              ...update,
+              waits: {
+                at: 1,
+                waiting: [
+                  {
+                    kind: "step",
+                    item: {
+                      step: "call-1",
+                      calls: [{ id: crypto.randomUUID(), state }],
                     },
-                  }
-            );
+                  },
+                ],
+                more: {},
+                refused: [],
+              },
+            });
           })
       );
       await endingShown();
@@ -1187,12 +1191,15 @@ describe("a chat's own page", () => {
       unsaid: await shownFor(null, "waiting"),
       decided: await shownFor("agent.held_unheard", "done"),
       other: await shownFor("agent.turn_unchecked", null),
+      // Before core sent what waits: none offered, as one may wait.
+      unread: await shownFor("agent.turn_unchecked", "unread"),
     }).toStrictEqual({
       unheard: { said: [heldUnheard], ...neither },
       notCancelled: { said: [notCancelled], ...neither },
       unsaid: { said: [], ...neither },
       decided: { said: [heldUnheard], ...both },
       other: { said: [unchecked], ...both },
+      unread: { said: [unchecked], ...neither },
     });
   });
 

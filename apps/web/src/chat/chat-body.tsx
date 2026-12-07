@@ -183,21 +183,27 @@ const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
 };
 
 /**
- * Whether the question a stop cut short can be asked again now: once no
- * turn is under way, and not while a change waits (`changeWaitsIn`),
- * whatever stopped the turn, as core refuses a new question until then.
+ * Whether no change waits for the person, as far as the page knows:
+ * what waits read (`waits`, none until core first sends it), and nothing
+ * in it waiting (`changeWaitsIn`). Core refuses a new question until a
+ * change that waits is decided.
  */
-const asksAgain = ({
-  running,
-  waits,
-}: Pick<ChatView, "running" | "waits">): boolean =>
-  !running && !changeWaitsIn(waits);
+const nothingWaits = ({ waits }: Pick<ChatView, "waits">): boolean =>
+  waits !== undefined && !changeWaitsIn(waits);
 
-/** `retry`, the answer's Ask again, unless a change waits (`asksAgain`). */
+/**
+ * Whether the question a stop cut short can be asked again now: once no
+ * turn is under way, and nothing waits (`nothingWaits`), whatever stopped
+ * the turn.
+ */
+const asksAgain = (view: Pick<ChatView, "running" | "waits">): boolean =>
+  !view.running && nothingWaits(view);
+
+/** `retry`, the answer's Ask again, while nothing waits (`nothingWaits`). */
 const whileAsked = (
-  { waits }: Pick<ChatView, "waits">,
+  view: Pick<ChatView, "waits">,
   retry: () => void
-): (() => void) | undefined => (changeWaitsIn(waits) ? undefined : retry);
+): (() => void) | undefined => (nothingWaits(view) ? retry : undefined);
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
