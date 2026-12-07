@@ -20,6 +20,7 @@ import {
   refusingCallsOf,
   says,
   setObjectEnv,
+  steeredObjects,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -1218,6 +1219,12 @@ const readsMailThenWrites =
 const replies = (body: string): string =>
   `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
 
+/** Whether `value` is the chat app conversations' namespace, as core binds it. */
+const isConversations = (
+  value: unknown
+): value is Env["CHANNEL_CONVERSATIONS"] =>
+  typeof value === "object" && value !== null && "getByName" in value;
+
 /**
  * A code step reading the mail, holding a note titled `title`, then a
  * reply `body` to the mail, which waits for its person.
@@ -1389,6 +1396,51 @@ describe("a held write to an App beside mail in Teams", () => {
         said: [],
         done: true,
         waiting: 0,
+      });
+    }
+  );
+
+  it(
+    "declines a mail reply its conversation can't be reached to check once the write to an App before it on the card ran: nothing waits behind the card",
+    slow,
+    async () => {
+      await mailGranted();
+      const title = `first-${unique()}`;
+      const held = await heldInTeams(title, {
+        first: holdsThenReplies(title, "Opens at seven"),
+      });
+      // The call that checks the reply with its conversation breaks on
+      // its way, as a lost connection to the object does.
+      const steered = steeredObjects(env.CHANNEL_CONVERSATIONS, {
+        heldChecked: () => async (): Promise<never> => {
+          await Promise.resolve();
+          throw new Error("Network connection lost.");
+        },
+      });
+      if (!isConversations(steered)) {
+        throw new TypeError("Expected the conversations' namespace");
+      }
+      await post(pressOn(held), {
+        coreEnv: { ...env, CHANNEL_CONVERSATIONS: steered },
+      });
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const waiting = await heldFor(held.person, "chat_app");
+
+      expect({
+        writes: held.shown.facts.length,
+        titles: await held.titles(),
+        waiting: waiting.length,
+        stopped: card.includes(
+          JSON.stringify(say("stopped", "en")).slice(1, -1)
+        ),
+        buttons: card.includes(confirmAction),
+      }).toStrictEqual({
+        writes: 3,
+        titles: [title],
+        waiting: 0,
+        stopped: true,
+        buttons: false,
       });
     }
   );
