@@ -210,7 +210,7 @@ describe("the company's own connectors", () => {
             at: null,
             line: null,
             message:
-              "The spec can't be read as JSON or YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 3, column 1.",
+              "The spec can't be read as JSON or YAML. Check that it is the whole spec, as it was published, and try again. It stops making sense at line 3, column 1.",
           },
         ],
         created: false,
