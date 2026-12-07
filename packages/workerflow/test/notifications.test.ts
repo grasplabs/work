@@ -28,6 +28,7 @@ import {
 } from "./notifications-harness.ts";
 import {
   checkpointsReached,
+  commitsOf,
   eventOf,
   hold,
   notifiedOf,
@@ -35,7 +36,11 @@ import {
   notifyHangs,
   warningsDuring,
 } from "./outside.ts";
-import { budgetedHandlerMs, testNotifyTimeoutMs } from "./worker.ts";
+import {
+  budgetedHandlerMs,
+  heardPrefix,
+  testNotifyTimeoutMs,
+} from "./worker.ts";
 
 describe("a run's host", () => {
   it("is told each status the run takes, in order, numbered from 1", async () => {
@@ -74,6 +79,25 @@ describe("a run's host", () => {
     expect(notifications.map(({ generation }) => generation)).toStrictEqual([
       1, 1, 1,
     ]);
+  });
+
+  it("hears after each turn's writes commit, the run as they left it, up to its end", async () => {
+    const id = `${heardPrefix}${newId()}`;
+    await workflow("orders").create({ id });
+    await ended("orders", id);
+    const journal = await journalOf("orders", id);
+
+    const heard = commitsOf(id);
+
+    expect(heard.map(({ status }) => status)).toContain("running");
+    expect(heard.at(-1)).toStrictEqual({
+      run: id,
+      status: "complete",
+      events: journal.events.length,
+    });
+    // Heard only once written: what it heard never goes back.
+    const events = heard.map((commit) => commit.events);
+    expect(events).toStrictEqual(events.toSorted((a, b) => a - b));
   });
 
   it("is told with every status when the run's first activation started, so the newest of a batch says it too", async () => {

@@ -30,7 +30,6 @@ import type {
   MentionablePerson,
 } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
-import { authErrors } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -56,17 +55,15 @@ import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
-import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
+import { stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
+import { PageFollows } from "./page-follows.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { watchEnds } from "./socket-watchers.ts";
-import { Subscription } from "./subscription.ts";
-import { followObject } from "./upstream.ts";
-import type { UpstreamWatch } from "./upstream.ts";
+import type { Subscription } from "./subscription.ts";
 import {
   createWorkflowResource,
   requireWorkflowRole,
@@ -302,10 +299,8 @@ const startOf = (person: Identity, { key, title, make }: ChatStart) => {
 export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
-  /** This connection's watches, each until it's released. */
-  readonly #watches = new Set<Disposable>();
-  /** Aborted once the connection closes. */
-  readonly #closed: AbortSignal;
+  /** This connection's follows of chats and its list, each until it's let go of. */
+  readonly #follows: PageFollows;
   /**
    * The chats a call on this connection is starting now (`ChatStart`),
    * each until that call is done, by ID: a call about one of them that
@@ -327,12 +322,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     this.#env = env;
     this.#check = check;
     this.#stillOpen = stillOpenWhile(check);
-    this.#closed = closed;
-    closed.addEventListener("abort", () => {
-      for (const watch of this.#watches) {
-        watch[Symbol.dispose]();
-      }
-    });
+    this.#follows = new PageFollows(closed, maxWatches);
   }
 
   /** The object that holds `userId`'s chats. */
@@ -1024,7 +1014,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       // Where the page got to: followed again from there.
       let from = since.data;
-      return await this.#followSocket(onUpdate, {
+      return await this.#follows.follow(onUpdate, {
+        stillOpen: this.#stillOpen,
+        refusals,
         open: async () => {
           const query = new URLSearchParams({
             person: userId,
@@ -1082,7 +1074,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await this.#followSocket(onUpdate, {
+        await this.#follows.follow(onUpdate, {
+          stillOpen: this.#stillOpen,
+          refusals,
           // Only the signed-in person's own object, and only their list in it.
           open: async () =>
             await this.#chatsOf(userId).fetch("https://person/list", {
@@ -1092,72 +1086,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           maxQueued: maxQueuedList,
           logged: { purpose: "chat list" },
         })
-    );
-  }
-
-  /**
-   * Follows what `watch` opens a socket to for the page's `onUpdate`
-   * (upstream.ts), one of this connection's few watches (`maxWatches`):
-   * each frame checked by `watch.parse`, then against the session, before
-   * it reaches the page; `taken` told of each the page took. One core lets
-   * go of by itself ends the page's callback, which the page hears, and
-   * follows again (follow-chat.ts `follow`): only on its next look when it
-   * was displaced. One whose object has no such watch fails, and the page
-   * follows again; one whose object can't be reached as it first opens is
-   * made all the same, and opened once it can (upstream.ts).
-   */
-  async #followSocket<T>(
-    onUpdate: unknown,
-    watch: Pick<UpstreamWatch<T>, "open" | "parse" | "maxQueued" | "logged"> & {
-      taken?: (value: T) => void;
-    }
-  ): Promise<Subscription> {
-    if (!isStub(onUpdate)) {
-      throw agentErrors.create("agent.invalid_request");
-    }
-    if (this.#watches.size >= maxWatches) {
-      throw agentErrors.create("agent.too_many_watches");
-    }
-    let following: Disposable | undefined;
-    const page = callbackFor(onUpdate, this.#stillOpen, refusals, () => {
-      this.#watches.delete(page);
-      following?.[Symbol.dispose]();
-    });
-    // A watch that passed its check and waited meanwhile: the connection
-    // closed, and let go of every watch it had.
-    if (this.#closed.aborted) {
-      page[Symbol.dispose]();
-      throw authErrors.create("auth.unauthenticated");
-    }
-    this.#watches.add(page);
-    /** Why core let go of it by itself, once it did. */
-    const ended: { by: "displaced" | null } = { by: null };
-    try {
-      following = await followObject({
-        ...watch,
-        deliver: async (value) => {
-          await page(value);
-          watch.taken?.(value);
-        },
-        ended: (code) => {
-          ended.by = code === watchEnds.displaced ? "displaced" : null;
-          page[Symbol.dispose]();
-        },
-      });
-    } catch (error) {
-      page[Symbol.dispose]();
-      throw error;
-    }
-    // Let go of while it opened: its socket goes with it.
-    if (!this.#watches.has(page)) {
-      following[Symbol.dispose]();
-    }
-    return new Subscription(
-      async () => {
-        page[Symbol.dispose]();
-        await Promise.resolve();
-      },
-      () => ended.by
     );
   }
 }

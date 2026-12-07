@@ -27,6 +27,7 @@ import {
   handledAt,
   tick,
   measuredClock,
+  hostCommits,
   hostFences,
   hostNotifications,
   notifyFailures,
@@ -1351,6 +1352,9 @@ const countedStartMs = 20;
 /** How many counted starts are out now, and the most ever at once. */
 export const startsOut = { now: 0, most: 0 };
 
+/** A run with an ID that starts with this is heard after each commit. */
+export const heardPrefix = "heard-";
+
 /** A run with an ID that starts with this fails to be created. */
 export const unstartablePrefix = "unstartable-";
 /** A run with an ID that starts with this fails to be deleted. */
@@ -1451,6 +1455,24 @@ export class TestRuns extends WorkflowRun {
       statuses: notifications.map(({ status }) => status),
       over: this.generationOver(),
     });
+  }
+
+  /**
+   * The host: hears each turn's committed writes of a run whose ID asks
+   * it to into `hostCommits`.
+   */
+  protected override committed(): void {
+    if (this.instanceId()?.startsWith(heardPrefix) !== true) {
+      return;
+    }
+    const journal = this.journal();
+    if (journal !== undefined) {
+      hostCommits.push({
+        run: journal.run.instance_id,
+        status: journal.run.status,
+        events: journal.events.length,
+      });
+    }
   }
 
   override async alarm(): Promise<void> {

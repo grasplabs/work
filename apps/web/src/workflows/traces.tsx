@@ -44,9 +44,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
-import { codeText, failureText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -56,6 +55,7 @@ import type { Names } from "./activity-words.ts";
 import { ItemTest } from "./item-test.tsx";
 import { ListedCount } from "./listed-count.tsx";
 import { WorkflowRunsTable } from "./resource-runs.tsx";
+import { followRunReads } from "./run-reads.ts";
 import { SectionCard } from "./section-card.tsx";
 import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 
@@ -71,9 +71,6 @@ import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 /** Which part of Traces shows. */
 export type TracesPart = "runs" | "activity";
 
-/** How often a run still going is read again. */
-const followMs = 1500;
-
 const styles = stylex.create({
   traces: { display: "grid", rowGap: space["6"], minWidth: 0 },
   // A run's steps, in the card of its "What it did".
@@ -86,7 +83,7 @@ const styles = stylex.create({
   },
 });
 
-/** Ended, or nothing more of it is shown: no need to read it again. */
+/** Ended, or nothing more of it is shown: its steps go on no more. */
 const settled = (trace: WorkflowRunTrace): boolean =>
   trace.status === "completed" ||
   trace.status === "failed" ||
@@ -173,7 +170,7 @@ const StepByStep = ({
   );
 };
 
-/** What run `runId` did, read again until it ends. */
+/** What run `runId` did, read again each time it changed (run-reads.ts). */
 export const RunTraceDetail = ({
   workflow,
   runId,
@@ -186,44 +183,24 @@ export const RunTraceDetail = ({
   const [trace, setTrace] = useState<WorkflowRunTrace>();
   const [failure, setFailure] = useState<string>();
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = async (): Promise<void> => {
-      try {
-        const read = await core.withSession(
-          async (session) =>
-            await session.workflowResources.runTrace(workflow, runId),
-          undefined,
-          { repeatable: true }
-        );
-        if (stopped) {
-          return;
-        }
-        setTrace(read);
-        setFailure(undefined);
-        if (!settled(read)) {
-          timer = setTimeout(() => {
-            void follow();
-          }, followMs);
-        }
-      } catch (error) {
-        if (!stopped) {
-          setFailure(failureText(error));
-          if (isTransient(error)) {
-            timer = setTimeout(() => {
-              void follow();
-            }, followMs);
-          }
-        }
-      }
-    };
-    void follow();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [core, runId, workflow]);
+  useEffect(
+    () =>
+      followRunReads(
+        core,
+        [
+          async (session, onTold) =>
+            await session.workflowResources.watchRun(workflow, runId, onTold),
+        ],
+        async (session) =>
+          await session.workflowResources.runTrace(workflow, runId),
+        (read) => {
+          setTrace(read);
+          setFailure(undefined);
+        },
+        setFailure
+      ),
+    [core, runId, workflow]
+  );
 
   if (trace === undefined) {
     return failure === undefined ? null : (

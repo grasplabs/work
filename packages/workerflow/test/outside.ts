@@ -138,6 +138,17 @@ export const hostFences: {
 export const fencesOf = (run: string) =>
   hostFences.filter((fence) => fence.run === run);
 
+/**
+ * What the host heard after each turn's writes of a run committed
+ * (`WorkflowRun.committed`): the run as its journal then stood, in order.
+ */
+export const hostCommits: { run: string; status: string; events: number }[] =
+  [];
+
+/** What the host heard of `run`'s committed writes, in order. */
+export const commitsOf = (run: string) =>
+  hostCommits.filter((commit) => commit.run === run);
+
 /** How many more deliveries the host fails, by instance ID. */
 export const notifyFailures = new Map<string, number>();
 

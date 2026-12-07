@@ -1539,16 +1539,17 @@ export const listResourceRuns = async (
 };
 
 /**
- * Run `runId` of workflow `id`, for `by`, who must have a role in it. What
- * it returned or why it failed only for the person it acts for and the
- * organization's admins: it can hold what the run read for them.
+ * Run `runId` of workflow `id`'s record, for `by`, who may read it: the
+ * person it acts for, while they have a role in the workflow, or one of
+ * its builders. Anyone else, and a run of another workflow, is refused as
+ * one that doesn't exist (`workflow.run_unavailable`).
  */
-export const resourceRunFor = async (
+export const readableRun = async (
   env: Env,
   by: Acting,
   id: unknown,
   runId: unknown
-): Promise<WorkflowResourceRun> => {
+): Promise<RunRow> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const row = typeof runId === "string" ? await runOf(env, runId) : undefined;
   if (row?.workflowResourceId !== workflow.id) {
@@ -1566,6 +1567,21 @@ export const resourceRunFor = async (
       throw workflowResourceErrors.create("workflow.run_unavailable");
     }
   }
+  return row;
+};
+
+/**
+ * Run `runId` of workflow `id`, for `by`, who may read it (`readableRun`).
+ * What it returned or why it failed only for the person it acts for and
+ * the organization's admins: it can hold what the run read for them.
+ */
+export const resourceRunFor = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  runId: unknown
+): Promise<WorkflowResourceRun> => {
+  const row = await readableRun(env, by, id, runId);
   // A running run may wait for its AI provider (ai-waits.ts).
   const waits = await aiWaitsOf(
     drizzle(env.DB),

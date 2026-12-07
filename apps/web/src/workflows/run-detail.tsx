@@ -12,12 +12,12 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-import { isTransient } from "../core.ts";
-import { codeText, failureText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { Code } from "./code.tsx";
+import { followRunReads } from "./run-reads.ts";
 import { runStatusLabels, runToneOf } from "./run-status.ts";
 import type { AnyRunStatus } from "./run-status.ts";
 
@@ -26,11 +26,8 @@ import type { AnyRunStatus } from "./run-status.ts";
 // values it started without, what it returned or why it failed as far as
 // the reader may see it (only the person it acted for and the
 // organization's admins see that: it can hold what the run read for
-// them), who started it, and the run read again until it ends, with the
-// stop its builders may give it.
-
-/** How often a run still going is read again. */
-const followMs = 1500;
+// them), who started it, and the run read again each time it changed
+// (run-reads.ts), with the stop its builders may give it.
 
 const styles = stylex.create({
   // What stands in a section's card, in its rows' inset.
@@ -134,8 +131,8 @@ export const RunResultView = ({
 };
 
 /**
- * Run `opened`, read again until it ends; whether the reader builds the
- * workflow, and so may stop it; and the stop.
+ * Run `opened`, read again each time it changed; whether the reader
+ * builds the workflow, and so may stop it; and the stop.
  */
 export const useFollowedRun = (
   workflow: string,
@@ -145,44 +142,28 @@ export const useFollowedRun = (
   const [run, setRun] = useState(opened);
   const [failure, setFailure] = useState<string>();
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = async (): Promise<void> => {
-      try {
-        const read = await core.withSession(
-          async (session) =>
-            await session.workflowResources.run(workflow, opened.id),
-          undefined,
-          { repeatable: true }
-        );
-        if (stopped) {
-          return;
-        }
-        setRun(read);
-        setFailure(undefined);
-        if (!ended(read)) {
-          timer = setTimeout(() => {
-            void follow();
-          }, followMs);
-        }
-      } catch (error) {
-        if (!stopped) {
-          setFailure(failureText(error));
-          if (isTransient(error)) {
-            timer = setTimeout(() => {
-              void follow();
-            }, followMs);
-          }
-        }
-      }
-    };
-    void follow();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [core, opened.id, workflow]);
+  useEffect(
+    () =>
+      followRunReads(
+        core,
+        [
+          async (session, onTold) =>
+            await session.workflowResources.watchRun(
+              workflow,
+              opened.id,
+              onTold
+            ),
+        ],
+        async (session) =>
+          await session.workflowResources.run(workflow, opened.id),
+        (read) => {
+          setRun(read);
+          setFailure(undefined);
+        },
+        setFailure
+      ),
+    [core, opened.id, workflow]
+  );
 
   // Only its builders may stop a run: the reader's role, as core says it.
   const [builder, setBuilder] = useState(false);

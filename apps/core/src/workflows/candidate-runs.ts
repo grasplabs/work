@@ -723,17 +723,17 @@ const readsItemRun = async (
 };
 
 /**
- * Test run `runId` of workflow `id`, for its builders only: anyone else,
- * a run of another workflow, and another tester's run of a real item, is
- * refused as one that doesn't exist (`workflow.candidate_unavailable`).
- * What it returned, or why it failed, once it ended.
+ * Test run `runId` of workflow `id`'s record, for its builders only:
+ * anyone else, a run of another workflow, and another tester's run of a
+ * real item, is refused as one that doesn't exist
+ * (`workflow.candidate_unavailable`).
  */
-export const candidateRunFor = async (
+export const readableCandidateRun = async (
   env: Env,
   by: Acting,
   id: unknown,
   runId: unknown
-): Promise<WorkflowCandidateRun> => {
+): Promise<CandidateRow> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const row = typeof runId === "string" ? await rowOf(env, runId) : undefined;
   if (
@@ -742,6 +742,21 @@ export const candidateRunFor = async (
   ) {
     throw workflowResourceErrors.create("workflow.candidate_unavailable");
   }
+  return row;
+};
+
+/**
+ * Test run `runId` of workflow `id`, for its builders only, refused as
+ * `readableCandidateRun` refuses. What it returned, or why it failed,
+ * once it ended.
+ */
+export const candidateRunFor = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  runId: unknown
+): Promise<WorkflowCandidateRun> => {
+  const row = await readableCandidateRun(env, by, id, runId);
   const run: WorkflowCandidateRun = {
     id: row.id,
     workflowId: row.workflowResourceId,
@@ -802,19 +817,17 @@ export const candidateRunTrace = async (
   id: unknown,
   runId: unknown
 ): Promise<WorkflowCandidateTrace> => {
-  const workflow = await requireWorkflowRole(env, by, id, "builder");
-  const row = typeof runId === "string" ? await rowOf(env, runId) : undefined;
-  if (
-    row?.workflowResourceId !== workflow.id ||
-    !(await readsItemRun(env, by, row.id))
-  ) {
-    throw workflowResourceErrors.create("workflow.candidate_unavailable");
-  }
+  const row = await readableCandidateRun(env, by, id, runId);
   const { steps, truncated } = await tracedSteps(
     env,
     row.id,
     async () =>
-      await loadCandidateBuild(env, workflow.id, row, row.manifestHash)
+      await loadCandidateBuild(
+        env,
+        row.workflowResourceId,
+        row,
+        row.manifestHash
+      )
   );
   return {
     runId: row.id,

@@ -1,8 +1,10 @@
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import type { RpcTarget } from "capnweb";
 import { RpcPromise, RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { Acting } from "../src/auth/identity.ts";
 import { connectionSession } from "../src/guest-access.ts";
 import { CoreRpcTarget } from "../src/rpc-target.ts";
 import { browserApi } from "../src/rpc.ts";
@@ -13,10 +15,16 @@ import {
   SessionRpc,
 } from "../src/session-rpc.ts";
 import type { SessionArea, SessionAreaName } from "../src/session-rpc.ts";
+import { workflowDraft } from "../src/workflow-editor.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
+import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { objectSchema } from "./json-workflow-apps.ts";
+import { signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
 
 // Every object a browser can call over core's connection, held to the
 // bounds every argument of a call gets (rpc-target.ts). How that could
@@ -206,6 +214,11 @@ type Owner<T, Path extends string> = Path extends `${infer Head}.${infer Rest}`
 interface Fixture {
   /** An App with the approval workflow, if the person built it. */
   app: string;
+  /**
+   * A workflow the person built, with a run of it and a test run of its
+   * draft, if they did.
+   */
+  workflow: { id: string; run: string; candidateRun: string };
   /** The person signed in, if anyone is. */
   userId: string;
   /** What a call handed out that holds something, to let go of after. */
@@ -268,6 +281,35 @@ const calls = {
       held,
       await drafts.watch({ kind: "app", id: app }, page.stub)
     );
+  },
+  "authenticate.workflowResources.watchRun": async (
+    workflowResources,
+    { workflow, held }
+  ) => {
+    const page = pageStub();
+    const subscription = holding(
+      held,
+      await workflowResources.watchRun(workflow.id, workflow.run, page.stub)
+    );
+    // Told at once as it follows: let go of after that.
+    await page.pushed;
+    return subscription;
+  },
+  "authenticate.workflowResources.watchCandidateRun": async (
+    workflowResources,
+    { workflow, held }
+  ) => {
+    const page = pageStub();
+    const subscription = holding(
+      held,
+      await workflowResources.watchCandidateRun(
+        workflow.id,
+        workflow.candidateRun,
+        page.stub
+      )
+    );
+    await page.pushed;
+    return subscription;
   },
   "authenticate.pages.watchVersion": async (pages, { app, held }) => {
     const page = pageStub();
@@ -521,6 +563,41 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
   return walked;
 };
 
+/** A definition that waits a moment, then ends. */
+const walkedDefinition = JSON.stringify({
+  $schema: workflowSchemaUrl,
+  args: objectSchema({}),
+  returns: objectSchema({}),
+  result: {},
+  steps: [{ id: "pause", type: "wait", for: "1 second" }],
+});
+
+/** A workflow of `by`'s, live, with a run of it and a test run of its draft. */
+const walkedWorkflow = async (by: Acting): Promise<Fixture["workflow"]> => {
+  const workflow = await createWorkflowResource(env, by, `walked-${unique()}`);
+  await publishDefinition(env, by, workflow.id, walkedDefinition);
+  const { runId: run } = await startWorkflow(
+    env,
+    { type: "person", person: by },
+    workflow.id,
+    { expected: 1, args: {}, key: unique() }
+  );
+  if (run === null) {
+    throw new Error("The start made a run");
+  }
+  const { revision } = await workflowDraft(env, by, workflow.id);
+  const { runId: candidateRun } = await startCandidateRun(
+    env,
+    by,
+    workflow.id,
+    { revision, args: {}, fixtures: {} }
+  );
+  return { id: workflow.id, run, candidateRun };
+};
+
+/** No workflow, for someone who built none. */
+const noWorkflow: Fixture["workflow"] = { id: "", run: "", candidateRun: "" };
+
 /**
  * Builds what a browser's connection reaches with `cookie`, as rpc.ts
  * builds it, walks it, and lets go of the connection.
@@ -528,7 +605,8 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
 const walkConnection = async (
   cookie?: string,
   app = "",
-  userId = ""
+  userId = "",
+  workflow = noWorkflow
 ): Promise<Walked> => {
   const { 0: client, 1: server } = new WebSocketPair();
   client.accept();
@@ -538,6 +616,7 @@ const walkConnection = async (
   const signedIn = await connectionSession(env, headers);
   const fixture: Fixture = {
     app,
+    workflow,
     userId,
     held: [],
     areas:
@@ -575,8 +654,19 @@ describe("what a browser reaches over core's connection", () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Walked" });
     await release(builder, app, { "AGENTS.md": "# Walked\n" });
+    const workflow = await walkedWorkflow({
+      userId: builder.userId,
+      role: "builder",
+      teams: [],
+      staff: false,
+    });
 
-    const walked = await walkConnection(builder.session, app, builder.userId);
+    const walked = await walkConnection(
+      builder.session,
+      app,
+      builder.userId,
+      workflow
+    );
 
     expect(walked.unbounded).toStrictEqual([]);
     expect(walked.refused).toStrictEqual([]);
@@ -594,6 +684,8 @@ describe("what a browser reaches over core's connection", () => {
         "authenticate.pages.frame: PageFrameRpc",
         "authenticate.pages.frame.watchQuery: Subscription",
         "authenticate.pages.watchVersion: Subscription",
+        "authenticate.workflowResources.watchRun: Subscription",
+        "authenticate.workflowResources.watchCandidateRun: Subscription",
       ])
     );
   });

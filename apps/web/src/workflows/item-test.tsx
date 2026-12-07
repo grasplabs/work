@@ -26,24 +26,22 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
-import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
-import { codeText, failureText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { RunStatusBadge } from "./run-detail.tsx";
+import { followRunReads } from "./run-reads.ts";
+import type { RunWatch } from "./run-reads.ts";
 import { runStatusLabels } from "./run-status.ts";
 import { SectionCard } from "./section-card.tsx";
 
 // "Test on recent items" (GRA-513, prototype `builder-runs.tsx`): the
 // draft runs once, at its revision, on the input of each of the builder's most
 // recent real runs, each a test run whose calls are answered from what the
-// builder gives here, never made. Each item's result is read again until
-// every item's test run ended, newest item first, as core keeps them; an
-// item that never started says why, in core's words.
-
-/** How often a test still going is read again. */
-const followMs = 1500;
+// builder gives here, never made. The test is read again each time one of
+// its items' test runs changed (run-reads.ts), newest item first, as core
+// keeps them; an item that never started says why, in core's words.
 
 const endedStatuses = new Set(["completed", "failed", "cancelled"]);
 
@@ -159,54 +157,40 @@ export const ItemTest = ({
   const testId = test?.id;
   const settled = test === undefined || itemTestSettled(test);
 
-  // The test is read again while any item goes, and no longer once each
-  // ended or the panel is gone.
+  // Its items' test runs, each followed while the panel shows: the test is
+  // read again whenever one of them changed.
+  const runIds =
+    test?.items.flatMap(({ run }) => (run === null ? [] : [run.id])) ?? [];
+  const followed = runIds.join(" ");
   useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = async (): Promise<void> => {
-      if (testId === undefined) {
-        return;
-      }
-      try {
-        const read = await core.withSession(
-          async (session) =>
-            await session.workflowResources.itemTest(workflow, testId),
-          undefined,
-          { repeatable: true }
-        );
-        if (stopped) {
-          return;
-        }
+    if (testId === undefined) {
+      return () => {
+        // Nothing followed.
+      };
+    }
+    return followRunReads(
+      core,
+      followed
+        .split(" ")
+        .filter((runId) => runId !== "")
+        .map(
+          (runId): RunWatch =>
+            async (session, onTold) =>
+              await session.workflowResources.watchCandidateRun(
+                workflow,
+                runId,
+                onTold
+              )
+        ),
+      async (session) =>
+        await session.workflowResources.itemTest(workflow, testId),
+      (read) => {
         setTest(read);
         setFailure(undefined);
-        if (!itemTestSettled(read)) {
-          timer = setTimeout(() => {
-            void follow();
-          }, followMs);
-        }
-      } catch (error) {
-        if (!stopped) {
-          setFailure(failureText(error));
-          // Out for a moment: the runs go on, and so does following them.
-          if (isTransient(error)) {
-            timer = setTimeout(() => {
-              void follow();
-            }, followMs);
-          }
-        }
-      }
-    };
-    if (testId !== undefined) {
-      timer = setTimeout(() => {
-        void follow();
-      }, followMs);
-    }
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [core, testId, workflow]);
+      },
+      setFailure
+    );
+  }, [core, followed, testId, workflow]);
 
   const start = async (): Promise<void> => {
     setFailure(undefined);
