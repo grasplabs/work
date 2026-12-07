@@ -80,8 +80,12 @@ export interface ToolChange {
  * no connection fixes (`VendorErrors.isServiceOff`); `org_blocked` is the
  * company's own settings at the provider refusing Grasp a service, which
  * no connection fixes either: whoever manages the provider at the company
- * does (`VendorErrors.isOrgBlocked`). `restart` is a
- * sync's read's alone (event.ts `sync`): its checkpoint can never be read
+ * does (`VendorErrors.isOrgBlocked`). `gone` is the provider answering
+ * that what was asked for is gone for good (HTTP 410), where `not_found`
+ * is its 404: one item it deleted, or a whole sync's change token it
+ * expired. Only the connector can tell which, by the provider's own code
+ * (`ToolError.reason`), so nothing turns `gone` into `restart` for it.
+ * `restart` is a sync's read's alone (event.ts `sync`): its checkpoint can never be read
  * again (the vendor expired its change token), so its caller starts a new
  * listing from null. Anywhere else it says only that the call failed
  * (`outsideSync`).
@@ -97,6 +101,7 @@ export type ToolErrorCode =
   | "service_off"
   | "org_blocked"
   | "not_found"
+  | "gone"
   | "failed"
   | "too_large"
   | "not_text"
