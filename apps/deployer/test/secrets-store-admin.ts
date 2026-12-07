@@ -69,11 +69,16 @@ export const adminSecrets = (tokens: {
   [env.ANTHROPIC_API_KEY, ""],
   [env.MISTRAL_API_KEY, ""],
   [env.OPENROUTER_API_KEY, ""],
-  // The directory's own OAuth apps likewise (test/deploy-context.test.ts).
+  // The directory's and the documents' own OAuth apps likewise
+  // (test/deploy-context.test.ts).
   [env.GOOGLE_DIRECTORY_CLIENT_ID, ""],
   [env.GOOGLE_DIRECTORY_CLIENT_SECRET, ""],
   [env.MICROSOFT_DIRECTORY_CLIENT_ID, ""],
   [env.MICROSOFT_DIRECTORY_CLIENT_SECRET, ""],
+  [env.GOOGLE_DOCUMENTS_CLIENT_ID, ""],
+  [env.GOOGLE_DOCUMENTS_CLIENT_SECRET, ""],
+  [env.MICROSOFT_DOCUMENTS_CLIENT_ID, ""],
+  [env.MICROSOFT_DOCUMENTS_CLIENT_SECRET, ""],
   // Empty, as a store nobody put it in reads: a test of the alerts'
   // Discord webhook sets it (apps/admin/test/alerts.test.ts).
   [env.DISCORD_ALERTS_WEBHOOK, ""],
