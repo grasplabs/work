@@ -123,8 +123,8 @@ export interface Google {
   aliases: Record<string, string>;
   /** IDs of drives and files whose every read Google refuses (403). */
   refused: Set<string>;
-  /** IDs of files whose download alone Google refuses (403 `cannotDownloadFile`). */
-  blocked: Set<string>;
+  /** How Google refuses a file's download alone, by ID: its status and reason. */
+  downloadRefusals: Record<string, { status: number; reason: string }>;
   /** IDs of files whose download Google answers with a redirect to another host. */
   redirected: Set<string>;
   /**
@@ -158,7 +158,7 @@ export const google: Google = {
   rawContents: {},
   aliases: {},
   refused: new Set(),
-  blocked: new Set(),
+  downloadRefusals: {},
   redirected: new Set(),
   changesOnDownload: {},
   throttledChanges: 0,
@@ -225,7 +225,7 @@ export const reset = (): void => {
   google.rawContents = {};
   google.aliases = {};
   google.refused = new Set();
-  google.blocked = new Set();
+  google.downloadRefusals = {};
   google.redirected = new Set();
   google.changesOnDownload = {};
   google.throttledChanges = 0;
@@ -362,8 +362,9 @@ const download = (id: string, file: DriveFile): Response => {
   if (content === undefined) {
     return notFound();
   }
-  if (google.blocked.has(id)) {
-    return failure(403, "cannotDownloadFile");
+  const refusal = google.downloadRefusals[id];
+  if (refusal !== undefined) {
+    return failure(refusal.status, refusal.reason);
   }
   if (google.throttledDownloads > 0) {
     google.throttledDownloads -= 1;

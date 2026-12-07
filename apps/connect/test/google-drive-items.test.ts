@@ -1,5 +1,6 @@
 import { driveContent } from "@grasp-os/connector-google-workspace/drive-items";
 import {
+  droppedEventsMetaKey,
   eventsPollMethod,
   syncModeMetaKey,
   syncPollResultSchemaOf,
@@ -686,6 +687,22 @@ describe("the picked shared drives as the Brain's items", () => {
     });
   });
 
+  it("goes on past a read whose pages of Google's offered no place", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    // 50 of Google's pages of 100, a whole read's requests, of drives no
+    // place can be, then one that can.
+    google.drives = [
+      ...Array.from({ length: 5000 }, (_, index) => ({
+        id: `a:${index}`,
+        name: `No path segment ${index}`,
+      })),
+      sales,
+    ];
+    await expect(
+      choicesRead(admin, connectionId, declared)
+    ).resolves.toStrictEqual([{ place: sales.id, title: "Sales" }]);
+  });
+
   it("starts the choices over from a cursor it didn't write, or from a page token Google rejects", async () => {
     const { admin, connectionId } = await sharedConnection();
     const outcome = async (cursor: string) =>
@@ -801,6 +818,29 @@ describe("the picked shared drives as the Brain's items", () => {
     ).resolves.toStrictEqual(failed);
   });
 
+  it("says nothing of a change that names an empty file ID, leaving nothing out, so its drive isn't listed again", async () => {
+    const { connectionId } = await sharedConnection();
+    const kept = fresh();
+    await readOn(connectionId, sales.id, kept);
+    google.changes[`${sales.id}-1`] = {
+      newStartPageToken: `${sales.id}-2`,
+      changes: [
+        { fileId: "", removed: true, time: "2026-11-17T10:00:00Z" },
+        { fileId: "contract", removed: true, time: "2026-11-17T10:01:00Z" },
+      ],
+    };
+    const changes = await page(
+      connectionId,
+      sales.id,
+      "changes",
+      kept.checkpoint
+    );
+    expect({
+      deleted: changes.deleted,
+      dropped: changes._meta[droppedEventsMetaKey],
+    }).toStrictEqual({ deleted: ["contract"], dropped: 0 });
+  });
+
   it("starts a new listing from a page token Drive no longer knows, of its changes or its listing, and waits out a rate limit from the same checkpoint", async () => {
     const { connectionId } = await sharedConnection();
     const kept = fresh();
@@ -909,7 +949,7 @@ describe("the picked shared drives as the Brain's items", () => {
 });
 
 describe("the picked shared drives' content", () => {
-  it("reads a stored file's bytes, a document as text and a spreadsheet as a workbook, and none for a form, a folder, a file past the bound, one blocked from download or text that isn't UTF-8, downloading none of the first three", async () => {
+  it("reads a stored file's bytes, a document as text and a spreadsheet as a workbook, and none for a form, a folder, a file past the bound, one blocked from download, one too large to export or text that isn't UTF-8, downloading none of the first three", async () => {
     const { connectionId } = await sharedConnection();
     google.files = [
       fileIn(sales.id, "price-list"),
@@ -919,6 +959,7 @@ describe("the picked shared drives' content", () => {
       fileIn(sales.id, "reports", { mimeType: folderType }),
       fileIn(sales.id, "huge", { size: String(4 * 1024 * 1024 + 1) }),
       fileIn(sales.id, "blocked"),
+      fileIn(sales.id, "ledger", { mimeType: sheetType }),
       fileIn(sales.id, "garbled", { mimeType: docType }),
       // Listed, its bytes gone by the time they are asked for.
       fileIn(sales.id, "emptied"),
@@ -931,9 +972,14 @@ describe("the picked shared drives' content", () => {
       reports: "never read",
       huge: "said to be large",
       blocked: "blocked bytes",
+      ledger: "PK ledger",
     };
     google.rawContents.garbled = new Uint8Array([0xff, 0xfe, 0x41]);
-    google.blocked.add("blocked");
+    // Refused for as long as the file stays as it is.
+    google.downloadRefusals = {
+      blocked: { status: 403, reason: "cannotDownloadFile" },
+      ledger: { status: 403, reason: "exportSizeLimitExceeded" },
+    };
     const ids = google.files.map(({ id }) => id);
     await held(connectionId, sales.id, ids);
     const before = sentToGoogle().length;
@@ -960,6 +1006,7 @@ describe("the picked shared drives' content", () => {
         reports: null,
         huge: null,
         blocked: null,
+        ledger: null,
         garbled: null,
         emptied: null,
       },
@@ -968,6 +1015,7 @@ describe("the picked shared drives' content", () => {
         "agenda",
         "forecast",
         "blocked",
+        "ledger",
         "garbled",
         "emptied",
       ],
@@ -1050,7 +1098,7 @@ describe("the picked shared drives' content", () => {
     });
   });
 
-  it("fails a read whose file Drive refuses as a whole, and one Drive rate limits at a download, then reads the same files", async () => {
+  it("fails a read whose file Drive refuses as a whole, one Drive rate limits at a download, and one whose download Drive refuses for a while, then reads the same files", async () => {
     const { connectionId } = await sharedConnection();
     salesOf(["first", "refused", "last"]);
     await held(connectionId, sales.id, ["first", "refused", "last"]);
@@ -1062,12 +1110,24 @@ describe("the picked shared drives' content", () => {
     google.throttledDownloads = 1;
     const throttled = await contentOf(connectionId, sales.id, ids);
     await pauseWaitedOut(connectionId);
+    // Neither says the file has no content: its download quota passes, and
+    // so does a refused token, once connected again.
+    google.downloadRefusals.refused = {
+      status: 403,
+      reason: "downloadQuotaExceeded",
+    };
+    const quota = await contentOf(connectionId, sales.id, ids);
+    google.downloadRefusals.refused = { status: 401, reason: "authError" };
+    const unauthorized = await contentOf(connectionId, sales.id, ids);
+    google.downloadRefusals = {};
     const allowed = answeredOf(await contentOf(connectionId, sales.id, ids));
-    expect({ refused, throttled, allowed }).toStrictEqual({
+    expect({ refused, throttled, quota, unauthorized, allowed }).toStrictEqual({
       refused: "sync.provider_failed",
       // A content read's failure is the vendor's, whichever: the Brain
       // asks again.
       throttled: "sync.provider_failed",
+      quota: "sync.provider_failed",
+      unauthorized: "sync.provider_failed",
       allowed: ids.map((id) => [id, "file"]),
     });
   });
@@ -1131,7 +1191,7 @@ describe("the picked shared drives' content", () => {
     }).toStrictEqual({ read: "sync.provider_failed", elsewhere: [] });
   });
 
-  it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later", async () => {
+  it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later and asking nothing past the first that doesn't fit, and none for content past a whole read", async () => {
     const { connectionId } = await sharedConnection();
     const many = Array.from({ length: 50 }, (_, at) => `f${at}`);
     salesOf(many);
@@ -1140,12 +1200,44 @@ describe("the picked shared drives' content", () => {
     for (const id of big) {
       sized(id, 3 * 1024 * 1024);
     }
-    // A file Drive says is small, whose bytes are 3 MiB.
+    // A file Drive says is small, whose bytes are 3 MiB, and one after it.
     sized("understated", 3 * 1024 * 1024);
     google.files = google.files.map((file) =>
       file.id === "understated" ? { ...file, size: "8" } : file
     );
-    await held(connectionId, sales.id, [...many, ...big, "understated"]);
+    sized("after", 8);
+    // Three spreadsheets, each 3 MiB as a workbook: Drive says no size of
+    // an export, so only its bytes tell.
+    const sheets = ["s0", "s1", "s2"];
+    for (const id of sheets) {
+      google.files.push(fileIn(sales.id, id, { mimeType: sheetType }));
+      google.contents[id] = "x".repeat(3 * 1024 * 1024);
+    }
+    // A document of 2 MiB whose text, as JSON, is 12 MiB: a control
+    // character takes six bytes escaped.
+    google.files.push(fileIn(sales.id, "escaped", { mimeType: docType }));
+    google.contents.escaped = "\u0001".repeat(2 * 1024 * 1024);
+    // Two files that leave a read 1 KiB, room for no file even without
+    // content: each 4 MiB less 1.5 KiB in base64, 1 KiB besides it.
+    const full = ["t0", "t1"];
+    for (const id of full) {
+      sized(id, ((4 * 1024 * 1024 - 1536) / 4) * 3);
+    }
+    await held(connectionId, sales.id, [
+      ...many,
+      ...big,
+      "understated",
+      "after",
+      ...sheets,
+      "escaped",
+      ...full,
+    ]);
+    /** Each file a read asked Drive of, a request at a time. */
+    const askedIn = async (ids: readonly string[]) => {
+      const before = sentToGoogle().length;
+      const read = answeredOf(await contentOf(connectionId, sales.id, ids));
+      return { read, asked: pathsSince(before).map((at) => at.split("/")[4]) };
+    };
 
     expect({
       many: answeredOf(await contentOf(connectionId, sales.id, many)),
@@ -1155,21 +1247,41 @@ describe("the picked shared drives' content", () => {
         .filter((url) => url.searchParams.get("alt") === "media")
         .map(({ pathname }) => pathname.split("/")[4])
         .filter((id) => big.includes(id ?? "")),
-      understated: answeredOf(
-        await contentOf(connectionId, sales.id, ["b0", "understated"])
-      ),
+      understated: await askedIn(["b0", "understated", "after"]),
       alone: answeredOf(
         await contentOf(connectionId, sales.id, ["understated"])
       ),
+      sheets: await askedIn(sheets),
+      escaped: answeredOf(
+        await contentOf(connectionId, sales.id, ["escaped", "after"])
+      ),
+      full: await askedIn([...full, "after"]),
     }).toStrictEqual({
       // Three requests a file, 50 a call.
       many: many.slice(0, 16).map((id) => [id, "file"]),
       big: [["b0", "file"]],
       bigDownloads: ["b0"],
-      // Found past the room only once downloaded: still left for later,
-      // and read in a read with room for it.
-      understated: [["b0", "file"]],
+      // Found past the room only once downloaded: left for later, its
+      // bytes dropped, and nothing after it asked for; read in a read with
+      // room for it.
+      understated: {
+        read: [["b0", "file"]],
+        asked: ["b0", "b0", "b0", "understated", "understated"],
+      },
       alone: [["understated", "file"]],
+      sheets: { read: [["s0", "file"]], asked: ["s0", "s0", "s0", "s1", "s1"] },
+      // Past a whole read: no read has room for it.
+      escaped: [
+        ["escaped", null],
+        ["after", "file"],
+      ],
+      full: {
+        read: [
+          ["t0", "file"],
+          ["t1", "file"],
+        ],
+        asked: ["t0", "t0", "t0", "t1", "t1", "t1"],
+      },
     });
   });
 
