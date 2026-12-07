@@ -36,6 +36,7 @@ import { requestGranted } from "./apps.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { turnRecordsOf } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
@@ -548,7 +549,17 @@ describe("chat agent code run leases", () => {
     );
 
     const waiting = await inboxHeld(person);
+    const [turn] = await turnRecordsOf(chat.chat.id, 1);
+    // What the page shows after it: why it stopped.
+    const shown = await runInDurableObject(
+      chatObjectOf(chat.stub, chat.chat.id),
+      (instance) => conversationIn(instance).shown.stopped?.code ?? null
+    );
     expect({
+      // Its turn stops as one whose check couldn't run, which says so: not
+      // as one that used what its person may no longer use.
+      shown,
+      code: turn?.code,
       // Kept in process, never through a stub of the chat's own object.
       keptThroughStub: entered.includes("keepHeld"),
       // Withheld as a revoked run is: nothing of it handed on.
@@ -557,6 +568,8 @@ describe("chat agent code run leases", () => {
       // Nothing left waiting for the person with no step behind it.
       waiting: waiting.map(({ action }) => action),
     }).toStrictEqual({
+      shown: "agent.turn_unchecked",
+      code: "unchecked",
       keptThroughStub: false,
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },

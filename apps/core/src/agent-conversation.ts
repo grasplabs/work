@@ -62,6 +62,7 @@ import type {
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
+  TurnStop,
 } from "./chat-harness.ts";
 import {
   ChatHeldCalls,
@@ -1023,12 +1024,16 @@ export class AgentConversation {
   /**
    * Ends a code run of the chat's own turn (`endTurnRun`). One that ended
    * revoked has the write it held declined first, as far as connect can
-   * be reached (`#heldRevoked`), and the run that waited on it stops.
+   * be reached (`#heldRevoked`), and the run that waited on it stops:
+   * as revoked, or as unchecked when its revocations couldn't be read.
    */
   async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
     const { ended, unchecked } = await this.#endCodeRun(runId, status);
     if (ended === "revoked") {
-      await this.#heldRevoked(runId);
+      await this.#heldRevoked(
+        runId,
+        unchecked ? "unchecked" : "history_revoked"
+      );
     }
     const held = this.runs.held(runId);
     return {
@@ -1147,17 +1152,18 @@ export class AgentConversation {
 
   /**
    * Declines the write the chat waits on that run `runId`'s step held, as
-   * a permission it rests on was revoked (`ChatHarness.revoked`): as far
-   * as its holder can be reached, else it waits as it was.
+   * a permission it rests on was revoked, or that couldn't be checked
+   * (`ChatHarness.revoked`, stopping its run for `reason`): as far as its
+   * holder can be reached, else it waits as it was.
    */
-  async #heldRevoked(runId: string): Promise<void> {
+  async #heldRevoked(runId: string, reason: TurnStop): Promise<void> {
     const { callId } = this.runs.codeRunOf(runId);
     if (callId === null || this.write.get()?.step !== callId) {
       return;
     }
     try {
       await this.work(async (harness) => {
-        await harness.revoked(callId);
+        await harness.revoked(callId, reason);
       });
     } catch (error) {
       log.warn("chat.held_decline_failed", {
@@ -1861,7 +1867,7 @@ export class AgentConversation {
     });
     const held = this.write.get();
     if (withdrawn !== null && held !== undefined) {
-      this.#ctx.waitUntil(this.#heldRevoked(held.runId));
+      this.#ctx.waitUntil(this.#heldRevoked(held.runId, "history_revoked"));
     }
     const appWrites = withdrawn ?? [];
     if (appWrites.length === 0 && startsWithdrawn.length === 0) {
@@ -3077,7 +3083,7 @@ export class AgentConversation {
     if (guard.stop === undefined && !guard.withheld.includes(held.runId)) {
       return;
     }
-    await this.#heldRevoked(held.runId);
+    await this.#heldRevoked(held.runId, "history_revoked");
     throw permissionErrors.create("permission.denied");
   }
 

@@ -2656,7 +2656,7 @@ export class ChatHarness {
   async #heldWithheld(withheld: readonly string[]): Promise<void> {
     const held = this.#write.get();
     if (held !== undefined && withheld.includes(held.runId)) {
-      await this.revoked(held.step);
+      await this.revoked(held.step, "history_revoked");
     }
   }
 
@@ -3318,11 +3318,11 @@ export class ChatHarness {
    * its holder can be reached now, else it waits as it was, and its
    * person's yes to it is refused (agent-conversation.ts `heldChecked`).
    * Declined, or not reached, the run that held it answers nothing more:
-   * it stops as revoked (`#endOf`), which says why, as a turn its guard
+   * it stops for `reason` (`#endOf`), which says why, as a turn its guard
    * stopped does. Decided already, its run reads how, and its guard stops
    * it then, with what its person sent meanwhile placed.
    */
-  async revoked(step: string): Promise<void> {
+  async revoked(step: string, reason: TurnStop): Promise<void> {
     const held = this.#write.get();
     if (held?.step !== step) {
       return;
@@ -3335,7 +3335,7 @@ export class ChatHarness {
       // Logged as it failed (`#decline`): it ends here all the same.
     }
     if (ends && this.#active === held.turnId) {
-      this.#stop("history_revoked");
+      this.#stop(reason);
     }
   }
 
