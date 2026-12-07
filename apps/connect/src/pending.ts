@@ -220,8 +220,9 @@ export const heldFilesOf = async (
 
 /**
  * The held call as its tool describes it: only a native connector's tool
- * does, in the manifest `connectorFor` finds, the release's for now, which
- * is ours and reviewed. The values are the stored input's own, so the
+ * does, in the manifest `connectorFor` finds: the release's, ours and
+ * reviewed, or a client's connector's live version, its builder's words,
+ * which an admin approved. The values are the stored input's own, so the
  * person reads what will run; whatever a Composio server says of its
  * tools is never shown as a description.
  */

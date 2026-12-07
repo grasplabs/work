@@ -69,6 +69,7 @@ const vendorErrorKinds = [
   "service_off",
   "org_blocked",
   "not_found",
+  "gone",
   "conflict",
   "throttled",
   "unavailable",

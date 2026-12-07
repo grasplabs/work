@@ -7,6 +7,7 @@ import {
   allowReadToolsSchema,
   blockConnectorToolSchema,
   blockSuiteToolSchema,
+  clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
   setToolChoicesSchema,
   suiteToolsRequestSchema,
@@ -35,6 +36,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
 import { connectorFor } from "./connector-lookup.ts";
 import {
+  clientConnectors,
   connections,
   connectionToolChoices,
   connectionTools,
@@ -82,7 +84,11 @@ import type { McpTool } from "./mcp.ts";
 // always held for its person. Core asks the same choice before it
 // signs a call (tool-classes.ts), and connect asks it again at every
 // call, so a choice changed between the two is held to the one stored
-// now.
+// now. A client's connector's tools are its live version's: approving a
+// version clears its connections' choices of tools it doesn't declare, in
+// the approval's transaction (client-connectors.ts `choicesNotIn`), and a
+// write of choices made with one version's tools is refused once another
+// version, or none, is live (`serverAsRead`).
 //
 // Composio's own choices stay in `connections.tools`, read by
 // connections.ts, until GRA-2329 deletes Composio: this covers
@@ -462,13 +468,29 @@ const connectionAsRead = (
  * `header` in one batch, but keeps the connections' `server`, the
  * connector's ID: without this, a write with the old server's tools,
  * landing after the move, would keep choices the move cleared, for tools
- * of the same name on the new server. A suite's tools come with the
- * release, which moves nothing.
+ * of the same name on the new server. A client's connector's tools are
+ * its live version's, so its live version is read the same way: one
+ * approved or withdrawn after it fails the write, as the approval cleared
+ * the choices of the tools its version dropped already. A suite's tools
+ * come with the release, which moves nothing.
  */
 const serverAsRead = async (
   db: D1Database,
   connection: Pick<Connection, "serverKind" | "server">
 ): Promise<SQL> => {
+  if (
+    connection.serverKind === "native" &&
+    clientConnectorIdSchema.safeParse(connection.server).success
+  ) {
+    const client = await drizzle(db)
+      .select({ liveVersion: clientConnectors.liveVersion })
+      .from(clientConnectors)
+      .where(eq(clientConnectors.id, connection.server))
+      .get();
+    return client?.liveVersion === null || client === undefined
+      ? sql`0`
+      : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${connection.server} AND ${clientConnectors.liveVersion} = ${client.liveVersion})`;
+  }
   if (connection.serverKind !== "connector") {
     return sql`1`;
   }
