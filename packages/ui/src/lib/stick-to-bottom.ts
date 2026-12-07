@@ -281,7 +281,8 @@ export const createStickToBottom = ({
       held !== undefined &&
       Math.abs(element.scrollTop - held) < 1 &&
       pinned !== undefined &&
-      element.contains(pinned.row);
+      element.contains(pinned.row) &&
+      holdable(pinned.row);
     if (!kept) {
       pin(element);
     }
@@ -293,7 +294,14 @@ export const createStickToBottom = ({
    */
   const hold = (element: HTMLElement) => {
     const row = pinned?.row;
-    if (pinned === undefined || row === undefined || !element.contains(row)) {
+    // A row hidden or turned aside since it was noted stands nowhere: its place would read as a
+    // jump of hundreds of pixels.
+    if (
+      pinned === undefined ||
+      row === undefined ||
+      !element.contains(row) ||
+      !holdable(row)
+    ) {
       return false;
     }
     const top = offsetOf(element, row);

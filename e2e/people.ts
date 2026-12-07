@@ -577,6 +577,7 @@ const cast = {
   workflowDrawnDecides: { builder: "builder", admin: "admin", decider: "user" },
   languages: { member: "user" },
   brain: { member: "user" },
+  frameSidebar: { member: "user" },
   brainMeaning: { member: "user" },
   setupVoice: { admin: "admin" },
   setupConnect: { admin: "admin" },
