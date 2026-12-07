@@ -338,6 +338,38 @@ describe("connecting a connector whose server takes a key", () => {
   });
 });
 
+const canva = (companyClient?: "needed" | "entered"): Integration => {
+  const [made] = integrationsOf(
+    [
+      {
+        ...entry("connector", "canva", "Canva"),
+        ...(companyClient === undefined ? {} : { companyClient }),
+      },
+    ],
+    []
+  );
+  if (made === undefined) {
+    throw new Error("No integration");
+  }
+  return made;
+};
+
+/** Types the client's ID and secret, as pasted with the spaces around them. */
+const typeClient = async (): Promise<boolean | undefined> => {
+  await type(
+    [...document.querySelectorAll("input")].find(
+      (input) => input.type !== "password"
+    ) ?? null,
+    " acme-grasp "
+  );
+  const withIdAlone = button("Sign in to Canva")?.disabled;
+  await type(
+    document.querySelector('input[type="password"]'),
+    "acme-grasp-secret\n"
+  );
+  return withIdAlone;
+};
+
 /** Each start the dialog asks core for, refused so the dialog stays. */
 const starts = () => {
   const asked: unknown[] = [];
@@ -358,38 +390,6 @@ describe("connecting a built-in that signs in with the company's own client", ()
     root = undefined;
     document.body.innerHTML = "";
   });
-
-  const canva = (companyClient?: "needed" | "entered"): Integration => {
-    const [made] = integrationsOf(
-      [
-        {
-          ...entry("connector", "canva", "Canva"),
-          ...(companyClient === undefined ? {} : { companyClient }),
-        },
-      ],
-      []
-    );
-    if (made === undefined) {
-      throw new Error("No integration");
-    }
-    return made;
-  };
-
-  /** Types the client's ID and secret, as pasted with the spaces around them. */
-  const typeClient = async (): Promise<boolean | undefined> => {
-    await type(
-      [...document.querySelectorAll("input")].find(
-        (input) => input.type !== "password"
-      ) ?? null,
-      " acme-grasp "
-    );
-    const withIdAlone = button("Sign in to Canva")?.disabled;
-    await type(
-      document.querySelector('input[type="password"]'),
-      "acme-grasp-secret\n"
-    );
-    return withIdAlone;
-  };
 
   it("asks an admin for the client registered at the vendor, its ID and its secret, shows the redirect URL to register, and sends the client with the sign-in", async () => {
     const { asked, start } = starts();
