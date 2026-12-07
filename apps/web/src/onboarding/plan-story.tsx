@@ -228,6 +228,13 @@ const useParts = (data: SetupData): Part[] => {
     hour: "numeric",
     minute: "2-digit",
   });
+  // A held team's moment is an instant, not a calendar day: its day where the admin is, as the
+  // clock above says its hour (in UTC, east of it a morning's moment was the day before).
+  const localDay = new Intl.DateTimeFormat(i18n.locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
   const { plan } = data.view;
   const rounds = roundsOf(data.view.roster, plan);
   const start = plan === null ? null : day.format(dayAt(plan.start));
@@ -285,7 +292,7 @@ const useParts = (data: SetupData): Part[] => {
         other: `${names} follow later, on a day you plan with Grasp’s team.`,
       });
     }
-    const on = day.format(new Date(then));
+    const on = localDay.format(new Date(then));
     return plural(teams.length, {
       one: `${names} follows on ${on}.`,
       other: `${names} follow on ${on}.`,
