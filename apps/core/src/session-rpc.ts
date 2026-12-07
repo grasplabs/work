@@ -376,9 +376,9 @@ export class SessionRpc
   implements SessionApi, SessionAreaGetters
 {
   // Each area's getter, as the static block below defines it on the
-  // class's prototype: declared only (\`declare\` emits nothing, so no
+  // class's prototype: declared only (`declare` emits nothing, so no
   // field hides the getter), and each one there by
-  // \`implements SessionAreaGetters\`, which is made from the one list.
+  // `implements SessionAreaGetters`, which is made from the one list.
   declare readonly sessions: RpcPromise<SessionArea<"sessions">>;
   declare readonly channelAccounts: RpcPromise<SessionArea<"channelAccounts">>;
   declare readonly notifications: RpcPromise<SessionArea<"notifications">>;
