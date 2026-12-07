@@ -11,7 +11,11 @@ import {
   str,
   union,
 } from "@earendil-works/pi-schema";
-import { clientConnectorErrors } from "@grasp-os/shared/client-connectors";
+import { agentErrors } from "@grasp-os/shared/agent";
+import {
+  clientConnectorErrors,
+  clientConnectorFromSpecSchema,
+} from "@grasp-os/shared/client-connectors";
 import type {
   ClientConnector,
   ClientConnectorFromSpecAnswer,
@@ -29,7 +33,7 @@ import { requireBuilder } from "@grasp-os/shared/roles";
 
 import { buildingAs } from "./agent-builds.ts";
 import { defineCapability } from "./agent-capabilities.ts";
-import { chatFileText } from "./agent-chat-files.ts";
+import { chatFileOf } from "./agent-chat-files.ts";
 import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
@@ -99,17 +103,22 @@ const targetOf = (input: unknown) => {
 
 /** Connectors, as a chat's code builds them. */
 export class ConnectorBuildApi extends RunApi {
-  /** Runs one call as the chat's person, with the agent as the actor of what it changes. */
+  /**
+   * Runs one call as the chat's person, with the agent as the actor of
+   * what it changes, `detail` its audit event's.
+   */
   async #as<T>(
     method: string,
     connector: unknown,
-    run: (by: Acting) => Promise<T>
+    run: (by: Acting) => Promise<T>,
+    detail?: () => Record<string, string>
   ): Promise<T> {
     const { env, scope } = this;
     return await asPerson(env, scope, {
       method,
       ...targetOf(connector),
       read: async (person) => await run(await buildingAs(env, scope, person)),
+      ...(detail === undefined ? {} : { detail }),
     });
   }
 
@@ -135,30 +144,49 @@ export class ConnectorBuildApi extends RunApi {
   /**
    * Creates a connector from a spec: `request.spec`'s text, or the text of
    * `request.file`, a file attached to this chat, which core reads itself
-   * (`chatFileText`, as `env.chatReadFile` does), so a spec never passes
-   * through the code. Both, or neither, is `connector.invalid`.
+   * (`chatFileOf`, as `env.chatReadFile` reads one) within this one call,
+   * so a spec never passes through the code. Both, or neither, is
+   * `connector.invalid`; the other fields are checked before a file is
+   * read, and its ID is in the call's audit event.
    */
   async fromSpec(request: unknown): Promise<ClientConnectorFromSpecAnswer> {
-    return await this.#as("connectorBuild.fromSpec", undefined, async (by) => {
-      // Refused before the file is read, as the creation would be.
-      requireBuilder(by);
-      const { file, ...rest } = isRecord(request) ? request : {};
-      if (file !== undefined && rest.spec !== undefined) {
-        throw clientConnectorErrors.create("connector.invalid");
-      }
-      const attached =
-        file === undefined
-          ? undefined
-          : await chatFileText(this.env, this.scope, file);
-      const input =
-        attached === undefined ? rest : { ...rest, spec: attached.text };
-      return await createClientConnectorFromSpec(
-        this.env,
-        by,
-        input,
-        this.#admit
-      );
-    });
+    const { file, ...rest } = isRecord(request) ? request : {};
+    const fileId = typeof file === "string" ? file : undefined;
+    return await this.#as(
+      "connectorBuild.fromSpec",
+      undefined,
+      async (by) => {
+        // Refused before the file is read, as the creation would be.
+        requireBuilder(by);
+        if (file === undefined) {
+          return await createClientConnectorFromSpec(
+            this.env,
+            by,
+            rest,
+            this.#admit
+          );
+        }
+        if (rest.spec !== undefined) {
+          throw clientConnectorErrors.create("connector.invalid");
+        }
+        clientConnectorErrors.parse(
+          "connector.invalid",
+          clientConnectorFromSpecSchema.omit({ spec: true }),
+          rest
+        );
+        const attached = await chatFileOf(this.env, this.scope, file);
+        if (attached === undefined) {
+          throw agentErrors.create("agent.file_not_found");
+        }
+        return await createClientConnectorFromSpec(
+          this.env,
+          by,
+          { ...rest, spec: attached.text },
+          this.#admit
+        );
+      },
+      fileId === undefined ? undefined : () => ({ file: fileId })
+    );
   }
 
   async files(
@@ -270,6 +298,7 @@ as an App's draft is (\`draft.conflict\` if anyone saved since).`,
         ),
         file: opt(
           str({
+            maxLength: 64,
             description:
               "An attached file's ID, as chatFiles gives it, whose text is the spec: Grasp reads it, so its text never passes through your code.",
           })

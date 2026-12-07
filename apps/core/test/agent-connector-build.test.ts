@@ -1,7 +1,9 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
+import { connectorDraft } from "../src/durable-objects.ts";
 import {
   buildingApisIn,
   chatObjectOf,
@@ -50,6 +52,18 @@ const dealsSpec = JSON.stringify({
 });
 
 const dealsUrl = "https://api.example.test/openapi.json";
+
+/** How many rows `table` of connector `id`'s draft object holds. */
+const rowsOf = async (
+  id: string,
+  table: "draft" | "checkpoints" | "blobs"
+): Promise<number> =>
+  await runInDurableObject(connectorDraft(env, id), (_object, state) => {
+    const [row] = state.storage.sql
+      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+      .toArray();
+    return row?.n ?? 0;
+  });
 
 /** A builder (or a member of `role`) in a chat of their own, its code's APIs open. */
 const inChat = async (role: "builder" | "user" = "builder") => {
@@ -158,14 +172,54 @@ describe("the agent building the company's own connectors", () => {
             url: dealsUrl,
           })
         ),
+        badUrl: await outcome(
+          connectorBuild.fromSpec({ title, file: theirs.id, url: "http://x" })
+        ),
         titles: await titled(person, title),
       }).toStrictEqual({
         made: 1,
         spec: dealsSpec,
         otherChats: "agent.file_not_found",
         both: "connector.invalid",
+        // Its other fields are checked first: the other chat's file unread.
+        badUrl: "connector.invalid",
         titles: [title],
       });
+      // One record each, the file read within the call it is read for.
+      const calls = await vi.waitFor(async () => {
+        const all = await allEvents();
+        const ofChat = all.flatMap(({ action, detail }) =>
+          action === "agent.call" && detail.chat === chat.chat.id
+            ? [
+                {
+                  method: detail.method,
+                  outcome: detail.outcome,
+                  file: detail.file,
+                },
+              ]
+            : []
+        );
+        expect(ofChat).toHaveLength(4);
+        return ofChat;
+      });
+      expect(calls).toStrictEqual([
+        { method: "connectorBuild.fromSpec", outcome: "ok", file: own.id },
+        {
+          method: "connectorBuild.fromSpec",
+          outcome: "refused",
+          file: undefined,
+        },
+        {
+          method: "connectorBuild.fromSpec",
+          outcome: "refused",
+          file: undefined,
+        },
+        {
+          method: "connectorBuild.fromSpec",
+          outcome: "refused",
+          file: undefined,
+        },
+      ]);
     }
   );
 
@@ -295,6 +349,80 @@ describe("the agent building the company's own connectors", () => {
         demoted: true,
         tried: "role.forbidden",
         titles: [],
+      });
+    }
+  );
+
+  it(
+    "creates nothing, its draft erased, for a person who stops building as its draft is written",
+    sandboxTime,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      const { person, scope } = await inChat();
+      // The person loses their role once the new connector's draft is
+      // written, before its row is inserted.
+      const written: string[] = [];
+      const drafts = env.CONNECTOR_DRAFTS;
+      const steered: Env = {
+        ...env,
+        CONNECTOR_DRAFTS: new Proxy(drafts, {
+          get: (target, name): unknown => {
+            const value: unknown = Reflect.get(target, name);
+            if (name === "getByName" && typeof value === "function") {
+              return (key: string): unknown =>
+                new Proxy(Reflect.apply(value, target, [key]), {
+                  get: (stub, called): unknown => {
+                    const own: unknown = Reflect.get(stub, called);
+                    return called === "write" && typeof own === "function"
+                      ? async (...args: unknown[]): Promise<unknown> => {
+                          const done: unknown = await Reflect.apply(
+                            own,
+                            stub,
+                            args
+                          );
+                          written.push(key.slice("connector:".length));
+                          await admin.api.members.setRole(
+                            person.userId,
+                            "user"
+                          );
+                          return done;
+                        }
+                      : own;
+                  },
+                });
+            }
+            return typeof value === "function"
+              ? (...args: unknown[]): unknown =>
+                  Reflect.apply(value, target, args)
+              : value;
+          },
+        }),
+      };
+      const title = `Deals ${unique()}`;
+
+      const tried = await outcome(
+        new ConnectorBuildApi(steered, scope).fromSpec({
+          title,
+          spec: dealsSpec,
+          url: dealsUrl,
+        })
+      );
+      const [id = ""] = written;
+
+      expect({
+        written: written.length,
+        tried,
+        titles: await titled(admin, title),
+        rows: await Promise.all([
+          rowsOf(id, "draft"),
+          rowsOf(id, "checkpoints"),
+          rowsOf(id, "blobs"),
+        ]),
+      }).toStrictEqual({
+        written: 1,
+        tried: "role.forbidden",
+        titles: [],
+        rows: [0, 0, 0],
       });
     }
   );

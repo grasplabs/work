@@ -21,13 +21,14 @@ import { draftCheckMaxProblems, draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheck, DraftProblem } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { requireBuilder } from "@grasp-os/shared/roles";
+import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
@@ -259,7 +260,11 @@ export const readClientConnector = async (
   return connectorOf(row);
 };
 
-/** Adds connector `id`, titled `title`, for `by`, who builds. */
+/**
+ * Adds connector `id`, titled `title`, for `by`, while they build as the
+ * row lands: the check is part of the insert, so one demoted or removed
+ * since their call was let in adds nothing (`role.forbidden`).
+ */
 const inserted = async (
   env: Env,
   by: Acting,
@@ -268,15 +273,21 @@ const inserted = async (
 ): Promise<ClientConnector> => {
   const createdAt = new Date();
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.insert(clientConnectors).values({
-      id,
-      title,
-      createdBy: by.userId,
-      createdAt,
-    }),
-    outboxed(db, entryOf(by, "client_connector.created", id, { title })),
+  const [added] = await auditedBatch(env, db, [
+    db
+      .insert(clientConnectors)
+      .select(
+        sql`SELECT ${id}, ${title}, ${by.userId}, ${createdAt.getTime()}, NULL, NULL, 0, NULL, NULL WHERE ${activeMember(env, by.userId, ["admin", "builder"])}`
+      )
+      .returning({ id: clientConnectors.id }),
+    outboxedIfChanged(
+      db,
+      entryOf(by, "client_connector.created", id, { title })
+    ),
   ]);
+  if (added.length === 0) {
+    throw roleErrors.create("role.forbidden");
+  }
   return {
     id,
     title,
@@ -370,7 +381,11 @@ export const createClientConnectorFromSpec = async (
   // Its draft first, in an object no row names yet and nobody reaches but
   // through one, then its row: a write that fails leaves nothing anyone
   // sees, and one past it leaves the connector whole. Its draft is at the
-  // generation a new row starts at.
+  // generation a new row starts at. An insert that fails for any other
+  // reason than the role (the database away) leaves a draft object no row
+  // names and a `draft.saved` event of a connector that never was: nobody
+  // reaches either. That is accepted over a row hidden until its draft is
+  // written, which would take a migration.
   const id = newId();
   await writeToObject(
     {
@@ -385,7 +400,24 @@ export const createClientConnectorFromSpec = async (
       detail: { files: files.size },
     }
   );
-  const connector = await inserted(env, by, id, title);
+  let connector: ClientConnector;
+  try {
+    connector = await inserted(env, by, id, title);
+  } catch (error) {
+    // No longer one who builds as the row would land: its draft goes too,
+    // so nothing of the creation is left.
+    if (roleErrors.codeOf(error) === "role.forbidden") {
+      await eraseDraft(env, "connector", id).catch((error_: unknown) => {
+        // Unreachable all the same: no row names it.
+        log.warn("draft.unerased", {
+          kind: "connector",
+          id,
+          ...errorFields(error_),
+        });
+      });
+    }
+    throw error;
+  }
   return {
     ok: true,
     connector,
