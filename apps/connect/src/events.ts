@@ -1806,8 +1806,7 @@ const dueAt = (source: EventSource): number => source.pollAt?.getTime() ?? 0;
 type Places = Record<"prime" | "read", number>;
 
 /**
- * The sources due, in the order they fell due (and by ID, of those that
- * fell due at once), each with its connection
+ * The sources due, in the order they fell due, each with its connection
  * and the kind of place it takes: the longest due `places.prime` of those
  * with no position yet, on active connections, and, while `reading`, the
  * longest due `places.read` of the rest. None this sync `polled` already,
@@ -1846,7 +1845,7 @@ const dueSources = async (
       .from(eventSources)
       .innerJoin(connections, eq(connections.id, eventSources.connectionId))
       .where(and(lte(eventSources.pollAt, new Date()), eligible, where))
-      .orderBy(eventSources.pollAt, eventSources.id)
+      .orderBy(eventSources.pollAt)
       .limit(limit);
     return rows.map((row) => ({ ...row, place }));
   };
@@ -1857,13 +1856,7 @@ const dueSources = async (
       "prime"
     )),
     ...(reading ? await dueOf(not(unprimedSql()), places.read, "read") : []),
-  ].toSorted(
-    (one, other) =>
-      dueAt(one.source) - dueAt(other.source) ||
-      // By ID, as the query ordered them: a UUID, the same in either order.
-      Number(one.source.id > other.source.id) -
-        Number(one.source.id < other.source.id)
-  );
+  ].toSorted((one, other) => dueAt(one.source) - dueAt(other.source));
 };
 
 /**

@@ -25,4 +25,4 @@ DROP TABLE `event_sources`;--> statement-breakpoint
 ALTER TABLE `__new_event_sources` RENAME TO `event_sources`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE UNIQUE INDEX `event_sources_key_idx` ON `event_sources` (`connection_id`,`type`,`resource`);--> statement-breakpoint
-CREATE INDEX `event_sources_poll_idx` ON `event_sources` (`poll_at`,`id`);
+CREATE INDEX `event_sources_poll_idx` ON `event_sources` (`poll_at`);

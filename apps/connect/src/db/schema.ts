@@ -1021,7 +1021,7 @@ export const eventSources = sqliteTable(
       table.type,
       table.resource
     ),
-    index("event_sources_poll_idx").on(table.pollAt, table.id),
+    index("event_sources_poll_idx").on(table.pollAt),
   ]
 );
 

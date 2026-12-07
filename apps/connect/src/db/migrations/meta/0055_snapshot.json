@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d919068c-05fb-4103-ac2c-43f474a57d66",
+  "id": "84ad3b33-367c-4fb9-a38b-f66f63319260",
   "prevId": "d3f69ad6-d834-46c8-b4a3-4c0791196617",
   "tables": {
     "ai_provider_keys": {
@@ -1489,8 +1489,7 @@
         "event_sources_poll_idx": {
           "name": "event_sources_poll_idx",
           "columns": [
-            "poll_at",
-            "id"
+            "poll_at"
           ],
           "isUnique": false
         }
