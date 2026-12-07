@@ -58,8 +58,6 @@ export interface HostGates {
   sql?: (sql: SqlStorage) => SqlStorage;
   /** What the Harness reaches besides the object's own env, such as connect. */
   env?: Partial<Env>;
-  /** As turn `turnId` settles, before its commit (`ChatHost.settling`). */
-  settling?: (turnId: string) => Promise<void>;
   /** Before a turn's guard is read as it sets up (`ChatOwn.turnGuard`). */
   turnGuard?: () => Promise<void>;
 }
@@ -225,9 +223,6 @@ export const withHostedHarness = async <T>(
       },
       captured: async () => {
         // Nothing is delivered to the Brain.
-      },
-      settling: async (turnId) => {
-        await gates.settling?.(turnId);
       },
       heard: (held) => {
         conversation.heard(held);

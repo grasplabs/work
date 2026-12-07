@@ -230,8 +230,6 @@ export interface ChatHost {
   heard: (held: PendingWriteRow) => void;
   /** What the chat keeps of its own beside pi (`ChatOwn`). */
   own: ChatOwn;
-  /** Awaited as turn `turnId` settles, before its commit: a test's hold. */
-  settling?: (turnId: string) => Promise<void>;
 }
 
 /**
@@ -2129,7 +2127,6 @@ export class ChatHarness {
     // read up to, later, in the background (`#record`).
     const newest = end === undefined ? undefined : await this.#newest();
     const upTo = newest?.id;
-    await this.#host.settling?.(turnId);
     const settled = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
       const settling = requestOf(turn);
