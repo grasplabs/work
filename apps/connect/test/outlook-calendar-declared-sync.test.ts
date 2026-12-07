@@ -6,7 +6,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -323,9 +323,24 @@ const held = async (
       updatedAt: now,
     })
     .onConflictDoNothing();
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        eq(eventSources.type, declaredType),
+        eq(eventSources.resource, "")
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
   const index = syncIndex(env, { connectionId, feed: declaredType, place: "" });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
+    source: source.id,
     stream: "listing",
     from: at.checkpoint,
     after: at.after,
@@ -650,10 +665,12 @@ describe("the person's own calendar, declared as the native sync is", () => {
 });
 
 describe("when the declared calendar sync starts over", () => {
-  it("starts over on each of Graph's codes for a token it no longer takes", async () => {
+  it("starts over on a 410, or any of Graph's codes for a lost token, to a token it kept, and fails a listing's start on them", async () => {
     const { connectionId } = await connected();
     publish({ "": { events: [review], end: "t1" } });
     const listed = await declaredPage(connectionId, "listing", null);
+    // Graph's pages name these with no status: each answered here as a
+    // 400, so the code alone says the token is gone.
     const codes = [
       "syncStateNotFound",
       "resyncRequired",
@@ -662,18 +679,42 @@ describe("when the declared calendar sync starts over", () => {
       "resyncChangesApplyDifferences",
       "resyncChangesUploadDifferences",
     ];
-    const refusals = await inTurn(codes, async (code) => {
-      calendar.answer = () => graphError(410, code);
-      return [code, await refusalOf(connectionId, "changes", listed.cursor)];
-    });
-    expect(Object.fromEntries(refusals)).toStrictEqual(
-      Object.fromEntries(
+    const refusals = await inTurn(
+      codes,
+      async (code): Promise<[string, unknown]> => {
+        calendar.answer = () => graphError(400, code);
+        return [code, await refusalOf(connectionId, "changes", listed.cursor)];
+      }
+    );
+    // A sync reset: a 410, whatever code it names.
+    calendar.answer = () => graphError(410, "ErrorSyncFolderNotFound");
+    const reset = await refusalOf(connectionId, "changes", listed.cursor);
+    // The listing's first page sends no token, so none was lost: the page
+    // fails, and reads again from there, never a listing started over and
+    // over.
+    calendar.answer = () => graphError(410, "syncStateNotFound");
+    const atStart = await refusalOf(connectionId, "listing", null);
+    calendar.answer = () => graphError(400, "resyncRequired");
+    const codeAtStart = await refusalOf(connectionId, "listing", null);
+    const again = await declaredPage(connectionId, "listing", null);
+    expect({
+      codes: Object.fromEntries(refusals),
+      reset,
+      atStart,
+      codeAtStart,
+      again: again.records.map(({ id }) => id),
+    }).toStrictEqual({
+      codes: Object.fromEntries(
         codes.map((code) => [
           code,
           { code: -32_603, data: { code: "restart" } },
         ])
-      )
-    );
+      ),
+      reset: { code: -32_603, data: { code: "restart" } },
+      atStart: { code: -32_603, data: { code: "gone" } },
+      codeAtStart: { code: -32_603, data: { code: "invalid" } },
+      again: ["review"],
+    });
   });
 
   it("starts over when a token it reads from isn't found, but not the listing's start", async () => {
@@ -731,13 +772,13 @@ describe("when the declared calendar sync starts over", () => {
     });
   });
 
-  it("fails a page on a 410 with a code Graph doesn't document for a lost token, reading it again from the same checkpoint after, and on a rate limit", async () => {
+  it("fails a page on any other failure, reading it again from the same checkpoint after, and on a rate limit", async () => {
     const { connectionId } = await connected();
     publish({ "": { events: [], end: "t1" } });
     const listed = await declaredPage(connectionId, "listing", null);
     publish({ t1: { events: [review], end: "t2" } });
-    calendar.answer = () => graphError(410, "ErrorSyncFolderNotFound");
-    const gone = await refusalOf(connectionId, "changes", listed.cursor);
+    calendar.answer = () => graphError(500, "ErrorInternalServerError");
+    const failed = await refusalOf(connectionId, "changes", listed.cursor);
     const after = await declaredPage(connectionId, "changes", listed.cursor);
     calendar.answer = () =>
       Response.json(
@@ -746,11 +787,11 @@ describe("when the declared calendar sync starts over", () => {
       );
     const limited = await refusalOf(connectionId, "changes", listed.cursor);
     expect({
-      gone,
+      failed,
       limited,
       after: after.records.map(({ id }) => id),
     }).toMatchObject({
-      gone: { code: -32_603, data: { code: "failed" } },
+      failed: { code: -32_603, data: { code: "failed" } },
       limited: { data: { code: "throttled" } },
       after: ["review"],
     });

@@ -240,8 +240,6 @@ const positionOf = (checkpoint: string): Position => {
  * (https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors)
  * and its delta's 410
  * (https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0).
- * The SDK's `api` gives Graph's code, not the status, so a 410 with a
- * code none of these lists fails the page.
  */
 const tokenGoneCodes: ReadonlySet<string> = new Set([
   "syncStateNotFound",
@@ -253,15 +251,21 @@ const tokenGoneCodes: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether Graph no longer takes the token read from: one of its codes for
- * that, or, read from a token, not found, as the native sync took a 404
- * from one. A needless new listing costs a listing; a token that is gone
- * and not taken as gone would stop the calendar's sync for good.
+ * Whether Graph no longer takes the token the sync kept and sent: a 410,
+ * the SDK's `gone`, whatever code it names (Graph's sync reset); one of
+ * its codes for that (`tokenGoneCodes`); or not found, as the native sync
+ * took a 404 to a token. A needless new listing costs a listing; a token
+ * that is gone and not taken as gone would stop the calendar's sync for
+ * good. Without a token, as a listing's first page reads, there is none
+ * to have lost: the page fails, and is read again from there, never a
+ * listing started over and over.
  */
 const isTokenGone = (error: unknown, fromToken: boolean): boolean =>
+  fromToken &&
   error instanceof ToolError &&
-  ((error.reason !== undefined && tokenGoneCodes.has(error.reason)) ||
-    (fromToken && error.details?.code === "not_found"));
+  (error.details?.code === "gone" ||
+    error.details?.code === "not_found" ||
+    (error.reason !== undefined && tokenGoneCodes.has(error.reason)));
 
 /** The token a link Graph handed back carries; the link is never followed. */
 const tokenOf = (link: string, kind: GraphToken["kind"]): GraphToken => {
