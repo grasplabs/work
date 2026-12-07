@@ -1,0 +1,1507 @@
+import { gmailContent } from "@grasp-os/connector-google-workspace/gmail-items";
+import {
+  eventsPollMethod,
+  syncModeMetaKey,
+  syncPollResultSchemaOf,
+} from "@grasp-os/runtime/connector";
+import type { Api } from "@grasp-os/runtime/connector";
+import { syncErrors } from "@grasp-os/shared/sync";
+import type { SyncItem } from "@grasp-os/shared/sync";
+import { env, exports } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import { nativeConnector } from "../src/bundled-connectors.ts";
+import { eventServer } from "../src/connectors.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
+import { McpError } from "../src/mcp.ts";
+import { rightsFor } from "../src/provider-rights.ts";
+import { recordHash, syncIndex } from "../src/sync-index.ts";
+import {
+  connectAccount,
+  ownAccount,
+  pauseWaitedOut,
+  someone,
+} from "./connect.ts";
+import { scopeRefusal, syncGrant } from "./google-scopes.ts";
+import { fakeInternet } from "./internet.ts";
+import { fakeProviders } from "./oauth-provider.ts";
+
+// A person's own mailbox as the Brain's items on the declared sync
+// (gmail-items.ts), beside the native sync it replaces (gmail-sync.ts),
+// both read through connect against one Gmail mocked at its host: the
+// native one through connect's sync read, the declared one through a
+// poll in a fresh isolate of the connector and the egress, with each
+// item's content read by ID as core reads it. The egress binds the
+// mailbox (`{userId}`) to the place, and an attachment's message to the
+// IDs asked for; a message's own route (`messages/{id}`) is the read
+// action's, which reaches any message of the mailbox: what reads only the
+// IDs asked for there is the sync's code. So the ways it can go wrong
+// come first: say of an item anything the native sync doesn't (an ID, a
+// version, a title, a time, its sender, its reader, its content), so the
+// cutover adds the Brain's mail again or leaves old mail behind; read a
+// mailbox that isn't the place's, or one Google says is someone else's;
+// read a message's content that wasn't asked for, or that is in the bin,
+// in spam or a draft; take a lost history ID for a failure, or a failure
+// for a lost history ID; say a message twice, or leave one out, where a
+// page stops inside one of Gmail's; fail a read for good on one message's
+// lasting refusal, or give up on one that passes; read past a content
+// read's room, requests or deadline; send an ID no path can carry.
+//
+// The grant is a personal connection's today (`syncGrant`), and, as a
+// company may have it, read own alone: the class of the sync's read
+// action, whose `gmail.readonly` each of Gmail's reads takes.
+
+const providers = fakeProviders();
+
+const gmailHost = "gmail.googleapis.com";
+const usersPath = "/gmail/v1/users/";
+const declaredType = "google-workspace/gmail";
+
+/** Base64url, as Gmail sends a part's data. */
+const base64url = (text: string): string =>
+  btoa(text).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+
+/** Gmail's answer to a refused request: its status, and the reason it names. */
+const failure = (status: number, reason?: string): Response =>
+  Response.json(
+    {
+      error: {
+        code: status,
+        message: reason ?? "Error",
+        ...(reason === undefined ? {} : { errors: [{ reason }] }),
+      },
+    },
+    { status }
+  );
+
+/** A selection of Google's partial response (`fields`): each name, and what of it. */
+type Selection = Map<string, Selection | null>;
+
+/**
+ * Reads `fields` as Google does (https://developers.google.com/workspace/gmail/api/guides/performance#partial):
+ * names by commas, a name's own fields in parentheses or after a `/`.
+ */
+const selectionOf = (fields: string): Selection => {
+  let at = 0;
+  const list = (): Selection => {
+    const selected: Selection = new Map();
+    while (at < fields.length && fields[at] !== ")") {
+      let name = "";
+      while (at < fields.length && !",()/".includes(fields[at] ?? "")) {
+        name += fields[at];
+        at += 1;
+      }
+      let inner: Selection | null = null;
+      if (fields[at] === "(") {
+        at += 1;
+        inner = list();
+        at += 1;
+      } else if (fields[at] === "/") {
+        at += 1;
+        const [[child, rest] = ["", null]] = list().entries();
+        inner = new Map([[child, rest]]);
+      }
+      selected.set(name.trim(), inner);
+      if (fields[at] === ",") {
+        at += 1;
+      }
+    }
+    return selected;
+  };
+  return list();
+};
+
+/** `value` as far as `selection` keeps it. */
+const selected = (value: unknown, selection: Selection | null): unknown => {
+  if (selection === null) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((each) => selected(each, selection));
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, each]) =>
+      selection.has(key)
+        ? [[key, selected(each, selection.get(key) ?? null)]]
+        : []
+    )
+  );
+};
+
+/** What the mailbox holds, for each test to set. */
+interface Mailbox {
+  /** The mailbox's address, as its path may name it: the person's. */
+  address: string;
+  /** Whose Gmail's profile says the mailbox is, in Google's own case. */
+  profile: string;
+  /** Every message's ID, as the listing gives them. */
+  listed: string[];
+  /** Each message as Gmail answers it in full, by ID. */
+  messages: Record<string, Record<string, unknown>>;
+  /** The history, by start history ID, and `<start>@<page token>` for its next pages. */
+  history: Record<string, Record<string, unknown>>;
+  /** Each attachment's bytes, by attachment ID. */
+  attachments: Record<string, string>;
+  /** Requests Gmail refuses, by their path below the mailbox: status and reason. */
+  refusals: Record<string, { status: number; reason?: string }>;
+  /** Messages a listing page holds, at most, besides what it asks. */
+  pageSize: number;
+}
+
+const mail: Mailbox = {
+  address: "",
+  profile: "",
+  listed: [],
+  messages: {},
+  history: {},
+  attachments: {},
+  refusals: {},
+  pageSize: 100,
+};
+
+/** Gmail's answer, as far as the request's `fields` keep it. */
+const answered = (url: URL, body: Record<string, unknown>): Response => {
+  const fields = url.searchParams.get("fields");
+  return Response.json(
+    fields === null ? body : selected(body, selectionOf(fields))
+  );
+};
+
+/** What Gmail answers a page of the listing. */
+const listingAnswer = (url: URL): Response => {
+  const from = Number(url.searchParams.get("pageToken") ?? 0);
+  const next =
+    from +
+    Math.min(Number(url.searchParams.get("maxResults") ?? 100), mail.pageSize);
+  return answered(url, {
+    messages: mail.listed.slice(from, next).map((id) => ({ id })),
+    ...(next < mail.listed.length ? { nextPageToken: String(next) } : {}),
+    resultSizeEstimate: mail.listed.length,
+  });
+};
+
+/** What Gmail answers a page of the history: 404 for one it no longer has. */
+const historyAnswer = (url: URL): Response => {
+  const start = url.searchParams.get("startHistoryId") ?? "";
+  const token = url.searchParams.get("pageToken");
+  const page = mail.history[token === null ? start : `${start}@${token}`];
+  return page === undefined ? failure(404, "notFound") : answered(url, page);
+};
+
+/** What Gmail answers below a message: the message, or one of its attachments. */
+const messageAnswer = (url: URL, rest: readonly string[]): Response => {
+  const [messages, id = "", attachments, attachment] = rest;
+  const message = messages === "messages" ? mail.messages[id] : undefined;
+  if (message === undefined) {
+    return failure(404, "notFound");
+  }
+  if (attachments === "attachments" && attachment !== undefined) {
+    const bytes = mail.attachments[attachment];
+    return bytes === undefined
+      ? failure(404, "notFound")
+      : answered(url, { data: base64url(bytes), size: bytes.length });
+  }
+  return rest.length === 2 ? answered(url, message) : failure(404, "notFound");
+};
+
+const { sent } = fakeInternet((request, url) => {
+  if (url.hostname !== gmailHost || !url.pathname.startsWith(usersPath)) {
+    return failure(404, "notFound");
+  }
+  const refused = scopeRefusal(providers, request, url);
+  if (refused !== undefined) {
+    return refused;
+  }
+  const [user = "", ...rest] = url.pathname
+    .slice(usersPath.length)
+    .split("/")
+    .map((segment) => decodeURIComponent(segment));
+  // Another's mailbox: Gmail refuses a delegation it wasn't given.
+  if (user !== "me" && user.toLowerCase() !== mail.address.toLowerCase()) {
+    return failure(403, "forbidden");
+  }
+  const below = rest.join("/");
+  const refusal = mail.refusals[below];
+  if (refusal !== undefined) {
+    return failure(refusal.status, refusal.reason);
+  }
+  if (below === "profile") {
+    return answered(url, { emailAddress: mail.profile, historyId: "500" });
+  }
+  if (below === "messages") {
+    return listingAnswer(url);
+  }
+  return below === "history" ? historyAnswer(url) : messageAnswer(url, rest);
+});
+
+/**
+ * An attachment of `id`, its `at`-th: its part as Gmail gives it, its
+ * size its bytes' unless `said` says another.
+ */
+const attachmentPart = (id: string, at: number, said?: number) => ({
+  partId: String(at),
+  mimeType: "application/pdf",
+  filename: `quote-${at}.pdf`,
+  headers: [{ name: "Content-Disposition", value: "attachment" }],
+  body: {
+    attachmentId: `${id}-attachment-${at}`,
+    size: said ?? (mail.attachments[`${id}-attachment-${at}`] ?? "").length,
+  },
+});
+
+/**
+ * A message as Gmail answers it in full, with `attached` PDFs, each
+ * attachment's bytes put in the mailbox: its `historyId`, `snippet` and
+ * `sizeEstimate` as Gmail gives them, which neither sync reads.
+ */
+const message = (
+  id: string,
+  fields: {
+    labelIds?: string[];
+    attached?: number;
+    /** The body's parts instead of one plain-text part. */
+    body?: Record<string, unknown>;
+    subject?: string;
+    from?: string;
+    /** What Gmail says each attachment's size is, where not its bytes'. */
+    said?: number;
+  } = {}
+): Record<string, unknown> => {
+  for (let at = 1; at <= (fields.attached ?? 0); at += 1) {
+    mail.attachments[`${id}-attachment-${at}`] ??= `%PDF-1.7 ${id} ${at}`;
+  }
+  return {
+    id,
+    threadId: id,
+    historyId: "400",
+    snippet: `Coffee (${id})`,
+    sizeEstimate: 2048,
+    labelIds: fields.labelIds ?? ["INBOX"],
+    internalDate: String(Date.parse("2026-11-10T09:00:00.000Z")),
+    payload: {
+      partId: "",
+      mimeType: "multipart/mixed",
+      filename: "",
+      headers: [
+        {
+          name: "From",
+          value: fields.from ?? "Supplier <Sales@Supplier.test>",
+        },
+        { name: "To", value: mail.address },
+        { name: "Subject", value: fields.subject ?? `Quote ${id}` },
+      ],
+      body: { size: 0 },
+      parts: [
+        fields.body ?? {
+          partId: "0",
+          mimeType: "text/plain",
+          filename: "",
+          body: { data: base64url(`Coffee 3.20 (${id})`), size: 18 },
+        },
+        ...Array.from({ length: fields.attached ?? 0 }, (_, at) =>
+          attachmentPart(id, at + 1, fields.said)
+        ),
+      ],
+    },
+  };
+};
+
+/** A text part of `text`, its bytes inline. */
+const plain = (text: string) => ({
+  mimeType: "text/plain",
+  body: { data: base64url(text), size: text.length },
+});
+
+/**
+ * Someone's own Google account, connected, the company having `classes`
+ * on (the defaults, else) and Google granting their rights, with an empty
+ * mailbox: its ID and the mailbox's address, the place.
+ */
+const connected = async (classes?: ("read-own" | "read-company")[]) => {
+  const person = someone();
+  mail.address = person.email;
+  // Google writes the address in its own case.
+  mail.profile = person.email.replace(/^p/u, "P").replace("acme", "Acme");
+  mail.listed = [];
+  mail.messages = {};
+  mail.history = { 500: { historyId: "500" } };
+  mail.attachments = {};
+  mail.refusals = {};
+  mail.pageSize = 100;
+  const connectionId = await connectAccount(
+    providers,
+    person,
+    {
+      ...ownAccount(person, "google"),
+      granted:
+        classes === undefined
+          ? syncGrant
+          : (rightsFor("google", classes) ?? []).join(" "),
+    },
+    classes === undefined ? {} : { classes }
+  );
+  return { connectionId, place: person.email };
+};
+
+type Mode = "listing" | "changes";
+
+/**
+ * What the declared sync on `connectionId` answers a poll of `place` in
+ * `mode` from `checkpoint`, unchecked: through a fresh isolate and the
+ * egress, as connect polls it.
+ */
+const poll = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const [connection] = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  const connector = nativeConnector("google-workspace");
+  const declared = connector?.manifest.events?.gmail;
+  const action =
+    declared === undefined
+      ? undefined
+      : connector?.manifest.actions[declared.action];
+  if (
+    connection === undefined ||
+    connector === undefined ||
+    declared === undefined ||
+    action === undefined
+  ) {
+    throw new Error(`No ${declaredType} to poll on ${connectionId}`);
+  }
+  const server = await eventServer(
+    env,
+    connection,
+    connector,
+    { action, declared },
+    place,
+    2 * 1024 * 1024,
+    10_000
+  );
+  return await server.send(eventsPollMethod, {
+    name: "gmail",
+    arguments: { userId: place },
+    cursor: checkpoint,
+    _meta: { [syncModeMetaKey]: mode },
+  });
+};
+
+/** A Brain item as a page carries it, read as far as the tests compare it by. */
+const keptRecordSchema = z.looseObject({
+  id: z.string(),
+  version: z.string(),
+  partOf: z.string().nullable(),
+});
+type KeptRecord = z.infer<typeof keptRecordSchema>;
+
+/** One page of the declared sync, as connect takes it. */
+const page = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const read = syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
+    await poll(connectionId, place, mode, checkpoint)
+  );
+  return {
+    ...read,
+    records: read.records.map((record) => keptRecordSchema.parse(record)),
+  };
+};
+
+const refusalDataSchema = z.looseObject({
+  code: z.string(),
+  retryAfterSeconds: z.number().optional(),
+});
+
+/**
+ * How a poll was refused: its JSON-RPC data's code and wait; `error` for
+ * a failure that names none, as a mistake of the caller's is.
+ */
+const refusalOf = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  try {
+    await poll(connectionId, place, mode, checkpoint);
+  } catch (error) {
+    if (error instanceof McpError && error.refusal?.data === undefined) {
+      return { code: "error", retryAfterSeconds: undefined };
+    }
+    if (error instanceof McpError) {
+      const { code, retryAfterSeconds } = refusalDataSchema.parse(
+        error.refusal?.data
+      );
+      return { code, retryAfterSeconds };
+    }
+    throw error;
+  }
+  throw new Error("The poll was answered");
+};
+
+const failed = { code: "failed", retryAfterSeconds: undefined };
+const restarted = { code: "restart", retryAfterSeconds: undefined };
+
+/**
+ * Drops `id` from `items` as the Brain drops an item said gone: with the
+ * parts it holds of it (`partOf`, core's brain-sync.ts `unnamedParts`).
+ */
+const dropped = <Item extends object>(
+  items: Map<string, Item>,
+  id: string
+): void => {
+  items.delete(id);
+  for (const [each, item] of items) {
+    if ("partOf" in item && item.partOf === id) {
+      items.delete(each);
+    }
+  }
+};
+
+/** A mailbox's items as a reader of the declared sync keeps them, and where it goes on. */
+interface Kept {
+  items: Map<string, KeptRecord>;
+  mode: Mode;
+  checkpoint: string | null;
+}
+
+const fresh = (): Kept => ({
+  items: new Map(),
+  mode: "listing",
+  checkpoint: null,
+});
+
+/**
+ * Reads `place` from where `kept` is until nothing more is due at once,
+ * keeping what the pages say as their reader does: a listing's end drops
+ * what it didn't list, changes apply their records and deletions. A
+ * listing goes on into changes. Returns the pages read.
+ */
+const readOn = async (connectionId: string, place: string, kept: Kept) => {
+  const pages: Awaited<ReturnType<typeof page>>[] = [];
+  let listed = new Map<string, KeptRecord>();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const read = await page(connectionId, place, kept.mode, kept.checkpoint);
+    pages.push(read);
+    kept.checkpoint = read.cursor;
+    if (kept.mode === "listing") {
+      for (const record of read.records) {
+        listed.set(record.id, record);
+      }
+      if (read.hasMore) {
+        continue;
+      }
+      kept.items = listed;
+      listed = new Map();
+      kept.mode = "changes";
+      return pages;
+    }
+    for (const record of read.records) {
+      kept.items.set(record.id, record);
+    }
+    for (const id of read.deleted ?? []) {
+      dropped(kept.items, id);
+    }
+    if (!read.hasMore) {
+      return pages;
+    }
+  }
+};
+
+/** What the native sync says of the person's mailbox from `cursor` until nothing more is due. */
+const nativeRead = async (connectionId: string, cursor: string | null) => {
+  const items: SyncItem[] = [];
+  let at = cursor;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const read = await exports.default.readSyncPage({
+      connectionId,
+      feed: "gmail",
+      place: "own",
+      cursor: at,
+    });
+    items.push(...read.items);
+    at = read.cursor;
+    if (!read.more) {
+      return { items, cursor: at };
+    }
+  }
+};
+
+/** A mailbox's items as the native sync's reader keeps them: by ID, the last word on each. */
+const keptNatively = (
+  kept: Map<string, SyncItem>,
+  items: readonly SyncItem[]
+): void => {
+  for (const item of items) {
+    if (item.gone) {
+      dropped(kept, item.id);
+    } else {
+      kept.set(item.id, item);
+    }
+  }
+};
+
+/**
+ * Has the declared sync's source for `place` listened for, as core's
+ * listener makes it, and its index hold `ids`, as a page of them core
+ * took would: only what the index holds has its content read.
+ */
+const held = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+): Promise<void> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId,
+      type: declaredType,
+      resource: place,
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        eq(eventSources.type, declaredType),
+        eq(eventSources.resource, place)
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
+  const index = syncIndex(env, { connectionId, feed: declaredType, place });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    source: source.id,
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (each) => ({ id: each, hash: await recordHash({ each }) }))
+    ),
+    deleted: [],
+    checkpoint: "held",
+    hasMore: false,
+    leaseEnds: Date.now(),
+    readAt: Date.now(),
+    whole: true,
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+};
+
+/** What connect answers core's read of `ids`' content in `place`, or the code it refused with. */
+const contentOf = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+) => {
+  try {
+    return await exports.default.readSyncContent({
+      connectionId,
+      type: declaredType,
+      place,
+      ids: [...ids],
+    });
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+};
+
+/** The IDs a content read answered, each with what it found: a type, or none. */
+const answeredOf = (read: Awaited<ReturnType<typeof contentOf>>) =>
+  typeof read === "string"
+    ? read
+    : read.contents.map(({ id, content }) => [id, content?.type ?? null]);
+
+/** Each item of the mailbox as the native sync's reader keeps it, field by field, with its content, sorted. */
+const nativeView = (kept: Map<string, SyncItem>) =>
+  [...kept.values()]
+    .flatMap((item) => (item.gone ? [] : [item]))
+    .map(
+      ({
+        id,
+        kind,
+        version,
+        changedAt,
+        title,
+        readers,
+        changedBy,
+        partOf,
+        content,
+      }) => ({
+        id,
+        kind,
+        version,
+        changedAt,
+        title,
+        readers,
+        changedBy,
+        partOf,
+        content,
+      })
+    )
+    .toSorted((one, other) => one.id.localeCompare(other.id));
+
+/** Each item of the mailbox as the declared sync's reader keeps it, its content read by ID, sorted. */
+const declaredView = async (
+  connectionId: string,
+  place: string,
+  kept: Kept
+) => {
+  const ids = [...kept.items.keys()];
+  await held(connectionId, place, ids);
+  const read = await contentOf(connectionId, place, ids);
+  if (typeof read === "string") {
+    throw new TypeError(`Content refused: ${read}`);
+  }
+  const contents = new Map(
+    read.contents.map(({ id, content }) => [id, content])
+  );
+  return [...kept.items.values()]
+    .map((record) => ({ ...record, content: contents.get(record.id) }))
+    .toSorted((one, other) => one.id.localeCompare(other.id));
+};
+
+/** Gmail's requests since `before`: each one's path below the mailbox, and its query. */
+const gmailSince = (before: number) =>
+  sent.slice(before).map(({ host, path }) => {
+    const url = new URL(`https://${host}${path}`);
+    return {
+      host,
+      mailbox: decodeURIComponent(
+        url.pathname.slice(usersPath.length).split("/")[0] ?? ""
+      ),
+      below: url.pathname
+        .slice(usersPath.length)
+        .split("/")
+        .slice(1)
+        .map((segment) => decodeURIComponent(segment))
+        .join("/"),
+      query: url.searchParams,
+    };
+  });
+
+/** The paths below the mailbox Gmail was asked for since `before`. */
+const askedSince = (before: number) =>
+  gmailSince(before).map(({ below }) => below);
+
+describe("a person's own mailbox, declared as the native sync is", () => {
+  it("says of every item what the native sync says, field by field, with its content, through a listing over Gmail's pages and the history after it", async () => {
+    const { connectionId, place } = await connected();
+    mail.pageSize = 2;
+    mail.listed = ["m1", "m2", "m3", "m4", "m5", "m6"];
+    mail.messages = {
+      m1: message("m1", { attached: 1 }),
+      m2: message("m2", { attached: 2 }),
+      m3: message("m3", {
+        body: {
+          mimeType: "multipart/alternative",
+          parts: [
+            plain("Plain words"),
+            {
+              mimeType: "text/html",
+              body: { data: base64url("<p>Rich words</p>"), size: 17 },
+            },
+          ],
+        },
+      }),
+      m4: message("m4", {
+        body: {
+          mimeType: "text/html",
+          body: { data: base64url("<p>Hi</p>"), size: 9 },
+        },
+        from: '"Ann, Sales" <Ann@Acme.test>, bob@acme.test',
+      }),
+      m5: message("m5", {
+        // Apple Mail: text, an inline picture, more text.
+        body: {
+          mimeType: "multipart/mixed",
+          parts: [
+            plain("Hello"),
+            {
+              mimeType: "image/png",
+              filename: "logo.png",
+              headers: [{ name: "Content-Disposition", value: "inline" }],
+              body: { data: base64url("png"), size: 3 },
+            },
+            plain("Regards"),
+          ],
+        },
+        from: "undisclosed-recipients:;",
+      }),
+      m6: message("m6", { subject: "Re: ".repeat(300) }),
+    };
+
+    const native = new Map<string, SyncItem>();
+    const nativeListed = await nativeRead(connectionId, null);
+    keptNatively(native, nativeListed.items);
+    const kept = fresh();
+    await readOn(connectionId, place, kept);
+    const listed = {
+      native: nativeView(native),
+      declared: await declaredView(connectionId, place, kept),
+    };
+
+    // Then: an arrival with an attachment; a draft; one deleted for good
+    // with its attachments; one binned; one to spam; one starred; one
+    // binned and taken out again; one arrived and deleted in the same
+    // page, which Gmail no longer has; and Gmail's next page of history.
+    const { m2: _deletedForGood, ...kept2 } = mail.messages;
+    mail.messages = {
+      ...kept2,
+      m1: message("m1", { attached: 1, labelIds: ["TRASH"] }),
+      m3: message("m3", { labelIds: ["SPAM"] }),
+      // Starred: Gmail gives it with its new label, what it says unchanged.
+      m5: { ...mail.messages.m5, labelIds: ["INBOX", "STARRED"] },
+      m6: message("m6", { subject: "Re: ".repeat(300) }),
+      m7: message("m7", { attached: 1 }),
+      m8: message("m8", { labelIds: ["DRAFT"] }),
+    };
+    mail.history = {
+      500: {
+        historyId: "510",
+        nextPageToken: "next",
+        history: [
+          { id: "501", messagesAdded: [{ message: { id: "m7" } }] },
+          { id: "502", messagesAdded: [{ message: { id: "m8" } }] },
+          { id: "503", messagesDeleted: [{ message: { id: "m2" } }] },
+          {
+            id: "504",
+            labelsAdded: [{ message: { id: "m1" }, labelIds: ["TRASH"] }],
+          },
+        ],
+      },
+      "500@next": {
+        historyId: "510",
+        history: [
+          {
+            id: "505",
+            labelsAdded: [{ message: { id: "m3" }, labelIds: ["SPAM"] }],
+          },
+          {
+            id: "506",
+            labelsAdded: [{ message: { id: "m5" }, labelIds: ["STARRED"] }],
+          },
+          {
+            id: "507",
+            labelsAdded: [{ message: { id: "m6" }, labelIds: ["TRASH"] }],
+          },
+          {
+            id: "508",
+            labelsRemoved: [{ message: { id: "m6" }, labelIds: ["TRASH"] }],
+          },
+          { id: "509", messagesAdded: [{ message: { id: "m9" } }] },
+          { id: "510", messagesDeleted: [{ message: { id: "m9" } }] },
+        ],
+      },
+      510: { historyId: "510" },
+    };
+    const nativeChanged = await nativeRead(connectionId, nativeListed.cursor);
+    keptNatively(native, nativeChanged.items);
+    await readOn(connectionId, place, kept);
+    const changed = {
+      native: nativeView(native),
+      declared: await declaredView(connectionId, place, kept),
+    };
+
+    expect({ listed, changed }).toStrictEqual({
+      listed: { native: listed.native, declared: listed.native },
+      changed: { native: changed.native, declared: changed.native },
+    });
+    // What both say, in short: the mail left, its attachments with it.
+    expect(changed.native.map(({ id }) => id)).toStrictEqual([
+      "m4",
+      "m5",
+      "m6",
+      "m7",
+      "m7/1",
+    ]);
+  });
+
+  it("reads the mailbox by its address alone, names its fields in every request, and sends nothing past Gmail", async () => {
+    const { connectionId, place } = await connected();
+    mail.listed = ["m1"];
+    mail.messages = { m1: message("m1", { attached: 1 }) };
+    mail.history = {
+      500: {
+        historyId: "501",
+        history: [{ id: "501", messagesAdded: [{ message: { id: "m1" } }] }],
+      },
+      501: { historyId: "501" },
+    };
+    const before = sent.length;
+    const kept = fresh();
+    await readOn(connectionId, place, kept);
+    await readOn(connectionId, place, kept);
+    await held(connectionId, place, ["m1", "m1/1"]);
+    const read = answeredOf(await contentOf(connectionId, place, ["m1/1"]));
+    const requests = gmailSince(before);
+    expect({
+      read,
+      hosts: [...new Set(requests.map(({ host }) => host))],
+      mailboxes: [...new Set(requests.map(({ mailbox }) => mailbox))],
+      unfielded: requests.flatMap(({ below, query }) =>
+        query.has("fields") ? [] : [below]
+      ),
+      // A page reads what a message is, never its body's data: its parts'
+      // fields named one by one.
+      narrowed: requests
+        .flatMap(({ below, query }) =>
+          below === "messages/m1" ? [query.get("fields") ?? ""] : []
+        )
+        .map(
+          (fields) => fields.includes("payload(") && !fields.includes("data")
+        ),
+    }).toStrictEqual({
+      read: [["m1/1", "file"]],
+      hosts: [gmailHost],
+      // The token's own (`me`) for an attachment alone, its message read
+      // under the place.
+      mailboxes: [place, "me"],
+      unfielded: [],
+      // The listing's and the history's read of m1, then the content
+      // read's, which takes the parts' data.
+      narrowed: [true, true, false],
+    });
+  });
+
+  it("starts over when Gmail no longer has the history it kept, fails a first page on the same answer, and fails a rate limit from the same checkpoint", async () => {
+    const { connectionId, place } = await connected();
+    const kept = fresh();
+    await readOn(connectionId, place, kept);
+    const caughtUp = kept.checkpoint;
+
+    mail.refusals = { history: { status: 429, reason: "rateLimitExceeded" } };
+    const throttled = await refusalOf(connectionId, place, "changes", caughtUp);
+    await pauseWaitedOut(connectionId);
+    mail.refusals = {};
+    const waited = await page(connectionId, place, "changes", caughtUp);
+
+    mail.history = {};
+    const gone = await refusalOf(connectionId, place, "changes", caughtUp);
+    // A 404 to a request that sent no history ID kept is Gmail's answer.
+    mail.refusals = { profile: { status: 404, reason: "notFound" } };
+    const profile = await refusalOf(connectionId, place, "listing", null);
+    mail.refusals = { messages: { status: 404, reason: "notFound" } };
+    const listing = await refusalOf(connectionId, place, "listing", null);
+    const notFound = { code: "not_found", retryAfterSeconds: undefined };
+    expect({
+      throttled,
+      waited: waited.hasMore,
+      gone,
+      profile,
+      listing,
+    }).toStrictEqual({
+      throttled: { code: "throttled", retryAfterSeconds: 60 },
+      waited: false,
+      gone: restarted,
+      profile: notFound,
+      listing: notFound,
+    });
+  });
+
+  it("starts a new listing from a checkpoint it didn't write, and fails one of the other mode", async () => {
+    const { connectionId, place } = await connected();
+    const unwritten: unknown[] = [];
+    for (const checkpoint of [
+      "not JSON",
+      "{}",
+      JSON.stringify({ history: { start: "", token: null, skip: 0 } }),
+      JSON.stringify({ history: { start: "500", token: null, skip: -1 } }),
+      JSON.stringify({
+        history: { start: "500", token: null, skip: 0 },
+        listing: null,
+      }),
+    ]) {
+      unwritten.push(
+        // oxlint-disable-next-line no-await-in-loop -- one poll at a time, as connect polls a source
+        await refusalOf(connectionId, place, "changes", checkpoint)
+      );
+    }
+    const otherMode = await refusalOf(
+      connectionId,
+      place,
+      "listing",
+      JSON.stringify({ history: { start: "500", token: null, skip: 0 } })
+    );
+    expect({ unwritten, otherMode: otherMode.code }).toStrictEqual({
+      unwritten: Array.from({ length: 5 }, () => restarted),
+      // The caller asked wrong: no restart, which would erase what it holds.
+      otherMode: "error",
+    });
+  });
+
+  it("goes on inside Gmail's page where a page runs out of records, requests or deleted IDs, saying each message once", async () => {
+    const { connectionId, place } = await connected();
+    // 30 messages of five items each: 150 records in one of Gmail's pages.
+    mail.listed = Array.from({ length: 30 }, (_, at) => `l${at}`);
+    for (const id of mail.listed) {
+      mail.messages[id] = message(id, { attached: 4 });
+    }
+    // 60 arrivals, a message each, and 150 deletions, in one history page.
+    const arrived = Array.from({ length: 60 }, (_, at) => `a${at}`);
+    for (const id of arrived) {
+      mail.messages[id] = message(id);
+    }
+    const deleted = Array.from({ length: 150 }, (_, at) => `d${at}`);
+    mail.history = {
+      500: {
+        historyId: "502",
+        history: [
+          {
+            id: "501",
+            messagesAdded: arrived.map((id) => ({ message: { id } })),
+          },
+          {
+            id: "502",
+            messagesDeleted: deleted.map((id) => ({ message: { id } })),
+          },
+        ],
+      },
+      502: { historyId: "502" },
+    };
+    const kept = fresh();
+    const listing = await readOn(connectionId, place, kept);
+    const changes = await readOn(connectionId, place, kept);
+    const said = (pages: typeof listing) =>
+      pages.flatMap(({ records, deleted: gone }) => [
+        ...records.map(({ id }) => id),
+        ...(gone ?? []),
+      ]);
+    expect({
+      listing: listing.map(({ records }) => records.length),
+      listedOnce: new Set(said(listing)).size === said(listing).length,
+      changes: changes.map(({ records, deleted: gone }) => [
+        records.length,
+        gone?.length ?? 0,
+      ]),
+      changedOnce: new Set(said(changes)).size === said(changes).length,
+      kept: kept.items.size,
+    }).toStrictEqual({
+      // 20 messages fill a page's 100 records; the next goes on at the 21st.
+      listing: [100, 50],
+      listedOnce: true,
+      // 48 reads in a call's requests, after the profile and Gmail's page;
+      // then the rest, and 100 deleted IDs a page besides its records.
+      changes: [
+        [48, 0],
+        [12, 100],
+        [0, 50],
+      ],
+      changedOnce: true,
+      kept: 150 + 60,
+    });
+  });
+
+  it("keeps a message and its first 99 attachments of more, so one message always fits a page", async () => {
+    const { connectionId, place } = await connected();
+    mail.listed = ["many", "next"];
+    mail.messages = {
+      many: message("many", { attached: 120 }),
+      next: message("next"),
+    };
+    const kept = fresh();
+    const pages = await readOn(connectionId, place, kept);
+    expect(
+      pages.map(({ records }) => [
+        records.length,
+        records[0]?.id,
+        records.at(-1)?.id,
+      ])
+    ).toStrictEqual([
+      [100, "many", "many/99"],
+      [1, "next", "next"],
+    ]);
+  });
+
+  it("says nothing of a message whose ID no path can carry, sending nothing for it, and reads the messages around it", async () => {
+    const { connectionId, place } = await connected();
+    const odd = [
+      "a/b",
+      "..",
+      ".",
+      "batch",
+      "a?b",
+      "a#b",
+      "50%",
+      "a:b",
+      "a;b",
+      "a\u0001b",
+    ];
+    mail.listed = ["first", ...odd, "last"];
+    mail.messages = { first: message("first"), last: message("last") };
+    mail.history = {
+      500: {
+        historyId: "501",
+        history: [
+          {
+            id: "501",
+            messagesAdded: odd.map((id) => ({ message: { id } })),
+          },
+        ],
+      },
+      501: { historyId: "501" },
+    };
+    const before = sent.length;
+    const kept = fresh();
+    const listing = await readOn(connectionId, place, kept);
+    const changes = await readOn(connectionId, place, kept);
+    expect({
+      listed: listing.flatMap(({ records }) => records.map(({ id }) => id)),
+      changed: changes.flatMap(({ records }) => records.map(({ id }) => id)),
+      asked: askedSince(before).filter((below) =>
+        below.startsWith("messages/")
+      ),
+    }).toStrictEqual({
+      listed: ["first", "last"],
+      changed: [],
+      asked: ["messages/first", "messages/last"],
+    });
+  });
+});
+
+describe("the grant the declared Gmail sync needs", () => {
+  it("lists and reads content on a grant of read own alone", async () => {
+    const { connectionId, place } = await connected(["read-own"]);
+    mail.listed = ["m1"];
+    mail.messages = { m1: message("m1", { attached: 1 }) };
+    const listed = await page(connectionId, place, "listing", null);
+    await held(connectionId, place, ["m1", "m1/1"]);
+    expect({
+      ids: listed.records.map(({ id }) => id),
+      read: answeredOf(await contentOf(connectionId, place, ["m1", "m1/1"])),
+    }).toStrictEqual({
+      ids: ["m1", "m1/1"],
+      read: [
+        ["m1", "text"],
+        ["m1/1", "file"],
+      ],
+    });
+  });
+
+  it("fails a page and a content read whose mailbox Google refuses the grant for, never starting over", async () => {
+    // Read company alone holds none of Gmail's scopes: Google answers 403.
+    const { connectionId, place } = await connected(["read-company"]);
+    mail.listed = ["m1"];
+    mail.messages = { m1: message("m1") };
+    const before = sent.length;
+    const listing = await refusalOf(connectionId, place, "listing", null);
+    const changes = await refusalOf(
+      connectionId,
+      place,
+      "changes",
+      JSON.stringify({ history: { start: "500", token: null, skip: 0 } })
+    );
+    await held(connectionId, place, ["m1"]);
+    const content = await contentOf(connectionId, place, ["m1"]);
+    expect({
+      listing: listing.code,
+      changes: changes.code,
+      content,
+      // The profile alone, each time: no message asked for.
+      asked: askedSince(before),
+    }).toStrictEqual({
+      listing: "access_denied",
+      changes: "access_denied",
+      content: "sync.provider_failed",
+      asked: ["profile", "profile", "profile"],
+    });
+  });
+});
+
+describe("what the declared Gmail sync refuses", () => {
+  it("reads nothing of a mailbox Google says is someone else's, neither a page nor a message's content", async () => {
+    const { connectionId, place } = await connected();
+    mail.listed = ["m1"];
+    mail.messages = { m1: message("m1") };
+    mail.profile = "someone.else@acme.test";
+    const before = sent.length;
+    const listing = await refusalOf(connectionId, place, "listing", null);
+    await held(connectionId, place, ["m1"]);
+    const content = await contentOf(connectionId, place, ["m1"]);
+    expect({ listing, content, asked: askedSince(before) }).toStrictEqual({
+      listing: failed,
+      content: "sync.provider_failed",
+      asked: ["profile", "profile"],
+    });
+  });
+});
+
+describe("a person's own mailbox's content", () => {
+  it("reads only the items asked for: a message's text, an attachment through its message, none for one in the bin, spam, a draft, gone, answered as another, or past the bound, and reads on", async () => {
+    const { connectionId, place } = await connected();
+    const large = "x".repeat(5 * 1024 * 1024);
+    mail.messages = {
+      text: message("text", { attached: 2 }),
+      binned: message("binned", { labelIds: ["TRASH"] }),
+      spam: message("spam", { labelIds: ["SPAM"] }),
+      draft: message("draft", { labelIds: ["DRAFT"] }),
+      asked: message("other"),
+      // 5 MiB, past the 4 MiB an item is read at: said so before any read.
+      large: message("large", {
+        body: {
+          mimeType: "text/plain",
+          body: { size: large.length, attachmentId: "large-body" },
+        },
+      }),
+      last: message("last"),
+    };
+    mail.attachments["large-body"] = large;
+    const ids = [
+      "text/2",
+      "binned",
+      "spam",
+      "draft",
+      "gone",
+      "asked",
+      "large",
+      "text/9",
+      "last",
+    ];
+    await held(connectionId, place, ids);
+    const before = sent.length;
+    const read = await contentOf(connectionId, place, ids);
+    expect({
+      read: answeredOf(read),
+      text:
+        typeof read === "string"
+          ? read
+          : read.contents.find(({ id }) => id === "text/2")?.content,
+      asked: askedSince(before),
+    }).toStrictEqual({
+      read: [
+        ["text/2", "file"],
+        ["binned", null],
+        ["spam", null],
+        ["draft", null],
+        ["gone", null],
+        ["asked", null],
+        ["large", null],
+        ["text/9", null],
+        ["last", "text"],
+      ],
+      text: {
+        type: "file",
+        contentType: "application/pdf",
+        base64: btoa("%PDF-1.7 text 2"),
+      },
+      // The second attachment of `text` alone, through its message; no
+      // other attachment, nor the large body's bytes.
+      asked: [
+        "profile",
+        "messages/text",
+        "messages/text/attachments/text-attachment-2",
+        "messages/binned",
+        "messages/spam",
+        "messages/draft",
+        "messages/gone",
+        "messages/asked",
+        "messages/large",
+        "messages/text",
+        "messages/last",
+      ],
+    });
+  });
+
+  it("gives none for a message or an attachment refused for a reason not known to pass, or past what connect reads, and reads on", async () => {
+    const { connectionId, place } = await connected();
+    mail.messages = {
+      refused: message("refused"),
+      attached: message("attached", { attached: 2 }),
+      last: message("last"),
+    };
+    // 11 MiB, past the 10 MiB connect's egress reads, said to be 8 bytes.
+    mail.attachments["giant-attachment-1"] = "x".repeat(11 * 1024 * 1024);
+    mail.messages.giant = message("giant", { attached: 1, said: 8 });
+    mail.refusals = {
+      "messages/refused": { status: 403, reason: "forbidden" },
+      "messages/attached/attachments/attached-attachment-1": {
+        status: 403,
+        reason: "FORBIDDEN",
+      },
+    };
+    const ids = ["refused", "attached/1", "attached/2", "giant/1", "last"];
+    await held(connectionId, place, ids);
+    expect(answeredOf(await contentOf(connectionId, place, ids))).toStrictEqual(
+      [
+        ["refused", null],
+        ["attached/1", null],
+        ["attached/2", "file"],
+        ["giant/1", null],
+        ["last", "text"],
+      ]
+    );
+  });
+
+  it("fails a read on a refusal known to pass, a rate limit or one that names no reason, of a message or an attachment, then reads the same items", async () => {
+    const { connectionId, place } = await connected();
+    mail.messages = {
+      first: message("first"),
+      attached: message("attached", { attached: 1 }),
+    };
+    const ids = ["first", "attached", "attached/1"];
+    await held(connectionId, place, ids);
+    const outcomes: Record<string, unknown> = {};
+    for (const [name, path, refusal] of [
+      [
+        "rate limit",
+        "messages/attached",
+        { status: 429, reason: "rateLimitExceeded" },
+      ],
+      [
+        "scope",
+        "messages/attached",
+        { status: 403, reason: "insufficientPermissions" },
+      ],
+      [
+        "scope in capitals",
+        "messages/attached",
+        { status: 403, reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" },
+      ],
+      [
+        "token",
+        "messages/attached/attachments/attached-attachment-1",
+        { status: 401, reason: "authError" },
+      ],
+      [
+        "no reason",
+        "messages/attached/attachments/attached-attachment-1",
+        { status: 403 },
+      ],
+      ["server", "messages/attached", { status: 503, reason: "backendError" }],
+    ] as const) {
+      mail.refusals = { [path]: refusal };
+      // oxlint-disable-next-line no-await-in-loop -- one answer of Gmail's at a time
+      outcomes[name] = await contentOf(connectionId, place, ids);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await pauseWaitedOut(connectionId);
+    }
+    mail.refusals = {};
+    outcomes.allowed = answeredOf(await contentOf(connectionId, place, ids));
+    expect(outcomes).toStrictEqual({
+      "rate limit": "sync.provider_failed",
+      scope: "sync.provider_failed",
+      "scope in capitals": "sync.provider_failed",
+      token: "sync.provider_failed",
+      "no reason": "sync.provider_failed",
+      server: "sync.provider_failed",
+      allowed: [
+        ["first", "text"],
+        ["attached", "text"],
+        ["attached/1", "file"],
+      ],
+    });
+  });
+
+  it("answers none for an ID no path can carry or of no item's shape, sending nothing for it, and reads the items around it", async () => {
+    const { connectionId, place } = await connected();
+    mail.messages = { first: message("first"), last: message("last") };
+    const odd = [
+      "batch",
+      "..",
+      "a:b",
+      "50%",
+      "a?b",
+      "a/b/c",
+      "first/",
+      "../1",
+      "batch/1",
+    ];
+    const ids = ["first", ...odd, "last"];
+    await held(connectionId, place, ids);
+    const before = sent.length;
+    const read = answeredOf(await contentOf(connectionId, place, ids));
+    expect({ read, asked: askedSince(before) }).toStrictEqual({
+      read: [
+        ["first", "text"],
+        ...odd.map((id) => [id, null]),
+        ["last", "text"],
+      ],
+      asked: ["profile", "messages/first", "messages/last"],
+    });
+  });
+
+  it("reads no more items than a call's requests allow, nor more content together than a read answers, leaving the rest for later, and none for content past a whole read", async () => {
+    const { connectionId, place } = await connected();
+    // As many as one read asks for (`syncPageLimits.requests`).
+    const many = Array.from({ length: 50 }, (_, at) => `m${at}`);
+    for (const id of many) {
+      mail.messages[id] = message(id);
+    }
+    // Three attachments of 3 MiB: each 4 MiB in base64, so two don't fit in 8.
+    const big = ["b0", "b1", "b2"];
+    for (const id of big) {
+      mail.attachments[`${id}-attachment-1`] = "x".repeat(3 * 1024 * 1024);
+      mail.messages[id] = message(id, { attached: 1 });
+    }
+    // An attachment Gmail says is small, whose bytes are 3 MiB.
+    mail.attachments["understated-attachment-1"] = "x".repeat(3 * 1024 * 1024);
+    mail.messages.understated = message("understated", {
+      attached: 1,
+      said: 8,
+    });
+    mail.messages.after = message("after");
+    // A body of 2 MiB whose text, as JSON, is 12 MiB: a control character
+    // takes six bytes escaped.
+    mail.messages.escaped = message("escaped", {
+      body: plain("\u0001".repeat(2 * 1024 * 1024)),
+    });
+    const ids = [
+      ...many,
+      ...big.map((id) => `${id}/1`),
+      "understated/1",
+      "after",
+      "escaped",
+    ];
+    await held(connectionId, place, ids);
+    const askedIn = async (asked: readonly string[]) => {
+      const before = sent.length;
+      const read = answeredOf(await contentOf(connectionId, place, asked));
+      return { read, asked: askedSince(before) };
+    };
+    expect({
+      many: answeredOf(await contentOf(connectionId, place, many)),
+      big: await askedIn(big.map((id) => `${id}/1`)),
+      understated: await askedIn(["b0/1", "understated/1", "after"]),
+      alone: answeredOf(
+        await contentOf(connectionId, place, ["understated/1"])
+      ),
+      escaped: answeredOf(
+        await contentOf(connectionId, place, ["escaped", "after"])
+      ),
+    }).toStrictEqual({
+      // The profile, then one request a message: 49 in a call's 50.
+      many: many.slice(0, 49).map((id) => [id, "text"]),
+      // The second, which Gmail says won't fit, never downloaded, and
+      // nothing asked after it.
+      big: {
+        read: [["b0/1", "file"]],
+        asked: [
+          "profile",
+          "messages/b0",
+          "messages/b0/attachments/b0-attachment-1",
+          "messages/b1",
+        ],
+      },
+      // Found past the room only once downloaded: left for later, and
+      // nothing after it asked for; read in a read with room for it.
+      understated: {
+        read: [["b0/1", "file"]],
+        asked: [
+          "profile",
+          "messages/b0",
+          "messages/b0/attachments/b0-attachment-1",
+          "messages/understated",
+          "messages/understated/attachments/understated-attachment-1",
+        ],
+      },
+      alone: [["understated/1", "file"]],
+      // Past a whole read: no read has room for it.
+      escaped: [
+        ["escaped", null],
+        ["after", "text"],
+      ],
+    });
+  });
+
+  // The content read's own function, with a stub API: connect's isolate
+  // sets the deadline itself (`Date.now()` and the SDK's `syncPageLimits`,
+  // in the isolate), so no read through connect can be handed one already
+  // past, and Gmail's fake can't make time pass without a wall clock.
+  it("stops at the deadline it is handed, asking for no message", async () => {
+    const asked: string[] = [];
+    const answer = async (route: string): Promise<unknown> => {
+      asked.push(route);
+      return await Promise.resolve({
+        emailAddress: "owner@acme.test",
+        historyId: "1",
+      });
+    };
+    // SAFETY: the stub answers only the mailbox's profile, as Gmail does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    const read = await gmailContent(
+      { ids: ["a", "b"], args: { place: "owner@acme.test" }, deadline: 0 },
+      api
+    );
+    expect({ read, asked }).toStrictEqual({
+      read: [],
+      asked: [`${gmailHost}/gmail/v1/users/{userId}/profile`],
+    });
+  });
+
+  // As above, a stub: the deadline passes while the message is read.
+  it("leaves an attachment for later when the deadline passes between its message and its download", async () => {
+    const deadline = Date.parse("2026-12-07T10:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1000);
+    const asked: string[] = [];
+    const answer = async (route: string): Promise<unknown> => {
+      asked.push(route);
+      if (route.endsWith("/profile")) {
+        return await Promise.resolve({
+          emailAddress: "owner@acme.test",
+          historyId: "1",
+        });
+      }
+      vi.setSystemTime(deadline);
+      return await Promise.resolve({
+        id: "a",
+        labelIds: ["INBOX"],
+        internalDate: "1",
+        payload: {
+          mimeType: "multipart/mixed",
+          parts: [plain("Hi"), attachmentPart("a", 1)],
+        },
+      });
+    };
+    // SAFETY: the stub answers the profile and the message, as Gmail does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    try {
+      const read = await gmailContent(
+        { ids: ["a/1", "b"], args: { place: "owner@acme.test" }, deadline },
+        api
+      );
+      expect({ read, asked }).toStrictEqual({
+        read: [],
+        asked: [
+          `${gmailHost}/gmail/v1/users/{userId}/profile`,
+          `${gmailHost}/gmail/v1/users/{userId}/messages/{id}`,
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

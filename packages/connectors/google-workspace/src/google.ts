@@ -68,11 +68,11 @@ export const nextOf = (token: string | undefined): string | null =>
  * Rate limits come as `throttled` already (`googleErrors.isThrottled`).
  */
 const passingRefusals: ReadonlySet<string> = new Set([
-  "downloadQuotaExceeded",
-  "authError",
-  "UNAUTHENTICATED",
-  "insufficientPermissions",
-  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+  "downloadquotaexceeded",
+  "autherror",
+  "unauthenticated",
+  "insufficientpermissions",
+  "access_token_scope_insufficient",
 ]);
 
 /**
@@ -81,13 +81,15 @@ const passingRefusals: ReadonlySet<string> = new Set([
  * goes on, as a refusal of one item would otherwise fail every read that
  * asks for it, and the items asked with it. Such an item has no content
  * until its version moves. A refusal that names no reason can't be told
- * from a token refused, and isn't one.
+ * from a token refused, and isn't one. Reasons are compared in lower
+ * case: Google writes the same reason in more than one case across its
+ * APIs and versions.
  */
 export const isLastingRefusal = (error: unknown): boolean =>
   error instanceof ToolError &&
   error.details?.code === "access_denied" &&
   error.reason !== undefined &&
-  !passingRefusals.has(error.reason);
+  !passingRefusals.has(error.reason.toLowerCase());
 
 /**
  * A value connect's egress sends as one segment of a path: no `/`, `\`,

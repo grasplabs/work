@@ -23,6 +23,7 @@ import {
 } from "./gmail.ts";
 import {
   checkAddressed,
+  gmailHost,
   isLastingRefusal,
   isPathSegment,
   nextOf,
@@ -92,8 +93,16 @@ const historyRoute = `${users}/history`;
  * An attachment of a message: Gmail's attachment ID changes on every read
  * of the message, so the content read looks it up through the message
  * (`free`), and connect's egress holds `{message}` to the IDs asked for.
+ * The mailbox is Google's `me`, the token's own: the runtime takes a free
+ * parameter under an item's parts alone, not under the place's
+ * `{userId}` too, though the egress binds both. It is the place's
+ * mailbox: every content read first reads the place's profile, and Gmail
+ * answers a user's token for its own mailbox only (another's is refused as
+ * a delegation), so the profile answers only where the place is the
+ * token's own address, and `mailboxOf` checks Google says so. A personal
+ * sync's connection is its owner's own account.
  */
-const attachmentRoute = `${messagesRoute}/{message}/attachments/{attachment}`;
+const attachmentRoute = `${gmailHost}/gmail/v1/users/me/messages/{message}/attachments/{attachment}`;
 
 /** Every request one call of the connector may send (connect's `connectorIsolateRequests`). */
 const requestsPerRead = 50;
@@ -144,7 +153,26 @@ const profileFields = "emailAddress,historyId";
 const listingFields = "messages(id),nextPageToken";
 const historyFields =
   "history(id,messagesAdded(message(id)),messagesDeleted(message(id)),labelsAdded(message(id),labelIds),labelsRemoved(message(id),labelIds)),nextPageToken,historyId";
-/** A message's labels, when it was sent, and its parts with their headers. */
+/**
+ * A part's fields a page reads, and its parts' down to `levels` below
+ * it: each part's headers, name and type, and its body's size and
+ * attachment ID, never its data. A page says what a message is, not what
+ * it says: a body Gmail gives inline could otherwise take a page's answer
+ * past what connect's egress reads, and fail it every time.
+ */
+const pageFieldsOf = (levels: number): string =>
+  `partId,mimeType,filename,headers,body(size,attachmentId)${
+    levels > 0 ? `,parts(${pageFieldsOf(levels - 1)})` : ""
+  }`;
+
+/**
+ * A message as a page reads it: its labels, when it was sent, and its
+ * part tree as deep as `partSchema` reads one (twelve levels of parts),
+ * without the bodies' data.
+ */
+const pageMessageFields = `id,labelIds,internalDate,payload(${pageFieldsOf(12)})`;
+
+/** A message as its content read takes it: its parts with their data. */
 const messageFields = "id,labelIds,internalDate,payload";
 const attachmentFields = "data";
 
@@ -277,13 +305,13 @@ const mailboxOf = async (
  */
 const messageOf = async (
   api: Api,
-  userId: string,
+  { userId, fields }: { userId: string; fields: string },
   id: string
 ): Promise<Message | null> => {
   try {
     return await api.get(messageRoute, {
       path: { userId, id },
-      query: { format: "full", fields: messageFields },
+      query: { format: "full", fields },
       returns: MessageSchema,
     });
   } catch (error) {
@@ -416,7 +444,11 @@ const saidOf = async (
       }
       requests -= 1;
       // oxlint-disable-next-line no-await-in-loop -- one message after another, within the page's requests
-      const found = await messageOf(api, userId, entry.id);
+      const found = await messageOf(
+        api,
+        { userId, fields: pageMessageFields },
+        entry.id
+      );
       if (found === null) {
         gone = [entry.id];
       } else if (isAway(found)) {
@@ -587,7 +619,7 @@ const sizeOf = (content: BrainContent["content"]): number => {
  */
 const partBytes = async (
   api: Api,
-  { userId, messageId }: { userId: string; messageId: string },
+  messageId: string,
   part: Part
 ): Promise<Uint8Array | null> => {
   const { attachmentId, data } = part.body ?? {};
@@ -599,7 +631,7 @@ const partBytes = async (
   }
   try {
     const read = await api.get(attachmentRoute, {
-      path: { userId, message: messageId, attachment: attachmentId },
+      path: { message: messageId, attachment: attachmentId },
       query: { fields: attachmentFields },
       returns: AttachmentSchema,
     });
@@ -634,7 +666,7 @@ interface Read {
  */
 const bodyOf = async (
   api: Api,
-  { userId, message }: { userId: string; message: Message },
+  message: Message,
   {
     room,
     requests,
@@ -658,7 +690,7 @@ const bodyOf = async (
   let size = 0;
   for (const part of parts) {
     // oxlint-disable-next-line no-await-in-loop -- one part after another, within the read's room
-    const bytes = await partBytes(api, { userId, messageId: message.id }, part);
+    const bytes = await partBytes(api, message.id, part);
     if (bytes !== null) {
       size += bytes.byteLength;
       bodies.push({ part, bytes });
@@ -679,7 +711,7 @@ const bodyOf = async (
  */
 const attachmentOf = async (
   api: Api,
-  { userId, message, part }: { userId: string; message: Message; part: string },
+  { message, part }: { message: Message; part: string },
   {
     room,
     requests,
@@ -699,11 +731,7 @@ const attachmentOf = async (
   ) {
     return { content: "later", requests: 1 };
   }
-  const bytes = await partBytes(
-    api,
-    { userId, messageId: message.id },
-    found.part
-  );
+  const bytes = await partBytes(api, message.id, found.part);
   const requested = 1 + fetched([found.part]);
   if (bytes === null || bytes.byteLength > maxItemBytes) {
     return { content: null, requests: requested };
@@ -743,7 +771,11 @@ const contentOf = async (
   }
   let message: Message | null;
   try {
-    message = await messageOf(api, userId, messageId);
+    message = await messageOf(
+      api,
+      { userId, fields: messageFields },
+      messageId
+    );
   } catch (error) {
     if (codeOf(error) === "too_large" || isLastingRefusal(error)) {
       return { content: null, requests: 1 };
@@ -755,17 +787,13 @@ const contentOf = async (
   }
   const read =
     part === undefined
-      ? await bodyOf(
-          api,
-          { userId, message },
-          {
-            ...left,
-            requests: left.requests - 1,
-          }
-        )
+      ? await bodyOf(api, message, {
+          ...left,
+          requests: left.requests - 1,
+        })
       : await attachmentOf(
           api,
-          { userId, message, part },
+          { message, part },
           {
             ...left,
             requests: left.requests - 1,
