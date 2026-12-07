@@ -9,12 +9,23 @@ import {
 } from "@grasp-os/ui/components/dropdown-menu";
 import {
   Item,
+  ItemActions,
   ItemContent,
+  ItemDescription,
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
 import { MessageAction } from "@grasp-os/ui/components/message";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverDescription,
+  PopoverFooter,
+  PopoverHeader,
+  PopoverTitle,
+} from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Tooltip,
@@ -28,6 +39,7 @@ import {
   CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
+  EyeOffIcon,
   Icon,
   ListChecksIcon,
   MessageCircleIcon,
@@ -41,18 +53,20 @@ import {
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
   font,
   media,
+  radius,
   shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -63,6 +77,7 @@ import { openChat } from "../../chat/chat-layout.ts";
 import { useChatAsk } from "../../chat/global-chat.tsx";
 import { NotionLogo } from "../../connections/brand-logos.ts";
 import { formatList } from "../../format.ts";
+import { useMinute } from "../../use-minute.ts";
 import { Greeting, homeStyles } from "../home-greeting.tsx";
 import { untilDamsko } from "../until-damsko.ts";
 import { apps, toolCards } from "./apps.tsx";
@@ -71,6 +86,8 @@ import { dayStore } from "./day-lives.ts";
 import type { Life } from "./day-lives.ts";
 import { DoneMark } from "./done-mark.tsx";
 import { arrival, Fold } from "./fold.tsx";
+import { TuneStatus } from "./preferences-panel.tsx";
+import { arrange, dayFacets, usePreferences } from "./preferences.ts";
 import {
   DealBody,
   DraftsBody,
@@ -99,13 +116,20 @@ import {
 // done and when, Undo for a moment and then Reopen. Every part that opens
 // grows to its height and every part that closes shrinks, on Damsko's
 // motion (fold.tsx). Each card's work is the card bodies the other
-// boards use.
+// boards use. A card put off until later leaves the list and the cards
+// for a pill beside Show all ("1 later") that opens what waits, each with
+// Bring back. "Look again" after the intro checks once more: a moment of
+// "Checking…", then what was finished moves after what still waits, and
+// the list and the cards come in again.
 
 /** How long a finished card offers Undo before it offers Reopen. */
 const undoFor = 5000;
 
 /** Rows the list shows before "Show all". */
 const firstRows = 6;
+
+/** How long "Look again" checks before the day settles. */
+const lookFor = 600;
 
 /** The arrival plays once a visit: not again when the person comes back to the page. */
 let arrived = false;
@@ -168,7 +192,57 @@ export const dayStyles = stylex.create({
     width: size.avatarSm,
     height: size.avatarSm,
   },
-  more: { alignSelf: "flex-start", marginBlockStart: space["2"] },
+  // "Look again", a button in the sentence's words: no box of its own.
+  again: {
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    font: "inherit",
+    backgroundColor: "transparent",
+    cursor: { default: "pointer", ":is([aria-disabled=true])": "progress" },
+  },
+  // Under the list, on one row and under its logos (Damsko's Item, `sm`):
+  // Show all and what waits for later, a pair of the same quiet pill; what
+  // waits unfolds under the row.
+  listFoot: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    marginBlockStart: space["2"],
+    paddingInlineStart: space["4"],
+  },
+  // Show all and what waits for later: one quiet pill, the same for both.
+  pill: {
+    [iconVars.size]: size.iconSm,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    height: size.badgeLabelHeight,
+    margin: 0,
+    paddingInline: space.badgeLabelPadding,
+    borderWidth: 0,
+    borderRadius: radius.full,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+      ":is([aria-expanded=true])": colors.foreground,
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.muted },
+      ":is([aria-expanded=true])": colors.muted,
+    },
+    boxShadow: size.borderStrong,
+    cursor: "pointer",
+    transitionProperty: "color, background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  laterList: { marginBlockStart: space["2"] },
   chevron: {
     display: "inline-flex",
     transitionProperty: "transform",
@@ -254,6 +328,15 @@ export const dayStyles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   shown: { opacity: 1 },
+  // The thumb a popover stands against.
+  anchor: { display: "inline-flex" },
+  // The cards' column: what the preferences leave out over the cards.
+  cards: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["4"],
+    minWidth: 0,
+  },
   // What follows the head (the body) starts with the hairline.
   under: {
     borderBlockStartWidth: size.hairline,
@@ -403,7 +486,8 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
     hourCycle: "h23",
     timeZone: "UTC",
   }).format(new Date("2026-01-01T14:00:00Z"));
-  const yesterday = new Date();
+  // Read as the day mounts and each minute, never while it renders.
+  const yesterday = new Date(useMinute());
   yesterday.setDate(yesterday.getDate() - 1);
   yesterday.setHours(17, 2, 0, 0);
   const things: (Thing | undefined)[] = [
@@ -658,6 +742,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
 /** "20:14", or "yesterday 17:02". */
 const useWhen = () => {
   const { t, i18n } = useLingui();
+  const now = useMinute();
   return (iso: string) => {
     const at = new Date(iso);
     const clock = new Intl.DateTimeFormat(i18n.locale, {
@@ -665,7 +750,7 @@ const useWhen = () => {
       minute: "2-digit",
       hourCycle: "h23",
     }).format(at);
-    const sameDay = at.toDateString() === new Date().toDateString();
+    const sameDay = at.toDateString() === now.toDateString();
     return sameDay ? clock : t`yesterday ${clock}`;
   };
 };
@@ -678,15 +763,17 @@ const useWhen = () => {
  */
 const Thumbs = ({ lived, thing }: { lived: Lived; thing: Thing }) => {
   const { t } = useLingui();
+  const { leaveOutLike, setOpen } = usePreferences();
   const { life, change } = lived;
   const tool = thing.app.name;
   const up = life.feedback === "up";
   const down = life.feedback === "down";
+  // Not useful: right there, a way to see less like it.
+  const [asking, setAsking] = useState(false);
   const rate = (rating: "up" | "down") => {
-    change((was) => ({
-      ...was,
-      feedback: was.feedback === rating ? undefined : rating,
-    }));
+    const next = life.feedback === rating ? undefined : rating;
+    change((was) => ({ ...was, feedback: next }));
+    setAsking(next === "down" && dayFacets[thing.id] !== undefined);
   };
   return (
     <span
@@ -704,15 +791,56 @@ const Thumbs = ({ lived, thing }: { lived: Lived; thing: Thing }) => {
       >
         <Icon icon={up ? ThumbsUpFilledIcon : ThumbsUpIcon} />
       </MessageAction>
-      <MessageAction
-        aria-label={t({ message: "Not useful", context: "rates a card" })}
-        onClick={() => {
-          rate("down");
+      <Popover
+        onOpenChange={(open) => {
+          setAsking(open);
         }}
-        pressed={down}
+        open={asking}
       >
-        <Icon icon={down ? ThumbsDownFilledIcon : ThumbsDownIcon} />
-      </MessageAction>
+        <PopoverAnchor asChild>
+          <span {...stylex.props(dayStyles.anchor)}>
+            <MessageAction
+              aria-label={t({ message: "Not useful", context: "rates a card" })}
+              onClick={() => {
+                rate("down");
+              }}
+              pressed={down}
+            >
+              <Icon icon={down ? ThumbsDownFilledIcon : ThumbsDownIcon} />
+            </MessageAction>
+          </span>
+        </PopoverAnchor>
+        <PopoverContent align="end">
+          <PopoverHeader>
+            <PopoverTitle>{t`Less like this?`}</PopoverTitle>
+            <PopoverDescription>
+              {t`Grasp can leave cards like this one from ${tool} off Home.`}
+            </PopoverDescription>
+          </PopoverHeader>
+          <PopoverFooter>
+            <Button
+              onClick={() => {
+                setAsking(false);
+                setOpen(true);
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              {t`Open preferences`}
+            </Button>
+            <Button
+              onClick={() => {
+                setAsking(false);
+                leaveOutLike(thing.id, thing.title, tool);
+              }}
+              size="sm"
+            >
+              <Icon icon={EyeOffIcon} />
+              {t`Leave out similar from ${tool}`}
+            </Button>
+          </PopoverFooter>
+        </PopoverContent>
+      </Popover>
       {thing.opened === true ? null : (
         <Button
           aria-label={t`Open in ${tool}`}
@@ -1274,12 +1402,13 @@ const ListRow = ({
 /** What Grasp read and where things stand, in its voice, as two sentences. */
 const useStatus = (
   things: readonly Thing[],
-  open: readonly Thing[]
+  open: readonly Thing[],
+  fallback: readonly Thing[] = things
 ): [string, string] => {
   const { t } = useLingui();
   // The tools of what waits first: what it read for today.
   const sources = [
-    ...new Set([...open, ...things].map(({ app }) => app.name)),
+    ...new Set([...open, ...things, ...fallback].map(({ app }) => app.name)),
   ].slice(0, 3);
   const checked = formatList(sources);
   const read = t`I checked ${checked}.`;
@@ -1337,8 +1466,7 @@ export const useDay = (day: LabDay, tools: ToolDay) => {
       }));
     },
   });
-  const open = things.filter(({ id }) => lifeOf(id).status === "open");
-  return { things, open, lifeOf, livedOf };
+  return { things, lifeOf, livedOf };
 };
 
 /** The day, as Grasp drew it. */
@@ -1454,6 +1582,94 @@ const useLookedAt = (
   };
 };
 
+/**
+ * The list's foot, on one row: `more` (Show all), then what waits for
+ * later as a pill that says how many; pressed, what waits unfolds under
+ * the row, each with its tool, its title, when it comes back, and Bring
+ * back. The pill only while something waits.
+ */
+const ListFoot = ({
+  more,
+  things,
+  lifeOf,
+  bringBack,
+}: {
+  more: ReactNode;
+  things: readonly Thing[];
+  lifeOf: (id: string) => Life;
+  bringBack: (id: string) => void;
+}) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const count = things.length;
+  // The last one brought back closes it, so the next one put off starts closed.
+  if (count === 0 && open) {
+    setOpen(false);
+  }
+  if (more === null && count === 0) {
+    return null;
+  }
+  return (
+    <>
+      <div {...stylex.props(dayStyles.listFoot)}>
+        {more}
+        {count === 0 ? null : (
+          <button
+            aria-expanded={open}
+            onClick={() => {
+              setOpen((was) => !was);
+            }}
+            type="button"
+            {...stylex.props(dayStyles.pill, arrival.fade, focusRing)}
+          >
+            <Icon icon={BellIcon} />
+            {plural(count, { one: "# later", other: "# later" })}
+          </button>
+        )}
+      </div>
+      <Fold open={open} style={dayStyles.laterList}>
+        <ul aria-label={t`For later`} {...stylex.props(dayStyles.list)}>
+          {things.map((thing) => (
+            <li key={thing.id}>
+              <Item size="sm">
+                <ItemMedia>
+                  <BrandIcon
+                    decorative
+                    logo={thing.app.mark}
+                    name={thing.app.name}
+                    size="sm"
+                  />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{thing.title}</ItemTitle>
+                  <ItemDescription>{lifeOf(thing.id).result}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    onClick={() => {
+                      bringBack(thing.id);
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {t({
+                      message: "Bring back",
+                      context: "puts a card off until later back on Home",
+                    })}
+                  </Button>
+                </ItemActions>
+              </Item>
+            </li>
+          ))}
+        </ul>
+      </Fold>
+    </>
+  );
+};
+
+/** The beats the list and the cards come in on: the visit's arrival, or a look again. */
+type Beats = "arrive" | "settle";
+
 export const DayView = ({
   day,
   tools,
@@ -1465,25 +1681,76 @@ export const DayView = ({
 }) => {
   const { t } = useLingui();
   const still = useReducedMotion();
-  const { things, open, lifeOf, livedOf } = useDay(day, tools);
-  const [read, waiting] = useStatus(things, open);
+  const { things: everything, lifeOf, livedOf } = useDay(day, tools);
+  // What the person's preferences keep on Home, first what they put first
+  // (preferences.ts): the intro, the list and the cards all say the same.
+  // What is put off until later waits under the list instead.
+  const { preferences } = usePreferences();
+  const kept = arrange(everything, preferences).shown;
+  const later = kept.filter(({ id }) => lifeOf(id).status === "later");
+  // Finished at the last look again: after what still waits, until reopened.
+  const [behind, setBehind] = useState<ReadonlySet<string>>(new Set());
+  const last = (id: string) => behind.has(id) && lifeOf(id).status === "done";
+  const here = kept.filter(({ id }) => lifeOf(id).status !== "later");
+  const things = [
+    ...here.filter(({ id }) => !last(id)),
+    ...here.filter(({ id }) => last(id)),
+  ];
+  const open = things.filter(({ id }) => lifeOf(id).status === "open");
+  const [read, waiting] = useStatus(things, open, everything);
   const [selected, setSelected] = useState<string>();
   const [flash, setFlash] = useState<string>();
   const stream = useRef<HTMLUListElement>(null);
   const hold = useLookedAt(stream, setSelected);
   const [all, setAll] = useState(false);
-  // The arrival plays on the first showing of a visit only.
-  const [arriving, setArriving] = useState(() => !arrived);
+  // The arrival plays on the first showing of a visit only; a look again
+  // plays it for the list and the cards.
+  const [beats, setBeats] = useState<Beats | undefined>(() =>
+    arrived ? undefined : "arrive"
+  );
+  const arriving = beats === "arrive";
   useEffect(() => {
     arrived = true;
+  }, []);
+  useEffect(() => {
     // Once everything has come in, its arrival is let go of.
-    const timer = setTimeout(() => {
-      setArriving(false);
-    }, durations.work + durations.open);
+    const timer =
+      beats === undefined
+        ? undefined
+        : setTimeout(() => {
+            setBeats(undefined);
+          }, durations.work + durations.open);
     return () => {
       clearTimeout(timer);
     };
-  }, []);
+  }, [beats]);
+  // While Grasp looks again: what was finished when it was pressed.
+  const [looking, setLooking] = useState<ReadonlySet<string>>();
+  useEffect(() => {
+    const timer =
+      looking === undefined
+        ? undefined
+        : setTimeout(() => {
+            setBehind(looking);
+            setLooking(undefined);
+            setBeats("settle");
+          }, lookFor);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [looking]);
+  const lookAgain = () => {
+    if (looking !== undefined) {
+      return;
+    }
+    setLooking(
+      new Set(
+        things
+          .filter(({ id }) => lifeOf(id).status === "done")
+          .map(({ id }) => id)
+      )
+    );
+  };
   useEffect(() => {
     const timer =
       flash === undefined
@@ -1495,7 +1762,7 @@ export const DayView = ({
       clearTimeout(timer);
     };
   }, [flash]);
-  const beat = (step: number) => (arriving ? step : undefined);
+  const beat = (step: number) => (beats === undefined ? undefined : step);
   const pick = (id: string) => {
     hold(id);
     setSelected(id);
@@ -1508,6 +1775,14 @@ export const DayView = ({
     requestAnimationFrame(() => {
       setFlash(id);
     });
+  };
+  const bringBack = (id: string) => {
+    livedOf(id).change((was) => ({
+      ...was,
+      status: "open",
+      at: undefined,
+      result: undefined,
+    }));
   };
   const row = (thing: Thing, step: number | undefined) => (
     <ListRow
@@ -1539,7 +1814,22 @@ export const DayView = ({
               </span>
               <span {...stylex.props(arriving && arrival.rise(1.6))}>
                 <Text as="span" color="muted" size="lg">
-                  {waiting}
+                  {waiting}{" "}
+                  <Link asChild>
+                    <button
+                      aria-disabled={looking !== undefined}
+                      onClick={lookAgain}
+                      type="button"
+                      {...stylex.props(dayStyles.again)}
+                    >
+                      {looking === undefined
+                        ? t({
+                            message: "Look again",
+                            context: "Grasp checks the connected apps again",
+                          })
+                        : t`Checking…`}
+                    </button>
+                  </Link>
                 </Text>
               </span>
             </p>
@@ -1558,41 +1848,53 @@ export const DayView = ({
                 </Fold>
               )}
             </ul>
-            {rest.length === 0 ? null : (
-              <Button
-                aria-expanded={all}
-                onClick={() => {
-                  setAll((was) => !was);
-                }}
-                size="sm"
-                style={dayStyles.more}
-                variant="ghost"
-              >
-                {all ? t`Show less` : t`Show all`}
-                <span
-                  {...stylex.props(dayStyles.chevron, all && dayStyles.turned)}
-                >
-                  <Icon icon={ChevronDownIcon} />
-                </span>
-              </Button>
-            )}
+            <ListFoot
+              bringBack={bringBack}
+              lifeOf={lifeOf}
+              more={
+                rest.length === 0 ? null : (
+                  <button
+                    aria-expanded={all}
+                    onClick={() => {
+                      setAll((was) => !was);
+                    }}
+                    type="button"
+                    {...stylex.props(dayStyles.pill, focusRing)}
+                  >
+                    {all ? t`Show less` : t`Show all`}
+                    <span
+                      {...stylex.props(
+                        dayStyles.chevron,
+                        all && dayStyles.turned
+                      )}
+                    >
+                      <Icon icon={ChevronDownIcon} />
+                    </span>
+                  </button>
+                )
+              }
+              things={later}
+            />
           </div>
         </div>
-        <ul
-          aria-label={t`Today's cards`}
-          ref={stream}
-          {...stylex.props(dayStyles.stream)}
-        >
-          {things.map((thing, index) => (
-            <ThingCard
-              flash={flash === thing.id}
-              key={thing.id}
-              lived={livedOf(thing.id)}
-              step={beat(3 + index * 0.6)}
-              thing={thing}
-            />
-          ))}
-        </ul>
+        <div {...stylex.props(dayStyles.cards)}>
+          <TuneStatus />
+          <ul
+            aria-label={t`Today's cards`}
+            ref={stream}
+            {...stylex.props(dayStyles.stream)}
+          >
+            {things.map((thing, index) => (
+              <ThingCard
+                flash={flash === thing.id}
+                key={thing.id}
+                lived={livedOf(thing.id)}
+                step={beat(3 + index * 0.6)}
+                thing={thing}
+              />
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   );

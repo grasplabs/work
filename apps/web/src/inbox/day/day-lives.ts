@@ -1,5 +1,6 @@
 import type { Identity } from "@grasp-os/shared/rpc";
 
+import { arrange, usePreferences } from "./preferences.ts";
 import { sessionStore } from "./session.ts";
 
 // What the day's things are and where each stands, apart from how the day
@@ -42,12 +43,22 @@ export const dayIds = [
 /** The things already done when the day starts: yesterday's forecast. */
 export const doneAtStart: ReadonlySet<string> = new Set(["asana"]);
 
-/** How many of the day's things are still open, as Home's intro counts them, before Home has opened too. */
+/**
+ * How many of the day's things are still open, as Home's intro counts
+ * them, before Home has opened too: of what the person's preferences keep
+ * on Home (preferences.ts). Neither what is done nor what is put off until
+ * later counts: that waits under Home's list ("1 later").
+ */
 export const useDayOpen = (): number => {
   const lives = dayStore.usePeek("day");
+  const { preferences } = usePreferences();
+  const { shown } = arrange(
+    dayIds.map((id) => ({ id })),
+    preferences
+  );
   // Before Home has opened, as it starts; after, as Home has each (one it
   // hasn't is open, as day-view.tsx's `lifeOf` has it).
-  return dayIds.filter((id) => {
+  return shown.filter(({ id }) => {
     if (lives === undefined) {
       return !doneAtStart.has(id);
     }

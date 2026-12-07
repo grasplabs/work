@@ -13,6 +13,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { useMinute } from "../use-minute.ts";
 import { DoneMark } from "./day/done-mark.tsx";
 
 // Home's greeting ("Good morning, Sanne") and the room it stands in, the
@@ -99,7 +100,8 @@ const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
 /** The greeting, by the part of the day, and the person's first name. */
 export const useGreeting = (name: string | undefined) => {
   const { t } = useLingui();
-  const part = partOfDay(new Date().getHours());
+  // Read as Home mounts and each minute, never while it renders.
+  const part = partOfDay(useMinute().getHours());
   return {
     first: name?.trim().split(/\s+/u)[0] ?? "",
     words: {

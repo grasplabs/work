@@ -21,8 +21,9 @@ import { toolDayFor } from "./sample-tools.ts";
 // The sample day's cards when an action can't go through or can't go yet:
 // a reply Gmail refuses says why on its row, with Edit and Try again; the
 // card's footer then sends what is left, not all; and a Save held back
-// says what to change first. The day keeps one state for the page, so the
-// tests run in order on it.
+// says what to change first. Then Look again settles the day, and a card
+// put off until later waits under the list until it is brought back. The
+// day keeps one state for the page, so the tests run in order on it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -54,6 +55,25 @@ const button = (within: HTMLElement, name: string | RegExp): HTMLElement => {
   }
   return found;
 };
+
+/** The cards on Home, by id, in their order. */
+const cards = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      'ul[aria-label="Today\'s cards"] > [data-thing]'
+    ),
+  ].map(({ dataset }) => dataset.thing ?? "");
+
+/** The rows of the day's list, by their titles. */
+const rows = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      'ul[aria-label="What needs you"] li'
+    ),
+  ].map((each) => each.textContent.trim());
+
+const homeCount = () =>
+  document.querySelector("[data-home-count]")?.textContent ?? "";
 
 const press = async (target: HTMLElement, ms = 0) => {
   await act(async () => {
@@ -142,5 +162,86 @@ describe("the sample day when an action fails or waits", () => {
     await press(button(drafts, "Send 1 remaining"), 5000);
     expect(drafts.querySelector('[role="alert"]')).toBeNull();
     expect(() => button(drafts, /^Send \d remaining$/u)).toThrow("No button");
+  });
+
+  it("looks again: Checking… for a moment, then what is finished goes after what waits", async () => {
+    await press(button(card("deal"), "Mark done"), 2000);
+    const again = button(document.body, "Look again");
+    await press(again);
+    const checking = {
+      words: again.textContent,
+      held: again.getAttribute("aria-disabled"),
+    };
+    // Pressed again while it checks, nothing more happens.
+    await press(again, 300);
+    const during = cards().indexOf("deal");
+    await press(again, 300);
+
+    expect({
+      checking,
+      during,
+      after: again.textContent,
+      last: cards().slice(-2).toSorted(),
+    }).toStrictEqual({
+      checking: { words: "Checking…", held: "true" },
+      during: 4,
+      after: "Look again",
+      last: ["asana", "deal"],
+    });
+  });
+
+  it("puts a card off until later under the list, and Bring back puts it back", async () => {
+    const before = { count: homeCount(), rows: rows() };
+    await press(button(card("sharepoint"), "Remind me later"), 500);
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((each) => each.textContent.trim() === "This afternoon");
+    if (item === undefined) {
+      throw new Error("No This afternoon in the menu");
+    }
+    await press(item, 500);
+    const pill = button(document.body, "1 later");
+    const left = rows();
+    const away = {
+      card: cards().includes("sharepoint"),
+      count: homeCount(),
+      open: pill.getAttribute("aria-expanded"),
+    };
+    await press(pill, 500);
+    const waiting = document.querySelector<HTMLElement>(
+      'ul[aria-label="For later"]'
+    );
+    if (waiting === null) {
+      throw new Error("No list for later");
+    }
+    const title =
+      waiting.querySelector('[data-slot="item-title"]')?.textContent ?? "";
+    const shown = {
+      open: pill.getAttribute("aria-expanded"),
+      rows: waiting.querySelectorAll("li").length,
+      note: waiting.textContent.includes("Back this afternoon"),
+      listed: before.rows.includes(title),
+      left: left.includes(title),
+    };
+    await press(button(waiting, "Bring back"), 500);
+
+    expect({
+      away,
+      shown,
+      back: {
+        card: cards().includes("sharepoint"),
+        rows: rows(),
+        count: homeCount(),
+      },
+    }).toStrictEqual({
+      away: {
+        card: false,
+        count: String(Number(before.count) - 1),
+        open: "false",
+      },
+      shown: { open: "true", rows: 1, note: true, listed: true, left: false },
+      back: { card: true, rows: before.rows, count: before.count },
+    });
+    expect(() => button(document.body, "1 later")).toThrow("No button");
   });
 });

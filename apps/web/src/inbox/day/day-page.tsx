@@ -5,13 +5,15 @@ import * as stylex from "@stylexjs/stylex";
 import { SiteHeader } from "../../frame/site-header.tsx";
 import { inboxStyles } from "../inbox-styles.ts";
 import { DayView } from "./day-view.tsx";
+import { PreferencesPanel, TuneButton } from "./preferences-panel.tsx";
 import { labDayFor } from "./sample-cards.ts";
 import { toolDayFor } from "./sample-tools.ts";
 
 // Home as Grasp's staff see it for now: the day as Grasp would draw it,
 // on sample cards (sample-cards.ts, sample-tools.ts), to show and try the
 // design. Everyone else's Home is what waits on them (inbox-page.tsx);
-// the route chooses (routes/_shell.inbox.tsx).
+// the route chooses (routes/_shell.inbox.tsx). Its bar's Tune Home opens
+// the person's preferences in a popup over the day (preferences-panel.tsx).
 
 const styles = stylex.create({
   pane: {
@@ -26,21 +28,20 @@ const styles = stylex.create({
   },
 });
 
-/** Home on the sample day, under its bar. */
+/** Home on the sample day, under its bar, with its preferences over it when open. */
 export const DayPage = ({ name }: { name: string }) => {
   const { t, i18n } = useLingui();
+  const day = labDayFor(i18n.locale);
+  const tools = toolDayFor(i18n.locale);
   return (
     <div {...stylex.props(inboxStyles.page)}>
       <div {...stylex.props(inboxStyles.column)}>
-        <SiteHeader crumbs={[{ label: t`Home` }]} />
+        <SiteHeader actions={<TuneButton />} crumbs={[{ label: t`Home` }]} />
         <div {...stylex.props(styles.pane)}>
-          <DayView
-            day={labDayFor(i18n.locale)}
-            name={name}
-            tools={toolDayFor(i18n.locale)}
-          />
+          <DayView day={day} name={name} tools={tools} />
         </div>
       </div>
+      <PreferencesPanel tools={tools} />
     </div>
   );
 };
