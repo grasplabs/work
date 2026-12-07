@@ -555,6 +555,38 @@ describe("a chat agent's Microsoft 365 mail call", () => {
     });
     await expect(listAs(connection, invoices, [invoices])).resolves.toBe("ok");
   });
+
+  it("is audited on a company connection with the mailbox it named, its own told from a pointed one", async () => {
+    // Its own address, one the address grammar doesn't take: its own still.
+    const unusual = `r&d-${crypto.randomUUID()}@acme.test`;
+    const account = { ...mailboxAccount(), email: unusual };
+    const id = await connectAccount(providers, someone("admin"), account, {
+      scope: "shared",
+    });
+    const connection = { id, person: someone() };
+    const ends = [
+      await listAs(connection, unusual.toUpperCase(), [invoices]),
+      await listAs(connection, invoices, [invoices]),
+    ];
+    const recorded = new Set(["outcome", "resource", "mailbox", "mailboxHash"]);
+    const events = await audit.events();
+    const audited = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ target, detail }) => ({
+        connection: target?.id,
+        ...Object.fromEntries(
+          Object.entries(detail).filter(([key]) => recorded.has(key))
+        ),
+      }));
+    // With no grant, so with no resource: the mailbox alone tells them apart.
+    expect({ ends, audited }).toStrictEqual({
+      ends: ["ok", "ok"],
+      audited: [
+        { connection: id, outcome: "ok", mailbox: unusual },
+        { connection: id, outcome: "ok", mailbox: invoices },
+      ],
+    });
+  });
 });
 
 describe("a held Microsoft 365 write", () => {
