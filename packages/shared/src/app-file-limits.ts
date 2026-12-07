@@ -10,6 +10,15 @@ import { platformLimits } from "./platform-limits.ts";
  */
 export const appFilesPath = "/_grasp/files";
 
+/**
+ * A file's part a frame asks to save it at (`POST …/files/<file>/save`),
+ * answered with a link of one use to its bytes, at
+ * `…/files/<file>/saved?code=…`, which the frame follows to the
+ * browser's own download.
+ */
+export const fileSavePart = "save";
+export const fileSavedPart = "saved";
+
 /** The header a chunk carries its SHA-256 in, as lower-case hex. */
 export const fileChunkHashHeader = "x-grasp-chunk-sha256";
 

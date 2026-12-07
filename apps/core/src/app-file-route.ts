@@ -4,6 +4,8 @@ import {
   appFilesPath,
   downloadNameOf,
   fileChunkHashHeader,
+  fileSavedPart,
+  fileSavePart,
   fileLimits,
   isPreviewable,
   TextCheck,
@@ -50,7 +52,9 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
+import { frameSecret, keepFrameSave, takeFrameSave } from "./frame-codes.ts";
 import { delivering } from "./page-delivery.ts";
+import type { FrameRun } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
@@ -65,7 +69,8 @@ import { routeMember } from "./staff-audit.ts";
 // - `POST   uploads/<file>/finish`         checks and publishes it
 // - `DELETE uploads/<file>`                cancels it
 // - `GET    files/<file>`                  what a file is
-// - `GET    files/<file>/content`          its bytes, as an attachment
+// - `POST   files/<file>/save`             a link of one use to save it
+// - `GET    files/<file>/saved?code=…`     that link: its bytes, as an attachment
 // - `GET    files/<file>/preview`          a previewable image's bytes
 // - `POST   files/<file>/delete`           deletes it
 //
@@ -108,6 +113,18 @@ import { routeMember } from "./staff-audit.ts";
 // - Nobody can tell who read someone else's file: a download, or a
 //   preview, by anyone but its uploader is audited, each as what it was,
 //   once a day per person and file.
+// - A file saved without the person asking, or with other bytes or
+//   another name than core's: a save is the browser's own download of a
+//   link the frame's start-up script asks for on the person's act and
+//   follows at once (page-frame.ts `save`), with nothing of the App's code
+//   on the way. The link is a code of one use (frame-codes.ts
+//   `keepFrameSave`), kept by its hash for `saveLinkMs`, bound to its
+//   App's host, the session that asked, the release's build its frame
+//   ran and this file: followed a second time, at another host, with
+//   another person's or session's cookie, for another file or too late,
+//   it saves nothing. Followed, it is the frame's own navigation, so its
+//   answer is the file as an attachment or no document at all
+//   (app-hosts.ts): nothing the frame could show in place of the App's.
 
 /** A file channel request, as its path names it. */
 type FileRequest =
@@ -115,9 +132,10 @@ type FileRequest =
   | { readonly kind: "status" | "cancel" | "finish"; readonly file: string }
   | { readonly kind: "chunk"; readonly file: string; readonly index: number }
   | {
-      readonly kind: "describe" | "content" | "preview" | "delete";
+      readonly kind: "describe" | "save" | "preview" | "delete";
       readonly file: string;
-    };
+    }
+  | { readonly kind: "saved"; readonly file: string; readonly code: string };
 
 /** Where a request is, as the path names it. */
 interface FileRoute {
@@ -166,14 +184,20 @@ const uploadRequestOf = (
 const fileRequestOf = (
   method: string,
   file: string,
-  part: string | undefined
+  part: string | undefined,
+  code: string | null
 ): FileRequest | undefined => {
   switch (`${method} ${part ?? ""}`) {
     case "GET ": {
       return { kind: "describe", file };
     }
-    case "GET content": {
-      return { kind: "content", file };
+    case `POST ${fileSavePart}`: {
+      return { kind: "save", file };
+    }
+    case `GET ${fileSavedPart}`: {
+      return code === null || !segment.test(code)
+        ? undefined
+        : { kind: "saved", file, code };
     }
     case "GET preview": {
       return { kind: "preview", file };
@@ -188,14 +212,11 @@ const fileRequestOf = (
 };
 
 /**
- * The file channel request `pathname` (under `appFilesPath`) names with
+ * The file channel request `url` (under `appFilesPath`) names with
  * `method`; undefined when it names none.
  */
-const fileRouteOf = (
-  pathname: string,
-  method: string
-): FileRoute | undefined => {
-  const [resource = "", kind, file, part, index, ...more] = pathname
+const fileRouteOf = (url: URL, method: string): FileRoute | undefined => {
+  const [resource = "", kind, file, part, index, ...more] = url.pathname
     .slice(appFilesPath.length + 1)
     .split("/");
   let request: FileRequest | undefined;
@@ -207,7 +228,7 @@ const fileRouteOf = (
     file !== undefined &&
     index === undefined
   ) {
-    request = fileRequestOf(method, file, part);
+    request = fileRequestOf(method, file, part, url.searchParams.get("code"));
   }
   const named =
     segment.test(resource) &&
@@ -221,7 +242,8 @@ const fileRouteOf = (
 const operationOf = (request: FileRequest): FilesOperation => {
   if (
     request.kind === "describe" ||
-    request.kind === "content" ||
+    request.kind === "save" ||
+    request.kind === "saved" ||
     request.kind === "preview"
   ) {
     return "read";
@@ -416,6 +438,8 @@ interface Channel {
    * longer the one the request began on, or it was revoked.
    */
   readonly reader: () => Promise<FileReader>;
+  /** A save link of `file` (`keepFrameSave`): the address its frame follows. */
+  readonly saveLink: (file: string) => Promise<string>;
 }
 
 /**
@@ -745,7 +769,15 @@ const answer = async (
       );
       return Response.json({ id, name, mimeType, size });
     }
-    case "content": {
+    case "save": {
+      // Readable now, or no link: what refuses it says so to the App.
+      await within(
+        async () =>
+          await stub.fileContent(storeId, await reader(), resource, asked.file)
+      );
+      return Response.json({ address: await channel.saveLink(asked.file) });
+    }
+    case "saved": {
       return await contentResponse(channel, asked.file);
     }
     case "preview": {
@@ -775,6 +807,34 @@ const answer = async (
 };
 
 /**
+ * What the save link `asked` reads as (`keepFrameSave`): the release's
+ * build its frame ran when it asked, once its code is taken, at this
+ * host, for the session that asked and this very file. Refused otherwise.
+ */
+const savedRun = async (
+  env: Env,
+  caller: FrameCaller,
+  resource: string,
+  asked: { readonly file: string; readonly code: string }
+): Promise<FrameRun> => {
+  const grant = await takeFrameSave(
+    env,
+    await sha256Hex(asked.code),
+    caller.host
+  );
+  if (
+    grant === undefined ||
+    grant.userId !== caller.session.userId ||
+    grant.sessionId !== caller.session.sessionId ||
+    grant.resource !== resource ||
+    grant.file !== asked.file
+  ) {
+    throw fileErrors.create("file.not_found");
+  }
+  return { kind: "release", build: grant.build };
+};
+
+/**
  * A request of core's file channel (see the header) under
  * `appFilesPath`, for `caller`, whom
  * the App's address read from its cookie (app-hosts.ts `frameCaller`), as
@@ -786,7 +846,8 @@ export const appFileResponse = async (
   caller: FrameCaller,
   requestId: string
 ): Promise<Response> => {
-  const route = fileRouteOf(new URL(request.url).pathname, request.method);
+  const url = new URL(request.url);
+  const route = fileRouteOf(url, request.method);
   if (route === undefined) {
     return errorResponse(
       404,
@@ -818,12 +879,18 @@ export const appFileResponse = async (
     } else {
       app = await admitted(env, person, caller.app);
     }
+    // A save link reads as the build its frame ran when it asked, for the
+    // session that asked, at this host, for this file, once.
+    const run =
+      asked.kind === "saved"
+        ? await savedRun(env, caller, resource, asked)
+        : caller.run;
     // Only a release's page moves files: a draft's preview has none, and
     // code core didn't serve moves none, whatever the App's data.
-    if (caller.run?.kind === "draft") {
+    if (run?.kind === "draft") {
       throw appErrors.create("app.preview_side_effect");
     }
-    const build = caller.run?.build;
+    const build = run?.build;
     if (build === undefined) {
       throw requestErrors.create("request.forbidden");
     }
@@ -865,6 +932,18 @@ export const appFileResponse = async (
         resource,
         within,
         reader,
+        saveLink: async (file) => {
+          const code = frameSecret();
+          await keepFrameSave(env, app, await sha256Hex(code), {
+            userId: caller.session.userId,
+            sessionId: caller.session.sessionId,
+            host: caller.host,
+            build,
+            resource,
+            file,
+          });
+          return `${appFilesPath}/${encodeURIComponent(resource)}/files/${encodeURIComponent(file)}/${fileSavedPart}?code=${code}`;
+        },
       },
       asked
     );

@@ -8,7 +8,7 @@ import {
 } from "@grasp-os/compiler";
 import {
   appFilesPath,
-  fileLimits,
+  fileSavePart,
   unaskedDownload,
 } from "@grasp-os/shared/app-file-limits";
 import {
@@ -55,6 +55,7 @@ import { heldMark, isHeld } from "./build-cache.ts";
 import type { Swept } from "./cleanup.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
+import { saveLinkMs } from "./frame-codes.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { jsonOf } from "./request-body.ts";
@@ -2182,25 +2183,16 @@ const construct = Reflect.construct;
 const hasOwn = Object.hasOwn;
 const HeadersOf = Headers;
 const setHeader = Headers.prototype.set;
-const getHeader = Headers.prototype.get;
 const statusOf = getter(Response.prototype, "status");
-const headersOf = getter(Response.prototype, "headers");
 const bodyOf = getter(Response.prototype, "body");
-const toBlob = Response.prototype.blob;
 const Stream = ReadableStream;
 const cancelStream = ReadableStream.prototype.cancel;
 const Socket = WebSocket;
 const iteratorKey = Symbol.iterator;
 const startPort = MessagePort.prototype.start;
-const objectUrl = URL.createObjectURL;
-const revokeUrl = URL.revokeObjectURL;
-const URLs = URL;
-const later = setTimeout;
 const clock = performance;
 const nowOf = Performance.prototype.now;
 const encode = encodeURIComponent;
-const indexOf = String.prototype.indexOf;
-const sliceText = String.prototype.slice;
 const liveAddress = (location.protocol === "http:" ? "ws://" : "wss://") + location.host + "${pageLivePath}";
 // The headers a request of the runtime's goes with, core's mark of the
 // build among them.
@@ -2279,15 +2271,6 @@ const offered = () => {
   return names;
 };
 const socket = () => construct(Socket, [liveAddress, offered()]);
-// The name core's attachment gives a file (app-file-route.ts), as its
-// \`filename*\` writes it: the name core cleaned and gave the extension of
-// the file's checked type.
-const namedAs = "filename*=UTF-8''";
-const nameOf = (response) => {
-  const disposition = apply(getHeader, apply(headersOf, response, []), ["content-disposition"]) ?? "";
-  const at = apply(indexOf, disposition, [namedAs]);
-  return at < 0 ? "" : decode(apply(sliceText, disposition, [at + namedAs.length]));
-};
 // A refusal the runtime reads: core's code and message, or neither (a
 // lost answer).
 const refusalOf = (response) =>
@@ -2302,36 +2285,37 @@ const refusalOf = (response) =>
   );
 // File \`file\` of the App's \`resource\`, saved for the person's act in this
 // frame: one save for each act (\`reportActs\`), taken at once and only
-// while the browser still counts the frame's activation, and only within
-// a download's time of it (\`fileLimits.downloadMs\`), so no save waits
-// to fire later. Its bytes, its name (core's), the address of its bytes
-// and the link that saves them are all this script's: the link is made
-// and clicked with the browser's own methods, outside the document,
-// where the guard above never sees it; every other download link stays
-// cancelled.
+// while the browser still counts the frame's activation. Core hands this
+// script a link of one use to the file (app-file-route.ts), bound to this
+// file, this session and this host, which it follows at once as the
+// frame's own navigation, cookie and all, which the browser saves rather
+// than shows: core answers it with the file as an attachment, under
+// core's name, or with nothing (app-hosts.ts), so the App's document
+// stays. Within the link's time (\`saveLinkMs\`) or not at all, so no
+// save waits to fire later. The link is made and clicked with the
+// browser's own methods, outside the document, where the guard above
+// never sees it; every other link stays cancelled. (A link with
+// \`download\` would be a download of its own, which Chromium sends
+// without the frame's cookie.)
 const save = (resource, file) => {
   if (!unspent || activationOf === undefined || isActiveOf === undefined || apply(isActiveOf, apply(activationOf, navigator, []), []) !== true) {
     return apply(rejected, Pledge, [{ __proto__: null, code: "file.gesture_required", message: ${JSON.stringify(unaskedDownload)} }]);
   }
   unspent = false;
-  const until = apply(nowOf, clock, []) + ${fileLimits.downloadMs};
-  const path = "${appFilesPath}/" + encode(resource) + "/files/" + encode(file) + "/content";
-  return after(ownFetch(path, { __proto__: null }), (response) => {
+  const until = apply(nowOf, clock, []) + ${saveLinkMs};
+  const path = "${appFilesPath}/" + encode(resource) + "/files/" + encode(file) + "/${fileSavePart}";
+  return after(ownFetch(path, { __proto__: null, method: "POST" }), (response) => {
     if (apply(okOf, response, []) !== true) {
       return refusalOf(response);
     }
-    const name = nameOf(response);
-    return after(apply(toBlob, response, []), (bytes) => {
-      if (name === "" || apply(nowOf, clock, []) > until) {
+    return after(apply(toJson, response, []), (answer) => {
+      const address = answer?.address;
+      if (typeof address !== "string" || apply(nowOf, clock, []) > until) {
         throw { __proto__: null };
       }
-      const address = apply(objectUrl, URLs, [bytes]);
       const link = apply(createElement, document, ["a"]);
       apply(setAttribute, link, ["href", address]);
-      apply(setAttribute, link, ["download", name]);
       apply(click, link, []);
-      // The browser took the address with the click.
-      apply(later, window, [() => apply(revokeUrl, URLs, [address]), 0]);
     });
   });
 };

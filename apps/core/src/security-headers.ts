@@ -252,6 +252,16 @@ export const inertAppPolicy =
   "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 /**
+ * What a save link's attachment at an App's address is held to
+ * (app-hosts.ts): `inertAppPolicy`, but framed by Grasp's own address
+ * (`host`) alone, as the frame it is saved from is: WebKit saves no
+ * download a frame's navigation brings whose policy refuses the frame's
+ * ancestors.
+ */
+export const savedFilePolicy = (host: string): string =>
+  `sandbox; default-src 'none'; frame-ancestors ${host}`;
+
+/**
  * Sets the security headers on a response core sends for `url`, as
  * `at` says where. HSTS goes only on https, since browsers ignore it over
  * http (local development). A route may send a stricter referrer policy

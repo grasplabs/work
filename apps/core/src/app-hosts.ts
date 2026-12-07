@@ -1,5 +1,5 @@
 import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
-import { appFilesPath } from "@grasp-os/shared/app-file-limits";
+import { appFilesPath, fileSavedPart } from "@grasp-os/shared/app-file-limits";
 import { appErrors } from "@grasp-os/shared/apps";
 import {
   fromBase64Url,
@@ -68,7 +68,7 @@ import {
   pageModuleResponse,
 } from "./page-frame.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
-import { inertAppPolicy } from "./security-headers.ts";
+import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
 // document a frame of the App runs in, its modules and the kit's files,
@@ -991,6 +991,8 @@ export const frameCaller = async (
   return {
     ...caller,
     app,
+    host: url.host,
+    session,
     run: run?.kind === (draft ? "draft" : "release") ? run : undefined,
     read: async () => {
       const now = await callerAt(env, session, { app, draft, role: false });
@@ -1002,6 +1004,10 @@ export const frameCaller = async (
 /** Who calls at an App's address, and on what (`frameCaller`). */
 export interface FrameCaller extends AppCaller {
   readonly app: AppId;
+  /** The App's host the frame asks at. */
+  readonly host: string;
+  /** The session the address's cookie names. */
+  readonly session: Pick<FrameGrant, "userId" | "sessionId">;
   /** What the frame's calls run on, as core marked its build. */
   readonly run: FrameRun | undefined;
   /**
@@ -1138,6 +1144,38 @@ const frameRequestResponse = async (
   return await frameProblemResponse(request, env, caller, requestId);
 };
 
+/** Whether `pathname` is a save link's (`fileSavedPart`, app-file-route.ts). */
+const isSaveLink = (pathname: string, method: string): boolean =>
+  method === "GET" &&
+  pathname.startsWith(`${appFilesPath}/`) &&
+  pathname.endsWith(`/${fileSavedPart}`);
+
+/**
+ * A frame's own request (`frameRequestResponse`). A save link is followed
+ * as the frame's own navigation: anything but its attachment would show
+ * in place of the App's document, so a refusal of one is no answer at
+ * all (`204`), and the frame stays as it was; its attachment is held to
+ * `savedFilePolicy`.
+ */
+const frameOwnAnswer = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  asked: FrameRequest,
+  at: { app: AppId; draft: boolean; host: string; requestId: string }
+): Promise<Response> => {
+  const answered = await frameRequestResponse(env, request, url, asked, at);
+  if (!isSaveLink(url.pathname, request.method)) {
+    return answered;
+  }
+  if (!answered.ok) {
+    return new Response(null, { status: 204 });
+  }
+  const attachment = new Response(answered.body, answered);
+  attachment.headers.set("content-security-policy", savedFilePolicy(at.host));
+  return attachment;
+};
+
 /** Whether `request` is the App's address's own (`Sec-Fetch-Site: same-origin`). */
 const isOwn = (request: Request): boolean =>
   request.headers.get("sec-fetch-site") === "same-origin";
@@ -1243,9 +1281,10 @@ const ownAnswer = async (
   }
   const data = frameRequestOf(url.pathname, request.method);
   if (data !== undefined) {
-    return await frameRequestResponse(env, request, url, data, {
+    return await frameOwnAnswer(env, request, url, data, {
       app,
       draft,
+      host,
       requestId,
     });
   }

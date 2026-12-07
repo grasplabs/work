@@ -9,7 +9,8 @@ import { appFrameCodes } from "./db/core/schema.ts";
 import type { FrameRun } from "./page-delivery.ts";
 
 // The one-time codes, keys and seals a frame opens and enters an App's
-// address with (app-hosts.ts), kept in core's database by their hash:
+// address with (app-hosts.ts), and the links it saves a file through
+// (app-file-route.ts), kept in core's database by their hash:
 // one row each, taken at most once (`DELETE … RETURNING`, one statement,
 // so two takers can't both have it), useless a minute after it was made,
 // and swept as new ones are kept. Nothing of them lives in an object
@@ -45,6 +46,35 @@ const grantSchema = z.strictObject({
   run: runSchema.nullable(),
   until: z.number(),
 });
+
+/**
+ * What a save link (`save`) saves: file `file` of files resource
+ * `resource`, for the session that asked, on its App's host, read as the
+ * release's build its frame runs.
+ */
+export interface SaveGrant {
+  readonly userId: string;
+  readonly sessionId: string;
+  readonly host: string;
+  readonly build: { readonly artifact: string; readonly version: number };
+  readonly resource: string;
+  readonly file: string;
+}
+
+const saveGrantSchema: z.ZodType<SaveGrant> = z.strictObject({
+  userId: z.string(),
+  sessionId: z.string(),
+  host: z.string(),
+  build: z.strictObject({ artifact: z.string(), version: z.number() }),
+  resource: z.string(),
+  file: z.string(),
+});
+
+/**
+ * How long a save link may wait to be followed: its frame's start-up
+ * script follows it as soon as core hands it over.
+ */
+export const saveLinkMs = 30_000;
 
 const db = (env: Pick<Env, "DB">) => drizzle(env.DB);
 
@@ -268,5 +298,54 @@ export const takeFrameRenewal = async (
     .returning({ grant: appFrameCodes.grant });
   const grant =
     row === undefined ? undefined : grantSchema.parse(JSON.parse(row.grant));
+  return grant?.host === host ? grant : undefined;
+};
+
+/**
+ * Keeps the save link whose hash is `hash` for `grant` (`keepSwept`), of
+ * App `app`: followed once, within `saveLinkMs`.
+ */
+export const keepFrameSave = async (
+  env: Pick<Env, "DB">,
+  app: AppId,
+  hash: string,
+  grant: SaveGrant
+): Promise<void> => {
+  await keepSwept(env, [
+    {
+      hash,
+      use: "save",
+      appId: app,
+      userId: grant.userId,
+      grant: JSON.stringify(grant),
+      expiresAt: Date.now() + saveLinkMs,
+    },
+  ]);
+};
+
+/**
+ * What the save link whose hash is `hash` saves, once, on `host`: gone as
+ * it is taken, and undefined for one never kept, taken already, past its
+ * time or of another host.
+ */
+export const takeFrameSave = async (
+  env: Pick<Env, "DB">,
+  hash: string,
+  host: string
+): Promise<SaveGrant | undefined> => {
+  const [row] = await db(env)
+    .delete(appFrameCodes)
+    .where(
+      and(
+        eq(appFrameCodes.hash, hash),
+        eq(appFrameCodes.use, "save"),
+        gt(appFrameCodes.expiresAt, Date.now())
+      )
+    )
+    .returning({ grant: appFrameCodes.grant });
+  const grant =
+    row === undefined
+      ? undefined
+      : saveGrantSchema.parse(JSON.parse(row.grant));
   return grant?.host === host ? grant : undefined;
 };
