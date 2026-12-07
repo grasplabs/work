@@ -3277,30 +3277,27 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("parts a page of text outside the BMP by the characters core counts, not its bytes", async () => {
+  it("parts a page of text beyond ASCII by its UTF-8 bytes, so no part is more than a run's input may hold", async () => {
     const { listener } = await connected();
-    for (let dealId = 1; dealId <= 100; dealId += 1) {
+    // Three bytes of UTF-8 for each character core counts: by characters
+    // alone, a part would be some 192 KiB, past a run's 128 KiB of input.
+    for (let dealId = 1; dealId <= 50; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "漢") });
+    }
+    // Four bytes for each two.
+    for (let dealId = 51; dealId <= 100; dealId += 1) {
       put(dealId, { title: fullTitle(dealId, "\u{1F4C8}") });
     }
     await sync([listener]);
     const events = await delivered();
-    const parts = events
+    const json = events
       .map(({ payload }) => payload)
-      .toSorted((one, other) => one.part - other.part);
-    const json = parts.map((part) => JSON.stringify(part));
+      .toSorted((one, other) => one.part - other.part)
+      .map((part) => JSON.stringify(part));
     expect({
       records: wholePage(events).records,
-      eachWithin: json.every((part) => part.length <= maxEventPayloadLength),
-      // Each but the last more than the cap in bytes: only the
-      // characters, as core counts them, fit it.
-      fullerThanBytesAllow: json
-        .slice(0, -1)
-        .every((part) => utf8Length(part) > maxEventPayloadLength),
-    }).toStrictEqual({
-      records: ids(1, 100),
-      eachWithin: true,
-      fullerThanBytesAllow: true,
-    });
+      biggest: Math.max(...json.map(utf8Length)) <= maxEventPayloadLength,
+    }).toStrictEqual({ records: ids(1, 100), biggest: true });
   });
 
   it("goes on reading another person's mail while many small pages wait for core", async () => {

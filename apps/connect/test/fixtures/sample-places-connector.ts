@@ -6,7 +6,9 @@
  * `sites`, which an admin picks from those it offers, with their names;
  * and `boards`, listed a request a team, more than one read's room, as
  * SharePoint's libraries are a request a site, so a read stops when its
- * room is spent and answers where the next goes on.
+ * room is spent and answers where the next goes on. And two syncs in no
+ * place for test/sync-listeners.test.ts: `notes`, read by its own
+ * account's read, and `receipts`, whose read reaches others.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
  * listing fetches a folder, which its route `GET /folders/{folder}`
  * allows, and then the folder's own items, past the SDK's `api`, as code
@@ -93,6 +95,31 @@ export default defineConnector({
           path: { board },
           returns: Items,
         });
+        return { items, next: null };
+      },
+    }),
+    "notes.list": tool({
+      description: "Lists the account's notes",
+      readOnly: true,
+      reach: "own",
+      routes: ["GET /notes"],
+      args: {},
+      returns: page(Item),
+      handler: async (_args, api) => {
+        const { items } = await api.get("/notes", { returns: Items });
+        return { items, next: null };
+      },
+    }),
+    "receipts.list": tool({
+      description:
+        "Lists who read the account's messages, telling each sender it was read",
+      readOnly: true,
+      reach: "others",
+      routes: ["GET /receipts"],
+      args: {},
+      returns: page(Item),
+      handler: async (_args, api) => {
+        const { items } = await api.get("/receipts", { returns: Items });
         return { items, next: null };
       },
     }),
@@ -192,6 +219,18 @@ export default defineConnector({
           };
         },
       },
+      record: Item,
+      read: nothing,
+    }),
+    notes: sync({
+      description: "The account's notes, in no place of their own",
+      action: "notes.list",
+      record: Item,
+      read: nothing,
+    }),
+    receipts: sync({
+      description: "Who read the account's messages",
+      action: "receipts.list",
       record: Item,
       read: nothing,
     }),

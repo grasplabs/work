@@ -4,6 +4,7 @@ import {
   connectorEventsAckSchema,
   connectorEventsTakeMax,
   eventListenersSchema,
+  toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionEvent,
@@ -121,7 +122,8 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // (declared-events.ts), each polled in a fresh isolate of the connector,
 // held to the event's read action as a call of it is, and its answer
 // checked as outside input. And its declared syncs, polled where a
-// listener names one, by the same rule, a page a poll, staged in the
+// listener names one, by the same rule and only where a workflow may read
+// the sync (`mayReadSync`), a page a poll, staged in the
 // source's index and kept as `records.changed` (declared-syncs.ts): a
 // sync's source keeps no cursor here, is never primed, and reads its next
 // page only once core took the one before, the deletions a finished
@@ -465,12 +467,48 @@ const listenedOf = (type: string): Listened | undefined => {
 };
 
 /**
+ * Whether a workflow's listener may have connect read declared sync
+ * `sync` on `connection`. Never a sync of the Brain's items: their titles
+ * and readers are the Brain's to apply, by its reader rules, and a run
+ * would get them without that filter (the Brain listens through a
+ * listener of its own). Never one whose read action reaches others (a
+ * read receipt, attendees told): a source reads every minute, unattended.
+ * And by its places as a native sync's are read (sync.ts `mayRead`): one
+ * that lists places of the account itself only on a personal connection,
+ * one whose places an admin picks only on a shared one, any other on
+ * either.
+ */
+const mayReadSync = (sync: DeclaredEvent, connection: Connection): boolean => {
+  if (
+    sync.declared.record === "brainItem" ||
+    toolClassOf(sync.action) === "reach-others"
+  ) {
+    return false;
+  }
+  const places = sync.declared.places?.kind;
+  switch (places) {
+    case "listed": {
+      return connection.scope === "personal";
+    }
+    case "picked": {
+      return connection.scope === "shared";
+    }
+    case undefined: {
+      return true;
+    }
+    default: {
+      return places satisfies never;
+    }
+  }
+};
+
+/**
  * Whether `listener` may have connect listen on `connection` for its
  * type: one not disconnected, shared or its own, that reports the type;
- * where the listener's permission allows the type's own read action; and
- * on a part of the connection exactly as the type has its sources (the
- * whole connection, a part, or either), a part only of the kind the type
- * reads.
+ * where the listener's permission allows the type's own read action; on a
+ * part of the connection exactly as the type has its sources (the whole
+ * connection, a part, or either), a part only of the kind the type reads;
+ * and a sync only as `mayReadSync` lets it.
  */
 const mayListen = (
   listener: EventListener,
@@ -485,7 +523,8 @@ const mayListen = (
   listener.action === listened.action &&
   (listener.resource === null
     ? listened.resource !== "required"
-    : listened.resource !== "none" && listened.isSource(listener.resource));
+    : listened.resource !== "none" && listened.isSource(listener.resource)) &&
+  (listened.sync === undefined || mayReadSync(listened.sync, connection));
 
 /**
  * `column IN (...ids)`, the IDs bound as one JSON parameter however many
