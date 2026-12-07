@@ -2866,6 +2866,17 @@ describe("a held change whose turn ended", setUpTime, () => {
   });
 });
 
+/** Asks `text` on the Harness `hosted` hosts, in the background. */
+const runIn = (hosted: HostedHarness, text: string) => {
+  void (async () => {
+    try {
+      await hosted.harness().run(await hosted.request(text));
+    } catch {
+      // Ends with the Harness, as the run waits on.
+    }
+  })();
+};
+
 /** A guard of the chat's turn with nothing to stop or withhold. */
 const cleanGuard = { withheld: [], sources: [] };
 
@@ -2930,6 +2941,79 @@ describe("the one check of a held change", setUpTime, () => {
       declineTried: connect.left.times,
       ...(await afterItsTurn(person, mail, held.id, held.inputHash)),
     }).toStrictEqual({ checked: "ended", declineTried: 0, ...declinedForGood });
+  });
+
+  it("never stops a later turn, nor declines the change that turn waits on, once a check of a change its stopped turn held ends", async () => {
+    const { person, chat } = await setUp(
+      [],
+      sendStep,
+      codeStep(`return (await ${send("Two")}).pending?.id ?? null;`)
+    );
+    const seen = await hostedOn(chat, {}, async (hosted) => {
+      runIn(hosted, "Send Ben the mail.");
+      await hosted.parkedNow();
+      const first = waitsOn(hosted) ?? "";
+      const guard = Promise.withResolvers<null>();
+      const reading = { now: false };
+      const checking = hosted.harness().heldChecked(first, {
+        personId: chat.personId,
+        runOpen: false,
+        guard: async () => {
+          reading.now = true;
+          await guard.promise;
+          return { withheld: [], sources: [], stop: "person_inactive" };
+        },
+      });
+      await vi.waitFor(
+        () => {
+          expect(reading.now).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 10 }
+      );
+      // Its person stops that turn, and asks again: the next turn waits on
+      // a change of its own.
+      await hosted.harness().abort(hosted.harness().activeTurn());
+      await vi.waitFor(
+        () => {
+          expect(hosted.records()).toHaveLength(1);
+          expect(waitsOn(hosted)).toBeNull();
+        },
+        { timeout: 20_000, interval: 10 }
+      );
+      runIn(hosted, "Send Ben the other mail.");
+      await vi.waitFor(
+        () => {
+          expect(waitsOn(hosted)).not.toBeNull();
+          expect(hosted.harness().waitsOnPerson()).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 10 }
+      );
+      const second = waitsOn(hosted);
+      guard.resolve(null);
+      const checked = await checking;
+      await scheduler.wait(50);
+      return {
+        checked,
+        second,
+        waitsOn: waitsOn(hosted),
+        parked: hosted.harness().waitsOnPerson(),
+        settled: hosted.records().length,
+      };
+    });
+    const waiting = await heldFor(person, "grasp");
+
+    expect({
+      ...seen,
+      waiting: waiting.map(({ id }) => id),
+    }).toStrictEqual({
+      // Declined as its own turn ended: decided already.
+      checked: "decided",
+      second: seen.second,
+      waitsOn: seen.second,
+      parked: true,
+      settled: 1,
+      waiting: [seen.second],
+    });
   });
 
   it("shows it, lists it and sends it on approval right after its chat's object restarted, while the task that waits on it asks connect after it", async () => {

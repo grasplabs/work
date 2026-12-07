@@ -3425,6 +3425,7 @@ export class AgentConversation {
         await this.#withinOrReset(async () => {
           // What the chat waits on is declined with the rest the deletion
           // declines (`deleteOutside`), if its turn's end didn't.
+          // Every turn, not one named: the chat is being erased.
           await harness.abort();
           await harness.close();
         });

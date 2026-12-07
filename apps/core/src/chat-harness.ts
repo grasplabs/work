@@ -1219,7 +1219,6 @@ const brainOf = async (env: Env, personId: string) => {
   return await readThinkingBrain(env, person);
 };
 
-/** Why `error` stopped a turn, as the hook or the turn's setup said it. */
 /**
  * Whether pi's record of `task` is the task that waits on held write `id`
  * (held-steps.ts `heldWaits`), still waiting: its input this write, not
@@ -1252,6 +1251,7 @@ const waitsOn = (
   );
 };
 
+/** Why `error` stopped a turn, as the hook or the turn's setup said it. */
 const stopOf = (error: unknown): TurnStop => {
   if (!isExpectedError(error)) {
     return "unreadable";
@@ -1913,6 +1913,10 @@ export class ChatHarness {
     }
     if (this.#active !== undefined && this.#active !== request.turnId) {
       throw agentErrors.create("agent.busy");
+    }
+    // A turn claimed afresh: no stop of one before it marks it.
+    if (this.#active === undefined) {
+      this.#stopped = undefined;
     }
     this.#active = request.turnId;
     const opened = Promise.withResolvers<boolean>();
@@ -2624,6 +2628,8 @@ export class ChatHarness {
     if (!(await this.#withholds(withheld))) {
       return;
     }
+    // Whatever write is still held, whichever turn held it: none may wait
+    // on what the context is about to stop reading.
     const held = this.#write.get();
     if (held !== undefined) {
       await this.#decline(held);
@@ -2694,8 +2700,11 @@ export class ChatHarness {
         if (standing !== "ended") {
           return standing === "parked" ? "goes" : "running";
         }
-      } else if (this.#active === this.#write.get()?.turnId) {
-        this.#stop(stop);
+      } else {
+        const turnId = this.#turnOf(id);
+        if (turnId !== undefined) {
+          this.#stop(turnId, stop);
+        }
       }
     }
     let declined: boolean;
@@ -3205,6 +3214,7 @@ export class ChatHarness {
   async #watchdog(): Promise<void> {
     try {
       const turn = await this.#harness.snapshot(TurnDoc, context);
+      const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
       const since =
         typeof turn?.startedAt === "number"
           ? Math.max(turn.startedAt, this.#runningSince ?? 0)
@@ -3213,10 +3223,11 @@ export class ChatHarness {
       // chat to show it is never stopped.
       if (
         turn === undefined ||
+        turnId === undefined ||
         turn.ended ||
         !this.#running ||
         this.#parked() ||
-        requestOf(turn)?.turnId !== this.#active ||
+        turnId !== this.#active ||
         (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
           // A turn an earlier release claimed says nothing of its start:
           // only the idle limit holds for it.
@@ -3226,11 +3237,11 @@ export class ChatHarness {
       }
       log.warn("chat.turn_overdue", {
         chatSession: this.#name,
-        turnId: requestOf(turn)?.turnId,
+        turnId,
         ms: since === undefined ? undefined : Date.now() - since,
         idleMs: Date.now() - this.#progressAt,
       });
-      this.#stop("overdue");
+      this.#stop(turnId, "overdue");
     } catch {
       // pi closed: the turn is checked again as it opens.
     }
@@ -3510,8 +3521,8 @@ export class ChatHarness {
    */
   revoked(step: string, reason: TurnStop): void {
     const held = this.#write.get();
-    if (held?.step === step && this.#active === held.turnId) {
-      this.#stop(reason);
+    if (held?.step === step) {
+      this.#stop(held.turnId, reason);
     }
   }
 
@@ -3598,18 +3609,33 @@ export class ChatHarness {
     return await this.#host.own.turnGuard(scope.personId);
   }
 
-  /** Stops the turn under way for `reason`. */
-  #stop(reason: TurnStop): void {
+  /**
+   * Stops turn `turnId` for `reason`, only while it is the chat's turn:
+   * nothing for one that ended, or any turn after it.
+   */
+  #stop(turnId: string, reason: TurnStop): void {
+    if (this.#active !== turnId) {
+      return;
+    }
     this.#stopped ??= reason;
-    this.#open = undefined;
+    this.#close(turnId);
     // As a person's stop: the questions on their way are in pi first, so
-    // the stop drops them with what it holds queued.
+    // the stop drops them with what it holds queued; then only if it is
+    // still the chat's turn.
     this.#host.waitUntil(
       (async () => {
         await Promise.allSettled(this.#joining);
-        await this.#halt();
+        if (this.#active === turnId) {
+          await this.#halt();
+        }
       })()
     );
+  }
+
+  /** The turn that held write `id`, while the chat still waits on it. */
+  #turnOf(id: string): string | undefined {
+    const held = this.#write.get();
+    return held?.id === id ? held.turnId : undefined;
   }
 
   /**
@@ -3711,7 +3737,7 @@ export class ChatHarness {
         return new Set(checked.withheld);
       },
       stop: (reason: Error) => {
-        this.#stop(stopOf(reason));
+        this.#stop(request.turnId, stopOf(reason));
       },
     };
     // Each request, a summary's too, sent only as the turn's guard lets it
