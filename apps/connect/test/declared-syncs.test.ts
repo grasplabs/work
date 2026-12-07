@@ -579,8 +579,8 @@ describe("a vendor's answer that something is gone", () => {
 const notes = "sample-deals/pipeline.notes";
 
 /**
- * Has connection `id`'s notes of pipeline `place` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`
+ * Has connection `id`'s notes of pipeline `place` read for the Brain, as
+ * a source of the Brain's, and its index hold `ids`
  * for that source, through its own stage and commit, as the listing's one
  * page read there would, once core took it. The source's ID.
  */
@@ -597,6 +597,7 @@ const listed = async (
       connectionId: id,
       type: notes,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -746,8 +747,8 @@ describe("a sync of Brain items' content", () => {
       elsewhere: await contentOf(id, ["a"], { place: "9" }),
       noPlace: await contentOf(id, ["a"], { place: "" }),
     };
-    // No trigger listens for the notes any more: core drops their sources.
-    await exports.default.syncEventSources([]);
+    // The Brain no longer reads the connection: connect stops its sources.
+    await exports.default.syncBrainSources([]);
     expect({
       ...refused,
       dropped: await contentOf(id, ["a"], { place: "8" }),

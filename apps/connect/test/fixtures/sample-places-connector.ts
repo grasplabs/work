@@ -8,7 +8,10 @@
  * SharePoint's libraries are a request a site, so a read stops when its
  * room is spent and answers where the next goes on. And two syncs in no
  * place for test/sync-listeners.test.ts: `notes`, read by its own
- * account's read, and `receipts`, whose read reaches others.
+ * account's read, and `receipts`, whose read reaches others. And three of
+ * the Brain's items for test/brain-sources.test.ts: `brain-notes`, the
+ * account's notes, a page of the app's at a time; `brain-sites`, at the
+ * sites an admin picked; and `brain-receipts`, whose read reaches others.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
  * listing fetches a folder, which its route `GET /folders/{folder}`
  * allows, and then the folder's own items, past the SDK's `api`, as code
@@ -17,12 +20,14 @@
  */
 import {
   auth,
+  brainItem,
   defineConnector,
   page,
   sync,
   tool,
   v,
 } from "@grasp-os/sdk/connector";
+import type { Api } from "@grasp-os/sdk/connector";
 
 /** The app's API, which its connector calls. */
 export const samplePlacesHost = "api.sample-places.test";
@@ -52,6 +57,33 @@ const Sites = v.object({
 const nothing = async () =>
   await Promise.resolve({ records: [], checkpoint: "done", hasMore: false });
 
+/** The sites an admin picks from, with their names, from `cursor`. */
+const siteChoices = {
+  routes: ["GET /sites"] as const,
+  list: async ({ cursor }: { cursor: string | null }, api: Api) => {
+    const { sites, next } = await api.get("/sites", {
+      query: { from: cursor ?? undefined },
+      returns: Sites,
+    });
+    return {
+      choices: sites.map(({ id, name, hub }) => ({
+        place: id,
+        title: name,
+        within: hub,
+      })),
+      cursor: next,
+    };
+  },
+};
+
+/** A page of the account's notes, as the app answers them, and where the next begins. */
+const NotePage = v.object({
+  notes: v.array(
+    v.object({ id: v.string(), version: v.string(), title: v.string() })
+  ),
+  next: v.string().nullable(),
+});
+
 export default defineConnector({
   name: "sample-places",
   title: "Sample places",
@@ -64,6 +96,7 @@ export default defineConnector({
       id: "/id",
       email: "/email",
     },
+    ownReader: "subject",
   }),
   tools: {
     "folders.items.list": tool({
@@ -202,23 +235,7 @@ export default defineConnector({
       description: "The items of each site an admin picked",
       action: "sites.items.list",
       place: v.string().segment(),
-      choices: {
-        routes: ["GET /sites"],
-        list: async ({ cursor }, api) => {
-          const { sites, next } = await api.get("/sites", {
-            query: { from: cursor ?? undefined },
-            returns: Sites,
-          });
-          return {
-            choices: sites.map(({ id, name, hub }) => ({
-              place: id,
-              title: name,
-              within: hub,
-            })),
-            cursor: next,
-          };
-        },
-      },
+      choices: siteChoices,
       record: Item,
       read: nothing,
     }),
@@ -232,6 +249,45 @@ export default defineConnector({
       description: "Who read the account's messages",
       action: "receipts.list",
       record: Item,
+      read: nothing,
+    }),
+    "brain-notes": sync({
+      description: "The account's notes, as the Brain's items",
+      action: "notes.list",
+      record: brainItem,
+      read: async ({ checkpoint }, api) => {
+        const { notes, next } = await api.get("/notes", {
+          query: { from: checkpoint ?? undefined },
+          returns: NotePage,
+        });
+        return {
+          records: notes.map(({ id, version, title }) => ({
+            id,
+            kind: "file" as const,
+            version,
+            changedAt: "2026-12-01T09:00:00Z",
+            title,
+            readers: null,
+            changedBy: null,
+            partOf: null,
+          })),
+          checkpoint: next ?? "end",
+          hasMore: next !== null,
+        };
+      },
+    }),
+    "brain-sites": sync({
+      description: "The items of each site an admin picked, as the Brain's",
+      action: "sites.items.list",
+      place: v.string().segment(),
+      choices: siteChoices,
+      record: brainItem,
+      read: nothing,
+    }),
+    "brain-receipts": sync({
+      description: "Who read the account's messages, as the Brain's items",
+      action: "receipts.list",
+      record: brainItem,
       read: nothing,
     }),
   },

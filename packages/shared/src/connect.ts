@@ -2807,6 +2807,20 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
+/** Most connections core names for the Brain at once (`syncBrainSources`). */
+export const brainConnectionsMax = eventListenersMax;
+
+/**
+ * The connections whose release syncs of Brain items the Brain reads, as
+ * core names them, all of them each time (`syncBrainSources`): those it
+ * reads into the Brain, by its own rules (an audience, no erasure under
+ * way, not closed by a disconnect). Connect reads each only where its own
+ * rules let it (its events.ts).
+ */
+export const brainConnectionsSchema = z
+  .array(connectionIdSchema)
+  .max(brainConnectionsMax);
+
 /** Most connector events connect hands core at once. */
 export const connectorEventsTakeMax = 100;
 
@@ -3389,13 +3403,34 @@ export interface ConnectApi
    */
   connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
-   * The oldest connector events due for delivery, at most
-   * `connectorEventsTakeMax`. Taking removes nothing: core settles them
-   * with `ackConnectorEvents`.
+   * The oldest connector events due for delivery to workflows, at most
+   * `connectorEventsTakeMax`, never one of the Brain's pages
+   * (`takeBrainPages`). Taking removes nothing: core settles them with
+   * `ackConnectorEvents`.
    */
   takeConnectorEvents: () => Promise<OutboxedConnectorEvent[]>;
   /** Settles taken events; IDs already settled are ignored. */
   ackConnectorEvents: (ack: ConnectorEventsAck) => Promise<void>;
+  /**
+   * Reads the release syncs of Brain items on `connections` for the Brain,
+   * and only there: starts a source of each where connect's rules let it
+   * (a sync of the whole connection, or a place an admin picked on a
+   * shared one), stops every other source of the Brain's, then reads the
+   * pages due into the Brain's own lane of the outbox, with reads,
+   * requests and time of its own. Core names every connection each time,
+   * so one it no longer reads stops at the next call. Never a workflow's
+   * source, nor its events.
+   */
+  syncBrainSources: (connections: readonly string[]) => Promise<void>;
+  /**
+   * The oldest events of the Brain's sources' pages that are due, at most
+   * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
+   * core settles them with `ackBrainPages`, and the ack of a page's last
+   * event commits the page.
+   */
+  takeBrainPages: () => Promise<OutboxedConnectorEvent[]>;
+  /** Settles taken events of the Brain's; IDs settled already, or a workflow's, are ignored. */
+  ackBrainPages: (ack: ConnectorEventsAck) => Promise<void>;
 }
 
 /** Why connecting or disconnecting an account didn't work. */

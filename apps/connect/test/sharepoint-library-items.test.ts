@@ -268,8 +268,8 @@ const keptNatively = (
 };
 
 /**
- * Has the declared sync's `place` on `connectionId` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`,
+ * Has the declared sync's `place` on `connectionId` read for the Brain,
+ * as a source of the Brain's, and its index hold `ids`,
  * as a page core took would.
  */
 const held = async (
@@ -285,6 +285,7 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,

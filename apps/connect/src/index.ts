@@ -159,9 +159,12 @@ import {
   readPlaces,
 } from "./document-places.ts";
 import {
+  ackBrainPages,
   ackConnectorEvents,
   connectionEvents,
+  syncBrainSources,
   syncEventSources,
+  takeBrainPages,
   takeConnectorEvents,
 } from "./events.ts";
 import { hrConnections, readHr } from "./hr.ts";
@@ -428,6 +431,22 @@ export default class Connect
 
   async ackConnectorEvents(ack: unknown): Promise<void> {
     await ackConnectorEvents(this.env, ack);
+  }
+
+  // The Brain's sources (src/events.ts). Core's clock names the
+  // connections the Brain reads, then takes the pages read, applies them to
+  // the Brain, and settles them; never a workflow's.
+
+  async syncBrainSources(connections: unknown): Promise<void> {
+    await syncBrainSources(this.env, connections);
+  }
+
+  async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
+    return await takeBrainPages(this.env);
+  }
+
+  async ackBrainPages(ack: unknown): Promise<void> {
+    await ackBrainPages(this.env, ack);
   }
 
   async connectionEvents(connectionId: unknown): Promise<ConnectionEvent[]> {

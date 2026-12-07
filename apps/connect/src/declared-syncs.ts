@@ -842,7 +842,7 @@ export const readSyncContent = async (
   if ((field === null) !== (place === "")) {
     throw syncErrors.create("sync.invalid");
   }
-  // Only a source still listened for, read as that source: a place no
+  // Only a source the Brain still reads, read as that source: a place no
   // longer synced is read no more (events.ts `stopSource` erases its
   // index, then deletes its row), and the index answers for the source it
   // names, never for one erased (sync-index.ts `held`).
@@ -854,7 +854,8 @@ export const readSyncContent = async (
       and(
         eq(eventSources.connectionId, connections.id),
         eq(eventSources.type, type),
-        eq(eventSources.resource, place)
+        eq(eventSources.resource, place),
+        eq(eventSources.consumer, "brain")
       )
     )
     .where(
