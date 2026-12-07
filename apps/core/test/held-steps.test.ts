@@ -4,7 +4,7 @@ import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
@@ -21,6 +21,7 @@ import {
   waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
 import { followedChat, heldStepOf, stepIn, waitsOf } from "./chat-follow.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -175,6 +176,113 @@ const toldNow = async (
     },
     { timeout: 20_000, interval: 50 }
   );
+};
+
+/**
+ * The audit log's events of the call held as `held` on `connectionId`, and
+ * of every decision on it, a refused one of no row included.
+ */
+const decisionsOn = async (connectionId: string, held: PendingAction) => {
+  const events = await allEvents();
+  return events
+    .filter(
+      ({ action, target, detail }) =>
+        (action === "connection.call" && target?.id === connectionId) ||
+        (action.startsWith("connection.action.") &&
+          detail.pendingActionId === held.id)
+    )
+    .map(({ action, actor, detail }) => {
+      const outcome = detail.outcome ?? detail.reason;
+      return {
+        action,
+        actor: actor.type,
+        ...(outcome === undefined ? {} : { outcome }),
+      };
+    });
+};
+
+/**
+ * A step that held one mail stopped by its person, who presses `press` on
+ * it in the Inbox as the chat's object declines it in connect, in the
+ * background: once core read that it waits, `before` its decline reaches
+ * connect, or `after`. What the press came to, what was sent, what still
+ * waits, and the audit log's events of the call.
+ */
+const stoppedAsPressed = async (
+  when: "before" | "after",
+  press: (
+    person: Awaited<ReturnType<typeof setUp>>["person"],
+    action: PendingAction
+  ) => Promise<unknown>
+) => {
+  const { person, mail, chat } = await setUp(sendStep(mails.slice(0, 1)));
+  const asked = chat.ask("Send Ben the mail.");
+  const {
+    held: [held],
+  } = await waitingStep(person, chat.chat.id, 1);
+  if (held === undefined) {
+    throw new Error("Expected a held call");
+  }
+  await asked;
+  // The object's decline is held at the gate until the test pressed: the
+  // press goes from the test, which holds the person's session. Told by
+  // flags, never a promise: the chat's object runs in its own context.
+  const gate = { racing: true, reached: false, released: false };
+  const restore = await setObjectEnv(sessionOf(chat), {
+    CONNECT: new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (name !== "declineUnwaited") {
+          return (...args: unknown[]): unknown =>
+            Reflect.apply(value, target, args);
+        }
+        const untilReleased = async (): Promise<void> => {
+          gate.reached = true;
+          while (!gate.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+        };
+        return async (...args: unknown[]): Promise<unknown> => {
+          // Only core's first decline races the press.
+          const first = gate.racing;
+          gate.racing = false;
+          if (first && when === "before") {
+            await untilReleased();
+          }
+          const declined: unknown = await Reflect.apply(value, target, args);
+          if (first && when === "after") {
+            await untilReleased();
+          }
+          return declined;
+        };
+      },
+    }),
+  });
+  onTestFinished(async () => {
+    gate.released = true;
+    await restore();
+  });
+  const stopped = person.api.chats.cancel(chat.chat.id);
+  await vi.waitFor(
+    () => {
+      expect(gate.reached).toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  const pressed = await settledOutcome(press(person, held));
+  gate.released = true;
+  await stopped;
+  await turnEnded(chat);
+  return {
+    pressed,
+    sent: await mail.did(),
+    waiting: await inboxHeld(person),
+    events: await decisionsOn(mail.id, held),
+  };
 };
 
 describe("a step that held calls", setUpTime, () => {
@@ -586,6 +694,60 @@ describe("a step that held calls", setUpTime, () => {
       results: [{ isError: true, text: "Tool executeCode was aborted" }],
       sent: { calls: 0, sent: [] },
       waiting: [],
+    });
+  });
+
+  it("keeps what its person decides in the Inbox as the stop declines what waits, and records no refusal", async () => {
+    const confirmed = await stoppedAsPressed(
+      "before",
+      async (person, held) =>
+        await person.api.pendingActions.confirm(held.id, held.inputHash)
+    );
+    const declined = await stoppedAsPressed("before", async (person, held) => {
+      await person.api.pendingActions.decline(held.id);
+    });
+
+    expect({ confirmed, declined }).toStrictEqual({
+      confirmed: {
+        pressed: "ok",
+        sent: { calls: 1, sent: mails.slice(0, 1) },
+        waiting: [],
+        events: [
+          { action: "connection.call", actor: "agent", outcome: "held" },
+          { action: "connection.action.confirmed", actor: "person" },
+          { action: "connection.call", actor: "agent", outcome: "ok" },
+        ],
+      },
+      declined: {
+        pressed: "ok",
+        sent: { calls: 0, sent: [] },
+        waiting: [],
+        events: [
+          { action: "connection.call", actor: "agent", outcome: "held" },
+          { action: "connection.action.declined", actor: "person" },
+        ],
+      },
+    });
+  });
+
+  it("refuses, and records, its person's decline in the Inbox once the stop declined what waits", async () => {
+    const late = await stoppedAsPressed("after", async (person, held) => {
+      await person.api.pendingActions.decline(held.id);
+    });
+
+    expect(late).toStrictEqual({
+      pressed: "connect.pending_not_found",
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+      events: [
+        { action: "connection.call", actor: "agent", outcome: "held" },
+        { action: "connection.action.declined", actor: "person" },
+        {
+          action: "connection.action.decline_refused",
+          actor: "person",
+          outcome: "connect.pending_not_found",
+        },
+      ],
     });
   });
 
