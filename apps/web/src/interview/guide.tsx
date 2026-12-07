@@ -20,14 +20,31 @@ import {
 import {
   keepNow,
   linkNow,
+  progressNow,
   update,
   useInterviewer,
   useProgress,
 } from "./kept.ts";
 import { warmAgent } from "./live.ts";
-import { loopCompany, loopFirstName } from "./loop.ts";
+import {
+  forgetWarmConversation,
+  loopCompany,
+  loopFirstName,
+  warmConversation,
+} from "./loop.ts";
+import { hangUp, reachMic } from "./mic.ts";
 import { StephenOrb } from "./orb.tsx";
-import { prepare, say, soundIsOn, stopSpeaking, useSaying } from "./speech.ts";
+import {
+  prepare,
+  prepareSentences,
+  say,
+  sayInPieces,
+  soundIsOn,
+  stopSpeaking,
+  unlockAudio,
+  useSaying,
+} from "./speech.ts";
+import type { Voicing } from "./speech.ts";
 
 // The guide before the first question: a quick walk round for whoever has
 // never talked to an AI, once, after they agreed and before Stephen asks
@@ -76,6 +93,15 @@ const targetOf: Record<Spot, string> = {
  */
 let ready = Promise.withResolvers<boolean>();
 const pressReady = (): void => {
+  // Their press is what lets his voice and the microphone be had: both are asked for on it, not
+  // once the conversation opens a moment later, where the browser may no longer allow it.
+  unlockAudio();
+  if (progressNow().mode === "talk") {
+    void reachMic();
+  }
+  // The conversation is asked of core now, while he says "Great, let's get started": it is there
+  // as he ends, and nothing is held for whoever never presses (core holds its minutes once asked).
+  warmConversation();
   stopSpeaking();
   ready.resolve(true);
 };
@@ -312,11 +338,18 @@ export const useGuided = (): boolean =>
 
 // ---- Words -------------------------------------------------------------------------------
 
-/** Each step: the short line on screen, and what Stephen says round it, greeting them by name. */
-const useGuideWords = (
-  name: string,
-  company: string
-): Record<Spot, { shown: string; spoken: string }> => {
+/** How Stephen sounds in the guide: its lines are fetched ahead in it, so they must match. */
+export const guideVoicing = (speaker: Interviewer): Voicing => ({
+  speaker,
+  tone: "warm, relaxed",
+});
+
+/**
+ * What Stephen says at the guide's first step, greeting them by name: also
+ * fetched ahead while they read the start (page.tsx), so it is heard the
+ * moment they agree.
+ */
+export const useGuideOpening = (name: string, company: string): string => {
   const { t } = useLingui();
   // Who he is and why he's here, said once, now (Ruben: not again as the conversation starts).
   const at = company === "" ? t`your company` : company;
@@ -324,10 +357,20 @@ const useGuideWords = (
     name === ""
       ? t`Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at ${at}, together with you.`
       : t`Hey ${name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at ${at}, together with you.`;
+  return `${hello} ${t`First, let me quickly show you how everything works. You can just talk to me like you would to a colleague.`}`;
+};
+
+/** Each step: the short line on screen, and what Stephen says round it, greeting them by name. */
+const useGuideWords = (
+  name: string,
+  company: string
+): Record<Spot, { shown: string; spoken: string }> => {
+  const { t } = useLingui();
+  const opening = useGuideOpening(name, company);
   return {
     answer: {
       shown: t`Just talk, as you would to a colleague.`,
-      spoken: `${hello} ${t`First, let me quickly show you how everything works. You can just talk to me like you would to a colleague.`}`,
+      spoken: opening,
     },
     // Where on the screen, said out loud: a lit button alone didn't draw the eye (the owner's test,
     // 2026-12-05).
@@ -465,7 +508,7 @@ const Walk = ({
       },
       isStill()
     );
-    const voicing = { speaker, tone: "warm, relaxed" } as const;
+    const voicing = guideVoicing(speaker);
     // Through to its end: all he said stands as said.
     let through = false;
     const walk = async (): Promise<void> => {
@@ -489,13 +532,14 @@ const Walk = ({
         const { spoken } = wordsNow.current[spot];
         const next = spots[place + 1];
         if (next !== undefined) {
-          prepare(wordsNow.current[next].spoken, voicing);
+          prepareSentences(wordsNow.current[next].spoken, voicing);
         }
         // Into the transcript as he says it.
         guideSays(place, spoken);
-        // Said, or as long as it may take at most: a voice that never ends never holds the walk.
+        // Said a sentence at a time, each its own clip, the first heard as soon as it is ready; or as
+        // long as it may take at most: a voice that never ends never holds the walk.
         const said = Promise.race([
-          say(spoken, voicing),
+          sayInPieces(spoken, voicing, { done: true }).over,
           pause(longestMs(spoken), signal),
         ]);
         // The control he tells about lights up where it is: nothing travels to it.
@@ -534,6 +578,8 @@ const Walk = ({
       light.aim(null);
       const bridge = bridgeNow.current;
       guideSays(spots.length, bridge);
+      // Said to its end before the conversation opens, so the two voices never overlap, nor his
+      // reaches the microphone; the conversation asked ahead on the press is opened meanwhile.
       await orGone(
         Promise.race([say(bridge, voicing), pause(longestMs(bridge), signal)]),
         signal
@@ -541,6 +587,8 @@ const Walk = ({
       if (signal.aborted) {
         return;
       }
+      // Out of time, his line is cut: one still coming never starts once the guide is gone.
+      stopSpeaking();
       guideDone(spots.length);
       through = true;
       guidedNowOn();
@@ -549,11 +597,16 @@ const Walk = ({
     return () => {
       stopper.abort();
       light.stop();
-      stopSpeaking();
-      // Stopped part way (paused, or another language): his words stand where his voice stopped.
-      if (!through) {
-        guideHeld();
+      // Through, his line was said or cut already: the conversation takes over.
+      if (through) {
+        return;
       }
+      stopSpeaking();
+      // Stopped part way (paused, or another language): his words stand where his voice stopped,
+      // and the conversation asked ahead is let go of.
+      guideHeld();
+      forgetWarmConversation();
+      hangUp();
     };
   }, [canvas, paint, wordsNow, atNow, onMoved, speaker, setAt, bridgeNow]);
   return null;
@@ -654,7 +707,7 @@ export const Guide = ({
   // What the conversation needs is fetched while he shows round: his line as they press, and the
   // voice's own code, so it opens as soon as it can.
   useEffect(() => {
-    prepare(bridge, { speaker, tone: "warm, relaxed" });
+    prepare(bridge, guideVoicing(speaker));
     warmAgent();
   }, [bridge, speaker]);
   const [at, setAt] = useState(() => reachedThisVisit);
