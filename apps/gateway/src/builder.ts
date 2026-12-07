@@ -17,17 +17,22 @@ import type { BuilderInstance } from "./builder-instance.ts";
 // (builder-instance.ts), an organization's held to `BUILD_LIMIT` a minute
 // (wrangler.jsonc says how many, and why), counted by Cloudflare per
 // organization: past it, a build is refused as unavailable (429), which
-// core asks for again later, as it does a 503. And it answers which
-// builder it runs (`GET /version`) with no container: the hash of the
-// builder's image, which its deploy sets with the image (deploy-platform),
-// so core can keep a build for as long as the builder is the same.
+// core asks for again later, as it does a 503. The limit is counted per
+// Cloudflare location, as the mail's is. And it answers which builder it
+// runs (`GET /version`) with no container: the hash of the builder's
+// image, which its deploy sets with the image (deploy-platform), so core
+// can keep a build for as long as the builder is the same. Each build's
+// answer names that version too (`x-builder-version`): a gateway deployed
+// between core's two requests answers with its own, which core keeps no
+// build under. A gateway deployed without one answers nothing but
+// unavailable (503), as mail does without its stage.
 
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
   BUILD_LIMIT: RateLimit;
   /** The hash of the builder's image, its Dockerfile and context (deploy-platform). */
-  BUILDER_VERSION: string;
+  BUILDER_VERSION?: string;
   /** "none" where workerd has no jurisdictions (the tests, as for mail-quota.ts). */
   DURABLE_OBJECT_JURISDICTION?: string;
 }
@@ -64,8 +69,15 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     if (organization === undefined) {
       return refused(403, "Not a builder here.");
     }
+    // The gateway's own setting: core asks again once it's deployed with it.
+    const version = this.env.BUILDER_VERSION;
+    if (version === undefined || version === "") {
+      await request.body?.cancel();
+      log.error("gateway.builder_no_version", { organization });
+      return Response.json({ unavailable: true }, { status: 503 });
+    }
     if (asked === "GET /version") {
-      return Response.json({ version: this.env.BUILDER_VERSION });
+      return Response.json({ version });
     }
     if (Number(request.headers.get("content-length") ?? 0) > requestBytes) {
       await request.body?.cancel();
@@ -84,7 +96,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
         ? this.env.BUILDERS
         : this.env.BUILDERS.jurisdiction("eu");
     try {
-      return await builders.get(builders.newUniqueId()).fetch(
+      const answer = await builders.get(builders.newUniqueId()).fetch(
         new Request(`http://builder${pathname}`, {
           method: "POST",
           headers: {
@@ -94,6 +106,9 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
           body: request.body,
         })
       );
+      const passed = new Response(answer.body, answer);
+      passed.headers.set("x-builder-version", version);
+      return passed;
     } catch {
       // Its object reset: may pass.
       return Response.json({ unavailable: true }, { status: 503 });

@@ -19,7 +19,8 @@
  *
  * Fails unless both answer 200 with the same bytes: the container starts,
  * fetches through its route out, and builds as the code it was built from
- * does.
+ * does. The deployed one must also answer its version (`GET /version`), a
+ * hash its deploy set.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -130,6 +131,18 @@ const containerAnswer = async (): Promise<Response> => {
     BUILDER: { fetch: (url: string, init: RequestInit) => Promise<Response> };
   }>({ configPath: config, remoteBindings: true });
   try {
+    // The version it answers with no container: its deploy's, a hash.
+    const asked = await env.BUILDER.fetch("http://builder/version", {});
+    const version: unknown = field(await asked.json(), "version");
+    if (
+      asked.status !== 200 ||
+      typeof version !== "string" ||
+      !/^[0-9a-f]{64}$/u.test(version)
+    ) {
+      throw new Error(
+        `The builder's version answered ${asked.status}: ${String(version)}`
+      );
+    }
     const answer = await env.BUILDER.fetch("http://builder/build", {
       method: "POST",
       body,

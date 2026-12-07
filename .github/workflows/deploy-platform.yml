@@ -350,18 +350,20 @@ jobs:
       # small App's packages built by the deployed builder, in its
       # container, the same bytes as its code answered in the build (the
       # artifact's packages/builder/smoke-answer.json), or red: the
-      # builder's code ran in the build, not here. Last, and never holding
-      # the release back while no core builds through it yet (core's
-      # cutover makes it part of the deploy): a failure shows as a failed
-      # step and an error on the run's summary, not as a failed job, so
-      # CI's publish-release doesn't wait on it beyond its few seconds. It
-      # needs the deploy's token: a Wrangler remote binding uploads a
-      # preview Worker of its own, which only Workers Scripts Edit allows,
-      # the same permission that deploys any Worker.
+      # builder's code ran in the build, not here; and the version it
+      # answers. Last. On staging it never holds the release back while no
+      # core builds through it yet (core's cutover makes it part of the
+      # deploy): a failure shows as a failed step and an error on the run's
+      # summary, not as a failed job, so CI's publish-release doesn't wait
+      # on it beyond its few seconds. On production, deployed by hand, a
+      # builder that doesn't work fails the run. It needs the deploy's
+      # token: a Wrangler remote binding uploads a preview Worker of its
+      # own, which only Workers Scripts Edit allows, the same permission
+      # that deploys any Worker.
       - id: smoke
         name: Smoke-test the deployed package builder
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        continue-on-error: true
+        continue-on-error: ${{ inputs.stage == 'staging' }}
         timeout-minutes: 5
         run: node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
       - name: Say the deployed builder failed

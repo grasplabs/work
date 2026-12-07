@@ -13,6 +13,9 @@ import { rateLimiter } from "./rate-limiter.ts";
 //    asking which builder runs starts one.
 // 1a. One organization's builds, by abuse or a bug, start containers
 //    without end, or hold back another organization's.
+// 1b. A gateway deployed without its builder's version, or between core's
+//    asking for it and its build, has core keep a build under a version
+//    that isn't the builder's.
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
@@ -107,12 +110,14 @@ const standIn = (build: () => Promise<Response>) => {
 /**
  * The entrypoint as a core's binding naming `organization` reaches it,
  * held to `limiter`, its builder objects answering at once, the
- * organization of each request they take listed in `reached`.
+ * organization of each request they take listed in `reached`, deployed
+ * with `version`.
  */
 const builderFor = (
   organization: string,
   limiter: ReturnType<typeof rateLimiter>,
-  reached: string[]
+  reached: string[],
+  version = "the builder's version"
 ): Builder => {
   const answering = new Proxy(env.BUILDERS, {
     get: (target, key): unknown => {
@@ -133,14 +138,14 @@ const builderFor = (
   return new Builder(ctx, {
     BUILDERS: answering,
     BUILD_LIMIT: limiter,
-    BUILDER_VERSION: "the builder's version",
+    BUILDER_VERSION: version,
     DURABLE_OBJECT_JURISDICTION: "none",
   });
 };
 
-/** One build request, as core sends it. */
-const buildRequest = (): Request =>
-  new Request("http://builder/build", { method: "POST", body: "{}" });
+/** One build (`/build`) or types request (`/types`), as core sends it. */
+const buildRequest = (pathname = "/build"): Request =>
+  new Request(`http://builder${pathname}`, { method: "POST", body: "{}" });
 
 /** `container` as builder object `name`'s, asked one build: its answer's status, body as `read` reads it, and log header. */
 const askedWith = async (
@@ -183,8 +188,9 @@ describe("the gateway's package builder", () => {
           statusOf(builder.fetch("http://builder/build")),
           statusOf(builder.fetch("http://builder/anything", post)),
           statusOf(builder.fetch("http://builder/health", post)),
+          statusOf(builder.fetch("http://builder/version", post)),
         ])
-      ).resolves.toStrictEqual([404, 404, 404]);
+      ).resolves.toStrictEqual([404, 404, 404, 404]);
     });
 
     it("takes them only from an organization the deployer bound, and refuses a body by its stated size", async () => {
@@ -203,9 +209,15 @@ describe("the gateway's package builder", () => {
 
       expect({
         unbound: await statusOf(unbound.fetch("http://builder/build", build)),
+        unboundVersion: await statusOf(unbound.fetch("http://builder/version")),
         large: large.status,
         bound: bound.status,
-      }).toStrictEqual({ unbound: 403, large: 413, bound: 503 });
+      }).toStrictEqual({
+        unbound: 403,
+        unboundVersion: 403,
+        large: 413,
+        bound: 503,
+      });
     });
 
     it("answers which builder it runs without starting one", async () => {
@@ -225,18 +237,68 @@ describe("the gateway's package builder", () => {
       });
     });
 
-    it("holds an organization to twenty builds a minute, refusing the next as unavailable, and no other organization", async () => {
+    it("answers nothing but unavailable when deployed without its builder's version, and names the version on each build's answer", async () => {
+      const logged = vi.spyOn(console, "error");
+      const reached: string[] = [];
+      const unversioned = builderFor("acme", rateLimiter(20), reached, "");
+      const version = await unversioned.fetch(
+        new Request("http://builder/version")
+      );
+      const build = await unversioned.fetch(buildRequest());
+      const types = await builderFor("acme", rateLimiter(20), reached).fetch(
+        buildRequest("/types")
+      );
+
+      expect({
+        version: { status: version.status, body: await version.json() },
+        build: build.status,
+        types: types.headers.get("x-builder-version"),
+        reached,
+      }).toStrictEqual({
+        version: { status: 503, body: { unavailable: true } },
+        build: 503,
+        types: "the builder's version",
+        reached: ["acme"],
+      });
+      expect(logged.mock.calls).toStrictEqual([
+        [
+          expect.objectContaining({
+            event: "gateway.builder_no_version",
+            organization: "acme",
+          }),
+        ],
+        [
+          expect.objectContaining({
+            event: "gateway.builder_no_version",
+            organization: "acme",
+          }),
+        ],
+      ]);
+    });
+
+    it("holds an organization to twenty builds and types requests a minute together, refusing the next as unavailable, and no other organization", async () => {
       // Cloudflare's limit, twenty a minute as wrangler.jsonc sets it.
       const limiter = rateLimiter(20);
       const reached: string[] = [];
       const acme = builderFor("acme", limiter, reached);
-      const twenty = await Promise.all(
-        Array.from({ length: 20 }, async () => {
-          const { status } = await acme.fetch(buildRequest());
+      // Asking the version, again and again, counts towards nothing.
+      const versions = await Promise.all(
+        Array.from({ length: 5 }, async () => {
+          const { status } = await acme.fetch(
+            new Request("http://builder/version")
+          );
           return status;
         })
       );
-      const next = await acme.fetch(buildRequest());
+      const twenty = await Promise.all(
+        Array.from({ length: 20 }, async (_, at) => {
+          const { status } = await acme.fetch(
+            buildRequest(at % 2 === 0 ? "/build" : "/types")
+          );
+          return status;
+        })
+      );
+      const next = await acme.fetch(buildRequest("/types"));
       const other = await builderFor("globex", limiter, reached).fetch(
         buildRequest()
       );
@@ -244,6 +306,7 @@ describe("the gateway's package builder", () => {
       const nextMinute = await acme.fetch(buildRequest());
 
       expect({
+        versions,
         twenty,
         next: { status: next.status, body: await next.text() },
         other: other.status,
@@ -251,6 +314,7 @@ describe("the gateway's package builder", () => {
         reached: reached.filter((organization) => organization === "acme")
           .length,
       }).toStrictEqual({
+        versions: Array.from({ length: 5 }, () => 200),
         twenty: Array.from({ length: 20 }, () => 200),
         next: { status: 429, body: JSON.stringify({ unavailable: true }) },
         other: 200,

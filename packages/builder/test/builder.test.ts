@@ -1389,8 +1389,14 @@ describe("the package builder", () => {
       const unlocked = await ask(handle, "/build", { lock: {} });
       const app = refusalApp({ "index.js": "export const value = 1;" });
       const lock = await lockOf(app);
-      const answers = await Promise.all(
-        [packageBuilderContract, packageBuilderContract + 1].map(
+      // Each in the builder's contract, another, and none.
+      const contracts = [
+        packageBuilderContract,
+        packageBuilderContract + 1,
+        undefined,
+      ];
+      const builds = await Promise.all(
+        contracts.map(
           async (contract) =>
             await ask(handle, "/build", {
               contract,
@@ -1400,12 +1406,22 @@ describe("the package builder", () => {
             })
         )
       );
+      const types = await Promise.all(
+        contracts.map(
+          async (contract) =>
+            await ask(handle, "/types", {
+              contract,
+              lock,
+              types: { direct: {}, packages: {} },
+            })
+        )
+      );
 
       expect(
-        [health, read, elsewhere, unlocked, ...answers].map(
+        [health, read, elsewhere, unlocked, ...builds, ...types].map(
           ({ status }) => status
         )
-      ).toStrictEqual([200, 404, 404, 400, 200, 400]);
+      ).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
     });
 
     it("leaves out a package whose declarations are more than a check is handed, reading only what it gives, and gives the others", async () => {
