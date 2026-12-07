@@ -1,6 +1,7 @@
 import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { defineConnector } from "@grasp-os/sdk/connector";
 
+import { calendarItems } from "./calendar-items.ts";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { chatTools } from "./chats.ts";
@@ -72,6 +73,9 @@ export default withNativeSyncs(
       ...chatTools,
       ...meetingTools,
     },
+    // The person's own calendar on the declared sync, beside its native
+    // sync of the same name until GRA-2311's cutover (calendar-items.ts).
+    events: { calendar: calendarItems },
   }),
   [onedriveSync, mailSync, calendarSync, librarySync]
 );

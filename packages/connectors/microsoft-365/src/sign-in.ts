@@ -105,6 +105,10 @@ export const microsoftAuth = auth.oauth2({
       "Read the transcripts of meetings you were in",
   },
   tenant: "guid",
+  // Its Brain items name the account by its `oid`, the ID token's
+  // subject, as the person's own events name their reader (`GET /me`'s
+  // `id`, calendar-items.ts).
+  ownReader: "subject",
   idToken: {
     issuer: `${login}/{tenant}/v2.0`,
     subject: "oid",
