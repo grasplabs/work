@@ -251,6 +251,73 @@ export const syncMethod = "grasp-os/sync";
 export const syncPlacesMethod = "grasp-os/sync-places";
 
 /**
+ * The JSON-RPC method connect asks a connector by for one read of a
+ * declared sync's places (event.ts `SyncDeclaration.places` or
+ * `choices`), with the sync's name and where the listing goes on from
+ * (`cursor`, null from its start). Not `syncPlacesMethod`, a native
+ * sync's, which goes with the native syncs.
+ */
+export const placesMethod = "grasp-os/places";
+
+/** Most characters of a sync's place, as connect takes one. */
+const maxPlaceLength = 256;
+
+/**
+ * A place's characters: none that can step out of one path segment
+ * (`/ \ ? # % ; :`) and no control character.
+ */
+const placeCharacters = /^[^/\\?#%;:\p{Cc}]+$/u;
+
+/**
+ * The connection's whole account, which no place a sync lists may be:
+ * `own` names it to connect and core.
+ */
+const wholeAccount = "own";
+
+/**
+ * Whether `value` is a place a sync may list or offer to pick: one path
+ * segment of at most `maxPlaceLength` characters, nothing that steps out
+ * of it, not `.` or `..`, and not `own`. The rule connect holds a place to
+ * too (shared sync.ts `syncPlaceSchema`), checked here first, inside the
+ * connector's isolate, which takes no Zod.
+ */
+export const isSyncPlace = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= maxPlaceLength &&
+  value.isWellFormed() &&
+  placeCharacters.test(value) &&
+  value !== "." &&
+  value !== ".." &&
+  value !== wholeAccount;
+
+/**
+ * A listing of places' cursor: a position of at most 2,048 characters in
+ * an alphabet with no `/ ? # % :`, never a link, as connect and core keep
+ * it (shared sync.ts `syncCursorSchema`).
+ */
+const placesCursor = /^[\w.~=+!*-]{1,2048}$/u;
+
+/** Whether `value` is a listing of places' cursor (`placesCursor`). */
+export const isPlacesCursor = (value: unknown): value is string =>
+  typeof value === "string" && placesCursor.test(value);
+
+/**
+ * Control and format characters, bidirectional overrides among them: what
+ * could make a planted name show as something else.
+ */
+const invisible = /[\p{Cc}\p{Cf}]/gu;
+const spaces = /\s+/gu;
+
+/**
+ * A place's name as an admin is shown it: anyone who can name a shared
+ * drive, a site or a library can name it anything, so it is only data, on
+ * one line, without control or format characters. It is never cut: it is
+ * only shown, and connect reads a connector's answer up to its bound.
+ */
+export const placeName = (name: string): string =>
+  name.replaceAll(spaces, " ").replaceAll(invisible, "").trim();
+
+/**
  * The JSON-RPC method connect asks a connector by for the addresses of
  * the account its sign-in just signed in (define.ts `AddressesDeclaration`).
  */

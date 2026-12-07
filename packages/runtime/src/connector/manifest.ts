@@ -416,6 +416,42 @@ const requiresText = (
 };
 
 /**
+ * How a declared sync's places are found, each read as a source of its
+ * own (event.ts `SyncDeclaration.places`, `choices`): `listed`, places of
+ * the connection's own account the sync lists itself (a mailbox's
+ * folders); `picked`, places of a shared connection an admin picks from
+ * those it offers (shared drives, document libraries). Its `routes` are
+ * the only requests a listing sends: reads, GETs and HEADs following no
+ * redirect, never one that delivers to people, naming no path parameter,
+ * as a listing reads no place yet and nothing would hold one.
+ */
+export const placesManifestSchema = z
+  .strictObject({
+    kind: z.enum(["listed", "picked"]),
+    routes: z.array(routeSchema).min(1).max(maxRoutes),
+  })
+  .refine(
+    ({ routes }) =>
+      routes.every(
+        ({ method, redirects }) =>
+          (method === "GET" || method === "HEAD") && redirects === undefined
+      ),
+    "A listing of places only reads: its routes are GETs and HEADs, following no redirect"
+  )
+  .refine(
+    ({ routes }) => !routes.some(({ path }) => isDeliveringPath(path)),
+    "A sync runs on its own, so its listing's routes may not deliver to people"
+  )
+  .refine(
+    ({ routes }) =>
+      routes.every(({ path }) => pathParameters(path).length === 0),
+    // Connect's egress binds a parameter only to a place, and a listing
+    // has none: a parameter there would take anything.
+    "A listing of places reads no place yet, so its routes name no path parameter"
+  );
+export type PlacesManifest = z.infer<typeof placesManifestSchema>;
+
+/**
  * An event a connector declares (MCP's Events extension, SEP-3415), as
  * connect decides by it: what it says happened, the connector's read-only
  * action (tool) whose permission carries it, and its arguments and data
@@ -436,7 +472,9 @@ const requiresText = (
  * and those. Its permission is still its action's. Where the action has
  * no resource, they name no parameter, and nothing ties them to what the
  * action reads: they are any reads on the connector's hosts that this
- * manifest shows whoever reviews or approves the connector.
+ * manifest shows whoever reviews or approves the connector. A sync with a
+ * place may say how its places are found (`places`), each then read as a
+ * source of its own.
  */
 export const eventManifestSchema = z
   .strictObject({
@@ -456,7 +494,12 @@ export const eventManifestSchema = z
       ),
     sync: z.literal(true).optional(),
     routes: z.array(routeSchema).max(maxRoutes).optional(),
+    places: placesManifestSchema.optional(),
   })
+  .refine(
+    ({ sync, places }) => places === undefined || sync === true,
+    "Only a sync lists places"
+  )
   .refine(
     ({ sync, contract }) =>
       sync !== true || requiresText(contract.payload, "id"),
@@ -942,10 +985,35 @@ export const connectorManifestSchema = z
         ...Object.values(actions),
         ...Object.values(syncs),
         ...Object.values(events),
+        ...Object.values(events).flatMap(({ places }) => places ?? []),
       ].every(({ routes = [] }) =>
         routes.every(({ host }) => hosts.includes(host))
       ),
     "Every route's host must be one of the connector's hosts"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(
+        ({ action, places }) =>
+          places === undefined ||
+          (Object.hasOwn(actions, action) && actions[action]?.resource !== null)
+      ),
+    // Each place is read as the action's resource, bound by connect's
+    // egress: a sync without one has a single source, the whole of it.
+    "A sync lists places only where it takes one, its read action's resource"
+  )
+  .refine(
+    ({ syncs = {}, events = {} }) =>
+      Object.entries(events).every(
+        ([name, { places }]) =>
+          places === undefined ||
+          (syncNameSchema.safeParse(name).success &&
+            !Object.hasOwn(syncs, name))
+      ),
+    // Connect and core name a sync's places, and an admin's picks of them,
+    // by the sync's name alone (shared sync.ts `syncFeedSchema`), a native
+    // sync's or a declared one's: one name is one sync.
+    "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name"
   )
   .refine(
     ({ actions }) =>

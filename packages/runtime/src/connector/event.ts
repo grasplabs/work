@@ -16,19 +16,22 @@ import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
-import type { EventManifest, Route } from "./manifest.ts";
+import type { EventManifest, PlacesManifest, Route } from "./manifest.ts";
 import {
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
+  isPlacesCursor,
+  isSyncPlace,
   maxEventCursorBytes,
   maxEventDataBytes,
   maxEventIdLength,
   maxPollEvents,
   maxRetryAfterSeconds,
   pathParameters,
+  placeName,
   syncEventMetaKey,
   syncModeMetaKey,
   syncModes,
@@ -523,6 +526,8 @@ interface DeclaredKind<Args extends ValueShape> {
    * reads (`SyncDeclaration.routes`), none for an event.
    */
   routes: readonly Route[];
+  /** How a sync's places are found, if it says (`listingOf`). */
+  listing?: Listing;
   /** One poll, its arguments and cursor checked: its answer, checked too. */
   poll: (
     request: {
@@ -607,6 +612,9 @@ const builtDeclared = <Args extends ValueShape>(
       payload: contractSchemaOf(payloadSchema),
     },
     ...(isSync ? { sync: true, routes: [...declared.routes] } : {}),
+    ...(declared.listing === undefined
+      ? {}
+      : { places: declared.listing.manifest }),
   };
   const poll = async (params: JsonObject): Promise<PollAnswer> => {
     const option = unsupportedOptions.find(
@@ -655,6 +663,10 @@ const builtDeclared = <Args extends ValueShape>(
       },
     },
     poll,
+    places: async (params) =>
+      declared.listing === undefined
+        ? refused(eventErrorCodes.notFound, `${name} lists no places`)
+        : await declared.listing.read(params),
   };
 };
 
@@ -725,6 +737,7 @@ const servedOnce =
         return built().description;
       },
       poll: async (params) => await built().poll(params),
+      places: async (params) => await built().places(params),
     };
   };
 
@@ -781,6 +794,54 @@ export interface SyncPage<Item extends AnySchema> {
   hasMore: boolean;
 }
 
+/** One read of the places a sync lists of the connection's own account. */
+export interface ListedPlaces {
+  /**
+   * Places to read, each a source of its own: one path segment each, of
+   * at most 256 characters, with none of `/ \ ? # % ; :` or a control
+   * character, not `.`, `..` or `own`, and one the sync's `place` takes as
+   * it is.
+   */
+  places: string[];
+  /** Where the listing goes on from (`isPlacesCursor`); null once it is whole. */
+  cursor: string | null;
+}
+
+/** A place of a shared connection an admin may pick: a shared drive, a library. */
+export interface PlaceChoice {
+  /** The place, as `ListedPlaces.places` holds one. */
+  place: string;
+  /** Its own name, as the vendor has it: only ever shown, on one line. */
+  title: string;
+  /** The name of what it is in (a library's site); null for nothing. */
+  within: string | null;
+}
+
+/** One read of the places an admin may pick. */
+export interface PlaceChoices {
+  choices: PlaceChoice[];
+  /** Where the listing goes on from (`isPlacesCursor`); null once it is whole. */
+  cursor: string | null;
+}
+
+/** How a sync's places are found: by reads of their own. */
+export interface PlaceListing<Answer> {
+  /**
+   * The only requests a listing sends, `"GET /path"` on the connector's
+   * hosts: GETs and HEADs that name no path parameter, as a listing reads
+   * no place, and never one that delivers to people. Not the action's
+   * routes, nor the sync's own.
+   */
+  routes: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * One read, from `cursor` on (null: from the start). A list longer than
+   * one read answers a cursor to go on from, never the one it read from.
+   * A cursor the vendor no longer knows throws a `ToolError` with code
+   * `restart`: the listing starts again from null.
+   */
+  list: (request: { cursor: string | null }, api: Api) => Promise<Answer>;
+}
+
 /**
  * A sync: the records of one kind kept in step with the vendor's, read
  * a page at a time from a checkpoint through one of the connector's own
@@ -801,6 +862,18 @@ export interface SyncDeclaration<
    * string, declared exactly when the action has a `resource`.
    */
   place?: Place;
+  /**
+   * The places of the connection's own account it reads, as it lists
+   * them itself (a mailbox's folders), each a source of its own. Only
+   * with a `place`; not with `choices`.
+   */
+  places?: PlaceListing<ListedPlaces>;
+  /**
+   * The places of a shared connection an admin may pick from (shared
+   * drives, document libraries), each with its name; each place picked is
+   * a source of its own. Only with a `place`; not with `places`.
+   */
+  choices?: PlaceListing<PlaceChoices>;
   /**
    * Reads of its own besides its action's routes, GETs and HEADs, such as
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
@@ -839,6 +912,192 @@ export interface SyncDeclaration<
     api: Api
   ) => Promise<SyncPage<Item>>;
 }
+
+/**
+ * `value` as a place of a sync whose place is `place`: a place connect
+ * takes (`isSyncPlace`) that `place` takes as it is. Undefined for one
+ * that isn't, or that `place` would change, as a trim would.
+ */
+const placeIn = (place: PlaceSchema, value: unknown): string | undefined => {
+  if (!isSyncPlace(value)) {
+    return undefined;
+  }
+  const checked = place["~standard"].validate(value);
+  return checked instanceof Promise ||
+    checked.issues !== undefined ||
+    checked.value !== value
+    ? undefined
+    : value;
+};
+
+/**
+ * Whether `cursor` is where a listing read from `from` goes on: null once
+ * it is whole, or a cursor other than the one it read from, as one that
+ * leads back there would never end.
+ */
+const isNextCursor = (
+  cursor: unknown,
+  from: string | null
+): cursor is string | null =>
+  cursor === null || (isPlacesCursor(cursor) && cursor !== from);
+
+/** Every item of `each` read with `read`, or undefined if one isn't. */
+const allOf = <Item>(
+  each: readonly unknown[],
+  read: (item: unknown) => Item | undefined
+): Item[] | undefined => {
+  // Every index, a hole too, as a page's records are read.
+  const items = Array.from(each, (item: unknown) => read(item));
+  return items.every((item): item is Item => item !== undefined)
+    ? items
+    : undefined;
+};
+
+/**
+ * One read of a sync's own places as the places method answers it, from
+ * what its listing answered, checked as if it came from anyone: each a
+ * place (`placeIn`), and where it goes on (`isNextCursor`). A list with
+ * one place that isn't one is refused whole, never passed on in part.
+ * Undefined for anything else.
+ */
+const listedOf = (
+  place: PlaceSchema,
+  answer: unknown,
+  from: string | null
+): JsonObject | undefined => {
+  if (!isRecord(answer) || !Array.isArray(answer.places)) {
+    return undefined;
+  }
+  const { cursor } = answer;
+  const places = allOf(answer.places, (each) => placeIn(place, each));
+  return places === undefined || !isNextCursor(cursor, from)
+    ? undefined
+    : { places, cursor };
+};
+
+/**
+ * One read of the places an admin may pick as the places method answers
+ * it, from what its listing answered, checked as `listedOf` checks places:
+ * each a place, its name and what it is in shown as data on one line
+ * (`placeName`). Undefined for anything else.
+ */
+const choicesOf = (
+  place: PlaceSchema,
+  answer: unknown,
+  from: string | null
+): JsonObject | undefined => {
+  if (!isRecord(answer) || !Array.isArray(answer.choices)) {
+    return undefined;
+  }
+  const { cursor } = answer;
+  const choices = allOf(answer.choices, (each): JsonObject | undefined => {
+    if (!isRecord(each)) {
+      return undefined;
+    }
+    const { title, within } = each;
+    const placed = placeIn(place, each.place);
+    return placed === undefined ||
+      typeof title !== "string" ||
+      !(within === null || typeof within === "string")
+      ? undefined
+      : {
+          place: placed,
+          title: placeName(title),
+          within: within === null ? null : placeName(within),
+        };
+  });
+  return choices === undefined || !isNextCursor(cursor, from)
+    ? undefined
+    : { choices, cursor };
+};
+
+/** How a declared sync's places are found and read, as `builtDeclared` serves them. */
+interface Listing {
+  manifest: PlacesManifest;
+  /** One read, with a places request's params, as connect sent them. */
+  read: (params: JsonObject) => Promise<PollAnswer>;
+}
+
+/**
+ * How `declaration`'s places are found, if it says (`places` or
+ * `choices`): its listing's own routes, checked as a sync's are but naming
+ * no path parameter, and one read of them, with an API held to those
+ * routes alone, its answer checked (`listedOf`, `choicesOf`).
+ */
+const listingOf = <
+  Item extends AnySchema,
+  Place extends PlaceSchema | undefined,
+>(
+  connector: EventConnector,
+  name: string,
+  declaration: SyncDeclaration<Item, Place>
+): Listing | undefined => {
+  const { place, places, choices } = declaration;
+  if (places !== undefined && choices !== undefined) {
+    throw new Error(
+      `${name}: a sync lists its own places or places to pick, not both`
+    );
+  }
+  const listing = places ?? choices;
+  if (listing === undefined) {
+    return undefined;
+  }
+  if (place === undefined) {
+    throw new Error(
+      `${name}: a sync lists places only where it takes one, as its place`
+    );
+  }
+  const routes = listing.routes.map((text) => {
+    const route = routeOf(text, connector.hosts, connector.base);
+    const { method, path } = route;
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(
+        `${name}: a listing of places only reads, so its routes are GETs and HEADs, which ${text} isn't`
+      );
+    }
+    if (isDeliveringPath(path)) {
+      throw new Error(
+        `${name}: a sync runs on its own, so its listing's routes may not deliver to people, as ${text} does`
+      );
+    }
+    // Connect's egress binds a path parameter only to a place, and a
+    // listing reads none: any parameter would take anything.
+    if (pathParameters(path).length > 0) {
+      throw new Error(
+        `${name}: a listing of places reads no place, so its routes name no path parameter, as ${text} does`
+      );
+    }
+    return route;
+  });
+  if (routes.length === 0) {
+    throw new Error(`${name}: a listing of places reads through its routes`);
+  }
+  const kind = places === undefined ? "picked" : "listed";
+  return {
+    manifest: { kind, routes },
+    read: async ({ cursor = null }) => {
+      if (cursor !== null && !isPlacesCursor(cursor)) {
+        return refused(
+          invalidParams,
+          "Not a cursor: a position of at most 2,048 characters of letters, digits and _ . ~ = + ! * -, or null from the start"
+        );
+      }
+      const { api } = apiFor(connector, routes, "sync");
+      let answer: unknown;
+      try {
+        answer = await listing.list({ cursor }, api);
+      } catch (error) {
+        // A listing from its start has nowhere further back to restart.
+        return pollFailure(error, cursor !== null);
+      }
+      return checkedAnswer("sync", () =>
+        kind === "listed"
+          ? listedOf(place, answer, cursor)
+          : choicesOf(place, answer, cursor)
+      );
+    },
+  };
+};
 
 /** A declared sync as the runtime's server serves it, built whole. */
 const builtSync = <
@@ -907,6 +1166,7 @@ const builtSync = <
   const shape: ValueShape =
     resource === undefined || place === undefined ? {} : { [resource]: place };
   const args = v.object(shape);
+  const listing = listingOf(connector, name, declaration);
   return builtDeclared(connector, name, {
     kind: "sync",
     answers: "record",
@@ -916,6 +1176,7 @@ const builtSync = <
     payload: record,
     fromNull: "from the start",
     routes: own,
+    ...(listing === undefined ? {} : { listing }),
     poll: async ({ params, args: given, cursor }, api) => {
       const meta = isRecord(params._meta) ? params._meta : {};
       const mode = syncModes.find((each) => meta[syncModeMetaKey] === each);

@@ -409,6 +409,24 @@ export const eventServer = async (
   );
 
 /**
+ * The server for one read of a declared sync's places (sync.ts), in a
+ * fresh isolate of `connector`: the egress lets through only the routes
+ * its listing declares (`PlacesManifest.routes`), which name no path
+ * parameter, so it reaches no place's own reads, whatever its code sends.
+ */
+export const placesServer = async (
+  env: Env,
+  connection: Connection,
+  connector: NativeConnector,
+  routes: readonly Route[]
+): Promise<NativeMcpServer> =>
+  await isolateServer(env, connection, connector, {
+    callId: `places-${crypto.randomUUID()}`,
+    routes: [...routes],
+    values: {},
+  });
+
+/**
  * The server for one native sync page of `connector` (sync.ts), in a
  * fresh isolate: the egress lets through only the sync's routes, with a
  * `{place}` path segment bound to `place`. GRA-2311 removes it with the

@@ -920,3 +920,58 @@ export const items = sync({
 ```
 
 It goes into the connector's `events` under its name, beside its events: `events: { "item.added": added, items }`.
+
+### A sync's places
+
+A sync with a `place` may also say how its places are found, each then read as a source of its own, with its own checkpoint:
+
+- `places`: the places of the connection's own account that the sync lists itself, such as a mailbox's folders. Only a person's own connection has them.
+- `choices`: the places of a shared connection that an admin picks from, such as shared drives or document libraries, each with its name (`title`) and the name of what it is in (`within`, such as a library's site, or `null`). Each place an admin picks is read, as long as the sync still offers it; a place it no longer offers is no longer read, picked or not.
+
+A sync says one or the other, never both, and never without a `place`. Each has its `routes`, the only requests its listing sends, and `list`, one read as `({ cursor }, api)`. A listing's routes are reads (`GET` and `HEAD`) on the connector's hosts that name no path parameter, as a listing reads no place yet, and never one that delivers to people. Its `api` sends those routes and nothing else: not the tool's routes, nor the sync's own, so a listing can't read inside a place. A listing that does isn't built.
+
+`list` answers `{ places, cursor }` or `{ choices, cursor }`. A list longer than one read answers where it goes on from in `cursor`, a position of at most 2,048 letters, digits and `_ . ~ = + ! * -`, never the cursor it was read from; `null` once it is whole. A cursor the vendor no longer knows throws a `ToolError` with code `restart`, and the listing starts again from `null`. Each place is one path segment of at most 256 characters, with none of `/ \ ? # % ; :` or a control character, not `.`, `..` or `own`, and one the sync's `place` takes exactly as it is. A read that names one place that isn't one is refused whole. A name is only ever shown, on one line, with control and format characters taken out. A sync with places is named in lowercase letters, digits and dashes, as an admin's picks are kept by that name.
+
+```ts folders-sync.ts
+import { sync, v } from "@grasp-os/sdk/connector";
+
+const Message = v.object({ id: v.string(), subject: v.string() });
+
+/** A page of the mailbox's folders, and the token of the next, if any. */
+const Folders = v.object({
+  folders: v.array(v.object({ id: v.string(), name: v.string() })),
+  next: v.string().nullable(),
+});
+
+/**
+ * Each of the mailbox's folders, read through `messages.list`, held to its
+ * `folder`; the folders listed through the mailbox's list of them, which
+ * reads no folder.
+ */
+export const messages = sync({
+  description: "The messages of each of the mailbox's folders",
+  action: "messages.list",
+  place: v.string().segment(),
+  places: {
+    routes: ["GET /v1/folders"],
+    list: async ({ cursor }, api) => {
+      const { folders, next } = await api.get("/v1/folders", {
+        query: { page: cursor ?? undefined },
+        returns: Folders,
+      });
+      return { places: folders.map(({ id }) => id), cursor: next };
+    },
+  },
+  record: Message,
+  read: async ({ args }, api) => {
+    const { messages: records } = await api.get(
+      "/v1/folders/{folder}/messages",
+      {
+        path: { folder: args.place },
+        returns: v.object({ messages: v.array(Message) }),
+      }
+    );
+    return { records, checkpoint: "listed", hasMore: false };
+  },
+});
+```
