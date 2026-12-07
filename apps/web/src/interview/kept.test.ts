@@ -10,6 +10,7 @@ import {
   onTestFinished,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   holdInterview,
@@ -28,26 +29,6 @@ import { freshProgress, withoutLine } from "./progress.ts";
 // when the page goes, whether or not that save landed.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
-/** Where saving stands, as the page reads it. */
-const SaveStateProbe = () => useSaveState().state;
-
-/** Where saving stands as the page shows it, read as the test goes. */
-const saveStateShown = (): (() => string) => {
-  const host = document.createElement("output");
-  document.body.append(host);
-  const root = createRoot(host);
-  act(() => {
-    root.render(createElement(SaveStateProbe));
-  });
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    host.remove();
-  });
-  return () => host.textContent ?? "";
-};
 
 /** What the page sent core, as JSON, and whether it was kept alive. */
 interface Sent {
@@ -73,20 +54,106 @@ const pageOf = (sent: Sent | undefined): unknown => {
     : undefined;
 };
 
+/** Where saving stands, as the page reads it. */
+const SaveStateProbe = () => useSaveState().state;
+
+/** Where saving stands as the page shows it, read as the test goes. */
+const saveStateShown = (): (() => string) => {
+  const host = document.createElement("output");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => {
+    root.render(createElement(SaveStateProbe));
+  });
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+  return () => host.textContent ?? "";
+};
+
+const savedBodySchema = z.object({
+  version: z.number(),
+  progress: z.unknown(),
+  page: z.object({ id: z.string(), save: z.number() }),
+});
+
 /**
- * Core faked as `fetch`, each request answered when the test says: what
- * the page sent, and the answers still to give, in the order asked.
+ * Core's interview route faked as `fetch`, keeping the copy as core does
+ * (store.ts `goesOnFromKept`): a save goes on from the version it keeps,
+ * or from what an earlier save of the same page kept, which nothing moved
+ * since. Each request lands when the test says (`land`), in any order, or
+ * never arrives (`lose`).
  */
-const answeredByTheTest = () => {
-  const sent: Sent[] = [];
-  const answers: ((response: Response) => void)[] = [];
+const fakeCore = (version: number, progress: InterviewProgress) => {
+  const core: {
+    version: number;
+    progress: unknown;
+    page: string | null;
+    save: number | null;
+    savedVersion: number | null;
+  } = { version, progress, page: null, save: null, savedVersion: null };
+  const sent: (Sent & {
+    land: (answer?: Response) => void;
+    lose: () => void;
+  })[] = [];
   vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-    sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-    const { promise, resolve } = Promise.withResolvers<Response>();
-    answers.push(resolve);
+    const { promise, resolve, reject } = Promise.withResolvers<Response>();
+    const body = bodyOf(init);
+    sent.push({
+      body,
+      keepalive: init.keepalive === true,
+      land: (answer) => {
+        if (answer !== undefined) {
+          resolve(answer);
+          return;
+        }
+        const asked = savedBodySchema.parse(body);
+        const goesOn =
+          asked.version === core.version ||
+          (asked.page.id === core.page &&
+            core.save !== null &&
+            asked.page.save > core.save &&
+            core.savedVersion === core.version);
+        if (!goesOn) {
+          resolve(
+            Response.json(
+              { saved: false, version: core.version, progress: core.progress },
+              { status: 409 }
+            )
+          );
+          return;
+        }
+        core.version += 1;
+        core.progress = asked.progress;
+        core.page = asked.page.id;
+        core.save = asked.page.save;
+        core.savedVersion = core.version;
+        resolve(Response.json({ saved: true, version: core.version }));
+      },
+      lose: () => {
+        reject(new TypeError("Failed to fetch"));
+      },
+    });
     return await promise;
   });
-  return { sent, answers };
+  /** Another tab keeps its copy. */
+  const otherTab = (theirs: InterviewProgress): void => {
+    core.version += 1;
+    core.progress = theirs;
+    core.page = "another tab";
+    core.save = 1;
+    core.savedVersion = core.version;
+  };
+  return { core, sent, otherTab };
+};
+
+/** Hides the page, as a phone does when they switch apps; or shows it again. */
+const shownAs = (state: DocumentVisibilityState): void => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  document.dispatchEvent(new Event("visibilitychange"));
 };
 
 /** An interview with one line of theirs, to remove. */
@@ -153,7 +220,7 @@ describe("what the interview page keeps", () => {
     });
   });
 
-  it("saves at once, as a plain request, when the page is hidden, before a phone can discard it", async () => {
+  it("saves at once, kept alive, when the page is hidden, before a phone can discard it", async () => {
     vi.useFakeTimers();
     const sent: Sent[] = [];
     const { promise: never } = Promise.withResolvers<Response>();
@@ -176,7 +243,7 @@ describe("what the interview page keeps", () => {
     });
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false]);
+    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([true]);
   });
 
   it("sends a change made while a save is on its way as the page is hidden, past that save", async () => {
@@ -220,57 +287,6 @@ describe("what the interview page keeps", () => {
     });
   });
 
-  it("keeps the change sent as the page is hidden, though the save before it answers after, refused as gone on from", async () => {
-    vi.useFakeTimers();
-    const sent: Sent[] = [];
-    const answers: ((response: Response) => void)[] = [];
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      const { promise, resolve } = Promise.withResolvers<Response>();
-      answers.push(resolve);
-      return await promise;
-    });
-    holdInterview({
-      secret: "s".repeat(43),
-      kind: "own",
-      version: 3,
-      progress: said,
-    });
-    let taken = 0;
-    const stop = onTaken(() => {
-      taken += 1;
-    });
-    onTestFinished(stop);
-    update((now) => ({ ...now, phase: "readback" }));
-    await vi.advanceTimersByTimeAsync(1000);
-    // Their line removed while that save is on its way, then the tab is hidden.
-    update((now) => withoutLine(now, 1));
-    const hidden = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    onTestFinished(() => {
-      hidden.mockRestore();
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(0);
-    // Core kept the later save first; the earlier one, answered after,
-    // went on from a version that had moved on.
-    answers[1]?.(Response.json({ saved: true, version: 5 }));
-    await vi.advanceTimersByTimeAsync(0);
-    answers[0]?.(
-      Response.json(
-        { saved: false, version: 5, progress: said },
-        { status: 409 }
-      )
-    );
-    await vi.advanceTimersByTimeAsync(0);
-    expect({
-      sends: sent.length,
-      taken,
-      removed: progressNow().lines.some(({ removed }) => removed === true),
-    }).toStrictEqual({ sends: 2, taken: 0, removed: true });
-  });
-
   it("sends what is kept alive once, though the page is hidden and then goes at once", async () => {
     vi.useFakeTimers();
     const sent: Sent[] = [];
@@ -300,120 +316,181 @@ describe("what the interview page keeps", () => {
     expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false, true]);
   });
 
-  it("sends the copy kept alive again as the page goes, when the one sent as it was hidden failed", async () => {
+  it("takes no answer while away, in whatever order they come, and saves once back as the farewell left it", async () => {
     vi.useFakeTimers();
-    const sent: Sent[] = [];
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      // The save kept alive as the tab was hidden doesn't arrive; the rest
-      // wait for an answer.
-      return init.keepalive === true && sent.length === 2
-        ? await Promise.resolve(new Response(null, { status: 503 }))
-        : await never;
-    });
+    const { core, sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
+    let taken = 0;
+    onTestFinished(
+      onTaken(() => {
+        taken += 1;
+      })
+    );
     update((now) => ({ ...now, phase: "readback" }));
     await vi.advanceTimersByTimeAsync(1000);
     update((now) => withoutLine(now, 1));
-    const shown: { state: DocumentVisibilityState } = { state: "hidden" };
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue(shown.state);
-    onTestFinished(() => {
-      visibility.mockRestore();
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
+    // Hidden with a save on its way: one farewell, kept alive.
+    shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
-    // Back on the tab, then it closes.
-    shown.state = "visible";
-    document.dispatchEvent(new Event("visibilitychange"));
-    window.dispatchEvent(new Event("pagehide"));
+    const [first, farewell] = sent;
+    // The farewell lands first, then the save before it, refused.
+    farewell?.land();
+    first?.land();
+    await vi.advanceTimersByTimeAsync(5000);
+    const away = {
+      sends: sent.map(({ keepalive }) => keepalive),
+      taken,
+      phase: progressNow().phase,
+    };
+    shownAs("visible");
     await vi.advanceTimersByTimeAsync(0);
-
-    const [, hidden, closing] = sent;
+    sent.at(2)?.land();
+    await vi.advanceTimersByTimeAsync(0);
     expect({
-      sends: sent.length,
-      closing: {
-        keepalive: closing?.keepalive,
-        same:
-          JSON.stringify(closing?.body.progress) ===
-          JSON.stringify(hidden?.body.progress),
-      },
-    }).toStrictEqual({ sends: 3, closing: { keepalive: true, same: true } });
+      away,
+      back: sent.at(2)?.body.version,
+      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
+      taken,
+    }).toStrictEqual({
+      away: { sends: [false, true], taken: 0, phase: "readback" },
+      // From the version it knew: core takes it over its farewell.
+      back: 3,
+      kept: true,
+      taken: 0,
+    });
   });
 
-  it("takes a copy kept elsewhere though the save that met it first was overtaken by the page's own, and never saves over it", async () => {
+  it("saves once back though the farewell never arrived", async () => {
     vi.useFakeTimers();
-    const { sent, answers } = answeredByTheTest();
+    const { core, sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
-      version: 1,
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    shownAs("hidden");
+    await vi.advanceTimersByTimeAsync(0);
+    sent.at(0)?.lose();
+    await vi.advanceTimersByTimeAsync(0);
+    shownAs("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    sent.at(1)?.land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect({
+      sends: sent.length,
+      kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
+    }).toStrictEqual({ sends: 2, kept: true });
+  });
+
+  it("takes the copy another tab kept while it was away, and never saves over it", async () => {
+    vi.useFakeTimers();
+    const { core, sent, otherTab } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
       progress: said,
     });
     let taken = 0;
-    const stop = onTaken(() => {
-      taken += 1;
-    });
-    onTestFinished(stop);
-    const theirs: InterviewProgress = { ...said, phase: "steps" };
-    // Save A on its way; another tab keeps its copy (core at version 2).
-    update((now) => ({ ...now, phase: "readback" }));
-    await vi.advanceTimersByTimeAsync(1000);
+    onTestFinished(
+      onTaken(() => {
+        taken += 1;
+      })
+    );
     update((now) => withoutLine(now, 1));
-    const hidden = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    onTestFinished(() => {
-      hidden.mockRestore();
-    });
-    // Hidden: save B goes, kept alive, past A.
-    document.dispatchEvent(new Event("visibilitychange"));
+    shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
-    // A meets the other tab's copy; B never arrives.
-    answers[0]?.(
-      Response.json(
-        { saved: false, version: 2, progress: theirs },
-        { status: 409 }
-      )
-    );
+    // Another tab keeps its copy; this one's farewell arrives after, refused.
+    const theirs: InterviewProgress = { ...said, phase: "steps" };
+    otherTab(theirs);
+    sent.at(0)?.land();
+    shownAs("visible");
     await vi.advanceTimersByTimeAsync(0);
-    answers[1]?.(new Response(null, { status: 503 }));
-    await vi.advanceTimersByTimeAsync(0);
-    const overtaken = { taken, version: sent.length };
-    // Tried again (save C): from the version the page knew, so core
-    // refuses it as it refused A, and the other tab's copy is taken.
-    await vi.advanceTimersByTimeAsync(2000);
-    const again = sent.at(2);
-    answers[2]?.(
-      Response.json(
-        { saved: false, version: 2, progress: theirs },
-        { status: 409 }
-      )
-    );
-    await vi.advanceTimersByTimeAsync(0);
+    sent.at(1)?.land();
+    await vi.advanceTimersByTimeAsync(5000);
     expect({
-      overtaken,
-      again: again?.body.version,
+      sends: sent.length,
       taken,
-      phase: progressNow().phase,
-    }).toStrictEqual({
-      overtaken: { taken: 0, version: 2 },
-      again: 1,
-      taken: 1,
-      phase: "steps",
+      shown: progressNow().phase,
+      core: JSON.stringify(core.progress) === JSON.stringify(theirs),
+    }).toStrictEqual({ sends: 2, taken: 1, shown: "steps", core: true });
+  });
+
+  it("sends nothing as it is hidden while they are to read what the interview says now", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    await vi.advanceTimersByTimeAsync(1000);
+    sent.at(0)?.land(
+      Response.json(
+        {
+          error: "The notice changed.",
+          status: 409,
+          code: "interview.notice_changed",
+        },
+        { status: 409 }
+      )
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    shownAs("hidden");
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("stops when core refuses for good the save sent once back", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    const stopped: string[] = [];
+    onTestFinished(
+      onRefusedForGood((message) => {
+        stopped.push(message);
+      })
+    );
+    update((now) => withoutLine(now, 1));
+    shownAs("hidden");
+    await vi.advanceTimersByTimeAsync(0);
+    shownAs("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    sent
+      .at(1)
+      ?.land(
+        Response.json(
+          { error: "This interview is closed.", status: 410 },
+          { status: 410 }
+        )
+      );
+    await vi.advanceTimersByTimeAsync(0);
+    update((now) => ({ ...now, phase: "readback" }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect({ stopped: stopped.length, sends: sent.length }).toStrictEqual({
+      stopped: 1,
+      sends: 2,
     });
   });
 
-  it("says it tries again, and does, when what went kept alive as the page went never arrived and the page stayed", async () => {
+  it("saves nothing while away, though they change something and its timer runs out, and sends only what changed as it goes", async () => {
     vi.useFakeTimers();
-    const { sent, answers } = answeredByTheTest();
+    const { sent } = fakeCore(3, said);
     holdInterview({
       secret: "s".repeat(43),
       kind: "own",
@@ -422,51 +499,26 @@ describe("what the interview page keeps", () => {
     });
     const shown = saveStateShown();
     update((now) => withoutLine(now, 1));
-    // Back, kept in the back/forward cache: what is not kept yet goes kept alive.
-    window.dispatchEvent(new Event("pagehide"));
+    shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
-    answers[0]?.(new Response(null, { status: 503 }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    const meanwhile = shown();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect({
-      meanwhile,
-      sent: sent.map(({ keepalive }) => keepalive),
-    }).toStrictEqual({ meanwhile: "retrying", sent: [true, false] });
-  });
-
-  it("stops when core refuses for good what went kept alive as the page went", async () => {
-    vi.useFakeTimers();
-    const { sent, answers } = answeredByTheTest();
-    holdInterview({
-      secret: "s".repeat(43),
-      kind: "own",
-      version: 3,
-      progress: said,
-    });
-    const stopped: string[] = [];
-    const stop = onRefusedForGood((message) => {
-      stopped.push(message);
-    });
-    onTestFinished(stop);
-    update((now) => withoutLine(now, 1));
-    window.dispatchEvent(new Event("pagehide"));
-    await vi.advanceTimersByTimeAsync(0);
-    answers[0]?.(
-      Response.json(
-        { error: "This interview is closed.", status: 410 },
-        { status: 410 }
-      )
-    );
-    await vi.advanceTimersByTimeAsync(0);
-    // Nothing more goes, though they change something.
+    // The conversation goes on in the hidden tab.
     update((now) => ({ ...now, phase: "readback" }));
     await vi.advanceTimersByTimeAsync(5000);
-    expect({ stopped: stopped.length, sent: sent.length }).toStrictEqual({
-      stopped: 1,
-      sent: 1,
+    const away = sent.length;
+    // Gone: what changed since the farewell goes, once.
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect({
+      away,
+      shown: shown() === "retrying",
+      sends: sent.map(({ keepalive }) => keepalive),
+      last: JSON.stringify(sent.at(-1)?.body.progress).includes('"readback"'),
+    }).toStrictEqual({
+      away: 1,
+      shown: false,
+      sends: [true, true],
+      last: true,
     });
   });
 

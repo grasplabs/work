@@ -4,7 +4,6 @@ import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
 import { approveFacts, isRefused, saveProgress } from "./api.ts";
-import type { SaveAnswer } from "./api.ts";
 import { freshProgress } from "./progress.ts";
 
 // Someone's interview as this page holds it, kept in core after every
@@ -51,16 +50,18 @@ interface Kept {
    */
   page: { id: string; saves: number };
   /**
-   * The latest of the page's saves whose answer was taken: an answer to
-   * an earlier one, arriving after it, moves nothing kept here back.
+   * Away (hidden or gone): its farewell went (`leave`), and nothing is
+   * saved, nor any answer taken, until the page is back (`comeBack`).
    */
-  answered: number;
+  away: boolean;
+  /** The interview as its last farewell sent it: a leave sends again only what changed since. */
+  farewell: InterviewProgress | null;
   /**
-   * The interview as last sent kept alive (`sendLatest`): sent so again
-   * it would only spend the browser's budget for kept-alive requests
-   * (64 KiB for all of them together), which the voice's close needs too.
+   * Which stay on the page this is: a save or an approval acts on its
+   * answer only while it is the same, so none sent before the page went
+   * away changes anything once it is back (`leave`, `comeBack`).
    */
-  keptAlive: InterviewProgress | null;
+  stay: number;
   again: boolean;
   /** Something changed that isn't kept yet. */
   dirty: boolean;
@@ -158,91 +159,21 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
   return { id: mine.page.id, save: mine.page.saves };
 };
 
-/**
- * Takes core's answer to the page's save `save`, of `sent`, whether it
- * came first or after a later one's: the version moves on only with a
- * save core kept or a copy it holds from elsewhere, and what core is
- * known to hold only from the latest answered.
- */
-const settleSave = (
-  mine: Kept,
-  save: number,
-  sent: InterviewProgress,
-  answer: SaveAnswer
-): void => {
-  mine.failed = 0;
-  if (answer.saved) {
-    const latest = save > mine.answered;
-    if (latest) {
-      mine.answered = save;
-    }
-    mine.version = Math.max(mine.version, answer.version);
-    if (latest && !mine.approving) {
-      mine.held = sent;
-    }
-    if (mine.dirty) {
-      notify();
-    } else {
-      setSaveState({ state: "saved" });
-    }
-    return;
-  }
-  if (save < mine.page.saves) {
-    // A later save of this page's went after it: that one's answer says
-    // how it stands. This one changes nothing here, its version neither:
-    // a copy kept elsewhere meanwhile refuses the later one too, and is
-    // taken then.
-    return;
-  }
-  mine.version = answer.version;
-  if (answer.progress === null) {
-    // Nothing kept to go on from: this copy is kept on top.
-    mine.dirty = true;
-    return;
-  }
-  // Another copy went on meanwhile: that one is the interview now.
-  mine.progress = answer.progress;
-  mine.held = answer.progress;
-  mine.dirty = false;
-  setSaveState({ state: "elsewhere" });
-  for (const taker of takers) {
-    taker();
-  }
-};
-
-/**
- * Sends the interview as it is now, and takes what core answers: by the
- * save loop (`save`), and kept alive as the page is hidden or goes
- * (`sendLatest`), one way for both.
- */
-const saveOnce = async (
-  mine: Kept,
-  { keepalive = false }: { keepalive?: boolean } = {}
-): Promise<void> => {
+const saveOnce = async (mine: Kept): Promise<void> => {
   mine.dirty = false;
   const sent = mine.progress;
-  const page = nextSave(mine);
-  if (keepalive) {
-    mine.keptAlive = sent;
-  }
-  const answer = await saveProgress(
-    {
-      action: "save",
-      secret: mine.secret,
-      version: mine.version,
-      progress: sent,
-      page,
-    },
-    { keepalive }
-  );
-  if (kept !== mine || mine.gone) {
+  const { stay } = mine;
+  const answer = await saveProgress({
+    action: "save",
+    secret: mine.secret,
+    version: mine.version,
+    progress: sent,
+    page: nextSave(mine),
+  });
+  if (kept !== mine || mine.gone || mine.stay !== stay) {
     return;
   }
   if (isRefused(answer)) {
-    // Never arrived: sent kept alive again as the page goes.
-    if (mine.keptAlive === sent) {
-      mine.keptAlive = null;
-    }
     const passing =
       answer.status === 0 || answer.status === 429 || answer.status >= 500;
     if (passing) {
@@ -263,7 +194,32 @@ const saveOnce = async (
     }
     return;
   }
-  settleSave(mine, page.save, sent, answer);
+  mine.failed = 0;
+  mine.version = answer.version;
+  if (answer.saved) {
+    if (!mine.approving) {
+      mine.held = sent;
+    }
+    if (mine.dirty) {
+      notify();
+    } else {
+      setSaveState({ state: "saved" });
+    }
+    return;
+  }
+  if (answer.progress === null) {
+    // Nothing kept to go on from: this copy is kept on top.
+    mine.dirty = true;
+    return;
+  }
+  // Another copy went on meanwhile: that one is the interview now.
+  mine.progress = answer.progress;
+  mine.held = answer.progress;
+  mine.dirty = false;
+  setSaveState({ state: "elsewhere" });
+  for (const taker of takers) {
+    taker();
+  }
 };
 
 /** Tells core they approve the facts read back, as kept now: each at its revision. */
@@ -271,6 +227,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
   const approving = mine.progress;
   const only = mine.approvingOnly;
   const asked = mine.approvals;
+  const { stay } = mine;
   /** This approval answered: settled, unless a later one was asked for meanwhile. */
   const settled = (): void => {
     if (mine.approvals === asked) {
@@ -290,7 +247,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
     return;
   }
   const answer = await approveFacts(mine.secret, facts);
-  if (kept !== mine || mine.gone) {
+  if (kept !== mine || mine.gone || mine.stay !== stay) {
     return;
   }
   if (isRefused(answer)) {
@@ -335,7 +292,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
 /** Saves now, one at a time; a change made meanwhile is saved right after. */
 const save = async (mine: Kept): Promise<void> => {
   window.clearTimeout(mine.waiting);
-  if (mine.gone || mine.toRead) {
+  if (mine.gone || mine.toRead || mine.away) {
     return;
   }
   if (mine.saving) {
@@ -407,54 +364,68 @@ export const approveWhenKept = (only?: readonly string[]): void => {
 export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 
 /**
- * The interview as it is now goes at once, kept alive, past any save on
- * its way, whose answer it doesn't wait for (`saveOnce`): a save of the
- * page's may have landed already, its answer lost or on its way, and
- * core takes the page's later saves over it (`page`). Its answer is taken
- * as any save's; a retry it asks for goes once nothing else is on its way.
+ * The page is hidden or goes (a phone discards a tab in the background
+ * without `pagehide`, iOS): what is not kept yet, or a save on its way
+ * that may be cut off with it, goes now in one farewell, kept alive, as
+ * the page's next save from the version it knows. Then the page is away:
+ * no save is sent and no answer taken, of the farewell or of any save
+ * before it, until it is back (`comeBack`). Away already, a leave sends
+ * again only what changed since its farewell (a conversation going on in
+ * a hidden tab). Nothing goes while they are to read what the interview
+ * says now: core would refuse it.
  */
-const sendLatest = (mine: Kept): void => {
-  if (mine.keptAlive === mine.progress) {
-    return;
-  }
-  void (async () => {
-    await saveOnce(mine, { keepalive: true });
-    if (kept === mine && !mine.gone && !mine.saving && mine.failed > 0) {
-      window.clearTimeout(mine.waiting);
-      mine.waiting = window.setTimeout(() => {
-        void save(mine);
-      }, retryAfter(mine.failed));
-    }
-  })();
-};
-
-/** The page goes: what is not kept yet goes with it, however it closes. */
-const onPageHide = (): void => {
+const leave = (): void => {
   const mine = kept;
-  // A save on its way may be cut off with the page: it goes again, kept alive.
-  if (mine === null || mine.gone || !(mine.dirty || mine.saving)) {
+  if (mine === null || mine.gone || mine.toRead) {
     return;
   }
-  sendLatest(mine);
+  if (
+    mine.away ? mine.progress === mine.farewell : !(mine.dirty || mine.saving)
+  ) {
+    return;
+  }
+  mine.away = true;
+  mine.stay += 1;
+  mine.again = false;
+  window.clearTimeout(mine.waiting);
+  mine.farewell = mine.progress;
+  void saveProgress(
+    {
+      action: "save",
+      secret: mine.secret,
+      version: mine.version,
+      progress: mine.progress,
+      page: nextSave(mine),
+    },
+    { keepalive: true }
+  );
 };
 
 /**
- * The page is hidden: what is not kept yet goes now. A phone discards a
- * tab in the background without `pagehide` (iOS), so waiting for it
- * loses what was said since the last save. Nothing on its way, it is a
- * save as any other; one on its way, the latest goes beside it, as it
- * would wait for that one's answer.
+ * The page is back: what it holds is saved again, the normal way. Core
+ * takes it over whatever this page's farewell or the save before it kept
+ * (a later save of the same page goes on from them, `page`), or over its
+ * version, when neither arrived; another tab's save meanwhile refuses it,
+ * and the page takes that copy ("elsewhere").
  */
-const onHidden = (): void => {
-  if (document.visibilityState !== "hidden") {
-    return;
-  }
+const comeBack = (): void => {
   const mine = kept;
-  if (mine !== null && !mine.gone && mine.saving && mine.dirty) {
-    sendLatest(mine);
+  if (mine === null || !mine.away) {
     return;
   }
-  keepNow();
+  mine.away = false;
+  mine.stay += 1;
+  mine.farewell = null;
+  mine.dirty = true;
+  void save(mine);
+};
+
+const onVisibility = (): void => {
+  if (document.visibilityState === "hidden") {
+    leave();
+  } else {
+    comeBack();
+  }
 };
 
 /** The interview core holds for this link, from now on held here. */
@@ -480,8 +451,9 @@ export const holdInterview = ({
     held: progress ?? freshProgress,
     saving: false,
     page: { id: crypto.randomUUID(), saves: 0 },
-    answered: 0,
-    keptAlive: null,
+    away: false,
+    farewell: null,
+    stay: 0,
     again: false,
     dirty: false,
     waiting: undefined,
@@ -493,10 +465,13 @@ export const holdInterview = ({
     toRead: false,
   };
   saveState = { state: "saved" };
-  window.removeEventListener("pagehide", onPageHide);
-  window.addEventListener("pagehide", onPageHide);
-  document.removeEventListener("visibilitychange", onHidden);
-  document.addEventListener("visibilitychange", onHidden);
+  window.removeEventListener("pagehide", leave);
+  window.addEventListener("pagehide", leave);
+  // Brought back from the back/forward cache.
+  window.removeEventListener("pageshow", comeBack);
+  window.addEventListener("pageshow", comeBack);
+  document.removeEventListener("visibilitychange", onVisibility);
+  document.addEventListener("visibilitychange", onVisibility);
   notify();
 };
 
@@ -506,8 +481,9 @@ export const releaseInterview = (): void => {
     window.clearTimeout(kept.waiting);
   }
   kept = null;
-  window.removeEventListener("pagehide", onPageHide);
-  document.removeEventListener("visibilitychange", onHidden);
+  window.removeEventListener("pagehide", leave);
+  window.removeEventListener("pageshow", comeBack);
+  document.removeEventListener("visibilitychange", onVisibility);
   notify();
 };
 
