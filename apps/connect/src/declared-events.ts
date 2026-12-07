@@ -212,7 +212,7 @@ const maxAnswerBytes = 2 * 1024 * 1024;
 const requestsPerPoll = 2;
 
 /** The vendor's rate limit's wait, in seconds: at least a minute, at most an hour. */
-const rateLimitWait = (data: unknown): number => {
+export const rateLimitWait = (data: unknown): number => {
   const asked =
     isRecord(data) && typeof data.retryAfterSeconds === "number"
       ? data.retryAfterSeconds

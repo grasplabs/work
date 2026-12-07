@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
-import { eq, is, sql } from "drizzle-orm";
+import { eq, inArray, is, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
@@ -77,13 +77,12 @@ const erasedTables = Object.values(schema).filter(
 //   Both give up nothing and answer `stale` for a read the index moved
 //   on from since it began (`standsAt`), so a read that outlived its
 //   lease never undoes a newer one's listing.
-// - Nothing bounds a listing's retries yet: a page that fails counts as a
-//   failed read of its source (connect's events.ts), which alerts once at
-//   its limit, and the listing stays under way. On `empty`, nothing is
-//   decided yet either: connect counts it a failed read, and the next
-//   reads the listing's last page again, from the same checkpoint; a
-//   listing of one page, read from none, stored no checkpoint, and the
-//   next stage replaces its page.
+// - Bound a listing's retries: a page that fails counts as a failed read
+//   of its source (connect's events.ts), and once its source has failed
+//   that often in a row that it alerts, `abandonListing(at)`.
+// - Hand out the deletions a finished listing found (`nextDeletions`)
+//   before reading on, and commit each page of them as any page, once the
+//   consumer took its event.
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with
@@ -117,16 +116,17 @@ const erasedTables = Object.values(schema).filter(
 //   checkpoint stays where it was, and what changed meanwhile is read
 //   once the listing finished.
 // - A listing that never finishes (a page that fails the same way each
-//   time, an `empty` nobody decides), which would hold the changes back
-//   for good; erasing is no way out, as it forgets what core has without
+//   time, maybe for the cursor it reads from), which holds the changes
+//   back; erasing is no way out, as it forgets what core has without
 //   telling core. `abandonListing(at)` drops the listing's checkpoint and
-//   moves the page committed last on, so its late pages are stale; only a
-//   listing refused as `cycle` takes it so far (a `restart` gives the
-//   listing up the same way), and a listing that keeps failing holds the
-//   changes back meanwhile. What
-//   it saw stays at its generation, as do the changes read after it; the
-//   next listing opens a newer one and, finished, tombstones exactly what
-//   it didn't see, whichever listing or change saw it before.
+//   moves the page committed last on, so its late pages are stale and the
+//   next listing starts from the start, with a fresh cursor: a listing
+//   refused as `cycle`, and one whose source failed too often in a row
+//   (the caller bounds it), are given up so; a `restart` gives the listing
+//   up the same way. What it saw stays at its generation, as do the
+//   changes read after it, and nothing is deleted; the next listing opens
+//   a newer one and, finished, tombstones exactly what it didn't see,
+//   whichever listing or change saw it before.
 // - A commit landing twice, or late. Only the staged page commits; the
 //   page committed last is kept, so the same commit sent again is
 //   answered as made and changes nothing; any other page is stale. The
@@ -151,11 +151,16 @@ const erasedTables = Object.values(schema).filter(
 //   in the same transaction as the page.
 // - An empty listing. A vendor's outage or a broken token can answer an
 //   empty listing as readily as a place that was really emptied, and
-//   finishing it would delete everything the source brought. A listing
-//   that saw no record while the index holds some finishes only when the
-//   caller says it is real; otherwise the commit answers `empty` and
-//   changes nothing, for the caller to decide and audit. Only an empty
-//   listing is caught: one cut short that saw some records is not.
+//   tombstoning what it didn't see would delete everything the source
+//   brought. A listing that saw no record finishes, so the changes read
+//   on from where it ends, but deletes nothing: what the index holds
+//   stays at its generation until a listing that sees a record finishes
+//   without it. What changed between the changes' checkpoint before it
+//   and its start is never read: staging its last page says how many
+//   records it keeps (`emptyListing`), for the caller to audit with the
+//   page, as the trace of a gap it can't close. Only an empty listing is caught: one that
+//   saw some records but left out one it couldn't name deletes that
+//   record, and the next listing that sees it brings it back.
 // - A record without a hash. Refused with its page: a null hash marks a
 //   deletion in the staged page, and only the object writes one.
 // - Dying half-way. Each commit is one transaction: after a restart the
@@ -238,9 +243,11 @@ export type Refusal = "stale" | "listing";
 /**
  * A staged page: its id, to commit it with; its sequence, higher than any
  * page's before it; and what core is to be told of it, the ids it adds or
- * changes and the ids it deletes. Or why nothing was staged: a `Refusal`,
- * or a listing's page leading back to a checkpoint the listing already
- * reached (`cycle`).
+ * changes and the ids it deletes. For the last page of a listing that saw
+ * no record, while the index holds records it doesn't delete, how many:
+ * its commit keeps them all (`emptyListing`). Or why nothing was staged: a
+ * `Refusal`, or a listing's page leading back to a checkpoint the
+ * listing already reached (`cycle`).
  */
 export type StageOutcome =
   | {
@@ -249,38 +256,31 @@ export type StageOutcome =
       sequence: number;
       changed: string[];
       deleted: string[];
+      emptyListing?: number;
     }
   | { outcome: Refusal | "cycle" };
 
-/** A staged page of deletions a finished listing found. */
+/**
+ * A staged page of deletions a finished listing found: its id and
+ * sequence, as a records page's; the page committed last when it was
+ * staged (`StreamPosition.after`); its ids; and whether more are left
+ * after it.
+ */
 export interface DeletionPage {
   pageId: string;
   sequence: number;
+  after: string | null;
   deleted: string[];
+  hasMore: boolean;
 }
 
 /**
  * What a commit did: committed the staged page, or committed a listing's
  * last page and so finished the listing (`finished`), found it committed
- * already (the same commit again, which says no more), refused a page
- * that isn't staged or no longer fits where the index is (`Refusal`), or
- * left an empty listing unfinished, the page still staged
- * (`emptyListing`).
+ * already (the same commit again, which says no more), or refused a page
+ * that isn't staged or no longer fits where the index is (`Refusal`).
  */
-export type CommitOutcome =
-  | "committed"
-  | "finished"
-  | "replayed"
-  | "empty"
-  | Refusal;
-
-/**
- * How to commit: `emptyListing: "real"` finishes a listing that saw no
- * record though the index holds some, deleting them all.
- */
-export interface CommitOptions {
-  emptyListing?: "real";
-}
+export type CommitOutcome = "committed" | "finished" | "replayed" | Refusal;
 
 /** A sync source: a connection, one of its connector's syncs, and a place in it. */
 export interface IndexSource {
@@ -459,25 +459,26 @@ const stagedCount = (tx: Tx): number =>
     sql`SELECT count(*) AS count FROM ${stagedRecords} WHERE hash IS NOT NULL`
   )?.count ?? 0;
 
-/** Whether the index holds a record older than `generation`. */
-const holdsOlder = (tx: Tx, generation: number): boolean =>
-  tx.get(
-    sql`SELECT 1 FROM ${records} WHERE generation < ${generation} LIMIT 1`
-  ) !== undefined;
+/** Whether more than `skipped` tombstones are left to hand out. */
+const holdsTombstones = (tx: Tx, skipped = 0): boolean =>
+  tx.get(sql`SELECT 1 FROM ${tombstones} LIMIT 1 OFFSET ${skipped}`) !==
+  undefined;
 
-/** Whether any tombstone is left to hand out. */
-const holdsTombstones = (tx: Tx): boolean =>
-  tx.get(sql`SELECT 1 FROM ${tombstones} LIMIT 1`) !== undefined;
+/** How many records the index holds that the staged page doesn't delete. */
+const keptCount = (tx: Tx): number =>
+  tx.get<{ count: number }>(
+    sql`SELECT count(*) AS count FROM ${records}
+      WHERE id NOT IN (SELECT id FROM ${stagedRecords} WHERE hash IS NULL)`
+  )?.count ?? 0;
 
 /**
- * Commits a staged records page; `finished` when it finished a listing,
- * `empty` when it would finish an empty listing unasked.
+ * Commits a staged records page; `finished` when it finished a listing.
+ * A listing that saw no record deletes nothing (see the threat model).
  */
 const commitRecords = (
   tx: Tx,
-  page: typeof staged.$inferSelect & { stream: IndexStream },
-  options: CommitOptions
-): "committed" | "finished" | "empty" => {
+  page: typeof staged.$inferSelect & { stream: IndexStream }
+): "committed" | "finished" => {
   const current = stateOf(tx);
   let { generation, seen } = current;
   if (page.stream === "listing" && page.from === null) {
@@ -491,17 +492,11 @@ const commitRecords = (
   if (page.stream === "listing" && page.from === null) {
     tx.delete(listingCheckpoints).run();
   }
-  if (
-    finishes &&
-    seen === 0 &&
-    options.emptyListing !== "real" &&
-    holdsOlder(tx, generation)
-  ) {
-    return "empty";
-  }
   applyRecords(tx, generation);
   if (finishes) {
-    tombstoneUnseen(tx, generation);
+    if (seen > 0) {
+      tombstoneUnseen(tx, generation);
+    }
     tx.delete(listingCheckpoints).run();
   } else if (page.stream === "listing" && page.checkpointDigest !== null) {
     tx.insert(listingCheckpoints)
@@ -542,6 +537,20 @@ export class SyncIndex extends DurableObject<Env> {
       this.#migrated = true;
     }
     return this.#db;
+  }
+
+  /**
+   * Those of `ids` core has, as committed pages told it: what the sync
+   * listed and hasn't since deleted. A staged page's records aren't yet.
+   */
+  async held(ids: readonly string[]): Promise<string[]> {
+    const db = await this.#open();
+    return db
+      .select({ id: records.id })
+      .from(records)
+      .where(inArray(records.id, [...ids]))
+      .all()
+      .map(({ id }) => id);
   }
 
   /** Where `stream` reads on from: the checkpoint and the `after` to read with. */
@@ -645,23 +654,52 @@ export class SyncIndex extends DurableObject<Env> {
           ORDER BY s.id`
         )
         .map(({ id }) => id);
-      return { outcome: "staged", pageId, sequence, changed, deleted };
+      // A listing that saw no record, as its commit counts what it saw
+      // (`commitRecords`). What this counts is what the commit keeps:
+      // nothing else moves the index's records but a commit, and one
+      // since, or an abandoned listing or an erase, makes this page stale.
+      const kept =
+        valid.stream === "listing" &&
+        !valid.hasMore &&
+        (valid.from === null ? 0 : stateOf(tx).seen) + stagedCount(tx) === 0
+          ? keptCount(tx)
+          : 0;
+      return {
+        outcome: "staged",
+        pageId,
+        sequence,
+        changed,
+        deleted,
+        ...(kept > 0 ? { emptyListing: kept } : {}),
+      };
     });
   }
 
   /**
-   * Stages the next page of deletions a finished listing found, in place
-   * of any page staged before; null when there are none. They leave the
-   * index only when it is committed.
+   * Stages the next page of deletions a finished listing found, for a
+   * read whose lease ends at `leaseEnds`, in place of any page staged
+   * before; null when there are none. They leave the index only when it
+   * is committed. Not in place of a page a read whose lease ends later
+   * staged (`stale`), as `stage` keeps it.
    */
-  async nextDeletions(): Promise<DeletionPage | null> {
+  async nextDeletions(
+    leaseEnds: number
+  ): Promise<DeletionPage | "stale" | null> {
     const db = await this.#open();
     return db.transaction((tx) => {
       if (!holdsTombstones(tx)) {
         return null;
       }
+      const current = tx
+        .select({ leaseEnds: staged.leaseEnds })
+        .from(staged)
+        .get();
+      if ((current?.leaseEnds ?? 0) > leaseEnds) {
+        return "stale";
+      }
       const pageId = crypto.randomUUID();
       const sequence = nextSequence(tx);
+      const hasMore = holdsTombstones(tx, deletionsPerPage);
       replaceStaged(tx, {
         pageId,
         sequence,
@@ -670,8 +708,8 @@ export class SyncIndex extends DurableObject<Env> {
         after: null,
         checkpoint: null,
         checkpointDigest: null,
-        hasMore: false,
-        leaseEnds: null,
+        hasMore,
+        leaseEnds,
       });
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash)
@@ -683,23 +721,25 @@ export class SyncIndex extends DurableObject<Env> {
         .orderBy(stagedRecords.id)
         .all()
         .map(({ id }) => id);
-      return { pageId, sequence, deleted };
+      return {
+        pageId,
+        sequence,
+        after: stateOf(tx).committed,
+        deleted,
+        hasMore,
+      };
     });
   }
 
   /**
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
-   * listing didn't see and moves the changes on to its checkpoint
-   * (`finished`). The same page again changes nothing; a page that isn't
-   * staged, or no longer fits where the index is, is refused; a listing
-   * that saw nothing is left unfinished (`empty`) unless
-   * `options.emptyListing` says it is real.
+   * listing didn't see, unless it saw no record, and moves the changes on
+   * to its checkpoint (`finished`); for a page of deletions, drops them.
+   * The same page again changes nothing; a page that isn't staged, or no
+   * longer fits where the index is, is refused.
    */
-  async commit(
-    pageId: string,
-    options: CommitOptions = {}
-  ): Promise<CommitOutcome> {
+  async commit(pageId: string): Promise<CommitOutcome> {
     const db = await this.#open();
     return db.transaction((tx) => {
       const page = tx
@@ -726,11 +766,7 @@ export class SyncIndex extends DurableObject<Env> {
         if (refusal !== null) {
           return refusal;
         }
-        const applied = commitRecords(tx, { ...page, stream }, options);
-        if (applied === "empty") {
-          return "empty";
-        }
-        outcome = applied;
+        outcome = commitRecords(tx, { ...page, stream });
       }
       tx.delete(staged).run();
       tx.delete(stagedRecords).run();
