@@ -157,11 +157,6 @@ export { clientInternals, GraspClient } from "./client-core.ts";
 export type { ClientTransport, StreamLink } from "./client-transport.ts";
 export type { FileTransport, TransferProgress } from "./file-transport.ts";
 
-// The page's side of core's link channel: what it asks core before it
-// opens a link a frame asked for.
-export { linkChannel } from "./link-channel.ts";
-export type { LinkChannel, LinkDecision } from "./link-channel.ts";
-
 // How a declared name becomes a member of a client (`ctx.connections.<alias>.<action>`).
 export { memberName } from "../common/member-names.ts";
 // An action no connection may list, as its client would run it unasked.

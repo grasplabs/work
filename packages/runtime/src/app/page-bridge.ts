@@ -30,11 +30,15 @@ export interface PageBridge {
    */
   openLink: (resource: string, url: string) => Promise<void>;
   /**
-   * A key that renews the frame's cookie at its App's address
-   * (`pageRenewPath`), for the person signed in on the page, once the
-   * session the cookie named ended.
+   * Holds the page's heartbeat on its connection to core while a call
+   * waits on the frame's own socket (frame-link.ts): `onDropped` is
+   * called once the page finds core no longer answers, as a socket that
+   * died without saying so, so the frame lets go of its own too. One hold
+   * at a time, until `letGo`.
    */
-  renew: () => Promise<string>;
+  keepAlive: (onDropped: () => void) => void;
+  /** Lets go of the hold `keepAlive` took. */
+  letGo: () => void;
   /**
    * What core's refusal with `code` (its `message` as core said it, and
    * for a tool that failed, what its service answered: `output`) reads as

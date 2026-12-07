@@ -1,11 +1,10 @@
 import {
-  downloadNameOf,
   fileLimits,
   fitsPreview,
   isPreviewable,
-  unaskedDownload,
 } from "@grasp-os/shared/app-file-limits";
 import type { FileDescription } from "@grasp-os/shared/app-file-limits";
+import { isPlainObject } from "@grasp-os/shared/json";
 
 import { refusal } from "./client-shared.ts";
 import { readDescription } from "./file-answers.ts";
@@ -64,19 +63,6 @@ export const fileChannel = (fetch: CoreFetch, chunkMs?: number) => {
         { cancel: signal, bounded: true }
       ),
     /**
-     * File `file`'s bytes, as core's attachment response, its body unread:
-     * a download streams it, given up on only once its bytes stop coming.
-     */
-    content: async (
-      resource: string,
-      file: string,
-      signal?: AbortSignal
-    ): Promise<Response> =>
-      await sendAgain(`${fileAt(resource, file)}/content`, {}, unread, {
-        cancel: signal,
-        bounded: "progress",
-      }),
-    /**
      * The bytes of file `file`, a previewable image, for the frame to
      * show: audited as a preview, never as a download.
      */
@@ -115,16 +101,26 @@ export const fileChannel = (fetch: CoreFetch, chunkMs?: number) => {
 export type FileChannel = ReturnType<typeof fileChannel>;
 
 /**
+ * What a save the frame's start-up script refused fails with: core's
+ * refusal as it came, with its code; without one, a lost answer.
+ */
+const savedRefusal = (error: unknown): Error =>
+  isPlainObject(error) &&
+  typeof error.code === "string" &&
+  typeof error.message === "string"
+    ? refusal(error.code, error.message)
+    : new Error("The download failed.");
+
+/**
  * The session client's file transport over `channel`: a preview read only
  * for a type that may be previewed, within the preview's bound; a
- * download only for an act of the person's in the frame, one each
- * (`saving`, taken before anything is asked), handed to the browser's own
- * download under `downloadNameOf` its name, from a URL of the frame's
- * that is revoked once the browser took it.
+ * download wholly the frame's start-up script's (`save`): one for each
+ * act of the person's in the frame, its bytes and core's name for them
+ * fetched, kept and saved where nothing of the page's can reach them.
  */
 export const channelFiles = (
   channel: FileChannel,
-  saving: FrameOwn["saving"]
+  save: FrameOwn["save"]
 ): FileTransport => ({
   upload: channel.upload,
   read: async (resource, file, signal) => {
@@ -145,23 +141,11 @@ export const channelFiles = (
     return { description, preview: fits ? preview : null };
   },
   download: async (resource, file, signal) => {
-    const save = saving();
-    if (save === null) {
-      throw refusal("file.gesture_required", unaskedDownload);
-    }
-    const { name, mimeType } = await channel.describe(resource, file, signal);
-    const response = await channel.content(resource, file, signal);
-    const bytes = await response.blob();
-    // Stopped while its bytes were assembled: no save prompt for it.
     signal?.throwIfAborted();
-    const url = URL.createObjectURL(bytes);
     try {
-      save(url, downloadNameOf(name, mimeType));
-    } finally {
-      // The browser took the URL with the click; it needs it no longer.
-      setTimeout(() => {
-        URL.revokeObjectURL(url);
-      }, 0);
+      await save(resource, file);
+    } catch (error) {
+      throw savedRefusal(error);
     }
   },
   delete: channel.delete,

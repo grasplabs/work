@@ -3,11 +3,8 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import {
   appFunctionPath,
   frameSocketClosed,
-  pageBuildHeader,
-  pageBuildParameter,
-  pageLivePath,
+  frameSocketRefusals,
   pageProblemsPath,
-  pageRenewPath,
 } from "@grasp-os/shared/page-limits";
 import type { PageFrameApi, PageProblem } from "@grasp-os/shared/pages";
 import { newWebSocketRpcSession } from "capnweb";
@@ -23,23 +20,31 @@ import type { PageBridge } from "./page-bridge.ts";
 // app-hosts.ts and app-frame-rpc.ts): its calls and live queries over one
 // socket, its streams, files and problems as requests of its own, each
 // with core's mark of the build the frame's document was handed, for the
-// person the address's cookie names. Grasp's page around the frame is
-// asked only for what is the page's alone (page-bridge.ts): a renewal's
-// key once the session the cookie named ended, a decision confirmed, a
-// link opened, core's refusals in the person's words.
-
-/** A save of the App's own file: the bytes at `address`, a URL of the frame's, as `name`. */
-export type SaveFile = (address: string, name: string) => void;
+// person the address's cookie names. The frame's start-up script (core's
+// page-frame.ts) makes each request and socket, renews the cookie and
+// saves the App's files (`FrameOwn`): the runtime never holds the mark or
+// a renewal's key. Grasp's page around the frame is asked only for what
+// is the page's alone (page-bridge.ts): a decision confirmed, a link
+// opened, core's refusals in the person's words, and hearing from core
+// while a call waits (`PageBridge.keepAlive`).
 
 /**
  * What the frame's start-up script (core's page-frame.ts) hands the
- * runtime alone, before any of the App's code runs: core's mark of the
- * build its document runs, and `saving`, one save for an act of the
- * person's in the frame (none without one, or once it was spent).
+ * runtime alone, before any of the App's code runs, each made of what it
+ * took before then: a request of the frame's own at its App's address
+ * with core's mark of its build, renewed and sent once more if the
+ * session its cookie named ended (unless its body is a stream); the
+ * frame's socket to its App (`pageLivePath`), offering the mark; the
+ * cookie renewed for the person signed in on the page now; and file
+ * `file` of the App's `resource` saved for the person's act in the frame,
+ * one save for each act, refused with `{ code, message }` (none: a lost
+ * answer).
  */
 export interface FrameOwn {
-  readonly build: string | undefined;
-  readonly saving: () => SaveFile | null;
+  readonly fetch: (path: string, init: RequestInit) => Promise<Response>;
+  readonly socket: () => WebSocket;
+  readonly renew: () => Promise<void>;
+  readonly save: (resource: string, file: string) => Promise<void>;
 }
 
 /** The frame's socket to its App, as Cap'n Web holds it. */
@@ -47,20 +52,45 @@ type Live = RpcStub<PageFrameApi>;
 
 /** The frame's link to its App (see the header). */
 export interface FrameLink {
-  /** The socket's API, connected again once the last one closed. */
+  /**
+   * The socket's API, connected again once the last one closed; refused
+   * for good once core refused the frame for good (`frameSocketClosed`).
+   */
   readonly live: () => Promise<Live>;
+  /**
+   * What a call on `live` that failed with `error` fails with: the
+   * refusal core closed its socket for, when it did; else `error`.
+   */
+  readonly failure: (live: Live, error: unknown) => unknown;
+  /**
+   * Holds the page's heartbeat while a call waits on the socket
+   * (`PageBridge.keepAlive`): once the page finds core no longer
+   * answers, the socket is let go of, and every call on it fails as
+   * lost, which the client sends again under its key. Returns what lets
+   * go of it.
+   */
+  readonly hold: () => () => void;
   /**
    * Closes the socket, so everything followed over it is followed again
    * on the next: what a preview does once its draft's new code runs.
    */
   readonly again: () => void;
-  /** One request of the frame's own, renewed and sent again once if its session ended. */
-  readonly fetch: (path: string, init: RequestInit) => Promise<Response>;
+  /** One request of the frame's own (`FrameOwn.fetch`). */
+  readonly fetch: FrameOwn["fetch"];
   /** Reports a problem of the page at `path`, a draft's preview's at `at`. */
   readonly report: (problem: PageProblem, path: string, at?: PreviewAt) => void;
-  /** A save for the person's act in the frame (`FrameOwn`). */
-  readonly saving: FrameOwn["saving"];
+  /** Saves one of the App's files for the person's act (`FrameOwn.save`). */
+  readonly save: FrameOwn["save"];
 }
+
+/** Runs `call` on the page, never failing the frame if the page can't. */
+const quietly = async (call: () => Promise<unknown>): Promise<void> => {
+  try {
+    await call();
+  } catch {
+    // The page went away: nothing of the frame's waits on it.
+  }
+};
 
 /** A lost answer: no code, which the client sends again. */
 const lostError = (): Error => new Error("The call failed.");
@@ -70,38 +100,16 @@ const lostError = (): Error => new Error("The call failed.");
  * runtime (`FrameOwn`), and `page`, Grasp's page around it.
  */
 export const frameLink = (
-  { build, saving }: FrameOwn,
+  own: FrameOwn,
   page: () => RpcStub<PageBridge>
 ): FrameLink => {
   let current: Promise<Live> | undefined;
-  let renewing: Promise<void> | undefined;
   /** Whether the session the cookie named ended: renewed before the next connection. */
   let ended = false;
-
-  /**
-   * Takes a new cookie for the person's session now, with a key Grasp's
-   * page hands for this address (core's app-hosts.ts `renewResponse`),
-   * once however many ask together.
-   */
-  const renew = async (): Promise<void> => {
-    renewing ??= (async () => {
-      try {
-        const key = await page().renew();
-        const response = await fetch(pageRenewPath, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ key }),
-        });
-        if (!response.ok) {
-          throw lostError();
-        }
-        ended = false;
-      } finally {
-        renewing = undefined;
-      }
-    })();
-    await renewing;
-  };
+  /** Core's refusal for good, once it closed a socket with one. */
+  let refused: Error | undefined;
+  /** Each connection's refusal, once core closed its socket for one. */
+  const closedFor = new WeakMap<Live, { why?: Error }>();
 
   /** The sockets open now: the current one, and one closing. */
   const sockets = new Set<WebSocket>();
@@ -109,40 +117,53 @@ export const frameLink = (
   let generation = 0;
 
   /**
-   * The socket to the App, with `build` named: renewing first once the
-   * session ended. `forget` lets the next call connect again: once it
-   * closed, or failed to open.
+   * The socket to the App: renewing first once the session ended.
+   * `forget` lets the next call connect again: once it closed, or failed
+   * to open.
    */
   const connect = async (forget: () => void): Promise<Live> => {
     try {
       if (ended) {
-        await renew();
+        await own.renew();
+        ended = false;
       }
-    } catch (error) {
+    } catch {
       forget();
-      throw error;
+      throw lostError();
     }
-    const url = new URL(pageLivePath, location.href);
-    url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
-    if (build !== undefined) {
-      url.searchParams.set(pageBuildParameter, build);
-    }
-    const socket = new WebSocket(url);
+    const socket = own.socket();
+    const closing: { why?: Error } = {};
+    // Heard before Cap'n Web hears the close, and fails the calls on it:
+    // each then finds what core refused it for (`failure`).
     socket.addEventListener("close", (event) => {
-      ended ||= event.code === frameSocketClosed.sessionEnded;
+      ended ||=
+        event.code === frameSocketClosed.sessionEnded ||
+        event.code === frameSocketClosed.sessionExpired;
+      const code = frameSocketRefusals[event.code];
+      if (code !== undefined) {
+        const why = refusal(code, event.reason);
+        closing.why = why;
+        // Past the person's requests, the next call connects again; any
+        // other refusal stands for as long as the frame does.
+        if (event.code !== frameSocketClosed.rateLimited) {
+          refused = why;
+        }
+      }
+      sockets.delete(socket);
       // The next call connects again, renewing first once the session
-      // ended; a refusal for good (`refused`, `noBuild`) is refused
-      // again, and the page, following the App's version, says why.
+      // ended.
       forget();
     });
+    const session = newWebSocketRpcSession<PageFrameApi>(socket);
+    closedFor.set(session, closing);
     sockets.add(socket);
-    socket.addEventListener("close", () => {
-      sockets.delete(socket);
-    });
-    return newWebSocketRpcSession<PageFrameApi>(socket);
+    return session;
   };
 
   const live = async (): Promise<Live> => {
+    if (refused !== undefined) {
+      throw refused;
+    }
     if (current === undefined) {
       generation += 1;
       const mine = generation;
@@ -155,56 +176,56 @@ export const frameLink = (
     return await current;
   };
 
-  const ownFetch = async (
-    path: string,
-    init: RequestInit
-  ): Promise<Response> => {
-    const send = async (): Promise<Response> => {
-      const headers = new Headers(init.headers);
-      if (build !== undefined) {
-        headers.set(pageBuildHeader, build);
-      }
-      return await fetch(path, { ...init, headers });
-    };
-    const response = await send();
-    // The session the cookie named ended: renewed, and sent once more. A
-    // body is sent again only when it can be (a string or bytes, never a
-    // stream).
-    if (response.status !== 401 || init.body instanceof ReadableStream) {
-      return response;
+  const again = (): void => {
+    current = undefined;
+    for (const socket of sockets) {
+      socket.close();
     }
-    await response.body?.cancel();
-    await renew();
-    return await send();
   };
+
+  /** How many calls wait on the socket now (`hold`). */
+  let waiting = 0;
 
   return {
     live,
-    again: () => {
-      current = undefined;
-      for (const socket of sockets) {
-        socket.close();
+    failure: (on, error) => closedFor.get(on)?.why ?? error,
+    hold: () => {
+      waiting += 1;
+      if (waiting === 1) {
+        void quietly(async () => {
+          await page().keepAlive(again);
+        });
       }
-    },
-    fetch: ownFetch,
-    report: (problem, path, at) => {
-      void (async () => {
-        try {
-          await ownFetch(pageProblemsPath, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              path,
-              problem,
-              ...(at === undefined ? {} : { at }),
-            }),
-          });
-        } catch {
-          // Reporting must never fail the page, or report itself.
+      let held = true;
+      return () => {
+        if (!held) {
+          return;
         }
-      })();
+        held = false;
+        waiting -= 1;
+        if (waiting === 0) {
+          void quietly(async () => {
+            await page().letGo();
+          });
+        }
+      };
     },
-    saving,
+    again,
+    fetch: own.fetch,
+    report: (problem, path, at) => {
+      void quietly(async () => {
+        await own.fetch(pageProblemsPath, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            path,
+            problem,
+            ...(at === undefined ? {} : { at }),
+          }),
+        });
+      });
+    },
+    save: own.save,
   };
 };
 
@@ -392,15 +413,6 @@ const releaseQuietly = async (
   }
 };
 
-/** Runs `call` on the page, never failing the frame if the page can't. */
-const quietly = async (call: () => Promise<unknown>): Promise<void> => {
-  try {
-    await call();
-  } catch {
-    // The page went away: nothing of the frame's waits on it.
-  }
-};
-
 /** What a frame's transport tells its page of a preview's calls (`PageBridge.called`). */
 export interface FrameCalls {
   /** A call was answered: the code it failed with, or null. */
@@ -473,12 +485,19 @@ export const frameTransport = (
       if (sample !== undefined) {
         return await sample(request);
       }
-      const live = await link.live();
       let answer: unknown;
+      const held = link.hold();
       try {
-        answer = await live.call(request);
+        const live = await link.live();
+        try {
+          answer = await live.call(request);
+        } catch (error) {
+          throw link.failure(live, error);
+        }
       } catch (error) {
         throw await inWords(page, error);
+      } finally {
+        held();
       }
       called?.(failedWith(answer));
       return await answerInWords(page, answer);
@@ -516,9 +535,13 @@ export const frameTransport = (
           },
         }
       );
-      const live = await link.live();
       try {
-        state.held = await live.watchQuery(request, callback);
+        const live = await link.live();
+        try {
+          state.held = await live.watchQuery(request, callback);
+        } catch (error) {
+          throw link.failure(live, error);
+        }
       } catch (error) {
         throw await inWords(page, error);
       }
@@ -562,10 +585,7 @@ export const frameTransport = (
         throw lostError();
       }
     },
-    files: filesInWords(
-      page,
-      channelFiles(fileChannel(link.fetch), link.saving)
-    ),
+    files: filesInWords(page, channelFiles(fileChannel(link.fetch), link.save)),
     links: {
       open: async (resource, url) => {
         try {
