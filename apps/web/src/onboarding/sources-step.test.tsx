@@ -1,0 +1,271 @@
+// @vitest-environment happy-dom
+import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { OnboardingView } from "@grasp-os/shared/onboarding";
+import type {
+  SetupChoices,
+  SetupChoicesInput,
+} from "@grasp-os/shared/onboarding-choices";
+import { noContext } from "@grasp-os/shared/onboarding-context";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { TopErrorBar } from "../frame/top-error.tsx";
+import { stopSpeaking } from "../voice/voice.ts";
+import { SetupStepBody } from "./setup-steps.tsx";
+import type { SetupData } from "./setup-steps.tsx";
+import { steps } from "./setup.ts";
+
+// Where the documents live, a place pressed by mistake: pressed again, a
+// place Grasp can't connect here is no longer noted, and a name asked for
+// under "Something else" no longer asked for, as Dropbox and Box already
+// were; what core is asked to keep says so. Core's answers are faked, and
+// Grasp connects to nothing here.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const view: OnboardingView = {
+  roster: null,
+  plan: null,
+  progress: null,
+  agreed: true,
+  paused: false,
+  kickoff: null,
+  teamsInBrain: null,
+  sponsor: null,
+  context: noContext,
+  waiting: 0,
+  mailSends: true,
+  mailDomain: "mail.example.test",
+  mailHeld: null,
+};
+
+/** Confluence noted, and Basecamp asked for by name under "Something else". */
+const choices: SetupChoices = {
+  sources: ["confluence"],
+  sourcesWanted: ["Basecamp"],
+  hr: null,
+};
+
+const data: SetupData = {
+  admin: "Ada",
+  company: "Acme",
+  view,
+  links: [],
+  documents: [],
+  sendingDomain: "mail.example.test",
+  review: { differences: [], mapped: 0 },
+  directory: null,
+  suites: [],
+  places: null,
+  choices,
+  signIn: ["microsoft"],
+  ai: null,
+  identity: {
+    userId: "ada",
+    email: "ada@acme.test",
+    name: "Ada",
+    role: "admin",
+    teams: [],
+    staff: false,
+    expiresAt: "2026-11-24T00:00:00Z",
+  },
+};
+
+let root: Root | undefined;
+
+/** Lets every pending promise and render settle. */
+const settled = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
+/**
+ * The sources step, showing `given`, with `connected` the connections core
+ * lists; what core is asked to keep.
+ */
+const shown = async (
+  given: SetupData = data,
+  connected: ListedConnection[] = []
+): Promise<SetupChoicesInput[]> => {
+  // The voice refused, as when it can't be reached: no line goes out to be spoken.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        await Promise.resolve(
+          Response.json(
+            { code: "speech.failed", message: "Not here" },
+            { status: 503 }
+          )
+        )
+    )
+  );
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+  const kept: SetupChoicesInput[] = [];
+  const core = {
+    withSession: async <T,>(
+      action: (session: {
+        onboarding: {
+          saveChoices: (next: SetupChoicesInput) => Promise<SetupChoices>;
+        };
+        connections: {
+          catalog: () => Promise<{ entries: never[] }>;
+          list: () => Promise<ListedConnection[]>;
+        };
+      }) => Promise<T>
+    ): Promise<T> =>
+      await action({
+        onboarding: {
+          saveChoices: async (next) => {
+            kept.push(next);
+            return await Promise.resolve(choices);
+          },
+        },
+        // Grasp offers nothing to sign in to here: every place is one to note, unless already connected.
+        connections: {
+          catalog: async () => await Promise.resolve({ entries: [] }),
+          list: async () => await Promise.resolve(connected),
+        },
+      }),
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <SetupStepBody
+          data={given}
+          askedFor={0}
+          go={() => {}}
+          message={null}
+          onMessage={() => {}}
+          onSettle={() => {}}
+          onward={async () => {}}
+          path={steps}
+          settled={[]}
+          step="sources"
+          today="2026-11-23"
+        />
+      ),
+    }),
+    history: createMemoryHistory(),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <TopErrorBar />
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  await settled();
+  return kept;
+};
+
+/** The press on the place named `name`, if it has one: its title's words, stretched over the whole tile. */
+const placePress = (name: string): HTMLElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Where your documents live"] button'
+    ),
+  ].find((each) => each.textContent?.trim().startsWith(name));
+
+/** Presses the place named `name`, as a person does. */
+const pressPlace = async (name: string): Promise<void> => {
+  const tile = placePress(name);
+  if (tile === undefined) {
+    throw new TypeError(`No place ${name}`);
+  }
+  await act(async () => {
+    tile.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+describe("a place pressed again on the sources step", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+      stopSpeaking();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+  });
+
+  it("is no longer noted when it can't be connected here, and a name asked for is no longer asked for", async () => {
+    const kept = await shown();
+    await pressPlace("Confluence");
+    await pressPlace("Basecamp");
+    expect(kept).toStrictEqual([
+      { sources: [], sourcesWanted: ["Basecamp"], hr: null },
+      { sources: ["confluence"], sourcesWanted: [], hr: null },
+    ]);
+  });
+
+  it("leaves an app asked for by name that is connected already, while one that isn't still goes", async () => {
+    // Acme Wiki, asked for under "Something else" and connected for everyone since.
+    const wiki: ListedConnection = {
+      id: "wiki",
+      source: "composio",
+      provider: "acme-wiki",
+      name: "Acme Wiki",
+      scope: "shared",
+      status: "active",
+      ownerUserId: null,
+      connectedBy: "ada",
+      connectedByName: "Ada",
+      accountName: null,
+      createdAt: "2026-11-20T09:00:00Z",
+    };
+    const kept = await shown(
+      {
+        ...data,
+        choices: {
+          sources: [],
+          sourcesWanted: ["Basecamp", "Acme Wiki"],
+          hr: null,
+        },
+      },
+      [wiki]
+    );
+    const connected = placePress("Acme Wiki");
+    // Pressed where a person would, if it can be.
+    if (connected !== undefined) {
+      await act(async () => {
+        connected.click();
+        await Promise.resolve();
+      });
+      await settled();
+    }
+    await pressPlace("Basecamp");
+    expect({
+      shown: document.body.textContent?.includes("Acme Wiki"),
+      pressable: connected !== undefined,
+      kept,
+    }).toStrictEqual({
+      shown: true,
+      pressable: false,
+      kept: [{ sources: [], sourcesWanted: ["Acme Wiki"], hr: null }],
+    });
+  });
+});

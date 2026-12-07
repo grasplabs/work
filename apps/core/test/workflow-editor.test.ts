@@ -91,15 +91,12 @@ const storedCheckpoints = async (
   id: string,
   table: "checkpoints" | "blobs" = "checkpoints"
 ): Promise<number> =>
-  await runInDurableObject(
-    draftWatch(env, { kind: "workflow", id }),
-    (_object, state) => {
-      const [row] = state.storage.sql
-        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
-        .toArray();
-      return row?.n ?? 0;
-    }
-  );
+  await runInDurableObject(draftWatch(env, id), (_object, state) => {
+    const [row] = state.storage.sql
+      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+      .toArray();
+    return row?.n ?? 0;
+  });
 
 /** Publishes workflow `id`'s draft at `revision`, as its builder `by` does. */
 const publishAt = async (by: Identity, id: string, revision: number) =>

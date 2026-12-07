@@ -10,7 +10,7 @@ import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { providersOf } from "../frame/ai-key-banner.tsx";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
-import { signInErrorSearch } from "../sign-in-errors.ts";
+import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
 // headed by its own site header (frame/site-header.tsx). Everyone else goes
@@ -53,17 +53,6 @@ const Shell = () => {
       </GlobalChatProvider>
     </ChatSwitcherProvider>
   );
-};
-
-/**
- * The page to come back to after signing in: its path and search, less
- * `error`, which a refused sign-in adds and the sign-in page shows itself.
- */
-const returnPathOf = (pathname: string, searchStr: string): string => {
-  const search = new URLSearchParams(searchStr);
-  search.delete("error");
-  const rest = search.toString();
-  return rest === "" ? pathname : `${pathname}?${rest}`;
 };
 
 export const Route = createFileRoute("/_shell")({

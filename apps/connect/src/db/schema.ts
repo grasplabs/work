@@ -1066,14 +1066,18 @@ export const callChanges = sqliteTable(
  * permission names, or `''` for the account's own, which a permission on
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
- * first read sets it. Reading is due at `poll_at`; `failures` counts reads
- * that failed in a row, each waiting longer, back to none with each read
- * kept. `failing_told_at` is when the audit log was told the source is
- * failing (`connection.events.failed` or `refused`, at `failedLimit`
- * failures in a row), until the stretch of failing ends: a read kept, or
- * for a sync's source, a page kept that ends a listing or isn't one of
- * its (src/events.ts `toldKept`), so a listing read again from the start
- * up to a page that keeps failing tells it once. `read_at` is when the
+ * first read sets it. Reading is due at `poll_at`, the one time every
+ * read is claimed by. `failures` counts reads that
+ * failed in a row, each waiting longer, back to none with each read kept,
+ * but a sync's page other than its changes once they reached
+ * `failedLimit` (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
+ * found nothing new, each waiting longer. `failing_told_at` is when the
+ * audit log was told the source is failing (`connection.events.failed` or
+ * `refused`: at `failedLimit` failures in a row, or for a sync's source at
+ * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
+ * for a sync's source, a page of its changes kept (src/events.ts
+ * `toldKept`), or the connection signed in to again.
+ * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
@@ -1095,6 +1099,7 @@ export const eventSources = sqliteTable(
     cursor: text(),
     pollAt: timestamp("poll_at").notNull(),
     failures: integer().notNull().default(0),
+    quiet: integer().notNull().default(0),
     readAt: timestamp("read_at"),
     lostAt: timestamp("lost_at"),
     createdAt: timestamp("created_at").notNull(),

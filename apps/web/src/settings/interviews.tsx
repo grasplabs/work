@@ -38,10 +38,9 @@ import { useState } from "react";
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { todayIndex } from "../onboarding/campaign/campaign-words.ts";
 import { InterviewLinks } from "./interview-links.tsx";
 import type { LinksFilter } from "./interview-links.tsx";
-import { linkRows, needsAdmin } from "./interview-rows.ts";
+import { linkRows, needsAdmin, todayIndex } from "./interview-rows.ts";
 import type { LinkRow } from "./interview-rows.ts";
 import { InterviewTeams } from "./interview-teams.tsx";
 import { useFigureNames } from "./interviews-loading.tsx";
@@ -57,9 +56,8 @@ import { SettingsGroup } from "./section.tsx";
 // and the plan's facts. Everything here is what core already tells the
 // admin (`onboarding.campaign`, `links` and `view`): numbers per team by
 // core's own rules, never what anyone said. A person is named only where core names them: a team's lead, a
-// link that is out, a mail that failed. The campaign page
-// (`/setup?step=listening`) draws the same campaign as a week; this is
-// the place to read it and act on it.
+// link that is out, a mail that failed. This is the place to read the
+// interviews and act on them.
 
 /** Where the line of what needs the admin jumps to: each table's place on the page. */
 const teamsPlace = "interview-teams";
@@ -149,18 +147,17 @@ const dayStat = (
   };
 };
 
-/** The interviews at a glance: who talked, the days, and how near Grasp's go is. */
+/** The interviews at a glance: who talked, and the days. */
 const Glance = ({ campaign }: { campaign: Campaign }) => {
   const { t } = useLingui();
   const names = useFigureNames();
-  const { talked, asked, leadsTalked, leads, known, threshold, days } =
-    campaign;
+  const { talked, asked, leadsTalked, leads, days } = campaign;
   const waiting = Math.max(asked - talked, 0);
   const leadsWaiting = Math.max(leads - leadsTalked, 0);
   const start = formatDay(campaign.start);
   const close = formatDay(campaign.closes);
   return (
-    <StatGroup aria-label={t`The interviews at a glance`} columns={2}>
+    <StatGroup aria-label={t`The interviews at a glance`} columns={3}>
       <Stat
         change={
           // The numbers stand as of the start of today: 0 of 0 is nobody counted yet, not done.
@@ -208,24 +205,6 @@ const Glance = ({ campaign }: { campaign: Campaign }) => {
           closed: t`Closed ${close}`,
           dayOf: (day) => t`${day} of ${days}`,
         })}
-      />
-      <Stat
-        change={
-          campaign.ready
-            ? t`Enough for Grasp’s go`
-            : t`Grasp opens from ${threshold}%`
-        }
-        chart={
-          <Progress
-            aria-label={names.known}
-            size="sm"
-            value={known}
-            variant={campaign.ready ? "success" : "default"}
-          />
-        }
-        label={names.known}
-        value={t`${known}%`}
-        variant={campaign.ready ? "success" : "default"}
       />
     </StatGroup>
   );
@@ -379,10 +358,7 @@ const PerDay = ({ campaign }: { campaign: Campaign }) => {
   );
 };
 
-/**
- * The talks per day and the plan's facts, quieter than the tables, and
- * the way to the campaign page, the week as a drawing.
- */
+/** The talks per day and the plan's facts, quieter than the tables. */
 const Activity = ({
   campaign,
   view,
@@ -402,13 +378,6 @@ const Activity = ({
   }
   return (
     <SettingsGroup
-      actions={
-        <Button asChild size="sm" variant="outline">
-          <Link search={{ step: "listening" }} to="/setup">
-            {t`Open the campaign page`}
-          </Link>
-        </Button>
-      }
       description={t`Interviews finished on each day, in the teams whose numbers show.`}
       title={t`Activity`}
     >
