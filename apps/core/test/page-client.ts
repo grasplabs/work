@@ -365,6 +365,7 @@ export const until = async (done: () => boolean): Promise<void> => {
  */
 export const countingTransport = (transport: ClientTransport) => {
   let follows = 0;
+  let losses = 0;
   let gate: Promise<unknown> | undefined;
   return {
     transport: {
@@ -373,12 +374,21 @@ export const countingTransport = (transport: ClientTransport) => {
         await gate;
         return answer;
       },
-      watch: async (...args: Parameters<ClientTransport["watch"]>) => {
+      watch: async (
+        request: Parameters<ClientTransport["watch"]>[0],
+        onSnapshot: Parameters<ClientTransport["watch"]>[1],
+        onLost: Parameters<ClientTransport["watch"]>[2]
+      ) => {
         follows += 1;
-        return await transport.watch(...args);
+        return await transport.watch(request, onSnapshot, () => {
+          losses += 1;
+          onLost();
+        });
       },
     } satisfies ClientTransport,
     follows: () => follows,
+    /** How often a follow was lost: as the page heard it. */
+    losses: () => losses,
     /** Holds every answer until the function it answers is called. */
     hold: () => {
       const { promise, resolve } = Promise.withResolvers<null>();

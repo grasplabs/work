@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
@@ -116,24 +116,33 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
     const unknownKind = bodyOf({ kind: "delete" });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
+      const [
+        adminKickoffSignature,
+        otherCompanySignature,
+        staleSignature,
+        unknownKindSignature,
+        makeSignature,
+      ] = await Promise.all([
+        signatureOf(make, adminCallSecret(), adminKickoffPurpose),
+        signatureOf(make, "another-client-auth-secret"),
+        signatureOf(stale),
+        signatureOf(unknownKind),
+        signatureOf(make),
+      ]);
       const responses = await Promise.all([
         send(make),
         send(make, { signature: "0".repeat(64) }),
         // The admin's key for the kickoff opens nothing here.
         send(make, {
-          signature: await signatureOf(
-            make,
-            adminCallSecret(),
-            adminKickoffPurpose
-          ),
+          signature: adminKickoffSignature,
         }),
         // Signed for another company: its own auth secret.
         send(make, {
-          signature: await signatureOf(make, "another-client-auth-secret"),
+          signature: otherCompanySignature,
         }),
-        send(stale, { signature: await signatureOf(stale) }),
-        send(unknownKind, { signature: await signatureOf(unknownKind) }),
-        send(make, { signature: await signatureOf(make), method: "GET" }),
+        send(stale, { signature: staleSignature }),
+        send(unknownKind, { signature: unknownKindSignature }),
+        send(make, { signature: makeSignature, method: "GET" }),
       ]);
       statuses.push(...responses.map(({ status }) => status));
       await Promise.all(responses.map(async (each) => await each.text()));

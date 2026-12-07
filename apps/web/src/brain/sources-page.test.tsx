@@ -892,6 +892,33 @@ const learnedSection = (): string | undefined =>
         ?.textContent === "What the Brain learned from this version"
   )?.textContent;
 
+// The dialog closes once a file is uploaded, and its picker starts
+// afresh when it opens again: each choice finds it anew.
+const choose = async (name: string) => {
+  await openUpload();
+  await pick(uploadPicker(), new File(["WEBVTT"], name, { type: "text/vtt" }));
+};
+
+const submit = async () => {
+  await uploadPressed();
+};
+
+const pressMore = async () => {
+  const more = [
+    ...document.querySelectorAll<HTMLButtonElement>("section button"),
+  ].find(
+    (each) =>
+      each.textContent === "Show more" &&
+      each.closest("[data-slot=side-panel]") !== null
+  );
+  await act(async () => {
+    more?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  return more !== undefined;
+};
+
 describe(SourcesPage, () => {
   beforeEach(() => {
     // Core's route of the person's own export, at the page's foot
@@ -1393,18 +1420,6 @@ describe(SourcesPage, () => {
         message: "Core's own words",
       },
     });
-    // The dialog closes once a file is uploaded, and its picker starts
-    // afresh when it opens again: each choice finds it anew.
-    const choose = async (name: string) => {
-      await openUpload();
-      await pick(
-        uploadPicker(),
-        new File(["WEBVTT"], name, { type: "text/vtt" })
-      );
-    };
-    const submit = async () => {
-      await uploadPressed();
-    };
     await choose("long.vtt");
     await submit();
     const whileHeld =
@@ -1848,21 +1863,6 @@ describe(SourcesPage, () => {
         },
       });
       await press("Handbook");
-      const pressMore = async () => {
-        const more = [
-          ...document.querySelectorAll<HTMLButtonElement>("section button"),
-        ].find(
-          (each) =>
-            each.textContent === "Show more" &&
-            each.closest("[data-slot=side-panel]") !== null
-        );
-        await act(async () => {
-          more?.click();
-          await Promise.resolve();
-        });
-        await settle();
-        return more !== undefined;
-      };
       const offered = await pressMore();
 
       expect({

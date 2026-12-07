@@ -33,7 +33,7 @@ import {
   platformTranscription,
 } from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says
@@ -614,7 +614,7 @@ class Relay {
       this.#end("expired", transcriptionErrors.create("transcription.expired"));
       return;
     }
-    let why: CodedError | undefined = undefined;
+    let why: CodedError | undefined;
     try {
       why = await hearer.still();
     } catch {

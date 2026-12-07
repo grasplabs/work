@@ -15,7 +15,7 @@ import {
 } from "vite-plus/test";
 
 import { mondayOf } from "../src/onboarding/rules.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";

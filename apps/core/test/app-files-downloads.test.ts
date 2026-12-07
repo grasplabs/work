@@ -410,9 +410,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
         sha256: await sha256(mine),
       })
     );
+    const [mineSha256, theirsSha256] = await Promise.all([
+      sha256(mine),
+      sha256(theirs),
+    ]);
     await Promise.all([
-      raw.put(file, 0, mine, await sha256(mine)),
-      raw.put(file, 0, theirs, await sha256(theirs)),
+      raw.put(file, 0, mine, mineSha256),
+      raw.put(file, 0, theirs, theirsSha256),
     ]);
     await expect(answerOf(await raw.status(file))).resolves.toMatchObject({
       received: [0],
@@ -995,9 +999,10 @@ describe("an App's files", { timeout: 120_000 }, () => {
     // The second has reached the store, where it waits for the first.
     await scheduler.wait(250);
     letThrough(null);
+    const [firstFinished, secondFinished] = await Promise.all([first, second]);
     const answers = await Promise.all([
-      answerOf(await first),
-      answerOf(await second),
+      answerOf(firstFinished),
+      answerOf(secondFinished),
     ]);
     expect({
       reads: seen.reads,

@@ -1051,24 +1051,29 @@ return { status: line };`);
     });
   });
 
+  const runPastFailure = async (body: string) =>
+    await activated(
+      await waitingRun(sealed),
+      moduleOf(body),
+      activationEngine(new Map())
+    );
+
   it("fails a run whose code ends well past a failure no catch may take with that failure, as its code rethrowing it does, and with a raise only as its build seals it", async () => {
-    const run = async (body: string) =>
-      await activated(
-        await waitingRun(sealed),
-        moduleOf(body),
-        activationEngine(new Map())
-      );
     const failing = failingStep("send");
     expect({
-      swallowed: await run(
+      swallowed: await runPastFailure(
         `try { ${failing}; } catch {} return { status: "done" };`
       ),
-      rethrown: await run(
+      rethrown: await runPastFailure(
         `try { ${failing}; } catch (thrown) { throw thrown; } return { status: "done" };`
       ),
-      raised: await run('throw new AppError("test.stop", "Not its words.");'),
-      notRaised: await run('throw new AppError("test.other", "Not sealed.");'),
-      ended: await run('return { status: "done" };'),
+      raised: await runPastFailure(
+        'throw new AppError("test.stop", "Not its words.");'
+      ),
+      notRaised: await runPastFailure(
+        'throw new AppError("test.other", "Not sealed.");'
+      ),
+      ended: await runPastFailure('return { status: "done" };'),
     }).toStrictEqual({
       swallowed: { failed: "workflow.task_data_invalid" },
       rethrown: { failed: "workflow.task_data_invalid" },

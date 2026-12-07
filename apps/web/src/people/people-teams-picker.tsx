@@ -83,6 +83,16 @@ interface Offer {
   item: CommandItemData;
 }
 
+const offer = (
+  subject: PickedSubject,
+  words: string[],
+  item: Omit<CommandItemData, "value">
+): Offer => ({
+  subject,
+  words,
+  item: { ...item, value: subjectKey(subject) },
+});
+
 /**
  * The button that picks someone, and its list of the people, teams and
  * roles not held yet. `candidates` is null while they're read.
@@ -109,15 +119,6 @@ export const PeopleTeamsPicker = ({
   const [typed, setTyped] = useState("");
   // Told apart from a namesake already held too.
   const apart = usePeopleApart(candidates?.people ?? []);
-  const offer = (
-    subject: PickedSubject,
-    words: string[],
-    item: Omit<CommandItemData, "value">
-  ): Offer => ({
-    subject,
-    words,
-    item: { ...item, value: subjectKey(subject) },
-  });
   const people = (candidates?.people ?? []).map((person) => {
     const hint = apart.hint(person);
     return offer(

@@ -342,6 +342,85 @@ describe("a connector's source, checked in the sandbox", () => {
   });
 });
 
+// As text: the test's own stack would not hold the object.
+const nestedSpec = (depth: number): Uint8Array => {
+  const nested = `${'{"type":"object","properties":{"next":'.repeat(depth)}{"type":"string"}${"}}".repeat(depth)}`;
+  const text = JSON.stringify(
+    dealSpec(
+      { Nested: "nested" },
+      {
+        "/nested/{id}": {
+          get: { parameters: [idParameter], responses: ok("Nested") },
+        },
+      }
+    )
+  ).replace('"Nested":"nested"', `"Nested":${nested}`);
+  return new TextEncoder().encode(text);
+};
+
+// One schema of 100 fields, each named by 40 of `letter`, answered by
+// 100 operations: about 800,000 characters of source either way, and
+// with "€" (three bytes in UTF-8) about 1.6 MB.
+const specOf = (letter: string): Uint8Array => {
+  const properties = Object.fromEntries(
+    Array.from({ length: 100 }, (_, at) => [
+      `${letter.repeat(40)}${at}`,
+      { type: "string" },
+    ])
+  );
+  const paths = Object.fromEntries(
+    Array.from({ length: 100 }, (_, at) => [
+      `/things${at}/{id}`,
+      {
+        get: {
+          operationId: `getThing${at}`,
+          parameters: [idParameter],
+          responses: ok("Shared"),
+        },
+      },
+    ])
+  );
+  return new TextEncoder().encode(
+    JSON.stringify(dealSpec({ Shared: { type: "object", properties } }, paths))
+  );
+};
+
+const redirecting = (declaresSpec: boolean) => {
+  const given = answered(undefined, (manifest) => {
+    const get = manifest.actions["deals.get"];
+    if (get !== undefined) {
+      get.routes = get.routes.map((route) => ({
+        ...route,
+        redirects: ["*.files.example.test"],
+      }));
+    }
+  });
+  if (!declaresSpec && isRecord(given.declared)) {
+    Reflect.deleteProperty(given.declared, "openapi");
+  }
+  return given;
+};
+
+const one = (name: string) => ({
+  get: { parameters: [idParameter], responses: ok(name) },
+});
+
+const toolsGenerated = async (letter: string) =>
+  await generateConnectorTools(
+    env,
+    whose,
+    specOf(letter),
+    "https://api.example.test/openapi.json"
+  );
+
+const pipedriveFindings = async (
+  declared: { declared: unknown; manifest: unknown },
+  given?: Uint8Array
+): Promise<string[]> => {
+  const diagnostics = await checkConnectorMirror(env, whose, declared, given);
+  return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
+};
+
 describe("a connector's spec, read in the sandbox", () => {
   it("generates Pipedrive's tools from its spec exactly as the repo's script did", async () => {
     const answer = await generateConnectorTools(env, whose, spec, specUrl, {
@@ -497,9 +576,6 @@ describe("a connector's spec, read in the sandbox", () => {
         properties: { left: next, right: next },
       };
     }
-    const one = (name: string) => ({
-      get: { parameters: [idParameter], responses: ok(name) },
-    });
     const document = dealSpec(
       {
         Deal: {
@@ -634,21 +710,6 @@ describe("a connector's spec, read in the sandbox", () => {
   });
 
   it("reads a schema nested five hundred deep that an operation answers, and refuses one two thousand deep as nested too deeply", async () => {
-    // As text: the test's own stack would not hold the object.
-    const nestedSpec = (depth: number): Uint8Array => {
-      const nested = `${'{"type":"object","properties":{"next":'.repeat(depth)}{"type":"string"}${"}}".repeat(depth)}`;
-      const text = JSON.stringify(
-        dealSpec(
-          { Nested: "nested" },
-          {
-            "/nested/{id}": {
-              get: { parameters: [idParameter], responses: ok("Nested") },
-            },
-          }
-        )
-      ).replace('"Nested":"nested"', `"Nested":${nested}`);
-      return new TextEncoder().encode(text);
-    };
     const [shallower, deeper] = await Promise.all(
       [500, 2000].map(
         async (depth) =>
@@ -731,42 +792,10 @@ describe("a connector's spec, read in the sandbox", () => {
   });
 
   it("measures the tools made from a spec in bytes: names of three bytes a character pass the cap that the same names in ASCII don't reach", async () => {
-    // One schema of 100 fields, each named by 40 of `letter`, answered by
-    // 100 operations: about 800,000 characters of source either way, and
-    // with "€" (three bytes in UTF-8) about 1.6 MB.
-    const specOf = (letter: string): Uint8Array => {
-      const properties = Object.fromEntries(
-        Array.from({ length: 100 }, (_, at) => [
-          `${letter.repeat(40)}${at}`,
-          { type: "string" },
-        ])
-      );
-      const paths = Object.fromEntries(
-        Array.from({ length: 100 }, (_, at) => [
-          `/things${at}/{id}`,
-          {
-            get: {
-              operationId: `getThing${at}`,
-              parameters: [idParameter],
-              responses: ok("Shared"),
-            },
-          },
-        ])
-      );
-      return new TextEncoder().encode(
-        JSON.stringify(
-          dealSpec({ Shared: { type: "object", properties } }, paths)
-        )
-      );
-    };
-    const generated = async (letter: string) =>
-      await generateConnectorTools(
-        env,
-        whose,
-        specOf(letter),
-        "https://api.example.test/openapi.json"
-      );
-    const [ascii, euro] = await Promise.all([generated("e"), generated("€")]);
+    const [ascii, euro] = await Promise.all([
+      toolsGenerated("e"),
+      toolsGenerated("€"),
+    ]);
 
     expect({
       ascii: ascii.ok && {
@@ -962,18 +991,6 @@ describe("a connector's spec, read in the sandbox", () => {
       Reflect.deleteProperty(tools, "deals.get");
     });
     const other = new TextEncoder().encode(`${fixtureFile("openapi.yaml")}\n`);
-    const found = async (
-      declared: { declared: unknown; manifest: unknown },
-      given?: Uint8Array
-    ): Promise<string[]> => {
-      const diagnostics = await checkConnectorMirror(
-        env,
-        whose,
-        declared,
-        given
-      );
-      return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
-    };
     const [
       pipedriveFound,
       unlikeFound,
@@ -982,12 +999,12 @@ describe("a connector's spec, read in the sandbox", () => {
       otherFound,
       none,
     ] = await Promise.all([
-      found(answered(), spec),
-      found(unlike, spec),
-      found(renamed, spec),
-      found(hidden, spec),
-      found(answered(), other),
-      found(answered()),
+      pipedriveFindings(answered(), spec),
+      pipedriveFindings(unlike, spec),
+      pipedriveFindings(renamed, spec),
+      pipedriveFindings(hidden, spec),
+      pipedriveFindings(answered(), other),
+      pipedriveFindings(answered()),
     ]);
 
     expect({
@@ -1111,21 +1128,6 @@ describe("a connector's spec, read in the sandbox", () => {
   });
 
   it("refuses a route that follows a redirect where a spec holds the connector, and leaves it to the naming rule without one", async () => {
-    const redirecting = (declaresSpec: boolean) => {
-      const given = answered(undefined, (manifest) => {
-        const get = manifest.actions["deals.get"];
-        if (get !== undefined) {
-          get.routes = get.routes.map((route) => ({
-            ...route,
-            redirects: ["*.files.example.test"],
-          }));
-        }
-      });
-      if (!declaresSpec && isRecord(given.declared)) {
-        Reflect.deleteProperty(given.declared, "openapi");
-      }
-      return given;
-    };
     const [held, unheld] = await Promise.all([
       checkConnectorMirror(env, whose, redirecting(true), spec),
       checkConnectorMirror(env, whose, redirecting(false)),
@@ -1197,10 +1199,11 @@ describe("a connector's spec, read in the sandbox", () => {
       whose,
       spec,
       specUrl
-    ).then(
-      () => "answered",
-      (error: unknown) => error instanceof PlatformBoundError && error.verdict
-    );
+    )
+      .then(() => "answered")
+      .catch(
+        (error: unknown) => error instanceof PlatformBoundError && error.verdict
+      );
 
     expect({
       generated: generated.ok ? "generated" : generated.diagnostics,

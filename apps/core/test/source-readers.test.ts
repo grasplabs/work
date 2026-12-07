@@ -1831,10 +1831,9 @@ describe("readers copied from the source", () => {
           flow.searchParams.get("scope") ?? ""
         ),
         state: flow.searchParams.get("state") ?? "",
-      }).then(
-        () => "connected",
-        () => "refused"
-      );
+      })
+        .then(() => "connected")
+        .catch(() => "refused");
       try {
         await exchangeHeld();
         // Meanwhile she is removed and erased; connect's own part of the
@@ -2450,10 +2449,11 @@ describe("groups copied from the source", () => {
       const group = crypto.randomUUID();
       await inGroups(oid, [group]);
       // Entra's consent names the same object ID, in the same case.
-      const connected = await connectedMicrosoft({ session, oid }).then(
-        () => "connected",
-        (error: unknown) => (error instanceof Error ? error.message : "refused")
-      );
+      const connected = await connectedMicrosoft({ session, oid })
+        .then(() => "connected")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : "refused"
+        );
       await groupsRead(await connectionTo(oid));
       const markers = { listed: uniqueWord(), grouped: uniqueWord() };
       // Graph's permissions name a user by their object ID in lower case.

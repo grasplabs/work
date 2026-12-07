@@ -1,7 +1,11 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { pageLimits } from "@grasp-os/shared/pages";
+import {
+  appFunctionPath,
+  pageLimits,
+  pagePersonHeader,
+} from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -21,6 +25,7 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { eventsWaiting } from "./outside-fed.ts";
 import {
   appModulesOf,
   kitAddressesOf,
@@ -29,15 +34,17 @@ import {
   modulePartsOf,
 } from "./page-frames.ts";
 import { calledAs, person as actingAs } from "./sealed-apps.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
   openRpc,
   outcome,
+  routed,
   signedInApi,
   unique,
 } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
-import { definitionOf } from "./workflow-calls.ts";
+import { definitionOf, ended, endOf, started } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
@@ -510,16 +517,113 @@ const gatedNow = async (person: Person, apps: readonly string[]) =>
     })
   );
 
-/** The Apps `events` classify `sensitive` again, by App ID, with what was granted. */
+/**
+ * The Apps `events` classify `sensitive` again, by App ID, with what
+ * widened their reach.
+ */
 const classifiedIn = (events: Awaited<ReturnType<typeof auditedDuring>>) =>
   events
     .filter(({ action }) => action === "app.output.classified")
-    .map(({ target, detail }) => ({
-      app: target?.id ?? "",
-      grantedTo: detail.grantedTo,
-      permission: detail.permission,
-    }))
+    .map(
+      ({
+        target,
+        detail: { output: _output, previous: _previous, ...because },
+      }) => ({
+        app: target?.id ?? "",
+        ...because,
+      })
+    )
     .toSorted((one, other) => one.app.localeCompare(other.app));
+
+/**
+ * The sample's next version, with an action that recalls the Brain,
+ * declaring no permission to: what it read, counted.
+ */
+const recallingFiles = {
+  "server/brain.ts": `import { v } from "@grasp-os/sdk";
+import { action } from "@server/_generated/server";
+
+export const ask = action({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const pack = await ctx.brain.recall({ question: "What does the company do?", budget: { tokens: 500 } });
+    return pack.items.length;
+  },
+});
+
+// The same read, its outcome sent on as progress before the result.
+export const told = action({
+  args: {},
+  returns: v.null(),
+  stream: v.object({ text: v.string() }),
+  handler: async (ctx) => {
+    const pack = await ctx.brain.recall({ question: "What does the company do?", budget: { tokens: 500 } });
+    await ctx.emit({ text: \`recalled \${pack.items.length}\` });
+    return null;
+  },
+});
+`,
+};
+
+/**
+ * Every frame a stream of `app`'s action `name` sends `person` with no
+ * lease of core's, as code core didn't serve posts it: each frame's type,
+ * and its refusal's code if it is one.
+ */
+const streamedUnleased = async (
+  person: Person,
+  app: string,
+  name: string
+): Promise<string[]> => {
+  const response = await routed(`${appFunctionPath}/${app}/stream`, {
+    method: "POST",
+    headers: {
+      origin: clientOrigin,
+      "content-type": "application/json",
+      cookie: person.session,
+      [pagePersonHeader]: person.userId,
+    },
+    body: JSON.stringify({
+      reference: { name, kind: "action" },
+      args: {},
+      idempotencyKey: `stream-${unique()}`,
+    }),
+  });
+  if (!response.ok) {
+    const { error } = z
+      .object({ error: z.object({ code: z.string() }) })
+      .parse(await response.json());
+    return [`refused ${error.code}`];
+  }
+  const text = await response.text();
+  return text
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const frame = z
+        .looseObject({
+          type: z.string(),
+          error: z.object({ code: z.string() }).optional(),
+        })
+        .parse(JSON.parse(line));
+      return frame.error === undefined
+        ? frame.type
+        : `${frame.type} ${frame.error.code}`;
+    });
+};
+
+/** A workflow's recall of the Brain by the Brain's own alias. */
+const recallStep = {
+  id: "recalled",
+  type: "call",
+  brain: "brain",
+  action: "recall",
+  args: {
+    question: "What does the company do?",
+    budget: { tokens: 500 },
+  },
+};
 
 /** Runs `run` with the clock stopped, which `advance` moves on. */
 const atStoppedClock = async <T>(
@@ -1481,6 +1585,126 @@ describe("page delivery", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       gated: [["sensitive", "page.unreviewed"]],
       classified: [{ app, grantedTo: trigger.id, permission }],
+    });
+  });
+
+  it("makes ordinary data sensitive again once a version published since first reads the Brain by default, and hands that read to no code core didn't serve", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    await classifyAs(admin, app, "ordinary");
+    // No admin sees this version: an App reads the Brain by default
+    // unless it declares a permission to.
+    await release(builder, app, recallingFiles);
+
+    let asked = "";
+    const events = await auditedDuring(async () => {
+      // The first read, by code core didn't serve, with a member's session.
+      asked = await outcome(called(builder, app, { contractId: "brain.ask" }));
+    });
+
+    expect({
+      asked,
+      gated: await gatedNow(builder, [app]),
+      classified: classifiedIn(events),
+    }).toStrictEqual({
+      asked: "page.unreviewed",
+      gated: [["sensitive", "page.unreviewed"]],
+      classified: [{ app, brainReadByDefault: app }],
+    });
+  });
+
+  it("sends code core didn't serve no progress of a stream whose first read of the Brain by default makes its App's data sensitive again", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    await classifyAs(admin, app, "ordinary");
+    await release(builder, app, recallingFiles);
+
+    const frames = await streamedUnleased(builder, app, "brain.told");
+
+    expect({
+      frames,
+      gated: await gatedNow(builder, [app]),
+    }).toStrictEqual({
+      frames: ["refused page.unreviewed"],
+      gated: [["sensitive", "page.unreviewed"]],
+    });
+  });
+
+  it("makes ordinary data sensitive again for each App starting a workflow once the workflow first reads the Brain by default, and for no App apart", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const by = await builder.api.whoami();
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `recall-${unique()}`
+    );
+    // Declaring no permission, it recalls the Brain by the Brain's alias.
+    await publishDefinition(
+      env,
+      by,
+      workflow.id,
+      definitionOf({ steps: [recallStep] })
+    );
+    const [starter, apart] = [
+      await sampleApp(builder),
+      await sampleApp(builder),
+    ];
+    await onWorkflow(builder, starter, workflow.id, ["start"]);
+    await onWorkflow(builder, apart, await workflowOf(builder), ["start"]);
+    await Promise.all(
+      [starter, apart].map(async (app) => {
+        await classifyAs(admin, app, "ordinary");
+      })
+    );
+
+    let ran: unknown;
+    const events = await auditedDuring(async () => {
+      ran = endOf(await ended(by, workflow.id, await started(by, workflow.id)));
+    });
+
+    expect({
+      ran,
+      gated: await gatedNow(builder, [starter, apart]),
+      classified: classifiedIn(events),
+    }).toStrictEqual({
+      ran: { status: "completed", output: { status: "done" } },
+      gated: [
+        ["sensitive", "page.unreviewed"],
+        ["ordinary", "ok"],
+      ],
+      classified: [{ app: starter, brainReadByDefault: workflow.id }],
+    });
+  });
+
+  it("makes ordinary data sensitive again for each App following a workflow once an admin approves it events from outside", async () => {
+    // An admin's workflow, whose runs wait for a webhook source's events,
+    // not yet approved, and an App of theirs that follows its runs.
+    const admin = await personApi("admin");
+    const { workflow, approval: approving } = await eventsWaiting(
+      await admin.api.whoami(),
+      "source"
+    );
+    const app = await sampleApp(admin);
+    await onWorkflow(admin, app, workflow, ["read"]);
+    await classifyAs(admin, app, "ordinary");
+
+    let approval = "";
+    const events = await auditedDuring(async () => {
+      ({ id: approval } = await admin.api.workflowResources.approveBinding(
+        workflow,
+        approving
+      ));
+    });
+
+    expect({
+      gated: await gatedNow(admin, [app]),
+      classified: classifiedIn(events),
+    }).toStrictEqual({
+      gated: [["sensitive", "page.unreviewed"]],
+      classified: [{ app, approval }],
     });
   });
 

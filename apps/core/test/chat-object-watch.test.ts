@@ -884,6 +884,11 @@ describe("a chat followed on its own object, while it reads", () => {
       await vi.waitFor(() => {
         expect(second.frames.length).toBeGreaterThan(0);
       }, carried);
+      // The object wakes, not knowing either, with the Brain away: each is
+      // sent every result withheld, as it can't be checked. Its socket set
+      // behind once it was put away: a flush the follows had still due
+      // would otherwise send it the rest, and keep it at the last again.
+      await evictDurableObject(reopened);
       await runInDurableObject(reopened, (_instance, state) => {
         const [, socket] = state.getWebSockets();
         const kept = z
@@ -894,9 +899,6 @@ describe("a chat followed on its own object, while it reads", () => {
           state: { ...kept.state, after: behind },
         });
       });
-      // The object wakes, not knowing either, with the Brain away: each is
-      // sent every result withheld, as it can't be checked.
-      await evictDurableObject(reopened);
       const brain = { away: true };
       const restore = await setObjectEnv(reopened, {
         BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {

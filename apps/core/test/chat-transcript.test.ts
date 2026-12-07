@@ -720,30 +720,30 @@ const asleep = async (object: ReturnType<typeof chatSession>) => {
   }
 };
 
+/** What each read of a chat of `turns` turns reads, each as its object wakes. */
+const readsOf = async (turns: number) => {
+  const { userId, object, ids } = await storedChat(turns);
+  const older = ids[6] ?? 0;
+  const reads = {
+    newest: async (instance: ChatSession) =>
+      await instance.history(userId, Number.MAX_SAFE_INTEGER),
+    older: async (instance: ChatSession) =>
+      await instance.history(userId, older),
+    snippet: async (instance: ChatSession) =>
+      await instance.saidAround(older, "report"),
+  };
+  const read: Record<string, { rows: number; opened: boolean }> = {};
+  for (const [name, each] of Object.entries(reads)) {
+    // oxlint-disable-next-line no-await-in-loop -- one read at a time, each on an object just woken
+    await asleep(object);
+    // oxlint-disable-next-line no-await-in-loop -- one read at a time, each on an object just woken
+    read[name] = await piRowsOf(object, each);
+  }
+  return read;
+};
+
 describe("a chat's transcript read on an object just woken", () => {
   it("reads as many rows of pi's log for a page, the newest or an older one, and a search snippet of a long chat as of a shorter one, and never opens pi to read them", async () => {
-    /** What each read of a chat of `turns` turns reads, each as its object wakes. */
-    const readsOf = async (turns: number) => {
-      const { userId, object, ids } = await storedChat(turns);
-      const older = ids[6] ?? 0;
-      const reads = {
-        newest: async (instance: ChatSession) =>
-          await instance.history(userId, Number.MAX_SAFE_INTEGER),
-        older: async (instance: ChatSession) =>
-          await instance.history(userId, older),
-        snippet: async (instance: ChatSession) =>
-          await instance.saidAround(older, "report"),
-      };
-      const read: Record<string, { rows: number; opened: boolean }> = {};
-      for (const [name, each] of Object.entries(reads)) {
-        // oxlint-disable-next-line no-await-in-loop -- one read at a time, each on an object just woken
-        await asleep(object);
-        // oxlint-disable-next-line no-await-in-loop -- one read at a time, each on an object just woken
-        read[name] = await piRowsOf(object, each);
-      }
-      return read;
-    };
-
     // Long enough for a whole newest page, and four times as long.
     const [shorter, longer] = [await readsOf(100), await readsOf(400)];
     expect({

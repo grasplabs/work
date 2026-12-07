@@ -760,24 +760,25 @@ describe("the Microsoft 365 connector's Excel tools", () => {
     );
   });
 
+  /** A table of `rows` rows of `width` cells, each `cell`. */
+  const put = (
+    name: string,
+    rows: number,
+    width: number,
+    cell: (row: number, column: number) => string | number | boolean
+  ) => {
+    graph.putTable(
+      register,
+      name,
+      Array.from({ length: width }, (_, column) => `C${column}`),
+      Array.from({ length: rows }, (_, row) =>
+        Array.from({ length: width }, (_cell, column) => cell(row, column))
+      )
+    );
+  };
+
   it("read a table of as many as a hundred thousand cells, whatever they hold, and refuse a larger or wider one as too large, whatever the page", async () => {
     const connection = await connected();
-    /** A table of `rows` rows of `width` cells, each `cell`. */
-    const put = (
-      name: string,
-      rows: number,
-      width: number,
-      cell: (row: number, column: number) => string | number | boolean
-    ) => {
-      graph.putTable(
-        register,
-        name,
-        Array.from({ length: width }, (_, column) => `C${column}`),
-        Array.from({ length: rows }, (_, row) =>
-          Array.from({ length: width }, (_cell, column) => cell(row, column))
-        )
-      );
-    };
     // The most cells a read takes, each of the kind the answer's check
     // takes longest over: a yes or no, tried as text and a number first.
     put("Flags", 500, 200, (row, column) => (row + column) % 2 === 0);

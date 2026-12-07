@@ -290,7 +290,8 @@ describe("a wait for a match", () => {
         attributes: { subject: "job-2" },
         key,
       })
-      .then(() => "accepted", String);
+      .then(() => "accepted")
+      .catch(String);
 
     expect({ first, again }).toStrictEqual({
       first: { accepted: true },

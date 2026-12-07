@@ -66,7 +66,7 @@ import {
 } from "../erased-people.ts";
 import { identityChanged } from "../identity-changes.ts";
 import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
-import { onboardingStore } from "../onboarding/store.ts";
+import { onboardingStore } from "../onboarding/store-stub.ts";
 import { keepSignInAddress } from "../source-readers.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { namedOnListUnmade } from "../staff-list-teams.ts";

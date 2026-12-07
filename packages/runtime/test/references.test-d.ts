@@ -128,12 +128,12 @@ export const otherId = (record: Doc<"notes">): RecordId<never> => record._id;
 
 // A reference holds its name alone: no kind, which its hook says, nor
 // descriptors, which the page's build brings.
-// @ts-expect-error a reference holds no kind
-void api.notes.create.kind;
-// @ts-expect-error nor its arguments
-void api.notes.create.args;
-// @ts-expect-error nor its return
-void api.notes.get.returns;
+// A reference holds no kind.
+expectTypeOf(api.notes.create).not.toHaveProperty("kind");
+// Nor its arguments.
+expectTypeOf(api.notes.create).not.toHaveProperty("args");
+// Nor its return.
+expectTypeOf(api.notes.get).not.toHaveProperty("returns");
 
 // A streaming reference carries its progress type; any other none.
 expectTypeOf<ProgressOf<typeof api.notes.exportAll>>().toEqualTypeOf<{
@@ -191,8 +191,8 @@ void action(api.notes.list, { pagination: {} });
 // Internal references never reach a browser's signatures, nor its api.
 // @ts-expect-error an internal reference isn't public
 void query(internal.notes.count, {});
-// @ts-expect-error the api has no internal function
-void api.notes.count;
+// The api has no internal function.
+expectTypeOf(api.notes).not.toHaveProperty("count");
 
 // The literal permissions.
 expectTypeOf(permissions.files.operations).toEqualTypeOf<
@@ -201,8 +201,8 @@ expectTypeOf(permissions.files.operations).toEqualTypeOf<
 expectTypeOf(permissions.links.origins).toEqualTypeOf<
   readonly ["https://help.example.com"]
 >();
-// @ts-expect-error a permission the App doesn't declare
-void permissions.mail;
+// A permission the App doesn't declare.
+expectTypeOf(permissions).not.toHaveProperty("mail");
 
 // The workflows the App binds, and nothing else (workflow-references.test-d.ts).
 expectTypeOf<keyof typeof workflows>().toEqualTypeOf<
@@ -210,9 +210,8 @@ expectTypeOf<keyof typeof workflows>().toEqualTypeOf<
 >();
 
 // Any reference takes a single answer's and a stream's alike.
-const anyReferences: readonly AnyFunctionReference[] = [
+expectTypeOf([
   api.notes.create,
   api.notes.exportAll,
   internal.notes.count,
-];
-void anyReferences;
+]).toExtend<readonly AnyFunctionReference[]>();

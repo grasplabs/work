@@ -386,6 +386,20 @@
       "when": 1796386326171,
       "tag": "0054_tool_list_protocol_version",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1796619550112,
+      "tag": "0055_event_sources_failing_told_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1796631315300,
+      "tag": "0056_client_connector_versions",
+      "breakpoints": true
     }
   ]
 }

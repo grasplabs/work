@@ -3,6 +3,7 @@ import { defineProject } from "vite-plus";
 
 import { startCompanyNetwork } from "./test/company-network-fake.ts";
 import {
+  testClientConnectorFile,
   testConnectorsFile,
   testUrlConnectorFile,
 } from "./test/global-setup.ts";
@@ -71,9 +72,14 @@ export default defineProject({
       "#connectors": testConnectorsFile,
       // A connector made from a URL, as core builds it (see the setup).
       "#test-url-connector": testUrlConnectorFile,
+      // A connector a client built in Grasp, as core builds it (see the
+      // setup).
+      "#test-client-connector": testClientConnectorFile,
     },
   },
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     // Its tests, in workerd; build.test.ts is Node's (the root's `scripts`).
     include: ["test/**/*.test.ts"],
     // Builds the connectors the tests load, once per run.

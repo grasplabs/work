@@ -24,7 +24,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Event sources and the webhook triggers on them (event-sources.ts,
 // workflows/source-events.ts), from their threat model: a delivery that
@@ -98,7 +98,7 @@ const triggerOn = async (
   const { id, name } = await builder.api.workflowResources.create(
     `hook-${unique()}`
   );
-  await publishOverRpc(builder.api, id, definitionOf());
+  await publishAs(builder, id, definitionOf());
   const trigger = await builder.api.workflowResources.triggers.create({
     kind: "webhook",
     workflowId: id,
@@ -457,6 +457,40 @@ describe("an event source", () => {
     });
   });
 
+  it("takes nothing for a trigger whose workflow was deleted, so it holds no place in the hour and a live trigger on the same type still starts", async () => {
+    const { source, secret, token } = await newSource();
+    // A workflow deleted while its trigger still waits for approval: the
+    // trigger holds nothing, so the workflow goes, and the trigger with it.
+    const gone = await triggerOn(source.id, { grant: false });
+    await gone.builder.api.workflowResources.delete(gone.workflow);
+    const answered: number[] = [];
+    for (let sent = 0; sent < triggeredRunsPerHour; sent += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one delivery after another
+      const response = await send(token, secret, eventOf(`INV-${sent}`));
+      answered.push(response.status);
+    }
+    const live = await triggerOn(source.id);
+
+    const after = await send(token, secret, eventOf("INV-live"));
+    const places = await env.DB.prepare(
+      "SELECT COUNT(*) AS taken FROM trigger_hour_slots WHERE trigger_id = ?"
+    )
+      .bind(gone.trigger.id)
+      .first<{ taken: number }>();
+
+    expect({
+      answered: [...new Set(answered)],
+      after: after.status,
+      places: places?.taken,
+      inputs: await runInputsOf(live.trigger.id),
+    }).toStrictEqual({
+      answered: [202],
+      after: 202,
+      places: 0,
+      inputs: [{ invoice: "INV-live", amount: 120 }],
+    });
+  });
+
   it("starts nothing for a trigger until an admin grants its start, shown with its source and type", async () => {
     const { source, secret, token } = await newSource();
     const { workflow, workflowName, trigger, builder } = await triggerOn(
@@ -648,10 +682,9 @@ describe("an event source", () => {
     const dropped = await send(token, secret, body, {
       id: "msg_cut",
       stream: cut,
-    }).then(
-      (response) => response.status,
-      () => "never answered"
-    );
+    })
+      .then((response) => response.status)
+      .catch(() => "never answered");
     const before = await runInputsOf(trigger.id);
     const retried = await send(token, secret, body, { id: "msg_cut" });
 

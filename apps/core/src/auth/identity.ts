@@ -3,7 +3,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
@@ -48,7 +48,9 @@ export const memberReads = (
           eq(teams.organizationId, organizationId)
         )
       )
-      .orderBy(teams.name),
+      // By name, then id: two teams of one name keep their order from one
+      // reading to the next.
+      .orderBy(asc(teams.name), asc(teams.id)),
   ] as const;
 
 /**

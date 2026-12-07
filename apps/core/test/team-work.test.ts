@@ -1,19 +1,19 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { recallAs, recallPassagesAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { claimsAbout } from "../src/onboarding/team-claims.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
   answeringWith,
-  aloneInTheStore,
+  eachAloneInTheStore,
   onLink,
 } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -419,13 +419,49 @@ const shown = {
 /** What a colleague reads of a team whose work doesn't. */
 const nothing = { claims: [], drawings: 0, page: { claims: [], drawings: 0 } };
 
+const numbersOf = async (ids: Ids) => {
+  const { drawings } = await workOnPage(ids);
+  const [drawing] = drawings;
+  return {
+    volumes: drawing?.volumes,
+    takes: drawing?.takes,
+    wrong: drawing?.wrong,
+    minutes: drawing?.steps[0]?.minutes?.normal,
+  };
+};
+
+const calls = async (tellers: readonly Key[], two: boolean) => {
+  const ids = await toldBy(tellers, { map: mapOf(tellers, two) });
+  const requests = await givenToBrain(ids.team);
+  return requests.length;
+};
+
+const brainReadAs = async (ids: Ids) => {
+  const member = await signedInApi(idp, "user");
+  const brain = await member.api.brain.read();
+  return {
+    source: brain.sources.some(
+      ({ teamIds }) => teamIds?.includes(ids.team) === true
+    ),
+    weeks: brain.interviewWeeks.reduce(
+      (sum, { interviews }) => sum + interviews,
+      0
+    ),
+  };
+};
+
+const judgingReply = (ids: Ids) =>
+  ticketsBy([ids.max], {
+    last: "Retype the answer because Zendesk is useless.",
+  });
+
 describe(
   "a team's work, from the first person who told it",
   { timeout: 120_000 },
   () => {
     // The test gives the brain each team itself, step by step, with a model
     // faked: the store's own alarm, which has none, would try first.
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("shows a team of three's claim and long drawing whole: what it checks is bounded by what it reads, not by a budget", async () => {
       const reader = await colleague();
@@ -500,23 +536,10 @@ describe(
     });
 
     it("shows nothing of a team where everyone kept every line to themselves: no interviews source, no interview weeks, and its intake asks no model", async () => {
-      const read = async (ids: Ids) => {
-        const member = await signedInApi(idp, "user");
-        const brain = await member.api.brain.read();
-        return {
-          source: brain.sources.some(
-            ({ teamIds }) => teamIds?.includes(ids.team) === true
-          ),
-          weeks: brain.interviewWeeks.reduce(
-            (sum, { interviews }) => sum + interviews,
-            0
-          ),
-        };
-      };
       const tellers: Key[] = ["max", "mia", "mo", "noor", "pim"];
       const ids = await team(["lea", ...tellers], addressOf);
       await mapped(ids);
-      const before = await read(ids);
+      const before = await brainReadAs(ids);
       // Five agree in the same week, each line only counted anonymously.
       for (const key of tellers) {
         // oxlint-disable-next-line no-await-in-loop -- one interview after another
@@ -524,7 +547,10 @@ describe(
       }
       await drawAll(ticketsBy(tellers.map((key) => ids[key])));
       const requests = await givenToBrain(ids.team);
-      expect({ asked: requests.length, ...(await read(ids)) }).toStrictEqual({
+      expect({
+        asked: requests.length,
+        ...(await brainReadAs(ids)),
+      }).toStrictEqual({
         asked: 0,
         source: false,
         weeks: before.weeks,
@@ -545,11 +571,6 @@ describe(
         "dirk",
         "eva",
       ];
-      const calls = async (tellers: readonly Key[], two: boolean) => {
-        const ids = await toldBy(tellers, { map: mapOf(tellers, two) });
-        const requests = await givenToBrain(ids.team);
-        return requests.length;
-      };
       // Per intake: the claims put together, backed and judged; and per
       // piece of work, its parts backed and judged.
       expect({
@@ -724,16 +745,6 @@ describe(
     });
 
     it("gives its numbers as medians of whoever gave one, a count of the whole team's first, else the middle of those people gave of their own work, as their own", async () => {
-      const numbersOf = async (ids: Ids) => {
-        const { drawings } = await workOnPage(ids);
-        const [drawing] = drawings;
-        return {
-          volumes: drawing?.volumes,
-          takes: drawing?.takes,
-          wrong: drawing?.wrong,
-          minutes: drawing?.steps[0]?.minutes?.normal,
-        };
-      };
       const own = await toldBy(["max", "mia"]);
       await givenToBrain(own.team);
       const ownNumbers = await numbersOf(own);
@@ -820,12 +831,11 @@ describe(
         ...sharedLines(key),
         fact(`${key[0]}3`, "system", judged),
       ];
-      const reply = (ids: Ids) =>
-        ticketsBy([ids.max], {
-          last: "Retype the answer because Zendesk is useless.",
-        });
       const run = async (describes: Describes) => {
-        const ids = await toldBy(["max"], { linesOf: lines, reply });
+        const ids = await toldBy(["max"], {
+          linesOf: lines,
+          reply: judgingReply,
+        });
         const requests = await givenToBrain(ids.team, {
           claims: [zendeskClaim, judgedClaim],
           describes,

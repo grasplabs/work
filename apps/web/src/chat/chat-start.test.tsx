@@ -439,6 +439,15 @@ const asks = async (question: string): Promise<void> => {
   });
 };
 
+// The box's words, each time all of them anew.
+const write = async (words: string) => {
+  await act(async () => {
+    box().replaceChildren();
+    typeInPrompt(box(), words);
+    await Promise.resolve();
+  });
+};
+
 describe("Chat's page from Make something", () => {
   // The thread's code, which the chat's page a question opens draws: in
   // before any test, as the app loads it ahead, never within a test's time.
@@ -881,14 +890,6 @@ describe("Chat's page from Make something", () => {
     const { keys } = await shown(undefined, undefined, {
       creates: [droppedUnder(), droppedUnder()],
     });
-    // The box's words, each time all of them anew.
-    const write = async (words: string) => {
-      await act(async () => {
-        box().replaceChildren();
-        typeInPrompt(box(), words);
-        await Promise.resolve();
-      });
-    };
     const ask = async (words: string) => {
       await write(words);
       await act(async () => {

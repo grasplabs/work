@@ -185,6 +185,15 @@ const buildWith = async (fixtures: Fixtures): Promise<void> => {
 
 const refusal = "replayed doesn't replay its recorded vendor answers:\n";
 
+const captured = (url: string, answer: unknown): Captured => ({
+  method: "GET",
+  url: `${api}${url}`,
+  body: "",
+  status: 200,
+  headers: { "content-type": "application/json" },
+  answer: JSON.stringify(answer),
+});
+
 describe(
   "connect's build, replaying a connector's recorded vendor answers",
   { timeout: 60_000 },
@@ -231,14 +240,6 @@ describe(
 
     it("replays what a recording keeps, its personal values replaced", async () => {
       const ada = "ada@acme.test";
-      const captured = (url: string, answer: unknown): Captured => ({
-        method: "GET",
-        url: `${api}${url}`,
-        body: "",
-        status: 200,
-        headers: { "content-type": "application/json" },
-        answer: JSON.stringify(answer),
-      });
       const { fixtures: kept } = recordedFixtures(
         {
           cases: [
@@ -488,28 +489,47 @@ describe(
   () => {
     afterAll(removeFolders);
 
-    it("refuses one named, signing in or reached as only a connector made from a URL is", async () => {
+    it("refuses one named, signing in or reached as only a connector made from a URL or built by a client is", async () => {
       const url = '"https://mcp.tracker.test/mcp"';
       const urlOnly =
-        "is named or signs in as only a connector made from a URL does";
-      const [dcr, idNamed, client, inside] = await Promise.allSettled([
-        buildServed(served("tracker", `{ url: ${url}, registration: "dcr" }`)),
-        buildServed(
-          served(
-            `mcp_${"a".repeat(32)}`,
-            `{ url: ${url}, registration: "dcr" }`
-          )
-        ),
-        buildServed(
-          served("tracker", `{ url: ${url}, registration: "client" }`)
-        ),
-        buildServed(
-          served(
-            "tracker",
-            '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
-          )
-        ),
-      ]);
+        "is named or signs in as only a connector made from a URL or built by a client does";
+      const [dcr, idNamed, client, inside, clientNamed] =
+        await Promise.allSettled([
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "dcr" }`)
+          ),
+          buildServed(
+            served(
+              `mcp_${"a".repeat(32)}`,
+              `{ url: ${url}, registration: "dcr" }`
+            )
+          ),
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "client" }`)
+          ),
+          buildServed(
+            served(
+              "tracker",
+              '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
+            )
+          ),
+          // A client's connector serves no MCP server: one of its own, named
+          // by a client connector's ID.
+          buildServed(`import { auth, defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "cc_${"a".repeat(32)}",
+  title: "Tracker",
+  hosts: ["api.tracker.test"],
+  auth: auth.apiKey({
+    hosts: ["api.tracker.test"],
+    header: "x-api-key",
+    account: { url: "https://api.tracker.test/me", id: "/id" },
+  }),
+  tools: {},
+});
+`),
+        ]);
       const refusedWith = (result: PromiseSettledResult<void>) =>
         result.status === "rejected" && result.reason instanceof Error
           ? result.reason.message.includes(urlOnly)
@@ -519,11 +539,13 @@ describe(
         idNamed: refusedWith(idNamed),
         client: refusedWith(client),
         inside: refusedWith(inside),
+        clientNamed: refusedWith(clientNamed),
       }).toStrictEqual({
         dcr: "fulfilled",
         idNamed: true,
         client: true,
         inside: true,
+        clientNamed: true,
       });
     });
   }
@@ -998,6 +1020,25 @@ const unloaded =
 const refusedAsUnloaded = (entry: string, built: unknown): boolean =>
   built instanceof Error && built.message.startsWith(`${entry} ${unloaded}`);
 
+// Its isolate answers a declaration changed by `change`, its
+// manifest unchanged: what the mirror rule would read isn't what is
+// served.
+const declaring = (change: string): string =>
+  `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async (request) => {
+    const { id, method } = await request.clone().json();
+    if (method !== ${JSON.stringify(declarationMethod)}) {
+      return await declared.fetch(request);
+    }
+    const { result } = await (await declared.fetch(request)).json();
+    const tool = result.tools["items.get"];
+    ${change}
+    return Response.json({ jsonrpc: "2.0", id, result });
+  },
+};
+`;
+
 describe(
   "connect's build, reading what a connector is without running it with the build's access",
   { timeout: 60_000 },
@@ -1107,24 +1148,6 @@ export default {
     });
 
     it("refuses a declaration that says other routes or shapes than its manifest serves", async () => {
-      // Its isolate answers a declaration changed by `change`, its
-      // manifest unchanged: what the mirror rule would read isn't what is
-      // served.
-      const declaring = (change: string): string =>
-        `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
-export default {
-  fetch: async (request) => {
-    const { id, method } = await request.clone().json();
-    if (method !== ${JSON.stringify(declarationMethod)}) {
-      return await declared.fetch(request);
-    }
-    const { result } = await (await declared.fetch(request)).json();
-    const tool = result.tools["items.get"];
-    ${change}
-    return Response.json({ jsonrpc: "2.0", id, result });
-  },
-};
-`;
       const [routes, shapes, named] = await Promise.all([
         builtAlone(declaring('tool.routes = ["GET /others/{id}"];')),
         builtAlone(declaring("tool.returns = tool.args.id;")),
@@ -1213,8 +1236,12 @@ export default {
         buildConnectors(
           [declaredEntry],
           path.join(path.dirname(declaredEntry), "connectors.js")
-        ).then(() => "built", reason),
-        oldKitConnector(linkedFolder()).then(() => "built", reason),
+        )
+          .then(() => "built")
+          .catch(reason),
+        oldKitConnector(linkedFolder())
+          .then(() => "built")
+          .catch(reason),
       ]);
       expect({
         declared: declared.startsWith(`${declaredEntry} doesn't build:`),
@@ -1242,7 +1269,9 @@ export default {
         writeFileSync(entry, loading("", { top, title: "config.secret" }));
         return await oldKitConnector(entry, {
           kit: { files: [entry], declared: [] },
-        }).then((read) => `built: ${read.manifest.title}`, reason);
+        })
+          .then((read) => `built: ${read.manifest.title}`)
+          .catch(reason);
       };
       const [far, own] = await Promise.all([
         onKit(
@@ -1294,10 +1323,9 @@ export default {
           title: "helper",
         })
       );
-      const read = await oldKitConnector(entry).then(
-        ({ manifest }) => `built: ${manifest.title}`,
-        reason
-      );
+      const read = await oldKitConnector(entry)
+        .then(({ manifest }) => `built: ${manifest.title}`)
+        .catch(reason);
       expect(
         read.includes(
           'imports "zod": a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.'
@@ -1313,7 +1341,9 @@ export default {
       writeFileSync(entry, undeclared(loading("")));
       const read = await oldKitConnector(entry, {
         kit: { files: [entry], declared: [entry] },
-      }).then(() => "built", reason);
+      })
+        .then(() => "built")
+        .catch(reason);
       expect(read).toBe(
         `${entry} doesn't answer what it declares (${declarationMethod}), so its tools can't be held to the mirror rule`
       );

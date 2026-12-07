@@ -83,7 +83,7 @@ const manyIndexes = (
 /** The notes' fields as the pinned schema types them. */
 const notesTypes: FieldTypes = {
   base: (field) =>
-    (({ title: "string", rank: "number", done: "boolean" }) as const)[
+    ({ title: "string", rank: "number", done: "boolean" } as const)[
       field === "rank" || field === "done" ? field : "title"
     ],
   nullable: (field) => field === "rank",

@@ -191,6 +191,9 @@ const choose = async (
   });
 };
 
+const deletes = (): number =>
+  asked.filter((action) => action === "delete").length;
+
 describe("deleting and withdrawing on the interview page", () => {
   afterEach(() => {
     act(() => {
@@ -246,8 +249,6 @@ describe("deleting and withdrawing on the interview page", () => {
 
   it("deletes by two presses for someone who can't hold the button, each asking first", async () => {
     await shown({ deleted: true });
-    const deletes = (): number =>
-      asked.filter((action) => action === "delete").length;
     // A press let go at once: it asks, and deletes nothing.
     await act(async () => {
       buttonNamed("Delete my interview")?.click();

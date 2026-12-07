@@ -2,8 +2,8 @@
  * One sync source's index, in its own object (src/sync-index.ts): what
  * connect last told core of each record, as its id and its hash only,
  * never the record; where each stream reads on from; the page staged and
- * not yet committed; and the deletions core has yet to take. Migrates
- * itself on first use after a release.
+ * not yet committed; the deletions core has yet to take; and the
+ * sources erased here. Migrates itself on first use after a release.
  */
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -79,8 +79,7 @@ export const staged = sqliteTable("staged", {
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
   /**
    * When the lease of the read that staged it ends (connect's events.ts),
-   * so an older read never replaces it; none for a page no read staged
-   * (`nextDeletions`).
+   * so an older read never replaces it.
    */
   leaseEnds: integer("lease_ends"),
 });
@@ -98,4 +97,16 @@ export const stagedRecords = sqliteTable("staged_records", {
 /** Ids a finished listing didn't see, until a page of them is committed. */
 export const tombstones = sqliteTable("tombstones", {
   id: text().primaryKey(),
+});
+
+/**
+ * The event sources (connect's `event_sources` IDs) whose index this was
+ * and that ended, erased (`SyncIndex.erase`): every write of one is
+ * refused from then on, in the write's own transaction, so a read or an
+ * ack of a source that ended changes nothing here, whenever it lands,
+ * while a source picked again at the same place starts from nothing.
+ * Random IDs only, kept for good: they are what refuses a late write.
+ */
+export const erasedSources = sqliteTable("erased_sources", {
+  source: text().primaryKey(),
 });

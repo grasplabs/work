@@ -718,9 +718,9 @@ const field = (label: string): HTMLInputElement | HTMLTextAreaElement => {
       : document.querySelector(`#${CSS.escape(named.htmlFor)}`);
   };
   const found = byLabel();
-  if (
-    !(found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement)
-  ) {
+  if (!(
+    found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
+  )) {
     throw new TypeError(`No field ${label}`);
   }
   return found;
@@ -774,9 +774,9 @@ const answerBox = (): HTMLInputElement | HTMLTextAreaElement => {
   const found = document.querySelector(
     "[data-slot='questionnaire-item']:not([hidden]) input:not([type='radio']), [data-slot='questionnaire-item']:not([hidden]) textarea"
   );
-  if (
-    !(found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement)
-  ) {
+  if (!(
+    found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
+  )) {
     throw new TypeError("No answer box");
   }
   return found;

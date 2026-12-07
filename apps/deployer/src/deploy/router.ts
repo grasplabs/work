@@ -54,7 +54,7 @@ const defaultWindowMs = 120_000;
 const defaultSmokeDelayMs = 5000;
 const defaultAttemptTimeoutMs = 10_000;
 
-/** What core's `/health` answers: the version answering (core's src/entry.ts). */
+/** What core's `/health` answers: the version answering (core's src/routes.ts). */
 const healthSchema = z.object({ ok: z.literal(true), version: z.string() });
 
 /**

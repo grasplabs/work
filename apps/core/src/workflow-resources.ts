@@ -2,7 +2,11 @@ import { generatedWorkflowEntry } from "@grasp-os/compiler";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { FunctionManifest } from "@grasp-os/runtime/host";
-import { actorOf, auditDetailMaxKeys } from "@grasp-os/shared/audit";
+import {
+  actorOf,
+  auditDetailMaxKeys,
+  createAuditEvent,
+} from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   businessProcessSchema,
@@ -27,6 +31,7 @@ import {
 import type {
   CatalogBindingKind,
   WorkflowDefinitionProblem,
+  WorkflowPublishedDiagram,
   WorkflowResource,
   WorkflowResourceVersion,
   WorkflowBinders,
@@ -55,7 +60,6 @@ import {
   asc,
   desc,
   eq,
-  exists,
   inArray,
   isNotNull,
   isNull,
@@ -68,10 +72,17 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  outboxed,
+  outboxedEventWithDetailWhere,
+  outboxedIfChanged,
+  storedEvent,
+} from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   sdkResourceBindings,
+  triggerResources,
   workflowResourceLifecycles,
   workflowResourceMembers,
   workflowResourceProcesses,
@@ -86,6 +97,7 @@ import type { DraftKind } from "./drafts.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
+import { triggersDeleted } from "./triggers-deleted.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
@@ -103,6 +115,7 @@ import {
 import type { CompiledBuild, SealedBuild } from "./workflow-builds.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
+import { workflowDiagram } from "./workflow-diagram.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
@@ -681,27 +694,38 @@ export const listWorkflowResources = async (
   by: Acting
 ): Promise<WorkflowResource[]> => {
   const db = drizzle(env.DB);
-  const shared = db
-    .select({ one: sql`1` })
-    .from(workflowResourceMembers)
-    .where(
-      and(
-        eq(workflowResourceMembers.workflowResourceId, workflowResources.id),
-        rowsOf(workflowResourceMembers, by)
-      )
-    );
-  const rows = await db
+  // An admin's every workflow. Anyone else's: those they own, by owner
+  // (`workflow_resources_owner_idx`), and those shared with them, found
+  // from their own member rows (`workflow_resource_members_member_idx`),
+  // not checked workflow by workflow, so the list reads theirs, never
+  // every workflow. Their role in each is still `rolesIn`'s to decide.
+  const theirs = isAdmin(by.role)
+    ? undefined
+    : or(
+        eq(workflowResources.ownerId, by.userId),
+        inArray(
+          workflowResources.id,
+          db
+            .select({ id: workflowResourceMembers.workflowResourceId })
+            .from(workflowResourceMembers)
+            .where(rowsOf(workflowResourceMembers, by))
+        )
+      );
+  // By name, sorted here rather than by SQLite: an order it could read
+  // from the name index tempts it to walk every workflow in that order
+  // and check each, once it has statistics. A name is lowercase letters,
+  // digits and dashes, unique among live workflows, so this is SQLite's
+  // own order.
+  const found = await db
     .select(liveColumns)
     .from(workflowResources)
-    .where(
-      and(
-        isNull(workflowResources.deletedAt),
-        isAdmin(by.role)
-          ? undefined
-          : or(eq(workflowResources.ownerId, by.userId), exists(shared))
-      )
-    )
-    .orderBy(asc(workflowResources.name));
+    .where(and(isNull(workflowResources.deletedAt), theirs));
+  const rows = found.toSorted((one, other) => {
+    if (one.name === other.name) {
+      return 0;
+    }
+    return one.name < other.name ? -1 : 1;
+  });
   const ids = rows.map(({ id }) => id);
   const [roles, processes, paused] = await Promise.all([
     rolesIn(env, by, rows),
@@ -2087,6 +2111,27 @@ export const workflowDefinition = async (
 };
 
 /**
+ * The live version of workflow `id` drawn, for `by`, who needs only a
+ * role in it: a person it is shared with to use sees the steps of what
+ * runs, on its canvas. Only the diagram leaves, never the definition, which can hold
+ * a sensitive default; the draft stays its builders' (workflow-editor.ts).
+ * Null while nothing is published.
+ */
+export const publishedDiagram = async (
+  env: Env,
+  by: Acting,
+  id: unknown
+): Promise<WorkflowPublishedDiagram | null> => {
+  const workflow = await requireWorkflowRole(env, by, id, "user");
+  const version = workflow.currentVersion;
+  if (version === null) {
+    return null;
+  }
+  const definition = await publishedDefinition(env, workflow.id, version);
+  return { version, diagram: workflowDiagram(definition) };
+};
+
+/**
  * The portable source of version `version` of workflow `id`, for its
  * builders (`workflowDefinition`'s checks): the SDK TypeScript generated
  * from its definition, read back from its sealed
@@ -2368,7 +2413,9 @@ const boundSql = (id: string) => sql`(EXISTS (${pinningTriggersSql(id)})
 /**
  * Deletes workflow `id` in one statement that requires the current version
  * of no other live workflow, no trigger, App binding or live run to hold
- * it: whether it was deleted.
+ * it: whether it was deleted. Its triggers that were left (disabled, or
+ * whose start no admin granted) go with it in the same batch, as a
+ * trigger goes (triggers-deleted.ts), counted in its one audit event.
  */
 const deletedOnce = async (
   env: Env,
@@ -2377,6 +2424,13 @@ const deletedOnce = async (
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const now = new Date();
+  const event = createAuditEvent(entry(by, "workflow.deleted", id), "core");
+  const triggers = triggersDeleted(
+    db,
+    by,
+    and(eq(triggerResources.workflowResourceId, id), storedEvent(event.id)) ??
+      sql`0`
+  );
   const [deleted] = await auditedBatch(env, db, [
     db
       .update(workflowResources)
@@ -2392,7 +2446,18 @@ const deletedOnce = async (
         )
       )
       .returning({ id: workflowResources.id }),
-    outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
+    outboxedEventWithDetailWhere(
+      db,
+      event,
+      {
+        triggers: sql`(SELECT COUNT(*) FROM ${triggerResources}
+          WHERE ${triggerResources.workflowResourceId} = ${id}
+            AND ${triggerResources.deletedAt} IS NULL)`,
+      },
+      sql`changes() > 0`
+    ),
+    triggers.deleted,
+    ...triggers.revoked,
     // Its draft is its object's, erased once this lands (`eraseDraft`).
     // What it kept between its runs (workflow-state.ts): no run of it
     // reads or writes it again.

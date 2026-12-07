@@ -1,11 +1,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { recallPassagesAs } from "../src/brain-next.ts";
 import sharedLinesOnly from "../src/db/onboarding/migrations/0042_team_results_from_shared_lines.sql";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import {
   accountOfPerson,
@@ -30,7 +30,7 @@ import {
   settled,
 } from "./brain-next-interviews-harness.ts";
 import { mockIdpWith } from "./idp.ts";
-import { aloneInTheStore, answering, onLink } from "./interview-link.ts";
+import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
 import {
   agree,
   anonymous,
@@ -80,7 +80,7 @@ const savedRoster = async (
 };
 
 describe("team claims in the new Brain", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("put together a team's claims and drawings from the lines shared with it alone: one only counted anonymously reaches no prompt, claim, drawing, page or recall (GRA-1987)", async () => {
     const ids = await team([...everyone, "sam"], addressOf);

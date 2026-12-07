@@ -405,6 +405,20 @@ const manifestOf = (id: string, commit: string): Buffer =>
 const beyondListing = (requests: string[]): number =>
   requests.filter((request) => !request.startsWith("LIST ")).length;
 
+const firstModelFile = (): { name: string; r2Key: string } => {
+  const [file] = manifest.modelFiles;
+  if (file === undefined) {
+    throw new Error("expected a model file");
+  }
+  return file;
+};
+
+/** The commit a release directory `buildOf` made was built from. */
+const commitOf = (built: string): string =>
+  storedManifest.parse(
+    JSON.parse(readFileSync(path.join(built, "manifest.json"), "utf-8"))
+  ).commit;
+
 describe("publishing a release", () => {
   let dir = "";
   let server: Server | undefined;
@@ -589,14 +603,6 @@ describe("publishing a release", () => {
     expect(bucket.objects.has(published)).toBeFalsy();
   });
 
-  const firstModelFile = (): { name: string; r2Key: string } => {
-    const [file] = manifest.modelFiles;
-    if (file === undefined) {
-      throw new Error("expected a model file");
-    }
-    return file;
-  };
-
   it("publishes nothing when a model file the release names isn't in the bucket", async () => {
     bucket.objects.delete(firstModelFile().r2Key);
     await expect(upload()).rejects.toThrow(
@@ -698,12 +704,6 @@ describe("publishing a release", () => {
     builtDirs.push(built);
     return built;
   };
-
-  /** The commit a release directory `buildOf` made was built from. */
-  const commitOf = (built: string): string =>
-    storedManifest.parse(
-      JSON.parse(readFileSync(path.join(built, "manifest.json"), "utf-8"))
-    ).commit;
 
   /** Publishes as CI does, main's head being `head`: the build's own commit unless said. */
   const publish = async (

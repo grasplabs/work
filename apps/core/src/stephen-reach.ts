@@ -217,13 +217,11 @@ export const setStephenPlace = async (
   requireAdmin(identity);
   const parsedPlace = chatPlatformSchema.safeParse(place);
   const parsedAudience = placeAudienceSchema.safeParse(audience);
-  if (
-    !(
-      parsedPlace.success &&
-      parsedAudience.success &&
-      typeof acts === "boolean"
-    )
-  ) {
+  if (!(
+    parsedPlace.success &&
+    parsedAudience.success &&
+    typeof acts === "boolean"
+  )) {
     throw connectionErrors.create("connection.invalid");
   }
   const stored = storedNarrowing(parsedAudience.data);

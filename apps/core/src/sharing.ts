@@ -6,7 +6,7 @@ import type {
   ShareCandidates,
   SubjectMemberRef,
 } from "@grasp-os/shared/subject-members";
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -30,23 +30,37 @@ export interface MemberColumns {
   memberId: SQLiteColumn;
 }
 
+/**
+ * The most teams `rowsOf` binds one by one. SQLite looks each bound one up
+ * in the member index whatever it knows of the table; a list read from
+ * JSON (`inList`) it guesses at, and once it has statistics it may read
+ * every member row instead. A statement may hold these rows four times
+ * (an App's conditions on both sides of a permission), so ten keeps it
+ * far inside D1's 100 bound values; someone in more teams than that is
+ * rare, and their teams go as one list.
+ */
+const boundTeamsMax = 10;
+
 /** The member rows that are `by`'s: their own, or one of their teams'. */
 export const rowsOf = (
   columns: MemberColumns,
   by: Pick<Identity, "userId" | "teams">
-): SQL =>
-  or(
-    and(eq(columns.memberType, "person"), eq(columns.memberId, by.userId)),
-    by.teams.length === 0
-      ? undefined
-      : and(
-          eq(columns.memberType, "team"),
-          inList(
-            columns.memberId,
-            by.teams.map(({ id }) => id)
+): SQL => {
+  const ids = by.teams.map(({ id }) => id);
+  return (
+    or(
+      and(eq(columns.memberType, "person"), eq(columns.memberId, by.userId)),
+      ids.length === 0
+        ? undefined
+        : and(
+            eq(columns.memberType, "team"),
+            ids.length <= boundTeamsMax
+              ? inArray(columns.memberId, ids)
+              : inList(columns.memberId, ids)
           )
-        )
-  ) ?? sql`0`;
+    ) ?? sql`0`
+  );
+};
 
 /**
  * The member rows that still reach someone: a person in the organization

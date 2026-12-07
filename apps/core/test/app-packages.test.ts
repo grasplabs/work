@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
-import { cacheKeyOf } from "../src/build-cache.ts";
+import { buildCachePrefix, cacheKeyOf } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import { preparePackageTypes } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
@@ -61,6 +61,30 @@ import { startedChat } from "./started-chats.ts";
 // An App's approved npm packages (app-packages-harness.ts tells what
 // holds): imported, type-checked, scanned and revoked. How a build takes
 // of them only what the App's code imports: app-packages-bundling.test.ts.
+
+/** `files` with no package bundle in the build cache (`bundleCached`): each build bundles its graph. */
+const withoutCachedBundles = (files: R2Bucket): R2Bucket =>
+  new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "get" || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return async function get(
+        key: string,
+        ...rest: unknown[]
+      ): Promise<unknown> {
+        if (
+          key.startsWith(buildCachePrefix) &&
+          key.includes("/package-modules/")
+        ) {
+          return null;
+        }
+        const got: unknown = await Reflect.apply(value, target, [key, ...rest]);
+        return got;
+      };
+    },
+  });
 
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
@@ -213,6 +237,9 @@ const shown = double("2");`)
       });
     const switching = {
       ...env,
+      // Its graph bundled anew, not read from the build cache: the build
+      // the approval started in the background bundled the same graph.
+      FILES: withoutCachedBundles(env.FILES),
       LOADER: {
         get: (worker, code) => env.LOADER.get(worker, code),
         load: (code) =>

@@ -1,6 +1,6 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
-import { isAdmin } from "@grasp-os/shared/roles";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
@@ -8,12 +8,16 @@ import type {
   WorkflowActivity,
   WorkflowDraft,
   WorkflowParams,
+  WorkflowPublishedDiagram,
   WorkflowResource,
   WorkflowResourceRun,
   WorkflowResourceVersion,
   WorkflowState,
 } from "@grasp-os/shared/workflow-resources";
-import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
+import type {
+  TriggerKind,
+  WorkflowTrigger,
+} from "@grasp-os/shared/workflow-triggers";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -48,7 +52,7 @@ import {
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
 import { workflowBlock } from "../workflows/overview.ts";
@@ -61,7 +65,7 @@ import { StartIndependentRun } from "../workflows/start-run.tsx";
 import { Traces } from "../workflows/traces.tsx";
 import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
-import { WorkflowFlow } from "../workflows/workflow-flow.tsx";
+import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowHome } from "../workflows/workflow-page.tsx";
 import type { WorkshopRow, WorkshopView } from "../workflows/workflow-page.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
@@ -76,8 +80,10 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 // view under the workflow's crumb. Core decides who sees what: the draft is
 // read only for builders, as it can hold a sensitive default.
 //
-// - Flow, for its builders, who read its draft: the definition drawn
-//   (`workflow-flow.tsx`), filling the page, with Grasp's chat about it
+// - Flow, its steps drawn on a canvas (`workflow-flow.tsx`): for anyone
+//   who doesn't build it, its live version, read only, a button away in
+//   the bar; for its builders, who read its draft, the draft, filling the
+//   page, with Grasp's chat about it
 //   docked beside (chat/chat-subject.ts), which draws it: the Flow follows
 //   the draft as anyone writes it (`workflows/use-workflow-draft.ts`). Once it
 //   is shared, a line under the bar says it has changes only its builders
@@ -118,6 +124,8 @@ const styles = stylex.create({
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
+  // The canvas fills the page's card edge to edge, as the concept canvas does.
+  bleed: { paddingBlockStart: 0, paddingBlockEnd: 0, paddingInline: 0 },
   // The room below the reference's shell gives a page stands outside what
   // scrolls, so the runs stop short of the card's foot.
   runs: {
@@ -226,20 +234,21 @@ const useSetUp = (
 };
 
 /**
- * The view the page shows: the one asked for, but Flow and Runs and tests
- * only for its builders; anyone else, and anyone who asked for none, has
- * its page.
+ * The view the page shows: the one asked for, but Runs and tests only for
+ * its builders; anyone else, and anyone who asked for none, has its page.
  */
 const shownView = (
   asked: WorkflowView | undefined,
   builder: boolean
 ): WorkflowView | undefined =>
-  asked === "settings" || builder ? asked : undefined;
+  asked === "runs" && !builder ? undefined : asked;
 
 /** What the workflow's page read. */
 interface WorkflowPageRead {
   resource: WorkflowResource;
   draft: Loaded<WorkflowDraft> | undefined;
+  /** Its live version drawn, for anyone who doesn't build it. */
+  published: Loaded<WorkflowPublishedDiagram | null> | undefined;
   versions: Loaded<WorkflowResourceVersion[]>;
   params: Loaded<WorkflowParams>;
   /** What it keeps between runs, for its builders and admins only. */
@@ -346,6 +355,17 @@ const WorkflowBar = ({
     <ItemBar
       actions={
         <>
+          {builder || view === "flow" ? null : (
+            <Button asChild size="sm" variant="ghost">
+              <Link
+                params={{ workflow: resource.id }}
+                search={{ view: "flow" }}
+                to="/workflows/$workflow"
+              >
+                {viewNames.flow}
+              </Link>
+            </Button>
+          )}
           {builder || view === "settings" ? null : (
             <Button asChild size="sm" variant="ghost">
               <Link
@@ -484,11 +504,19 @@ const useWorkshop = (
     {
       id: "settings",
       title: viewNames.settings,
-      description: t`Its name, who it's shared with, its parameters and its definition.`,
+      description: t`Its name, who it's shared with and its parameters.`,
       to: { view: "settings", section: "general" },
     },
   ];
 };
+
+/** What starts it: its first trigger that is on, null when none is (by hand), unset while unread. */
+const firstTrigger = (
+  triggers: Loaded<WorkflowTrigger[]> | undefined
+): TriggerKind | null | undefined =>
+  triggers?.state === "ready"
+    ? (triggers.data.find(({ enabled }) => enabled)?.kind ?? null)
+    : undefined;
 
 /** Its draft, once read. */
 const readyOf = (
@@ -505,8 +533,7 @@ const BuilderViews = ({
   view,
   draft,
   latest,
-  onDraft,
-  open,
+  trigger,
   workflow,
   runs,
   activity,
@@ -516,8 +543,8 @@ const BuilderViews = ({
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
   latest: WorkflowDraft | undefined;
-  onDraft: (draft: WorkflowDraft) => void;
-  open: (to: WorkshopView) => void;
+  /** What starts it: its first trigger's kind, null by hand, unset while unread. */
+  trigger: TriggerKind | null | undefined;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   activity: Loaded<WorkflowActivity[]>;
@@ -528,19 +555,13 @@ const BuilderViews = ({
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
       {draft === undefined ? null : (
-        <div {...stylex.props(view === "flow" ? styles.flow : styles.away)}>
+        <div
+          {...stylex.props(
+            view === "flow" ? [styles.flow, styles.bleed] : styles.away
+          )}
+        >
           {draft.state === "ready" ? (
-            <WorkflowFlow
-              draft={latest ?? draft.data}
-              onDefinition={() => {
-                open({ view: "settings", section: "definition" });
-              }}
-              onDraft={onDraft}
-              onTriggers={() => {
-                open({ view: "settings", section: "triggers" });
-              }}
-              workflow={workflow}
-            />
+            <WorkflowFlow draft={latest ?? draft.data} trigger={trigger} />
           ) : (
             <NotLoadedState page={draft} />
           )}
@@ -565,6 +586,22 @@ const BuilderViews = ({
     </>
   );
 };
+
+/** Its Flow for anyone who doesn't build it: its live version, read only. */
+const ReaderFlow = ({
+  published,
+}: {
+  published: Loaded<WorkflowPublishedDiagram | null> | undefined;
+}) =>
+  published === undefined ? null : (
+    <div {...stylex.props(styles.flow, styles.bleed)}>
+      {published.state === "ready" ? (
+        <LiveFlow published={published.data} />
+      ) : (
+        <NotLoadedState page={published} />
+      )}
+    </div>
+  );
 
 const WorkflowResourceView = ({
   back,
@@ -596,11 +633,7 @@ const WorkflowResourceView = ({
     resource.currentVersion === null
   );
   const { draft: shared, reread } = useDraft(built, chat.worked);
-  const { draft: latest, onDraft } = useWorkflowDraft(
-    resource.id,
-    draft,
-    shared?.revision
-  );
+  const latest = useWorkflowDraft(resource.id, draft, shared?.revision);
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
@@ -707,19 +740,19 @@ const WorkflowResourceView = ({
           draft={draft}
           latest={latest}
           names={names}
-          onDraft={onDraft}
-          open={open}
           runs={runs}
+          trigger={firstTrigger(read.triggers)}
           view={view}
           workflow={resource.id}
         />
+      ) : null}
+      {view === "flow" && !builder ? (
+        <ReaderFlow published={read.published} />
       ) : null}
       {view === "settings" ? (
         <WorkflowSettings
           read={{
             ...read,
-            latest,
-            onDraft,
             savedAt: shared?.updatedAt ?? null,
           }}
           section={section}
@@ -794,6 +827,19 @@ const WorkflowResourcePage = () => {
   );
 };
 
+/**
+ * A read the reader's role says they may have, as the page shows it: one
+ * core refused all the same (their role changed since) is a refusal.
+ */
+const refusedIfNone = <T,>(read: Loaded<T | null>): Loaded<T> => {
+  if (read.state !== "ready") {
+    return read;
+  }
+  return read.data === null
+    ? notLoaded(roleErrors.create("role.forbidden"))
+    : { state: "ready", data: read.data };
+};
+
 /** A workflow's mark, where a page says it wasn't found. */
 const WorkflowMark = () => <Icon icon={WorkflowIcon} />;
 
@@ -809,63 +855,37 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       core,
       async (session): Promise<People> => await readWorkflowNames(session)
     );
-    const resourceRead = loadFromCore(
-      core,
-      async (session) => await session.workflowResources.get(workflow)
-    );
-    // Only its builders read its draft, as soon as core says who reads:
-    // beside the page's other reads, not after them.
-    const draftRead = async (): Promise<Loaded<WorkflowDraft> | undefined> => {
-      const read = await resourceRead;
-      return read.state === "ready" && read.data.role === "builder"
-        ? await loadFromCore(
-            core,
-            async (session) => await session.workflowResources.draft(workflow)
-          )
-        : undefined;
-    };
-    // What it keeps between runs: its builders' and the organization's
-    // admins' to read, as its runs' results are.
-    const stateRead = async (): Promise<Loaded<WorkflowState> | undefined> => {
-      const read = await resourceRead;
-      return read.state === "ready" &&
-        (read.data.role === "builder" || isAdmin(identity.role))
-        ? await loadFromCore(
-            core,
-            async (session) => await session.workflowResources.state(workflow)
-          )
-        : undefined;
-    };
-    // What starts it, for whether anything can: only where the reader
-    // manages its triggers, its builders and the organization's admins.
-    // Core lists anyone else their own alone, which says nothing of it.
-    const triggersRead = async (): Promise<
-      Loaded<WorkflowTrigger[]> | undefined
-    > => {
-      const read = await resourceRead;
-      return read.state === "ready" &&
-        (read.data.role === "builder" || isAdmin(identity.role))
-        ? await loadFromCore(
-            core,
-            async (session) =>
-              await session.workflowResources.triggers.list(workflow)
-          )
-        : undefined;
-    };
+    // Every read at once, those of its builders and admins too: core
+    // refuses a draft or kept state to anyone else, which reads as none
+    // (`nullIfRefused`), and the reader's role, which comes with the
+    // workflow, decides below which the page keeps.
     const [
       resource,
-      draft,
+      draftRead,
+      publishedRead,
       versions,
       params,
-      state,
+      stateRead,
       runs,
       askable,
       activity,
-      triggers,
+      triggersRead,
       waiting,
     ] = await Promise.all([
-      resourceRead,
-      draftRead(),
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.get(workflow)
+      ),
+      loadFromCore(
+        core,
+        async (session) =>
+          await nullIfRefused(session.workflowResources.draft(workflow))
+      ),
+      // Its live version drawn, for anyone it is shared with.
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.published(workflow)
+      ),
       loadFromCore(
         core,
         async (session) => await workflowVersions(session, workflow)
@@ -874,7 +894,11 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.params(workflow)
       ),
-      stateRead(),
+      loadFromCore(
+        core,
+        async (session) =>
+          await nullIfRefused(session.workflowResources.state(workflow))
+      ),
       loadFromCore(
         core,
         async (session) => await session.workflowResources.runs(workflow)
@@ -887,25 +911,47 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.activity(workflow)
       ),
-      triggersRead(),
+      loadFromCore(
+        core,
+        async (session) =>
+          await session.workflowResources.triggers.list(workflow)
+      ),
       // The answers its runs wait for that the reader may give.
-      loadFromCore(core, async (session) => await session.decisions.waiting()),
+      loadFromCore(
+        core,
+        async (session) => await session.decisions.waiting(workflow)
+      ),
     ]);
+    const role = resource.state === "ready" ? resource.data.role : undefined;
+    const manages =
+      role !== undefined && (role === "builder" || isAdmin(identity.role));
+    // Its draft, for its builders alone. What it keeps between runs, as
+    // its runs' results, for its builders and the organization's admins.
+    const draft: Loaded<WorkflowDraft> | undefined =
+      role === "builder" ? refusedIfNone(draftRead) : undefined;
+    const state: Loaded<WorkflowState> | undefined = manages
+      ? refusedIfNone(stateRead)
+      : undefined;
+    // What starts it, for whether anything can: only where the reader
+    // manages its triggers. Core lists anyone else their own alone, which
+    // says nothing of it.
+    const triggers: Loaded<WorkflowTrigger[]> | undefined = manages
+      ? triggersRead
+      : undefined;
+    // Its builders see the draft drawn; anyone else, what runs.
+    const published: Loaded<WorkflowPublishedDiagram | null> | undefined =
+      role !== undefined && role !== "builder" ? publishedRead : undefined;
     return {
       resource,
       draft,
+      published,
       versions,
       params,
       state,
       runs,
       askable,
       activity,
-      decisions:
-        waiting.state === "ready"
-          ? waiting.data.filter(
-              ({ workflowResource }) => workflowResource.id === workflow
-            )
-          : [],
+      decisions: waiting.state === "ready" ? waiting.data : [],
       triggers,
       blocked:
         triggers?.state === "ready" ? workflowBlock(triggers.data) : null,

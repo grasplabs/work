@@ -1,7 +1,11 @@
 // What a connector imports besides its own files: the SDK's connector
-// entries, and nothing else (GRA-1374). Apart from the `connector` target
-// (connector.ts) so core can name them for a connector's type check
-// (connector-check.ts) without the bundler.
+// entries, and nothing else (GRA-1374); and what its built module imports
+// as it runs, read without building it. Apart from the `connector` target
+// (connector.ts), so core can name the entries for a connector's type
+// check (connector-check.ts), and connect can check a client's connector
+// before it loads it (connect's src/client-connectors.ts), without the
+// bundler.
+import { parse } from "es-module-lexer/js";
 
 /** What a connector is written with. */
 export const sdkConnector = "@grasp-os/sdk/connector";
@@ -27,3 +31,13 @@ export const quoted = (text: string): string => JSON.stringify(text);
 /** Why `importer`, a connector's file, may not import `source`. */
 export const importRefusalOf = (importer: string, source: string): string =>
   `${quoted(importer)} imports ${quoted(source)}: a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
+
+/**
+ * Whether `code`, a connector's built module, imports a module as it runs:
+ * an import its build left in it, static or an `import()`, of a computed
+ * value too, which no resolver sees. Throws on code the lexer can't read.
+ */
+export const importsAsItRuns = (code: string): boolean => {
+  const [imports] = parse(code);
+  return imports.some(({ type }) => type !== "import-meta");
+};

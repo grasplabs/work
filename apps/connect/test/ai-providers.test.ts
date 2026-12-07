@@ -160,6 +160,26 @@ const mistralKey = "test-platform-mistral-key-0001";
 /** Where a line is said: Mistral's speech endpoint. */
 const speechUrl = "https://api.mistral.ai/v1/audio/speech";
 
+const platformGrant = async (host: string) =>
+  await grantFor({ provider: "openai", host, credential: "platform" });
+
+const mistralGrant = async () =>
+  await grantFor({
+    provider: "mistral",
+    host: "api.mistral.ai",
+    credential: "platform",
+  });
+
+const openAiGrant = async () =>
+  await grantFor({
+    provider: "openai",
+    host: "eu.api.openai.com",
+    credential: "platform",
+  });
+
+const openAiHostGrant = async () =>
+  await grantFor({ provider: "openai", host: "api.openai.com" });
+
 describe("AI providers in connect", () => {
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM ai_provider_keys").run();
@@ -673,8 +693,6 @@ describe("AI providers in connect", () => {
       const testing = connect({
         PLATFORM_AI_USUAL_HOSTS: "openai, anthropic, nonsense",
       });
-      const platformGrant = async (host: string) =>
-        await grantFor({ provider: "openai", host, credential: "platform" });
 
       const outcomes = [
         refusalOf(
@@ -713,23 +731,20 @@ describe("AI providers in connect", () => {
 
     it("sends nothing of Mistral's audio with Grasp's key: no line to say, no voices", async () => {
       const withKey = connect({ MISTRAL_API_KEY: mistralKey });
-      const grant = async () =>
-        await grantFor({
-          provider: "mistral",
-          host: "api.mistral.ai",
-          credential: "platform",
-        });
 
       const outcomes = {
         // No feature says a line with Mistral: its lines are ElevenLabs's.
         speech: refusalOf(
-          await withKey.modelFetch(modelRequest(speechUrl), await grant())
+          await withKey.modelFetch(
+            modelRequest(speechUrl),
+            await mistralGrant()
+          )
         ),
         // Voices could be made or deleted with the key, recordings sent.
         voices: refusalOf(
           await withKey.modelFetch(
             modelRequest("https://api.mistral.ai/v1/audio/voices"),
-            await grant()
+            await mistralGrant()
           )
         ),
       };
@@ -963,35 +978,29 @@ describe("AI providers in connect", () => {
     });
 
     it("sends a recording to write down, and nothing else of OpenAI's audio, its speech included", async () => {
-      const grant = async () =>
-        await grantFor({
-          provider: "openai",
-          host: "eu.api.openai.com",
-          credential: "platform",
-        });
       const outcomes = {
         speech: refusalOf(
           await connect().modelFetch(
             modelRequest("https://eu.api.openai.com/v1/audio/speech"),
-            await grant()
+            await openAiGrant()
           )
         ),
         transcription: refusalOf(
           await connect().modelFetch(
             modelRequest("https://eu.api.openai.com/v1/audio/transcriptions"),
-            await grant()
+            await openAiGrant()
           )
         ),
         translation: refusalOf(
           await connect().modelFetch(
             modelRequest("https://eu.api.openai.com/v1/audio/translations"),
-            await grant()
+            await openAiGrant()
           )
         ),
         voices: refusalOf(
           await connect().modelFetch(
             modelRequest("https://eu.api.openai.com/v1/audio/voice_consents"),
-            await grant()
+            await openAiGrant()
           )
         ),
       };
@@ -1496,14 +1505,15 @@ describe("AI providers in connect", () => {
         { provider: "openai", key: second },
         byAdmin
       );
-      const grant = async () =>
-        await grantFor({ provider: "openai", host: "api.openai.com" });
 
-      await connect().modelFetch(modelRequest(openAiUrl), await grant());
+      await connect().modelFetch(
+        modelRequest(openAiUrl),
+        await openAiHostGrant()
+      );
       const removed = await connect().removeAiProviderKey("openai", byAdmin);
       const after = await connect().modelFetch(
         modelRequest(openAiUrl),
-        await grant()
+        await openAiHostGrant()
       );
 
       expect(sent.map(({ headers }) => headers.authorization)).toStrictEqual([

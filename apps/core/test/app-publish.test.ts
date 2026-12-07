@@ -122,6 +122,26 @@ const audited = async (app: AppId, action: string): Promise<unknown[][]> => {
   return entries.filter(([named]) => named === action);
 };
 
+/**
+ * App `app`, live at version 1, its version 2 built and passed but never
+ * made current: its publish's batch failed as it went live.
+ */
+const builtNotLive = async () => {
+  const { owner, app } = await appWith(helloFiles("one"));
+  await committed(owner, app, helloFiles("two"));
+  await makeLive(env, owner, app, 1);
+  await failure(
+    async () =>
+      await makeLive(
+        { ...env, DB: failingDb(/update "apps"/iu) },
+        owner,
+        app,
+        2
+      )
+  );
+  return { owner, app };
+};
+
 describe("publishing a version", { timeout: 120_000 }, () => {
   it("seals it, runs its tests, marks it published and makes it current, each audited", async () => {
     const { owner, app } = await appWith(
@@ -301,26 +321,6 @@ export const hello = query({
       ],
     });
   });
-
-  /**
-   * App `app`, live at version 1, its version 2 built and passed but never
-   * made current: its publish's batch failed as it went live.
-   */
-  const builtNotLive = async () => {
-    const { owner, app } = await appWith(helloFiles("one"));
-    await committed(owner, app, helloFiles("two"));
-    await makeLive(env, owner, app, 1);
-    await failure(
-      async () =>
-        await makeLive(
-          { ...env, DB: failingDb(/update "apps"/iu) },
-          owner,
-          app,
-          2
-        )
-    );
-    return { owner, app };
-  };
 
   it("refuses a built version whose release changed in storage before it goes live", async () => {
     const { owner, app } = await builtNotLive();

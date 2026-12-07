@@ -27,7 +27,7 @@ import {
   notifications,
   users,
 } from "./db/core/schema.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // What became of the brain's gaps (`brain.askAboutGap`, `answerGap`,
 // `closeGap`): the gap record itself is never written over (brain-records

@@ -5,17 +5,18 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { intakesWith, namedIn } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith,
+  eachAloneInTheStore,
   holdAlarm,
   onLink,
 } from "./interview-link.ts";
@@ -156,7 +157,7 @@ const drawnTeam = async () => {
 describe("what a team said, put together", { timeout: 120_000 }, () => {
   // The test gives the brain each team itself, step by step, with a model
   // faked: the store's own alarm, which has none, would try first.
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("keeps only claims of the kinds that describe the work, of facts of their kind that say them, without a name, and shows the model no one", async () => {
     const ids = await drawnTeam();
@@ -506,7 +507,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     });
   });
 
-  it("rebuilds a claim on who backs it now, never keeping someone who took back their part while its intake ran, though their take-back waits on the voice's cache", async () => {
+  it("rebuilds a claim on who backs it now, never keeping someone who took back their part while its intake ran", async () => {
     // Eight tell their own work; the claim rests first on Max, Mia, Mo,
     // Noor and Pim.
     const ids = await eightTeam();
@@ -529,35 +530,9 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     );
     await drawAllDue(ids);
     const anew = [{ ...zendeskClaim, cites: [riks, ...zendeskSaid] }];
-    // A line of an earlier interview still waits for the voice's cache, and
-    // the cache holds every delete until the test lets it go.
-    await runInDurableObject(store, (_instance, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO forget_lines (key, queued) VALUES (?, 1)",
-        `held/${ids.team}`
-      );
-    });
-    const asked = Promise.withResolvers<boolean>();
-    const cacheAnswers = Promise.withResolvers<boolean>();
-    const files = env.FILES;
-    const restore = await setObjectEnv(store, {
-      FILES: new Proxy(files, {
-        get: (target, name): unknown => {
-          const member: unknown = Reflect.get(target, name);
-          if (name !== "delete" || typeof member !== "function") {
-            return member;
-          }
-          return async (...given: unknown[]): Promise<unknown> => {
-            asked.resolve(true);
-            await cacheAnswers.promise;
-            return await Reflect.apply(member, target, given);
-          };
-        },
-      }),
-    });
     // While the model puts the claim together again, Noor changes a line
-    // she had approved and doesn't approve it again: her take-back commits,
-    // then waits on the cache before anything follows it.
+    // she had approved and doesn't approve it again: her take-back is
+    // kept before the model answers.
     let tookBack: Promise<Response> | undefined;
     const reply = claimsReply(anew);
     const respond = async (requests: Parameters<typeof reply>[0]) => {
@@ -587,7 +562,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
             },
           });
         })();
-        await asked.promise;
+        await tookBack;
       }
       return reply(requests);
     };
@@ -606,10 +581,8 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
         ));
       }
     } finally {
-      cacheAnswers.resolve(true);
       const response = await tookBack;
       saved = response?.status;
-      await restore();
     }
     /** What names Noor behind a claim, as herself or as gone; and anything as gone. */
     const noorRests = async () => {

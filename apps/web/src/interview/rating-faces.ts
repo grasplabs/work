@@ -176,12 +176,13 @@ export interface DitherFace {
   tongue: string;
 }
 
+const empty = () =>
+  Array.from({ length: DITHER_LEVELS }, () =>
+    Array.from({ length: STOPS }, () => "")
+  );
+
 const draw = (mood: FaceMood): DitherFace => {
   const [low, high] = keys[mood];
-  const empty = () =>
-    Array.from({ length: DITHER_LEVELS }, () =>
-      Array.from({ length: STOPS }, () => "")
-    );
   const heads: Record<FaceLight, string[][]> = {
     rest: empty(),
     lit: empty(),

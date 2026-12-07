@@ -349,6 +349,11 @@ const setPause = async (connectionId: string, until: Date | null) => {
     .where(eq(connectionTokens.connectionId, connectionId));
 };
 
+/** Lifts the connection's pause, as the time it asked to wait passing would. */
+export const pauseWaitedOut = async (connectionId: string): Promise<void> => {
+  await setPause(connectionId, null);
+};
+
 /**
  * What `read` gives while the connection is paused, as a call its vendor
  * rate limited pauses it for every caller.
@@ -457,6 +462,19 @@ export const startAs = async (
   });
   return new URL(url);
 };
+
+/**
+ * What a started flow asks the provider: where, and every parameter but
+ * the state and the PKCE challenge, which are new for each flow.
+ */
+export const authorizationRequest = (url: URL) => ({
+  endpoint: `${url.origin}${url.pathname}`,
+  params: Object.fromEntries(
+    [...url.searchParams]
+      .filter(([name]) => name !== "state" && name !== "code_challenge")
+      .toSorted(([one], [other]) => one.localeCompare(other))
+  ),
+});
 
 /** The state a started flow carries through the browser. */
 export const stateOf = (url: URL): string =>
