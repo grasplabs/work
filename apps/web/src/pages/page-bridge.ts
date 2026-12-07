@@ -29,8 +29,9 @@ import { errorMessage } from "../error-words.ts";
 
 // What a page's frame reaches through its port, and nothing else: what is
 // Grasp's page's alone (a decision confirmed in its dialog, a link opened,
-// a key that renews the frame's cookie, core's refusals in the person's
-// words, where the page's address is, its theme), never its App's data.
+// core's refusals in the person's words, where the page's address is,
+// its theme, its heartbeat while the frame's own call waits), never its
+// App's data.
 // Its calls, live queries, streams, files and problems go to its App's own
 // address (runtime/src/app/frame-link.ts). Everything the frame sends is
 // untrusted.
@@ -57,8 +58,12 @@ export interface FrameTarget {
    * taken as it is called: resolves once it is open.
    */
   openLink: (resource: unknown, url: unknown) => Promise<void>;
-  /** A key that renews the frame's cookie at its App's address (core's `pages.renew`). */
-  renew: () => Promise<string>;
+  /**
+   * Holds the page's heartbeat while a call of the frame's waits on its
+   * own socket (tab-link.ts `keepAlive`): `onDropped` once core no longer
+   * answers. Returns what lets go of it.
+   */
+  keepAlive: (onDropped: () => void) => () => void;
   /** Where in the App the frame opens: the route the page's address carries. */
   location: () => string;
   /**
@@ -122,6 +127,12 @@ type LocationCallback = (href: string) => void;
 const isLocationCallback = (
   value: unknown
 ): value is RpcStub<LocationCallback> => value instanceof RpcStub;
+
+type DroppedCallback = () => void;
+
+/** A stub the frame passed to hear that core no longer answers, as for its theme. */
+const isDroppedCallback = (value: unknown): value is RpcStub<DroppedCallback> =>
+  value instanceof RpcStub;
 
 type LoadReceiver = (load: PreviewLoad) => Promise<unknown>;
 
@@ -211,11 +222,16 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   #themed = false;
   #followed = false;
   #refreshed = false;
+  /** Lets go of the heartbeat the frame holds (`keepAlive`), while it does. */
+  #alive: (() => void) | undefined;
 
   constructor(target: FrameTarget, cleanups: (() => void)[]) {
     super();
     this.#target = target;
     this.#cleanups = cleanups;
+    cleanups.push(() => {
+      this.letGo();
+    });
   }
 
   /** Counts one request of the frame's, or refuses it: `page.rate_limited`. */
@@ -249,10 +265,32 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     await this.#target.openLink(resource, url);
   }
 
-  /** A key that renews the frame's cookie, once the session it named ended. */
-  async renew(): Promise<string> {
-    this.#request();
-    return await this.#target.renew();
+  /**
+   * While a call of the frame's waits on its own socket: the page's
+   * heartbeat held, and the frame's `onDropped` called once core no
+   * longer answers, so it lets go of its socket too. One hold at a time;
+   * a new one takes the place of the last.
+   */
+  keepAlive(onDropped: unknown): void {
+    if (!isDroppedCallback(onDropped)) {
+      return;
+    }
+    this.letGo();
+    const toFrame = onDropped.dup();
+    const stop = this.#target.keepAlive(() => {
+      void quietly(toFrame());
+    });
+    this.#alive = () => {
+      stop();
+      toFrame[Symbol.dispose]();
+    };
+  }
+
+  /** Lets go of the hold `keepAlive` took, if there is one. */
+  letGo(): void {
+    const alive = this.#alive;
+    this.#alive = undefined;
+    alive?.();
   }
 
   /**

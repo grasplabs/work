@@ -34,6 +34,8 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
   const navigations: { href: string; push: boolean }[] = [];
   const followers: ((href: string) => void)[] = [];
   const guards: boolean[] = [];
+  const held: string[] = [];
+  const drops: (() => void)[] = [];
   const target: FrameTarget = {
     sample: async (request) => {
       samples.push(request);
@@ -51,7 +53,13 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
       links.push([resource, url]);
       await Promise.resolve();
     },
-    renew: async () => await Promise.resolve("key"),
+    keepAlive: (onDropped) => {
+      held.push("held");
+      drops.push(onDropped);
+      return () => {
+        held.push("let go");
+      };
+    },
     location: () => "/notes/n1",
     navigated: (href, push) => {
       navigations.push({ href, push });
@@ -77,6 +85,8 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
     samples,
     decided,
     guards,
+    held,
+    drops,
     links,
     navigations,
     followers,
@@ -724,25 +734,47 @@ describe("the page's bridge to a page", () => {
     });
   });
 
-  it("passes a link to open and a renewal on, each counted as a request", async () => {
+  it("passes a link to open on, each counted as a request", async () => {
     const frame = framed();
     const asked = await Promise.all(
-      Array.from({ length: 24 }, async (_value, index) =>
-        index % 2 === 0
-          ? await outcome(
-              frame.page.openLink("help", "https://help.example.com")
-            )
-          : await outcome(frame.page.renew())
+      Array.from(
+        { length: pageLimits.requests.burst + 4 },
+        async () =>
+          await outcome(frame.page.openLink("help", "https://help.example.com"))
       )
     );
     frame.close();
 
     expect({
       opened: asked.filter((result) => result === undefined).length,
-      renewed: asked.filter((result) => result === "key").length,
       refused: asked.filter((result) => result === "page.rate_limited").length,
       links: frame.links.length,
-    }).toStrictEqual({ opened: 10, renewed: 10, refused: 4, links: 10 });
+    }).toStrictEqual({
+      opened: pageLimits.requests.burst,
+      refused: 4,
+      links: pageLimits.requests.burst,
+    });
+  });
+
+  it("holds the page's heartbeat while the frame's call waits, tells the frame once core no longer answers, and lets go with the frame", async () => {
+    const frame = framed();
+    const told = Promise.withResolvers<null>();
+    await frame.page.keepAlive(() => {
+      told.resolve(null);
+    });
+    // The page found core no longer answers.
+    for (const dropped of frame.drops) {
+      dropped();
+    }
+    await told.promise;
+    await frame.page.letGo();
+    // Held again, then the frame goes: the page lets go of it too.
+    await frame.page.keepAlive(() => {
+      // Not told again here.
+    });
+    frame.close();
+
+    expect(frame.held).toStrictEqual(["held", "let go", "held", "let go"]);
   });
 
   it("ends the session over references that would copy without end, and a fresh page still works", async () => {

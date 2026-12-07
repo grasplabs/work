@@ -1,4 +1,3 @@
-import { linkChannel } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { shownAt } from "@grasp-os/shared/chat";
@@ -437,7 +436,7 @@ const appTarget = (
       );
     },
     openLink: links.open,
-    renew: async () => await renewalAt(link, bundle.frame.address),
+    keepAlive: link.keepAlive,
     location: opening.location.current,
     // A new entry of the page's history only for the person's own act in
     // the frame (frame-acts.ts), one act one entry: an App that moves on
@@ -521,7 +520,7 @@ export const previewTarget = (
     ...(follow === undefined ? {} : { followUpdates: follow.followUpdates }),
     decide: refusedInPreview,
     openLink: refuseLinks,
-    renew: async () => await renewalAt(link, bundle.frame.address),
+    keepAlive: link.keepAlive,
     // Where the preview is, kept by the page beside the chat, never in its
     // address: the preview isn't the App's own page.
     location: location.current,
@@ -740,7 +739,11 @@ const runFrame = <Bundle extends FrameCode>(
         // The person's acts in the frame over a port of their own, which
         // only the frame's bootstrap holds (frame-acts.ts).
         const actPorts = new MessageChannel();
-        const acts = frameActs(actPorts.port1, () => performance.now());
+        const acts = frameActs(
+          actPorts.port1,
+          () => performance.now(),
+          async () => await renewalAt(link, bundle.frame.address)
+        );
         // Asked for by the person in this frame: a click (activation) with
         // the frame focused, never one elsewhere on the page.
         const gesture = frameGesture(frame, {
@@ -830,15 +833,22 @@ export const appPage = (
   open: async (session) => await session.pages.open(app),
   connect: (link, bundle, refused, cleanups, { acted, take }) => {
     const build = buildOf(bundle);
-    // Core's link channel on Grasp's own address, for the build the page
-    // opened; the person confirms in the page's own dialog (page-links.ts).
+    // Core decides each link over the tab's own connection, for the build
+    // the page opened and the person it was opened for; the person
+    // confirms in the page's own dialog (page-links.ts).
     const links = linkOpener(
-      linkChannel({
-        app,
-        build,
-        fetch: async (path, init) =>
-          await fetch(path, { ...init, credentials: "same-origin" }),
-      }),
+      {
+        check: async (resource, url, signal) => {
+          signal?.throwIfAborted();
+          const { pages } = await link.session();
+          return await pages.checkLink(app, build, resource, url);
+        },
+        open: async (resource, url, intent, signal) => {
+          signal?.throwIfAborted();
+          const { pages } = await link.session();
+          return await pages.openLink(app, build, resource, url, intent);
+        },
+      },
       {
         take,
         active: () => navigator.userActivation.isActive,

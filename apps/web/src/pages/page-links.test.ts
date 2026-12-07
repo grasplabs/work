@@ -1,9 +1,9 @@
-import type { LinkChannel, LinkDecision } from "@grasp-os/runtime/host";
 import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
+import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { describe, expect, it } from "vite-plus/test";
 
 import { frameGesture, linkOpener, refuseLinks } from "./page-links.ts";
-import type { LinkPage } from "./page-links.ts";
+import type { LinkChannel, LinkPage } from "./page-links.ts";
 
 // The page's side of a frame's links: a link opens only as core answered
 // it, directly after the person's click in the frame, otherwise once they

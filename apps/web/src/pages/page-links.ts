@@ -1,6 +1,6 @@
-import type { LinkChannel, LinkDecision } from "@grasp-os/runtime/host";
 import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import { frameLinkSchema, linkErrors } from "@grasp-os/shared/app-links";
+import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -9,7 +9,8 @@ import { codeText } from "../error-words.ts";
 
 // The page's side of a frame's links (spec 10.7.7): what the page does
 // with a link the frame asks it to open (`PageBridge.openLink`), through
-// core's link channel (`LinkChannel`, runtime/src/app/link-channel.ts).
+// core (`LinkChannel`: `PagesApi.checkLink` and `openLink`, over the tab's
+// own connection, for the person it was opened for).
 // Core decides whether the URL may open; the page decides whether the
 // person asked for it (decision 2 on GRA-259), and opens only the URL core
 // answered. The frame hears only whether it was opened.
@@ -27,6 +28,27 @@ import { codeText } from "../error-words.ts";
 // - Everything the frame sends is untrusted: each ask is read against
 //   `frameLinkSchema` first, and refused as `link.invalid` if it doesn't
 //   fit.
+
+/**
+ * What the page asks core of a link, for the build its frame runs
+ * (`PagesApi.checkLink`, `openLink`). Nothing is sent again on a lost
+ * answer: an open is recorded, and the person can ask again.
+ */
+export interface LinkChannel {
+  /** Whether `url` may open through `resource`, before the person is asked. */
+  check: (
+    resource: string,
+    url: string,
+    signal?: AbortSignal
+  ) => Promise<LinkDecision>;
+  /** Records `url` opened through `resource`, as the person asked for it. */
+  open: (
+    resource: string,
+    url: string,
+    intent: LinkIntent,
+    signal?: AbortSignal
+  ) => Promise<LinkDecision>;
+}
 
 /** What the page needs to ask the person and open a link. */
 export interface LinkPage {

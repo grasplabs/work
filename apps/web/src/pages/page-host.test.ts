@@ -239,37 +239,37 @@ describe("what a running page asks core for its frame", () => {
     });
   });
 
-  it("hands the frame a renewal's key for its own address alone, a preview's too", async () => {
-    const asked: unknown[] = [];
-    const tab = tabAsAda(() => ({
-      pages: {
-        renew: async (address: string) => {
-          asked.push(address);
-          return await Promise.resolve(`key for ${address}`);
-        },
-      },
-    }));
-    const page = appPage(
+  it("holds the connection's heartbeat while a frame's call waits, and tells the frame once its connection to core dropped, until it lets go", async () => {
+    const breaks: (() => void)[] = [];
+    const tab = tabAsAda((_made, broke) => {
+      breaks.push(broke);
+      return { pages: {} };
+    });
+    await tab.link.session();
+    const { target } = appPage(
       bundle.app,
       confirmNothing,
       confirmNoLink,
       noNavigation
     ).connect(tab.link, bundle, neverRefused, [], untouched);
-    const preview = previewTarget(
-      tab.link,
-      {
-        ...bundle,
-        frame: { address: "https://draft.example", code: "code", key: "key" },
-        revision: 1,
-      },
-      atRoot
-    );
-    const keys = [await page.target.renew(), await preview.renew()];
+    const dropped: string[] = [];
+    const letGo = target.keepAlive(() => {
+      dropped.push("dropped");
+    });
+    const pinged = tab.pings();
+    // The connection the call waited on drops.
+    breaks.at(-1)?.();
+    const toldWhileHeld = dropped.length;
+    letGo();
+    await tab.link.session();
+    breaks.at(-1)?.();
     tab.leave();
 
-    expect({ keys, asked }).toStrictEqual({
-      keys: ["key for https://app.example", "key for https://draft.example"],
-      asked: ["https://app.example", "https://draft.example"],
+    expect({ pinged, toldWhileHeld, toldAfter: dropped.length }).toStrictEqual({
+      // The heartbeat asks at once as it is held.
+      pinged: 1,
+      toldWhileHeld: 1,
+      toldAfter: 1,
     });
   });
 });

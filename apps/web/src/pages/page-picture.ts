@@ -4,6 +4,7 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import { pageSandbox } from "@grasp-os/shared/pages";
 
 import { unlessAborted, wait } from "../core.ts";
+import { frameActs } from "./frame-acts.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
@@ -164,7 +165,9 @@ export const pictureTarget = (
   },
   decide: refused,
   openLink: refuseLinks,
-  renew: refused,
+  // A picture's calls are answered here (`sample`): nothing waits on a
+  // socket of its own.
+  keepAlive: () => ignored,
   location: () => "/",
   navigated: ignored,
   follow: ignored,
@@ -236,6 +239,8 @@ export const takePicture = async (
       ports: () => {
         const bridge = new MessageChannel();
         const acts = new MessageChannel();
+        // No act counts and no cookie renews in a picture: nobody is in it.
+        const heard = frameActs(acts.port1, () => performance.now(), refused);
         cleanups.push(
           openBridge(
             bridge.port1,
@@ -250,9 +255,7 @@ export const takePicture = async (
               closed.abort();
             }
           ),
-          () => {
-            acts.port1.close();
-          }
+          heard.close
         );
         return [bridge.port2, acts.port2, picture.port2];
       },
