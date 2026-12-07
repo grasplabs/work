@@ -5,6 +5,7 @@ import {
   deliveredConnectorEventSchema,
   recordsChangedSchema,
 } from "@grasp-os/shared/workflows";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import {
   afterEach,
@@ -80,6 +81,9 @@ let cycling = false;
  */
 let expiredBefore: string | null = null;
 
+/** The cursor of a list by ID that Pipedrive fails every time, if any. */
+let brokenCursor: string | null = null;
+
 /** The accounts Pipedrive has signed in so far: each key is another's. */
 let accounts = 0;
 
@@ -113,6 +117,15 @@ const putEach = (from: number, to: number, changes: Partial<Deal> = {}) => {
   for (let id = from; id <= to; id += 1) {
     put(id, changes);
   }
+};
+
+/**
+ * Deals `from` to `to` gone from Pipedrive without a trace, as a record
+ * the vendor purged or the connection can no longer see: no change names
+ * them, only a listing that no longer finds them.
+ */
+const purge = (from: number, to = from): void => {
+  deals = deals.filter((deal) => deal.id < from || deal.id > to);
 };
 
 /** Where a list goes on after the page at `offset` of `limit`, of `found`. */
@@ -185,6 +198,13 @@ const { sent } = fakeInternet(async (request, url) => {
   }
   if (url.pathname !== "/api/v2/deals") {
     return Response.json({ error: "No such route" }, { status: 404 });
+  }
+  if (
+    brokenCursor !== null &&
+    url.searchParams.get("sort_by") === "id" &&
+    url.searchParams.get("cursor") === brokenCursor
+  ) {
+    return Response.json({ error: "Broken" }, { status: 500 });
   }
   const answer = instead;
   instead = undefined;
@@ -335,9 +355,75 @@ const dealRequests = (): string[] =>
     .filter(({ path }) => path.startsWith("/api/v2/deals"))
     .map(({ path }) => path);
 
-/** The index of connection `id`'s deals sync. */
-const indexOf = (id: string) =>
-  syncIndex(env, { connectionId: id, feed: type, place: "" });
+/** The index of connection `id`'s deals sync, or of its sync `feed`. */
+const indexOf = (id: string, feed = type) =>
+  syncIndex(env, { connectionId: id, feed, place: "" });
+
+/**
+ * The tables of connection `id`'s index (of its sync `feed`) that hold a
+ * row: all but its counters (`state`), the sources erased there
+ * (`erased_sources`) and its migrations, which say nothing of any record.
+ */
+const heldIn = async (id: string, feed = type): Promise<string[]> =>
+  await runInDurableObject(indexOf(id, feed), (_instance, state) =>
+    state.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name NOT IN ('state', 'erased_sources', '__drizzle_migrations') ORDER BY name"
+      )
+      .toArray()
+      .map(({ name }) => name)
+      .filter(
+        (name) =>
+          state.storage.sql.exec(`SELECT 1 FROM "${name}" LIMIT 1`).toArray()
+            .length > 0
+      )
+  );
+
+/** How many events of connection `id` wait in the outbox. */
+const waitingOf = async (id: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS waiting FROM connector_events WHERE connection_id = ?"
+  )
+    .bind(id)
+    .first<{ waiting: number }>();
+  return row?.waiting ?? 0;
+};
+
+/** The IDs of connection `id`'s sources, as connect keeps them. */
+const sourceIdsOf = async (id: string): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM event_sources WHERE connection_id = ? ORDER BY id"
+  )
+    .bind(id)
+    .all<{ id: string }>();
+  return results.map((row) => row.id);
+};
+
+/** What is left of connection `id`'s sync, and how many sources it has. */
+const listedOf = async (id: string) => {
+  const sources = await sourceIdsOf(id);
+  return {
+    held: await heldIn(id),
+    waiting: await waitingOf(id),
+    sources: sources.length,
+  };
+};
+
+/** What is left of connection `id`'s sync: its index's rows and its events waiting. */
+const leftOf = async (id: string) => ({
+  held: await heldIn(id),
+  waiting: await waitingOf(id),
+});
+
+/** The audit events of a source stopping, and of a person's erasure. */
+const ended = async () => {
+  const events = await audit.events();
+  return events
+    .filter(({ action }) =>
+      ["connection.events.stopped", "connection.person_erased"].includes(action)
+    )
+    .map(({ action, detail }) => [action, detail]);
+};
 
 /**
  * Moves `stream` of connection `id`'s index on to `checkpoint`, through
@@ -351,7 +437,9 @@ const moveTo = async (
 ): Promise<void> => {
   const index = indexOf(id);
   const at = await index.checkpoint(stream);
+  const [source = ""] = await sourceIdsOf(id);
   const staged = await index.stage({
+    source,
     stream,
     from: at.checkpoint,
     after: at.after,
@@ -387,6 +475,14 @@ const audited = async () => {
       ].includes(action)
     )
     .map(({ action, detail }) => [action, detail]);
+};
+
+/** What the audit log's `connection.events.truncated` events say. */
+const truncations = async () => {
+  const events = await audit.events();
+  return events
+    .filter(({ action }) => action === "connection.events.truncated")
+    .map(({ detail }) => detail);
 };
 
 /** A method of an index, as a steered one calls on to it. */
@@ -539,6 +635,146 @@ const heldDb = (
   });
 };
 
+type Connected = Awaited<ReturnType<typeof connected>>;
+
+/** How a source's right to exist ends, each as core or a person causes it. */
+type End = (connection: Connected) => Promise<void>;
+
+/** Its trigger gone, or listening at another place: core lists it no more. */
+const unpicked: End = async () => {
+  await sync([]);
+};
+
+/** Its connection disconnected, then core's clock: its trigger still listens. */
+const disconnected: End = async ({ id, person, listener }) => {
+  await exports.default.disconnect({ person, connectionId: id });
+  await sync([listener]);
+};
+
+/** Its owner erased. */
+const erased: End = async ({ person }) => {
+  await exports.default.erasePersonal({ ownerUserId: person.userId });
+};
+
+/**
+ * A personal connection whose listing's first page core took, its second
+ * due: the page a read in flight reads.
+ */
+const midListing = async (): Promise<Connected> => {
+  const connection = await connected("personal");
+  putEach(1, 150);
+  await sync([connection.listener]);
+  await delivered();
+  return connection;
+};
+
+/** What is left once `end` came while the source's next page was read from Pipedrive. */
+const endedWhileRead = async (end: End) => {
+  const connection = await midListing();
+  instead = async (url) => {
+    await end(connection);
+    return dealsPage(url.searchParams);
+  };
+  await sync([connection.listener]);
+  return {
+    ...(await leftOf(connection.id)),
+    told: told(await delivered()),
+  };
+};
+
+/** What is left once `end` came after the source's next page was staged, before it was kept. */
+const endedOnceStaged = async (end: End) => {
+  const connection = await midListing();
+  const ending = steeredIndexes({
+    stage: async (own, args) => {
+      const staged = await own(...args);
+      await end(connection);
+      return staged;
+    },
+  });
+  await sync([connection.listener], ending);
+  return {
+    ...(await leftOf(connection.id)),
+    told: told(await delivered()),
+  };
+};
+
+/**
+ * What is left once `end` came while the source's next page waited for
+ * core, which took it before and acks it after.
+ */
+const endedWhileTaken = async (end: End) => {
+  const connection = await midListing();
+  await sync([connection.listener]);
+  const taken = await exports.default.takeConnectorEvents();
+  await end(connection);
+  await exports.default.ackConnectorEvents({
+    done: taken.map(({ id }) => id),
+    failed: [],
+  });
+  return {
+    ...(await leftOf(connection.id)),
+    told: told(await delivered()),
+  };
+};
+
+/** Nothing of a source left: no row of its index, no event waiting, nothing told. */
+const nothingLeft = { held: [], waiting: 0, told: [] };
+
+/** A declared event of this release's: a deal won, polled, never a sync. */
+const declaredEvent = "sample-deals/deal.won";
+
+/**
+ * What is left of a source whose type an earlier release declared as a
+ * sync, and that wrote its index then, once this release, which declares
+ * the name as a plain event, sees `end` come: its index's rows, and
+ * whether its row is still there.
+ */
+const redeclaredLeft = async (end: End) => {
+  const connection = await connected("personal");
+  const source = crypto.randomUUID();
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?, ?)"
+  )
+    .bind(source, connection.id, declaredEvent, now, now, now)
+    .run();
+  // A page of changes it read then, through the index's own stage and
+  // commit.
+  const index = indexOf(connection.id, declaredEvent);
+  const at = await index.checkpoint("changes");
+  const staged = await index.stage({
+    source,
+    stream: "changes",
+    from: at.checkpoint,
+    after: at.after,
+    records: [{ id: "7", hash: "a".repeat(64) }],
+    deleted: [],
+    checkpoint: "its checkpoint",
+    hasMore: false,
+    leaseEnds: now,
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+  const before = await heldIn(connection.id, declaredEvent);
+  await end(connection);
+  const sources = await sourceIdsOf(connection.id);
+  return {
+    before,
+    held: await heldIn(connection.id, declaredEvent),
+    listed: sources.includes(source),
+  };
+};
+
+/** Its index held what the sync wrote; nothing of it is left. */
+const redeclaredGone = {
+  before: ["checkpoints", "records"],
+  held: [],
+  listed: false,
+};
+
 /** How many bytes `text` takes as UTF-8. */
 const utf8Length = (text: string): number =>
   new TextEncoder().encode(text).length;
@@ -585,6 +821,7 @@ describe("a sync connect reads where a listener names it", () => {
     hidden = false;
     cycling = false;
     expiredBefore = null;
+    brokenCursor = null;
     google = googleEventsFake();
     clock = clockStart;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -941,8 +1178,23 @@ describe("a sync connect reads where a listener names it", () => {
     const { id, listener } = await connected();
     putEach(1, 150);
     await sync([listener]);
-    // The index erased while core holds the page: its commit is refused.
-    await indexOf(id).erase();
+    // Another read's empty listing committed while core holds the page:
+    // its commit is refused.
+    const index = indexOf(id);
+    const at = await index.checkpoint("listing");
+    const [source = ""] = await sourceIdsOf(id);
+    const staged = await index.stage({
+      source,
+      stream: "listing",
+      from: null,
+      after: at.after,
+      records: [],
+      deleted: [],
+      checkpoint: null,
+      hasMore: false,
+      leaseEnds: Date.now() + leaseOutrun,
+    });
+    await index.commit(staged.outcome === "staged" ? staged.pageId : "");
     const refused = await delivered();
     later();
     await sync([listener]);
@@ -1399,29 +1651,6 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("gives a page other event IDs once its index was erased, though read again from the start with the same records", async () => {
-    const { id, listener } = await connected();
-    putEach(1, 150);
-    await sync([listener]);
-    const first = await delivered(stoppedBeforeCommit());
-    later();
-    await sync([listener]);
-    const unchanged = await delivered(stoppedBeforeCommit());
-    await indexOf(id).erase();
-    later();
-    await sync([listener]);
-    const erased = await delivered(stoppedBeforeCommit());
-    expect({
-      unchanged: sameKeys(unchanged, first),
-      erased: sharedKeys(erased, first),
-      told: told(erased),
-    }).toStrictEqual({
-      unchanged: true,
-      erased: [],
-      told: [{ records: ids(1, 100), deleted: [] }],
-    });
-  });
-
   it("gives every part of a page read again from the same place, unchanged, its same event ID", async () => {
     const { listener } = await connected();
     for (let dealId = 1; dealId <= 100; dealId += 1) {
@@ -1751,6 +1980,331 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("erases a source's index and drops its waiting page once its trigger stops listening there, and a place picked again lists from the start, numbered on, under other event IDs", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = await delivered();
+    // The listing's second page waits for core as the trigger goes.
+    await sync([listener]);
+    await sync([]);
+    const left = await leftOf(id);
+    const recorded = await ended();
+    await sync([listener]);
+    const again = await delivered();
+    expect({
+      left,
+      recorded,
+      told: told(again),
+      sequences: again.map(({ payload }) => payload.sequence),
+      shared: sharedKeys(again, first),
+    }).toStrictEqual({
+      left: { held: [], waiting: 0 },
+      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+      // Nothing inherited: the listing starts over, after the pages before.
+      told: [{ records: ids(1, 100), deleted: [] }],
+      sequences: [3],
+      shared: [],
+    });
+  });
+
+  it("leaves nothing of a source unpicked while its page is read from Pipedrive", async () => {
+    await expect(endedWhileRead(unpicked)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source unpicked once its page was staged, before it was kept", async () => {
+    await expect(endedOnceStaged(unpicked)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source unpicked while its page waits for core, and core's ack after commits nothing", async () => {
+    await expect(endedWhileTaken(unpicked)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source whose connection is disconnected while its page is read from Pipedrive", async () => {
+    await expect(endedWhileRead(disconnected)).resolves.toStrictEqual(
+      nothingLeft
+    );
+  });
+
+  it("leaves nothing of a source whose connection is disconnected once its page was staged, before it was kept", async () => {
+    await expect(endedOnceStaged(disconnected)).resolves.toStrictEqual(
+      nothingLeft
+    );
+  });
+
+  it("leaves nothing of a source whose connection is disconnected while its page waits for core, and core's ack after commits nothing", async () => {
+    await expect(endedWhileTaken(disconnected)).resolves.toStrictEqual(
+      nothingLeft
+    );
+  });
+
+  it("leaves nothing of a source whose owner is erased while its page is read from Pipedrive", async () => {
+    await expect(endedWhileRead(erased)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source whose owner is erased once its page was staged, before it was kept", async () => {
+    await expect(endedOnceStaged(erased)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source whose owner is erased while its page waits for core, and core's ack after commits nothing", async () => {
+    await expect(endedWhileTaken(erased)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("stops nothing and drops nothing of a source whose index can't be erased, and stops it on the next sync, recorded once", async () => {
+    const { id, listener } = await midListing();
+    await sync([listener]);
+    await sync(
+      [],
+      steeredIndexes({
+        erase: () => {
+          throw new Error("The index can't be reached");
+        },
+      })
+    );
+    const kept = { ...(await listedOf(id)), recorded: await ended() };
+    await sync([]);
+    expect({
+      kept,
+      left: await listedOf(id),
+      recorded: await ended(),
+    }).toStrictEqual({
+      kept: {
+        held: [
+          "checkpoints",
+          "listing_checkpoints",
+          "records",
+          "staged",
+          "staged_records",
+        ],
+        waiting: 1,
+        sources: 1,
+        recorded: [],
+      },
+      left: { held: [], waiting: 0, sources: 0 },
+      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+    });
+  });
+
+  it("reads nothing of a source in the sync whose stop of it failed at its first step, and stops it on the next sync, recorded once", async () => {
+    const { id } = await midListing();
+    const before = dealRequests().length;
+    // D1 refuses the stop's first write, which moves the source's next
+    // read past the lease, so the source is still due as the sync polls.
+    const failingStop = new Proxy(env.DB, {
+      get: (db, property): unknown => {
+        const own: unknown = Reflect.get(db, property, db);
+        if (typeof own !== "function") {
+          return own;
+        }
+        return property === "prepare"
+          ? (query: string) => {
+              if (
+                query.startsWith('update "event_sources" set "poll_at" = max(')
+              ) {
+                throw new Error("D1 refused the write");
+              }
+              return db.prepare(query);
+            }
+          : own.bind(db);
+      },
+    });
+    await sync([], connectWith({ DB: failingStop }));
+    const { sources } = await listedOf(id);
+    const kept = {
+      sources,
+      read: dealRequests().length - before,
+      recorded: await ended(),
+    };
+    await sync([]);
+    const left = await listedOf(id);
+    expect({
+      kept,
+      left: left.sources,
+      recorded: await ended(),
+    }).toStrictEqual({
+      kept: { sources: 1, read: 0, recorded: [] },
+      left: 0,
+      recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+    });
+  });
+
+  it("finishes stopping a source on the next sync when connect stopped after erasing its index, before dropping its page, recorded once", async () => {
+    const { id, listener } = await midListing();
+    await sync([listener]);
+    await sync(
+      [],
+      steeredIndexes({
+        erase: async (own, args) => {
+          await own(...args);
+          throw new Error("Connect stopped after the erase");
+        },
+      })
+    );
+    const kept = { ...(await listedOf(id)), recorded: await ended() };
+    await sync([]);
+    expect({
+      kept,
+      left: await listedOf(id),
+      recorded: await ended(),
+    }).toStrictEqual({
+      // The source still listed, for the next sync to stop: its index
+      // erased already.
+      kept: { held: [], waiting: 1, sources: 1, recorded: [] },
+      left: { held: [], waiting: 0, sources: 0 },
+      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+    });
+  });
+
+  it("erases the index a source wrote under a sync once its trigger stops listening, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(unpicked)).resolves.toStrictEqual(
+      redeclaredGone
+    );
+  });
+
+  it("erases the index a source wrote under a sync once its connection is disconnected, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(disconnected)).resolves.toStrictEqual(
+      redeclaredGone
+    );
+  });
+
+  it("erases the index a source wrote under a sync with its owner, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(erased)).resolves.toStrictEqual(redeclaredGone);
+  });
+
+  it("keeps nothing of a read whose source's stop died after the erase, before removing it", async () => {
+    const connection = await midListing();
+    const dyingStop = steeredIndexes({
+      erase: async (own, args) => {
+        await own(...args);
+        throw new Error("Connect stopped after the erase");
+      },
+    });
+    const ending = steeredIndexes({
+      stage: async (own, args) => {
+        const staged = await own(...args);
+        await sync([], dyingStop);
+        return staged;
+      },
+    });
+    await sync([connection.listener], ending);
+    const left = await listedOf(connection.id);
+    expect({ ...left, told: told(await delivered()) }).toStrictEqual({
+      // The source still listed, for the next sync to stop: the read's
+      // lease taken from it, its page kept nowhere.
+      held: [],
+      waiting: 0,
+      sources: 1,
+      told: [],
+    });
+  });
+
+  it("stops a source whose index was erased for it while its trigger still listened, and starts it afresh from the start", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const [before = ""] = await sourceIdsOf(id);
+    // Erased by a sync that stopped before it removed the source, while
+    // another sync still listed it.
+    await indexOf(id).erase(before);
+    await sync([listener]);
+    const stopped = { told: told(await delivered()), recorded: await ended() };
+    await sync([listener]);
+    const [after] = await sourceIdsOf(id);
+    expect({
+      stopped,
+      fresh: after !== undefined && after !== before,
+      told: told(await delivered()),
+    }).toStrictEqual({
+      stopped: {
+        told: [],
+        recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+      },
+      fresh: true,
+      told: [{ records: ids(1, 100), deleted: [] }],
+    });
+  });
+
+  it("stops a source whose index was erased for it before asking its failing vendor anything, counting no failure", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const [before = ""] = await sourceIdsOf(id);
+    // Erased by a sync that stopped before it removed the source, while
+    // another sync still listed it; Pipedrive failing from then on.
+    await indexOf(id).erase(before);
+    const asked = dealRequests().length;
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    later();
+    await sync([listener]);
+    const events = await audit.events();
+    expect({
+      asked: dealRequests().slice(asked),
+      left: await sourceIdsOf(id),
+      recorded: events
+        .filter(({ action }) =>
+          [
+            "connection.events.stopped",
+            "connection.events.failed",
+            "connection.events.refused",
+          ].includes(action)
+        )
+        .map(({ action, detail }) => [action, detail]),
+    }).toStrictEqual({
+      asked: [],
+      left: [],
+      recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+    });
+  });
+
+  it("keeps a person's erasure pending, losing nothing, while an index of theirs can't be erased, and completes it on the next try, recorded once", async () => {
+    const { id, person, listener } = await midListing();
+    await sync([listener]);
+    const unreachable = steeredIndexes({
+      erase: () => {
+        throw new Error("The index can't be reached");
+      },
+    });
+    const first = await unreachable
+      .erasePersonal({ ownerUserId: person.userId })
+      .then(() => "erased")
+      .catch(() => "pending");
+    const kept = { ...(await listedOf(id)), recorded: await ended() };
+    const next = await exports.default.erasePersonal({
+      ownerUserId: person.userId,
+    });
+    expect({
+      first,
+      kept,
+      next,
+      left: await listedOf(id),
+      recorded: await ended(),
+    }).toStrictEqual({
+      first: "pending",
+      kept: {
+        held: [
+          "checkpoints",
+          "listing_checkpoints",
+          "records",
+          "staged",
+          "staged_records",
+        ],
+        waiting: 1,
+        sources: 1,
+        recorded: [],
+      },
+      next: { connections: 1 },
+      left: { held: [], waiting: 0, sources: 0 },
+      recorded: [
+        [
+          "connection.person_erased",
+          { ownerUserId: person.userId, connections: 1, syncIndexes: 1 },
+        ],
+      ],
+    });
+  });
+
   it("waits as Pipedrive asks while it is unavailable, then reads on", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
@@ -1844,7 +2398,9 @@ describe("a sync connect reads where a listener names it", () => {
       failures: 10,
       // Abandoned: the next try lists from the start.
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
@@ -1886,7 +2442,9 @@ describe("a sync connect reads where a listener names it", () => {
       // Each listing read again keeps its pages, and each restart after
       // it fails once more, waiting the hour, recording nothing new.
       after: [1, 60 * 60_000],
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
@@ -1930,7 +2488,9 @@ describe("a sync connect reads where a listener names it", () => {
     const failedEvents = await audited();
     expect(
       failedEvents.filter(([action]) => action === "connection.events.failed")
-    ).toStrictEqual([["connection.events.failed", { type, failures: 10 }]]);
+    ).toStrictEqual([
+      ["connection.events.failed", { type, failures: 10, failsSource: true }],
+    ]);
   });
 
   it("lists from the start once, failing nothing, when a healthy sync's first restart loses its lease before counting it", async () => {
@@ -2078,26 +2638,32 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("counts failures afresh once a failed listing reads on: a stray one waits a minute, another outage is told, a refusal is one", async () => {
+  it("tells another outage once a failed listing finishes: a stray failure waits a minute, a refusal is one", async () => {
     const { id, listener } = await connected();
-    putEach(1, 900);
+    putEach(1, 250);
     /** `times` reads in a row that Pipedrive answers with `status`. */
     const outage = async (times: number, status = 500) => {
       for (let read = 0; read < times; read += 1) {
+        later(60 * 60_000);
         instead = () => Response.json({ error: "Broken" }, { status });
         // oxlint-disable-next-line no-await-in-loop -- one read a sync
         await sync([listener]);
-        later(60 * 60_000);
       }
     };
-    /** A page read and taken by core. */
+    /** A page read, once the source is due, and taken by core. */
     const page = async () => {
+      later(60 * 60_000);
       await sync([listener]);
       await delivered();
     };
     await outage(10);
+    // The listing, its first page to its last.
+    await page();
+    const listing = await theSource(id);
     await page();
     await page();
+    // A page of changes that fails.
+    later();
     instead = () => Response.json({ error: "Broken" }, { status: 500 });
     await sync([listener]);
     const stray = await theSource(id);
@@ -2106,17 +2672,21 @@ describe("a sync connect reads where a listener names it", () => {
     await page();
     await outage(10);
     await page();
+    later();
     instead = () => Response.json({ error: "Refused" }, { status: 403 });
     await sync([listener]);
     const refused = await theSource(id);
     const events = await audited();
     expect({
+      listing: listing.failures,
       stray: [stray.failures, strayWait],
       refused: [refused.failures, refused.poll_at - Date.now()],
       told: events
         .filter(([action]) => action !== "connection.events.read")
         .map(([action]) => action),
     }).toStrictEqual({
+      // Each page kept counts failures afresh.
+      listing: 0,
       stray: [1, 60_000],
       refused: [1, 60_000],
       told: ["connection.events.failed", "connection.events.failed"],
@@ -2261,16 +2831,183 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const listing = told(await delivered());
     const source = await theSource(id);
+    later();
+    // The changes on from the listing: no deletion went before them.
+    await sync([listener]);
     expect({
       changes,
       listing,
       lost: source.lost_at,
-      deletions: await indexOf(id).nextDeletions(),
+      next: told(await delivered()),
     }).toStrictEqual({
       changes: [],
       listing: [],
       lost: null,
-      deletions: null,
+      next: [],
+    });
+  });
+
+  it("tells core what a finished listing didn't see, in pages of deletions of their own each committed once core took them, before it reads on", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    for (let page = 0; page < 3; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    purge(1, 150);
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    later();
+    // The listing, whole in one page: every deal left as it was.
+    await sync([listener]);
+    const listed = told(await delivered());
+    const asked = dealRequests().length;
+    const deletions = [];
+    for (let page = 0; page < 2; page += 1) {
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      deletions.push(await delivered());
+    }
+    const duringDeletions = dealRequests().slice(asked);
+    put(200, { status: "won" });
+    later();
+    await sync([listener]);
+    const changes = await delivered();
+    const events = await audited();
+    const sequences = [...deletions.flat(), ...changes].map(
+      ({ payload }) => payload.sequence
+    );
+    // In the order of their IDs as text, as the index hands them out.
+    const purged = ids(1, 150).toSorted();
+    expect({
+      listed,
+      told: [...deletions, changes].map(told),
+      duringDeletions,
+      ordered: sequences.toSorted((x, y) => x - y),
+      audited: events.slice(-3),
+    }).toStrictEqual({
+      listed: [],
+      told: [
+        [{ records: [], deleted: purged.slice(0, 100) }],
+        [{ records: [], deleted: purged.slice(100) }],
+        // The changes from when the listing began: deal 200, and deal 250
+        // read again, unchanged, so not told.
+        [{ records: ["200"], deleted: [] }],
+      ],
+      // Read from the index alone.
+      duringDeletions: [],
+      ordered: sequences,
+      audited: [
+        ["connection.events.read", { type, count: 0, deleted: 100 }],
+        ["connection.events.read", { type, count: 0, deleted: 50 }],
+        ["connection.events.read", { type, count: 1, deleted: 0 }],
+      ],
+    });
+  });
+
+  it("holds a page of deletions core hasn't settled, and sends it again under the same event IDs, losing nothing, when connect stopped before its commit", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    purge(2);
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart, then the listing that no longer finds deal 2.
+    await sync([listener]);
+    later();
+    await sync([listener]);
+    await delivered();
+    later();
+    await sync([listener]);
+    // Core takes the page of deletions and never answers.
+    const unsettled = asCoreReads(await exports.default.takeConnectorEvents());
+    const asked = dealRequests().length;
+    later(leaseOutrun);
+    await sync([listener]);
+    const held = await exports.default.takeConnectorEvents();
+    const waiting = {
+      requests: dealRequests().length - asked,
+      outbox: held.length,
+    };
+    // Core settles it, and connect stops in its ack before the commit.
+    const stopped = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const again = await delivered();
+    put(3, { status: "won" });
+    later();
+    await sync([listener]);
+    const after = await delivered();
+    expect({
+      told: [unsettled, stopped, again, after].map(told),
+      waiting,
+      sameIds: sameKeys(again, unsettled),
+    }).toStrictEqual({
+      told: [
+        [{ records: [], deleted: ["2"] }],
+        [{ records: [], deleted: ["2"] }],
+        // Not committed: the same page again, read from the index.
+        [{ records: [], deleted: ["2"] }],
+        [{ records: ["3"], deleted: [] }],
+      ],
+      // Nothing read and nothing more kept while core holds it.
+      waiting: { requests: 0, outbox: 1 },
+      sameIds: true,
+    });
+  });
+
+  it("gives up a listing whose source failed too often in a row, deleting nothing, and the next listing deletes only what it didn't see", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    await sync([listener]);
+    await delivered();
+    // Deal 50, which the listing saw, and deal 150, which it never reached.
+    purge(50);
+    purge(150);
+    for (let read = 0; read < 10; read += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+    }
+    const failed = await theSource(id);
+    const failedWait = failed.poll_at - Date.now();
+    const listing = await indexOf(id).checkpoint("listing");
+    const asked = dealRequests().length;
+    const pages = [];
+    for (let page = 0; page < 4; page += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      pages.push(...told(await delivered()));
+    }
+    const events = await audited();
+    expect({
+      failed: [failed.failures, failedWait],
+      listing: listing.checkpoint,
+      fromStart: dealRequests()
+        .slice(asked)
+        .filter((path) => path.includes("sort_by=id"))
+        .map((path) => path.includes("cursor=")),
+      deleted: pages.flatMap(({ deleted }) => deleted),
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      failed: [10, 60 * 60_000],
+      // Given up: the source lists from the start.
+      listing: null,
+      fromStart: [false, true, true],
+      deleted: ["50"],
+      failedEvents: [["connection.events.failed", { type, failures: 10 }]],
     });
   });
 
@@ -2306,11 +3043,13 @@ describe("a sync connect reads where a listener names it", () => {
       wait: 60 * 60_000,
       failures: 10,
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
-  it("counts a listing that saw nothing while the source had records as a failed read, deleting nothing, and reads that page again", async () => {
+  it("finishes a listing that saw nothing while the source had records, deleting nothing and failing nothing, records the gap it may leave, and reads the changes on from it", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
     await sync([listener]);
@@ -2325,26 +3064,217 @@ describe("a sync connect reads where a listener names it", () => {
     const empty = {
       told: told(await delivered()),
       source: await theSource(id),
+      now: Date.now(),
     };
     hidden = false;
+    put(2, { status: "won" });
     const listed = dealRequests().length;
+    later();
+    await sync([listener]);
+    const events = await audit.events();
+    expect({
+      empty: [
+        empty.told,
+        empty.source.failures,
+        empty.source.lost_at,
+        empty.source.poll_at - empty.now,
+      ],
+      next: dealRequests()
+        .slice(listed)
+        .map((path) => path.includes("updated_since")),
+      changes: told(await delivered()),
+      audited: events
+        .filter(({ action }) =>
+          [
+            "connection.events.truncated",
+            "connection.events.failed",
+            "connection.events.refused",
+          ].includes(action)
+        )
+        .map(({ action, target, detail }) => [action, target, detail]),
+    }).toStrictEqual({
+      empty: [[], 0, null, pollIntervalMs],
+      // Its changes, from the time it began: every deal Pipedrive answers
+      // again, deals 1 and 3 unchanged, and no deletion before them.
+      next: [true],
+      changes: [{ records: ["2"], deleted: [] }],
+      // Changes made before it began may never be read: the audit log says
+      // so, with the records kept.
+      audited: [
+        [
+          "connection.events.truncated",
+          { type: "connection", id },
+          { type, emptyListing: true, records: 3 },
+        ],
+      ],
+    });
+  });
+
+  it("records an empty listing's gap with the page it keeps, before the commit, so a commit lost after it loses no record", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    hidden = true;
+    const stopping = steeredIndexes({
+      commit: () => {
+        throw new Error("Connect stopped before the commit");
+      },
+    });
+    later();
+    await sync([listener], stopping);
+    const lost = await truncations();
+    // Read again, it is kept and committed: at least once.
     later(60 * 60_000);
     await sync([listener]);
-    const after = await theSource(id);
+    hidden = false;
+    put(2, { status: "won" });
+    const listed = dealRequests().length;
+    later();
+    await sync([listener]);
     expect({
-      empty: [empty.told, empty.source.failures, empty.source.lost_at !== null],
-      again: dealRequests()
+      lost,
+      next: dealRequests()
         .slice(listed)
-        .filter((path) => path.includes("sort_by=id")),
-      after: [told(await delivered()), after.failures, after.lost_at],
-      deletions: await indexOf(id).nextDeletions(),
+        .map((path) => path.includes("updated_since")),
+      changes: told(await delivered()),
     }).toStrictEqual({
-      empty: [[], 2, true],
-      // The listing's one page, from its start, again.
-      again: ["/api/v2/deals?sort_by=id&sort_direction=asc&limit=100"],
-      after: [[], 0, null],
-      deletions: null,
+      lost: [{ type, emptyListing: true, records: 3 }],
+      next: [true],
+      changes: [{ records: ["2"], deleted: [] }],
     });
+  });
+
+  it("tells a listing whose page always fails as failing once, giving it up and listing from the start again after each ten failures in a row", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    brokenCursor = btoa("100");
+    for (let read = 0; read < 30; read += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    const source = await theSource(id);
+    const listing = await indexOf(id).checkpoint("listing");
+    const events = await audited();
+    expect({
+      // From the start: the first, and after each ten failures in a row,
+      // the page before the one that fails counting them afresh.
+      fromStart: dealRequests().filter(
+        (path) => path.includes("sort_by=id") && !path.includes("cursor=")
+      ).length,
+      failures: source.failures,
+      listing: listing.checkpoint,
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      fromStart: 3,
+      failures: 7,
+      listing: JSON.stringify({
+        listing: { since: "2026-12-01T09:04:10Z", page: btoa("100") },
+      }),
+      failedEvents: [["connection.events.failed", { type, failures: 10 }]],
+    });
+  });
+
+  it("keeps a listing's place through a stray failure after its source's stretch of failing, finishing it and telling that stretch once", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    /** One read once the source is due, failing with `status` if given. */
+    const read = async (status?: number) => {
+      later(60 * 60_000);
+      if (status !== undefined) {
+        instead = () => Response.json({ error: "Broken" }, { status });
+      }
+      await sync([listener]);
+      await delivered();
+    };
+    for (let failure = 0; failure < 10; failure += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await read(500);
+    }
+    // The listing's first page, then a stray failure of its second.
+    await read();
+    const reached = await indexOf(id).checkpoint("listing");
+    await read(500);
+    const stray = await theSource(id);
+    const strayWait = stray.poll_at - Date.now();
+    const kept = await indexOf(id).checkpoint("listing");
+    const asked = dealRequests().length;
+    await read();
+    await read();
+    const listing = await indexOf(id).checkpoint("listing");
+    const events = await audited();
+    expect({
+      stray: [stray.failures, strayWait],
+      kept: kept.checkpoint,
+      // Read on from its place: neither page from the start.
+      fromStart: dealRequests()
+        .slice(asked)
+        .filter((path) => path.includes("sort_by=id"))
+        .map((path) => !path.includes("cursor=")),
+      finished: listing.checkpoint,
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      stray: [1, 60_000],
+      kept: reached.checkpoint,
+      fromStart: [false, false],
+      finished: null,
+      failedEvents: [["connection.events.failed", { type, failures: 10 }]],
+    });
+  });
+
+  it("gives up nothing of a listing when a read that outlived its lease fails at what would be its source's limit", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 350);
+    await sync([listener]);
+    await delivered();
+    for (let read = 0; read < 9; read += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+    }
+    const reached = gate();
+    const held = gate();
+    // The first sync's read, held once it knows where it reads from.
+    const slow = steeredIndexes({
+      nextDeletions: async (own, args) => {
+        reached.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    later(60 * 60_000);
+    const first = sync([listener], slow);
+    await reached.passed;
+    later(leaseOutrun);
+    // The second reads the listing's second page, which core takes.
+    await sync([listener]);
+    await delivered();
+    const listing = await indexOf(id).checkpoint("listing");
+    // The first reads that page late, and fails.
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    held.open();
+    await first;
+    const source = await theSource(id);
+    const events = await audited();
+    expect({
+      kept: await indexOf(id).checkpoint("listing"),
+      failures: source.failures,
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({ kept: listing, failures: 0, failedEvents: [] });
   });
 
   it("hands core a page well over what one event may carry whole, as parts core takes, each record and ID once and in order", async () => {
@@ -2390,30 +3320,27 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("parts a page of text outside the BMP by the characters core counts, not its bytes", async () => {
+  it("parts a page of text beyond ASCII by its UTF-8 bytes, so no part is more than a run's input may hold", async () => {
     const { listener } = await connected();
-    for (let dealId = 1; dealId <= 100; dealId += 1) {
+    // Three bytes of UTF-8 for each character core counts: by characters
+    // alone, a part would be some 192 KiB, past a run's 128 KiB of input.
+    for (let dealId = 1; dealId <= 50; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "漢") });
+    }
+    // Four bytes for each two.
+    for (let dealId = 51; dealId <= 100; dealId += 1) {
       put(dealId, { title: fullTitle(dealId, "\u{1F4C8}") });
     }
     await sync([listener]);
     const events = await delivered();
-    const parts = events
+    const json = events
       .map(({ payload }) => payload)
-      .toSorted((one, other) => one.part - other.part);
-    const json = parts.map((part) => JSON.stringify(part));
+      .toSorted((one, other) => one.part - other.part)
+      .map((part) => JSON.stringify(part));
     expect({
       records: wholePage(events).records,
-      eachWithin: json.every((part) => part.length <= maxEventPayloadLength),
-      // Each but the last more than the cap in bytes: only the
-      // characters, as core counts them, fit it.
-      fullerThanBytesAllow: json
-        .slice(0, -1)
-        .every((part) => utf8Length(part) > maxEventPayloadLength),
-    }).toStrictEqual({
-      records: ids(1, 100),
-      eachWithin: true,
-      fullerThanBytesAllow: true,
-    });
+      biggest: Math.max(...json.map(utf8Length)) <= maxEventPayloadLength,
+    }).toStrictEqual({ records: ids(1, 100), biggest: true });
   });
 
   it("goes on reading another person's mail while many small pages wait for core", async () => {

@@ -6,7 +6,7 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
@@ -17,10 +17,10 @@ import type { SpokenKey } from "../src/speech-cache.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith,
   approve,
+  eachAloneInTheStore,
   onLink,
   participate,
 } from "./interview-link.ts";
@@ -387,7 +387,7 @@ const putRight = async (ids: Ids, said: Said, words: string, version = 1) => {
 };
 
 describe("deleting an interview", { timeout: 180_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it.each(ways)(
     "$way takes out their words, their facts, their part in every drawing and the brain's records on them, and the work is drawn again without them (D1, D2, W7)",
@@ -790,7 +790,7 @@ describe(
   "withdrawing, and putting right what was approved",
   { timeout: 180_000 },
   () => {
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("withdrawing takes the team's claim and drawing out as it answers, and leaves nothing of theirs for the alarm (T5)", async () => {
       const store = onboardingStore(env);
@@ -1202,7 +1202,7 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
   // The test runs the alarm itself: withdrawing sets the store's own half
   // a second on, and on a slow runner it took the records out before the
   // test looked whether they were still there.
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("leaves nothing of a withdrawn interview for the alarm, and sets itself again when part of it fails (T5)", async () => {
     const ids = await sevenTeam();
@@ -1218,7 +1218,7 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
     };
     const stuck = await owed();
     // The alarm, with releasing the links failing on its way.
-    const { failed, alarm } = await runInDurableObject(
+    const { failed, mailed, alarm } = await runInDurableObject(
       onboardingStore(env),
       async (held, state) => {
         // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
@@ -1227,6 +1227,8 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
         const release = vi
           .spyOn(instance, "releaseDue")
           .mockRejectedValue(new Error("Releasing failed."));
+        // What comes after it still runs: the mail waits behind nothing.
+        const mail = vi.spyOn(instance, "deliverMail");
         let threw = false;
         try {
           // The store's alarm as it runs, while its timer's stays held.
@@ -1236,7 +1238,13 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
         } finally {
           release.mockRestore();
         }
-        return { failed: threw, alarm: await state.storage.getAlarm() };
+        const delivered = mail.mock.calls.length > 0;
+        mail.mockRestore();
+        return {
+          failed: threw,
+          mailed: delivered,
+          alarm: await state.storage.getAlarm(),
+        };
       }
     );
     // The claim he is one of those behind is gone from the page.
@@ -1244,12 +1252,14 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
     expect({
       stuck,
       failed,
+      mailed,
       after: await owed(),
       claim: statements.includes("Tickets arrive in Zendesk."),
       armed: alarm !== null,
     }).toStrictEqual({
       stuck: false,
       failed: true,
+      mailed: true,
       after: false,
       claim: false,
       armed: true,

@@ -1,10 +1,14 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { memberOf } from "../src/auth/identity.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // A workflow's live version drawn, for its Steps on the canvas, read over
 // the RPC as each person reaches it (`workflowResources.published`). What
@@ -107,14 +111,13 @@ const liveWorkflow = async (
   const { id } = await builder.api.workflowResources.create(
     `drawn-${unique()}`
   );
-  const blank = await builder.api.workflowResources.draft(id);
-  const live = await builder.api.workflowResources.edit(id, {
-    revision: blank.revision,
-    source: liveDefinition(model),
-  });
-  await builder.api.drafts.publish({ kind: "workflow", id }, live.revision);
-  const draft = await builder.api.workflowResources.draft(id);
-  await builder.api.workflowResources.edit(id, {
+  await publishAs(builder, id, liveDefinition(model));
+  const by = await memberOf(env, builder.userId);
+  if (by === undefined) {
+    throw new Error("Expected the builder to be a member");
+  }
+  const draft = await workflowDraft(env, by, id);
+  await editWorkflowDraft(env, by, id, {
     revision: draft.revision,
     source: liveDefinition(model, [pause("later", secrets.change)]),
   });

@@ -5,7 +5,7 @@ import {
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
@@ -22,7 +22,7 @@ import {
   accountOf,
   answeringWith,
   approveAgreed,
-  aloneInTheStore,
+  eachAloneInTheStore,
   noRegionsOwed,
   onLink,
   openLinkAs,
@@ -693,7 +693,7 @@ describe(
   "the company's opinions from the interviews",
   { timeout: 120_000 },
   () => {
-    beforeEach(aloneInTheStore);
+    eachAloneInTheStore();
 
     it("stand at five backers across three teams of three, for every member reading as themselves and on the Brain page, naming no team and counting nobody", async () => {
       const { everyone } = await threeTeamsTold();

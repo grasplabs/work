@@ -9,7 +9,6 @@ export const workflowSettingsSections = [
   "triggers",
   "files",
   "parameters",
-  "definition",
   "history",
 ] as const;
 

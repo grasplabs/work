@@ -10,6 +10,7 @@ import {
   classByRules,
   contentAs,
   defineConnector,
+  egressTooLargeMessage,
   page,
   tool,
   v,
@@ -1467,6 +1468,29 @@ describe("a call of a tool", () => {
         data: Array.from({ length: 340_000 }, () => ({ sku: "a", onHand: 1 })),
         next_cursor: null,
       })
+    );
+    const read = await call("stock.list", {});
+    expect([read.isError, read.structuredContent]).toStrictEqual([
+      true,
+      {
+        error: {
+          code: "too_large",
+          message: "Stock's answer is too large to read: ask for less",
+        },
+      },
+    ]);
+  });
+
+  it("refuses a read whose answer connect's egress cut off as too large, so the caller asks for less", async () => {
+    // The egress errors the body once it is past what connect reads.
+    vendorAnswers(
+      new Response(
+        new ReadableStream({
+          pull: (controller) => {
+            controller.error(new Error(egressTooLargeMessage));
+          },
+        })
+      )
     );
     const read = await call("stock.list", {});
     expect([read.isError, read.structuredContent]).toStrictEqual([

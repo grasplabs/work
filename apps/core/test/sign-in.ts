@@ -267,7 +267,9 @@ const readsSessions = /\bfrom\s+"sessions"/iu;
  */
 export const countingSessionReads = (
   db: D1Database,
-  reads: { sessions: number }
+  reads: { sessions: number },
+  /** Past this many readings, a reading fails, as the database away would. */
+  bound = Infinity
 ): D1Database =>
   new Proxy(db, {
     get: (target, property) => {
@@ -275,6 +277,9 @@ export const countingSessionReads = (
         return (query: string): D1PreparedStatement => {
           if (readsSessions.test(query)) {
             reads.sessions += 1;
+            if (reads.sessions > bound) {
+              throw new Error(`More than ${bound} readings of a session`);
+            }
           }
           return target.prepare(query);
         };

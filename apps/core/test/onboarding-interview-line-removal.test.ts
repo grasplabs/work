@@ -47,6 +47,12 @@ import { sayForAdmin, sayOnLink, stillKept } from "./spoken.ts";
 //   admin whose interview it was.
 // - A line marked removed that still holds words.
 // - A device's older copy, or a save landing alongside, bringing it back.
+// - The voice still serving a line of the interview once the save that
+//   removed it answered: the cache serves a line to whoever sends its
+//   exact words, so a hit tells them those words were said. Lines queued
+//   to go for anyone else, thousands after a staff-list save, may wait
+//   ahead of theirs: the save takes its own first, and leaves the rest to
+//   the alarm.
 
 const idp = mockIdp();
 
@@ -320,7 +326,10 @@ const approvalsOf = async (person: string): Promise<string[]> =>
   );
 
 describe("removing a line of an interview", { timeout: 60_000 }, () => {
-  it("takes its words, marks and file out of everything kept, Stephen's from the speech cache, and keeps the rest", async () => {
+  it("takes its words, marks and file out of everything kept, Stephen's from the speech cache before the save answers, and keeps the rest", async () => {
+    // The alarm stays out of it: only the save takes lines out here.
+    await holdAlarmForTheTest();
+    const store = onboardingStore(env);
     const stephen = markerOf();
     const theirs = markerOf();
     const { link, person, progress, version } = await saying(stephen, theirs);
@@ -342,6 +351,20 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
       ),
       statuses,
     };
+    // More lines waiting to go than one take-out covers (100 a try, 5
+    // tries), queued for someone else and ordered ahead of any line's key.
+    const run = unique();
+    await runInDurableObject(store, (_instance, state) => {
+      for (const at of Array.from(
+        { length: 100 * 5 + 1 },
+        (_, index) => index
+      )) {
+        state.storage.sql.exec(
+          "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
+          `spoken-lines/0-${run}-${at}`
+        );
+      }
+    });
 
     let saved: z.output<typeof savedSchema> | undefined;
     const events = await auditedDuring(async () => {
@@ -391,6 +414,10 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
       audited: [],
       noted: ["interview.line_removed"],
     });
+    // What waited for someone else goes as the alarm takes it: settled
+    // here, a take-out at a time, so no later test finds it waiting.
+    await store.forgetLinesNow();
+    await store.forgetLinesNow();
   });
 
   it("refuses a removed line that still holds words, and keeps the interview as it was", async () => {

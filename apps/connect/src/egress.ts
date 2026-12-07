@@ -211,9 +211,11 @@ const egressPropsSchema = z.strictObject({
   routes: z.array(routeSchema),
   /**
    * Path parameters bound to one value: the action's resource property, to
-   * the resource the call's capability names.
+   * the resource the call's capability names; or to one of several: a
+   * sync of Brain items' `{item}`, to the IDs a content read asks for
+   * (declared-syncs.ts `readSyncContent`).
    */
-  values: z.record(z.string(), z.string()),
+  values: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
   /**
    * The connection's credential, for this call only: its access token as
    * a bearer token, or an app's API key in the header its record names.

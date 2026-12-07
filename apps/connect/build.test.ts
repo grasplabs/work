@@ -489,28 +489,47 @@ describe(
   () => {
     afterAll(removeFolders);
 
-    it("refuses one named, signing in or reached as only a connector made from a URL is", async () => {
+    it("refuses one named, signing in or reached as only a connector made from a URL or built by a client is", async () => {
       const url = '"https://mcp.tracker.test/mcp"';
       const urlOnly =
-        "is named or signs in as only a connector made from a URL does";
-      const [dcr, idNamed, client, inside] = await Promise.allSettled([
-        buildServed(served("tracker", `{ url: ${url}, registration: "dcr" }`)),
-        buildServed(
-          served(
-            `mcp_${"a".repeat(32)}`,
-            `{ url: ${url}, registration: "dcr" }`
-          )
-        ),
-        buildServed(
-          served("tracker", `{ url: ${url}, registration: "client" }`)
-        ),
-        buildServed(
-          served(
-            "tracker",
-            '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
-          )
-        ),
-      ]);
+        "is named or signs in as only a connector made from a URL or built by a client does";
+      const [dcr, idNamed, client, inside, clientNamed] =
+        await Promise.allSettled([
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "dcr" }`)
+          ),
+          buildServed(
+            served(
+              `mcp_${"a".repeat(32)}`,
+              `{ url: ${url}, registration: "dcr" }`
+            )
+          ),
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "client" }`)
+          ),
+          buildServed(
+            served(
+              "tracker",
+              '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
+            )
+          ),
+          // A client's connector serves no MCP server: one of its own, named
+          // by a client connector's ID.
+          buildServed(`import { auth, defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "cc_${"a".repeat(32)}",
+  title: "Tracker",
+  hosts: ["api.tracker.test"],
+  auth: auth.apiKey({
+    hosts: ["api.tracker.test"],
+    header: "x-api-key",
+    account: { url: "https://api.tracker.test/me", id: "/id" },
+  }),
+  tools: {},
+});
+`),
+        ]);
       const refusedWith = (result: PromiseSettledResult<void>) =>
         result.status === "rejected" && result.reason instanceof Error
           ? result.reason.message.includes(urlOnly)
@@ -520,11 +539,13 @@ describe(
         idNamed: refusedWith(idNamed),
         client: refusedWith(client),
         inside: refusedWith(inside),
+        clientNamed: refusedWith(clientNamed),
       }).toStrictEqual({
         dcr: "fulfilled",
         idNamed: true,
         client: true,
         inside: true,
+        clientNamed: true,
       });
     });
   }

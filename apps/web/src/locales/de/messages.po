@@ -4655,14 +4655,6 @@ msgctxt "inbox item kind"
 msgid "Check a workflow"
 msgstr "Workflow prüfen"
 
-#: src/workflows/definition-editor.tsx
-msgid "Check again"
-msgstr "Erneut prüfen"
-
-#: src/workflows/definition-editor.tsx
-msgid "Check and save"
-msgstr "Prüfen und speichern"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Jetzt prüfen"
@@ -4707,10 +4699,6 @@ msgstr "Die App wird geprüft…"
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
 msgstr "Prüfen, ob Grasp erreichbar ist"
-
-#: src/workflows/definition-editor.tsx
-msgid "Checking…"
-msgstr "Wird geprüft…"
 
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
@@ -5997,15 +5985,6 @@ msgstr "Standard"
 #: src/settings/ai-providers.tsx
 msgid "Default model"
 msgstr "Standardmodell"
-
-#: src/workflows/definition-editor.tsx
-msgid "Definition"
-msgstr "Definition"
-
-#: src/workflows/workflow-settings.tsx
-msgctxt "a workflow's settings section"
-msgid "Definition"
-msgstr "Definition"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -8679,6 +8658,10 @@ msgstr "Grasp baut"
 msgid "Grasp is building it. This takes a minute or two."
 msgstr "Grasp baut gerade daran. Das dauert ein, zwei Minuten."
 
+#: src/routes/interview.tsx
+msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
+msgstr "Grasp ist gerade kurz ausgelastet. Dein Interview öffnet sich gleich von selbst."
+
 #: src/error-words.ts
 msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
 msgstr "Grasp antwortet in diesem Chat noch. Warten Sie, bis es fertig ist, oder stoppen Sie es."
@@ -9771,10 +9754,6 @@ msgstr "Es ist nicht geschehen: {who}"
 msgid "It didn't run on {when}"
 msgstr "Am {when} nicht gelaufen"
 
-#: src/workflows/definition-editor.tsx
-msgid "It doesn't pass yet: what to fix is below."
-msgstr "Es besteht die Prüfung noch nicht: Was zu beheben ist, steht unten."
-
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "Es ist geschehen"
@@ -9864,10 +9843,6 @@ msgstr "Er liest nur. Was er ändern will, wartet im Chat dieser Person."
 #: src/drafts/sharing.tsx
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Es öffnet sich für das Mitglied, das es erstellt hat, die Admins und alle, mit denen es geteilt ist."
-
-#: src/workflows/definition-editor.tsx
-msgid "It passes its checks."
-msgstr "Es besteht seine Prüfungen."
 
 #: src/agents/new-agent.tsx
 msgid "It reads, and what it wants to change waits for you"
@@ -10068,8 +10043,8 @@ msgid "Its models are ready to use."
 msgstr "Die Modelle sind einsatzbereit."
 
 #: src/routes/_shell.workflows.$workflow.tsx
-msgid "Its name, who it's shared with, its parameters and its definition."
-msgstr "Name, mit wem er geteilt ist, Parameter und Definition."
+msgid "Its name, who it's shared with and its parameters."
+msgstr "Name, mit wem er geteilt ist, und Parameter."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -10098,6 +10073,10 @@ msgstr "Seine Quelldateien"
 #: src/workflows/workflow-triggers.tsx
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "Seine Quelle wurde gelöscht, daher startet er nichts: Löschen Sie ihn, oder fügen Sie einen Auslöser für eine andere Quelle hinzu."
+
+#: src/workflows/workflow-flow.tsx
+msgid "Its steps show as they last passed."
+msgstr "Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
 
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
@@ -10215,10 +10194,6 @@ msgstr "Halten Sie es auf einer Seite."
 #: src/interview/closed.tsx
 msgid "Keep my interview"
 msgstr "Mein Interview behalten"
-
-#: src/workflows/definition-editor.tsx
-msgid "Keep my text"
-msgstr "Meinen Text behalten"
 
 #: src/make/examples.ts
 msgid "Keep the compliance checks"
@@ -13249,6 +13224,10 @@ msgstr "Eine Nachricht: zuerst die dringenden E-Mails, dann „zu erledigen“, 
 msgid "One message: The three things first, then meetings, then tasks."
 msgstr "Eine Nachricht: zuerst die drei Dinge, dann Meetings, dann Aufgaben."
 
+#: src/routes/interview.tsx
+msgid "One moment"
+msgstr "Einen Moment"
+
 #: src/apps/field-kinds.tsx
 msgid "One of a list of options"
 msgstr "Eine aus einer Liste von Optionen"
@@ -15944,14 +15923,6 @@ msgstr "Die Teamgruppen des Unternehmens gespeichert"
 msgid "Saved to memory"
 msgstr "Im Gedächtnis gespeichert"
 
-#: src/workflows/definition-editor.tsx
-msgid "Saved."
-msgstr "Gespeichert."
-
-#: src/workflows/definition-editor.tsx
-msgid "Saved. It couldn't be checked just now: check again in a moment."
-msgstr "Gespeichert. Es konnte gerade nicht geprüft werden: Prüfen Sie es gleich noch einmal."
-
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/frame/ui-words.tsx
@@ -17106,10 +17077,6 @@ msgstr "Jemand hat es inzwischen geändert. Sehen Sie sich den Verlauf noch einm
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Jemand hat diese Daten gleichzeitig geändert. Versuchen Sie es erneut."
 
-#: src/workflows/definition-editor.tsx
-msgid "Someone changed this draft since you read it. Your text is still here: read their revision, then save again, or take theirs instead."
-msgstr "Jemand hat diesen Entwurf geändert, seit Sie ihn gelesen haben. Ihr Text ist noch da: Lesen Sie die neue Revision und speichern Sie erneut, oder übernehmen Sie stattdessen die andere."
-
 #: src/workflows/activity-words.ts
 msgid "Someone else"
 msgstr "Jemand anderes"
@@ -17870,10 +17837,6 @@ msgstr "Aus {name} entfernen"
 #: src/agents/agent-share.tsx
 msgid "Take on"
 msgstr "Übernehmen"
-
-#: src/workflows/definition-editor.tsx
-msgid "Take theirs"
-msgstr "Die andere übernehmen"
 
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
@@ -18693,8 +18656,8 @@ msgid "The documents couldn't be loaded. Reload the page."
 msgstr "Die Dokumente konnten nicht geladen werden. Lade die Seite neu."
 
 #: src/workflows/workflow-flow.tsx
-msgid "The draft doesn't pass yet: what to fix is under Definition. Its steps show as they last passed."
-msgstr "Der Entwurf besteht die Prüfung noch nicht: Was zu beheben ist, steht unter Definition. Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
+msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, ihn zu korrigieren."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
@@ -18976,6 +18939,10 @@ msgstr "Der Absender muss mit dem neuen Geheimnis signieren, das Sie nur einmal 
 #: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "Der Dienst hat geändert, wie er mit Grasp kommuniziert, deshalb wurde nichts ausgeführt. Versuchen Sie es noch einmal."
+
+#: src/inbox/items.ts
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "Der Dienst konnte Grasp nicht zuverlässig sagen, was sich geändert hat, deshalb starten deine Auslöser dort vorerst nichts Neues. Grasp versucht es jede Stunde erneut. Erneutes Verbinden ändert daran nichts. Wenn es nicht wiederkommt, wende dich an den Grasp-Support."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -20277,10 +20244,6 @@ msgid "This step failed too many times, so the run stopped."
 msgstr "Dieser Schritt ist zu oft fehlgeschlagen, daher wurde der Lauf gestoppt."
 
 #: src/error-words.ts
-msgid "This step no longer exists. Reload the page, then try again."
-msgstr "Diesen Schritt gibt es nicht mehr. Laden Sie die Seite neu und versuchen Sie es dann erneut."
-
-#: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
 msgstr "Dieser Schritt hat zu lange gewartet, weil zu viele andere Workflow-Schritte liefen, daher wurde er gestoppt. Versuchen Sie es später erneut."
 
@@ -20453,10 +20416,6 @@ msgstr "Dieser Workflow konnte nicht vorbereitet werden, daher wurde er nicht ve
 #: src/error-words.ts
 msgid "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it."
 msgstr "Dieser Workflow hat ein Problem in seinem Code und wurde gestoppt. Bitten Sie Grasp im Chat, es zu beheben."
-
-#: src/error-words.ts
-msgid "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first."
-msgstr "Der Text dieses Workflows enthält Fehler, daher kann er hier nicht bearbeitet werden. Beheben Sie sie zuerst unter „Definition“."
 
 #: src/error-words.ts
 msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
@@ -21057,10 +21016,6 @@ msgstr "Ungelesen"
 #: src/activity/audit-log.tsx
 msgid "Unreadable event"
 msgstr "Unlesbares Ereignis"
-
-#: src/workflows/definition-editor.tsx
-msgid "Unsaved changes"
-msgstr "Nicht gespeicherte Änderungen"
 
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
@@ -22229,10 +22184,6 @@ msgstr "Was er jedes Mal gefragt wird"
 msgid "What to deliver"
 msgstr "Was zu liefern ist"
 
-#: src/workflows/definition-editor.tsx
-msgid "What to fix"
-msgstr "Was zu beheben ist"
-
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "Was anzusehen ist"
@@ -22822,10 +22773,6 @@ msgstr "Details von Workflow-Läufen"
 msgctxt "inbox item kind"
 msgid "Workflow start"
 msgstr "Workflow-Start"
-
-#: src/workflows/definition-editor.tsx
-msgid "workflow.json"
-msgstr "workflow.json"
 
 #: src/brain/goals-editor.tsx
 #: src/brain/sources-page.tsx
@@ -23485,6 +23432,7 @@ msgid "Your company’s name"
 msgstr "Der Name deines Unternehmens"
 
 #: src/error-words.ts
+#: src/inbox/items.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "Die Einstellungen Ihres Unternehmens für diesen Dienst erlauben Grasp nicht, ihn zu lesen. Erneutes Verbinden ändert daran nichts. Bitten Sie die Person, die ihn in Ihrem Unternehmen verwaltet, Grasp zuzulassen."
 

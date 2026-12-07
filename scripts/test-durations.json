@@ -1172,7 +1172,6 @@
   "@grasp-os/web src/ui-installed.test.ts": 0.1,
   "@grasp-os/web src/use-grace.test.tsx": 0.2,
   "@grasp-os/web src/voice/timing.test.ts": 0.1,
-  "@grasp-os/web src/workflows/definition-editor.test.tsx": 2.3,
   "@grasp-os/web src/workflows/delete-workflow.test.tsx": 2.4,
   "@grasp-os/web src/workflows/files-and-apps.test.tsx": 2.7,
   "@grasp-os/web src/workflows/kept-state.test.tsx": 2.7,

@@ -9,7 +9,10 @@ import {
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
-import type { GapAskedNotification } from "@grasp-os/shared/notifications";
+import type {
+  EventsStoppedNotification,
+  GapAskedNotification,
+} from "@grasp-os/shared/notifications";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
@@ -56,6 +59,23 @@ const askedOf = (id: string, question: string): GapAskedNotification => ({
   owner: "Head of finance",
   // The newest first: the inbox's own order.
   at: `2026-11-1${String(5 - Number(id))}T09:00:00.000Z`,
+  read: false,
+});
+
+/**
+ * Connect stopped hearing a mailbox at the person's Microsoft 365
+ * connection for `reason`, as core notifies them of it.
+ */
+const stoppedOf = (
+  reason: EventsStoppedNotification["reason"]
+): EventsStoppedNotification => ({
+  id: reason,
+  type: "events_stopped",
+  connection: "mail",
+  event: "m365.mail.received",
+  resource: "invoices@acme.test",
+  reason,
+  at: "2026-11-16T09:00:00.000Z",
   read: false,
 });
 
@@ -167,13 +187,15 @@ const windowOf = (width: number): void => {
 };
 
 /**
- * The Inbox at `at`, in a window `width` wide, for an admin: `asked` and
- * `requests` wait, core answering requests as `answers` says and Brain
- * questions as `answerGap` does; `notLoaded` are the reads that failed,
- * as the page's loader hands them.
+ * The Inbox at `at`, in a window `width` wide, for an admin: `asked`,
+ * `stopped` (at the connection "mail", Acme mail) and `requests` wait,
+ * core answering requests as `answers` says and Brain questions as
+ * `answerGap` does; `notLoaded` are the reads that failed, as the page's
+ * loader hands them.
  */
 const shown = async ({
   asked = [],
+  stopped = [],
   requests = [],
   width = 1440,
   at = "/inbox",
@@ -183,6 +205,7 @@ const shown = async ({
   people = new Map<string, string>(),
 }: {
   asked?: GapAskedNotification[];
+  stopped?: EventsStoppedNotification[];
   requests?: Permission[];
   width?: number;
   at?: string;
@@ -257,7 +280,18 @@ const shown = async ({
       outcomes: { state: "ready", data: [] },
       notifications: {
         state: "ready",
-        data: { page: { notifications, unread: notifications.length } },
+        data: {
+          page: {
+            notifications: [...notifications, ...stopped],
+            unread: notifications.length + stopped.length,
+          },
+          accounts: new Map([
+            [
+              "mail",
+              { name: "Acme mail", source: "native", provider: "microsoft" },
+            ],
+          ]),
+        },
       },
       reconnect: { state: "ready", data: [] },
       requests: {
@@ -797,6 +831,38 @@ describe("the inbox", () => {
       hearingAsked("a connection that was disconnected"),
       hearingAsked("a connection"),
     ]);
+  });
+
+  it("leads from a stopped source to its connection only where something there can help", async () => {
+    const reasons = [
+      "refused",
+      "failed",
+      "service_off",
+      "org_blocked",
+      "source_failed",
+    ] as const;
+    await shown({ stopped: reasons.map(stoppedOf) });
+    const offered: Record<string, string[]> = {};
+    for (const reason of reasons) {
+      // oxlint-disable-next-line no-await-in-loop -- one row after another
+      await pressRow(`stoppedEvents:${reason}`);
+      offered[reason] = [
+        ...document.querySelectorAll("aside a[data-slot='button']"),
+      ].map((link) => `${link.textContent} ${link.getAttribute("href")}`);
+    }
+
+    expect(offered).toStrictEqual({
+      refused: [
+        "Open the connection /connectors/native%3Amicrosoft?tab=account",
+      ],
+      failed: [
+        "Open the connection /connectors/native%3Amicrosoft?tab=account",
+      ],
+      // Connecting again won't help: nothing to open there.
+      service_off: [],
+      org_blocked: [],
+      source_failed: [],
+    });
   });
 
   it.each(["Grant it", "Decline"])(
