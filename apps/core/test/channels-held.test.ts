@@ -797,6 +797,57 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
+  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it", async () => {
+    const answered = `Not sent: the connection went. ${unique()}`;
+    const { person, mail } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+      says(answered),
+    ]);
+    const admin = await signedInApi(idp, "admin");
+    const { conversation } = person.teams;
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await lastCard(conversation);
+    await admin.api.connections.disconnect(mail.id);
+    // Its person writes rather than pressing the card.
+    await handOver(messageFrom(person.teams, { text: "Did it go?" }));
+    const object = await conversationObject(person);
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+        expect(count(await shownLast(conversation), answered)).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+
+    expect({
+      asked: person.provider.requests.length,
+      heard: {
+        message: last.includes("Did it go?"),
+        why: last.includes("connection.disconnected"),
+      },
+      shown: count(await shownLast(conversation), answered),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      asked: 2,
+      heard: { message: true, why: true },
+      shown: 1,
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+  });
+
   it("is deleted from Settings at once while its step waits on its person, which declines what waits", async () => {
     const { person, mail } = await mailing((send) => [
       saying(

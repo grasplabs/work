@@ -2730,7 +2730,8 @@ export class ChatHarness {
    * turn takes no more (it ended, or settles now): its Workspace asks it
    * as a turn of its own. While the run waits on its person's decision on
    * a change its code held (held-steps.ts `heldWaits`), pi keeps it queued:
-   * the run answers it after it read how the person decided.
+   * the run answers it after it read how the person decided, the chat
+   * asking connect after it first.
    */
   async queueQuestion(
     turnId: string,
@@ -2770,6 +2771,12 @@ export class ChatHarness {
     );
     this.#join(queued);
     await queued;
+    // Its person writes while the run waits on them: the chat asks connect
+    // after the write it waits on (`#react`), should no word of what became
+    // of it have come (a disconnect dropped it, the word was lost).
+    if (this.#parked()) {
+      await this.#askAfter(() => this.#write.get()?.id);
+    }
     return true;
   }
 

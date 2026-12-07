@@ -1168,6 +1168,52 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
+  it("answers what its person writes after an admin disconnected its connection, which dropped the change, with no page reading the chat: the run that waits asks connect as the message comes, and answers it in the same turn", async () => {
+    const { person, admin, mail, chat } = await setUp(
+      sendStep(mails.slice(0, 1)),
+      says("Not sent: the connection went.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const held = await waitingOne(person, chat.chat.id);
+    await admin.api.connections.disconnect(mail.id);
+    // Sent as its page sends it, an old page that reads nothing again.
+    const sent = await settledOutcome(
+      person.api.chats.send(chat.chat.id, { text: "Did it go?", model })
+    );
+    const answer = await endOf(chat, asked);
+    const last = JSON.stringify(chat.provider.requests.at(-1)?.body ?? "");
+    const turns = await turnRecordsOf(chat.chat.id, 1);
+
+    expect({
+      sent,
+      answer,
+      heard: {
+        message: last.includes("Did it go?"),
+        held: decidedHeld(chat.provider),
+      },
+      requests: chat.provider.requests.length,
+      turns: turns.length,
+      mails: await sentCalls(mail),
+    }).toStrictEqual({
+      sent: "ok",
+      answer: "Not sent: the connection went.",
+      heard: {
+        message: true,
+        held: [
+          {
+            id: held.id,
+            action: "mail.send",
+            error: "connection.disconnected",
+            output: null,
+          },
+        ],
+      },
+      requests: 2,
+      turns: 1,
+      mails: 0,
+    });
+  });
+
   it("goes on once its page reads it after its person declined it in the Inbox, connect's word of it to the chat lost on its way", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
