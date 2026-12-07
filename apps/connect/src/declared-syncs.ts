@@ -14,12 +14,14 @@ import type {
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
+import { log } from "@grasp-os/shared/log";
 import {
   maxEventDataBytes,
   maxEventIdLength,
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
+import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
@@ -67,7 +69,10 @@ import { pausedWait } from "./tokens.ts";
 // 1. Where it reads on from. A listing under way goes on; a source that
 //    lost its place (`lost_at`: a `restart`, or changes that left a
 //    record out) lists from the start; one whose changes have a
-//    checkpoint reads them; any other lists from the start.
+//    checkpoint reads them; any other lists from the start. Once a day,
+//    at the source's own time (`relistDueAt`), its relist (sync-index.ts)
+//    reads it in full alongside its changes, a page of each in turn
+//    (`syncPositionOf`), and deletes what it didn't see.
 // 2. The page, read in a fresh isolate of the connector, checked as
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
@@ -192,6 +197,24 @@ import { pausedWait } from "./tokens.ts";
 //   the page committed last, so a record deleted again after it came back
 //   is another event). Staged only by a read whose lease ends no sooner
 //   than the one that staged the page staged now, as a records page.
+// - A relist that tells core an older version than it has: a relist's
+//   page read before a change of the same record, committed after it. The
+//   index keeps the change's version over every relist page after it, and
+//   never brings back what a change deleted while the relist went on
+//   (sync-index.ts [newer]), each checked in the commit it guards.
+// - A relist that holds the changes back: it runs alongside them, one
+//   page each in turn, and reads only on its turn, so a relist that fails
+//   on every page still lets a page of changes through between each two.
+// - A relist that fails the source: its `restart`, or a page that leads
+//   back to a checkpoint it already reached, gives up the relist alone
+//   (`RelistLostError`), never the source's place; `failedLimit` failures
+//   of its pages in a row give it up until its next time of day
+//   (`countRelistFailure`). Its source's failures count as any read's.
+// - A relist that saw nothing: as a listing that saw nothing, it deletes
+//   nothing and is recorded as a gap.
+// - Every source relisting at once: each relists at a time of day from a
+//   hash of its connection, type and place, so a connection's sources
+//   spread over the day.
 
 /** The bytes of `text` as UTF-8: what a part is measured in. */
 const utf8Length = (text: string): number =>
@@ -325,34 +348,124 @@ export const eraseIndexOf = async (
 };
 
 /**
- * Where a read of `source` begins, as its index and its `lost_at` say:
- * the stream, the checkpoint it reads from (null for its start) and the
- * page committed last.
+ * How often a source is listed again in full: once a day, the age a
+ * copied reader list may reach (`readerProofMaxAgeMs`, one constant for
+ * both, as core's own sync's `relistMs`). Some changes come with no signal
+ * from the vendor (Microsoft gives none for unsharing one file): a relist
+ * is what tells core of them, and of a record gone without a trace.
+ */
+export const relistMs = readerProofMaxAgeMs;
+
+/**
+ * When `source`, listed last at `listedAt` (null for never, or before the
+ * index kept it), is due to be listed again: at its own time of day, from
+ * a hash of its connection, type and place, so that many sources don't
+ * relist in the same sync; the first such time after it was listed, so
+ * always within `relistMs` of it. One never listed is due now.
+ */
+export const relistDueAt = async (
+  source: Pick<EventSource, "connectionId" | "type" | "resource">,
+  listedAt: number | null
+): Promise<number> => {
+  if (listedAt === null) {
+    return 0;
+  }
+  const hash = await sha256Hex(
+    JSON.stringify([source.connectionId, source.type, source.resource])
+  );
+  const phase = Number.parseInt(hash.slice(0, 12), 16) % relistMs;
+  const since = (((listedAt - phase) % relistMs) + relistMs) % relistMs;
+  return listedAt - since + relistMs;
+};
+
+/**
+ * A relist (sync-index.ts) that can't read on from its cursor: the
+ * vendor's `restart`, or a page that leads back to a checkpoint it
+ * already reached. A failure of the relist alone: never the sync's
+ * `resync`, which would have its source lose its place and list from the
+ * start, holding its changes back; the next relist starts from none
+ * (`countRelistFailure`).
+ */
+export class RelistLostError extends SourceError {
+  constructor(cause: SourceError) {
+    super(cause.message, { retryAfterMs: cause.retryAfterMs });
+    this.name = "RelistLostError";
+  }
+}
+
+/**
+ * Counts a failed read of the relist `began` read, once its source
+ * counted it (events.ts), against the relist alone (sync-index.ts
+ * `relistFailed`): `RelistLostError` gives up its cursor, and the
+ * `limit`th in a row gives it up until its next time of day after `now`,
+ * which is logged. Nothing for a read of another stream.
+ */
+export const countRelistFailure = async (
+  env: Env,
+  source: EventSource,
+  began: ReadPosition,
+  error: unknown,
+  limit: number,
+  now: number
+): Promise<void> => {
+  if (began.stream !== "relist") {
+    return;
+  }
+  const retryAt = await relistDueAt(source, now);
+  const counted = await indexOf(env, source).relistFailed(began, {
+    restart: error instanceof RelistLostError,
+    limit,
+    retryAt,
+  });
+  if (counted === "given_up") {
+    log.error("events.sync_relist_given_up", {
+      type: source.type,
+      retryAt,
+    });
+  }
+};
+
+/**
+ * Where a read of `source` at `now` begins, as its index and its
+ * `lost_at` say: the stream, the checkpoint it reads from (null for its
+ * start) and the page committed last. A listing under way goes on, and a
+ * source that lost its place or has no changes to read on from lists from
+ * the start. Otherwise its changes, but for its relist (sync-index.ts),
+ * on its turn, once a page of changes committed since its last page or
+ * failure: the next page of the one under way, or one from the start once
+ * due (`relistDueAt`, and not before `relist_after`). So a relist that
+ * fails, however often, never holds the changes back.
  */
 export const syncPositionOf = async (
   env: Env,
-  source: EventSource
+  source: EventSource,
+  now: number
 ): Promise<ReadPosition> => {
-  const index = indexOf(env, source);
-  const listing = await index.checkpoint("listing");
-  const listed = {
+  const standing = await indexOf(env, source).standing();
+  const at = (stream: IndexStream, from: string | null): ReadPosition => ({
     source: source.id,
-    stream: "listing",
-    from: listing.checkpoint,
-    after: listing.after,
-  } as const;
-  if (listing.checkpoint !== null || source.lostAt !== null) {
-    return listed;
+    stream,
+    from,
+    after: standing.after,
+  });
+  if (
+    standing.listing !== null ||
+    source.lostAt !== null ||
+    standing.changes === null
+  ) {
+    return at("listing", standing.listing);
   }
-  const changes = await index.checkpoint("changes");
-  return changes.checkpoint === null
-    ? listed
-    : {
-        source: source.id,
-        stream: "changes",
-        from: changes.checkpoint,
-        after: changes.after,
-      };
+  if (!standing.relistTurn) {
+    return at("changes", standing.changes);
+  }
+  if (standing.relist !== null) {
+    return at("relist", standing.relist);
+  }
+  const due = Math.max(
+    await relistDueAt(source, standing.listedAt),
+    standing.relistAfter ?? 0
+  );
+  return now >= due ? at("relist", null) : at("changes", standing.changes);
 };
 
 /**
@@ -446,10 +559,10 @@ interface ReadPage {
  * The SHA-256 (`crypto.subtle`) of the UTF-8 of this JSON array, in this
  * order: the text `grasp.sync-page.v1`; the source's connection, type and
  * part (the empty text for the account's own); the stream (`changes`,
- * `listing`, or `deletions` for a page of a listing's deletions, read
- * from no checkpoint, with no records, IDs left out or checkpoint); the
- * checkpoint read from and the page committed last, each null for none;
- * an array of
+ * `listing`, `relist`, or `deletions` for a page of a listing's
+ * deletions, read from no checkpoint, with no records, IDs left out or
+ * checkpoint); the checkpoint read from and the page committed last, each
+ * null for none; an array of
  * `[id, hash]` for each record in the page's order; the deleted IDs in
  * the page's order; the IDs left out, sorted by UTF-16 code units; the
  * checkpoint it leads to, or null; and whether more follow. Strings,
@@ -539,6 +652,68 @@ const deletionsRead = async (
 };
 
 /**
+ * What a vendor's `restart` of the read `began` comes to (`readSyncPage`):
+ * a relist's is thrown as `RelistLostError`; otherwise the index gives up
+ * the listing under way and counts it.
+ */
+const restartOf = async (
+  index: ReturnType<typeof indexOf>,
+  source: EventSource,
+  began: ReadPosition,
+  error: SourceError
+): Promise<SyncRestart | { notStaged: NotStaged }> => {
+  if (began.stream === "relist") {
+    throw new RelistLostError(error);
+  }
+  const answer = await index.restart(began);
+  if (answer === "stale" || answer === "erased") {
+    return { notStaged: answer };
+  }
+  if (answer === "first") {
+    return {
+      restart: error,
+      mark: async () => await index.markRestart(source.id, "none"),
+    };
+  }
+  // Failed once, on the second; any after it is an hour's wait more.
+  const again = new SourceError(
+    "The sync restarted again before it read any changes since its last restart",
+    { resync: true, retryAfterMs: maxWaitMs, failsSource: answer === "again" }
+  );
+  return answer === "again"
+    ? {
+        restart: again,
+        mark: async () => await index.markRestart(source.id, "restarted"),
+      }
+    : { restart: again };
+};
+
+/**
+ * What a page of the read `began` that comes back to a checkpoint its
+ * stream already reached comes to (`readSyncPage`): a relist's is thrown
+ * as `RelistLostError`; a listing is given up and fails the source,
+ * unless a newer read overtook it or the source was erased.
+ */
+const cycleOf = async (
+  index: ReturnType<typeof indexOf>,
+  began: ReadPosition
+): Promise<"stale" | "erased"> => {
+  if (began.stream === "relist") {
+    throw new RelistLostError(
+      new SourceError("The relist came back to a checkpoint it already reached")
+    );
+  }
+  const abandoned = await index.abandonListing(began);
+  if (abandoned === "stale" || abandoned === "erased") {
+    return abandoned;
+  }
+  throw new SourceError(
+    "The listing came back to a checkpoint it already reached",
+    { retryAfterMs: maxWaitMs, failsSource: true }
+  );
+};
+
+/**
  * Reads the next page of `sync` at `source` on `connection`, from where
  * the read began (`began`, as `syncPositionOf` answered), counted
  * against the sync's budget, and stages it in the source's index: what
@@ -555,7 +730,11 @@ const deletionsRead = async (
  * since it began: the index gives up nothing of the newer read's listing,
  * and the read is `stale`, counting nothing. Nor is a page of a read whose
  * lease, ending at `leaseEnds`, another read took since: the index keeps
- * the newer read's page (`stale`).
+ * the newer read's page (`stale`). A relist's page (sync-index.ts) is read
+ * as a listing's; a `restart` of it, or one that comes back to a
+ * checkpoint the relist already reached, is thrown as `RelistLostError`, a
+ * failure of the relist alone (`countRelistFailure`), never the sync's.
+ * The read began at `readAt`, on the clock its lease ends by.
  */
 export const readSyncPage = async (
   env: Env,
@@ -563,9 +742,10 @@ export const readSyncPage = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget,
-  leaseEnds: number,
+  lease: { readAt: number; leaseEnds: number },
   began: ReadPosition
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
+  const { readAt, leaseEnds } = lease;
   const index = indexOf(env, source);
   // A source erased here is stopped before its vendor is asked anything.
   const deletions = await index.nextDeletions(source.id, leaseEnds);
@@ -575,7 +755,7 @@ export const readSyncPage = async (
   if (deletions !== null) {
     return await deletionsRead(env, source, deletions);
   }
-  const mode: SyncMode = began.stream;
+  const mode: SyncMode = began.stream === "changes" ? "changes" : "listing";
   let page: SyncPollResult;
   try {
     page = await pollDeclaredSync(
@@ -589,27 +769,7 @@ export const readSyncPage = async (
     if (!(error instanceof SourceError && error.resync)) {
       throw error;
     }
-    const answer = await index.restart(began);
-    if (answer === "stale" || answer === "erased") {
-      return { notStaged: answer };
-    }
-    if (answer === "first") {
-      return {
-        restart: error,
-        mark: async () => await index.markRestart(source.id, "none"),
-      };
-    }
-    // Failed once, on the second; any after it is an hour's wait more.
-    const again = new SourceError(
-      "The sync restarted again before it read any changes since its last restart",
-      { resync: true, retryAfterMs: maxWaitMs, failsSource: answer === "again" }
-    );
-    return answer === "again"
-      ? {
-          restart: again,
-          mark: async () => await index.markRestart(source.id, "restarted"),
-        }
-      : { restart: again };
+    return await restartOf(index, source, began, error);
   }
   if (!(await stillReadFor(env, connection))) {
     return { notStaged: "gone" };
@@ -623,6 +783,7 @@ export const readSyncPage = async (
   const staged = await index.stage({
     ...began,
     leaseEnds,
+    readAt,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],
@@ -630,14 +791,7 @@ export const readSyncPage = async (
     hasMore: page.hasMore,
   });
   if (staged.outcome === "cycle") {
-    const abandoned = await index.abandonListing(began);
-    if (abandoned === "stale" || abandoned === "erased") {
-      return { notStaged: abandoned };
-    }
-    throw new SourceError(
-      "The listing came back to a checkpoint it already reached",
-      { retryAfterMs: maxWaitMs, failsSource: true }
-    );
+    return { notStaged: await cycleOf(index, began) };
   }
   if (staged.outcome !== "staged") {
     return { notStaged: staged.outcome };
@@ -663,7 +817,7 @@ export const readSyncPage = async (
     ? eventsOf(read, staged.pageId, staged.sequence, { records, deleted })
     : [];
   return {
-    stream: mode,
+    stream: began.stream,
     events,
     provenance: [...staged.changed, ...staged.deleted],
     changed: staged.changed.length,

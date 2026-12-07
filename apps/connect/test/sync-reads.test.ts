@@ -17,6 +17,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { relistDueAt, relistMs } from "../src/declared-syncs.ts";
 import { maxDeliveryAttempts, pollIntervalMs } from "../src/events.ts";
 import { syncIndex } from "../src/sync-index.ts";
 import {
@@ -84,6 +85,9 @@ let expiredBefore: string | null = null;
 /** The cursor of a list by ID that Pipedrive fails every time, if any. */
 let brokenCursor: string | null = null;
 
+/** Whether Pipedrive fails every list by ID, its first page too. */
+let listingDown = false;
+
 /** The accounts Pipedrive has signed in so far: each key is another's. */
 let accounts = 0;
 
@@ -128,6 +132,17 @@ const purge = (from: number, to = from): void => {
   deals = deals.filter((deal) => deal.id < from || deal.id > to);
 };
 
+/**
+ * Deal `id` changed at Pipedrive without its update time moving: a change
+ * the vendor never reports (as Microsoft gives no signal for one file
+ * unshared), which only a listing finds.
+ */
+const quietly = (id: number, changes: Partial<Deal>): void => {
+  deals = deals.map((deal) =>
+    deal.id === id ? { ...deal, ...changes } : deal
+  );
+};
+
 /** Where a list goes on after the page at `offset` of `limit`, of `found`. */
 const nextCursorOf = (
   offset: number,
@@ -144,9 +159,13 @@ const nextCursorOf = (
 /**
  * Pipedrive's API v2 list of deals, as far as the sync asks it: by
  * status (all but deleted unless asked), updated since a time
- * (inclusive), sorted, a page at a time behind an opaque cursor.
+ * (inclusive), sorted, a page at a time behind an opaque cursor. Of its
+ * deals now, or of `all`, as a listing read from a snapshot answers.
  */
-const dealsPage = (query: URLSearchParams): Response => {
+const dealsPage = (
+  query: URLSearchParams,
+  all: readonly Deal[] = deals
+): Response => {
   const statuses = (query.get("status") ?? "open,won,lost").split(",");
   const since = query.get("updated_since");
   if (since !== null && expiredBefore !== null && since < expiredBefore) {
@@ -156,7 +175,7 @@ const dealsPage = (query: URLSearchParams): Response => {
     );
   }
   const sortBy = query.get("sort_by") === "update_time" ? "update_time" : "id";
-  const found = (hidden ? [] : deals)
+  const found = (hidden ? [] : all)
     .filter(
       (deal) =>
         statuses.includes(deal.status) &&
@@ -200,9 +219,10 @@ const { sent } = fakeInternet(async (request, url) => {
     return Response.json({ error: "No such route" }, { status: 404 });
   }
   if (
-    brokenCursor !== null &&
     url.searchParams.get("sort_by") === "id" &&
-    url.searchParams.get("cursor") === brokenCursor
+    (listingDown ||
+      (brokenCursor !== null &&
+        url.searchParams.get("cursor") === brokenCursor))
   ) {
     return Response.json({ error: "Broken" }, { status: 500 });
   }
@@ -211,6 +231,30 @@ const { sent } = fakeInternet(async (request, url) => {
   return answer === undefined ? dealsPage(url.searchParams) : await answer(url);
 });
 const audit = auditEvents();
+
+/** Connection `id`'s deals source, as `relistDueAt` names it. */
+const sourceOf = (id: string) => ({ connectionId: id, type, resource: "" });
+
+/**
+ * The clock a minute past the start of the longest stretch of the day in
+ * which no deals source of connections `ids` is due to be relisted, each
+ * at its own time of day, a hash of its random connection ID
+ * (`relistDueAt`): a test that spans less than a day over their count
+ * (a day for one) reads no relist it doesn't ask for, whatever the IDs.
+ */
+const clearOfRelists = async (...ids: string[]): Promise<void> => {
+  const now = Date.now();
+  const times = await Promise.all(
+    ids.map(async (id) => await relistDueAt(sourceOf(id), now))
+  );
+  const sorted = times.toSorted((x, y) => x - y);
+  const gaps = sorted.map((time, at) => ({
+    time,
+    gap: (sorted[at + 1] ?? (sorted[0] ?? time) + relistMs) - time,
+  }));
+  const [widest] = gaps.toSorted((x, y) => y.gap - x.gap);
+  vi.setSystemTime((widest?.time ?? now) + pollIntervalMs);
+};
 
 /**
  * A connection to Pipedrive, an admin's shared one unless `scope` says
@@ -237,6 +281,7 @@ const connected = async (scope: "shared" | "personal" = "shared") => {
     owner: person.userId,
     action: "deals.list",
   };
+  await clearOfRelists(id);
   return { id, person, listener };
 };
 
@@ -432,7 +477,7 @@ const ended = async () => {
  */
 const moveTo = async (
   id: string,
-  stream: "listing" | "changes",
+  stream: "listing" | "changes" | "relist",
   checkpoint: string
 ): Promise<void> => {
   const index = indexOf(id);
@@ -446,8 +491,9 @@ const moveTo = async (
     records: [],
     deleted: [],
     checkpoint,
-    hasMore: stream === "listing",
+    hasMore: stream !== "changes",
     leaseEnds: Date.now(),
+    readAt: Date.now(),
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -753,6 +799,7 @@ const redeclaredLeft = async (end: End) => {
     checkpoint: "its checkpoint",
     hasMore: false,
     leaseEnds: now,
+    readAt: now,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -814,6 +861,112 @@ const fillOutbox = async (connection: string, count: number) => {
     .run();
 };
 
+/**
+ * The clock an hour past connection `id`'s own time of day, its relist's
+ * (`relistDueAt`): a listing that begins there is due again 23 hours on.
+ */
+const hourPastItsTime = async (id: string): Promise<void> => {
+  vi.setSystemTime((await relistDueAt(sourceOf(id), Date.now())) + 3_600_000);
+};
+
+/** When connection `id`'s source is due to be listed again, as its index says. */
+const relistTime = async (id: string): Promise<number> => {
+  const { listedAt } = await indexOf(id).standing();
+  return await relistDueAt(sourceOf(id), listedAt);
+};
+
+/** What connection `id`'s index says of the relist under way, and of the last listing. */
+const relistOf = async (id: string) => {
+  const { relist, listedAt, relistAfter } = await indexOf(id).standing();
+  return { underWay: relist !== null, listedAt, relistAfter };
+};
+
+/** The requests for a listing's page, by ID, that left connect: a relist's too. */
+const listingReads = (): string[] =>
+  dealRequests().filter((path) => path.includes("sort_by=id"));
+
+/** Those of `reads` that began a listing, naming no page of Pipedrive's. */
+const fromTheStart = (reads: readonly string[]): number =>
+  reads.filter((path) => !path.includes("cursor=")).length;
+
+/** Pipedrive answering its next request for deals from `before`, a snapshot. */
+const fromSnapshot = (before: readonly Deal[]): void => {
+  instead = (url) => dealsPage(url.searchParams, before);
+};
+
+/**
+ * A shared connection whose deals 1 to `count` were listed in full, the
+ * listing begun an hour past its time of day, whose changes were read
+ * once since: the clock at its relist, which its next read begins.
+ */
+const listedThenDue = async (count: number) => {
+  const connection = await connected();
+  await hourPastItsTime(connection.id);
+  putEach(1, count);
+  const began = Date.now();
+  for (let page = 0; page < Math.ceil(count / 100); page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- a page a sync
+    await sync([connection.listener]);
+    // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+    await delivered();
+  }
+  const due = await relistTime(connection.id);
+  vi.setSystemTime(due - pollIntervalMs);
+  await sync([connection.listener]);
+  await delivered();
+  vi.setSystemTime(due);
+  return { ...connection, began, due };
+};
+
+/** What `paths` asked Pipedrive for: its changes, a listing's page, or both. */
+const kindsOf = (paths: readonly string[]): string[] => [
+  ...new Set(
+    paths.flatMap((path) => {
+      if (path.includes("updated_since")) {
+        return ["changes"];
+      }
+      return path.includes("sort_by=id") ? ["listing"] : [];
+    })
+  ),
+];
+
+/**
+ * `polls` syncs, each followed by core's take and a minute: what each read
+ * of Pipedrive (`kindsOf`), and what core was told of it (`told`).
+ */
+const pollsOf = async (listener: EventListener, polls: number) => {
+  const taken = [];
+  for (let poll = 0; poll < polls; poll += 1) {
+    const asked = dealRequests().length;
+    // oxlint-disable-next-line no-await-in-loop -- a page a sync
+    await sync([listener]);
+    const read = kindsOf(dealRequests().slice(asked));
+    // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+    taken.push({ read, told: told(await delivered()) });
+    later();
+  }
+  return taken;
+};
+
+/** A poll that read `read` and told core nothing. */
+const quiet = (...read: string[]) => ({ read, told: [] });
+
+/**
+ * The polls of connection `id`'s next relist: one of its changes a minute
+ * before it is due, then `polls` from when it is.
+ */
+const nextRelist = async (
+  id: string,
+  listener: EventListener,
+  polls: number
+) => {
+  const due = await relistTime(id);
+  vi.setSystemTime(due - pollIntervalMs);
+  const before = await pollsOf(listener, 1);
+  vi.setSystemTime(due);
+  return [...before, ...(await pollsOf(listener, polls))];
+};
+
 describe("a sync connect reads where a listener names it", () => {
   beforeEach(async () => {
     deals = [];
@@ -822,6 +975,7 @@ describe("a sync connect reads where a listener names it", () => {
     cycling = false;
     expiredBefore = null;
     brokenCursor = null;
+    listingDown = false;
     google = googleEventsFake();
     clock = clockStart;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -1222,6 +1376,7 @@ describe("a sync connect reads where a listener names it", () => {
       checkpoint: null,
       hasMore: false,
       leaseEnds: Date.now() + leaseOutrun,
+      readAt: Date.now(),
     });
     await index.commit(staged.outcome === "staged" ? staged.pageId : "");
     const refused = await delivered();
@@ -1493,6 +1648,7 @@ describe("a sync connect reads where a listener names it", () => {
   it("goes on with the rest of core's ack when one source's index can't discard, that source's events waiting as failed ones do", async () => {
     const one = await connected();
     const other = await connected();
+    await clearOfRelists(one.id, other.id);
     putEach(1, 3);
     await sync([one.listener, other.listener]);
     const taken = await exports.default.takeConnectorEvents();
@@ -1663,6 +1819,7 @@ describe("a sync connect reads where a listener names it", () => {
   it("gives another source's page of the same records other event IDs", async () => {
     const one = await connected();
     const other = await connected();
+    await clearOfRelists(one.id, other.id);
     putEach(1, 3);
     await sync([one.listener, other.listener]);
     const first = await delivered(stoppedBeforeCommit());
@@ -2735,7 +2892,7 @@ describe("a sync connect reads where a listener names it", () => {
     const held = gate();
     // The first sync's read, held before it polls.
     const slow = steeredIndexes({
-      checkpoint: async (own, args) => {
+      standing: async (own, args) => {
         reading.open();
         await held.passed;
         return await own(...args);
@@ -3375,6 +3532,7 @@ describe("a sync connect reads where a listener names it", () => {
   it("goes on reading another person's mail while many small pages wait for core", async () => {
     const mail = await mailConnected();
     const pages = [await connected(), await connected(), await connected()];
+    await clearOfRelists(...pages.map(({ id }) => id));
     put(1);
     const listeners = [mail.listener, ...pages.map(({ listener }) => listener)];
     // Each source's one-record page, which core doesn't take, and the
@@ -3397,6 +3555,7 @@ describe("a sync connect reads where a listener names it", () => {
     const pages = await Promise.all(
       Array.from({ length: 25 }, async () => await connected())
     );
+    await clearOfRelists(...pages.map(({ id }) => id));
     const listeners = [mail.listener, ...pages.map(({ listener }) => listener)];
     // The Gmail source primed, and every deals source read.
     await sync(listeners);
@@ -3417,5 +3576,423 @@ describe("a sync connect reads where a listener names it", () => {
       .bind(mail.id)
       .all<{ mail: number }>();
     expect(results).toStrictEqual([{ mail: 1 }]);
+  });
+
+  // The daily relist (sync-index.ts): each test names the invariant it
+  // holds the index and its caller to.
+
+  it("[listed] lists a source again in full at its own time of day, 23 hours after a listing begun an hour past it, and tells core of a change and a deletion Pipedrive never reported", async () => {
+    const { id, listener } = await connected();
+    await hourPastItsTime(id);
+    putEach(1, 3);
+    const began = Date.now();
+    await pollsOf(listener, 1);
+    quietly(2, { title: "Renamed, unreported" });
+    purge(3);
+    const due = await relistTime(id);
+    const polls = await nextRelist(id, listener, 2);
+    expect({
+      dueIn: due - began,
+      polls,
+      relist: await relistOf(id),
+    }).toStrictEqual({
+      dueIn: 23 * 3_600_000,
+      polls: [
+        // A minute before: its changes, which say nothing of either.
+        quiet("changes"),
+        { read: ["listing"], told: [{ records: ["2"], deleted: [] }] },
+        // What the relist didn't see, from the index alone.
+        { read: [], told: [{ records: [], deleted: ["3"] }] },
+      ],
+      relist: { underWay: false, listedAt: due, relistAfter: null },
+    });
+  });
+
+  it("[listed] puts each source's relist at its own time of day, the first after its last listing began, so within a day of it", async () => {
+    const day = 24 * 3_600_000;
+    const listedAt = Date.parse("2026-12-02T09:00:00Z");
+    const [one, other] = await Promise.all(
+      [sourceOf("connection-one"), sourceOf("connection-other")].map(
+        async (source) => await relistDueAt(source, listedAt)
+      )
+    );
+    const after = await relistDueAt(sourceOf("connection-one"), one ?? 0);
+    expect({
+      within: [one, other].map(
+        (due = 0) => due > listedAt && due <= listedAt + day
+      ),
+      apart: one !== other,
+      sameTimeNextDay: after - (one ?? 0),
+      neverListed: await relistDueAt(sourceOf("connection-one"), null),
+    }).toStrictEqual({
+      within: [true, true],
+      apart: true,
+      sameTimeNextDay: day,
+      neverListed: 0,
+    });
+  });
+
+  it("[listed] relists a source whose index was written before it kept when the source was listed on its next turn, then at its own time of day", async () => {
+    const { id, listener } = await connected();
+    await hourPastItsTime(id);
+    putEach(1, 3);
+    const began = Date.now();
+    await pollsOf(listener, 1);
+    // As the release that keeps it finds an index written before it.
+    await runInDurableObject(indexOf(id), (_instance, state) => {
+      state.storage.sql.exec("UPDATE state SET listed_at = NULL");
+    });
+    const polls = await pollsOf(listener, 3);
+    const { listedAt } = await relistOf(id);
+    expect({
+      polls,
+      listedAt: (listedAt ?? 0) - began,
+      dueIn: (await relistTime(id)) - (listedAt ?? 0),
+    }).toStrictEqual({
+      polls: [quiet("changes"), quiet("listing"), quiet("changes")],
+      listedAt: 2 * pollIntervalMs,
+      dueIn: 23 * 3_600_000 - 2 * pollIntervalMs,
+    });
+  });
+
+  it("[relist] tells core nothing of a relist that finds nothing changed, committing each of its pages at once", async () => {
+    const { id, listener, due } = await listedThenDue(250);
+    const polls = await pollsOf(listener, 5);
+    expect({ polls, relist: await relistOf(id) }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+      ],
+      relist: { underWay: false, listedAt: due, relistAfter: null },
+    });
+  });
+
+  it("[changes] tells core a change read while a relist goes on at once, and the relist's end leaves the changes where they read on from", async () => {
+    const { id, listener } = await listedThenDue(250);
+    const [first] = await pollsOf(listener, 1);
+    put(120, { title: "Renewal" });
+    const [changed] = await pollsOf(listener, 1);
+    const changesAt = await indexOf(id).checkpoint("changes");
+    const rest = await pollsOf(listener, 3);
+    const changesAfter = await indexOf(id).checkpoint("changes");
+    const relist = await relistOf(id);
+    expect({
+      polls: [first, changed, ...rest],
+      changesFromTheSame: changesAfter.checkpoint === changesAt.checkpoint,
+      underWay: relist.underWay,
+    }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        { read: ["changes"], told: [{ records: ["120"], deleted: [] }] },
+        // Deal 120 as the change brought it: nothing to tell.
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+      ],
+      changesFromTheSame: true,
+      underWay: false,
+    });
+  });
+
+  it("[newer] never tells core a version older than a change read since the relist began, whichever of the two read the deal first", async () => {
+    const { id, listener } = await listedThenDue(150);
+    // Deal 50's relist page is read before its change.
+    const [relisted] = await pollsOf(listener, 1);
+    // Deal 120's change is read before its relist page, which Pipedrive
+    // answers from a snapshot of before it.
+    const before = deals;
+    put(50, { title: "Changed after its relist page" });
+    put(120, { title: "Changed before its relist page" });
+    const [changed] = await pollsOf(listener, 1);
+    fromSnapshot(before);
+    const [stale] = await pollsOf(listener, 1);
+    // The next day's relist, of Pipedrive as it is: core has it already.
+    const nextDay = await nextRelist(id, listener, 3);
+    expect({ polls: [relisted, changed, stale], nextDay }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        {
+          read: ["changes"],
+          told: [{ records: ["50", "120"], deleted: [] }],
+        },
+        quiet("listing"),
+      ],
+      nextDay: [
+        quiet("changes"),
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+      ],
+    });
+  });
+
+  it("[newer] never brings back a deal a change deleted since the relist began, though the relist's page from before it lists the deal", async () => {
+    const { id, listener } = await listedThenDue(150);
+    const [relisted] = await pollsOf(listener, 1);
+    const before = deals;
+    put(120, { status: "deleted", is_deleted: true });
+    const [deleted] = await pollsOf(listener, 1);
+    fromSnapshot(before);
+    const [stale, next] = await pollsOf(listener, 2);
+    const nextDay = await nextRelist(id, listener, 3);
+    expect({ polls: [relisted, deleted, stale, next], nextDay }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        { read: ["changes"], told: [{ records: [], deleted: ["120"] }] },
+        quiet("listing"),
+        // No deletion of it again: the relist never saw it.
+        quiet("changes"),
+      ],
+      nextDay: [
+        quiet("changes"),
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+      ],
+    });
+  });
+
+  it("[empty] deletes nothing of a relist Pipedrive answers with no deal, records the gap once, and core keeps every deal", async () => {
+    const { id, listener, due } = await listedThenDue(3);
+    hidden = true;
+    const [empty] = await pollsOf(listener, 1);
+    hidden = false;
+    put(2, { status: "won" });
+    const [changed] = await pollsOf(listener, 1);
+    expect({
+      polls: [empty, changed],
+      truncations: await truncations(),
+      relist: await relistOf(id),
+    }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        { read: ["changes"], told: [{ records: ["2"], deleted: [] }] },
+      ],
+      truncations: [{ type, emptyListing: true, records: 3 }],
+      relist: { underWay: false, listedAt: due, relistAfter: null },
+    });
+  });
+
+  it("[failures] gives up only the relist when its page can't be read on from: the source keeps its place, its changes read on, and the next relist starts from the start", async () => {
+    const { id, listener } = await listedThenDue(150);
+    const [relisted] = await pollsOf(listener, 1);
+    // A relist checkpoint the sync can't go on from: it answers `restart`.
+    await moveTo(id, "relist", "not a checkpoint");
+    put(7, { status: "won" });
+    const [changed, restarted] = await pollsOf(listener, 2);
+    const source = await theSource(id);
+    const afterRestart = await relistOf(id);
+    const listings = listingReads().length;
+    const [more, again] = await pollsOf(listener, 2);
+    const afterAgain = await relistOf(id);
+    const failedEvents = await audited();
+    expect({
+      polls: [relisted, changed, restarted, more, again],
+      source: { lostAt: source.lost_at, failures: source.failures },
+      underWay: [afterRestart.underWay, afterAgain.underWay],
+      fromTheStart: fromTheStart(listingReads().slice(listings)),
+      failed: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        { read: ["changes"], told: [{ records: ["7"], deleted: [] }] },
+        // The checkpoint refused before anything is asked.
+        quiet(),
+        quiet("changes"),
+        quiet("listing"),
+      ],
+      source: { lostAt: null, failures: 1 },
+      underWay: [false, true],
+      fromTheStart: 1,
+      failed: [],
+    });
+  });
+
+  it("[failures] gives up only the relist when its page leads back to a checkpoint it already reached, failing nothing of the source, and the next relist starts from the start", async () => {
+    const { id, listener } = await listedThenDue(250);
+    cycling = true;
+    const polls = await pollsOf(listener, 6);
+    const source = await theSource(id);
+    cycling = false;
+    const listings = listingReads().length;
+    const [again] = await pollsOf(listener, 1);
+    const failedEvents = await audited();
+    expect({
+      polls: [...polls, again],
+      lostAt: source.lost_at,
+      fromTheStart: fromTheStart(listingReads().slice(listings)),
+      failed: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+        quiet("changes"),
+        // Its third page leads back to where its first did.
+        quiet("listing"),
+        quiet("changes"),
+        quiet("listing"),
+      ],
+      lostAt: null,
+      fromTheStart: 1,
+      failed: [],
+    });
+  });
+
+  it("[failures] gives up a relist whose page fails ten times in a row until its next time of day, deleting nothing, its changes read between every two tries", async () => {
+    const { id, listener, due } = await listedThenDue(150);
+    listingDown = true;
+    put(7, { status: "won" });
+    const polls = await pollsOf(listener, 20);
+    const givenUp = await relistOf(id);
+    listingDown = false;
+    const listings = listingReads().length;
+    vi.setSystemTime((givenUp.relistAfter ?? 0) - pollIntervalMs);
+    const [waiting] = await pollsOf(listener, 1);
+    vi.setSystemTime(givenUp.relistAfter ?? 0);
+    const [again] = await pollsOf(listener, 1);
+    expect({
+      polls,
+      givenUp,
+      relistAfterDue: (givenUp.relistAfter ?? 0) - due,
+      polled: [waiting, again],
+      fromTheStart: fromTheStart(listingReads().slice(listings)),
+    }).toStrictEqual({
+      polls: Array.from({ length: 10 }, (_, tried) => [
+        quiet("listing"),
+        tried === 0
+          ? { read: ["changes"], told: [{ records: ["7"], deleted: [] }] }
+          : quiet("changes"),
+      ]).flat(),
+      givenUp: {
+        underWay: false,
+        listedAt: due - 23 * 3_600_000,
+        relistAfter: due + 24 * 3_600_000,
+      },
+      relistAfterDue: 24 * 3_600_000,
+      polled: [quiet("changes"), quiet("listing")],
+      fromTheStart: 1,
+    });
+  });
+
+  it("[listing] gives up the relist under way for the listing a restart of the changes begins, which deletes once what it didn't see and sets when the source was listed", async () => {
+    const { id, listener, due } = await listedThenDue(250);
+    const [relisted] = await pollsOf(listener, 1);
+    purge(5);
+    await moveTo(id, "changes", "not a checkpoint");
+    const polls = await pollsOf(listener, 7);
+    expect({
+      polls: [relisted, ...polls],
+      relist: await relistOf(id),
+    }).toStrictEqual({
+      polls: [
+        quiet("listing"),
+        // The relist's turn, the changes' page moved on since.
+        quiet("listing"),
+        // Its changes restart: the source lists from the start.
+        quiet(),
+        quiet("listing"),
+        quiet("listing"),
+        quiet("listing"),
+        { read: [], told: [{ records: [], deleted: ["5"] }] },
+        quiet("changes"),
+      ],
+      relist: {
+        underWay: false,
+        listedAt: due + 3 * pollIntervalMs,
+        relistAfter: null,
+      },
+    });
+  });
+
+  it("[erased] keeps nothing of a relist's page read while its source stopped being listened for, and the place picked again lists from the start as another source", async () => {
+    const { id, listener } = await listedThenDue(150);
+    quietly(120, { title: "Renamed, unreported" });
+    await pollsOf(listener, 1);
+    // A deletion read while the relist goes on: the index keeps its ID.
+    put(130, { status: "deleted", is_deleted: true });
+    await pollsOf(listener, 1);
+    instead = async (url) => {
+      await sync([]);
+      return dealsPage(url.searchParams);
+    };
+    await sync([listener]);
+    const left = { ...(await leftOf(id)), told: told(await delivered()) };
+    await sync([listener]);
+    const pickedAgain = told(await delivered());
+    expect({ left, pickedAgain }).toStrictEqual({
+      left: nothingLeft,
+      pickedAgain: [{ records: ids(1, 100), deleted: [] }],
+    });
+  });
+
+  it("[relist] tells core a relist's page again under the same event IDs, losing nothing, when connect stopped in core's ack before its commit", async () => {
+    const { listener } = await listedThenDue(150);
+    quietly(20, { title: "Renamed, unreported" });
+    quietly(120, { title: "Renamed too" });
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const again = await delivered();
+    later();
+    const rest = await pollsOf(listener, 3);
+    expect({
+      told: [told(first), told(again)],
+      sameKeys: sameKeys(again, first),
+      rest,
+    }).toStrictEqual({
+      told: [
+        [{ records: ["20"], deleted: [] }],
+        [{ records: ["20"], deleted: [] }],
+      ],
+      sameKeys: true,
+      rest: [
+        quiet("changes"),
+        { read: ["listing"], told: [{ records: ["120"], deleted: [] }] },
+        quiet("changes"),
+      ],
+    });
+  });
+
+  it("[relist] tells core once what a relist didn't see when connect stopped right after its last page's commit, and again under the same event IDs when that page's commit was lost", async () => {
+    const { listener } = await listedThenDue(150);
+    purge(140);
+    await pollsOf(listener, 2);
+    const stoppedAfterCommit = steeredIndexes({
+      commit: async (own, args) => {
+        await own(...args);
+        throw new Error("Connect stopped after the commit");
+      },
+    });
+    // The relist's last page, with nothing to tell: committed by the read.
+    await sync([listener], stoppedAfterCommit);
+    later();
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const again = await delivered();
+    later();
+    const rest = await pollsOf(listener, 2);
+    expect({
+      told: [told(first), told(again)],
+      sameKeys: sameKeys(again, first),
+      rest,
+    }).toStrictEqual({
+      told: [
+        [{ records: [], deleted: ["140"] }],
+        [{ records: [], deleted: ["140"] }],
+      ],
+      sameKeys: true,
+      rest: [quiet("changes"), quiet("changes")],
+    });
   });
 });

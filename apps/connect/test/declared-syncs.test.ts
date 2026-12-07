@@ -692,6 +692,7 @@ const listed = async (
     checkpoint: "read",
     hasMore: false,
     leaseEnds: Date.now(),
+    readAt: Date.now(),
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);

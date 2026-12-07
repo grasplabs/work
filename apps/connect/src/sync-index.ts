@@ -17,6 +17,7 @@ const {
   erasedSources,
   listingCheckpoints,
   records,
+  relistGone,
   staged,
   stagedRecords,
   state,
@@ -89,6 +90,10 @@ const erasedTables = Object.values(schema).filter(
 // - Hand out the deletions a finished listing found (`nextDeletions`)
 //   before reading on, and commit each page of them as any page, once the
 //   consumer took its event.
+// - Relist (the daily relist, below) only while the changes read on from
+//   a checkpoint and no listing is under way, and only on the relist's
+//   turn (`standing().relistTurn`); count a relist's failure with
+//   `relistFailed`, never `restart`.
 // - Name the event source with every write (`IndexPage.source`,
 //   `ReadPosition.source`), and `erase(source)` once the source ends (its
 //   place no longer listened to, its connection disconnected, its owner
@@ -186,9 +191,68 @@ const erasedTables = Object.values(schema).filter(
 //   A page is diffed in SQL against the ids it names, a finished listing
 //   tombstones in two statements, and deletions go out in pages of
 //   `deletionsPerPage`.
+//
+// The daily relist. Some changes come with no signal from the vendor (one
+// file unshared: its readers stay too wide until it changes again), so
+// the caller lists every source again in full once a day (connect's
+// declared-syncs.ts `relistDueAt`), alongside its changes, as core's own
+// sync does: a third stream, `relist`. Its invariants, each a test's
+// (connect's sync-reads.test.ts names them):
+//
+// - [changes] A page of changes may write any record's version and
+//   deletion, its `changed_in` set to the page's sequence; the changes
+//   checkpoint; while a relist is under way, the IDs it deletes into
+//   `relist_gone`; and in `state`, the restart mark back to `none` and
+//   `relist_turn` on. It is refused (`listing`) while a listing is under
+//   way, never while a relist is.
+// - [listing] A listing begins from none: the commit of its first page
+//   opens a generation, sets `listing_began` to when that page was read,
+//   and gives up any relist under way, which it supersedes. Its pages
+//   write records, never `changed_in`. Its last page tombstones what it
+//   didn't see, moves the changes checkpoint to its own and sets
+//   `listed_at` to `listing_began`. It never moves the restart mark.
+// - [relist] A relist begins from none, only while no listing is under
+//   way (else `listing`), and only where the caller has the changes read
+//   on from a checkpoint. The commit of its first page opens a generation,
+//   sets `listing_began` and `relist_since` (that page's sequence) and
+//   empties `relist_gone`. Its pages write records, never `changed_in`,
+//   and each turns `relist_turn` off and its failures back to none. Its
+//   last page tombstones what it didn't see and sets `listed_at`; it never
+//   moves the changes checkpoint, and nothing of it moves the restart
+//   mark.
+// - [newer] A relist never writes over a change read after it began: a
+//   record that a page of changes wrote since its first page (`changed_in`
+//   past `relist_since`) is staged as the index has it, seen and
+//   unchanged; one a page of changes deleted since (`relist_gone`), and
+//   none brought back since, is left out, unseen. Both are decided in the
+//   transaction that stages the page, which is the write they guard: what
+//   core is told, and what the commit applies. The commit applies only a
+//   page staged while the index stood where it stands (the lookup and
+//   `refusalOf` in its transaction): every write to records,
+//   `changed_in` and `relist_gone` is a commit, which moves the page
+//   committed last, or an erase, which removes the staged page.
+// - [empty] A listing or relist that saw no record deletes nothing.
+// - [turns] A relist's page, its first included, is read only on its
+//   turn (`relist_turn`), which a page of changes committed gives it and
+//   its own page or failure gives back: the changes are read between any
+//   two pages or failures of a relist, so a relist never holds them back.
+// - [failures] A relist's failure counts against the relist alone
+//   (`relistFailed`): a `restart` gives up its cursor, so the next starts
+//   from none, and at the caller's limit in a row it is given up until
+//   the time the caller names (`relist_after`), deleting nothing. Neither
+//   moves the restart mark nor the changes.
+// - [listed] `listed_at` changes only when a listing or relist finishes,
+//   to when its first page was read, on the caller's clock: the index
+//   reads no clock. The caller relists a source by it.
+// - [erased] Every write of a source erased here is refused, the relist's
+//   as any; an erase empties `relist_gone` with the rest, and starts the
+//   relist's state over with the index's.
 
-/** A sync's two streams: the changes since its checkpoint, and a full listing. */
-export type IndexStream = "changes" | "listing";
+/**
+ * A sync's three streams: the changes since its checkpoint, a full
+ * listing, and the daily relist, a full listing alongside the changes.
+ */
+export type IndexStream = "changes" | "listing" | "relist";
 
 /**
  * Where a stream reads on from: its checkpoint (null for its start), and
@@ -198,6 +262,17 @@ export type IndexStream = "changes" | "listing";
 export interface StreamPosition {
   checkpoint: string | null;
   after: string | null;
+}
+
+/** Where a sync stands, as `SyncIndex.standing` answers it. */
+export interface Standing {
+  changes: string | null;
+  listing: string | null;
+  relist: string | null;
+  after: string | null;
+  listedAt: number | null;
+  relistAfter: number | null;
+  relistTurn: boolean;
 }
 
 /** A record's hash, as `recordHash` writes it. */
@@ -226,7 +301,7 @@ const indexPageSchema = z
   .strictObject({
     // The event source that read it (connect's `event_sources` ID).
     source: z.string().min(1),
-    stream: z.enum(["changes", "listing"]),
+    stream: z.enum(["changes", "listing", "relist"]),
     from: z.string().min(1).nullable(),
     after: z.string().min(1).nullable(),
     records: z.array(indexedRecordSchema),
@@ -242,6 +317,10 @@ const indexPageSchema = z
     // due again), may on another Worker's clock end sooner: its page is
     // refused as `stale` and read again.
     leaseEnds: z.int().nonnegative(),
+    // When the read began, in milliseconds since the epoch, on the same
+    // clock: a listing's or relist's first page's is when it began
+    // (`listed_at` once it finished).
+    readAt: z.int().nonnegative(),
   })
   .refine((page) => !page.hasMore || page.checkpoint !== null, {
     message: "A page with more after it names the checkpoint to read on from",
@@ -325,6 +404,12 @@ const noState = {
   sequence: 0,
   committed: null,
   restart: "none",
+  listedAt: null,
+  listingBegan: null,
+  relistSince: null,
+  relistTurn: false,
+  relistFailures: 0,
+  relistAfter: null,
 } as const;
 
 /** What `restart()` answers from where the sync stands. */
@@ -355,8 +440,9 @@ const checkpointOf = (tx: Tx, stream: IndexStream): string | null =>
 
 /**
  * Whether a page read from `from` after `after` fits where the index is:
- * read since the last commit, from where its stream is (a listing may
- * also start over from none), and, for changes, with no listing under way.
+ * read since the last commit, from where its stream is (a listing or a
+ * relist may also start over from none), and, for changes and a relist,
+ * with no listing under way ([changes], [relist]).
  */
 const refusalOf = (
   tx: Tx,
@@ -364,12 +450,12 @@ const refusalOf = (
 ): Refusal | null => {
   const readsOn =
     page.after === stateOf(tx).committed &&
-    ((page.stream === "listing" && page.from === null) ||
+    ((page.stream !== "changes" && page.from === null) ||
       page.from === checkpointOf(tx, page.stream));
   if (!readsOn) {
     return "stale";
   }
-  return page.stream === "changes" && checkpointOf(tx, "listing") !== null
+  return page.stream !== "listing" && checkpointOf(tx, "listing") !== null
     ? "listing"
     : null;
 };
@@ -440,6 +526,26 @@ const giveUpListing = (tx: Tx): boolean => {
   return true;
 };
 
+/**
+ * Drops the relist under way, if one is: its checkpoint, those it reached
+ * and the IDs deleted while it went on. What it saw stays at its
+ * generation, and nothing is deleted ([failures], [listing]). Whether one
+ * was. The caller moves the page committed last on, unless a commit does.
+ */
+const dropRelist = (tx: Tx): boolean => {
+  if (checkpointOf(tx, "relist") === null) {
+    return false;
+  }
+  tx.delete(checkpoints).where(eq(checkpoints.stream, "relist")).run();
+  tx.delete(listingCheckpoints).run();
+  tx.delete(relistGone).run();
+  tx.update(state)
+    .set({ relistSince: null, relistTurn: false })
+    .where(eq(state.id, 1))
+    .run();
+  return true;
+};
+
 /** Takes the next page sequence. */
 const nextSequence = (tx: Tx): number => {
   const sequence = stateOf(tx).sequence + 1;
@@ -460,14 +566,21 @@ const replaceStaged = (tx: Tx, page: typeof staged.$inferInsert): void => {
 /**
  * Applies the staged page's records at `generation`: each it has, added or
  * changed and seen by it (no longer a tombstone), each it deletes, gone.
+ * A page of changes, `changedIn` its sequence, marks each it writes as
+ * changed in it; a listing's or relist's (`null`) marks none ([changes]).
  */
-const applyRecords = (tx: Tx, generation: number): void => {
+const applyRecords = (
+  tx: Tx,
+  generation: number,
+  changedIn: number | null
+): void => {
   tx.run(sql`
-    INSERT INTO ${records} (id, hash, generation)
-    SELECT id, hash, ${generation} FROM ${stagedRecords}
+    INSERT INTO ${records} (id, hash, generation, changed_in)
+    SELECT id, hash, ${generation}, ${changedIn ?? 0} FROM ${stagedRecords}
     WHERE hash IS NOT NULL
     ON CONFLICT (id) DO UPDATE SET
-      hash = excluded.hash, generation = excluded.generation`);
+      hash = excluded.hash, generation = excluded.generation,
+      changed_in = ${changedIn === null ? sql`${records.changedIn}` : sql`excluded.changed_in`}`);
   tx.run(sql`
     DELETE FROM ${tombstones}
     WHERE id IN (SELECT id FROM ${stagedRecords} WHERE hash IS NOT NULL)`);
@@ -496,6 +609,26 @@ const holdsTombstones = (tx: Tx, skipped = 0): boolean =>
   tx.get(sql`SELECT 1 FROM ${tombstones} LIMIT 1 OFFSET ${skipped}`) !==
   undefined;
 
+/**
+ * [newer]: the staged page of the relist under way, as the changes read
+ * since it began leave it. A record a page of changes wrote since its
+ * first page is staged as the index has it, seen and unchanged; one a
+ * page of changes deleted since, and none brought back, is left out,
+ * unseen. In the transaction that stages the page, whose commit applies
+ * it only while the index still stands there.
+ */
+const keepNewer = (tx: Tx): void => {
+  const since = stateOf(tx).relistSince ?? 0;
+  const newer = sql`SELECT id FROM ${records} WHERE changed_in > ${since}`;
+  tx.run(sql`
+    DELETE FROM ${stagedRecords}
+    WHERE id IN (SELECT id FROM ${relistGone}) AND id NOT IN (${newer})`);
+  tx.run(sql`
+    UPDATE ${stagedRecords}
+    SET hash = (SELECT r.hash FROM ${records} r WHERE r.id = ${stagedRecords.id})
+    WHERE id IN (${newer})`);
+};
+
 /** How many records the index holds that the staged page doesn't delete. */
 const keptCount = (tx: Tx): number =>
   tx.get<{ count: number }>(
@@ -503,34 +636,100 @@ const keptCount = (tx: Tx): number =>
       WHERE id NOT IN (SELECT id FROM ${stagedRecords} WHERE hash IS NULL)`
   )?.count ?? 0;
 
+/** What committing a page of `stream` sets in `state` besides its generation. */
+const stateAfter = (
+  stream: IndexStream,
+  current: typeof state.$inferSelect,
+  page: { sequence: number; readAt: number | null },
+  starts: boolean,
+  finishes: boolean
+): Partial<typeof state.$inferInsert> => {
+  if (stream === "changes") {
+    // [changes]: the restart mark back to none, the relist's turn next.
+    return { restart: "none", relistTurn: true };
+  }
+  const began = starts ? page.readAt : current.listingBegan;
+  // [listing], [relist], [listed]: when it began; once it finished, that
+  // is when the source was listed last. Never the restart mark.
+  const listed = finishes
+    ? { listedAt: began, listingBegan: null, relistAfter: null }
+    : { listingBegan: began };
+  if (stream === "listing") {
+    return {
+      ...listed,
+      ...(starts
+        ? { relistSince: null, relistTurn: false, relistFailures: 0 }
+        : {}),
+    };
+  }
+  let relistSince = finishes ? null : current.relistSince;
+  if (starts && !finishes) {
+    relistSince = page.sequence;
+  }
+  return { ...listed, relistTurn: false, relistFailures: 0, relistSince };
+};
+
 /**
- * Commits a staged records page; `finished` when it finished a listing.
- * A listing that saw no record deletes nothing (see the threat model).
+ * Opens a listing or relist with its first page: what the last reached is
+ * no longer its own. A listing supersedes the relist under way
+ * ([listing]); a relist starts its deletions afresh ([relist]).
+ */
+const openFull = (tx: Tx, stream: "listing" | "relist"): void => {
+  tx.delete(listingCheckpoints).run();
+  if (stream === "listing") {
+    dropRelist(tx);
+  } else {
+    tx.delete(relistGone).run();
+  }
+};
+
+/**
+ * [newer]: the IDs the staged page of changes deletes, while a relist goes
+ * on, stay gone for it.
+ */
+const keepGone = (tx: Tx): void => {
+  if (checkpointOf(tx, "relist") !== null) {
+    tx.run(sql`
+      INSERT INTO ${relistGone} (id)
+      SELECT id FROM ${stagedRecords} WHERE hash IS NULL
+      ON CONFLICT (id) DO NOTHING`);
+  }
+};
+
+/**
+ * Commits a staged records page of its stream, as the invariants above
+ * say; `finished` when it finished a listing. A relist's last page
+ * commits as any page: it gives the source no place back, as it never
+ * lost one. A listing or relist that saw no record deletes nothing.
  */
 const commitRecords = (
   tx: Tx,
   page: typeof staged.$inferSelect & { stream: IndexStream }
 ): "committed" | "finished" => {
   const current = stateOf(tx);
+  const full = page.stream !== "changes";
+  const starts = full && page.from === null;
+  const finishes = full && !page.hasMore;
   let { generation, seen } = current;
-  if (page.stream === "listing" && page.from === null) {
-    generation += 1;
-    seen = 0;
-  }
-  const finishes = page.stream === "listing" && !page.hasMore;
-  if (page.stream === "listing") {
+  if (page.stream === "changes") {
+    keepGone(tx);
+  } else {
+    if (starts) {
+      generation += 1;
+      seen = 0;
+      openFull(tx, page.stream);
+    }
     seen += stagedCount(tx);
   }
-  if (page.stream === "listing" && page.from === null) {
-    tx.delete(listingCheckpoints).run();
-  }
-  applyRecords(tx, generation);
+  applyRecords(tx, generation, full ? null : page.sequence);
   if (finishes) {
+    // [empty]: one that saw nothing deletes nothing.
     if (seen > 0) {
       tombstoneUnseen(tx, generation);
     }
     tx.delete(listingCheckpoints).run();
-  } else if (page.stream === "listing" && page.checkpointDigest !== null) {
+    tx.delete(relistGone).run();
+  } else if (full && page.checkpointDigest !== null) {
     tx.insert(listingCheckpoints)
       .values({ digest: page.checkpointDigest })
       .onConflictDoNothing()
@@ -541,19 +740,20 @@ const commitRecords = (
   }
   // A listing's last checkpoint is where its changes go on from: a sync
   // takes it from when the listing began (runtime/connector's event.ts
-  // `sync`), so nothing changed while it went on is missed.
-  if (page.checkpoint !== null) {
+  // `sync`), so nothing changed while it went on is missed. A relist's
+  // goes nowhere: the changes read on alongside it ([relist]).
+  if (page.checkpoint !== null && !(page.stream === "relist" && finishes)) {
     setCheckpoint(tx, finishes ? "changes" : page.stream, page.checkpoint);
   }
   tx.update(state)
     .set({
       generation,
       seen,
-      ...(page.stream === "changes" ? { restart: "none" as const } : {}),
+      ...stateAfter(page.stream, current, page, starts, finishes),
     })
     .where(eq(state.id, 1))
     .run();
-  return finishes ? "finished" : "committed";
+  return finishes && page.stream === "listing" ? "finished" : "committed";
 };
 
 /** One sync source's index of what core has of it. */
@@ -641,10 +841,10 @@ export class SyncIndex extends DurableObject<Env> {
       if ((current?.leaseEnds ?? 0) > valid.leaseEnds) {
         return { outcome: "stale" };
       }
-      // A listing's first page starts a new one: what the last reached is
-      // no longer its own.
+      // A listing's (or relist's) first page starts a new one: what the
+      // last reached is no longer its own.
       if (
-        valid.stream === "listing" &&
+        valid.stream !== "changes" &&
         valid.hasMore &&
         valid.from !== null &&
         digest !== null &&
@@ -664,6 +864,7 @@ export class SyncIndex extends DurableObject<Env> {
         checkpointDigest: digest,
         hasMore: valid.hasMore,
         leaseEnds: valid.leaseEnds,
+        readAt: valid.readAt,
       });
       // The last of an id the page names twice counts; a deletion over
       // all.
@@ -683,6 +884,9 @@ export class SyncIndex extends DurableObject<Env> {
         SELECT id, hash FROM ${records}
         WHERE id IN (SELECT value FROM json_each(${JSON.stringify(valid.kept)}))
         ON CONFLICT (id) DO NOTHING`);
+      if (valid.stream === "relist" && valid.from !== null) {
+        keepNewer(tx);
+      }
       const changed = tx
         .all<{ id: string }>(
           sql`
@@ -702,12 +906,13 @@ export class SyncIndex extends DurableObject<Env> {
           ORDER BY s.id`
         )
         .map(({ id }) => id);
-      // A listing that saw no record, as its commit counts what it saw
-      // (`commitRecords`). What this counts is what the commit keeps:
-      // nothing else moves the index's records but a commit, and one
-      // since, or an abandoned listing or an erase, makes this page stale.
+      // A listing or relist that saw no record ([empty]), as its commit
+      // counts what it saw (`commitRecords`). What this counts is what the
+      // commit keeps: nothing else moves the index's records but a commit,
+      // and one since, or an abandoned listing or an erase, makes this
+      // page stale.
       const kept =
-        valid.stream === "listing" &&
+        valid.stream !== "changes" &&
         !valid.hasMore &&
         (valid.from === null ? 0 : stateOf(tx).seen) + stagedCount(tx) === 0
           ? keptCount(tx)
@@ -928,6 +1133,76 @@ export class SyncIndex extends DurableObject<Env> {
         .onConflictDoUpdate({ target: state.id, set: { restart: next } })
         .run();
       return true;
+    });
+  }
+
+  /**
+   * Where the sync stands, in one read: each stream's checkpoint, the page
+   * committed last (`after`), and the relist's schedule: when the source
+   * was listed last (`listedAt`, null before its first listing finished
+   * here), the time before which no relist begins (`relistAfter`), and
+   * whether the next page of the relist under way is due before the
+   * changes' (`relistTurn`).
+   */
+  async standing(): Promise<Standing> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      const current = stateOf(tx);
+      return {
+        changes: checkpointOf(tx, "changes"),
+        listing: checkpointOf(tx, "listing"),
+        relist: checkpointOf(tx, "relist"),
+        after: current.committed,
+        listedAt: current.listedAt,
+        relistAfter: current.relistAfter,
+        relistTurn: current.relistTurn,
+      };
+    });
+  }
+
+  /**
+   * Counts a failed read of the relist begun at `at` ([failures]), once
+   * its source counted it: a `restart` gives up the relist's cursor, so
+   * the next relist starts from none; the `limit`th failure in a row gives
+   * the relist up until `retryAt`. Either deletes nothing, and neither
+   * touches the changes nor the restart mark. `stale` for a read the index
+   * moved on from since it began (`standsAt`), and `erased` for a source
+   * erased here: neither changes anything.
+   */
+  async relistFailed(
+    at: ReadPosition,
+    failure: { restart: boolean; limit: number; retryAt: number }
+  ): Promise<"counted" | "given_up" | "stale" | "erased"> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      if (erasedFor(tx, at.source)) {
+        return "erased";
+      }
+      if (at.stream !== "relist" || !standsAt(tx, at)) {
+        return "stale";
+      }
+      const failures = stateOf(tx).relistFailures + 1;
+      const givenUp = failures >= failure.limit;
+      if ((givenUp || failure.restart) && dropRelist(tx)) {
+        tx.update(state)
+          .set({ committed: crypto.randomUUID() })
+          .where(eq(state.id, 1))
+          .run();
+      }
+      // The changes' turn next, as after a page of the relist.
+      tx.update(state)
+        .set(
+          givenUp
+            ? {
+                relistFailures: 0,
+                relistAfter: failure.retryAt,
+                relistTurn: false,
+              }
+            : { relistFailures: failures, relistTurn: false }
+        )
+        .where(eq(state.id, 1))
+        .run();
+      return givenUp ? "given_up" : "counted";
     });
   }
 

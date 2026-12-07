@@ -63,6 +63,7 @@ import type { DeclaredEvent } from "./declared-events.ts";
 import {
   abandonFailedListing,
   commitTakenPage,
+  countRelistFailure,
   discardPage,
   eraseIndexOf,
   pageOfEvent,
@@ -1551,17 +1552,35 @@ const refusedPage = async (
  * when the failure is tied to the listing's cursor. A listing runs only
  * while the source has lost its place or has no changes to read on from,
  * and giving up changes neither, so the changes stay held back until a
- * listing finishes.
+ * listing finishes. A failed read of the daily relist, at `now`, is
+ * counted against the relist too (declared-syncs.ts
+ * `countRelistFailure`), never the listing: its pages go in turn with the
+ * changes', whose reads count the source's failures afresh.
  */
 const failSyncRead = async (
   env: Env,
   source: EventSource,
   error: unknown,
   leased: SQL,
-  began: ReadPosition | undefined
+  began: ReadPosition | undefined,
+  now: number
 ): Promise<void> => {
   const failures = await failRead(env, source, error, maxWaitMs, leased);
-  if (failures === undefined || began === undefined || failures < failedLimit) {
+  if (failures === undefined || began === undefined) {
+    return;
+  }
+  if (began.stream === "relist") {
+    await countRelistFailure(env, source, began, error, failedLimit, now).catch(
+      (countError: unknown) => {
+        log.error("events.sync_relist_failure_uncounted", {
+          type: source.type,
+          ...errorFields(countError),
+        });
+      }
+    );
+    return;
+  }
+  if (failures < failedLimit) {
     return;
   }
   await abandonFailedListing(env, source, began).catch(
@@ -1596,7 +1615,9 @@ const failSyncRead = async (
  * outlived it counts nothing. Once the source has failed `failedLimit`
  * times in a row, as the audit log then says, each failure counted gives
  * up the listing the read was reading (`failSyncRead`): the source waits
- * as it would, and lists from the start again.
+ * as it would, and lists from the start again. Where the read begins, the
+ * daily relist's turn included, is the index's (`syncPositionOf`), at
+ * this read's `now`.
  */
 const readSyncSource = async (
   env: Env,
@@ -1622,14 +1643,14 @@ const readSyncSource = async (
     .where(leased);
   let began: ReadPosition | undefined;
   try {
-    began = await syncPositionOf(env, source);
+    began = await syncPositionOf(env, source, now);
     const read = await readSyncPage(
       env,
       listened.sync,
       source,
       connection,
       budget,
-      now + readLeaseMs,
+      { readAt: now, leaseEnds: now + readLeaseMs },
       began
     );
     if ("restart" in read) {
@@ -1703,7 +1724,7 @@ const readSyncSource = async (
       return null;
     }
     if (!(await waitedOutPause(env, source, error, leased))) {
-      await failSyncRead(env, source, error, leased, began);
+      await failSyncRead(env, source, error, leased, began, now);
     }
     return 0;
   }

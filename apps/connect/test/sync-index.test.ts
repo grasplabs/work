@@ -79,6 +79,7 @@ const listing = async (
     checkpoint,
     hasMore: !last,
     leaseEnds: 0,
+    readAt: 0,
   };
 };
 
@@ -99,6 +100,31 @@ const changes = async (
     checkpoint,
     hasMore: false,
     leaseEnds: 0,
+    readAt: 0,
+  };
+};
+
+/**
+ * A relist's page read now, from where the relist is (from its start
+ * when none is under way); with a `checkpoint`, more follow.
+ */
+const relist = async (
+  index: Index,
+  pageRecords: IndexedRecord[],
+  { checkpoint = null }: { checkpoint?: string | null } = {}
+): Promise<IndexPage> => {
+  const at = await index().checkpoint("relist");
+  return {
+    source: index.source,
+    stream: "relist",
+    from: at.checkpoint,
+    after: at.after,
+    records: pageRecords,
+    deleted: [],
+    checkpoint,
+    hasMore: checkpoint !== null,
+    leaseEnds: 0,
+    readAt: 0,
   };
 };
 
@@ -184,6 +210,7 @@ const tables = [
   "staged",
   "staged_records",
   "listing_checkpoints",
+  "relist_gone",
   "erased_sources",
 ];
 
@@ -352,6 +379,36 @@ const finishingSource = async (): Promise<{
   const { pageId } = await stage(
     index,
     await listing(index, [await record("b", 2), await record("d")])
+  );
+  return { index, pageId };
+};
+
+/**
+ * A source listed, whose relist's last page is staged: a record changed
+ * and one deleted by changes read since the relist began, one it doesn't
+ * see, to finish.
+ */
+const relistingSource = async (): Promise<{
+  index: Index;
+  pageId: string;
+}> => {
+  const index = freshSource();
+  await apply(index, await listing(index, await records(["a", "b", "c", "d"])));
+  await apply(index, await changes(index, [], { checkpoint: "c1" }));
+  await apply(
+    index,
+    await relist(index, await records(["a"]), { checkpoint: "r2" })
+  );
+  await apply(
+    index,
+    await changes(index, [await record("b", 2)], {
+      deleted: ["d"],
+      checkpoint: "c2",
+    })
+  );
+  const { pageId } = await stage(
+    index,
+    await relist(index, await records(["b", "d"]))
   );
   return { index, pageId };
 };
@@ -1150,8 +1207,15 @@ describe("a sync source's index", () => {
             ["sequence", 4],
             ["committed", "<new id>"],
             ["restart", "none"],
+            ["listed_at", null],
+            ["listing_began", null],
+            ["relist_since", null],
+            ["relist_turn", 0],
+            ["relist_failures", 0],
+            ["relist_after", null],
           ],
         ],
+        [],
         [],
         [],
         [],
@@ -1399,5 +1463,116 @@ describe("a sync source's index", () => {
       scaleId(3),
       scaleId(5),
     ]);
+  });
+
+  it("[relist] refuses a relist's page while a listing is under way", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await listing(index, await records(["a"]), {
+        checkpoint: "l2",
+        restart: true,
+      })
+    );
+    await expect(
+      index().stage(await relist(index, await records(["a", "b"])))
+    ).resolves.toStrictEqual({ outcome: "listing" });
+  });
+
+  it("[relist] moves no restart mark: a restart after a relist finished is answered as the mark stood before it", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    /** Where a read of the changes beginning now stands. */
+    const atChanges = async (): Promise<ReadPosition> => {
+      const at = await index().checkpoint("changes");
+      return {
+        source: index.source,
+        stream: "changes",
+        from: at.checkpoint,
+        after: at.after,
+      };
+    };
+    const first = await index().restart(await atChanges());
+    await index().markRestart(index.source, "none");
+    await apply(index, await relist(index, await records(["a"])));
+    const afterRelist = await index().restart(await atChanges());
+    expect({ first, afterRelist }).toStrictEqual({
+      first: "first",
+      afterRelist: "again",
+    });
+  });
+
+  it("[newer] keeps a change read since the relist began over every later page of the relist that lists the record as it was", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await relist(index, await records(["b"]), { checkpoint: "r2" })
+    );
+    await apply(
+      index,
+      await changes(index, [await record("a", 2)], { checkpoint: "c2" })
+    );
+    // The vendor lists the record as it is, then, from an older snapshot,
+    // as it was.
+    const seenAsItIs = await apply(
+      index,
+      await relist(index, [await record("a", 2)], { checkpoint: "r3" })
+    );
+    const seenAsItWas = await apply(
+      index,
+      await relist(index, [await record("a", 1)])
+    );
+    expect({ seenAsItIs, seenAsItWas }).toStrictEqual({
+      seenAsItIs: { changed: [], deleted: [] },
+      seenAsItWas: { changed: [], deleted: [] },
+    });
+  });
+
+  it("[newer] takes a relist's version of a record a change wrote only before the relist began", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b"])]);
+    await apply(
+      index,
+      await changes(index, [await record("a", 2)], { checkpoint: "c1" })
+    );
+    await apply(
+      index,
+      await relist(index, await records(["b"]), { checkpoint: "r2" })
+    );
+    // Changed since with no signal from the vendor: the relist's to tell.
+    const relisted = await apply(
+      index,
+      await relist(index, [await record("a", 3)])
+    );
+    expect(relisted).toStrictEqual({ changed: ["a"], deleted: [] });
+  });
+
+  it("[relist] is as before a relist's last commit or as after it, never between, wherever the object dies in it", async () => {
+    const reference = await undisturbed(
+      relistingSource,
+      async ({ index, pageId }) => {
+        await expect(index().commit(pageId)).resolves.toBe("committed");
+      }
+    );
+    const runs = await killedFrom(
+      1,
+      relistingSource,
+      async (instance, { pageId }) => await instance.commit(pageId),
+      reference
+    );
+    expect(
+      runs.filter(
+        (run) =>
+          run.startedAs !== "before" ||
+          (run.wokeAs !== "before" && run.wokeAs !== "after")
+      )
+    ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
+    expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 });
