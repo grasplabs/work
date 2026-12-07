@@ -1,6 +1,6 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { isAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   DiagramApp,
   WorkflowDiagram,
@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { connectionOwnersOf, entryKey, hiddenEntries } from "../connections.ts";
+import { catalogListing, connectionOwnersOf } from "../connections.ts";
 import {
   permissions,
   workflowBindingApprovals,
@@ -47,6 +47,9 @@ import type { StepApps } from "../workflow-diagram.ts";
 
 const none: StepApps = { connections: new Map(), apps: new Map() };
 
+/** Who reads a drawing: a member, or a guest (guest-access.ts). */
+type Reader = Acting & Pick<Identity, "guest">;
+
 /**
  * The connection each of the workflows' own active connection
  * permissions `ids` is on: a revoked one serves no start, so it serves
@@ -79,11 +82,12 @@ export const connectionsOfPermissions = async (
  */
 const connectionApps = async (
   env: Env,
-  by: Acting,
+  by: Reader,
   id: string,
   declared: ReadonlyMap<string, string>
 ): Promise<Map<string, DiagramApp>> => {
-  if (declared.size === 0) {
+  // A guest is told no connection of the company's.
+  if (declared.size === 0 || by.guest === true) {
     return new Map();
   }
   const approved = await drizzle(env.DB)
@@ -133,12 +137,12 @@ const connectionApps = async (
     return new Map();
   }
   let owners;
-  let hidden;
+  let listedTo;
   try {
-    [owners, hidden] = await Promise.all([
+    [owners, { listedTo }] = await Promise.all([
       connectionOwnersOf(env, connectionIds),
-      // As the catalog reads it for them: hidden to all but admins.
-      isAdmin(by.role) ? new Set<string>() : hiddenEntries(env),
+      // As their catalog lists entries to them.
+      catalogListing(env, by.role),
     ]);
   } catch (error) {
     log.warn("workflow.step_apps_unread", errorFields(error));
@@ -150,7 +154,7 @@ const connectionApps = async (
         ({ status, ownerUserId, source, provider }) =>
           status !== "disconnected" &&
           (ownerUserId === null || ownerUserId === by.userId) &&
-          !hidden.has(entryKey(source, provider))
+          listedTo(source, provider)
       )
       .map(({ id: connection, source, provider }) => [
         connection,
@@ -177,7 +181,7 @@ const connectionApps = async (
  */
 const appTitles = async (
   env: Env,
-  by: Acting,
+  by: Reader,
   document: WorkflowDocument
 ): Promise<Map<string, DiagramApp>> => {
   const called = Object.entries(document.permissions?.apps ?? {});
@@ -212,7 +216,7 @@ const appTitles = async (
  */
 export const drawnFor = async (
   env: Env,
-  by: Acting,
+  by: Reader,
   id: string,
   source: string
 ): Promise<WorkflowDiagram> => {
