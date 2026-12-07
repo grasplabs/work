@@ -61,14 +61,15 @@ const calendar: {
   owner: string;
   pages: Record<string, CalendarPage>;
   events: Map<string, Record<string, unknown>>;
-  deletedForGood: Set<string>;
+  /** Events deleted for good, by ID: the reason Calendar's 410 names. */
+  deletedForGood: Map<string, string>;
   refusedAsDeleted: Set<string>;
   answer: (() => Response) | undefined;
 } = {
   owner: "",
   pages: {},
   events: new Map(),
-  deletedForGood: new Set(),
+  deletedForGood: new Map(),
   refusedAsDeleted: new Set(),
   answer: undefined,
 };
@@ -102,11 +103,11 @@ const answered = (page: CalendarPage, fields: string | null): Response => {
 };
 
 /** Calendar's 410 for an event deleted for good. */
-const deletedForGood = (): Response =>
+const deletedForGood = (reason = "deleted"): Response =>
   Response.json(
     {
       error: {
-        errors: [{ domain: "global", reason: "deleted" }],
+        errors: [{ domain: "global", reason }],
         code: 410,
         message: "Resource has been deleted",
       },
@@ -120,15 +121,18 @@ const colleague = "colleague@acme.test";
 /** A calendar whose entry Google answers as primary, under another ID. */
 const elsewhere = "elsewhere@acme.test";
 
-/** Calendar's 410 for a sync token it no longer takes, as its guide shows it. */
-const tokenGone = (): Response =>
+/**
+ * Calendar's 410 for a sync token it no longer takes, as its guide shows
+ * it, its reason as given.
+ */
+const tokenGone = (reason = "fullSyncRequired"): Response =>
   Response.json(
     {
       error: {
         errors: [
           {
             domain: "calendar",
-            reason: "fullSyncRequired",
+            reason,
             message: "Sync token is no longer valid, a full sync is required.",
             locationType: "parameter",
             location: "syncToken",
@@ -147,8 +151,9 @@ const isOwn = (id: string): boolean =>
 
 /** Calendar's answer to `events.get` of the event `id`. */
 const eventAnswer = (id: string, url: URL): Response => {
-  if (calendar.deletedForGood.has(id)) {
-    return deletedForGood();
+  const deleted = calendar.deletedForGood.get(id);
+  if (deleted !== undefined) {
+    return deletedForGood(deleted);
   }
   if (calendar.refusedAsDeleted.has(id)) {
     return Response.json(
@@ -241,7 +246,7 @@ const connected = async () => {
   calendar.pages = {};
   calendar.events = new Map();
   calendar.answer = undefined;
-  calendar.deletedForGood = new Set();
+  calendar.deletedForGood = new Map();
   calendar.refusedAsDeleted = new Set();
   // Google writes the owner's ID in its own case.
   calendar.owner = person.email.replace(/^p/u, "P").replace("acme", "Acme");
@@ -387,6 +392,8 @@ const held = async (
     checkpoint: "held",
     hasMore: false,
     leaseEnds: Date.now(),
+    readAt: Date.now(),
+    whole: true,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -702,13 +709,17 @@ describe("the person's own calendar, declared as the native sync is", () => {
     const { connectionId, address } = await connected();
     // A listing's first page sends no token, so none was lost: it fails,
     // to be read again from there, never a listing started over and over.
-    calendar.answer = tokenGone;
+    calendar.answer = () => tokenGone();
     const first = await refusalOf(connectionId, address, "listing", null);
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
     const listed = await declaredPage(connectionId, address, "listing", null);
     const expired = JSON.stringify({ changes: { sync: "sync-0" } });
+    // Google's reason in another case: the same reason.
+    calendar.answer = () => tokenGone("FullSyncRequired");
+    const cased = await refusalOf(connectionId, address, "changes", expired);
     expect({
       first,
+      cased,
       expired: await refusalOf(connectionId, address, "changes", expired),
       unread: await refusalOf(connectionId, address, "changes", "sync-1"),
       mixed: await refusalOf(
@@ -739,6 +750,7 @@ describe("the person's own calendar, declared as the native sync is", () => {
       ),
     }).toStrictEqual({
       first: { code: -32_603, data: { code: "gone" } },
+      cased: { code: -32_603, data: { code: "restart" } },
       expired: { code: -32_603, data: { code: "restart" } },
       unread: { code: -32_603, data: { code: "restart" } },
       mixed: { code: -32_603, data: { code: "restart" } },
@@ -890,6 +902,7 @@ describe("what the declared calendar sync refuses", () => {
           standup,
           { ...allHands, id: "gone-since" },
           { ...allHands, id: "removed" },
+          { ...allHands, id: "removed-cased" },
           ...unpathed.map((id) => ({ ...allHands, id })),
         ],
         nextSyncToken: "sync-1",
@@ -897,8 +910,17 @@ describe("what the declared calendar sync refuses", () => {
     });
     calendar.events.set("standup", { id: "standup", status: "cancelled" });
     calendar.events.delete("gone-since");
-    calendar.deletedForGood.add("removed");
-    const ids = ["review", ...unpathed, "standup", "gone-since", "removed"];
+    calendar.deletedForGood.set("removed", "deleted");
+    // Google's reason in another case: the same reason.
+    calendar.deletedForGood.set("removed-cased", "Deleted");
+    const ids = [
+      "review",
+      ...unpathed,
+      "standup",
+      "gone-since",
+      "removed",
+      "removed-cased",
+    ];
     await held(connectionId, address, ids);
     const before = sent.length;
     const read = await contentOf(connectionId, address, ids);
@@ -915,11 +937,12 @@ describe("what the declared calendar sync refuses", () => {
         { id: "standup", content: null },
         { id: "gone-since", content: null },
         { id: "removed", content: null },
+        { id: "removed-cased", content: null },
       ],
       // The calendar's entry first; none of the IDs no path takes sent.
       sent: [
         `${apisHost}/calendar/v3/users/me/calendarList/${encodeURIComponent(address)}?fields=id%2Cprimary`,
-        ...["review", "standup", "gone-since", "removed"].map(
+        ...["review", "standup", "gone-since", "removed", "removed-cased"].map(
           (id) =>
             `${apisHost}/calendar/v3/calendars/${encodeURIComponent(address)}/events/${id}?${new URLSearchParams({ fields: eventFields }).toString()}`
         ),

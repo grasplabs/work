@@ -170,10 +170,14 @@ const positionOf = (checkpoint: string): Position => {
   return checked.value;
 };
 
+/** Google's reason `error` names, in lower case: matched whatever its case. */
+const reasonOf = (error: unknown): string | undefined =>
+  error instanceof ToolError ? error.reason?.toLowerCase() : undefined;
+
 /**
  * Whether Google no longer takes the sync or page token the read sent: a
  * 410, the SDK's `gone`, with the reason Google gives it for a token it no
- * longer takes, `fullSyncRequired`
+ * longer takes, `fullSyncRequired`, in any case
  * (https://developers.google.com/workspace/calendar/api/guides/errors).
  * `updatedMinTooLongAgo` answers an `updatedMin`, which this sync never
  * sends; `deleted` is a 410 of an event, not a token. A read that sent no
@@ -185,7 +189,7 @@ const isTokenGone = (error: unknown, sentToken: boolean): boolean =>
   sentToken &&
   error instanceof ToolError &&
   error.details?.code === "gone" &&
-  error.reason === "fullSyncRequired";
+  reasonOf(error) === "fullsyncrequired";
 
 // The event's text, as the native sync writes it (`whenOf`, `personOf`,
 // `line`, `textOf`): a copy of calendar-sync.ts's, which GRA-2311's
@@ -391,7 +395,7 @@ const contentOf = async (
       error instanceof ToolError &&
       (error.details?.code === "not_found" ||
         error.details?.code === "too_large" ||
-        (error.details?.code === "gone" && error.reason === "deleted"))
+        (error.details?.code === "gone" && reasonOf(error) === "deleted"))
     ) {
       return { id, content: null };
     }
