@@ -1729,6 +1729,17 @@ describe(
       // A stub of its own: one to an object that restarted stays broken.
       const object = await conversationObject(person);
       await letGo();
+      // Set up again as it is next asked anything: its step asks connect.
+      await runInDurableObject(
+        object,
+        async (instance) => await conversationIn(instance).settled()
+      );
+      await vi.waitFor(
+        () => {
+          expect(read.asked).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
       // Delivery's next try, as its alarm comes, while connect still holds
       // the read.
       vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
