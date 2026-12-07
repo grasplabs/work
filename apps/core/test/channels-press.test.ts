@@ -1370,6 +1370,60 @@ describe("the person's own press", setUpTime, () => {
       carried: true,
     });
   });
+
+  it("keeps a card as it was, to press again, when Cancel can't reach connect to decline its write: it still waits, and the next Cancel declines it", async () => {
+    const turn = await heldTurn(idp);
+    // Connect can't be reached as the press declines the card's write.
+    const coreEnv = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "declineAction") {
+            return async (): Promise<never> => {
+              await Promise.resolve();
+              throw new Error("Connect is out of reach");
+            };
+          }
+          const value: unknown = Reflect.get(target, name);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+    await post(pressOn(turn.person.teams, turn, cancelAction), { coreEnv });
+    const away = {
+      edits: await editsOf(turn),
+      said: await linesAfterCard(turn),
+      waiting: await waitingOf(turn.person),
+    };
+    await post(pressOn(turn.person.teams, turn, cancelAction));
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
+    const edits = await editsOf(turn);
+
+    expect({
+      away,
+      mail: await mailOf(turn.mail),
+      waiting: await waitingOf(turn.person),
+      cancelled: edits.at(-1)?.includes(say("cancelled", "en")),
+      carried: carried !== "",
+    }).toStrictEqual({
+      away: {
+        edits: [],
+        said: [say("failed", "en")],
+        waiting: turn.press.map(({ id }) => id),
+      },
+      mail: { calls: 0, to: [] },
+      waiting: [],
+      cancelled: true,
+      carried: true,
+    });
+  });
 });
 
 describe("a card of held writes", setUpTime, () => {

@@ -82,6 +82,7 @@ import type { ChannelLocale } from "./words.ts";
 //   failed, as any other. A press its conversation couldn't check before
 //   anything on the card was decided leaves the card as it was, to press
 //   again, and isn't kept; one after others ran declines it with the rest.
+//   So does a Cancel whose decline didn't go through.
 // - [GRA-700 P?] The platform giving up and resending. The door answers at
 //   once; the writes run after, as the request's background work, and the
 //   card is edited in place as each ends.
@@ -492,7 +493,8 @@ const goneAs = async (
 
 /**
  * Declines each of `held`, one at a time, each marked on its card as not
- * run: `afterFailure`, skipped as an earlier write on it failed.
+ * run: `afterFailure`, skipped as an earlier write on it failed. False
+ * when any decline failed.
  */
 const declineEach = async (
   env: Env,
@@ -500,16 +502,19 @@ const declineEach = async (
   platform: string,
   held: readonly StillHeld[],
   afterFailure = false
-): Promise<void> => {
+): Promise<boolean> => {
+  let declined = true;
   for (const write of held) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
       await decide(env, identity, platform, write, false, afterFailure);
     } catch (error) {
+      declined = false;
       log.warn("channel.decline_failed", errorFields(error));
     }
     write.view.state = afterFailure ? "skipped" : "notRun";
   }
+  return declined;
 };
 
 /**
@@ -681,7 +686,13 @@ export const pressCard = async (
     ...(outcome === undefined ? {} : { outcome }),
   });
   if (!confirming) {
-    await declineEach(env, identity, platform, held);
+    if (!(await declineEach(env, identity, platform, held))) {
+      // Not declined: the card stays as it was, to press again, and the
+      // press isn't kept, as for a Confirm that couldn't be checked.
+      await state.delete(pressedKey(platform, event));
+      await sayThere(event, "failed", locale);
+      return;
+    }
     await editCard(event, shown("cancelled"));
     return;
   }
