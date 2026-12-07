@@ -626,6 +626,48 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("offers its contracts to bind a workflow to by its ID, and serves each one it offers, a name that isn't a connector's refused", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    const connectionId = connection.id;
+
+    const offered = await hosted.connectorContracts({ connectionId });
+    const served = await Promise.all(
+      offered.map(async (contract) => {
+        const read = await hosted.connectorContract({ contract, connectionId });
+        return [read.contract, Object.keys(read.actions).toSorted()] as const;
+      })
+    );
+
+    expect({
+      offered,
+      served: Object.fromEntries(served),
+      // A name with an underscore is a client connector's ID or nothing.
+      notAConnector: await outcome(
+        hosted.connectorContract({
+          contract: `${id.slice(0, -1)}_.items@1`,
+          connectionId,
+        })
+      ),
+    }).toStrictEqual({
+      offered: [`${id}.items@1`, `${id}.probe@1`],
+      served: {
+        [`${id}.items@1`]: ["list", "send"],
+        [`${id}.probe@1`]: [
+          "cache",
+          "escape",
+          "fetch",
+          "mailbox",
+          "misreport",
+          "remember",
+          "send",
+        ],
+      },
+      notAConnector: "connect.invalid",
+    });
+  });
+
   it("runs a call wholly as the version it began with when a newer one is approved as it is made, its key in that version's header", async () => {
     const id = clientConnectorId();
     const first = await live(id);
@@ -789,6 +831,50 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       .loose()
       .parse(JSON.parse(kept.manifest));
     manifest.signIn.account = { ...manifest.signIn.account, email: "/email" };
+    await changeKept(
+      version,
+      env.DB.prepare(
+        "UPDATE connector_versions SET manifest = ? WHERE id = ?"
+      ).bind(JSON.stringify(manifest), version)
+    );
+
+    expect({
+      listed: await outcome(list(connection)),
+      sent: api.sent,
+      audited: await callsAudited(connection),
+    }).toStrictEqual({
+      listed: "connect.server_unavailable",
+      sent: [],
+      audited: [
+        {
+          action: "items.list",
+          outcome: "failed",
+          reason: "connect.server_unavailable",
+          connectorVersion: version,
+          versionRefused: "manifest_refused",
+        },
+      ],
+    });
+  });
+
+  it("refuses an approved version whose kept manifest reaches a host off the internet, sending nothing, and audits why", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    const kept = await env.DB.prepare(
+      "SELECT manifest FROM connector_versions WHERE id = ?"
+    )
+      .bind(version)
+      .first<{ manifest: string }>();
+    if (kept === null) {
+      throw new Error(`Expected ${version}'s manifest`);
+    }
+    // It now reaches a cloud metadata service too.
+    const manifest = z
+      .object({ hosts: z.array(z.string()) })
+      .loose()
+      .parse(JSON.parse(kept.manifest));
+    manifest.hosts = [...manifest.hosts, "metadata.google.internal"];
     await changeKept(
       version,
       env.DB.prepare(

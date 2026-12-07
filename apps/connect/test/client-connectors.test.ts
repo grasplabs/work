@@ -814,6 +814,81 @@ describe("a client connector's versions", () => {
     });
   });
 
+  it("refuses a client connector that would reach a host off the internet: a cloud metadata service, a private network's name, one that carries an address, or a redirect there, keeping nothing of them", async () => {
+    const builder = someone("builder");
+    const id = clientConnectorId();
+    const manifest = await manifestOf(id);
+    const actions = z
+      .record(
+        z.string(),
+        z.looseObject({
+          routes: z.array(z.looseObject({ method: z.string() })),
+        })
+      )
+      .parse(manifest.actions);
+    /** `manifest` reaching `host` too. */
+    const reaching = (host: string) => ({
+      ...manifest,
+      hosts: [clientConnectorHost, host],
+    });
+    /** `manifest` with its first GET following a redirect under `host`. */
+    const redirectedUnder = (host: string) => {
+      let redirected = false;
+      const changed = Object.fromEntries(
+        Object.entries(actions).map(([name, action]) => [
+          name,
+          {
+            ...action,
+            routes: action.routes.map((route) => {
+              if (redirected || route.method !== "GET") {
+                return route;
+              }
+              redirected = true;
+              return { ...route, redirects: [`*.${host}`] };
+            }),
+          },
+        ])
+      );
+      return { ...manifest, actions: changed };
+    };
+    const attacks = {
+      metadata: reaching("metadata.google.internal"),
+      metadataGoog: reaching("metadata.goog"),
+      privateName: reaching("build.corp"),
+      template: reaching("{tenant}.svc.local"),
+      addressInName: reaching("10.0.0.1.nip.io"),
+      redirect: redirectedUnder("storage.internal"),
+    };
+
+    const refusals: Record<string, unknown> = {};
+    for (const [attack, each] of Object.entries(attacks)) {
+      // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
+      refusals[attack] = await errorOf(
+        async () => await propose(builder, id, answering(each))
+      );
+    }
+
+    const refused = {
+      code: "connection.invalid",
+      details: {
+        issues: [
+          "manifest.hosts: A connector built in Grasp reaches only hosts on the internet, never a private network's, the machine's own or a cloud metadata service's. Name its vendor's public host.",
+        ],
+      },
+    };
+    expect({ refusals, kept: await liveOf(id) }).toStrictEqual({
+      refusals: {
+        metadata: refused,
+        metadataGoog: refused,
+        privateName: refused,
+        template: refused,
+        addressInName: refused,
+        redirect: refused,
+      },
+      kept: undefined,
+    });
+  });
+
   it("refuses code whose hash shares another version's ID, rather than answer with that version", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();

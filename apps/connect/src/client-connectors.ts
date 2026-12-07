@@ -1,5 +1,8 @@
 import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
-import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import {
+  connectorManifestSchema,
+  hostTemplateOf,
+} from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
@@ -22,6 +25,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
+import { checkEndpoint } from "./ai-endpoint-guard.ts";
 import { oneRow, recordEventIf } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { manifestIn, releaseNamed } from "./connector-isolate.ts";
@@ -111,6 +115,12 @@ import {
 // - Its key sent to a system inside the company's network: a connection to
 //   a client's connector is refused the company network as it is made
 //   (oauth.ts `keyCompanyNetwork`).
+// - Code that declares a host off the internet (a cloud metadata service,
+//   a private network's name, one carrying an address), where egress
+//   would send a fixed host as declared: refused at proposal and as a
+//   version is read (`offInternet`, the AI endpoint's rules). The
+//   deployment's own or the platform's names aren't known to connect:
+//   reached as public names, never with a credential of Grasp's.
 // - Its account lookup taken as proof of a person's own account: it is
 //   connected for the organization alone (`clientProviderOf`'s
 //   `sharedOnly`), a person's own connection refused before its key is
@@ -184,13 +194,49 @@ const issues = {
     "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
   hashClash:
     "code: Another version's code shares this code's ID. Change the code slightly and propose it again.",
+  hostOffInternet:
+    "manifest.hosts: A connector built in Grasp reaches only hosts on the internet, never a private network's, the machine's own or a cloud metadata service's. Name its vendor's public host.",
 } as const;
+
+/**
+ * The names `manifest` may send a request to or under: each host, a
+ * template's fixed name under its value (a whole-host template is filled
+ * only from what an admin signs its connection in with), and the host a
+ * route's redirect leads under (`*.<host>`).
+ */
+const reachedNames = (manifest: ConnectorManifest): string[] => [
+  ...manifest.hosts.flatMap((declared) => {
+    const template = hostTemplateOf(declared);
+    if (template === undefined) {
+      return [declared];
+    }
+    return template.suffix === null ? [] : [template.suffix];
+  }),
+  ...Object.values(manifest.actions).flatMap(({ routes }) =>
+    routes.flatMap(({ redirects }) =>
+      (redirects ?? []).map((pattern) => pattern.slice("*.".length))
+    )
+  ),
+];
+
+/**
+ * Whether `name` is off the internet, as an organization's AI endpoint
+ * may never point (ai-endpoint-guard.ts, hosted, naming no private host):
+ * a cloud metadata service, a private network's or the machine's own
+ * name, or one carrying an address for its DNS to answer with. A
+ * release's connectors are platform code; a client's is its builders',
+ * and egress sends to a fixed host as declared.
+ */
+const offInternet = (name: string): boolean =>
+  "refused" in
+  checkEndpoint(`https://${name}/`, { onPrem: false, privateHosts: [] });
 
 /**
  * The issues of `manifest` with v1's rules for a client's connector `id`:
  * named and provided by its ID, signing in with an API key whose account
  * lookup names no email address, and with no MCP server, syncs or events
- * of its own. Its key's sign-in rules out an OAuth sign-in's reader of the
+ * of its own, reaching only hosts on the internet (`offInternet`). Its
+ * key's sign-in rules out an OAuth sign-in's reader of the
  * account's addresses (the manifest's schema); the company network is a
  * connection's, refused to a client's connector as it is connected
  * (oauth.ts `keyCompanyNetwork`). OAuth, logins, syncs and events come later
@@ -207,6 +253,7 @@ const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
     manifest.catalog !== undefined && issues.catalog,
     Object.keys(manifest.syncs ?? {}).length > 0 && issues.syncs,
     Object.keys(manifest.events ?? {}).length > 0 && issues.events,
+    reachedNames(manifest).some(offInternet) && issues.hostOffInternet,
   ].filter((issue) => issue !== false);
 
 /** What's wrong with `code` before it is loaded: none when nothing. */
