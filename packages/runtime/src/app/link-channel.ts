@@ -1,10 +1,7 @@
 import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
-import {
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/page-limits";
+import type { PageBuild } from "@grasp-os/shared/pages";
 
 import { refusal } from "./client-shared.ts";
 import type { CoreFetch } from "./file-requests.ts";
@@ -12,21 +9,17 @@ import type { CoreFetch } from "./file-requests.ts";
 // The page's side of core's link channel (core's app-link-route.ts): what
 // the trusted page around a page's frame asks core before it opens a
 // link the frame asked for, and what a host's own bootstrap would ask. It
-// speaks to core for one App's page, under that page's lease. Core
+// speaks to core for one App's page, as the person signed in on Grasp's
+// own address, naming the build the page opened (`PageBuild`). Core
 // decides, and answers the URL to open: the page opens that URL, never
 // the one the frame sent, and never hands the frame more than the outcome.
 // Nothing is sent again on a lost answer: an open is recorded, and the
 // person can ask again.
 
-/** One App's page's link channel, under its lease. */
+/** One App's page's link channel, for the build it opened. */
 interface LinkChannelOptions {
   readonly app: string;
-  readonly lease: string;
-  /**
-   * The person the frame was opened for, named on every request so core
-   * refuses one whose session is someone else's.
-   */
-  readonly person: () => Promise<string>;
+  readonly build: PageBuild;
   readonly fetch: CoreFetch;
 }
 
@@ -73,14 +66,13 @@ const decisionOf = (body: unknown): LinkDecision => {
 /** The page's side of core's link channel for one App's page. */
 export const linkChannel = ({
   app,
-  lease,
-  person,
+  build,
   fetch,
 }: LinkChannelOptions): LinkChannel => {
   const send = async (
     resource: string,
     kind: "check" | "open",
-    body: unknown,
+    body: Record<string, unknown>,
     signal: AbortSignal | undefined
   ): Promise<LinkDecision> => {
     signal?.throwIfAborted();
@@ -88,12 +80,8 @@ export const linkChannel = ({
       `${appLinksPath}/${encodeURIComponent(app)}/${encodeURIComponent(resource)}/${kind}`,
       {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          [pageLeaseHeader]: lease,
-          [pagePersonHeader]: await person(),
-        },
-        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ build, ...body }),
         ...(signal === undefined ? {} : { signal }),
       }
     );

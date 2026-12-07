@@ -1,6 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
+import type { FrameOwn } from "./frame-link.ts";
 import type { PageBridge, PreviewApplied, PreviewLoad } from "./page-bridge.ts";
 import type { PageHooks, PageStart } from "./page-runtime.ts";
 /**
@@ -37,8 +38,7 @@ interface PageRuntime {
     port: MessagePort,
     entry: string,
     start: PageStart,
-    filePort: MessagePort,
-    linkPort: MessagePort,
+    own: FrameOwn,
     hooks?: PageHooks
   ) => Promise<void>;
   reportProblem: (kind: "error" | "rejection", value: unknown) => void;
@@ -117,14 +117,15 @@ const answerPicture = (picturePort: MessagePort): void => {
  * Runs the preview's pages as `runPage` runs an App's, registering
  * their components with Refresh once their modules have evaluated, before
  * they first render, and taking the draft's updates once they have
- * rendered. With `picturePort`, it answers that port's ask for a picture.
+ * rendered, each followed by every live query read again under the
+ * draft's new code. With `picturePort`, it answers that port's ask for a
+ * picture.
  */
 export const runPage = async (
   port: MessagePort,
   entry: string,
   start: PageStart,
-  filePort: MessagePort,
-  linkPort: MessagePort,
+  own: FrameOwn,
   picturePort?: MessagePort
 ): Promise<void> => {
   if (picturePort !== undefined) {
@@ -147,7 +148,8 @@ export const runPage = async (
   const follow = (
     page: RpcStub<PageBridge>,
     root: HTMLElement,
-    router: AnyRouter
+    router: AnyRouter,
+    again: () => void
   ): void => {
     rendersNothing(root);
     // Its boundary remounts what it shows after an error (as Refresh
@@ -197,11 +199,14 @@ export const runPage = async (
       }
       if (answer === "applied") {
         rendersNothing(root);
+        again();
       }
       return answer;
     });
   };
-  await pages.runPage(port, entry, start, filePort, linkPort, {
+  await pages.runPage(port, entry, start, own, {
+    preview: true,
+    ...(picturePort === undefined ? {} : { pictured: true }),
     loaded: commit,
     renderFailed: () => {
       failures += 1;

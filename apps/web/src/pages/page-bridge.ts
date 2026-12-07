@@ -4,6 +4,7 @@ import type {
   PageBridge,
   Theme,
 } from "@grasp-os/runtime/page";
+import type { PreviewAt } from "@grasp-os/shared/chat";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -13,7 +14,6 @@ import {
   pageErrors,
   pageHrefSchema,
   pageLimits,
-  pageProblemSchema,
 } from "@grasp-os/shared/pages";
 import type { PageProblem } from "@grasp-os/shared/pages";
 import {
@@ -25,47 +25,40 @@ import { takeToken } from "@grasp-os/shared/token-bucket";
 import type { TokenBucket } from "@grasp-os/shared/token-bucket";
 import { RpcSession, RpcStub } from "capnweb";
 
-// What a page's frame reaches through its port, and nothing else: its
-// target (its own App's server and workflow runs, and where its problems
-// go) and the page's theme. Everything the frame sends is untrusted.
+import { errorMessage } from "../error-words.ts";
+
+// What a page's frame reaches through its port, and nothing else: what is
+// Grasp's page's alone (a decision confirmed in its dialog, a link opened,
+// a key that renews the frame's cookie, core's refusals in the person's
+// words, where the page's address is, its theme), never its App's data.
+// Its calls, live queries, streams, files and problems go to its App's own
+// address (runtime/src/app/frame-link.ts). Everything the frame sends is
+// untrusted.
 //
-// The frame's traffic is bounded before it reaches core: each message in
-// size and nodes (`pageLimits.rpc`, by the accountant on the port, which
-// ends the session over one that is too much) and in depth (by Cap'n Web),
-// what each call of the bridge's gets to the same depth and size however
-// many messages built it (a value one message refers to from another's:
-// `FrameRpcTarget`), its requests and reports by rate. A value too deep for core's connection would otherwise end the
-// person's whole connection to core, not only this page's call. That
-// spares the person's connection a page that floods; it is not what
-// holds a page to its limits. Core counts the same per person and App
-// (core's pages-rpc.ts), also for a browser that skips this page.
+// The frame's traffic is bounded: each message in size and nodes
+// (`pageLimits.rpc`, by the accountant on the port, which ends the session
+// over one that is too much) and in depth (by Cap'n Web), what each call
+// of the bridge's gets to the same depth and size however many messages
+// built it (a value one message refers to from another's:
+// `FrameRpcTarget`), its requests by rate.
 //
 // Closing the bridge ends the session: the port closes, and everything the
-// frame held through it is let go, the subscriptions core gave it too
-// (core releases one when its stub is dropped).
+// frame held through it is let go.
 
 /**
- * Where a frame's calls go, checked by the bridge first: a running App's
- * page, or a draft's preview (page-host.ts).
+ * What a frame's bridge reaches, checked by the bridge first: a running
+ * App's page, or a draft's preview (page-host.ts).
  */
 export interface FrameTarget {
-  callFunction: (request: string) => Promise<unknown>;
-  /** Follows a streaming action's invocation (page-stream.ts). */
-  streamFunction: (
-    what: "stream" | "attach",
-    request: string,
-    onFrame: (frame: unknown) => Promise<unknown>,
-    /** Called once the stream has ended, however it ended. */
-    onEnded: () => void
-  ) => Promise<{ release: () => void }>;
-  /** Cancels a streaming action's invocation, for everyone following it. */
-  cancelStream: (request: string) => Promise<unknown>;
-  report: (problem: PageProblem) => Promise<void>;
+  /** Answers a decision of one of the App's runs, once the person confirmed it. */
   decide: (run: string, decision: string, answer: unknown) => Promise<unknown>;
-  watchQuery: (
-    request: string,
-    onSnapshot: unknown
-  ) => Promise<{ release: () => Promise<void> }>;
+  /**
+   * Opens a link the frame asked for (page-links.ts), the person's click
+   * taken as it is called: resolves once it is open.
+   */
+  openLink: (resource: unknown, url: unknown) => Promise<void>;
+  /** A key that renews the frame's cookie at its App's address (core's `pages.renew`). */
+  renew: () => Promise<string>;
   /** Where in the App the frame opens: the route the page's address carries. */
   location: () => string;
   /**
@@ -86,6 +79,21 @@ export interface FrameTarget {
    */
   leaveGuard: (guarded: boolean) => void;
   /**
+   * The App's preview's alone: a call of the frame was answered, failing
+   * with `code` or not (null), which may have written its test data.
+   */
+  called?: (code: string | null) => void;
+  /**
+   * The App's preview's alone: the frame ran into a problem of `kind`;
+   * answers the build of the draft's page code it runs now.
+   */
+  reported?: (kind: PageProblem["kind"]) => PreviewAt;
+  /**
+   * An App's card picture's alone (page-picture.ts): a made-up answer of
+   * the query the frame's `request` reads.
+   */
+  sample?: (request: string) => Promise<unknown>;
+  /**
    * The App's preview's alone: takes the frame's receiver of its draft's
    * updates (preview-updates.ts), which only the target calls. A live
    * page's target has none, and nothing is ever sent to its frame.
@@ -100,13 +108,6 @@ const pageTheme = (): Theme =>
   document.documentElement.classList.contains("dark") ? "dark" : "light";
 
 type ThemeCallback = (theme: Theme) => void;
-
-/** What the frame passes for a stream's frames: called with each. */
-type FrameCallback = (frame: unknown) => Promise<void>;
-
-/** A stub the frame passed for a stream's frames, as for its theme. */
-const isFrameCallback = (value: unknown): value is RpcStub<FrameCallback> =>
-  value instanceof RpcStub;
 
 /**
  * A stub the frame passed for its theme callback. The page only calls it;
@@ -162,13 +163,28 @@ const quietly = async (sent: Promise<unknown>): Promise<void> => {
   }
 };
 
-/** A string the frame passed, or `page.invalid`. */
-const text = (value: unknown): string => {
-  if (typeof value !== "string") {
+/** A string the frame passed, at most `most` long, or `page.invalid`. */
+const text = (value: unknown, most = Number.POSITIVE_INFINITY): string => {
+  if (typeof value !== "string" || value.length > most) {
     throw pageErrors.create("page.invalid");
   }
   return value;
 };
+
+/** The kinds of problem a page reports. */
+const problemKinds: ReadonlySet<unknown> = new Set<PageProblem["kind"]>([
+  "error",
+  "rejection",
+  "console",
+  "warning",
+]);
+
+/** Whether `value` is one of `problemKinds`. */
+const isProblemKind = (value: unknown): value is PageProblem["kind"] =>
+  problemKinds.has(value);
+
+/** The most a refusal's words may be built from, in UTF-16 code units. */
+const wordsMost = pageLimits.report.message;
 
 /**
  * What the bridge extends: each call's arguments arrive within what one
@@ -215,99 +231,6 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     }
   }
 
-  /**
-   * Passes a function call's request on as the frame sent it: text, no
-   * longer than core reads of one (`functionRequestMaxBytes`, counted here
-   * in UTF-16 code units, which core then bounds again in bytes).
-   */
-  async callFunction(request: unknown): Promise<unknown> {
-    this.#request();
-    if (
-      typeof request !== "string" ||
-      request.length > functionRequestMaxBytes
-    ) {
-      throw pageErrors.create("page.invalid");
-    }
-    return await this.#target.callFunction(request);
-  }
-
-  /**
-   * Follows a streaming action for the frame: its request checked as
-   * `callFunction` checks one, its frames handed to the frame's callback
-   * one at a time (page-stream.ts). Answers the subscription, which the
-   * frame releases, and which closing the bridge releases too.
-   */
-  async streamFunction(
-    what: unknown,
-    request: unknown,
-    onFrame: unknown
-  ): Promise<{ release: () => void }> {
-    this.#request();
-    if (
-      (what !== "stream" && what !== "attach") ||
-      typeof request !== "string" ||
-      request.length > functionRequestMaxBytes ||
-      !isFrameCallback(onFrame)
-    ) {
-      throw pageErrors.create("page.invalid");
-    }
-    const toFrame = onFrame.dup();
-    const deliver = async (frame: unknown): Promise<null> => {
-      await toFrame(frame);
-      return null;
-    };
-    // What the bridge keeps of the stream until it ends, or the bridge
-    // closes: let go of as soon as either happens, so a frame that starts
-    // stream after stream holds no more than those still running.
-    const held: { subscription?: { release: () => void } } = {};
-    let ended = false;
-    const cleanup = (): void => {
-      if (ended) {
-        return;
-      }
-      ended = true;
-      held.subscription?.release();
-      toFrame[Symbol.dispose]();
-      const at = this.#cleanups.indexOf(cleanup);
-      if (at !== -1) {
-        this.#cleanups.splice(at, 1);
-      }
-    };
-    // Kept before it is open: a bridge closed while the request is under
-    // way lets go of the stream as soon as it arrives.
-    this.#cleanups.push(cleanup);
-    let opened: { release: () => void };
-    try {
-      opened = await this.#target.streamFunction(
-        what,
-        request,
-        deliver,
-        cleanup
-      );
-    } catch (error) {
-      cleanup();
-      throw error;
-    }
-    held.subscription = opened;
-    if (ended) {
-      // It ended, or the bridge closed, before it was handed over.
-      opened.release();
-    }
-    return opened;
-  }
-
-  /** Cancels a streaming action's invocation, as `callFunction` checks it. */
-  async cancelStream(request: unknown): Promise<unknown> {
-    this.#request();
-    if (
-      typeof request !== "string" ||
-      request.length > functionRequestMaxBytes
-    ) {
-      throw pageErrors.create("page.invalid");
-    }
-    return await this.#target.cancelStream(request);
-  }
-
   async decide(
     run: unknown,
     decision: unknown,
@@ -318,24 +241,88 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   }
 
   /**
-   * Follows a query of the App (spec 11): its request goes on as the
-   * frame sent it, bounded as a function call's is, and its callback goes
-   * on to core, which may only call it; the subscription core answers goes back to the
-   * frame, to release. Following counts as a request; what core pushes
-   * doesn't, and core bounds what a connection follows.
+   * Opens a link the frame asked for: the page decides whether the person
+   * asked, and opens what core answered (page-links.ts).
    */
-  async watchQuery(
-    request: unknown,
-    onSnapshot: unknown
-  ): Promise<{ release: () => Promise<void> }> {
+  async openLink(resource: unknown, url: unknown): Promise<void> {
     this.#request();
-    if (
-      typeof request !== "string" ||
-      request.length > functionRequestMaxBytes
-    ) {
+    await this.#target.openLink(resource, url);
+  }
+
+  /** A key that renews the frame's cookie, once the session it named ended. */
+  async renew(): Promise<string> {
+    this.#request();
+    return await this.#target.renew();
+  }
+
+  /**
+   * Core's refusal `code`, as core worded it (`message`, and a failed
+   * tool's service's `output`), in the page's words (error-words.ts):
+   * counted as a request.
+   */
+  async words(
+    code: unknown,
+    message: unknown,
+    output?: unknown
+  ): Promise<string> {
+    await Promise.resolve();
+    this.#request();
+    return errorMessage({
+      code: text(code, wordsMost),
+      message: text(message, wordsMost),
+      ...(output === undefined
+        ? {}
+        : { details: { output: text(output, wordsMost) } }),
+    });
+  }
+
+  /** A preview's call answered, within the frame's requests; anything else, ignored. */
+  called(code: unknown): void {
+    const { taken, bucket } = takeToken(
+      this.#requests,
+      pageLimits.requests,
+      Date.now()
+    );
+    this.#requests = bucket;
+    if (taken && (code === null || typeof code === "string")) {
+      this.#target.called?.(code);
+    }
+  }
+
+  /**
+   * A preview's problem of `kind`, within what a page may report: the
+   * build its report names. Its report goes to the App's own address.
+   */
+  async reported(kind: unknown): Promise<PreviewAt> {
+    await Promise.resolve();
+    const { taken, bucket } = takeToken(
+      this.#reports,
+      pageLimits.callerReports,
+      Date.now()
+    );
+    this.#reports = bucket;
+    const { reported } = this.#target;
+    if (!taken) {
+      throw rateLimited();
+    }
+    if (reported === undefined || !isProblemKind(kind)) {
       throw pageErrors.create("page.invalid");
     }
-    return await this.#target.watchQuery(request, onSnapshot);
+    return reported(kind);
+  }
+
+  /**
+   * A card picture's read, answered with a made-up sample (page-picture.ts):
+   * its request bounded as core bounds a call's; refused for any other
+   * frame.
+   */
+  async sample(request: unknown): Promise<unknown> {
+    this.#request();
+    const { sample } = this.#target;
+    if (sample === undefined) {
+      throw pageErrors.create("page.invalid");
+    }
+    return await sample(text(request, functionRequestMaxBytes));
   }
 
   /** Where in the App the frame opens, as the page's address carries it. */
@@ -434,21 +421,6 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     this.#cleanups.push(held.stop);
   }
 
-  /** Past what a page may report, or in no valid shape: dropped here. */
-  report(problem: unknown): void {
-    const { taken, bucket } = takeToken(
-      this.#reports,
-      pageLimits.callerReports,
-      Date.now()
-    );
-    this.#reports = bucket;
-    const parsed = pageProblemSchema.safeParse(problem);
-    if (!taken || !parsed.success) {
-      return;
-    }
-    void this.#report(parsed.data);
-  }
-
   /** Once per frame: each call would keep another observer and stub. */
   theme(onTheme: unknown): void {
     if (this.#themed || !isThemeCallback(onTheme)) {
@@ -490,14 +462,6 @@ class Bridge extends FrameRpcTarget implements PageBridge {
       const answer: unknown = await toFrame(load);
       return isPreviewAnswer(answer) ? answer : "refused";
     });
-  }
-
-  async #report(problem: PageProblem): Promise<void> {
-    try {
-      await this.#target.report(problem);
-    } catch {
-      // A problem that can't be reported is dropped: there's no one to tell.
-    }
   }
 }
 
@@ -563,7 +527,7 @@ export const openBridge = (
       return;
     }
     open = false;
-    // A copy: a stream's cleanup takes itself off the list as it runs.
+    // A copy: a held leave guard takes itself off the list as it fires.
     for (const cleanup of cleanups.splice(0)) {
       cleanup();
     }

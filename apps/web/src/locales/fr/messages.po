@@ -1929,7 +1929,7 @@ msgstr "Un champ de ce type ne peut pas recevoir de valeur ici. Rendez-le facult
 msgid "a figure"
 msgstr "un nombre"
 
-#: src/pages/page-files.ts
+#: src/error-words.ts
 msgid "A file is downloaded only when you ask for it, with a click."
 msgstr "Un fichier n'est téléchargé que lorsque vous le demandez, d'un clic."
 
@@ -2018,10 +2018,6 @@ msgstr "Une page que votre équipe ouvre"
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Une personne valide"
-
-#: src/pages/page-files.ts
-msgid "A preview keeps no files."
-msgstr "Un aperçu ne conserve aucun fichier."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -18058,10 +18054,6 @@ msgstr "Ce fichier est vide."
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
 msgstr "L’entretien ne peut pas durer plus longtemps aujourd’hui. Revenez demain pour continuer."
 
-#: src/pages/page-files.ts
-msgid "That isn't a file call."
-msgstr "Ce n'est pas un appel de fichier."
-
 #: src/error-words.ts
 msgid "That isn't a time zone Grasp knows."
 msgstr "Grasp ne connaît pas ce fuseau horaire."
@@ -18921,10 +18913,6 @@ msgstr "L’équipe dans {field}"
 msgid "The test data wasn't reset. Try again."
 msgstr "Les données de test n’ont pas été réinitialisées. Réessayez."
 
-#: src/pages/page-files.ts
-msgid "The upload was cancelled."
-msgstr "Le téléversement a été annulé."
-
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
 msgstr "Les valeurs de {from} dans {table} passent à {to}."
@@ -19639,7 +19627,6 @@ msgstr "Cela n’a pas abouti auprès du service, rien n’a donc changé. Rées
 msgid "This didn't load"
 msgstr "Ceci ne s’est pas chargé"
 
-#: src/pages/page-files.ts
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "Cela n’a pas atteint Grasp. Réessayez."
@@ -20551,10 +20538,6 @@ msgstr "Trop d’applications sont ouvertes dans cet onglet. Fermez-en quelques-
 #: src/error-words.ts
 msgid "Too many events for one export. Narrow the time range or the filter."
 msgstr "Trop d’événements pour un seul export. Réduisez la période ou le filtre."
-
-#: src/pages/page-files.ts
-msgid "Too many files are moving at once. Try again shortly."
-msgstr "Trop de fichiers sont transférés en même temps. Réessayez dans un instant."
 
 #: src/error-words.ts
 msgid "Too many interviews are running right now. Try again in a few minutes."

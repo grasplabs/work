@@ -1929,7 +1929,7 @@ msgstr "A field of this kind can't be given a value here. Make it optional, or a
 msgid "a figure"
 msgstr "a figure"
 
-#: src/pages/page-files.ts
+#: src/error-words.ts
 msgid "A file is downloaded only when you ask for it, with a click."
 msgstr "A file is downloaded only when you ask for it, with a click."
 
@@ -2018,10 +2018,6 @@ msgstr "A page your team opens"
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "A person approves"
-
-#: src/pages/page-files.ts
-msgid "A preview keeps no files."
-msgstr "A preview keeps no files."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -18058,10 +18054,6 @@ msgstr "That file is empty."
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
 msgstr "That is as long as the interview can run today. Come back tomorrow to go on."
 
-#: src/pages/page-files.ts
-msgid "That isn't a file call."
-msgstr "That isn't a file call."
-
 #: src/error-words.ts
 msgid "That isn't a time zone Grasp knows."
 msgstr "That isn't a time zone Grasp knows."
@@ -18921,10 +18913,6 @@ msgstr "The team in {field}"
 msgid "The test data wasn't reset. Try again."
 msgstr "The test data wasn't reset. Try again."
 
-#: src/pages/page-files.ts
-msgid "The upload was cancelled."
-msgstr "The upload was cancelled."
-
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
 msgstr "The values of {from} in {table} move to {to}."
@@ -19639,7 +19627,6 @@ msgstr "This didn't finish at the service, so nothing changed. Try again."
 msgid "This didn't load"
 msgstr "This didn't load"
 
-#: src/pages/page-files.ts
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "This didn't reach Grasp. Try again."
@@ -20551,10 +20538,6 @@ msgstr "Too many Apps are open in this tab. Close some, then try again."
 #: src/error-words.ts
 msgid "Too many events for one export. Narrow the time range or the filter."
 msgstr "Too many events for one export. Narrow the time range or the filter."
-
-#: src/pages/page-files.ts
-msgid "Too many files are moving at once. Try again shortly."
-msgstr "Too many files are moving at once. Try again shortly."
 
 #: src/error-words.ts
 msgid "Too many interviews are running right now. Try again in a few minutes."

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
@@ -70,7 +71,6 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded, Waiting } from "../core-connection.ts";
-import type { FrameTarget } from "../pages/page-bridge.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
@@ -836,24 +836,18 @@ class PreviewingCore extends RpcTarget {
   readonly #refusal: string | undefined;
   readonly #bundle: PreviewBundle | undefined;
   readonly #held: Promise<unknown> | undefined;
-  readonly #pages: boolean;
   readonly #neverBuilt = Promise.withResolvers<never>().promise;
 
-  /**
-   * With `held`, the first open answers only once it settles; with
-   * `pages`, the live App's pages open as its preview does.
-   */
+  /** With `held`, the first open answers only once it settles. */
   constructor(
     refusal?: string,
     bundle?: PreviewBundle,
-    held?: Promise<unknown>,
-    pages = false
+    held?: Promise<unknown>
   ) {
     super();
     this.#refusal = refusal;
     this.#bundle = bundle;
     this.#held = held;
-    this.#pages = pages;
   }
 
   authenticate(): this {
@@ -872,19 +866,6 @@ class PreviewingCore extends RpcTarget {
 
   get preview(): this {
     return this;
-  }
-
-  /** The live App's pages, with `pages` (constructor): none otherwise. */
-  get pages(): this {
-    if (!this.#pages) {
-      throw new Error("No pages here.");
-    }
-    return this;
-  }
-
-  /** Core pushes no other version of the App here. */
-  async watchVersion(): Promise<never> {
-    return await this.#neverBuilt;
   }
 
   async open(...args: unknown[]): Promise<PreviewBundle> {
@@ -912,26 +893,6 @@ class PreviewingCore extends RpcTarget {
   /** The build of a newer revision, for an open frame: on its way, and never here. */
   async update(): Promise<never> {
     return await this.#neverBuilt;
-  }
-
-  /** The calls of the preview's page, as its frame sent them (`pages.frame`, with `pages`). */
-  readonly calls: string[] = [];
-
-  /** A frame's own way to its App: core itself here. */
-  frame(): this {
-    return this;
-  }
-
-  /** A call of the preview's page: answered with nothing. */
-  async call(request: string): Promise<unknown> {
-    this.calls.push(request);
-    return await Promise.resolve({ result: { ok: true, value: null } });
-  }
-
-  /** The frame let go of its way to its App. */
-  async close(): Promise<void> {
-    this.calls.push("closed");
-    await Promise.resolve();
   }
 }
 
@@ -2117,10 +2078,7 @@ describe(AppWorkspace, () => {
   });
 
   it("says above the App, in a band of its own, never over it, that a change of the data model emptied the test data, naming its tables", async () => {
-    const core = new PreviewingCore(undefined, {
-      ...deskOfVersion1,
-      lease: "lease-1",
-    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     await opened(
       fakeApps({ emptied: { id: "emptied-1", tables: ["invoices"] } }).apps,
@@ -2205,10 +2163,7 @@ describe(AppWorkspace, () => {
   });
 
   it("takes the notice that the test data was emptied away once Grasp's turn that refilled it ends", async () => {
-    const core = new PreviewingCore(undefined, {
-      ...deskOfVersion1,
-      lease: "lease-1",
-    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     const fake = fakeApps({
       emptied: { id: "emptied-1", tables: ["invoices"] },
@@ -2252,12 +2207,7 @@ describe(AppWorkspace, () => {
   });
 
   it("takes the notice that the test data was emptied away once a call of the preview's page that refilled it is answered", async () => {
-    const core = new PreviewingCore(
-      undefined,
-      { ...deskOfVersion1, lease: "lease-1" },
-      undefined,
-      true
-    );
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     const fake = fakeApps({
       emptied: { id: "emptied-1", tables: ["invoices"] },
@@ -2275,23 +2225,19 @@ describe(AppWorkspace, () => {
     const before = says("Test data emptied");
     // The person adds a record in the preview: core forgets the notice.
     fake.refilled();
-    const page = new RpcSession<FrameTarget>(
+    const page = new RpcSession<PageBridge>(
       portTransport(bridge)
     ).getRemoteMain();
     await act(async () => {
-      await page.callFunction(
-        JSON.stringify({
-          reference: { name: "invoices.add", kind: "mutation" },
-        })
-      );
+      // The frame's runtime tells the page each call answered.
+      await page.called(null);
     });
     await settled();
 
     expect({
       before,
-      called: core.calls.length,
       after: says("Test data emptied"),
-    }).toStrictEqual({ before: true, called: 1, after: false });
+    }).toStrictEqual({ before: true, after: false });
   });
 
   it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {

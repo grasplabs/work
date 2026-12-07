@@ -1,36 +1,32 @@
 import type { LinkChannel, LinkDecision } from "@grasp-os/runtime/host";
-import type {
-  LinkFailure,
-  LinkIntent,
-  PageLinkMessage,
-} from "@grasp-os/shared/app-link-limits";
-import { frameLinkMessageSchema, linkErrors } from "@grasp-os/shared/app-links";
+import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
+import { frameLinkSchema, linkErrors } from "@grasp-os/shared/app-links";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { codeText } from "../error-words.ts";
 
-// The page's side of a page's link port (spec 10.7.7): what the page
-// does with a link the frame asks it to open, through core's link channel
-// (`LinkChannel`, runtime/src/app/link-channel.ts), and what it answers. Core
-// decides whether the URL may open; the page decides whether the person
-// asked for it (decision 2 on GRA-259), and opens only the URL core
+// The page's side of a frame's links (spec 10.7.7): what the page does
+// with a link the frame asks it to open (`PageBridge.openLink`), through
+// core's link channel (`LinkChannel`, runtime/src/app/link-channel.ts).
+// Core decides whether the URL may open; the page decides whether the
+// person asked for it (decision 2 on GRA-259), and opens only the URL core
 // answered. The frame hears only whether it was opened.
 //
-// - Asked for: the person's click in this frame, as downloads take it
-//   (`frameGesture`, page-files.ts: activation reaching the page from
-//   the focused frame, never the page's own, one per click), taken as the
-//   message arrives. Without one, or for an App whose data an admin didn't
-//   classify `ordinary` (core's `confirm`), the page asks in its own dialog, naming the origin core checked, in
-//   ASCII, and then the whole URL; the frame puts nothing of its own in it. An
-//   activation that lapsed while core answered asks too, rather than open
-//   a window the browser would block.
+// - Asked for: the person's click in this frame (`frameGesture`:
+//   activation reaching the page from the focused frame, never the page's
+//   own, one per click), taken as the frame's ask arrives. Without one, or
+//   for an App whose data an admin didn't classify `ordinary` (core's
+//   `confirm`), the page asks in its own dialog, naming the origin core
+//   checked, in ASCII, and then the whole URL; the frame puts nothing of
+//   its own in it. An activation that lapsed while core answered asks
+//   too, rather than open a window the browser would block.
 // - Opened: by the page, in a browsing context of its own, with no opener
 //   and no referrer; the frame never gets a handle on it.
-// - Everything the frame sends is untrusted: each message is read against
-//   `frameLinkMessageSchema` first; one that doesn't fit is refused as
-//   `link.invalid` when it names its call, else dropped.
+// - Everything the frame sends is untrusted: each ask is read against
+//   `frameLinkSchema` first, and refused as `link.invalid` if it doesn't
+//   fit.
 
 /** What the page needs to ask the person and open a link. */
 export interface LinkPage {
@@ -80,28 +76,24 @@ const asked = ({
 }: LinkDecision): { origin: string; url?: string } =>
   confirm ? { origin, url } : { origin };
 
-/** How a refusal reaches the frame: its code and message, nothing else. */
-const failureOf = (error: unknown): LinkFailure => {
+/**
+ * How a refusal reaches the frame: its code, and its message in the
+ * person's language, nothing else.
+ */
+const refusalOut = (error: unknown): Error => {
   if (
     error instanceof Error &&
     "code" in error &&
     typeof error.code === "string"
   ) {
-    return { code: error.code, message: codeText(error.code, error.message) };
+    return Object.assign(new Error(codeText(error.code, error.message)), {
+      code: error.code,
+    });
   }
-  return { code: "internal.unexpected", message: i18n._(failedRequest) };
+  return Object.assign(new Error(i18n._(failedRequest)), {
+    code: "internal.unexpected",
+  });
 };
-
-/** The call number a message the page refused names, if it names one. */
-const callOf = (data: unknown): number | undefined =>
-  typeof data === "object" &&
-  data !== null &&
-  "call" in data &&
-  Number.isSafeInteger(data.call) &&
-  typeof data.call === "number" &&
-  data.call >= 0
-    ? data.call
-    : undefined;
 
 /**
  * Opens `url` as a link the person followed out of the page: a new
@@ -116,22 +108,33 @@ export const openOutside = (url: string): void => {
   anchor.click();
 };
 
+/** Refuses a frame's link: a frame that opens none here (a draft's preview). */
+export const refuseLinks = async (): Promise<never> => {
+  await Promise.resolve();
+  throw refusalOut(pageRefusal("link.unavailable", noLinksHere));
+};
+
+/** A frame's way to open links, until it stops (`close`). */
+export interface LinkOpener {
+  /**
+   * Opens a link the frame asked for, `url` through its links resource
+   * `resource`: resolves once opened; refuses with a code otherwise.
+   */
+  readonly open: (resource: unknown, url: unknown) => Promise<void>;
+  /** Stops every open under way: each is refused, and opens nothing. */
+  readonly close: () => void;
+}
+
 /**
- * Answers the frame on `port` with what `channel` decides and `page`
- * asks and opens; with `channel` undefined (a draft's preview), every
- * open is refused. Returns a function that closes the port and stops
- * every open under way.
+ * Opens the links a frame asks for with what `channel` decides and `page`
+ * asks and opens (see the header).
  */
-export const openLinkPort = (
-  port: MessagePort,
-  channel: LinkChannel | undefined,
+export const linkOpener = (
+  channel: LinkChannel,
   page: LinkPage
-): (() => void) => {
-  /** Each open under way's stop, by its call. */
-  const stops = new Map<number, AbortController>();
-  const send = (message: PageLinkMessage): void => {
-    port.postMessage(message);
-  };
+): LinkOpener => {
+  /** Each open under way's stop. */
+  const stops = new Set<AbortController>();
   const opened = async (
     use: LinkChannel,
     resource: string,
@@ -203,73 +206,166 @@ export const openLinkPort = (
     }
     page.open(decided.url);
   };
-  const onMessage = (event: MessageEvent<unknown>): void => {
-    // Taken as the message arrives, before anything is awaited: the
-    // person's click is the one that sent it.
-    const clicked = page.take();
-    const parsed = frameLinkMessageSchema.safeParse(event.data);
-    if (!parsed.success) {
-      const call = callOf(event.data);
-      if (call !== undefined) {
-        send({
-          type: "failed",
-          call,
-          error: failureOf(pageRefusal("link.invalid", notALink)),
-        });
+  return {
+    open: async (resource, url) => {
+      // Taken as the ask arrives, before anything is awaited: the
+      // person's click is the one that sent it.
+      const clicked = page.take();
+      const parsed = frameLinkSchema.safeParse({ resource, url });
+      if (!parsed.success) {
+        throw refusalOut(pageRefusal("link.invalid", notALink));
       }
-      return;
-    }
-    const { call, resource, url } = parsed.data;
-    if (channel === undefined) {
-      send({
-        type: "failed",
-        call,
-        error: failureOf(pageRefusal("link.unavailable", noLinksHere)),
+      const stop = new AbortController();
+      stops.add(stop);
+      // Refused as soon as the frame stops, whatever it waits for: its
+      // caller never waits for ever.
+      const stopped = Promise.withResolvers<never>();
+      stop.signal.addEventListener("abort", () => {
+        stopped.reject(stop.signal.reason);
       });
-      return;
-    }
-    // A call number already under way is refused: each open is tracked,
-    // and stopped with the port, under its own number.
-    if (stops.has(call)) {
-      send({
-        type: "failed",
-        call,
-        error: failureOf(pageRefusal("link.invalid", notALink)),
-      });
-      return;
-    }
-    const stop = new AbortController();
-    stops.set(call, stop);
-    void (async () => {
+      const opening = opened(
+        channel,
+        parsed.data.resource,
+        parsed.data.url,
+        clicked,
+        stop.signal
+      );
+      void (async () => {
+        try {
+          await opening;
+        } catch {
+          // Answered below; once stopped, nobody's.
+        }
+      })();
       try {
-        await opened(channel, resource, url, clicked, stop.signal);
-        if (!stop.signal.aborted) {
-          send({ type: "opened", call });
-        }
+        await Promise.race([opening, stopped.promise]);
       } catch (error) {
-        if (!stop.signal.aborted) {
-          send({ type: "failed", call, error: failureOf(error) });
-        }
+        throw refusalOut(
+          stop.signal.aborted
+            ? pageRefusal("link.unavailable", noLinksHere)
+            : error
+        );
       } finally {
-        stops.delete(call);
+        stops.delete(stop);
       }
-    })();
+      // Stopped while it opened: what the frame hears is that it can't.
+      if (stop.signal.aborted) {
+        throw refusalOut(pageRefusal("link.unavailable", noLinksHere));
+      }
+    },
+    close: () => {
+      for (const stop of stops) {
+        stop.abort();
+      }
+      stops.clear();
+    },
   };
-  port.addEventListener("message", onMessage);
-  port.start();
-  return () => {
-    port.removeEventListener("message", onMessage);
-    // An open under way when the port closes is answered as one that
-    // can't go on here, so its caller in the frame never waits for ever.
-    for (const [call, stop] of stops) {
-      send({
-        type: "failed",
-        call,
-        error: failureOf(pageRefusal("link.unavailable", noLinksHere)),
-      });
-      stop.abort();
-    }
-    stops.clear();
-    port.close();
+};
+
+/**
+ * How long one input's activation lasts at most: 5 s in Chromium and
+ * Firefox (HTML leaves it to the browser). The page can't tell which input
+ * the activation it has came from, and every click in a frame renews it,
+ * so what is the page's own, or spent on a download, lasts this long from
+ * that input or download. Never "until the activation ends": a person
+ * clicking on in the frame within that time keeps it from ever ending,
+ * and would never be let download. A browser set to keep activation longer
+ * widens this window, by as much: the accepted residual.
+ */
+const activationLifetimeMs = 5000;
+
+/**
+ * The events by which the page itself gains activation (a click or a key
+ * on the page, outside every frame): a click or a key inside a frame
+ * reaches the frame's own document, never the page's.
+ */
+const pageActivationEvents = [
+  "keydown",
+  "mousedown",
+  "pointerdown",
+  "pointerup",
+  "touchend",
+] as const;
+
+/** What a frame's gesture is read from, as the browser shows it. */
+export interface GesturePage {
+  /** Where the page's own input arrives: its window. */
+  readonly events: EventTarget;
+  /** Whether the page has transient activation now. */
+  readonly active: () => boolean;
+  /** What the page has focused now. */
+  readonly focused: () => unknown;
+  /** A monotonic clock, in milliseconds. */
+  readonly now: () => number;
+  /**
+   * The gestures of every page frame the page has mounted: the page's
+   * own (`mountedFrames`) unless a test gives another.
+   */
+  readonly mounted?: Set<object>;
+}
+
+/**
+ * Every page frame's gesture the page has mounted now. With more than
+ * one, the page can't tell which frame a click reached for sure (a frame
+ * can take the focus while another is clicked), so no frame's activation
+ * counts: a download is refused, and a link asks in the page's dialog.
+ */
+const mountedFrames = new Set<object>();
+
+/**
+ * Takes the person's gesture for a download or a link in `frame`, if they
+ * made one: it is the only page frame mounted, the page has activation,
+ * `frame` is focused, that activation isn't the page's own, and no
+ * download or link spent it. A frame can focus itself, so focus
+ * alone would let it borrow a click elsewhere on the page; activation the
+ * page gained from its own input counts for no frame for as long as it can
+ * last (`activationLifetimeMs`), and so does one a download already took:
+ * one click, one download. Checking and spending read one clock, the
+ * page's, so a test drives both. Returns `take`, which checks and spends
+ * at once, and a function that stops listening.
+ */
+export const frameGesture = (
+  frame: unknown,
+  page: GesturePage
+): { readonly take: () => boolean; readonly close: () => void } => {
+  /** When the page last gained activation of its own. */
+  let ownAt = Number.NEGATIVE_INFINITY;
+  /** When a download last took the person's activation. */
+  let spentAt = Number.NEGATIVE_INFINITY;
+  const own = (): void => {
+    ownAt = page.now();
+  };
+  for (const type of pageActivationEvents) {
+    page.events.addEventListener(type, own, { capture: true });
+  }
+  // An activation the page has already, as the frame opens (a click that
+  // opened it), is the page's: it counts for the frame no more than one
+  // that comes after.
+  if (page.active()) {
+    own();
+  }
+  const mounted = page.mounted ?? mountedFrames;
+  const self = {};
+  mounted.add(self);
+  return {
+    take: () => {
+      const now = page.now();
+      const clicked =
+        mounted.size === 1 &&
+        now - ownAt >= activationLifetimeMs &&
+        now - spentAt >= activationLifetimeMs &&
+        page.active() &&
+        page.focused() === frame;
+      if (clicked) {
+        spentAt = now;
+      }
+      return clicked;
+    },
+    close: () => {
+      mounted.delete(self);
+      for (const type of pageActivationEvents) {
+        page.events.removeEventListener(type, own, { capture: true });
+      }
+    },
   };
 };

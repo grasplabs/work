@@ -8,9 +8,8 @@ import type {
 } from "../src/app/file-transport.ts";
 import { UploadTransfer } from "../src/app/upload-transfer.ts";
 
-// One `useUpload` hook's transfer (spec 10.7.5), against the page's side
-// of the file port, which these tests play: the page is outside the
-// frame, and what it answers (progress, a published file, a cancellation
+// One `useUpload` hook's transfer (spec 10.7.5), against the file
+// transport, which these tests play: what it answers (progress, a published file, a cancellation
 // that won or lost) is what the transfer must show, no more. One upload
 // at a time; a cancellation that publication beat resolves completed. A
 // fence (the person's access or the page's build changed) cancels the
@@ -24,7 +23,7 @@ interface PageUpload {
   readonly refuse: (code: string) => void;
 }
 
-/** The page, as the frame's file port reaches it: uploads only. */
+/** The file transport, as the client reaches it: uploads only. */
 const page = () => {
   const uploads: PageUpload[] = [];
   const files: FileTransport = {

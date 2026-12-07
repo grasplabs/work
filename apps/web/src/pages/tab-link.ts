@@ -4,22 +4,19 @@ import { isTransient, retrying } from "../core.ts";
 import { VersionFeed } from "./app-versions.ts";
 import type { VersionListener } from "./app-versions.ts";
 
-// How an App frame reaches core: over the tab's one connection, the
+// What an App frame's page asks core: over the tab's one connection, the
 // shell's own (core-connection.ts, spec 11.2), so a tab holds one
 // authenticated connection however many frames it opens, a running App's
 // page and a draft's preview alike, and one reading of the person's
-// session. Each frame still gets its own bridge and its own way to its
-// App on that connection (core's `pages.frame`), never the connection
-// itself, and closing a frame lets go of those, and in core of everything
-// the frame followed through them (its live queries, the callbacks its
-// calls passed), never of the connection: it stays for the tab's life.
+// session. The frames themselves never see it: each reaches its App at
+// the App's own address (page-host.ts), and the page asks here only what
+// is its own (opening the page, the App's version, decisions, links,
+// renewals).
 //
 // The connection is for one person. Once their session ends (signed out,
-// revoked, or someone else signed in on the browser), or a frame learns
-// from core that the browser's session is someone else's now, every frame
-// on it is told and stops before the page loads again. Nothing a frame
-// sends or its App answers ends it: only core's own answers to the page
-// (page-host.ts).
+// revoked, or someone else signed in on the browser), every frame on it
+// is told and stops before the page loads again. Nothing a frame sends or
+// its App answers ends it: only core's own answers to the page.
 
 type Ended = (why: SessionEnded) => void;
 
@@ -87,17 +84,8 @@ export interface FrameLink {
    * for as long as it takes, and refused once the session ended.
    */
   session: () => Promise<Session>;
-  /** Who the connection is for, refused as `session` is. */
-  person: () => Promise<string>;
   /** Runs `run` on the session, and again while it fails in a way that may pass. */
   retrying: <T>(run: (session: Session) => Promise<T>) => Promise<T>;
-  /**
-   * Keeps the connection checked while a call of the frame's is on its
-   * way (`CoreConnection.keepAlive`): one that dies without saying so is
-   * let go of, and the call fails as one whose answer was lost. Returns
-   * what lets go.
-   */
-  keepAlive: () => () => void;
   /**
    * Has `listener` told of `app`'s current version, through the one
    * subscription of it on the connection (app-versions.ts), until the
@@ -109,8 +97,6 @@ export interface FrameLink {
 /** A frame's place on its connection to core. */
 export interface Joined {
   link: FrameLink;
-  /** Ends the person's session on the page: every frame stops, this one too. */
-  end: (why: SessionEnded) => void;
   /** The frame is gone: it hears no more of the connection, which stays. */
   leave: () => void;
 }
@@ -132,20 +118,10 @@ export const tabLink = (core: CoreConnection, onEnded: Ended): Joined => {
   return {
     link: {
       session,
-      person: async () => {
-        const { userId } = await core.person(left.signal, {
-          patient: true,
-        });
-        return userId;
-      },
       // Ending closes the connection, so a session is refused from then.
       retrying: async (run) =>
         await retryingOn(session, run, () => !left.signal.aborted),
-      keepAlive: () => core.keepAlive(),
       followVersion: (app, listener) => feedOf(core).follow(app, listener),
-    },
-    end: (why) => {
-      core.end(why);
     },
     leave: () => {
       stopListening();

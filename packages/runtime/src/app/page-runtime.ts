@@ -4,17 +4,17 @@ import {
 } from "@grasp-os/shared/page-limits";
 /**
  * What runs an App's pages inside its sandboxed frame, as one single
- * page app: it connects to the page around the frame over the
- * `MessagePort` the page hands it, routes the App's file routes with
- * TanStack Router, keeps the router's location and the page's address in
- * step, follows the page's theme and reports the pages' errors. The
- * frame's own document (served by core) loads this module first; App code
- * never imports it.
+ * page app: it connects to its App at the App's own address (frame-link.ts)
+ * and to the page around the frame over the `MessagePort` the page hands
+ * it, routes the App's file routes with TanStack Router, keeps the
+ * router's location and the page's address in step, follows the page's
+ * theme and reports the pages' errors. The frame's own document (served
+ * by core) loads this module first; App code never imports it.
  *
  * The frame is a sandbox at the App's own address, with no network but
- * that address, which answers nothing of Grasp's, so the port is the
- * pages' only way out: to their App's server, through the page, which
- * binds it to that one App.
+ * that address, which answers only for its own App and for the person its
+ * cookie names: the pages' only way to their App's server. The page is
+ * asked only for what is its alone (page-bridge.ts).
  */
 import type { PageMounted } from "@grasp-os/shared/pages";
 import {
@@ -34,9 +34,9 @@ import { createRoot } from "react-dom/client";
 
 import { clientInternals, GraspClient } from "./client-core.ts";
 import { GraspError } from "./client-error.ts";
-import { portFileTransport } from "./file-port.ts";
-import { portLinkTransport } from "./link-port.ts";
-import { bridge, bridgeTransport, connectBridge } from "./page-bridge.ts";
+import { frameLink, frameTransport } from "./frame-link.ts";
+import type { FrameOwn } from "./frame-link.ts";
+import { bridge, connectBridge } from "./page-bridge.ts";
 import type { PageBridge } from "./page-bridge.ts";
 import {
   describe,
@@ -44,6 +44,7 @@ import {
   PageBoundary,
   report,
   reportProblems,
+  reportTo,
 } from "./page-problems.ts";
 import { GraspProvider } from "./react/provider.ts";
 
@@ -51,16 +52,25 @@ import { GraspProvider } from "./react/provider.ts";
  * What a preview's runtime (preview-runtime.ts) hooks into: once the
  * pages' modules evaluated, before they first render; each error React
  * met rendering them, caught by a boundary or not; and once they first
- * rendered, into `root`, with the page's bridge and the router, whose
- * routes an update replaces.
+ * rendered, into `root`, with the page's bridge, the router, whose routes
+ * an update replaces, and `again`, which follows every live query again
+ * once the draft's new code runs. A preview's frame (`preview`) tells
+ * the page of its calls and problems too.
  */
 export interface PageHooks {
+  preview?: true;
+  /**
+   * An App's card picture's frame: its reads answered by the page with
+   * made-up samples (`PageBridge.sample`), nothing asked of its App.
+   */
+  pictured?: true;
   loaded?: () => void;
   renderFailed?: () => void;
   mounted?: (
     page: RpcStub<PageBridge>,
     root: HTMLElement,
-    router: AnyRouter
+    router: AnyRouter,
+    again: () => void
   ) => void;
 }
 
@@ -183,9 +193,11 @@ type SubscriberArgs = Parameters<Parameters<RouterHistory["subscribe"]>[0]>[0];
  */
 const syncLocation = async (
   history: RouterHistory,
-  page: RpcStub<PageBridge>
+  page: RpcStub<PageBridge>,
+  here: { href: string }
 ): Promise<void> => {
   history.subscribe(({ location, action }: SubscriberArgs) => {
+    here.href = location.href;
     void page.navigated(location.href, action.type === "PUSH");
   });
   await page.follow((href) => {
@@ -197,25 +209,53 @@ const syncLocation = async (
 
 /**
  * Runs the App's pages from their route tree's module `entry` (a name
- * in the frame's import map), connected to the page through `port`, its
- * files through `filePort` (file-port.ts), its links through `linkPort`
- * (link-port.ts), at the location the page carries, and tells the page
- * once they have rendered for the first time, as the `start` the page
- * named. A preview's runtime hooks into it (`hooks`): it registers the
- * pages' components with Fast Refresh once their modules have
- * evaluated, and takes the draft's updates once they have rendered
- * (preview-runtime.ts).
+ * in the frame's import map), connected to their App at its own address
+ * with what the frame's start-up script handed the runtime alone (`own`:
+ * core's mark of the build its document runs, and the person's saves,
+ * frame-link.ts), and to the page through `port`, at the location the
+ * page carries, and tells the page once they have rendered for the
+ * first time, as the `start` the page named. A preview's runtime hooks
+ * into it (`hooks`): it registers the pages' components with Fast
+ * Refresh once their modules have evaluated, and takes the draft's
+ * updates once they have rendered (preview-runtime.ts).
  */
 export const runPage = async (
   port: MessagePort,
   entry: string,
   start: PageStart,
-  filePort: MessagePort,
-  linkPort: MessagePort,
+  own: FrameOwn,
   hooks: PageHooks = {}
 ): Promise<void> => {
   const page = connectBridge(port);
+  const link = frameLink(own, bridge);
+  // Where in the App the pages are, which a problem's report names.
+  const here = { href: "/" };
+  reportTo((problem) => {
+    if (hooks.preview === undefined) {
+      link.report(problem, here.href);
+      return;
+    }
+    void (async () => {
+      try {
+        link.report(problem, here.href, await page.reported(problem.kind));
+      } catch {
+        // The page went away: nothing to check any more.
+      }
+    })();
+  });
   reportProblems(entry);
+  // Connected while the pages' modules load, so their first call waits on
+  // neither: one that fails here is made again by that call. A card
+  // picture's frame calls nothing of its App's.
+  if (hooks.pictured === undefined) {
+    void (async () => {
+      try {
+        await link.live();
+      } catch {
+        // The first call connects again, and hears why.
+      }
+    })();
+  }
   const root = document.createElement("div");
   document.body.append(root);
   try {
@@ -225,21 +265,40 @@ export const runPage = async (
     // Where the page's address says the App is: asked for before the
     // routes load, so the first render is of that route.
     const location = await page.location();
+    here.href = location;
     const module: unknown = await import(entry);
     const routeTree = routeTreeOf(module);
     if (routeTree === undefined) {
       throw new Error(`${entry} has no route tree to route by.`);
     }
     hooks.loaded?.();
-    // One client for the App session this frame runs, over the page's
-    // bridge: every page in it reads through the same queries and
+    // One client for the App session this frame runs, over its own link
+    // to its App: every page in it reads through the same queries and
     // submissions, and none makes its own.
     const client = new GraspClient(
-      {
-        ...bridgeTransport(bridge),
-        files: portFileTransport(filePort),
-        links: portLinkTransport(linkPort),
-      },
+      frameTransport(
+        link,
+        bridge,
+        hooks.preview === undefined
+          ? {}
+          : {
+              ...(hooks.pictured === undefined
+                ? {}
+                : {
+                    sample: async (request: string) =>
+                      await page.sample(request),
+                  }),
+              called: (code) => {
+                void (async () => {
+                  try {
+                    await page.called(code);
+                  } catch {
+                    // The page went away.
+                  }
+                })();
+              },
+            }
+      ),
       functionsOf(module)
     );
     const retry = (): void => {
@@ -259,7 +318,7 @@ export const runPage = async (
         }),
     });
     clients.set(router, client);
-    await syncLocation(history, page);
+    await syncLocation(history, page, here);
     await router.load();
     const { mounted } = hooks;
     createRoot(root, {
@@ -297,7 +356,7 @@ export const runPage = async (
               ? {}
               : {
                   onMounted: () => {
-                    mounted(page, root, router);
+                    mounted(page, root, router, link.again);
                   },
                 }),
           })

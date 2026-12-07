@@ -9,7 +9,7 @@
 // exported here: refresh hooks into React as it loads, which no page
 // outside a preview, and no console, may have.
 
-export { bridge, bridgeTransport } from "./page-bridge.ts";
+export { bridge } from "./page-bridge.ts";
 export type {
   PageBridge,
   PreviewApplied,
@@ -17,6 +17,9 @@ export type {
   Theme,
 } from "./page-bridge.ts";
 export { reportProblem } from "./page-problems.ts";
+// The frame's side of core's file channel, at its App's own address.
+export { fileChannel } from "./file-channel.ts";
+export type { FileChannel } from "./file-channel.ts";
 export { routeBy, runPage } from "./page-runtime.ts";
 export type { PageHooks, PageStart } from "./page-runtime.ts";
 export { GraspClient } from "./client-core.ts";

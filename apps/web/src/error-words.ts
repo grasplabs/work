@@ -106,6 +106,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "file.upload_active": msg`Another upload is still running. Wait for it to finish, or cancel it.`,
   "file.quota_exceeded": msg`There's no more room for files here. Delete files you no longer need.`,
   "file.referenced": msg`This file is still used in a record. Remove it from the record first.`,
+  "file.gesture_required": msg`A file is downloaded only when you ask for it, with a click.`,
   "app.not_found": msg`This App no longer exists, or it isn't shared with you.`,
   "app.member_invalid": msg`This App can't be shared with this person.`,
   "app.responsible_invalid": msg`Choose someone in your company who can open this App.`,

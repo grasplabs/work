@@ -1929,7 +1929,7 @@ msgstr "Einem Feld dieser Art kann hier kein Wert gegeben werden. Mach es option
 msgid "a figure"
 msgstr "eine Zahl"
 
-#: src/pages/page-files.ts
+#: src/error-words.ts
 msgid "A file is downloaded only when you ask for it, with a click."
 msgstr "Eine Datei wird nur heruntergeladen, wenn Sie mit einem Klick darum bitten."
 
@@ -2018,10 +2018,6 @@ msgstr "Eine Seite, die Ihr Team öffnet"
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Eine Person gibt frei"
-
-#: src/pages/page-files.ts
-msgid "A preview keeps no files."
-msgstr "Eine Vorschau behält keine Dateien."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -18058,10 +18054,6 @@ msgstr "Diese Datei ist leer."
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
 msgstr "Länger kann das Interview heute nicht laufen. Komm morgen wieder, um weiterzumachen."
 
-#: src/pages/page-files.ts
-msgid "That isn't a file call."
-msgstr "Das ist kein Dateiaufruf."
-
 #: src/error-words.ts
 msgid "That isn't a time zone Grasp knows."
 msgstr "Diese Zeitzone kennt Grasp nicht."
@@ -18921,10 +18913,6 @@ msgstr "Das Team in {field}"
 msgid "The test data wasn't reset. Try again."
 msgstr "Die Testdaten wurden nicht zurückgesetzt. Versuchen Sie es noch einmal."
 
-#: src/pages/page-files.ts
-msgid "The upload was cancelled."
-msgstr "Der Upload wurde abgebrochen."
-
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
 msgstr "Die Werte von {from} in {table} wandern nach {to}."
@@ -19639,7 +19627,6 @@ msgstr "Das wurde beim Dienst nicht abgeschlossen, deshalb wurde nichts geänder
 msgid "This didn't load"
 msgstr "Das wurde nicht geladen"
 
-#: src/pages/page-files.ts
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "Das hat Grasp nicht erreicht. Versuchen Sie es erneut."
@@ -20551,10 +20538,6 @@ msgstr "In diesem Tab sind zu viele Apps geöffnet. Schließen Sie einige und ve
 #: src/error-words.ts
 msgid "Too many events for one export. Narrow the time range or the filter."
 msgstr "Zu viele Events für einen Export. Schränken Sie den Zeitraum oder den Filter ein."
-
-#: src/pages/page-files.ts
-msgid "Too many files are moving at once. Try again shortly."
-msgstr "Zu viele Dateien werden gerade übertragen. Versuchen Sie es gleich noch einmal."
 
 #: src/error-words.ts
 msgid "Too many interviews are running right now. Try again in a few minutes."
