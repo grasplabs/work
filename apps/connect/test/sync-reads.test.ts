@@ -717,6 +717,9 @@ const endedWhileTaken = async (end: End) => {
   await exports.default.ackConnectorEvents({
     done: taken.map(({ id }) => id),
     failed: [],
+    triggered: [],
+    expired: [],
+    rejected: [],
   });
   return {
     ...(await leftOf(connection.id)),
