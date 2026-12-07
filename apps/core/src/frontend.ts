@@ -1,6 +1,9 @@
 import { frontendAssets } from "@grasp-os/shared/content-security-policy";
+import { entryBuild } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { interviewPagePath } from "@grasp-os/shared/interview-links";
+import { sharedRun } from "@grasp-os/shared/shared-runs";
+import type { SharedRun } from "@grasp-os/shared/shared-runs";
 
 import { docsResponse } from "./docs.ts";
 import { errorResponse } from "./errors.ts";
@@ -19,39 +22,72 @@ export const isFrontendFile = (pathname: string): boolean =>
   pathname === "/" || pathname.startsWith(frontendAssets);
 
 /**
- * The frontend's entry module, as its page loads it: the build names it
- * `<script type="module" crossorigin src="/assets/<name>.js">`.
+ * The frontend build in `assets`: its entry module's name, read from its
+ * page as a browser reads it (the first `<script type="module">` with a
+ * `src` under `frontendAssets`, whatever its attributes' order or quotes),
+ * named as the page names its own (`entryBuild`). Null where the page
+ * loads no entry (core without a frontend); a page that can't be read
+ * throws.
  */
-const entryScript = new RegExp(
-  `<script\\b[^>]*\\btype="module"[^>]*\\bsrc="${frontendAssets}(?<file>[^"/]+\\.js)"`,
-  "u"
-);
-
-/** The frontend build this isolate serves, once read (`frontendBuild`). */
-let servedBuild: string | null | undefined;
-
-/**
- * The build of the frontend core serves: its entry file's name, which the
- * page names its own build by (`entryBuild`), read from the frontend's
- * page in `assets` once per isolate, as a release brings new isolates
- * with its files; null where the page loads no entry (core without a
- * frontend). The same on-prem, where core serves the frontend's files
- * too (on-prem/assets.ts). A read that fails is tried again next time.
- */
-export const frontendBuild = async (
-  assets: Fetcher
-): Promise<string | null> => {
-  if (servedBuild !== undefined) {
-    return servedBuild;
-  }
+const readFrontendBuild = async (assets: Fetcher): Promise<string | null> => {
   // The static files read the path alone (as the compiler's reads do).
   const page = await assets.fetch("https://assets/");
   if (!page.ok) {
     await page.body?.cancel();
-    return null;
+    throw new Error(`The frontend's page answered ${page.status}`);
   }
-  servedBuild = entryScript.exec(await page.text())?.groups?.file ?? null;
-  return servedBuild;
+  let entry: string | undefined;
+  await new HTMLRewriter()
+    .on(`script[type="module"][src^="${frontendAssets}"]`, {
+      element: (script) => {
+        entry ??= script.getAttribute("src") ?? undefined;
+      },
+    })
+    .transform(page)
+    .arrayBuffer();
+  return entry === undefined
+    ? null
+    : entryBuild(new URL(entry, "https://assets/").href);
+};
+
+/** The frontend build each static files binding serves, once read (`frontendBuild`). */
+const servedBuilds = new WeakMap<Fetcher, string | null>();
+
+/** The reads of it under way, for each binding (`sharedRun`). */
+const buildReads = new WeakMap<
+  Fetcher,
+  Map<string, SharedRun<string | null>>
+>();
+
+/** How long a read of the frontend's page may take before another starts in its place. */
+const buildReadMs = 10_000;
+
+/**
+ * The build of the frontend core serves (`readFrontendBuild`), read once
+ * per isolate, as a release brings new isolates with its files: the
+ * connections opened while it is read share that one read (`sharedRun`,
+ * never awaiting another request's promise), and one that failed keeps
+ * nothing, so the next connection reads again. The same on-prem, where
+ * core serves the frontend's files too (on-prem/assets.ts).
+ */
+export const frontendBuild = async (
+  assets: Fetcher
+): Promise<string | null> => {
+  const known = servedBuilds.get(assets);
+  if (known !== undefined) {
+    return known;
+  }
+  const reads =
+    buildReads.get(assets) ?? new Map<string, SharedRun<string | null>>();
+  buildReads.set(assets, reads);
+  const build = await sharedRun(
+    reads,
+    "frontend",
+    buildReadMs,
+    async () => await readFrontendBuild(assets)
+  );
+  servedBuilds.set(assets, build);
+  return build;
 };
 
 /** An escaped `/` or `\`, which decoding turns into a path separator. */
