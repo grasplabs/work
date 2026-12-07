@@ -26,6 +26,7 @@ import {
   droppedIdsMetaKey,
   eventActionMetaKey,
   eventErrorCodes,
+  holdsResourceInPath,
   isEventTimestamp,
   isPlacesCursor,
   isSyncPlace,
@@ -979,7 +980,11 @@ export interface SyncDeclaration<
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
    * connector's hosts. With a place, each names the action's resource as
    * its only path parameter (`{board}`), which connect's egress holds to
-   * the place, as it holds the action's. Without one, they name none, and
+   * the place, as it holds the action's. Where no route of the action
+   * names its resource in the path (a vendor that takes it in the query,
+   * as Google Drive takes a shared drive), the action's own code holds it
+   * there, and the sync's code alike: its routes need not name it, and
+   * name no other path parameter. Without a place, they name none, and
    * nothing ties them to what the action reads: they are any reads on the
    * connector's hosts, which its manifest shows whoever reviews or
    * approves the connector.
@@ -1376,9 +1381,11 @@ const servedContent =
 
 /**
  * A sync's own routes (`SyncDeclaration.routes`): GETs and HEADs on the
- * connector's hosts, delivering to nobody, each naming its read action's
- * resource and no other path parameter, or none where it has none. Throws
- * for one that isn't.
+ * connector's hosts, delivering to nobody, each naming no path parameter
+ * but its read action's resource; naming it wherever a route of that
+ * action does in its path (`holdsResourceInPath`), so the egress holds the
+ * sync to its place as it holds the action; and none where it has no
+ * resource. Throws for one that isn't.
  */
 const syncRoutesOf = (
   connector: EventConnector,
@@ -1386,6 +1393,14 @@ const syncRoutesOf = (
   texts: readonly string[]
 ): Route[] => {
   const { resource } = connector.read;
+  const heldInPath =
+    resource !== undefined &&
+    holdsResourceInPath(
+      connector.read.routes.map(
+        (text) => routeOf(text, connector.hosts, connector.base).path
+      ),
+      resource
+    );
   return texts.map((text) => {
     const route = routeOf(text, connector.hosts, connector.base);
     const { method, path } = route;
@@ -1408,11 +1423,22 @@ const syncRoutesOf = (
       );
     }
     if (
-      resource !== undefined &&
+      heldInPath &&
       (parameters.length === 0 || parameters.some((each) => each !== resource))
     ) {
       throw new Error(
         `${name}: its read action is held to its ${resource}, so each of its own routes names {${resource}} and no other path parameter, which ${text} doesn't`
+      );
+    }
+    // An action no route of which names its resource in the path is held
+    // to it by its own code, and so is the sync, which may still name the
+    // resource where the vendor's path takes it: the egress binds it there.
+    if (
+      resource !== undefined &&
+      parameters.some((each) => each !== resource)
+    ) {
+      throw new Error(
+        `${name}: its read action takes its ${resource} outside the path, so its own routes name no path parameter but {${resource}}, which ${text} doesn't`
       );
     }
     return route;

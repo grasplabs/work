@@ -24,6 +24,7 @@ import {
   contentItemParameter,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
+  holdsResourceInPath,
   httpMethods,
   isEventTimestamp,
   maxEventCursorBytes,
@@ -1168,21 +1169,32 @@ export const connectorManifestSchema = z
   .refine(
     ({ actions, events = {} }) =>
       Object.values(events).every(({ action, routes = [] }) => {
-        const resource = Object.hasOwn(actions, action)
-          ? (actions[action]?.resource ?? null)
-          : null;
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        const resource = read?.resource ?? null;
+        const heldInPath =
+          resource !== null &&
+          holdsResourceInPath(
+            (read?.routes ?? []).map(({ path }) => path),
+            resource
+          );
         return routes.every(({ path }) => {
           const parameters = pathParameters(path);
-          return resource === null
-            ? parameters.length === 0
-            : parameters.length > 0 &&
-                parameters.every((each) => each === resource);
+          return (
+            parameters.every((each) => each === resource) &&
+            (parameters.length > 0 || !heldInPath)
+          );
         });
       }),
     // The egress binds that parameter to the place a poll is sent, as it
-    // binds the action's, and nothing else: a route without it, or with
-    // another, would reach anything there.
-    "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource"
+    // binds the action's, and nothing else: a route with another would
+    // reach anything there, and one without it, of an action the egress
+    // holds to its resource by the path, would reach past what the
+    // action can. An action that takes its resource elsewhere (Google
+    // Drive's, in the query) is held to it by its own code, and the
+    // sync's routes need not name it.
+    "A sync's own routes name no path parameter but its read action's resource, and name it wherever a route of that action does in its path"
   )
   .refine(
     ({ actions, events = {} }) =>

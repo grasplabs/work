@@ -299,6 +299,18 @@ export const pathParameters = (template: string): string[] =>
     .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
 
 /**
+ * Whether connect's egress holds an action to its `resource`: some route
+ * of it (`paths`) names the resource as a path parameter, which the egress
+ * binds to the resource a call names. Where none does, the vendor takes
+ * the resource elsewhere (Google Drive's `driveId`, in the query), and the
+ * action's own code holds each request to it.
+ */
+export const holdsResourceInPath = (
+  paths: readonly string[],
+  resource: string
+): boolean => paths.some((path) => pathParameters(path).includes(resource));
+
+/**
  * The JSON-RPC method connect asks a connector for a native sync's page
  * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
  * that marks a declared sync in `events/list` (`syncEventMetaKey`),

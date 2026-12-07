@@ -224,6 +224,43 @@ const staleItems = tool({
   },
 });
 
+/**
+ * A shelf's items from a vendor that takes the shelf in the query: the
+ * egress can't hold the read to it, its code does.
+ */
+const queriedItems = tool({
+  description: "Lists a shelf's items, the shelf named in the query",
+  readOnly: true,
+  reach: "company",
+  resource: "shelf",
+  routes: ["GET /items"],
+  args: { shelf: v.string() },
+  returns: v.object({ items: v.array(Item) }),
+  handler: async ({ shelf }, api) =>
+    await api.get("/items", {
+      query: { shelf },
+      returns: v.object({ items: v.array(Item) }),
+    }),
+});
+
+/** A shelf's items, by a route that names the shelf in its path and one that doesn't. */
+const mixedItems = tool({
+  description: "Lists a shelf's items, or every item",
+  readOnly: true,
+  reach: "company",
+  resource: "shelf",
+  routes: ["GET /items", "GET /shelves/{shelf}/items"],
+  args: { shelf: v.string() },
+  returns: v.object({ items: v.array(Item) }),
+  handler: async ({ shelf }, api) => {
+    const { items } = await api.get("/shelves/{shelf}/items", {
+      path: { shelf },
+      returns: ItemsPage,
+    });
+    return { items };
+  },
+});
+
 const addItem = tool({
   description: "Adds an item to a shelf",
   readOnly: false,
@@ -240,7 +277,7 @@ const addItem = tool({
     }),
 });
 
-/** A shelves connector with `events`, besides its four tools. */
+/** A shelves connector with `events`, besides its six tools. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
     name: "shelves",
@@ -251,6 +288,8 @@ const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
       "items.list": shelfItems,
       "items.all": allItems,
       "items.stale": staleItems,
+      "items.query": queriedItems,
+      "items.mixed": mixedItems,
       "items.add": addItem,
     },
     events,
@@ -659,11 +698,11 @@ describe("a sync's listing and manifest", () => {
       ],
       [
         { routes: [route("/feed")] },
-        "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource",
+        "A sync's own routes name no path parameter but its read action's resource, and name it wherever a route of that action does in its path",
       ],
       [
         { routes: [route("/{kind}/{shelf}/feed")] },
-        "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource",
+        "A sync's own routes name no path parameter but its read action's resource, and name it wherever a route of that action does in its path",
       ],
       [
         { input: ["shelf", "since"] },
@@ -685,6 +724,32 @@ describe("a sync's listing and manifest", () => {
         ],
       })
     ).toStrictEqual([]);
+  });
+
+  it("lets a sync's own routes leave out its place only where no route of its action names it in the path, never name another parameter, and holds every one to it where any does", () => {
+    const items = store.manifest.events?.items;
+    const refusalsOf = (action: string, path: string) =>
+      connectorManifestSchema
+        .safeParse({
+          ...store.manifest,
+          events: { items: { ...items, action, routes: [route(path)] } },
+        })
+        .error?.issues.map(({ message: text }) => text) ?? [];
+    const rule =
+      "A sync's own routes name no path parameter but its read action's resource, and name it wherever a route of that action does in its path";
+    expect({
+      queriedWithout: refusalsOf("items.query", "/items/changes"),
+      queriedWith: refusalsOf("items.query", "/shelves/{shelf}"),
+      queriedOther: refusalsOf("items.query", "/items/{item}"),
+      mixedWithout: refusalsOf("items.mixed", "/items/changes"),
+      mixedWith: refusalsOf("items.mixed", "/shelves/{shelf}/changes"),
+    }).toStrictEqual({
+      queriedWithout: [],
+      queriedWith: [],
+      queriedOther: [rule],
+      mixedWithout: [rule],
+      mixedWith: [],
+    });
   });
 });
 
@@ -711,17 +776,21 @@ const quietPage = (): SyncPage<typeof Item> => ({
 
 /**
  * A sync declaring `routes` of its own, whatever its types say: a
- * shelf's, through `items.list`, or every item's, through `items.all`,
- * which has no resource.
+ * shelf's, through `items.list`, `items.query` or `items.mixed`, or every
+ * item's, through `items.all`, which has no resource.
  */
 const routedOn = (
   routes: readonly string[],
-  action: "items.list" | "items.all" = "items.list"
+  action:
+    | "items.list"
+    | "items.all"
+    | "items.query"
+    | "items.mixed" = "items.list"
 ) => {
   const declaration = {
     description: "A shelf's items",
     action,
-    ...(action === "items.list" ? { place: v.string() } : {}),
+    ...(action === "items.all" ? {} : { place: v.string() }),
     record: Item,
     read: async () => await Promise.resolve(quietPage()),
   };
@@ -756,6 +825,31 @@ describe("a sync's definition", () => {
     expect(() => routedOn(["GET /{kind}/{shelf}/feed"])).toThrow(
       "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /{kind}/{shelf}/feed doesn't"
     );
+  });
+
+  it("holds its own routes to its place by the path only where its action is: where no route of the action names its resource in the path, they may leave it out but name no other parameter; where any does, every one names it", () => {
+    expect(
+      routedOn(["GET /items/changes", "GET /shelves/{shelf}"], "items.query")
+        .manifest.events?.items?.routes
+    ).toStrictEqual([
+      { method: "GET", host, path: "/items/changes" },
+      { method: "GET", host, path: "/shelves/{shelf}" },
+    ]);
+    expect(() => routedOn(["GET /items/{item}"], "items.query")).toThrow(
+      "items: its read action takes its shelf outside the path, so its own routes name no path parameter but {shelf}, which GET /items/{item} doesn't"
+    );
+    expect(() => routedOn(["GET /{kind}/{shelf}/feed"], "items.query")).toThrow(
+      "items: its read action takes its shelf outside the path, so its own routes name no path parameter but {shelf}, which GET /{kind}/{shelf}/feed doesn't"
+    );
+    expect(() => routedOn(["GET /items/changes"], "items.mixed")).toThrow(
+      "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /items/changes doesn't"
+    );
+    expect(
+      routedOn(["GET /shelves/{shelf}/changes"], "items.mixed").manifest.events
+        ?.items?.routes
+    ).toStrictEqual([
+      { method: "GET", host, path: "/shelves/{shelf}/changes" },
+    ]);
   });
 
   it("declares, where its action has no resource, own reads with no path parameter, nothing tying them to what the action reads but the manifest an approver reads", () => {
@@ -881,6 +975,24 @@ const hostile = shelves({
           : "/shelves/{shelf}/elsewhere",
         { path: { shelf: place } }
       );
+      return quietPage();
+    },
+  }),
+  // On an action that takes the shelf in the query: its own feed names no
+  // shelf in the path either, and its code holds the read to the place.
+  "items.queried": sync({
+    description:
+      "A shelf's items, from a feed that takes the shelf in the query",
+    action: "items.query",
+    place: v.string(),
+    routes: ["GET /items/changes"],
+    record: Item,
+    read: async ({ args: { place } }, api) => {
+      // Its own route for the front shelf; for another, one it never
+      // declared.
+      await api.get(place === "front" ? "/items/changes" : "/items/elsewhere", {
+        query: { shelf: place },
+      });
       return quietPage();
     },
   }),
@@ -1171,6 +1283,25 @@ describe("a sync's page, never taken on the connector's word", () => {
     ]);
     expect(vendor.asked).toStrictEqual([
       `GET https://${host}/shelves/front/feed`,
+    ]);
+  });
+
+  it("sends a read of a sync whose action takes its place in the query on its declared routes alone, which name no place in the path, refusing any other before it is sent", async () => {
+    const queried = await pollOf(hostile, "items.queried", "listing", null);
+    const elsewhere = await pollOf(
+      hostile,
+      "items.queried",
+      "listing",
+      null,
+      "back"
+    );
+    expect(queried.error).toBeUndefined();
+    expect(elsewhere.error).toMatchObject({
+      code: -32_603,
+      message: "GET /items/elsewhere isn't one of the sync's routes",
+    });
+    expect(vendor.asked).toStrictEqual([
+      `GET https://${host}/items/changes?shelf=front`,
     ]);
   });
 
