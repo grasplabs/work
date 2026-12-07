@@ -81,7 +81,7 @@ const erasable: Record<SubjectKind, Erasable> = {
   },
   workflow: {
     erase: async (env, id) => {
-      await draftWatch(env, { kind: "workflow", id }).erase();
+      await draftWatch(env, id).erase();
     },
     erased: async (env, id) => {
       await drizzle(env.DB)

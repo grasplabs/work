@@ -464,7 +464,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const workspaceId = personalWorkspaceId(person.userId);
       return await this.#chatsOf(person.userId).subjectChat(
         person.userId,
-        drafted.subject,
+        { kind: parsed.data.kind, id: drafted.subject.id },
         await chatsOfObject(drafted, workspaceId)
       );
     });

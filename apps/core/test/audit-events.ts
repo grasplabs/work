@@ -77,7 +77,7 @@ const drained = async (drafts: readonly Subject[] = []): Promise<void> => {
           return appPreview(env, appIdSchema.parse(draft.id));
         }
         return draft.kind === "workflow"
-          ? draftWatch(env, draft)
+          ? draftWatch(env, draft.id)
           : connectorDraft(env, draft.id);
       }),
     ].map(

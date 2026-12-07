@@ -1,10 +1,12 @@
+import { auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import { clientConnectorLimits } from "@grasp-os/shared/client-connectors";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   connectorDrafted,
@@ -78,15 +80,19 @@ const erasedOf = async (id: string): Promise<number | undefined> => {
 };
 
 /**
- * The log's events on connector `subject`, their actions and target types,
- * by action: its database's and its draft object's outboxes reach the log
+ * The log's events on connector `subject`, their actions, target types and
+ * the type the log files each under (`auditEventTypeOf`), by action: its database's and its draft object's outboxes reach the log
  * in either order.
  */
 const eventsOn = async (subject: Subject) => {
   const events = await allEvents(subject);
   return events
     .filter(({ target }) => target?.id === subject.id)
-    .map(({ action, target }) => ({ action, type: target?.type }))
+    .map((event) => ({
+      action: event.action,
+      type: event.target?.type,
+      filed: auditEventTypeOf(event),
+    }))
     .toSorted((one, other) => one.action.localeCompare(other.action));
 };
 
@@ -176,9 +182,13 @@ describe("a client connector's draft", () => {
       },
       draft: { subject, base: null, revision: 2 },
       events: [
-        { action: "client_connector.created", type: "client_connector" },
-        { action: "draft.saved", type: "client_connector" },
-        { action: "draft.saved", type: "client_connector" },
+        {
+          action: "client_connector.created",
+          type: "client_connector",
+          filed: "config",
+        },
+        { action: "draft.saved", type: "client_connector", filed: "config" },
+        { action: "draft.saved", type: "client_connector", filed: "config" },
       ],
     });
   });
@@ -273,14 +283,121 @@ describe("a client connector's draft", () => {
       write: await outcome(
         user.api.drafts.write(subject, 1, { "src/connector.ts": source("b") })
       ),
+      // Refused for who they are before what they sent is read.
+      emptyWrite: await outcome(user.api.drafts.write(subject, 1, {})),
       unchanged: await ada.api.drafts.files(subject),
     }).toStrictEqual({
       create: "role.forbidden",
       files: "role.forbidden",
       get: "role.forbidden",
       write: "role.forbidden",
+      emptyWrite: "role.forbidden",
       unchanged: { "src/connector.ts": source("a") },
     });
+  });
+
+  it("refuses a path a case-insensitive disk can't tell from another, or a file where another path makes a folder", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    await ada.api.drafts.write(subject, 0, {
+      "src/connector.ts": source("a"),
+    });
+
+    expect({
+      cased: await outcome(
+        ada.api.drafts.write(subject, 1, { "src/Connector.ts": source("b") })
+      ),
+      folder: await outcome(
+        ada.api.drafts.write(subject, 1, { src: "A file named as a folder." })
+      ),
+      files: await ada.api.drafts.files(subject),
+    }).toStrictEqual({
+      cased: "connector.invalid",
+      folder: "connector.invalid",
+      files: { "src/connector.ts": source("a") },
+    });
+  });
+
+  it("keeps checkpoints its builders restore and discard, and has no check, publish or versions yet", async () => {
+    const ada = await builder();
+    const subject = await connectorOf(ada.by);
+    const { drafts, versions } = ada.api;
+    await drafts.write(subject, 0, { "src/connector.ts": source("first") });
+    await drafts.write(subject, 1, { "src/connector.ts": source("second") });
+
+    const listed = await drafts.checkpoints(subject);
+    const restored = await drafts.restore(subject, 1, 2);
+    const afterRestore = await drafts.files(subject);
+    await drafts.discard(subject, restored.revision);
+    const { revision } = await drafts.get(subject);
+
+    expect({
+      checkpoints: listed.map(({ number, revision: at }) => ({
+        number,
+        revision: at,
+      })),
+      restored: afterRestore,
+      discarded: await drafts.files(subject),
+      check: await outcome(drafts.check(subject)),
+      publish: await outcome(drafts.publish(subject, revision)),
+      versions: await versions.list(subject),
+      version: await outcome(versions.get(subject, 1)),
+    }).toStrictEqual({
+      checkpoints: [
+        { number: 2, revision: 2 },
+        { number: 1, revision: 1 },
+      ],
+      restored: { "src/connector.ts": source("first") },
+      discarded: {},
+      check: "draft.invalid",
+      publish: "draft.invalid",
+      versions: [],
+      version: "connector.version_not_found",
+    });
+  });
+
+  it("lets go of a follower who no longer builds, and of every follower once the connector is deleted", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const ada = await builder();
+    const bob = await builder();
+    const subject = await connectorOf(ada.by);
+    /** `person` following the draft: the revisions they heard, and whether core let go. */
+    const follow = async (person: Person) => {
+      const heard: number[] = [];
+      const page = { heard, ended: false };
+      await person.api.drafts.watch(
+        subject,
+        Object.assign(
+          ({ revision }: DraftTold) => {
+            page.heard.push(revision);
+          },
+          {
+            [Symbol.dispose]: () => {
+              page.ended = true;
+            },
+          }
+        )
+      );
+      return page;
+    };
+    const adas = await follow(ada);
+    const bobs = await follow(bob);
+
+    await admin.api.members.setRole(bob.userId, "user");
+    await ada.api.drafts.write(subject, 0, { "src/connector.ts": source("a") });
+    await vi.waitFor(() => {
+      expect({ ada: adas.heard.at(-1), bob: bobs.ended }).toStrictEqual({
+        ada: 1,
+        bob: true,
+      });
+    });
+    const followed = adas.ended;
+    await deleteClientConnector(env, ada.by, subject.id);
+    await vi.waitFor(() => {
+      expect(adas.ended).toBeTruthy();
+    });
+
+    expect(followed).toBeFalsy();
   });
 
   it("is never an App's or a workflow's draft, nor theirs a connector's", async () => {
@@ -359,8 +476,16 @@ describe("a client connector's draft", () => {
       rows: [0, 0, 0],
       erased: 1,
       deleted: [
-        { action: "client_connector.created", type: "client_connector" },
-        { action: "client_connector.deleted", type: "client_connector" },
+        {
+          action: "client_connector.created",
+          type: "client_connector",
+          filed: "config",
+        },
+        {
+          action: "client_connector.deleted",
+          type: "client_connector",
+          filed: "config",
+        },
       ],
     });
   });

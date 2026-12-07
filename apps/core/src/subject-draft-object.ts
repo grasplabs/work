@@ -57,8 +57,9 @@ export abstract class SubjectDraftObject extends CoreObject {
   /** The subject's draft, opened at the first call that needs it. */
   #store(): DraftStore {
     const name = this.ctx.id.name ?? "";
-    const kind = name.slice(0, name.indexOf(":"));
-    const id = name.slice(name.indexOf(":") + 1);
+    const colon = name.indexOf(":");
+    const kind = colon === -1 ? "" : name.slice(0, colon);
+    const id = colon === -1 ? "" : name.slice(colon + 1);
     if (kind !== this.#kind.kind || id === "") {
       throw new Error(
         `A draft object of this class is a ${this.#kind.kind}'s.`

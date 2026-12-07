@@ -201,14 +201,13 @@ export const appPreview = (
 ) => inJurisdiction(env, env.APP_PREVIEWS).getByName(app);
 
 /**
- * A workflow's draft object (draft-watch.ts), named by its subject: its
- * draft and the pages that follow it. One named for another kind holds
- * neither.
+ * Workflow `id`'s draft object (draft-watch.ts), named by its subject:
+ * its draft and the pages that follow it.
  */
 export const draftWatch = (
   env: Pick<Env, "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION">,
-  { kind, id }: Subject
-) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`${kind}:${id}`);
+  id: string
+) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`workflow:${id}`);
 
 /**
  * A client connector's draft object (connector-draft.ts), named by its
@@ -237,7 +236,7 @@ export const draftFollowed = (
     return appPreview(env, appIdSchema.parse(subject.id));
   }
   return subject.kind === "workflow"
-    ? draftWatch(env, subject)
+    ? draftWatch(env, subject.id)
     : connectorDraft(env, subject.id);
 };
 

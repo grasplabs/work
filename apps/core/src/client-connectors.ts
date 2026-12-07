@@ -26,6 +26,7 @@ import type { DraftKind } from "./drafts.ts";
 import { connectorDraft } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
+import { pathCollisions } from "./path-collisions.ts";
 
 // A client's own connector, built in Grasp for a system no catalogue
 // connector covers, seen by that client alone. Its draft is kept in its
@@ -190,7 +191,9 @@ const sizeOf = (
  * Writes `changes` into connector `input`'s draft over `revision`, the one
  * `by` read, as their own checkpoint: only while they build and it isn't
  * deleted. `draft.conflict` once another change landed; `connector.too_large`
- * when it would grow the draft past `clientConnectorLimits`.
+ * when it would grow the draft past `clientConnectorLimits`;
+ * `connector.invalid` when a path it adds can't exist on a disk beside
+ * another (`pathCollisions`).
  */
 export const writeConnectorDraft = async (
   env: Env,
@@ -199,6 +202,7 @@ export const writeConnectorDraft = async (
   revision: number,
   changes: unknown
 ): Promise<Draft> => {
+  requireBuilder(by);
   const parsed = clientConnectorErrors.parse(
     "connector.invalid",
     clientConnectorFileChangesSchema,
@@ -211,6 +215,11 @@ export const writeConnectorDraft = async (
   }
   const files = new Map(Object.entries(read.files));
   const before = sizeOf(files);
+  const added = new Set(
+    Object.entries(parsed).flatMap(([path, content]) =>
+      content === null || files.has(path) ? [] : [path]
+    )
+  );
   for (const [path, content] of Object.entries(parsed)) {
     if (content === null) {
       files.delete(path);
@@ -229,6 +238,14 @@ export const writeConnectorDraft = async (
       maxFiles: clientConnectorLimits.files,
       length: after.length,
       maxLength: clientConnectorLimits.totalLength,
+    });
+  }
+  // Paths only a case-sensitive disk tells apart, or a file where another
+  // path makes a folder: as an App's are (apps.ts `checkPaths`).
+  const collisions = pathCollisions(files.keys(), added);
+  if (collisions.length > 0) {
+    throw clientConnectorErrors.create("connector.invalid", {
+      issues: collisions,
     });
   }
   return await writeToObject(drafted, by, {
