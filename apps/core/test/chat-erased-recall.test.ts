@@ -1883,6 +1883,29 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it.each(["recall", "step"] as const)(
+    "leaves a change to a connection its turn held out of its person's Inbox once a source its %s read is erased: declined in connect as the Inbox is read, never sent",
+    slow,
+    async (by) => {
+      const set = await readThenHeld(by);
+      const before = await inboxHeld(set.person);
+      await set.erase();
+      const after = await inboxHeld(set.person);
+
+      expect({
+        before: before.map(({ id }) => id),
+        after,
+        waiting: await connectHolds(set.person),
+        sent: await mailSent(set.mail),
+      }).toStrictEqual({
+        before: [set.held.id],
+        after: [],
+        waiting: [],
+        sent: 0,
+      });
+    }
+  );
+
+  it.each(["recall", "step"] as const)(
     "never sends a change to a connection its turn held once a source its %s read is erased while connect can't be reached to decline it: refused unchecked meanwhile, and declined as the chat is read once connect answers",
     slow,
     async (by) => {
