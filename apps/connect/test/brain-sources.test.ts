@@ -1,14 +1,41 @@
-import type { EventListener } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import type {
+  ConnectorEventsAck,
+  EventListener,
+} from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { syncErrors } from "@grasp-os/shared/sync";
+import type { SyncContentRequest } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
-import { maxDeliveryAttempts, outboxMax } from "../src/events.ts";
+import { relistDueAt } from "../src/declared-syncs.ts";
+import {
+  maxDeliveryAttempts,
+  outboxMax,
+  pollIntervalMs,
+} from "../src/events.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
-import { addConnection, auditEvents, heldPicks, someone } from "./connect.ts";
-import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
+import {
+  addConnection,
+  auditEvents,
+  heldPicks,
+  someone,
+  steeredIndexes,
+} from "./connect.ts";
+import {
+  samplePlacesHeader,
+  samplePlacesHost,
+} from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
@@ -36,6 +63,16 @@ import { fakeProviders } from "./oauth-provider.ts";
 //   erasure began.
 // - A connection the Brain reads that connect's own rules refuse: a
 //   client's connector named as a release's, or one disconnected.
+// - Content read for a page the Brain doesn't hold: another source's
+//   page, a page the workflows' lane holds, one core rejected or that
+//   failed too often, one connect hasn't handed core yet, or any once its
+//   source stopped or its owner's erasure began; or a read the ack, the
+//   discard of its page or a relist's page overtakes answered from what
+//   the index no longer holds.
+// - Core never told where a stream stands: a part without its stream or
+//   whether more follow, a relist told as other than the listing it is,
+//   or a listing's end not told because its last page held nothing, so
+//   core waits for some later page to end the listing.
 
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
@@ -50,26 +87,39 @@ let accounts = 0;
 let signingIn = owner.email;
 
 /** The app's notes, a page of them from each cursor (`from`), and the next. */
-const notePages: Record<string, { ids: string[]; next: string | null }> = {
+type NotePages = Record<string, { ids: string[]; next: string | null }>;
+
+/** The app's notes as each test begins: three, on two pages. */
+const someNotes = (): NotePages => ({
   first: { ids: ["n1", "n2"], next: "2" },
   "2": { ids: ["n3"], next: null },
-};
+});
 
-const { sent } = fakeInternet((_request, url) => {
+let notePages = someNotes();
+
+/** The key of an account whose notes are its own, `b1` for `n1`. */
+const otherKey = "b-key";
+
+const { sent } = fakeInternet((request, url) => {
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/me") {
     accounts += 1;
     return Response.json({ id: `account-${accounts}`, email: signingIn });
   }
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/notes") {
+    const own = request.headers.get(samplePlacesHeader) === otherKey;
     const page = notePages[url.searchParams.get("from") ?? "first"];
     return Response.json({
       notes: (page?.ids ?? []).map((id) => ({
-        id,
+        id: own ? id.replace(/^n/u, "b") : id,
         version: "v1",
         title: `Note ${id}`,
       })),
       next: page?.next ?? null,
     });
+  }
+  const text = /^\/v1\/texts\/(?<id>[^/]+)$/u.exec(url.pathname)?.groups?.id;
+  if (url.hostname === samplePlacesHost && text !== undefined) {
+    return Response.json({ text: `Text of ${text}` });
   }
   return Response.json({ items: [] });
 });
@@ -81,17 +131,18 @@ const notes = "sample-places/brain-notes";
 /** The same notes as `notes`, read the same way, but none of the Brain's items. */
 const notesPages = "sample-places/notes-pages";
 
-/** A connection to the sample app, `scope`, made by `person`. */
+/** A connection to the sample app, `scope`, made by `person` with `key`. */
 const connected = async (
   scope: "personal" | "shared",
-  person = owner
+  person = owner,
+  key = "a-key"
 ): Promise<string> => {
   signingIn = person.email;
   const { connectionId } = await exports.default.connectWithKey({
     person,
     provider: "sample-places",
     scope,
-    key: "a-key",
+    key,
   });
   return connectionIdSchema.parse(connectionId);
 };
@@ -239,6 +290,8 @@ const readBefore = async (
     checkpoint: "2",
     hasMore: true,
     leaseEnds: Date.now() + 60_000,
+    readAt: Date.now(),
+    whole: true,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -272,12 +325,138 @@ const outboxed = async (): Promise<string[]> => {
 const typesOf = (taken: readonly { event: string }[]): string[] =>
   taken.map(({ event }) => pageEventSchema.parse(JSON.parse(event)).type);
 
+/** The IDs of the events `taken`. */
+const idsOf = (taken: readonly { id: string }[]): string[] =>
+  taken.map(({ id }) => id);
+
+/** The IDs of the events `taken` of `connection`. */
+const idsOn = (
+  taken: readonly { id: string; event: string }[],
+  connection: string
+): string[] =>
+  taken.flatMap(({ id, event }) =>
+    z.looseObject({ connection: z.string() }).parse(JSON.parse(event))
+      .connection === connection
+      ? [id]
+      : []
+  );
+
+const brainEventSchema = z.looseObject({ payload: brainPagePartSchema });
+
+/**
+ * Each part the events `taken` carry, as core reads it: its stream,
+ * whether more of it follow, its records' IDs and the IDs it deletes.
+ */
+const partsOf = (taken: readonly { event: string }[]) =>
+  taken.map(({ event }) => {
+    const { payload } = brainEventSchema.parse(JSON.parse(event));
+    return [
+      payload.stream,
+      payload.more,
+      payload.records.map(({ id }) => id),
+      payload.deleted,
+    ];
+  });
+
+/**
+ * What connect answers core's read of the Brain's notes `ids` on
+ * `connection`, through `connect`, or the code it refused with.
+ */
+const contentOf = async (
+  connection: string,
+  ids: readonly string[],
+  connect: {
+    readSyncContent: (request: SyncContentRequest) => Promise<unknown>;
+  } = exports.default
+) => {
+  try {
+    return await connect.readSyncContent({
+      connectionId: connection,
+      type: notes,
+      place: "",
+      ids: [...ids],
+    });
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+};
+
+/** The content of the notes `ids`, as the app answers it. */
+const texts = (ids: readonly string[]) =>
+  ids.map((id) => ({ id, content: { type: "text", text: `Text of ${id}` } }));
+
+/** The paths of the requests for notes' texts that left connect, as sent. */
+const textReads = (): string[] =>
+  sent
+    .filter(({ path }) => path.startsWith("/v1/texts/"))
+    .map(({ path }) => path);
+
+/**
+ * Connect, `ack` of the Brain's pages landing in each content read after
+ * it found the page in the outbox, before the index answers.
+ */
+const overtakenBy = (ack: ConnectorEventsAck) =>
+  steeredIndexes({
+    held: async (own, args) => {
+      await exports.default.ackBrainPages(ack);
+      return await own(...args);
+    },
+  });
+
+/**
+ * One run of core's clock for the Brain on `connection`: its sources read,
+ * each event taken and acked. The parts taken (`partsOf`).
+ */
+const run = async (connection: string) => {
+  await exports.default.syncBrainSources([connection]);
+  const taken = await exports.default.takeBrainPages();
+  await exports.default.ackBrainPages({ done: idsOf(taken), failed: [] });
+  return partsOf(taken);
+};
+
+/** Runs of core's clock (`run`) a minute apart, `count` of them, every part taken in order. */
+const runs = async (connection: string, count: number) => {
+  const told: ReturnType<typeof partsOf> = [];
+  for (let at = 0; at < count; at += 1) {
+    vi.setSystemTime(Date.now() + pollIntervalMs);
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    told.push(...(await run(connection)));
+  }
+  return told;
+};
+
+/**
+ * The clock past the time of day `connection`'s notes are relisted at,
+ * after the listing that ended last (`relistDueAt`).
+ */
+const pastRelistTime = async (connection: string): Promise<void> => {
+  const { listedAt } = await syncIndex(env, {
+    connectionId: connection,
+    feed: notes,
+    place: "",
+  }).standing();
+  vi.setSystemTime(
+    Math.max(
+      await relistDueAt(
+        { connectionId: connection, type: notes, resource: "" },
+        listedAt
+      ),
+      Date.now()
+    )
+  );
+};
+
 describe("the Brain's sources", () => {
   beforeEach(async () => {
+    notePages = someNotes();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
       env.DB.prepare("DELETE FROM connector_events"),
     ]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("reads the Brain's syncs only on the connections core names, at the places connect's rules allow, and stops where core no longer names one", async () => {
@@ -597,5 +776,244 @@ describe("the Brain's sources", () => {
       left: await heldIn(personal),
       sources: await sources(),
     }).toStrictEqual({ held: true, left: [], sources: [] });
+  });
+
+  it("reads the content of a page core took before it acks it, and after, never of a note no page told core", async () => {
+    const personal = await connected("personal");
+    await exports.default.syncBrainSources([personal]);
+    const taken = await exports.default.takeBrainPages();
+    const beforeAck = await contentOf(personal, ["n1", "n2", "n3"]);
+    await exports.default.ackBrainPages({ done: idsOf(taken), failed: [] });
+    expect({
+      beforeAck,
+      afterAck: await contentOf(personal, ["n2"]),
+      reads: textReads(),
+    }).toStrictEqual({
+      beforeAck: { contents: texts(["n1", "n2"]), notHeld: ["n3"] },
+      afterAck: { contents: texts(["n2"]), notHeld: [] },
+      reads: ["/v1/texts/n1", "/v1/texts/n2", "/v1/texts/n2"],
+    });
+  });
+
+  it("reads nothing of another source's page core took", async () => {
+    const mine = await connected("personal");
+    const theirs = await connected("personal", owner, otherKey);
+    await exports.default.syncBrainSources([mine, theirs]);
+    const taken = await exports.default.takeBrainPages();
+    expect({
+      taken: recordsOf(taken).toSorted(),
+      mine: await contentOf(mine, ["b1", "n1"]),
+      theirs: await contentOf(theirs, ["n1", "b1"]),
+      reads: textReads(),
+    }).toStrictEqual({
+      taken: ["b1", "b2", "n1", "n2"],
+      mine: { contents: texts(["n1"]), notHeld: ["b1"] },
+      theirs: { contents: texts(["b1"]), notHeld: ["n1"] },
+      reads: ["/v1/texts/n1", "/v1/texts/b1"],
+    });
+  });
+
+  it("reads nothing of a page the workflows' lane holds of a sync of Brain items, read for them under an earlier release", async () => {
+    const personal = await connected("personal");
+    const source = await readBefore("workflows", personal, notes, ["n1"]);
+    // Its next page staged and kept for the workflows, as that release did.
+    const index = syncIndex(env, {
+      connectionId: personal,
+      feed: notes,
+      place: "",
+    });
+    const at = await index.checkpoint("listing");
+    const staged = await index.stage({
+      source,
+      stream: "listing",
+      from: at.checkpoint,
+      after: at.after,
+      records: [{ id: "n3", hash: await recordHash(noteRecord("n3")) }],
+      deleted: [],
+      checkpoint: null,
+      hasMore: false,
+      leaseEnds: Date.now() + 60_000,
+      readAt: Date.now(),
+      whole: true,
+    });
+    if (staged.outcome !== "staged") {
+      throw new Error(`Not staged: ${staged.outcome}`);
+    }
+    await env.DB.prepare(
+      "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) VALUES (?, ?, ?, '{}', 0, 0)"
+    )
+      .bind(
+        crypto.randomUUID(),
+        JSON.stringify([source, `${staged.pageId}.1`]),
+        personal
+      )
+      .run();
+    expect({
+      read: await contentOf(personal, ["n1", "n3"]),
+      reads: textReads(),
+    }).toStrictEqual({ read: "sync.not_found", reads: [] });
+  });
+
+  it("reads nothing of a page core rejected or that failed too often, and its page again once it is read and handed over again", async () => {
+    const personal = await connected("personal");
+    await exports.default.syncBrainSources([personal]);
+    await exports.default.ackBrainPages({
+      done: [],
+      failed: [],
+      rejected: idsOf(await exports.default.takeBrainPages()),
+    });
+    const rejected = await contentOf(personal, ["n1"]);
+    await exports.default.syncBrainSources([personal]);
+    const again = await exports.default.takeBrainPages();
+    const readAgain = await contentOf(personal, ["n1"]);
+    await env.DB.prepare("UPDATE connector_events SET attempts = ?")
+      .bind(maxDeliveryAttempts - 1)
+      .run();
+    await exports.default.ackBrainPages({ done: [], failed: idsOf(again) });
+    expect({
+      rejected,
+      readAgain,
+      givenUp: await contentOf(personal, ["n1"]),
+      left: await outboxed(),
+      reads: textReads(),
+    }).toStrictEqual({
+      rejected: { contents: [], notHeld: ["n1"] },
+      readAgain: { contents: texts(["n1"]), notHeld: [] },
+      givenUp: { contents: [], notHeld: ["n1"] },
+      left: [],
+      reads: ["/v1/texts/n1"],
+    });
+  });
+
+  it("reads nothing of a page core took once its source stopped, or once its owner's erasure began", async () => {
+    const erasing = someone("admin");
+    const theirs = await connected("personal", erasing);
+    const stopped = await connected("personal");
+    await exports.default.syncBrainSources([theirs, stopped]);
+    const taken = await exports.default.takeBrainPages();
+    await exports.default.syncBrainSources([theirs]);
+    await exports.default.beginErasure({ ownerUserId: erasing.userId });
+    expect({
+      taken: recordsOf(taken),
+      stopped: await contentOf(stopped, ["n1"]),
+      erasing: await contentOf(theirs, ["n1"]),
+      reads: textReads(),
+    }).toStrictEqual({
+      taken: ["n1", "n2", "n1", "n2"],
+      stopped: "sync.not_found",
+      erasing: "sync.not_found",
+      reads: [],
+    });
+  });
+
+  it("answers a read its page's ack overtakes from the index's records, one its page's discard overtakes as not held, and one between the ack's removal and its commit as not held until the commit lands", async () => {
+    const acked = await connected("personal");
+    const rejected = await connected("personal");
+    const committing = await connected("personal");
+    await exports.default.syncBrainSources([acked, rejected, committing]);
+    const taken = await exports.default.takeBrainPages();
+    const overAck = await contentOf(
+      acked,
+      ["n1"],
+      overtakenBy({ done: idsOn(taken, acked), failed: [] })
+    );
+    const overDiscard = await contentOf(
+      rejected,
+      ["n1"],
+      overtakenBy({ done: [], failed: [], rejected: idsOn(taken, rejected) })
+    );
+    let betweenRemovalAndCommit: unknown;
+    await steeredIndexes({
+      commit: async (own, args) => {
+        betweenRemovalAndCommit = await contentOf(committing, ["n1"]);
+        return await own(...args);
+      },
+    }).ackBrainPages({ done: idsOn(taken, committing), failed: [] });
+    expect({
+      overAck,
+      overDiscard,
+      betweenRemovalAndCommit,
+      committed: await contentOf(committing, ["n1"]),
+    }).toStrictEqual({
+      overAck: { contents: texts(["n1"]), notHeld: [] },
+      overDiscard: { contents: [], notHeld: ["n1"] },
+      betweenRemovalAndCommit: { contents: [], notHeld: ["n1"] },
+      committed: { contents: texts(["n1"]), notHeld: [] },
+    });
+  });
+
+  it("reads the content of a relist's page core took, a note new since the listing included, and none once core rejects it as the read goes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await runs(personal, 3);
+    await pastRelistTime(personal);
+    notePages.first = { ids: ["n1", "n2", "n4"], next: "2" };
+    await exports.default.syncBrainSources([personal]);
+    const relist = await exports.default.takeBrainPages();
+    expect({
+      relist: partsOf(relist),
+      whileTaken: await contentOf(personal, ["n4"]),
+      overReject: await contentOf(
+        personal,
+        ["n4"],
+        overtakenBy({ done: [], failed: [], rejected: idsOf(relist) })
+      ),
+    }).toStrictEqual({
+      relist: [["listing", true, ["n4"], []]],
+      whileTaken: { contents: texts(["n4"]), notHeld: [] },
+      overReject: { contents: [], notHeld: ["n4"] },
+    });
+  });
+
+  it("tells each part of the Brain's pages its stream and whether more of it follow: a listing's, the changes', a relist's as a listing's, and the deletions after it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    const listing = await runs(personal, 2);
+    notePages.end = { ids: ["n5"], next: null };
+    const changes = await runs(personal, 1);
+    notePages = { first: { ids: ["n1", "n2"], next: "2" } };
+    await pastRelistTime(personal);
+    expect({ listing, changes, relist: await runs(personal, 6) }).toStrictEqual(
+      {
+        listing: [
+          ["listing", true, ["n1", "n2"], []],
+          ["listing", false, ["n3"], []],
+        ],
+        changes: [["changes", false, ["n5"], []]],
+        // Its first page, nothing in it changed, is told nothing; its end
+        // is, with nothing in it changed too.
+        relist: [
+          ["listing", false, [], []],
+          ["deletions", false, [], ["n3", "n5"]],
+        ],
+      }
+    );
+  });
+
+  it("tells a first listing's end though its last page holds nothing, never a page of changes that holds nothing, and a relist that saw nothing as a gap, deleting nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    notePages["2"] = { ids: [], next: null };
+    const listing = await runs(personal, 3);
+    notePages = {};
+    await pastRelistTime(personal);
+    const relist = await runs(personal, 3);
+    const events = await audit.events();
+    expect({
+      listing,
+      relist,
+      gaps: events
+        .filter(({ action }) => action === "connection.events.truncated")
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      listing: [
+        ["listing", true, ["n1", "n2"], []],
+        ["listing", false, [], []],
+      ],
+      relist: [["listing", false, [], []]],
+      gaps: [
+        { type: notes, consumer: "brain", emptyListing: true, records: 2 },
+      ],
+    });
   });
 });

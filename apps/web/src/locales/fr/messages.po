@@ -20707,6 +20707,7 @@ msgstr "Essayer"
 #: src/onboarding/document-shelf.tsx
 #: src/routes/interview.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/workflows/run-detail.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Réessayer"

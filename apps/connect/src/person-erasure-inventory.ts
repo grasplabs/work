@@ -106,7 +106,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "sync_index.staged": syncIndexErased,
   "sync_index.staged_records": syncIndexErased,
   "sync_index.tombstones": syncIndexErased,
-  // Counters and random page IDs.
+  // The record IDs a change deleted while the daily relist went on.
+  "sync_index.relist_gone": syncIndexErased,
+  // Counters, random page IDs, and the daily relist's times and turn.
   "sync_index.state": noPerson,
   // The random IDs of the event sources erased there, kept for good: what
   // refuses a late write of one.

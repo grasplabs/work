@@ -21,6 +21,7 @@ import type { Plugin, Rolldown } from "vite-plus";
 import { bootPreload } from "./boot-preload.ts";
 import { leanParts } from "./lean-parts.ts";
 import { localePreload } from "./locale-preload.ts";
+import { outlinePrerender } from "./outline-prerender.ts";
 
 // Lingui looks for its config from the working directory, which is the repo
 // root when Vite+ runs this build, so its plugin and the lean parts get
@@ -201,109 +202,124 @@ const startChunks: Rolldown.CodeSplittingOptions = {
   ],
 };
 
-export default defineConfig(({ command }) => ({
-  plugins: [
-    tanstackRouter({
-      target: "react",
-      autoCodeSplitting: true,
-      // Only a page's component is a file of its own. Its loader comes with
-      // the app, so the page's reads start as it is asked for, beside the
-      // fetch of its file, not once that file has come and run (the
-      // router's docs: a split loader "introduces an additional trip to the
-      // server before the data can be fetched"); a loader therefore imports
-      // only small modules. A page whose loader reads with its own code
-      // (the Brain's atlas, which makes its dots first) keeps them together
-      // in its file, as its route says (`codeSplitGroupings`). What stands in its place (failed, not found,
-      // loading) comes with the app too: when a page's file can't be
-      // fetched, as after a new release, the error that says so must not
-      // need a file of its own. What a route checks before it loads
-      // (`validateSearch`, `beforeLoad`) comes with the app as well, so it
-      // imports only small modules of plain checks.
-      codeSplittingOptions: { defaultBehavior: [["component"]] },
-    }),
-    // Damsko's components (packages/ui) are StyleX: each `stylex.create`
-    // is compiled to class names before React's own transforms, in this
-    // app's files and the package's alike, and their CSS joins the build's
-    // stylesheet. StyleX names a variable by its file's package and path,
-    // so both sides of the package boundary agree with no alias here.
-    // Outside any cascade layer, where it holds over Damsko's base layer
-    // (styles.css) whichever stylesheet the page loads first: in layers of
-    // its own it lost to it whenever its sheet came first, as after an
-    // edit in development.
-    stylex({
-      lightningcssOptions: {
-        ...keepLightDark,
-        // A cold start in development asks for the CSS before every file
-        // is compiled: what can't be read yet is left out, not an error,
-        // and the whole CSS follows a moment later. A build reads every
-        // file first, so there a CSS error fails it.
-        errorRecovery: command === "serve",
-        minify: true,
-      },
-    }),
-    // Lingui's macros turn the English in the code into catalog lookups,
-    // and a `.po` catalog the page imports into its messages. Listed before
-    // react(): both transform first (`enforce: "pre"`), in the order listed,
-    // and the React Compiler must see the code the macros leave, which is
-    // the code that runs. The other order still builds, and the page then
-    // throws on a `Trans` nothing defines.
-    lingui({ configPath: linguiConfigPath, macroTransform: true }),
-    // Fail the build on anything the React Compiler can't compile,
-    // instead of silently shipping it uncompiled.
-    react({ compiler: { panicThreshold: "all_errors" } }),
-    // The lean pages' own part of the stylesheet and of each catalog.
-    leanParts({ linguiConfig }),
-    localePreload(),
-    bootPreload(),
-    devServerPolicy,
-  ],
-  css: { lightningcss: keepLightDark },
-  html: {
-    // index.html's classic script, src/theme.js, which has to run before
-    // first paint, so it can't be a module: the build copies it into
-    // `/assets/` under its content's hash, as it names every other script,
-    // and core lets a browser keep such a file for a year
-    // (src/entry.ts). Vite bundles module scripts itself.
-    additionalAssetSources: {
-      script: {
-        srcAttributes: ["src"],
-        filter: ({ attributes }) => attributes.type !== "module",
+export default defineConfig(({ command, isSsrBuild }) => {
+  // The app's empty frame in index.html until the app draws its own.
+  const outline = outlinePrerender();
+  // The outline's own server build (outline-prerender.ts) draws Damsko's
+  // parts alone: StyleX and React, no page, routes or catalogs.
+  const page = isSsrBuild !== true;
+  return {
+    plugins: [
+      page &&
+        tanstackRouter({
+          target: "react",
+          autoCodeSplitting: true,
+          // Only a page's component is a file of its own. Its loader comes with
+          // the app, so the page's reads start as it is asked for, beside the
+          // fetch of its file, not once that file has come and run (the
+          // router's docs: a split loader "introduces an additional trip to the
+          // server before the data can be fetched"); a loader therefore imports
+          // only small modules. A page whose loader reads with its own code
+          // (the Brain's atlas, which makes its dots first) keeps them together
+          // in its file, as its route says (`codeSplitGroupings`). What stands in its place (failed, not found,
+          // loading) comes with the app too: when a page's file can't be
+          // fetched, as after a new release, the error that says so must not
+          // need a file of its own. What a route checks before it loads
+          // (`validateSearch`, `beforeLoad`) comes with the app as well, so it
+          // imports only small modules of plain checks.
+          codeSplittingOptions: { defaultBehavior: [["component"]] },
+        }),
+      // Damsko's components (packages/ui) are StyleX: each `stylex.create`
+      // is compiled to class names before React's own transforms, in this
+      // app's files and the package's alike, and their CSS joins the build's
+      // stylesheet. StyleX names a variable by its file's package and path,
+      // so both sides of the package boundary agree with no alias here.
+      // Outside any cascade layer, where it holds over Damsko's base layer
+      // (styles.css) whichever stylesheet the page loads first: in layers of
+      // its own it lost to it whenever its sheet came first, as after an
+      // edit in development.
+      stylex({
+        lightningcssOptions: {
+          ...keepLightDark,
+          // A cold start in development asks for the CSS before every file
+          // is compiled: what can't be read yet is left out, not an error,
+          // and the whole CSS follows a moment later. A build reads every
+          // file first, so there a CSS error fails it.
+          errorRecovery: command === "serve",
+          minify: true,
+        },
+      }),
+      // Lingui's macros turn the English in the code into catalog lookups,
+      // and a `.po` catalog the page imports into its messages. Listed before
+      // react(): both transform first (`enforce: "pre"`), in the order listed,
+      // and the React Compiler must see the code the macros leave, which is
+      // the code that runs. The other order still builds, and the page then
+      // throws on a `Trans` nothing defines.
+      page && lingui({ configPath: linguiConfigPath, macroTransform: true }),
+      // Fail the build on anything the React Compiler can't compile,
+      // instead of silently shipping it uncompiled.
+      react({ compiler: { panicThreshold: "all_errors" } }),
+      ...(page
+        ? [
+            outline.plugin,
+            // The lean pages' own part of the stylesheet and of each catalog.
+            leanParts({ linguiConfig, firstPaintClasses: outline.classes }),
+            localePreload(),
+            bootPreload(),
+            devServerPolicy,
+          ]
+        : []),
+    ],
+    css: { lightningcss: keepLightDark },
+    html: {
+      // index.html's classic script, src/theme.js, which has to run before
+      // first paint, so it can't be a module: the build copies it into
+      // `/assets/` under its content's hash, as it names every other script,
+      // and core lets a browser keep such a file for a year
+      // (src/entry.ts). Vite bundles module scripts itself.
+      additionalAssetSources: {
+        script: {
+          srcAttributes: ["src"],
+          filter: ({ attributes }) => attributes.type !== "module",
+        },
       },
     },
-  },
-  build: {
-    // Fonts are always files of their own: Vite would inline one under
-    // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is
-    // default-src, 'self'; core's security-headers.ts). The ElevenLabs
-    // SDK's audio worklets and the theme script too (interview/live.ts,
-    // src/theme.js): they are scripts, and script-src takes none from
-    // `data:`.
-    assetsInlineLimit: (file) =>
-      file.endsWith(".woff2") ||
-      file.endsWith("/src/theme.js") ||
-      file.includes("/@elevenlabs/client/worklets/")
-        ? false
-        : undefined,
-    rolldownOptions: {
-      input: {
-        index: appFile("index.html"),
-        "app-routes": appFile("src/app-routes.tsx"),
+    build: {
+      // Fonts are always files of their own: Vite would inline one under
+      // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is
+      // default-src, 'self'; core's security-headers.ts). The ElevenLabs
+      // SDK's audio worklets and the theme script too (interview/live.ts,
+      // src/theme.js): they are scripts, and script-src takes none from
+      // `data:`.
+      assetsInlineLimit: (file) =>
+        file.endsWith(".woff2") ||
+        file.endsWith("/src/theme.js") ||
+        file.includes("/@elevenlabs/client/worklets/")
+          ? false
+          : undefined,
+      rolldownOptions: page
+        ? {
+            input: {
+              index: appFile("index.html"),
+              "app-routes": appFile("src/app-routes.tsx"),
+            },
+            output: { codeSplitting: startChunks },
+          }
+        : {},
+    },
+    test: {
+      setupFiles: ["./src/test-setup.ts"],
+    },
+    server: {
+      // Core (wrangler dev) serves the API and Cap'n Web.
+      proxy: {
+        // With its WebSockets: the interview's live line to the transcriber
+        // (/api/transcription) is one, and without `ws` it never opens here.
+        "/api": { target: "http://localhost:8787", ws: true },
+        "/rpc": { target: "ws://localhost:8787", ws: true },
+        // The SDK docs, which core's build adds to its static files.
+        "/docs": "http://localhost:8787",
       },
-      output: { codeSplitting: startChunks },
     },
-  },
-  test: {
-    setupFiles: ["./src/test-setup.ts"],
-  },
-  server: {
-    // Core (wrangler dev) serves the API and Cap'n Web.
-    proxy: {
-      // With its WebSockets: the interview's live line to the transcriber
-      // (/api/transcription) is one, and without `ws` it never opens here.
-      "/api": { target: "http://localhost:8787", ws: true },
-      "/rpc": { target: "ws://localhost:8787", ws: true },
-      // The SDK docs, which core's build adds to its static files.
-      "/docs": "http://localhost:8787",
-    },
-  },
-}));
+  };
+});

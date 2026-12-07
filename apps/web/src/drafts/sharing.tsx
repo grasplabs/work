@@ -1,5 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import type {
   MemberRole,
   ShareCandidates,
@@ -67,13 +67,16 @@ import type { ShareCandidate } from "./share-access.tsx";
 // audit log.
 
 /** The members of `kind`'s subjects, over `session`. */
-const membersOf = (session: Session, kind: SubjectKind): SubjectMembersApi =>
+const membersOf = (
+  session: Session,
+  kind: ChatSubjectKind
+): SubjectMembersApi =>
   kind === "app" ? session.apps.members : session.workflowResources.members;
 
 /** Whom `subject` is shared with. */
 const readMembers = async (
   session: Session,
-  { kind, id }: Subject
+  { kind, id }: ChatSubject
 ): Promise<SubjectMember[]> => await membersOf(session, kind).list(id);
 
 /**
@@ -83,7 +86,7 @@ const readMembers = async (
  * for). Undefined only until the first read lands, failed or not.
  */
 export const useMembersRead = (
-  subject: Subject | undefined,
+  subject: ChatSubject | undefined,
   shares = 0
 ): Loaded<SubjectMember[]> | undefined => {
   const scope =
@@ -101,7 +104,7 @@ export const useMembersRead = (
  * read, or when it couldn't be.
  */
 export const useMembers = (
-  subject: Subject | undefined,
+  subject: ChatSubject | undefined,
   shares = 0
 ): readonly SubjectMember[] | undefined => {
   const read = useMembersRead(subject, shares);
@@ -240,7 +243,7 @@ const ShareWith = ({
   named,
   onChanged,
 }: {
-  subject: Subject;
+  subject: ChatSubject;
   /** Its owner, who always opens it and isn't offered. */
   owner: string;
   members: readonly SubjectMember[];
@@ -413,7 +416,7 @@ export const ShareMembersAccess = ({
   members,
   onChanged,
 }: {
-  subject: Subject;
+  subject: ChatSubject;
   owner: string;
   members: readonly SubjectMember[];
   /** Told once whom it is shared with changed, to read it again. */
@@ -444,7 +447,7 @@ export const Sharing = ({
   editable,
   identity,
 }: {
-  subject: Subject;
+  subject: ChatSubject;
   owner: string;
   editable: boolean;
   identity: Pick<Identity, "userId">;

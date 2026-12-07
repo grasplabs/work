@@ -400,6 +400,20 @@
       "when": 1796631315300,
       "tag": "0056_client_connector_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1796654859289,
+      "tag": "0057_event_sources_quiet",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1796677685188,
+      "tag": "0058_event_sources_consumer",
+      "breakpoints": true
     }
   ]
 }

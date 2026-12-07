@@ -18,6 +18,7 @@ import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-next-leaks-harness.ts";
 import {
   claimStatement,
+  clockAt,
   connectSharedLibraries,
   finds,
   idp,
@@ -58,7 +59,7 @@ mockIdpWith(idp);
 // and a hash of the sync and the file's ID), so moving how libraries are
 // read adds nothing again and leaves nothing behind. Libraries a
 // deployment synced before connect's declared sync took them over
-// (migration 0330) are as they were after it: nothing added again,
+// (`*_libraries_cut_over.sql`) are as they were after it: nothing added again,
 // nothing erased, and only what the library lost meanwhile taken out.
 
 const feed = "libraries";
@@ -108,6 +109,9 @@ const settle = async (connectionId: string): Promise<void> => {
 interface ConnectCalls {
   takeBrainPages: () => Promise<OutboxedConnectorEvent[]>;
   ackBrainPages: (request: unknown) => Promise<void>;
+  readSyncContent: (
+    request: Parameters<Env["CONNECT"]["readSyncContent"]>[0]
+  ) => Promise<unknown>;
 }
 
 /** Core's env with connect's calls `calls` names answered by them, the rest by connect. */
@@ -301,6 +305,28 @@ const worldOf = (
     contents,
   };
 };
+
+/**
+ * `files` of the library `docs` as a relist reads them: its delta link no
+ * longer answers (410), so connect lists the library again from the
+ * start over the index it keeps, the listing ending on a page of nothing.
+ */
+const relisted = (
+  docs: string,
+  files: LibraryEntry[],
+  contents: Record<string, string>
+): SharePointWorld => ({
+  ...worldOf({ [docs]: files }, contents),
+  feeds: {
+    [docs]: {
+      "": { entries: [rootOf(docs), ...files], next: "rest" },
+      rest: { entries: [], end: "t2" },
+      latest: { entries: [], end: "t2" },
+      [sharePointListedAt]: { entries: [], end: "t2" },
+      t2: { entries: [], end: "t2" },
+    },
+  },
+});
 
 /**
  * An admin's shared connection with one library, `docs`, picked, holding
@@ -612,17 +638,33 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       await sharePointHolds(subject, cutWorld);
       await cutOver();
       await settle(connectionId);
+      const toldAfter = await syncEvents(connectionId);
+      const after = {
+        held: await versionsOf(connectionId),
+        seen: await seen(),
+        events: toldAfter.slice(told.length),
+        listingOpen: await env.DB.prepare(
+          "SELECT listing_open FROM brain_sync_sources WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first("listing_open"),
+      };
+      // The daily relist after the cut-over's listing: nothing changed.
+      await sharePointHolds(subject, relisted(docs, files, contents));
+      await settle(connectionId);
+      const toldAtRelist = await syncEvents(connectionId);
+      const relist = {
+        held: await versionsOf(connectionId),
+        seen: await seen(),
+        told: toldAtRelist.length - toldAfter.length,
+      };
 
       const kept = before.held.filter(({ itemId }) => itemId !== oldId);
       const gone = before.held.find(({ itemId }) => itemId === oldId);
-      const toldSince = await syncEvents(connectionId);
       expect({
         before: before.seen,
-        after: {
-          held: await versionsOf(connectionId),
-          seen: await seen(),
-          events: toldSince.slice(told.length),
-        },
+        after,
+        relist,
       }).toStrictEqual({
         before: {
           seller: { plan: true, notes: true, old: true },
@@ -652,7 +694,50 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
               detail: { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
             },
           ],
+          // Closed by the listing's end, a part of no records.
+          listingOpen: 0,
         },
+        relist: { held: after.held, seen: after.seen, told: 0 },
+      });
+    }
+  );
+
+  it(
+    "applies a page once when a run dies between reading its content and applying it",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, plan, notes } = library;
+      const killed = connectWith({
+        readSyncContent: async (request) => {
+          await env.CONNECT.readSyncContent(request);
+          throw new Error("The run died before applying");
+        },
+        // Dead, it acks nothing.
+        ackBrainPages: async () => {
+          await Promise.reject(new Error("The run is dead"));
+        },
+      });
+      const killedRun = await outcome(runOnce(connectionId, killed));
+      // And its lease stays, until it runs out.
+      await env.DB.prepare(
+        "UPDATE brain_sync_sources SET lease_id = 'dead', lease_until = ? WHERE connection_id = ?"
+      )
+        .bind(clockAt() + 30_000, connectionId)
+        .run();
+      const atDeath = await heldOf(connectionId);
+      await settle(connectionId);
+
+      expect({
+        killedRun: killedRun === "ok",
+        atDeath,
+        found: await foundBy(library, { plan, notes }),
+        applied: await appliedOf(connectionId),
+      }).toStrictEqual({
+        killedRun: false,
+        atDeath: [],
+        found: { plan: true, notes: true },
+        applied: [{ feed, added: 2, changed: 0, removed: 0, skipped: 0 }],
       });
     }
   );
@@ -899,21 +984,10 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       // it again from the start over the index it keeps; the notes went
       // meanwhile, and the listing ends on a page of nothing.
       const [planFile] = files;
-      await sharePointHolds(library.subject, {
-        ...worldOf({ [docs]: files }, library.contents),
-        feeds: {
-          [docs]: {
-            "": {
-              entries: [rootOf(docs), ...(planFile ? [planFile] : [])],
-              next: "rest",
-            },
-            rest: { entries: [], end: "t2" },
-            latest: { entries: [], end: "t2" },
-            [sharePointListedAt]: { entries: [], end: "t2" },
-            t2: { entries: [], end: "t2" },
-          },
-        },
-      });
+      await sharePointHolds(
+        library.subject,
+        relisted(docs, planFile ? [planFile] : [], library.contents)
+      );
       await settle(connectionId);
       const after = await versionsOf(connectionId);
 

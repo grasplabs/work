@@ -11,9 +11,13 @@ import type {
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import {
   brainConnectionsMax,
+  brainPagePartSchema,
   connectorEventsTakeMax,
 } from "@grasp-os/shared/connect";
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type {
+  BrainPagePart,
+  OutboxedConnectorEvent,
+} from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
@@ -37,10 +41,7 @@ import type {
 } from "@grasp-os/shared/sync";
 import { uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
-import {
-  connectorEventSchema,
-  recordsChangedSchema,
-} from "@grasp-os/shared/workflows";
+import { connectorEventSchema } from "@grasp-os/shared/workflows";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
 import { and, asc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
@@ -3303,22 +3304,30 @@ const completeSyncErasures = async (
 //   native page's gone items are (held for a move only where a native
 //   page's would be, `holds`), each item's parts with it
 //   (`unnamedParts`). Connect tells only what changed against its own
-//   index, its deletions included, so a later listing of a kept index
-//   names only what changed and takes nothing out here; but its index
+//   index, and sends what a listing or its daily relist didn't see as
+//   deleted itself, so a relist takes nothing out here; but its index
 //   starts empty at the cut-over, which knows nothing the native sync
 //   kept and the place lost since its last read. So the cut-over opens a
-//   listing on each place it moves, and connect's first listing, ending,
-//   takes out what it didn't name (`sweep`), as a native relist does,
-//   unless it named nothing at all, which an outage answers as readily as
-//   an empty place (connect's declared-syncs.ts). An un-pick, an admin's
-//   erase and a disconnect erase as they do for a native sync's places.
-// - A page applied twice, or after a newer one: the row keeps the
-//   sequence of the last page applied, set in the batch that ends the
-//   page; a page of that sequence or older is settled without a write.
-//   Within a page, each item's row says what is done (`add`, `leave`).
-// - A page acked but not applied, or a crash between the two: a page is
-//   acked only once its batch is written; one taken and not acked is
-//   taken again and applied again, which changes nothing done.
+//   listing on each place it moves (`listingOpen`, which nothing else
+//   sets), and the end of connect's first listing, which connect always
+//   sends, takes out what it didn't name (`sweep`), as a native relist
+//   does, unless it named nothing at all, which an outage answers as
+//   readily as an empty place. The sweep takes only what is stamped with
+//   an older listing than its row's, and only the cut-over moves a row's
+//   listing on. An un-pick, an admin's erase and a disconnect erase as
+//   they do for a native sync's places.
+// - A page applied twice, or after a newer one: the sequence of the last
+//   page applied is kept beside its row (`brainSyncSequences`), written in
+//   the batch that ends the page; a page of that sequence or older is
+//   settled without a write. Within a page, each item's row says what is
+//   done (`add`, `leave`).
+// - Content of another page than the one applied: connect serves the
+//   records of the one page its lane holds for the source until core acks
+//   it, and answers any other as not held; one not held drops the pass
+//   before anything is applied, and the page comes again (`contentsOf`).
+// - A page acked but not applied, or a crash between any two steps: a
+//   page is acked only once its batch is written; one taken and not acked
+//   is taken again and applied again, which changes nothing done.
 
 /** The sync a declared sync's type names, `<connector>/<sync>`: its name, as core keeps its feed. */
 const feedOfType = (type: string): string | undefined => {
@@ -3332,16 +3341,9 @@ const brainRecordSchema = syncItemSchema.options[0]
   .omit({ content: true, gone: true })
   .strict();
 
-/**
- * A part of a page of a declared sync of Brain items, as its event carries
- * it (`records.changed`), with which of its source's streams it was read
- * from (`stream`) and, for a listing's, whether more of the listing
- * follow (`more`).
- */
-const brainPageSchema = recordsChangedSchema.extend({
+/** A part of a page of a declared sync of Brain items (`brainPagePartSchema`), each record a Brain item's. */
+const brainPageSchema = brainPagePartSchema.extend({
   records: z.array(brainRecordSchema),
-  stream: z.enum(["listing", "changes", "deletions"]),
-  more: z.boolean(),
 });
 
 /** A page of a declared sync's source, its parts as taken so far. */
@@ -3353,7 +3355,7 @@ interface BrainPage {
   owner: string | null;
   sequence: number;
   parts: number;
-  stream: "listing" | "changes" | "deletions";
+  stream: BrainPagePart["stream"];
   more: boolean;
   /** Each part's event's ID at connect, by its part. */
   events: Map<number, string>;
@@ -3502,9 +3504,9 @@ const addBrainSource = async (
 /**
  * The content of each of `page`'s records the Brain doesn't hold at its
  * version (`rows`), by ID, read from connect a request's worth of IDs at
- * a time: null for one with none readable, or one connect no longer
- * holds (deleted since). Undefined when connect answered none of what was
- * asked: the page waits.
+ * a time: null for one with none readable. Undefined when connect holds
+ * one no longer (the page gone or replaced since it was taken) or answered
+ * none of what was asked: the page waits for its next delivery.
  */
 const contentsOf = async (
   env: Env,
@@ -3535,11 +3537,13 @@ const contentsOf = async (
       place: page.place,
       ids: asked,
     });
+    // Connect holds every record of the page until core acks it: one not
+    // held is of a page gone or replaced since this run took it.
+    if (read.notHeld.length > 0) {
+      return undefined;
+    }
     for (const { id, content } of read.contents) {
       contents.set(id, content);
-    }
-    for (const id of read.notHeld) {
-      contents.set(id, null);
     }
     if (!asked.some((id) => contents.has(id))) {
       return undefined;
@@ -3624,17 +3628,13 @@ const applyBrainPage = async (
   if (source.leavesOwed) {
     await finishHeldRemovals(applying);
   }
-  // The listing the cut-over opened (migration 0331, which moved the
-  // place here) ends with connect's first listing of the place, whose
-  // last page connect always tells, a part of no records if need be: no
-  // later page of another stream comes before it. Whether it named
-  // anything is read before such a page names more.
+  // The listing the cut-over opened (`*_libraries_cut_over.sql`, which
+  // moved the place here) ends with connect's first listing of the place,
+  // whose last part connect always sends, with no records if nothing it
+  // saw changed. A relist is a listing too, but never one under way here:
+  // connect itself deletes what a relist didn't see.
   const listingEnds =
-    source.listingOpen && (page.stream !== "listing" || !page.more);
-  const listedFirst =
-    listingEnds && page.stream !== "listing"
-      ? await listedAny(applying)
-      : undefined;
+    source.listingOpen && page.stream === "listing" && !page.more;
   const contents = await contentsOf(
     env,
     budget,
@@ -3661,7 +3661,7 @@ const applyBrainPage = async (
   };
   await apply(applying, applicable);
   // A listing that named nothing may be an outage's: it takes nothing out.
-  if (listingEnds && (listedFirst ?? (await listedAny(applying)))) {
+  if (listingEnds && (await listedAny(applying))) {
     await sweep(applying);
   }
   await settle(

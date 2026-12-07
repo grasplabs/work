@@ -21,7 +21,9 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
+  gt,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -33,6 +35,7 @@ import {
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
@@ -65,11 +68,13 @@ import type { DeclaredEvent } from "./declared-events.ts";
 import {
   abandonFailedListing,
   commitTakenPage,
+  countRelistFailure,
   discardPage,
   eraseIndexOf,
   pageOfEvent,
   pagePartsMax,
   readSyncPage,
+  relistReadAt,
   syncPositionOf,
 } from "./declared-syncs.ts";
 import type { NotStaged, SyncRead } from "./declared-syncs.ts";
@@ -173,6 +178,11 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 //   once core acked its last event, as a workflow's (`commitTakenPages`);
 //   a page taken and never acked is taken again, and read again if its
 //   index replaced it; an ack of a source stopped since commits nothing.
+// - Content read for what the Brain doesn't hold: only the records of a
+//   source of the Brain's that its committed pages told core, or that
+//   the one page its lane holds for core names, bound to that page in
+//   the index's transaction, so not once it is discarded, given up,
+//   replaced or its source stopped (declared-syncs.ts `readSyncContent`).
 // - The Brain starving the workflows, or the reverse: each has its own
 //   call with its own budget, time and places, and room in the outbox is
 //   counted by lane (`outboxHeld`).
@@ -193,7 +203,14 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // 404), read only daily from then on. One whose service no connection
 // fixes (`SourceError.noConnectionFixes`) is recorded as failed, never as
 // refused, and waits an hour at least between tries, also while it is
-// being primed. A source is read only while the
+// being primed. A sync's source is held otherwise (`failSyncRead`): one
+// that failed `syncFailedLimit` times in a row is recorded in the audit
+// log once, and read only daily from then on, until a page of its
+// changes is kept or someone signs in to its connection again; a vendor's
+// rate limit
+// counts no failure; and one whose polls find
+// nothing new waits longer after each, up to 15 minutes, a minute again
+// after a page with changes (`quietWaitMs`). A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
 // `outboxMax` events: the sources' cursors keep their place meanwhile,
 // and nothing is lost. Events of a connection disconnected before core
@@ -341,8 +358,27 @@ export const outboxMax = 10_000;
  * being tried hourly.
  */
 export const failedLimit = 10;
-/** How long a source refused that often waits. */
-const refusedWaitMs = 24 * 60 * 60_000;
+/** How long a source read only daily waits between tries. */
+const dailyWaitMs = 24 * 60 * 60_000;
+/**
+ * Failures in a row after which the audit log says a sync's source is
+ * failing, once (`failSyncRead`), and it is read only daily from then on,
+ * until a page of its changes is kept or someone signs in to its
+ * connection again (`signedInSources`). Some two days of tries, its waits backing off to
+ * an hour. A page that keeps failing is never skipped: its records would
+ * be lost to everyone reading the sync.
+ */
+export const syncFailedLimit = 48;
+/** The longest a sync's source waits while its polls find nothing new. */
+const quietMaxWaitMs = 15 * 60_000;
+
+/**
+ * How long a sync's source waits after its `quiet`th poll in a row that
+ * found nothing new: a minute, doubling, to `quietMaxWaitMs` (1, 2, 4, 8,
+ * 15 minutes). A page with changes has it read again in a minute.
+ */
+const quietWaitMs = (quiet: number): number =>
+  Math.min(pollIntervalMs * 2 ** Math.max(quiet - 1, 0), quietMaxWaitMs);
 /** The statuses that say the connection can't read the source. */
 const refusedStatuses = new Set([401, 403, 404]);
 
@@ -1033,7 +1069,7 @@ const reconcile = async (
           .select(
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
-              NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL,
+              0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL,
               ${consumer}
               WHERE EXISTS (
                   SELECT 1 FROM ${connections}
@@ -1192,19 +1228,57 @@ const lostEntryOf = (
 };
 
 /**
+ * Whether a kept read ends its source's stretch of failing: any read of
+ * a source that isn't a sync's; of a sync's, only a page of its changes.
+ * A listing's pages, the last included, and the deletions a finished
+ * listing found are no proof the source reads on: a listing given up at
+ * a page that keeps failing reads the pages before it again, and one
+ * whose sync restarts on every checkpoint finishes each time, then fails
+ * on its changes (declared-syncs.ts `stillFailed`). So such a stretch is
+ * told once (`failSyncRead`), however often its listing runs.
+ */
+const endsStretch = (sync: Pick<KeptPage, "stream"> | undefined): boolean =>
+  sync === undefined || sync.stream === "changes";
+
+/**
  * What a kept read leaves of its source's stretch of failing: told no
- * more (`failing_told_at` cleared), as the stretch ended, but for a
- * listing's page with more after it, which leaves it as it was. Its
- * failures in a row go back to none whatever it is. So one stretch is
- * told once (`failRead`), however often its listing is given up and read
- * again from the start up to a page that keeps failing: it ends only once
- * a listing finishes or other pages are kept (its changes, or deletions).
+ * more (`failing_told_at` cleared) once it ended (`endsStretch`), else as
+ * it was.
  */
 const toldKept = (
-  sync: KeptPage | undefined,
-  hasMore: boolean
+  sync: Pick<KeptPage, "stream"> | undefined
 ): { failingToldAt?: null } =>
-  sync?.stream === "listing" && hasMore ? {} : { failingToldAt: null };
+  endsStretch(sync) ? { failingToldAt: null } : {};
+
+/**
+ * The failures in a row a kept read leaves its source: none, but for a
+ * sync's page that doesn't end its stretch (`endsStretch`) of a source
+ * that failed `failedLimit` times in a row already, which leaves them as
+ * they were, so the stretch counts on to the limit (`syncFailedLimit`),
+ * however often its listing is given up or finishes. A listing's pages
+ * that fail now and then, below the limit, count afresh after each page.
+ */
+const failuresKept = (
+  sync: Pick<KeptPage, "stream"> | undefined
+): number | SQL =>
+  endsStretch(sync)
+    ? 0
+    : sql`CASE WHEN ${eventSources.failures} >= ${failedLimit} THEN ${eventSources.failures} ELSE 0 END`;
+
+/**
+ * What a kept read sets of its source's stretch of failing: its failures
+ * (`failuresKept`) and told mark (`toldKept`), but none of either for a
+ * page of the daily relist. A relist is read only while the source has
+ * no failures (declared-syncs.ts `syncPositionOf`), and its pages say
+ * nothing of whether the source's changes read on: a relist touches none
+ * of the source's failure state, so it never ends or hides a stretch.
+ */
+const stretchKept = (
+  sync: Pick<KeptPage, "stream"> | undefined
+): { failures?: number | SQL; failingToldAt?: null } =>
+  sync?.stream === "relist"
+    ? {}
+    : { failures: failuresKept(sync), ...toldKept(sync) };
 
 /**
  * When a read's source is due next, as keeping it sets: at once with more
@@ -1221,6 +1295,28 @@ const nextPollOf = (
 ): { pollAt?: Date } =>
   sync === undefined || told
     ? { pollAt: new Date(at + (hasMore ? 0 : pollIntervalMs)) }
+    : {};
+
+/**
+ * What a kept read sets of its source's quiet polls: a sync's page with
+ * changes (`told` events) ends them, written only if there were any. A
+ * relist's page, and a page of the deletions a finished relist found,
+ * leave them as they were: what they tell came with no signal from the
+ * vendor, and says nothing of how often the source changes. A page of
+ * deletions meets quiet polls only after a relist: a listing's pages all
+ * end them (`nextQuietPoll`, this) before its deletions are read.
+ */
+const quietEnded = (
+  source: EventSource,
+  sync: KeptPage | undefined,
+  told: number
+): { quiet?: number } =>
+  sync !== undefined &&
+  sync.stream !== "relist" &&
+  sync.stream !== "deletions" &&
+  told > 0 &&
+  source.quiet > 0
+    ? { quiet: 0 }
     : {};
 
 /**
@@ -1359,10 +1455,12 @@ const keepRead = async (
     .update(eventSources)
     .set({
       cursor: found.cursor,
-      failures: 0,
-      ...toldKept(sync, found.hasMore),
+      // A sync's page with no events is committed after this, and its
+      // stretch of failing ends only once it is (`readSyncSource`).
+      ...(sync !== undefined && events.length === 0 ? {} : stretchKept(sync)),
       ...(found.hasMore ? {} : { readAt }),
       ...nextPollOf(found.hasMore, sync, events.length > 0, done.getTime()),
+      ...quietEnded(source, sync, events.length),
       updatedAt: done,
       ...dropping,
       ...lostOf(sync, done.getTime()),
@@ -1434,6 +1532,32 @@ const keepRead = async (
     ...(source.resource === "" ? {} : { resource: source.resource }),
     ...consumerOf(source.consumer),
   };
+  // A listing of the Brain's that saw nothing still tells core its end
+  // (declared-syncs.ts): the gap is recorded as when it tells nothing.
+  const empty = emptyOf(sync);
+  const gap =
+    Object.keys(empty).length === 0
+      ? []
+      : [
+          {
+            from: kept.from,
+            where: kept.where,
+            entry: sourceEntry("connection.events.truncated", source, empty),
+          },
+        ];
+  const others = [
+    ...rest.map((group) => ({
+      from: kept.from,
+      where: kept.where,
+      entry: {
+        ...common,
+        action: "connection.events.read.provenance",
+        provenance: group,
+        detail: where,
+      },
+    })),
+    ...gap,
+  ];
   const writes = [...inserts, update];
   // Every event's condition is read before the update moves the cursor:
   // the writes go with the last of them.
@@ -1451,18 +1575,11 @@ const keepRead = async (
           ...(dropped > 0 ? { dropped } : {}),
         },
       },
-      writes: rest.length === 0 ? writes : [],
+      writes: others.length === 0 ? writes : [],
     },
-    ...rest.map((group, at) => ({
-      from: kept.from,
-      where: kept.where,
-      entry: {
-        ...common,
-        action: "connection.events.read.provenance",
-        provenance: group,
-        detail: where,
-      },
-      writes: at === rest.length - 1 ? writes : [],
+    ...others.map((other, at) => ({
+      ...other,
+      writes: at === others.length - 1 ? writes : [],
     })),
   ]);
   return wrote;
@@ -1509,15 +1626,15 @@ const failedWait = (
 };
 
 /**
- * How many times in a row `source` failed with this failure: one more,
- * or `failedLimit` at least for one that fails it outright.
+ * How many times in a row a sync's `source` failed with this failure: one
+ * more, or `syncFailedLimit` at least for one that fails it outright.
  */
 const failuresAfter = (
   source: EventSource,
   error: SourceError | undefined
 ): number =>
   error?.failsSource === true
-    ? Math.max(source.failures + 1, failedLimit)
+    ? Math.max(source.failures + 1, syncFailedLimit)
     : source.failures + 1;
 
 /**
@@ -1569,29 +1686,25 @@ const refusedAt = (
  * daily for as long as it is; as failed for any other reason, and it goes
  * on being tried. A service no connection fixes (`noConnectionFixes`) is
  * never refused, and waits an hour at least, primed or not: nothing but
- * switching it on changes it. A source that failed outright
- * (`failsSource`) counts as failed `failedLimit` times at least, so the
- * audit log says so now unless it already has. Recorded only if the
- * failure is counted, while `held`, the read's hold on the source: by
- * default its cursor as read, so a read that outlived its lease, its
- * source read on by another sync since, counts nothing and so records
- * nothing; for a sync, whose source keeps no cursor, the read's lease.
- * The failures in a row it counted, or `undefined` when it counted none,
- * as its own write says.
+ * switching it on changes it. Recorded only if the failure is counted,
+ * while the read still holds the source by its cursor as read, so a read
+ * that outlived its lease, its source read on by another sync since,
+ * counts nothing and so records nothing. A sync's source fails otherwise
+ * (`failSyncRead`).
  */
 const failRead = async (
   env: Env,
   source: EventSource,
   error: unknown,
-  maxWait = maxWaitMs,
-  held: SQL = heldBy(source)
-): Promise<number | undefined> => {
+  maxWait = maxWaitMs
+): Promise<void> => {
   const db = drizzle(env.DB);
   const sourceError = error instanceof SourceError ? error : undefined;
-  const failures = failuresAfter(source, sourceError);
+  const held = heldBy(source);
+  const failures = source.failures + 1;
   const refused = refusedAt(sourceError, failures);
   const wait = refused
-    ? refusedWaitMs
+    ? dailyWaitMs
     : failedWait(sourceError, failures, maxWait);
   log.warn("events.read_failed", {
     type: source.type,
@@ -1618,15 +1731,14 @@ const failRead = async (
         : {}),
       updatedAt: now,
     })
-    .where(held)
-    .returning({ id: eventSources.id });
+    .where(held);
   if (!tells) {
-    const counted = await update;
-    return counted.length > 0 ? failures : undefined;
+    await update;
+    return;
   }
   // Recorded only for a stretch not told yet, read before the update: one
   // told already keeps the time it was told.
-  const { written } = await recordEventWith(
+  await recordEventWith(
     env,
     [update],
     sourceEntry(
@@ -1641,8 +1753,255 @@ const failRead = async (
       read: "before",
     }
   );
-  const [counted] = written;
-  return Array.isArray(counted) && counted.length > 0 ? failures : undefined;
+};
+
+/**
+ * Puts off a sync's source the vendor rate limited (`throttled`) for as
+ * long as it asked, a minute if it didn't say, but a day at least for
+ * one read only daily, with no failure counted, while the read holds its
+ * lease (`leased`). Whether it was rate limited.
+ */
+const waitedOutLimit = async (
+  env: Env,
+  source: EventSource,
+  sourceError: SourceError | undefined,
+  leased: SQL
+): Promise<boolean> => {
+  if (
+    sourceError?.throttled !== true ||
+    sourceError.resync ||
+    sourceError.failsSource
+  ) {
+    return false;
+  }
+  log.warn("events.read_throttled", {
+    type: source.type,
+    ...(sourceError.status === undefined ? {} : { status: sourceError.status }),
+  });
+  const now = Date.now();
+  // One read only daily (`syncFailedLimit`) waits its day at least.
+  const least = source.failures >= syncFailedLimit ? dailyWaitMs : 0;
+  await drizzle(env.DB)
+    .update(eventSources)
+    .set({
+      pollAt: new Date(
+        now + Math.max(sourceError.retryAfterMs ?? pollIntervalMs, least)
+      ),
+      updatedAt: new Date(now),
+    })
+    .where(leased);
+  return true;
+};
+
+/**
+ * A failed read of the daily relist (`began`, at `now`): the source is
+ * due again after the poll interval, or as long as the vendor asked
+ * (`retryAfterMs`) if longer, its failures, wait, told mark and
+ * quiet polls untouched, as they are its changes' (declared-syncs.ts
+ * `syncPositionOf`), and the failure is counted against the relist alone
+ * (declared-syncs.ts `countRelistFailure`). Only while the read holds its
+ * lease (`leased`): one that outlived it counts nothing.
+ */
+const failRelistRead = async (
+  env: Env,
+  source: EventSource,
+  error: unknown,
+  leased: SQL,
+  began: ReadPosition,
+  now: number
+): Promise<void> => {
+  log.warn("events.sync_relist_failed", {
+    type: source.type,
+    ...errorFields(error),
+  });
+  const retryAfterMs =
+    error instanceof SourceError ? (error.retryAfterMs ?? 0) : 0;
+  const held = await drizzle(env.DB)
+    .update(eventSources)
+    .set({
+      pollAt: new Date(Date.now() + Math.max(pollIntervalMs, retryAfterMs)),
+      updatedAt: new Date(),
+    })
+    .where(leased)
+    .returning({ id: eventSources.id });
+  if (held.length === 0) {
+    return;
+  }
+  // The read's own lease, as it staged under: a later read's page is kept.
+  await countRelistFailure(env, source, began, error, {
+    limit: failedLimit,
+    now,
+    leaseEnds: now + readLeaseMs,
+  }).catch((countError: unknown) => {
+    log.error("events.sync_relist_failure_uncounted", {
+      type: source.type,
+      ...errorFields(countError),
+    });
+  });
+};
+
+/**
+ * A sync's read that failed (`readSyncSource`), begun at `readAt`. One
+ * of the daily relist is the relist's alone (`failRelistRead`): it counts
+ * nothing, waits nothing and tells nothing of the source's, and is never
+ * read while the source fails. Any other is held as `failRead` holds any
+ * other source's but in four ways. A vendor's rate limit (`throttled`) waits
+ * as long as it asked, a minute if it didn't say, and counts no failure:
+ * the vendor asked every caller to call less, which says nothing of the
+ * source. Each `failedLimit`th failure in a row of a stretch (the 10th,
+ * 20th, and so on) gives up the listing the read began at (`began`,
+ * unknown when the read failed before it knew, or when it was a restart,
+ * which gave its listing up itself): the next listing starts from the
+ * start, with a fresh cursor, which helps when the failure is tied to the
+ * listing's cursor. A listing runs only while the source has lost its
+ * place or has no changes to read on from, and giving up changes neither,
+ * so the changes stay held back until a listing finishes. The pages such
+ * a listing reads again, and the listing's last page too, leave the
+ * failures as they were (`failuresKept`), so the stretch goes on counting
+ * across the listings given up or finished, and a stray failure in it
+ * keeps the listing's place. At its
+ * `syncFailedLimit`th failure in a row, or at once for one that fails it
+ * outright (`failsSource`), the audit log says so, once, in the same
+ * transaction, as refused when the provider refused access, else as
+ * failed, which tells the owners of its triggers (core's
+ * connector-source-notices.ts), and the source is read only daily from
+ * then on. It keeps when it was told (`failing_told_at`), so each daily
+ * failure after tells nothing, until a page of its changes is kept
+ * (`toldKept`) or someone signs in to its connection again
+ * (`signedInSources`). Nothing
+ * is recorded before that, not at `failedLimit` as for other sources (one
+ * stretch, one notice), and a refusal backs off as any failure does. Any
+ * failure ends a run of quiet polls. Every write only while the read
+ * holds its lease (`leased`, its `poll_at` as the read took it): a read
+ * that outlived it, its source taken since by another sync, which may
+ * have read it well, or by a sign-in, counts nothing, tells nothing and
+ * gives up no listing. Whether it counted a failure, as its own write
+ * says.
+ */
+const failSyncRead = async (
+  env: Env,
+  source: EventSource,
+  error: unknown,
+  leased: SQL,
+  began?: ReadPosition,
+  readAt = Date.now()
+): Promise<boolean> => {
+  if (began?.stream === "relist") {
+    await failRelistRead(env, source, error, leased, began, readAt);
+    return false;
+  }
+  const sourceError = error instanceof SourceError ? error : undefined;
+  if (await waitedOutLimit(env, source, sourceError, leased)) {
+    return false;
+  }
+  const now = Date.now();
+  const failures = failuresAfter(source, sourceError);
+  const failing = failures >= syncFailedLimit;
+  log.warn("events.read_failed", {
+    type: source.type,
+    failures,
+    ...(sourceError?.status === undefined
+      ? {}
+      : { status: sourceError.status }),
+    ...errorFields(error),
+  });
+  const update = drizzle(env.DB)
+    .update(eventSources)
+    .set({
+      failures,
+      quiet: 0,
+      pollAt: new Date(
+        now +
+          (failing ? dailyWaitMs : failedWait(sourceError, failures, maxWaitMs))
+      ),
+      ...(failing
+        ? {
+            failingToldAt: sql`coalesce(${eventSources.failingToldAt}, ${now})`,
+          }
+        : {}),
+      ...(sourceError?.resync === true
+        ? { cursor: null, lostAt: new Date(now) }
+        : {}),
+      updatedAt: new Date(now),
+    })
+    .where(leased)
+    .returning({ id: eventSources.id });
+  let counted: boolean;
+  if (failing) {
+    // Told once, at the limit: it keeps when, as any source's stretch of
+    // failing (`failing_told_at`), so its daily failures tell nothing more.
+    const { written } = await recordEventWith(
+      env,
+      [update],
+      sourceEntry(
+        refusedAt(sourceError, failures)
+          ? "connection.events.refused"
+          : "connection.events.failed",
+        source,
+        failedDetail(sourceError, failures)
+      ),
+      {
+        from: eventSources,
+        where: and(leased, isNull(eventSources.failingToldAt)) ?? sql`0`,
+        read: "before",
+      }
+    );
+    const [failed] = written;
+    counted = Array.isArray(failed) && failed.length > 0;
+  } else {
+    const written = await update;
+    counted = written.length > 0;
+  }
+  if (counted && began !== undefined && failures % failedLimit === 0) {
+    await abandonFailedListing(env, source, began).catch(
+      (abandonError: unknown) => {
+        log.error("events.sync_listing_kept", {
+          type: source.type,
+          ...errorFields(abandonError),
+        });
+      }
+    );
+  }
+  return counted;
+};
+
+/**
+ * Gives the failing sync sources of connection `connectionId` their next
+ * read now, their failures and that they were told forgotten, as someone
+ * signs in to it again (oauth.ts): the statement, for the batch that
+ * keeps the new sign-in, under its condition `signedIn`, whose
+ * `connection.reconnected` event records it. Their `poll_at` moves, so a
+ * read still out with the old sign-in no longer holds its lease
+ * (`failSyncRead`) and counts nothing against the new one. Sync sources
+ * that weren't failing are left as they are, their reads under way too,
+ * and every other source as any sign-in leaves it: its reads are held by
+ * their cursor (`failRead`), not a lease a sign-in could take back.
+ */
+export const signedInSources = (
+  db: DrizzleD1Database,
+  connectionId: string,
+  signedIn: SQL
+) => {
+  const now = new Date();
+  return db
+    .update(eventSources)
+    .set({
+      // Due now, but never the very time it had: a read whose lease ends
+      // now would still hold it.
+      pollAt: sql`CASE WHEN ${eventSources.pollAt} = ${now.getTime()} THEN ${now.getTime() - 1} ELSE ${now.getTime()} END`,
+      failures: 0,
+      failingToldAt: null,
+      quiet: 0,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        isSyncSql(),
+        or(gt(eventSources.failures, 0), isNotNull(eventSources.failingToldAt)),
+        sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${signedIn})`
+      )
+    );
 };
 
 /**
@@ -1736,35 +2095,41 @@ const refusedPage = async (
 };
 
 /**
- * Counts a sync source's failed read, while the read holds its lease
- * (`leased`), as any source's (`failRead`); and, once the source has
- * failed `failedLimit` times in a row, gives up the listing the read
- * began at (`began`, unknown when the read failed before it knew). The
- * next listing starts from the start, with a fresh cursor: that helps
- * when the failure is tied to the listing's cursor. A listing runs only
- * while the source has lost its place or has no changes to read on from,
- * and giving up changes neither, so the changes stay held back until a
- * listing finishes.
+ * When a sync's source whose page had nothing to tell is read next: once
+ * it `caughtUp` (committed, nothing more to read: no listing to go on
+ * with, finish or begin, no deletions it found left), after one more
+ * quiet poll, waiting longer (`quietWaitMs`) but never past when its
+ * daily relist may read (declared-syncs.ts `relistReadAt`), so the relist
+ * starts on time; at
+ * once while that is now, a relist under way or due, its quiet polls as
+ * they were, to go on from once it finished. Otherwise at once, its quiet
+ * polls ended.
  */
-const failSyncRead = async (
+const nextQuietPoll = async (
   env: Env,
   source: EventSource,
-  error: unknown,
-  leased: SQL,
-  began: ReadPosition | undefined
-): Promise<void> => {
-  const failures = await failRead(env, source, error, maxWaitMs, leased);
-  if (failures === undefined || began === undefined || failures < failedLimit) {
-    return;
+  caughtUp: boolean
+): Promise<{ pollAt: Date; quiet?: number }> => {
+  if (!caughtUp) {
+    return { pollAt: new Date(), quiet: 0 };
   }
-  await abandonFailedListing(env, source, began).catch(
-    (abandonError: unknown) => {
-      log.error("events.sync_listing_kept", {
-        type: source.type,
-        ...errorFields(abandonError),
-      });
-    }
-  );
+  // An index that can't say reads on at once: its next read asks it again.
+  const relistAt = await relistReadAt(env, source).catch((error: unknown) => {
+    log.error("events.sync_relist_unknown", {
+      type: source.type,
+      ...errorFields(error),
+    });
+    return 0;
+  });
+  const now = Date.now();
+  if (relistAt <= now) {
+    return { pollAt: new Date(now) };
+  }
+  const quiet = source.quiet + 1;
+  return {
+    pollAt: new Date(Math.min(now + quietWaitMs(quiet), relistAt)),
+    quiet,
+  };
 };
 
 /**
@@ -1787,9 +2152,13 @@ const failSyncRead = async (
  * because the source lost its place gives it back (`foundAgain`). A
  * failure is counted only while the read still holds its lease: one that
  * outlived it counts nothing. Once the source has failed `failedLimit`
- * times in a row, as the audit log then says, each failure counted gives
- * up the listing the read was reading (`failSyncRead`): the source waits
- * as it would, and lists from the start again.
+ * times in a row, that failure and each `failedLimit`th after it give up
+ * the listing the read was reading, and its `syncFailedLimit`th tells its
+ * owners once and has it read only daily (`failSyncRead`).
+ * A page with nothing to tell that caught up is one more quiet poll, its
+ * next waiting longer (`nextQuietPoll`).
+ * Where the read begins, the daily relist's turn included, is the
+ * index's (`syncPositionOf`), at this read's `now`.
  */
 const readSyncSource = async (
   env: Env,
@@ -1815,28 +2184,23 @@ const readSyncSource = async (
     .where(leased);
   let began: ReadPosition | undefined;
   try {
-    began = await syncPositionOf(env, source);
+    began = await syncPositionOf(env, source, now);
     const read = await readSyncPage(
       env,
       listened.sync,
       source,
       connection,
       budget,
-      now + readLeaseMs,
+      { readAt: now, leaseEnds: now + readLeaseMs },
       began
     );
     if ("restart" in read) {
       // The restart mark moves only once the failure is counted. A mark
       // that didn't move is the read's own trouble, not a failure to count
       // again: the next restart is answered the same (declared-syncs.ts).
-      const counted = await failRead(
-        env,
-        source,
-        read.restart,
-        maxWaitMs,
-        leased
-      );
-      if (counted !== undefined) {
+      if (
+        await failSyncRead(env, source, read.restart, leased, undefined, now)
+      ) {
         await read.mark?.().catch((error: unknown) => {
           log.error("events.sync_restart_unmarked", {
             type: source.type,
@@ -1880,12 +2244,26 @@ const readSyncSource = async (
         by: "read",
       });
     }
+    // A relist's page is no quiet poll: the changes are read next, on
+    // their turn, its quiet polls as they were. Any other is caught up only
+    // on a page that ends nothing and begins nothing: a finished listing
+    // may have left deletions to send, and its changes come next; a page
+    // that left a record out lists again.
+    const next =
+      read.stream === "relist"
+        ? { pollAt: new Date() }
+        : await nextQuietPoll(
+            env,
+            source,
+            outcome === "committed" && !read.hasMore && !read.relist
+          );
     await db
       .update(eventSources)
       .set({
-        pollAt: new Date(
-          Date.now() + (committed && !read.hasMore ? pollIntervalMs : 0)
-        ),
+        // Its stretch of failing ends only with the commit: a page that
+        // never committed, or whose commit failed, ended nothing.
+        ...(committed ? stretchKept(read) : {}),
+        ...next,
         ...(outcome === "finished" ? foundAgain(now) : {}),
       })
       .where(leased);
@@ -1896,7 +2274,7 @@ const readSyncSource = async (
       return null;
     }
     if (!(await waitedOutPause(env, source, error, leased))) {
-      await failSyncRead(env, source, error, leased, began);
+      await failSyncRead(env, source, error, leased, began, now);
     }
     return 0;
   }
@@ -2191,11 +2569,32 @@ const pollDue = async (
     const started = Date.now();
     try {
       if (listened === undefined || connection.status !== "active") {
+        // Only while it is as this sync found it, as `takeSource` takes
+        // it, and its connection still not active: a read under way, or a
+        // sign-in since, keeps its own time.
         // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
         await db
           .update(eventSources)
           .set({ pollAt: new Date(Date.now() + inactiveWaitMs) })
-          .where(eq(eventSources.id, source.id));
+          .where(
+            and(
+              eq(eventSources.id, source.id),
+              eq(eventSources.pollAt, source.pollAt),
+              listened === undefined
+                ? undefined
+                : notExists(
+                    db
+                      .select({ id: connections.id })
+                      .from(connections)
+                      .where(
+                        and(
+                          eq(connections.id, source.connectionId),
+                          eq(connections.status, "active")
+                        )
+                      )
+                  )
+            )
+          );
       } else if (
         listened.sync === undefined &&
         listened.primed &&
@@ -2697,7 +3096,7 @@ const settleEvents = async (
       try {
         for (const page of pages) {
           // oxlint-disable-next-line no-await-in-loop -- one page a source, as a rule
-          await discardPage(env, source, page);
+          await discardPage(env, source, page, { limit: failedLimit, now });
         }
       } catch (error) {
         log.error("events.sync_discard_failed", {
