@@ -176,6 +176,10 @@ msgid "{app} is connected again"
 msgstr "{app} vuelve a estar conectado"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} needs your company's client first. Enter its client ID and secret."
+msgstr "{app} necesita primero el cliente de tu empresa. Introduce su ID de cliente y su secreto."
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
 msgstr "{app} inicia sesión a través de una aplicación que tu empresa registra en {app}. Registra una con la URL de redirección de abajo e introduce su ID de cliente y su secreto: a partir de entonces, todos los que conecten {app} inician sesión a través de ella."
 
@@ -2925,6 +2929,7 @@ msgstr "Un administrador todavía puede eliminar un documento concreto."
 msgid "An admin connects this"
 msgstr "Lo conecta un administrador"
 
+#: src/connections/connect-dialog.tsx
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "Un administrador lo conecta para todos."
@@ -3114,6 +3119,10 @@ msgstr "Otra cuenta de {signIn}"
 #: src/error-words.ts
 msgid "Another admin changed their role at the same time. Check it, and try again."
 msgstr "Otro administrador cambió su rol al mismo tiempo. Revísalo y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
+msgstr "Otro administrador introdujo el cliente de este conector al mismo tiempo, así que el tuyo no se guardó. Vuelve a cargar la página para ver cómo está ahora."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -7083,6 +7092,19 @@ msgstr "Escribe un tipo de evento."
 #: src/settings/erasures.tsx
 msgid "Enter the address to let in again."
 msgstr "Escribe la dirección que vuelve a tener acceso."
+
+#: src/connections/app/words.ts
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client again"
+msgstr "Volver a introducir el cliente"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client for {app} again"
+msgstr "Volver a introducir el cliente de {app}"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again."
+msgstr "Introduce el ID de cliente y el secreto de la aplicación que tu empresa registró en {app}. Todos los que hayan iniciado sesión en {app} con el cliente actual tendrán que volver a iniciar sesión."
 
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
@@ -18976,6 +18998,10 @@ msgstr "El servicio ha cambiado su forma de comunicarse con Grasp, así que no s
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "El servicio no ha podido aceptar esto, así que no se ha hecho nada. Vuelve a intentarlo más tarde y contacta con el soporte de Grasp si sigue pasando."
+
+#: src/error-words.ts
+msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+msgstr "El servicio no aceptó la aplicación que tu empresa registró para él. Un administrador puede revisar esa aplicación en el servicio y volver a introducir su ID de cliente y su secreto en la página del conector."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."

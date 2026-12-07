@@ -18,7 +18,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { deploymentConfig } from "@grasp-os/shared/config";
 import {
   addConnectorSchema,
-  connectorClientSchema,
+  builtInClientSchema,
   blockConnectorToolSchema,
   catalogLogoPath,
   catalogSourceSchema,
@@ -260,7 +260,7 @@ const startRequestSchema = z.strictObject({
   scope: connectionScopeSchema,
   returnTo: z.string().default("/"),
   /** An admin's client for a built-in that needs one: connect checks both. */
-  client: connectorClientSchema.optional(),
+  client: builtInClientSchema.optional(),
 });
 type StartRequest = Parameters<ConnectionsApi["start"]>[0];
 

@@ -501,8 +501,9 @@ export const lastListedToolkits = async (
  * its server takes in a header, and for a sign-in, the host its sign-in
  * page is on. A built-in that signs in with a client each company
  * registers needs an admin's client while its row isn't for the server
- * it names (connector-providers.ts `prepareBuiltIn`). Its tools are listed only to a connection, so none are
- * counted here. None carries a description: the web words the built-ins
+ * it names, and has one entered once it is (connector-providers.ts
+ * `prepareBuiltIn`). Its tools are listed only to a connection, so none
+ * are counted here. None carries a description: the web words the built-ins
  * in each of its languages, by their ids.
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
@@ -553,8 +554,9 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       description: null,
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
-      ...(mcp.registration === "client" &&
-        !current && { clientNeeded: true as const }),
+      ...(mcp.registration === "client" && {
+        companyClient: current ? ("entered" as const) : ("needed" as const),
+      }),
       ...(signInHost === undefined ? {} : { signInHost }),
     };
   });

@@ -123,6 +123,8 @@ const areaCodes: [string, string][] = [
     "connection.server_refused": true,
     "connection.sign_in_unsupported": true,
     "connection.client_required": true,
+    "connection.client_changed": true,
+    "connection.client_refused": true,
     "connection.connector_exists": true,
     "connection.company_network_unavailable": true,
     "connection.connector_built_in": true,

@@ -282,9 +282,18 @@ export const connectorKeyHeaderSchema = z
   );
 
 /** The client a server's vendor issued for Grasp, as an admin enters it. */
-export const connectorClientSchema = z.strictObject({
+const connectorClientSchema = z.strictObject({
   id: z.string().min(1).max(512),
   secret: z.string().min(1).max(4096).optional(),
+});
+
+/**
+ * The client a company registered at a built-in's vendor, as an admin
+ * enters it: its ID and its secret, which such a client always has.
+ */
+export const builtInClientSchema = z.strictObject({
+  id: z.string().min(1).max(512),
+  secret: z.string().min(1).max(4096),
 });
 
 /**
@@ -559,12 +568,14 @@ export const startConnectionSchema = z.strictObject({
   sharedMailbox: z.boolean().optional(),
   /**
    * For a built-in that signs in with a client each company registers
-   * (`registration: "client"`), the one an admin entered, on its first
-   * connection in the deployment or once a release moved its server
-   * (`CatalogEntry.clientNeeded`): kept as the connector's state, its
-   * secret sealed. Only an admin gives one; any other start takes none.
+   * (`registration: "client"`), the one an admin entered: on its first
+   * connection in the deployment, once a release moved its server
+   * (`CatalogEntry.companyClient` "needed"), or in place of the one it
+   * holds, when everyone signed in through that one signs in again. Kept
+   * as the connector's state, its secret sealed. Only an admin gives one;
+   * any other start takes none.
    */
-  client: connectorClientSchema.optional(),
+  client: builtInClientSchema.optional(),
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
@@ -1131,11 +1142,11 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     scope: ConnectionScope;
     returnTo?: string;
     /**
-     * An admin's client for a built-in that needs one
-     * (`CatalogEntry.clientNeeded`): the ID its vendor issued the company,
-     * and its secret, if it has one.
+     * An admin's client for a built-in that signs in with the company's
+     * own (`CatalogEntry.companyClient`): the ID its vendor issued the
+     * company, and its secret.
      */
-    client?: { id: string; secret?: string };
+    client?: { id: string; secret: string };
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
@@ -1513,12 +1524,13 @@ export interface CatalogEntry {
 
   /**
    * For a built-in that signs in with a client each company registers at
-   * its vendor (`registration: "client"`), while the deployment has none
-   * for the server it names now: an admin enters it as they connect it
-   * (`ConnectionsApi.start`'s `client`), and nobody else can connect it
-   * before that.
+   * its vendor (`registration: "client"`): "needed" while the deployment
+   * has none for the server it names now, when an admin enters it as they
+   * connect it (`ConnectionsApi.start`'s `client`) and nobody else can
+   * connect it before that; "entered" once one is kept, which an admin can
+   * enter again in its place.
    */
-  clientNeeded?: true;
+  companyClient?: "needed" | "entered";
   /**
    * For a native one, or a connector whose server signs in with OAuth,
    * the host its sign-in page is on (its authorization endpoint's), shown
@@ -3423,6 +3435,16 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
+  /** Another admin entered a built-in's client at the same time: theirs stands. */
+  "connection.client_changed":
+    "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.",
+  /**
+   * A built-in's vendor turned down the client the company registered
+   * (`invalid_client`, `unauthorized_client`, or scopes the app it
+   * registered doesn't have): an admin enters it again.
+   */
+  "connection.client_refused":
+    "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
   "connection.connector_exists": "This server was already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",

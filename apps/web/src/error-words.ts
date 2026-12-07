@@ -351,6 +351,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.server_refused": msg`This address can't be added. Use a public web address that starts with https://, not an IP address.`,
   "connection.sign_in_unsupported": msg`Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.`,
   "connection.client_required": msg`That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.`,
+  "connection.client_changed": msg`Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.`,
+  "connection.client_refused": msg`The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.`,
   "connection.connector_exists": msg`This server was already added.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
   "connection.connector_built_in": msg`Grasp already has a connector for this server. Connect it from Connectors.`,

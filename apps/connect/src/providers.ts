@@ -93,8 +93,9 @@ export const bearer = (accessToken: string): Credential => ({
 
 /**
  * The row of a connector a provider was read from, as far as a release's
- * move changes it (connector-providers.ts `prepareBuiltIn`): a token or
- * key read with the provider is that server's only while the row still
+ * move or an admin's client entered again changes it
+ * (connector-providers.ts `prepareBuiltIn`): a token or key read with the
+ * provider is that server's, and its client's, only while the row still
  * holds this.
  */
 export interface ConnectorServer {
@@ -102,6 +103,7 @@ export interface ConnectorServer {
   url: string;
   auth: string;
   header: string | null;
+  clientId: string | null;
 }
 
 /** A provider people connect with the OAuth authorization code flow. */

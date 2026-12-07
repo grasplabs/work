@@ -176,6 +176,10 @@ msgid "{app} is connected again"
 msgstr "{app} is connected again"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} needs your company's client first. Enter its client ID and secret."
+msgstr "{app} needs your company's client first. Enter its client ID and secret."
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
 msgstr "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
 
@@ -2925,6 +2929,7 @@ msgstr "An admin can still delete a specific document."
 msgid "An admin connects this"
 msgstr "An admin connects this"
 
+#: src/connections/connect-dialog.tsx
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "An admin connects this for everyone."
@@ -3114,6 +3119,10 @@ msgstr "Another {signIn} account"
 #: src/error-words.ts
 msgid "Another admin changed their role at the same time. Check it, and try again."
 msgstr "Another admin changed their role at the same time. Check it, and try again."
+
+#: src/error-words.ts
+msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
+msgstr "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -7083,6 +7092,19 @@ msgstr "Enter an event type."
 #: src/settings/erasures.tsx
 msgid "Enter the address to let in again."
 msgstr "Enter the address to let in again."
+
+#: src/connections/app/words.ts
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client again"
+msgstr "Enter the client again"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client for {app} again"
+msgstr "Enter the client for {app} again"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again."
+msgstr "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again."
 
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
@@ -18976,6 +18998,10 @@ msgstr "The service changed how it talks to Grasp, so nothing was done. Try agai
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
+
+#: src/error-words.ts
+msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+msgstr "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."

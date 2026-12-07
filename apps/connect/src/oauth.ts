@@ -84,7 +84,11 @@ import {
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
-import { exchangeCode, maxAccountField } from "./oauth-client.ts";
+import {
+  exchangeCode,
+  maxAccountField,
+  OAuthResponseError,
+} from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
@@ -1383,6 +1387,30 @@ const replaceEarlierDirectories = async (
   }
 };
 
+/** The OAuth errors of a client its provider doesn't know or allow (`signInRefusal`). */
+const clientRefusals = new Set([
+  "invalid_client",
+  "unauthorized_client",
+  "invalid_scope",
+]);
+
+/**
+ * What the provider's OAuth `error` turns a sign-in down as: one a
+ * built-in's vendor gives for the client the company registered (RFC 6749
+ * §4.1.2.1, §5.2: a client it doesn't know or allow, or scopes the app it
+ * registered lacks) says an admin enters it again; any other, that it
+ * didn't finish.
+ */
+const signInRefusal = (
+  providerId: string,
+  error: string | undefined
+): "connection.client_refused" | "connection.provider_refused" =>
+  builtIn(providerId)?.mcp.registration === "client" &&
+  error !== undefined &&
+  clientRefusals.has(error)
+    ? "connection.client_refused"
+    : "connection.provider_refused";
+
 /** Finishes `flow`, taken, as `finishConnection` says. */
 const finishFlow = async (
   env: Env,
@@ -1433,8 +1461,9 @@ const finishFlow = async (
     throw roleErrors.create("role.forbidden");
   }
   if (code === undefined || error !== undefined) {
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+    const refused = signInRefusal(flow.provider, error);
+    await refuse(refused, { outcome: "failed" });
+    throw connectionErrors.create(refused);
   }
   const setUp = await ready(env, flow.provider);
   // A move of its connector's sign-in since the flow was taken deletes it
@@ -1478,8 +1507,14 @@ const finishFlow = async (
       provider: provider.id,
       ...errorFields(exchangeError),
     });
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+    const refused = signInRefusal(
+      provider.id,
+      exchangeError instanceof OAuthResponseError
+        ? exchangeError.oauthError
+        : undefined
+    );
+    await refuse(refused, { outcome: "failed" });
+    throw connectionErrors.create(refused);
   }
 
   // A directory's connections before: one this flow makes new replaces

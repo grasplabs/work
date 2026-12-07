@@ -7,7 +7,7 @@ import type {
   McpManifest,
 } from "@grasp-os/runtime/connector";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { AuditActor } from "@grasp-os/shared/audit";
+import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   connectErrors,
   connectionErrors,
@@ -16,14 +16,13 @@ import {
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, inArray, isNull, like, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventIf } from "./audit.ts";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
-import { connectionEvent } from "./connection-audit.ts";
 import {
   connectionTokens,
   connectionToolChoices,
@@ -157,22 +156,24 @@ export const connectorRow = async (
         .get()
     : undefined;
 
-/** What a release's move of `row` changes (`ConnectorServer`). */
+/** What a move of `row`, or its client entered again, changes (`ConnectorServer`). */
 const serverOf = (row: ConnectorRow): ConnectorServer => ({
   id: row.id,
   url: row.url,
   auth: row.auth,
   header: row.header,
+  clientId: row.clientId,
 });
 
-/** Whether connector row `row` holds `server`: no move came between. */
+/** Whether connector row `row` holds `server`: no move or new client came between. */
 export const sameServer = (
   row: ConnectorRow | undefined,
   server: ConnectorServer
 ): boolean =>
   row?.url === server.url &&
   row.auth === server.auth &&
-  row.header === server.header;
+  row.header === server.header &&
+  row.clientId === server.clientId;
 
 /**
  * Whether the connector's row still holds `server`: what was read with a
@@ -185,9 +186,13 @@ export const stillServes = async (
 ): Promise<boolean> =>
   server === undefined || sameServer(await connectorRow(db, server.id), server);
 
+/** Connector row `server` as it was read, as SQL: none moved or replaced since. */
+const asIs = (server: ConnectorServer): SQL =>
+  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.clientId} IS ${server.clientId}`;
+
 /** That the connector's row still holds `server`, as SQL, for a write. */
 export const serverStands = (server: ConnectorServer): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header})`;
+  sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${asIs(server)})`;
 
 /** A row's server at `url`, and the key its unique index takes (db/schema.ts). */
 export const serverColumns = (url: string) => ({
@@ -209,10 +214,13 @@ export const isDuplicate = (error: unknown): boolean =>
 export const secretContext = (id: string, issuer: string | null): string =>
   `connector:${id}\n${issuer ?? ""}`;
 
-/** A client an admin entered: the ID its vendor issued, and its secret. */
+/**
+ * A client an admin entered: the ID its vendor issued, and its secret,
+ * which a built-in's always has (shared connect.ts `builtInClientSchema`).
+ */
 export interface EnteredClient {
   id: string;
-  secret?: string | undefined;
+  secret: string;
 }
 
 /**
@@ -226,7 +234,7 @@ export const signInRow = async (
   id: string,
   server: URL,
   origin: string,
-  entered?: EnteredClient
+  entered?: { id: string; secret?: string | undefined }
 ) => {
   const signIn = await discoverSignIn(server);
   const client = await clientFor(signIn, origin, entered);
@@ -293,6 +301,17 @@ const builtInTaking = (
   return found;
 };
 
+/** Whether `row` holds the server `mcp` names, signed in to as it says. */
+const holdsServer = (row: ConnectorRow, mcp: McpManifest): boolean => {
+  const { registration } = mcp;
+  const header = typeof registration === "object" ? registration.header : null;
+  return (
+    row.url === mcp.url &&
+    row.auth === (header === null ? "oauth" : "header") &&
+    row.header === header
+  );
+};
+
 /**
  * The sign-in a built-in's row is made or moved with: a key's header, or
  * the server's sign-in learned there, with the client `entered`, or else
@@ -326,17 +345,36 @@ const builtInState = async (
   );
 };
 
+type BuiltInState = Awaited<ReturnType<typeof builtInState>>;
+
+/**
+ * The event of an admin's client entered for built-in `name`: its
+ * connector the target, the client's ID in its detail, never its secret.
+ */
+const clientEntered = (
+  { person, client }: EnteredBy,
+  { name, mcp }: BuiltIn
+): AuditEntry => ({
+  actor: actorOf(person),
+  action: "connector.client_entered",
+  target: { type: "connector", id: name },
+  detail: { connector: name, host: new URL(mcp.url).host, clientId: client.id },
+});
+
 /**
  * Writes a built-in's first row, with its sign-in `state`, unless another
  * connection's came first: with an admin's client `entered`, its event in
- * the same transaction, recorded only with the row it makes.
+ * the same transaction, recorded only with the row it makes. An entered
+ * client another admin's beat to it throws `connection.client_changed`:
+ * theirs stands, and this one is said not to.
  */
 const firstRow = async (
   env: Env,
-  { name, mcp }: BuiltIn,
-  state: Awaited<ReturnType<typeof builtInState>>,
+  found: BuiltIn,
+  state: BuiltInState,
   entered: EnteredBy | undefined
 ): Promise<void> => {
+  const { name, mcp } = found;
   const insert = drizzle(env.DB)
     .insert(connectors)
     .values({
@@ -359,27 +397,150 @@ const firstRow = async (
     }
     return;
   }
-  await recordEventIf(
+  const recorded = await recordEventIf(
     env,
-    connectionEvent(entered.person, "connector.client_entered", undefined, {
-      connector: name,
-      host: new URL(mcp.url).host,
-    }),
+    clientEntered(entered, found),
     {
       from: oneRow,
       where: sql`NOT EXISTS (SELECT 1 FROM ${connectors} WHERE ${connectors.id} = ${name})`,
     },
     [insert]
   );
+  if (!recorded) {
+    throw connectionErrors.create("connection.client_changed");
+  }
 };
 
-/** Who moves a built-in: the release, or the admin who entered its client. */
-const moverOf = (
+/**
+ * The event of moving built-in `found`'s row from `row`: the release's,
+ * or, with a client `entered`, the admin's, who entered it for the server
+ * it moves to; or, where the row holds that server already, the admin's
+ * client entered in place of the one it holds.
+ */
+const moveEvent = (
+  found: BuiltIn,
+  row: ConnectorRow,
   entered: EnteredBy | undefined
-): { actor: AuditActor; detail: Record<string, boolean> } =>
-  entered === undefined
-    ? { actor: { type: "system" }, detail: {} }
-    : { actor: actorOf(entered.person), detail: { clientEntered: true } };
+): AuditEntry => {
+  const { name, mcp } = found;
+  if (entered !== undefined && holdsServer(row, mcp)) {
+    return clientEntered(entered, found);
+  }
+  return {
+    actor: entered === undefined ? { type: "system" } : actorOf(entered.person),
+    action: "connector.moved",
+    target: { type: "connector", id: name },
+    detail: {
+      connector: name,
+      from: row.url,
+      url: mcp.url,
+      ...(entered !== undefined && { clientId: entered.client.id }),
+    },
+  };
+};
+
+/**
+ * Moves built-in `id`'s row from `row`, as it was read, to sign-in
+ * `state` at `url`, with `event`, its connections with it: whether it
+ * moved. Each write holds only while the row is as read, client
+ * included, so a move or client made at once by another connection
+ * stands, and a connection made after it keeps its tokens.
+ *
+ * Its connections were made with the sign-in it moves from, so they move
+ * with it in one write: each still active must be connected again, and
+ * every token kept for any of them goes, owed revokes' copies included,
+ * so none ever reaches the new server, its issuer or another client. Their
+ * grants at the old issuer are left as they are. Its sign-ins under way go
+ * too: one that comes back finds no flow, and one already exchanging its
+ * code keeps nothing (oauth.ts `flowStands`).
+ */
+const moveRow = async (
+  env: Env,
+  id: string,
+  url: string,
+  row: ConnectorRow,
+  state: BuiltInState,
+  event: AuditEntry
+): Promise<boolean> => {
+  const db = drizzle(env.DB);
+  // Its secret as read too, sealed anew each time it is entered: of two
+  // admins entering one client ID at once, one secret stands.
+  const asFound = sql`${asIs(serverOf(row))} AND ${connectors.clientSecret} IS ${row.clientSecret}`;
+  const unmoved = exists(db.select().from(connectors).where(asFound));
+  const ofIt = and(
+    eq(connections.serverKind, "connector"),
+    eq(connections.server, id)
+  );
+  const itsConnections = db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(ofIt);
+  const active = and(ofIt, eq(connections.status, "active"));
+  const tokensOfIt = inArray(connectionTokens.connectionId, itsConnections);
+  const owedOfIt = inArray(tokenRevocations.connectionId, itsConnections);
+  const heldOfIt = inArray(pendingActions.connectionId, itsConnections);
+  const choicesOfIt = inArray(
+    connectionToolChoices.connectionId,
+    itsConnections
+  );
+  // Its tokens and owed revokes were the old sign-in's: none goes to the
+  // new one. Nor does its connections' kept tool list, read there, nor
+  // any action held on its connections, whose saved
+  // input was meant for the old server: each is dropped with its key
+  // spent as a disconnect's drop spends it (held-deletions.ts), so it is
+  // never confirmed there once its person signs in again. An owed revoke
+  // ends given up, the grant it held still live at the old server, for
+  // the company's admins to revoke there by hand (revocations-by-hand.ts).
+  // The event comes first in the move's transaction, its counts over the
+  // rows the move then changes.
+  return await recordEventIf(
+    env,
+    event,
+    {
+      from: connectors,
+      where: asFound,
+      counted: {
+        needsReauth: sql`SELECT count(*) FROM ${connections} WHERE ${active}`,
+        tokensDropped: sql`SELECT count(*) FROM ${connectionTokens} WHERE ${tokensOfIt}`,
+        revokesGivenUp: sql`SELECT count(*) FROM ${tokenRevocations} WHERE ${owedOfIt}`,
+        heldDropped: sql`SELECT count(*) FROM ${pendingActions} WHERE ${heldOfIt}`,
+        choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
+      },
+    },
+    [
+      db.delete(oauthFlows).where(and(eq(oauthFlows.provider, id), unmoved)),
+      ...heldDeletions(env, sql`${and(heldOfIt, unmoved)}`, "connector.moved"),
+      giveUpOwed(db, sql`${and(owedOfIt, unmoved)}`, "moved"),
+      db.delete(tokenRevocations).where(and(owedOfIt, unmoved)),
+      db.delete(connectionTokens).where(and(tokensOfIt, unmoved)),
+      db
+        .delete(connectionTools)
+        .where(
+          and(inArray(connectionTools.connectionId, itsConnections), unmoved)
+        ),
+      // What each tool may do was chosen for the tools of the server it
+      // moved from: chosen again for those of the server it moves to.
+      db.delete(connectionToolChoices).where(and(choicesOfIt, unmoved)),
+      db
+        .update(connections)
+        .set({
+          toolListReadAt: null,
+          toolListFreshUntil: null,
+          toolListProtocolVersion: null,
+          toolListTriedAt: null,
+        })
+        .where(and(ofIt, unmoved)),
+      db
+        .update(connections)
+        .set({ status: "needs_reauth", updatedAt: new Date() })
+        .where(and(active, unmoved)),
+      db
+        .update(connectors)
+        .set({ ...serverColumns(url), ...state })
+        .where(asFound),
+    ]
+  );
+};
 
 /**
  * Makes or moves the row of built-in `id` before someone connects it, so
@@ -392,23 +553,17 @@ const moverOf = (
  * (`registration: "client"`) is registered nowhere: its row is made or
  * moved only with the client an admin `entered`, its secret sealed, and
  * the event says who; without one, it throws `connection.client_required`.
- * A client entered where the row holds the server already is not used:
- * the one kept stands, as another admin's entered at once would.
+ * A client entered where the row holds the server already takes the
+ * place of the one it holds, as a move does (`moveRow`): everyone signed
+ * in through the one it replaces signs in again. One entered as another
+ * admin's made or replaced the row throws `connection.client_changed`.
  *
- * Its connections were made with the sign-in it moves from, so they move
- * with it in one write: each still active must be connected again, and
- * every token kept for any of them goes, owed revokes' copies included,
- * so none ever reaches the new server or its issuer. Their grants at the
- * old issuer are left as they are. Its sign-ins under way go too: one
- * that comes back finds no flow, and one already exchanging its code
- * keeps nothing (oauth.ts `flowStands`).
- *
- * Two first connections at once may each register, but one row is
- * written, or moved from the URL it was made for, and both use it: the
- * other's client is never used. Throws `connection.connector_exists` when
- * a connector made from a URL holds the server, and
- * `connection.provider_unavailable` for a sign-in at the server without
- * an origin to return to.
+ * Two first connections at once of one connect registers may each
+ * register, but one row is written, or moved from the URL it was made
+ * for, and both use it: the other's client is never used. Throws
+ * `connection.connector_exists` when a connector made from a URL holds
+ * the server, and `connection.provider_unavailable` for a sign-in at the
+ * server without an origin to return to.
  */
 export const prepareBuiltIn = async (
   env: Env,
@@ -420,128 +575,37 @@ export const prepareBuiltIn = async (
   if (found === undefined) {
     return;
   }
-  const { mcp } = found;
-  const { registration } = mcp;
-  const header = typeof registration === "object" ? registration.header : null;
   const row = await connectorRow(env.DB, id);
   if (
     row !== undefined &&
-    row.url === mcp.url &&
-    row.auth === (header === null ? "oauth" : "header") &&
-    row.header === header
+    holdsServer(row, found.mcp) &&
+    entered === undefined
   ) {
     return;
   }
   const state = await builtInState(env, found, origin, entered);
-  const db = drizzle(env.DB);
-  const prepared = {
-    connector: id,
-    ...(state.registration === null
-      ? {}
-      : { registration: state.registration }),
-  };
   try {
     if (row === undefined) {
       await firstRow(env, found, state, entered);
       return;
     }
-    // A row found is moved only from the state it was found in, and its
-    // connections with it: a move made at once by another connection
-    // stands, and a connection made after that move keeps its tokens.
-    const asFound = and(
-      eq(connectors.id, id),
-      eq(connectors.url, row.url),
-      eq(connectors.auth, row.auth),
-      row.header === null
-        ? isNull(connectors.header)
-        : eq(connectors.header, row.header)
-    );
-    const unmoved = exists(db.select().from(connectors).where(asFound));
-    const ofIt = and(
-      eq(connections.serverKind, "connector"),
-      eq(connections.server, id)
-    );
-    const itsConnections = db
-      .select({ id: connections.id })
-      .from(connections)
-      .where(ofIt);
-    const active = and(ofIt, eq(connections.status, "active"));
-    const tokensOfIt = inArray(connectionTokens.connectionId, itsConnections);
-    const owedOfIt = inArray(tokenRevocations.connectionId, itsConnections);
-    const heldOfIt = inArray(pendingActions.connectionId, itsConnections);
-    const choicesOfIt = inArray(
-      connectionToolChoices.connectionId,
-      itsConnections
-    );
-    // Its tokens and owed revokes were the old server's: none goes to the
-    // new one. Nor does its connections' kept tool list, read there, nor
-    // any action held on its connections, whose saved
-    // input was meant for the old server: each is dropped with its key
-    // spent as a disconnect's drop spends it (held-deletions.ts), so it is
-    // never confirmed there once its person signs in again. An owed revoke
-    // ends given up, the grant it held still live at the old server, for
-    // the company's admins to revoke there by hand (revocations-by-hand.ts).
-    // The event comes first in the move's transaction, its counts over the
-    // rows the move then changes.
-    const mover = moverOf(entered);
-    const moved = await recordEventIf(
+    const moved = await moveRow(
       env,
-      {
-        actor: mover.actor,
-        action: "connector.moved",
-        target: { type: "connector", id },
-        detail: { connector: id, from: row.url, url: mcp.url, ...mover.detail },
-      },
-      {
-        from: connectors,
-        where: sql`${asFound}`,
-        counted: {
-          needsReauth: sql`SELECT count(*) FROM ${connections} WHERE ${active}`,
-          tokensDropped: sql`SELECT count(*) FROM ${connectionTokens} WHERE ${tokensOfIt}`,
-          revokesGivenUp: sql`SELECT count(*) FROM ${tokenRevocations} WHERE ${owedOfIt}`,
-          heldDropped: sql`SELECT count(*) FROM ${pendingActions} WHERE ${heldOfIt}`,
-          choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
-        },
-      },
-      [
-        db.delete(oauthFlows).where(and(eq(oauthFlows.provider, id), unmoved)),
-        ...heldDeletions(
-          env,
-          sql`${and(heldOfIt, unmoved)}`,
-          "connector.moved"
-        ),
-        giveUpOwed(db, sql`${and(owedOfIt, unmoved)}`, "moved"),
-        db.delete(tokenRevocations).where(and(owedOfIt, unmoved)),
-        db.delete(connectionTokens).where(and(tokensOfIt, unmoved)),
-        db
-          .delete(connectionTools)
-          .where(
-            and(inArray(connectionTools.connectionId, itsConnections), unmoved)
-          ),
-        // What each tool may do was chosen for the tools of the server it
-        // moved from: chosen again for those of the server it moves to.
-        db.delete(connectionToolChoices).where(and(choicesOfIt, unmoved)),
-        db
-          .update(connections)
-          .set({
-            toolListReadAt: null,
-            toolListFreshUntil: null,
-            toolListProtocolVersion: null,
-            toolListTriedAt: null,
-          })
-          .where(and(ofIt, unmoved)),
-        db
-          .update(connections)
-          .set({ status: "needs_reauth", updatedAt: new Date() })
-          .where(and(active, unmoved)),
-        db
-          .update(connectors)
-          .set({ ...serverColumns(mcp.url), ...state })
-          .where(asFound),
-      ]
+      id,
+      found.mcp.url,
+      row,
+      state,
+      moveEvent(found, row, entered)
     );
     if (moved) {
-      log.info("connect.built_in_prepared", prepared);
+      log.info("connect.built_in_prepared", {
+        connector: id,
+        ...(state.registration !== null && {
+          registration: state.registration,
+        }),
+      });
+    } else if (entered !== undefined) {
+      throw connectionErrors.create("connection.client_changed");
     }
   } catch (error) {
     if (isDuplicate(error)) {

@@ -483,6 +483,12 @@ const buildServed = async (source: string): Promise<void> => {
   );
 };
 
+/** Whether `result` was refused for `reason`: true, or how it settled. */
+const refusedWith = (result: PromiseSettledResult<void>, reason: string) =>
+  result.status === "rejected" && result.reason instanceof Error
+    ? result.reason.message.includes(reason)
+    : result.status;
+
 describe(
   "connect's build, of a release connector serving an MCP server",
   { timeout: 60_000 },
@@ -521,20 +527,20 @@ describe(
             )
           ),
         ]);
-      const refusedWith = (result: PromiseSettledResult<void>) =>
-        result.status === "rejected" && result.reason instanceof Error
-          ? result.reason.message.includes(urlOnly)
-          : result.status;
       expect({
         dcr: dcr.status,
         client: client.status,
-        secretWritten: secretWritten.status,
-        idNamed: refusedWith(idNamed),
-        inside: refusedWith(inside),
+        // The manifest has nowhere to keep one.
+        secretWritten: refusedWith(
+          secretWritten,
+          'Unrecognized keys: "clientId", "clientSecret"'
+        ),
+        idNamed: refusedWith(idNamed, urlOnly),
+        inside: refusedWith(inside, urlOnly),
       }).toStrictEqual({
         dcr: "fulfilled",
         client: "fulfilled",
-        secretWritten: "rejected",
+        secretWritten: true,
         idNamed: true,
         inside: true,
       });

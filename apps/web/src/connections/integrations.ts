@@ -56,11 +56,12 @@ export interface Integration {
    */
   companyNetwork?: string;
   /**
-   * Set while it needs the client the company registered at its vendor
-   * (`CatalogEntry.clientNeeded`): only an admin connects it then,
-   * entering that client.
+   * For a built-in that signs in with the client the company registered
+   * at its vendor (`CatalogEntry.companyClient`): "needed" while it has
+   * none, when only an admin connects it, entering that client; "entered"
+   * once it has one, which an admin can enter again in its place.
    */
-  clientNeeded?: true;
+  companyClient?: "needed" | "entered";
   /**
    * For a native app that signs in with a login, its fields by name and
    * the one that names the account (`CatalogEntry.login`): only admins
@@ -148,7 +149,9 @@ export const integrationsOf = (
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),
-    ...(entry.clientNeeded === true && { clientNeeded: true }),
+    ...(entry.companyClient === undefined
+      ? {}
+      : { companyClient: entry.companyClient }),
     ...(entry.login === undefined ? {} : { login: entry.login }),
     listed: true,
     connections: of(entry.source, entry.id),
