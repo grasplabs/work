@@ -109,6 +109,17 @@ interface Mark {
   alpha: number;
 }
 
+/** The control's box, `GAP` out from it, and its corner there. */
+const around = (markBox: Box, markRadius: number) => {
+  const box = {
+    x: markBox.x - GAP,
+    y: markBox.y - GAP,
+    w: markBox.w + 2 * GAP,
+    h: markBox.h + 2 * GAP,
+  };
+  return { box, radius: Math.min(markRadius + GAP, box.w / 2, box.h / 2) };
+};
+
 export interface Light {
   /** Where the outline goes: a control, or nowhere (it fades). */
   aim: (target: Element | null) => void;
@@ -158,17 +169,6 @@ export const startLight = (
 
   /** When it was last aimed: each blink counts from there, so a new outline starts bright. */
   let aimedAt = performance.now();
-
-  /** The control's box, `GAP` out from it, and its corner there. */
-  const around = (markBox: Box, markRadius: number) => {
-    const box = {
-      x: markBox.x - GAP,
-      y: markBox.y - GAP,
-      w: markBox.w + 2 * GAP,
-      h: markBox.h + 2 * GAP,
-    };
-    return { box, radius: Math.min(markRadius + GAP, box.w / 2, box.h / 2) };
-  };
 
   /** The window dimmed, with the controls lit kept bright, each as far as it shows. */
   const paintDim = (marks: readonly Mark[]): void => {
