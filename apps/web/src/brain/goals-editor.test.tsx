@@ -200,9 +200,9 @@ const fill = async (label: string, value: string): Promise<void> => {
     (each) => each.textContent.trim() === label
   );
   const field = document.querySelector(`[id="${named?.htmlFor ?? ""}"]`);
-  if (
-    !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
-  ) {
+  if (!(
+    field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+  )) {
     throw new TypeError(`No ${label} field`);
   }
   await act(async () => {

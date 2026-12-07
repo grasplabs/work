@@ -51,12 +51,9 @@ const declaredFunctionsOf = (source: string): ReadonlyMap<string, Declared> => {
     // deep for where the call runs; no memory for an instance) declares
     // nothing now, kept for no later read: a seal refuses what that
     // hides (`undeclaredFunctions`).
-    if (
-      !(
-        error instanceof SyntaxError ||
-        error instanceof WebAssembly.RuntimeError
-      )
-    ) {
+    if (!(
+      error instanceof SyntaxError || error instanceof WebAssembly.RuntimeError
+    )) {
       return new Map();
     }
     declared = new Map();

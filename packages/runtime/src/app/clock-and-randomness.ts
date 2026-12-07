@@ -380,6 +380,9 @@ const isRequest = (value: unknown): boolean => passes(requestMethod, value, []);
 
 /** `args[index]`, where given: never looked up on `Array.prototype`. */
 const argumentAt = (args: readonly unknown[], index: number): unknown =>
+  // Read by index, never by `at`: this module calls no prototype method
+  // once App code has loaded (its header), and App code can replace `at`.
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- see above
   args.length > index ? args[index] : undefined;
 
 /**
