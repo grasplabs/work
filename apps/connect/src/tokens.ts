@@ -1,5 +1,9 @@
 import { maxRetryAfterSeconds } from "@grasp-os/runtime/connector";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import {
+  clientConnectorIdSchema,
+  connectErrors,
+  connectionErrors,
+} from "@grasp-os/shared/connect";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -9,9 +13,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { recordEventIf } from "./audit.ts";
+import type { NativeConnector } from "./bundled-connectors.ts";
 import { outbound } from "./company-network.ts";
 import { pastAddressesAfter } from "./connections.ts";
 import {
+  clientProviderOf,
   providerConfigFor,
   serverStands,
   stillServes,
@@ -49,6 +55,7 @@ import type {
   LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
+  ProviderConfig,
 } from "./providers.ts";
 import { minSessionMs } from "./session-login.ts";
 import { resealBatchSize, VaultError, vaultFor } from "./vault.ts";
@@ -843,8 +850,38 @@ export const requireUnpaused = async (
   refuseIfPaused(row?.pausedUntil);
 };
 
-/** An active connection, its provider, its tokens' row and the vault. */
-const activeConnection = async (env: Env, connectionId: string) => {
+/**
+ * The provider of `connection`: for a client connector's connection that a
+ * call of `connector` makes, as the version the call runs declares it, and
+ * only if that version is its own connector's, so its key never goes in a
+ * header or to a host of another version's than the code the call runs; any
+ * other as `providerConfigFor` finds it.
+ */
+const providerOf = async (
+  env: Env,
+  { provider }: Pick<typeof connections.$inferSelect, "provider">,
+  connector: NativeConnector | undefined
+): Promise<ProviderConfig | undefined> => {
+  if (
+    connector === undefined ||
+    !clientConnectorIdSchema.safeParse(provider).success
+  ) {
+    return await providerConfigFor(env, provider);
+  }
+  return connector.manifest.provider === provider
+    ? clientProviderOf(provider, connector.manifest)
+    : undefined;
+};
+
+/**
+ * An active connection, its provider (`providerOf`, for a call of
+ * `connector`), its tokens' row and the vault.
+ */
+const activeConnection = async (
+  env: Env,
+  connectionId: string,
+  connector?: NativeConnector
+) => {
   const connection = await drizzle(env.DB)
     .select()
     .from(connections)
@@ -853,7 +890,7 @@ const activeConnection = async (env: Env, connectionId: string) => {
   const provider =
     connection === undefined
       ? undefined
-      : await providerConfigFor(env, connection.provider);
+      : await providerOf(env, connection, connector);
   const row = await readRow(env.DB, connectionId);
   // A release may move a connector's server as its credential is read:
   // its provider and its tokens are of one server, or neither is used.
@@ -1313,11 +1350,14 @@ export const accessTokenFor = async (
  * which its egress fills them with; and, for a connection reached through
  * the company network, the address sealed with its key, which its
  * requests go to. Only for connect's own requests and its egress handler,
- * for that call.
+ * for that call, which runs `connector` where it names one: a client
+ * connector's credential is then the one the version it runs declares
+ * (`providerOf`), never one another version approved since declares.
  */
 export const connectorCredentialFor = async (
   env: Env,
-  connectionId: string
+  connectionId: string,
+  connector?: NativeConnector
 ): Promise<{
   credential: Credential & { secret: string };
   connectionHosts: Record<string, string>;
@@ -1325,7 +1365,7 @@ export const connectorCredentialFor = async (
   /** A session login's: which session the credential is (`sessionAfterRefusal`). */
   session?: number;
 }> => {
-  const active = await activeConnection(env, connectionId);
+  const active = await activeConnection(env, connectionId, connector);
   const { provider, row, vault } = active;
   const tokens = await openTokens(vault, row);
   const connectionHosts = tokens.hosts ?? {};

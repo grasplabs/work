@@ -239,7 +239,9 @@ const isolateServer = async (
       hosts: connector.manifest.hosts,
       credentialHosts: connector.manifest.credentialHosts,
       ...egress,
-      ...(await connectorCredentialFor(env, connection.id)),
+      // The credential the version this call runs declares: a client
+      // connector's live version may change as the call is made.
+      ...(await connectorCredentialFor(env, connection.id, connector)),
     },
     maxBytes,
     timeoutMs

@@ -1,6 +1,6 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import builtProbe from "#test-client-probe-connector";
 
@@ -30,6 +30,9 @@ import type { Connection, Extra } from "./tool-calls.ts";
 // - code that reaches a host it doesn't declare: the contract's;
 // - an approved version's code swapped under its approval: refused, as
 //   its hash isn't the one approved;
+// - a newer version approved as a call is made: the call runs wholly as
+//   the version it read, its key in that version's header and to its
+//   hosts;
 // - a version that reads another connection's data: each call carries
 //   its own connection's key (the contract's), and a connection runs only
 //   its own connector's code;
@@ -69,6 +72,67 @@ const probeCode = (id: string, title = "Acme probe"): string =>
     .replace(JSON.stringify(clientConnectorPlaceholders.title), () =>
       JSON.stringify(title)
     );
+
+/** The prefix the probe connector sends its key with. */
+const keyPrefix = JSON.stringify("Bearer ");
+
+/**
+ * The probe connector's code for connector `id`, titled `title`, sending
+ * its key with `prefix` in place of `Bearer `: another sign-in.
+ */
+const withPrefix = (id: string, title: string, prefix: string): string => {
+  const code = probeCode(id, title);
+  if (code.split(keyPrefix).length !== 2) {
+    throw new Error("Expected the key's prefix in the code once");
+  }
+  return code.replace(keyPrefix, () => JSON.stringify(prefix));
+};
+
+/** Connector `id`'s live version, or null. */
+const liveOf = async (id: string): Promise<string | null> => {
+  const row = await env.DB.prepare(
+    "SELECT live_version FROM client_connectors WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ live_version: string | null }>();
+  return row?.live_version ?? null;
+};
+
+/**
+ * Has `meanwhile` run right after connect's first read of a client
+ * connector's live version from now on has its answer, before connect
+ * goes on: as an admin's approval landing as a call is made.
+ */
+const afterFirstLookup = (meanwhile: () => Promise<unknown>): void => {
+  const prepare = env.DB.prepare.bind(env.DB);
+  let taken = false;
+  /** The statement, each of its reads followed by `meanwhile`. */
+  const followed = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "bind") {
+          return (...values: unknown[]) => followed(target.bind(...values));
+        }
+        return async (...values: unknown[]): Promise<unknown> => {
+          const result: unknown = await Reflect.apply(value, target, values);
+          await meanwhile();
+          return result;
+        };
+      },
+    });
+  vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+    const statement = prepare(query);
+    if (taken || !/from "client_connectors" inner join/u.test(query)) {
+      return statement;
+    }
+    taken = true;
+    return followed(statement);
+  });
+};
 
 /** Connector `id`'s revision, as a page loaded now would show it. */
 const revisionOf = async (id: string): Promise<number> => {
@@ -236,6 +300,43 @@ describe("a client's connector", { timeout: 60_000 }, () => {
           authorization: `Bearer ${secret}`,
         },
       ],
+    });
+  });
+
+  it("runs a call wholly as the version it began with when a newer one is approved as it is made, its key in that version's header", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection, secret } = await connectTo(id);
+    // A newer version that sends the key with another prefix.
+    const second = await hosted.proposeConnectorVersion({
+      person: someone("builder"),
+      id,
+      code: withPrefix(id, "Acme probe, again", "Token "),
+      compiler: "test",
+    });
+    const revision = await revisionOf(id);
+    await choose(connection.id, "items.list", "read");
+    afterFirstLookup(async () => {
+      await hosted.approveConnectorVersion({
+        person: someone("admin"),
+        id,
+        number: second.number,
+        codeSha256: second.codeSha256,
+        revision,
+      });
+    });
+
+    const listed = await outcome(list(connection));
+
+    expect({
+      listed,
+      sent: api.sent.map(({ headers }) => headers.authorization),
+      liveNow: await liveOf(id),
+    }).toStrictEqual({
+      listed: "ok",
+      // The first version's prefix, as its code ran.
+      sent: [`Bearer ${secret}`],
+      liveNow: second.id,
     });
   });
 

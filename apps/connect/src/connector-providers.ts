@@ -591,6 +591,24 @@ const providerOf = async (
 };
 
 /**
+ * Client connector `id`'s provider as `manifest`, one of its versions',
+ * declares its sign-in: how it is signed in to, and in which header its
+ * key goes. None for a version without one, which v1 never keeps.
+ */
+export const clientProviderOf = (
+  id: string,
+  manifest: ConnectorManifest
+): ProviderConfig | undefined =>
+  manifest.signIn === undefined
+    ? undefined
+    : appProvider({
+        provider: id,
+        server: id,
+        signIn: manifest.signIn,
+        hosts: manifest.hosts,
+      });
+
+/**
  * The provider `id` names: a suite, an admin connection's, an app of this
  * release (`providerFor`), a client's connector by the sign-in its live
  * version declares (`connectorFor`), or a connector made from a URL.
@@ -608,14 +626,7 @@ export const providerConfigFor = async (
   // none, as for an app a release no longer has.
   if (clientConnectorIdSchema.safeParse(id).success) {
     const live = await connectorFor(env, id);
-    return live?.manifest.signIn === undefined
-      ? undefined
-      : appProvider({
-          provider: id,
-          server: id,
-          signIn: live.manifest.signIn,
-          hosts: live.manifest.hosts,
-        });
+    return live === undefined ? undefined : clientProviderOf(id, live.manifest);
   }
   const [row, manifest] = await Promise.all([
     connectorRow(env.DB, id),
