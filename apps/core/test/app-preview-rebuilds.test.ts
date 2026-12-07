@@ -8,6 +8,7 @@ import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import {
+  answer,
   approvedFor,
   chartPackage,
   deskCharting,
@@ -50,41 +51,97 @@ import { signedInApi } from "./sign-in.ts";
 mockIdpWith(idp);
 
 /**
- * Holds the preview's next pass once it read the draft: where it looks
- * whether its kept frame still stands (R2's `head` of a frame), before it
- * builds, until `release`. And counts the reads of the gate's verdict of
- * a revision, a check's last step before it asks for the build. In every
- * isolate of the test's runtime, the preview object's included.
+ * Holds the preview's next pass until `release`: once it read the draft,
+ * where it looks whether its kept frame still stands (R2's `head` of a
+ * frame), before it builds; or, `at: "start"`, at its first read, of the
+ * App's approved packages (D1). Released with `fail`, that look fails, as
+ * R2 or D1 out of reach for a moment. And counts the reads of the gate's
+ * verdict of a revision, a check's last step before it asks for the
+ * build. In every isolate of the test's runtime, the preview object's
+ * included.
  */
-const holdAfterRead = () => {
-  const { FILES: files } = env;
-  const state = { armed: true, reached: false, released: false };
-  env.FILES = new Proxy(files, {
-    get: (target, property): unknown => {
-      const value: unknown = Reflect.get(target, property);
-      if (property !== "head" || typeof value !== "function") {
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-      return async (key: string): Promise<unknown> => {
-        if (state.armed && key.startsWith("page-frames/")) {
-          state.armed = false;
-          state.reached = true;
-          while (!state.released) {
-            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
-            await scheduler.wait(5);
-          }
+const holdPass = ({ at = "read" }: { at?: "read" | "start" } = {}) => {
+  const { FILES: files, DB: db } = env;
+  const state = { armed: true, reached: false, released: false, fail: false };
+  /** Waits while the pass is held, at most once; fails as asked once let go. */
+  const held = async (): Promise<void> => {
+    if (!state.armed) {
+      return;
+    }
+    state.armed = false;
+    state.reached = true;
+    while (!state.released) {
+      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+      await scheduler.wait(5);
+    }
+    if (state.fail) {
+      throw new Error("Out of reach for a moment");
+    }
+  };
+  if (at === "read") {
+    env.FILES = new Proxy(files, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (property !== "head" || typeof value !== "function") {
+          return typeof value === "function" ? value.bind(target) : value;
         }
-        const head: unknown = await Reflect.apply(value, target, [key]);
-        return head;
-      };
-    },
-  });
+        return async (key: string): Promise<unknown> => {
+          if (key.startsWith("page-frames/")) {
+            await held();
+          }
+          const head: unknown = await Reflect.apply(value, target, [key]);
+          return head;
+        };
+      },
+    });
+  } else {
+    /** `statement`, its runs held while the pass is (`held`). */
+    const heldStatement = (statement: object): object =>
+      new Proxy(statement, {
+        get: (target, property): unknown => {
+          const value: unknown = Reflect.get(target, property);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (property === "bind") {
+            return (...args: unknown[]): object => {
+              const bound: unknown = Reflect.apply(value, target, args);
+              return typeof bound === "object" && bound !== null
+                ? heldStatement(bound)
+                : target;
+            };
+          }
+          return async (...args: unknown[]): Promise<unknown> => {
+            await held();
+            const ran: unknown = await Reflect.apply(value, target, args);
+            return ran;
+          };
+        },
+      });
+    env.DB = new Proxy(db, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (property !== "prepare" || typeof value !== "function") {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (query: string): unknown => {
+          const statement: unknown = Reflect.apply(value, target, [query]);
+          return query.includes("dependency_requests") &&
+            typeof statement === "object" &&
+            statement !== null
+            ? heldStatement(statement)
+            : statement;
+        };
+      },
+    });
+  }
   // A check reads the gate's verdict of its revision, then asks for the
   // build (`#buildOf`) in the same moment when it finds none.
   const verdicts = vi.spyOn(GateStore.prototype, "verdict");
   onTestFinished(() => {
     state.released = true;
     env.FILES = files;
+    env.DB = db;
     verdicts.mockRestore();
   });
   return {
@@ -92,7 +149,8 @@ const holdAfterRead = () => {
     /** How often the gate's verdict of `revision` was read. */
     verdictsOf: (revision: number) =>
       verdicts.mock.calls.filter(([read]) => read === revision).length,
-    release: () => {
+    release: ({ fail = false }: { fail?: boolean } = {}) => {
+      state.fail = fail;
       state.released = true;
     },
   };
@@ -482,80 +540,143 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     expect(pushed.revision).toBe(stopped);
   });
 
-  it("answers a write's check that comes after its pass read the draft, before it builds, from that pass: a build stopped at a limit is built again its few times, once", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await notesApp(builder);
-    const following = await followBuilds(builder, app);
-    const logged = vi.spyOn(console, "info");
-    onTestFinished(() => {
-      logged.mockRestore();
-    });
-    // Whatever opening the App started is done: the next pass is the write's.
-    await previewOf(app).prepare();
-    const held = holdAfterRead();
-    const { pushed, builds, checked } = await withPageCompilesStopped(
-      async () => {
-        const stopped = await writeDraftNow(builder, app, {
-          "src/routes/index.tsx": deskSaying("Stopped"),
-        });
-        // The pass read the draft, and stands before its build.
-        await vi.waitFor(() => {
-          expect(held.reached()).toBeTruthy();
-        });
-        const read = held.verdictsOf(stopped);
-        const checking = previewOf(app).checked(stopped);
-        // A check read the gate's verdict of that revision, found none,
-        // and asked for its build while the pass stood before it.
-        await vi.waitFor(() => {
-          expect(held.verdictsOf(stopped)).toBeGreaterThan(read);
-        });
-        held.release();
-        const told = await following.at(stopped);
-        const answered = await checking;
-        return {
-          pushed: told,
-          checked: answered.revision === stopped,
-          builds: linesOf(logged, {
-            event: "preview.prepare",
-            outcome: "unchecked",
-            appId: app,
-          }),
-        };
-      }
-    );
-    await following.release();
+  it.each(["start", "read"] as const)(
+    "answers a write's check that comes while its pass stands before its build (held at %s) from that pass: a build stopped at a limit is built again its few times, once",
+    async (at) => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      const following = await followBuilds(builder, app);
+      const logged = vi.spyOn(console, "info");
+      onTestFinished(() => {
+        logged.mockRestore();
+      });
+      // Whatever opening the App started is done: the next pass is the write's.
+      await previewOf(app).prepare();
+      const held = holdPass({ at });
+      const { pushed, builds, checked } = await withPageCompilesStopped(
+        async () => {
+          const stopped = await writeDraftWhileHeld(builder, app, {
+            "src/routes/index.tsx": deskSaying("Stopped"),
+          });
+          await vi.waitFor(() => {
+            expect(held.reached()).toBeTruthy();
+          });
+          const read = held.verdictsOf(stopped);
+          const checking = previewOf(app).checked(stopped);
+          // A check read the gate's verdict of that revision, found none,
+          // and asked for its build while the pass stood before it.
+          await vi.waitFor(() => {
+            expect(held.verdictsOf(stopped)).toBeGreaterThan(read);
+          });
+          held.release();
+          const told = await following.at(stopped);
+          const answered = await checking;
+          return {
+            pushed: told,
+            checked: answered.revision === stopped,
+            builds: linesOf(logged, {
+              event: "preview.prepare",
+              outcome: "unchecked",
+              appId: app,
+            }),
+          };
+        }
+      );
+      await following.release();
 
-    expect({ pushed: failedWith(pushed), checked, builds }).toStrictEqual({
-      pushed: "page.build_slow",
-      // Answered by the build of the pass that read its revision.
-      checked: true,
-      // That pass's build, and three more: no second round.
-      builds: 4,
-    });
-  });
+      expect({ pushed: failedWith(pushed), checked, builds }).toStrictEqual({
+        pushed: "page.build_slow",
+        // Answered by the build of the pass that stood for its revision.
+        checked: true,
+        // That pass's build, and three more: no second round.
+        builds: 4,
+      });
+    }
+  );
 
   it("builds a write that lands while a pass stands between its read of the draft and its build, once that pass ended", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     await previewOf(app).prepare();
-    const held = holdAfterRead();
-    await writeDraftNow(builder, app, {
+    const held = holdPass();
+    await writeDraftWhileHeld(builder, app, {
       "src/routes/index.tsx": deskSaying("First"),
     });
     await vi.waitFor(() => {
       expect(held.reached()).toBeTruthy();
     });
     // Written while that pass, of the first, waits before its build.
-    const second = await writeDraftNow(builder, app, {
+    const second = await writeDraftWhileHeld(builder, app, {
       "src/routes/index.tsx": deskSaying("Second"),
     });
     held.release();
     const answered = await previewOf(app).checked(second);
+    await previewOf(app).prepare();
 
     expect({
       revision: answered.revision,
       outcome: answered.outcome,
     }).toStrictEqual({ revision: second, outcome: "passed" });
+  });
+
+  it("answers a check whose pass failed before its build, R2 out of reach for a moment, from the next pass", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await previewOf(app).prepare();
+    const held = holdPass();
+    const written = await writeDraftWhileHeld(builder, app, {
+      "src/routes/index.tsx": deskSaying("Written"),
+    });
+    await vi.waitFor(() => {
+      expect(held.reached()).toBeTruthy();
+    });
+    const read = held.verdictsOf(written);
+    const checking = answer(previewOf(app).checked(written));
+    await vi.waitFor(() => {
+      expect(held.verdictsOf(written)).toBeGreaterThan(read);
+    });
+    // Its look at the kept frame fails: the pass ends with no build.
+    held.release({ fail: true });
+    const answered = await checking;
+    await previewOf(app).prepare();
+
+    expect(answered).toMatchObject({ revision: written, outcome: "passed" });
+  });
+
+  it("answers a check whose pass found what it read changed under it (the App's packages approved), from the next pass", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const built = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Built"),
+    });
+    const held = holdPass();
+    const dropped = vi.spyOn(GateStore.prototype, "dropVerdicts");
+    onTestFinished(() => {
+      dropped.mockRestore();
+    });
+    // A pass of the draft as it is, built: it read its verdict, and stands
+    // before it finds the build kept.
+    const passing = previewOf(app).prepare();
+    await vi.waitFor(() => {
+      expect(held.reached()).toBeTruthy();
+    });
+    // The App's packages approved meanwhile: what it read no longer holds.
+    const approving = answer(previewOf(app).packagesApproved("0".repeat(64)));
+    await vi.waitFor(() => {
+      expect(dropped).toHaveBeenCalledWith();
+    });
+    const read = held.verdictsOf(built);
+    const checking = answer(previewOf(app).checked(built));
+    await vi.waitFor(() => {
+      expect(held.verdictsOf(built)).toBeGreaterThan(read);
+    });
+    held.release();
+    const answered = await checking;
+    await passing;
+    await approving;
+    await previewOf(app).prepare();
+
+    expect(answered).toMatchObject({ revision: built, outcome: "passed" });
   });
 
   it("tells the page a build keeps stopping at a limit only once it was built again a few times, each after a longer pause", async () => {
