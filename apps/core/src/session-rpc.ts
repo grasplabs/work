@@ -207,7 +207,7 @@ export const sessionAreas = (
     workflowResources: once(ended, async () => {
       const { WorkflowResourcesRpc } =
         await import("./workflow-resources-rpc.ts");
-      return new WorkflowResourcesRpc(env, check);
+      return new WorkflowResourcesRpc(env, check, closed);
     }),
     decisions: once(ended, async () => {
       const { DecisionsRpc } = await import("./decisions/rpc.ts");

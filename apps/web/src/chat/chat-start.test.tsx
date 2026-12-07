@@ -40,6 +40,7 @@ import type { Repeat } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
+import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { chooseLook } from "./backdrop-look.ts";
@@ -129,6 +130,7 @@ const shown = async (
     sends = [],
     creates = [],
     taking = Promise.resolve(true),
+    otherBuildLive = false,
   }: {
     from?: Opportunity;
     /** What core says the models are, once it does. */
@@ -143,6 +145,11 @@ const shown = async (
     creates?: (Error | undefined)[];
     /** When core takes a question sent: at once by default. */
     taking?: Promise<boolean>;
+    /**
+     * Whether core said another build of Grasp than the page's is live,
+     * which the page's next navigation loads anew for (newer-build.ts).
+     */
+    otherBuildLive?: boolean;
   } = {}
 ) => {
   const asked: string[] = [];
@@ -292,6 +299,19 @@ const shown = async (
     history: createMemoryHistory(),
     context: { core },
   });
+  // Where the browser was sent to load a page anew, as Grasp's own router
+  // does it (app-routes.tsx).
+  const loadedAnew: string[] = [];
+  if (otherBuildLive) {
+    runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
+    liveBuild("index-Dk4m2Xq7.js");
+    loadAnewOnNavigation(router.history);
+    for (const way of ["assign", "replace"] as const) {
+      vi.spyOn(window.location, way).mockImplementation((href) => {
+        loadedAnew.push(String(href));
+      });
+    }
+  }
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -323,6 +343,7 @@ const shown = async (
     askedWith,
     attached,
     named,
+    loadedAnew,
     keys,
     reach,
     kept,
@@ -462,8 +483,13 @@ describe("Chat's page from Make something", () => {
     root = undefined;
     document.body.replaceChildren();
     localStorage.clear();
+    sessionStorage.clear();
     forgetActiveChats();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    // A page off the development server: none of its navigations loads
+    // anew, whatever is live.
+    runsEntry("https://grasp.example/src/main.tsx");
   });
 
   it("offers an App's blueprints, each filling the box with a sentence naming it, and makes nothing", async () => {
@@ -847,6 +873,59 @@ describe("Chat's page from Make something", () => {
     }).toStrictEqual({
       page: true,
       box: "What waits on me today?",
+      notes: [
+        "Could not send. Your message is kept.",
+        "Grasp can't be reached right now. Try again in a moment.",
+      ],
+      calls: [],
+    });
+  });
+
+  it("keeps a question and its files that failed before any call went, on a page another build of Grasp is live for: its chat opens in place, the question back in its box", async () => {
+    const { keys, path, goOffline, loadedAnew } = await shown(
+      undefined,
+      undefined,
+      { otherBuildLive: true }
+    );
+    const picker =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+    await act(async () => {
+      if (picker !== null) {
+        Object.defineProperty(picker, "files", {
+          configurable: true,
+          value: [
+            new File(["# Plan\n\nShip it."], "plan.md", {
+              type: "text/markdown",
+            }),
+          ],
+        });
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      typeInPrompt(box(), "What does the plan say?");
+      await Promise.resolve();
+    });
+    goOffline();
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      loadedAnew,
+      page: path().startsWith("/chats/"),
+      box: box().textContent,
+      files: cards(),
+      notes: notes(),
+      calls: keys,
+    }).toStrictEqual({
+      loadedAnew: [],
+      page: true,
+      box: "What does the plan say?",
+      files: ["Remove plan.md"],
       notes: [
         "Could not send. Your message is kept.",
         "Grasp can't be reached right now. Try again in a moment.",

@@ -102,6 +102,25 @@ const observabilityOf = async (
   );
 };
 
+/** `INTERVIEW_LINK_OPEN` as a placed client's core and connect were last uploaded with, in `stage`'s namespace. */
+const linkOpenOf = async (
+  { account, clientId }: { account: AccountState; clientId: string },
+  stage: Stage
+): Promise<unknown[]> => {
+  const { core, connect } = await scriptsOf(clientId);
+  return [core, connect].map((script) =>
+    z
+      .array(z.object({ name: z.string() }).loose())
+      .parse(
+        account.namespaces
+          .get(clientsNamespace(stage))
+          ?.get(script)
+          ?.versions.at(-1)?.metadata.bindings ?? []
+      )
+      .find(({ name }) => name === "INTERVIEW_LINK_OPEN")
+  );
+};
+
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
 
@@ -1520,6 +1539,40 @@ describe("provisioning a placed client", () => {
     }).toStrictEqual({
       production: [inProduction, inProduction],
       staging: [inStaging, inStaging],
+    });
+  });
+
+  it("opens interview links by their secret alone on a staging client's core only, never its connect nor a production client, and never unless given", async () => {
+    const manifest = await importRelease();
+    const production = await setUp(manifest);
+    const staging = await setUp(manifest, clientsNamespace("staging"));
+    const stagingUnset = await setUp(manifest, clientsNamespace("staging"));
+    const opening = { ...unbound, interviewLinkOpen: true };
+    const inStaging = {
+      ...unbound.router,
+      namespace: clientsNamespace("staging"),
+    };
+    await expect(failing(production.held, opening)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    await expect(
+      failing(staging.held, { ...opening, router: inStaging })
+    ).resolves.toMatchObject({ code: "probe_unqualified" });
+    await expect(
+      failing(stagingUnset.held, { ...unbound, router: inStaging })
+    ).resolves.toMatchObject({ code: "probe_unqualified" });
+
+    expect({
+      staging: await linkOpenOf(staging, "staging"),
+      production: await linkOpenOf(production, "production"),
+      stagingUnset: await linkOpenOf(stagingUnset, "staging"),
+    }).toStrictEqual({
+      staging: [
+        { type: "json", name: "INTERVIEW_LINK_OPEN", json: "true" },
+        undefined,
+      ],
+      production: [undefined, undefined],
+      stagingUnset: [undefined, undefined],
     });
   });
 

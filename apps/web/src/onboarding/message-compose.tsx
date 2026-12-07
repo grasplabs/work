@@ -19,16 +19,25 @@ import { between, frames, isStill } from "./pixel-cursor.tsx";
 // caret carries his name on a pixel flag hanging from it, as a collaborator's does in a
 // shared document (its stepped corners the documents step's visitors'
 // labels', pixel-cursor.stylex.ts), and the words stream in a word at a
-// time, each fading in, pausing at a comma and longer between paragraphs;
-// then the flag folds away. The field holds the whole message all along, so it is read,
-// copied and sent whole while he writes; a press, a key or focus in it
-// and he is done at once, the words theirs to change. Not again once
-// written or changed, and never under reduced motion.
+// time, each there the moment the caret passes it (only its blur settles),
+// so the caret always stands right after what is seen; pausing at a comma
+// and longer between paragraphs; then the flag folds away. The field holds
+// the whole message all along, so it is read, copied and sent whole while
+// he writes; a press, a key or focus in it and he is done at once, the
+// words theirs to change. The page's language changed under him before
+// anyone touched it, he starts over in the new one. Not again once written
+// or changed, and never under reduced motion. A long message scrolls in its
+// window, which follows his caret, so the copy button under it stays on a
+// laptop's screen.
+
+/** Grasp's own motion: quick, and settling softly. */
+const settle = { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
 
 const styles = stylex.create({
   window: {
     display: "grid",
-    // His flag lies over the whole window, and nothing outside it.
+    // His flag lies over the window's other parts, and nothing outside it; within the message, which
+    // scrolls, it stays inside the message's own edges.
     isolation: "isolate",
     backgroundColor: colors.card,
     borderWidth: 1,
@@ -88,9 +97,17 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
   },
   // The message: the field and a copy of its words under it, in one cell, so the field is as tall as its words.
+  // Never taller than leaves the window's foot above the step's own on a laptop (1280 × 800): a long
+  // message scrolls inside it.
   body: {
     position: "relative",
     display: "grid",
+    maxHeight: "max(14rem, calc(100svh - 32rem))",
+    overflowY: "auto",
+    // Only down: his flag, on one line, reaching past the end edge at a line's end scrolls nothing sideways.
+    overflowX: "hidden",
+    overscrollBehavior: "contain",
+    scrollbarWidth: "thin",
   },
   words: {
     gridArea: "1 / 1",
@@ -169,6 +186,7 @@ let written = false;
 /** What his writing moves, found by their names. */
 interface Parts {
   typed: HTMLElement;
+  caret: HTMLElement;
   rest: HTMLElement;
   bubble: HTMLElement;
 }
@@ -176,16 +194,30 @@ interface Parts {
 const partsIn = (body: HTMLElement): Parts | null => {
   const find = (name: string) => body.querySelector(`[data-part=${name}]`);
   const typed = find("typed");
+  const caret = find("caret");
   const rest = find("rest");
   const bubble = find("bubble");
   if (
     !(typed instanceof HTMLElement) ||
+    !(caret instanceof HTMLElement) ||
     !(rest instanceof HTMLElement) ||
     !(bubble instanceof HTMLElement)
   ) {
     return null;
   }
-  return { typed, rest, bubble };
+  return { typed, caret, rest, bubble };
+};
+
+/** Scrolls the message's window, when it scrolls, so his caret and the flag under it stay in sight. */
+const follow = (body: HTMLElement, caret: HTMLElement, bubble: HTMLElement) => {
+  const below =
+    caret.offsetTop +
+    caret.offsetHeight +
+    bubble.offsetHeight -
+    body.clientHeight;
+  if (below > body.scrollTop) {
+    body.scrollTop = below;
+  }
 };
 
 /** The message in the pieces it streams in: each word with the spaces or lines before it, so the caret stands right after the word. */
@@ -223,44 +255,40 @@ const write = async (
   if (parts === null) {
     return;
   }
-  const { typed, rest, bubble } = parts;
+  const { typed, caret, rest, bubble } = parts;
   const pieces = piecesOf(text);
   typed.textContent = "";
   rest.textContent = text;
+  body.scrollTop = 0;
   bubble.animate(
     [
       { opacity: 0, transform: "scale(0.5)" },
       { opacity: 1, transform: "scale(1)" },
     ],
-    {
-      duration: 240,
-      easing: "cubic-bezier(0.2, 0.9, 0.3, 1.25)",
-      fill: "forwards",
-    }
+    { ...settle, fill: "forwards" }
   );
   await frames(between(350, 450), signal, () => {
     // The flag opens before the first word.
   });
-  // The words, one at a time, each fading in.
+  // The words, one at a time: each seen at once, so the caret after it stands right against it (a
+  // word fading in from nothing left the caret out in the blank ahead of it); only its blur settles.
   const times = timesOf(pieces);
   const total = times.at(-1) ?? 0;
   let count = 0;
   await frames(total, signal, (t) => {
     const next = times.filter((time) => time <= t * total).length;
+    if (count === next) {
+      return;
+    }
     while (count < next) {
       const word = document.createElement("span");
       word.textContent = pieces[count] ?? "";
       typed.append(word);
-      word.animate(
-        [
-          { opacity: 0, filter: "blur(2px)" },
-          { opacity: 1, filter: "blur(0)" },
-        ],
-        { duration: 260, easing: "ease-out" }
-      );
+      word.animate([{ filter: "blur(1.5px)" }, { filter: "blur(0)" }], settle);
       count += 1;
-      rest.textContent = pieces.slice(count).join("");
     }
+    rest.textContent = pieces.slice(count).join("");
+    follow(body, caret, bubble);
   });
   await frames(between(500, 650), signal, () => {
     // A last look at the words before the flag folds.
@@ -271,7 +299,7 @@ const write = async (
       { opacity: 1, transform: "scale(1)" },
       { opacity: 0, transform: "scale(0.6)" },
     ],
-    { duration: 220, easing: "ease-in", fill: "forwards" }
+    { ...settle, fill: "forwards" }
   ).finished;
 };
 
@@ -321,7 +349,13 @@ export const MessageCompose = ({
   );
   const body = useRef<HTMLDivElement>(null);
   const stopper = useRef<AbortController | null>(null);
-  const text = useRef(value);
+  // What he writes: the message as it was when he began. Changed under him while nobody touched it
+  // (the page's language switched), he stops and writes the new one from its start, never finishing
+  // in the language left.
+  const [draft, setDraft] = useState(value);
+  if (writing && !changed && value !== draft) {
+    setDraft(value);
+  }
   useEffect(() => {
     const element = body.current;
     if (!writing || element === null) {
@@ -330,14 +364,14 @@ export const MessageCompose = ({
       };
     }
     written = true;
-    const stopping = writeThen(element, text.current, () => {
+    const stopping = writeThen(element, draft, () => {
       setWriting(false);
     });
     stopper.current = stopping;
     return () => {
       stopping.abort(gone);
     };
-  }, [writing]);
+  }, [writing, draft]);
   const stop = () => {
     stopper.current?.abort();
   };

@@ -18,7 +18,7 @@ import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
   catalogBindingKinds,
   uncheckedProblemCode,
@@ -193,7 +193,7 @@ export class WorkflowBuildApi extends RunApi {
    * says. The chat lists it as its work before the write lands
    * (chat-work.ts).
    */
-  readonly #writer = async (subject: Subject): Promise<ChatWriter> => {
+  readonly #writer = async (subject: ChatSubject): Promise<ChatWriter> => {
     const { workspaceId, chatId, personId, runId } = this.scope;
     const run = await conversation(this.env, { workspaceId, chatId }).codeRunOf(
       personId,
@@ -210,9 +210,9 @@ export class WorkflowBuildApi extends RunApi {
    * followers are sent so. The write landed whether or not that tells.
    */
   async #written<T>(
-    edit: (writer: (subject: Subject) => Promise<ChatWriter>) => Promise<T>
+    edit: (writer: (subject: ChatSubject) => Promise<ChatWriter>) => Promise<T>
   ): Promise<T> {
-    let wrote: Subject | undefined;
+    let wrote: ChatSubject | undefined;
     const result = await edit(async (subject) => {
       wrote = subject;
       return await this.#writer(subject);

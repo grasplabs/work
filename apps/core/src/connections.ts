@@ -492,6 +492,28 @@ export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
 };
 
 /**
+ * Which catalog entries `role`'s catalog lists (`listedTo`): every one to
+ * an admin, who chooses what is offered; to anyone else, those an admin
+ * hasn't hidden. With the keys of those hidden (`hidden`), for an admin's
+ * view of what is offered. The one rule for whatever names an entry to a
+ * person: the catalog, an entry's tools, a workflow step's app.
+ */
+export const catalogListing = async (
+  env: Env,
+  role: string
+): Promise<{
+  hidden: ReadonlySet<string>;
+  listedTo: (source: CatalogSource, id: string) => boolean;
+}> => {
+  const hidden = await hiddenEntries(env);
+  return {
+    hidden,
+    listedTo: (source, id) =>
+      isAdmin(role) || !hidden.has(entryKey(source, id)),
+  };
+};
+
+/**
  * The catalog's entries, each with whether an admin hid it: what isn't
  * hidden is what can be connected here, as everyone but an admin sees the
  * catalog.
@@ -1185,20 +1207,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   async catalog(): Promise<OfferedCatalog> {
     return await withPerson(this.#check, async ({ role }) => {
-      const [catalog, hidden] = await Promise.all([
+      const [catalog, { hidden, listedTo }] = await Promise.all([
         this.#env.CONNECT.catalog(),
-        hiddenEntries(this.#env),
+        catalogListing(this.#env, role),
       ]);
-      const entries = catalog.entries.map((entry) => ({
-        ...entry,
-        offered: !hidden.has(entryKey(entry.source, entry.id)),
-      }));
       return {
         ...catalog,
         // Admins choose what is offered, so they see what isn't.
-        entries: isAdmin(role)
-          ? entries
-          : entries.filter(({ offered }) => offered),
+        entries: catalog.entries
+          .filter(({ source, id }) => listedTo(source, id))
+          .map((entry) => ({
+            ...entry,
+            offered: !hidden.has(entryKey(entry.source, entry.id)),
+          })),
       };
     });
   }
@@ -1590,12 +1611,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // A hidden entry isn't in anyone's catalog but an admin's, so to
     // everyone else it has no tools either: as for an entry there isn't.
     const entry = catalogSourceSchema.safeParse(source);
-    if (
-      !isAdmin(role) &&
-      entry.success &&
-      typeof id === "string" &&
-      (await isHidden(this.#env, entry.data, id))
-    ) {
+    const { listedTo } = await catalogListing(this.#env, role);
+    if (entry.success && typeof id === "string" && !listedTo(entry.data, id)) {
       throw connectErrors.create("connect.catalog_entry_not_found");
     }
     return await this.#env.CONNECT.catalogTools({

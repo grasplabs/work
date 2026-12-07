@@ -1,23 +1,29 @@
+import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Badge } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isTransient } from "../core.ts";
+import { ErrorText } from "../error-text.tsx";
 import { codeText, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { Code } from "./code.tsx";
+import { followRunReads } from "./run-reads.ts";
+import type { RunWatch } from "./run-reads.ts";
 import { runStatusLabels, runToneOf } from "./run-status.ts";
 import type { AnyRunStatus } from "./run-status.ts";
 
@@ -26,11 +32,8 @@ import type { AnyRunStatus } from "./run-status.ts";
 // values it started without, what it returned or why it failed as far as
 // the reader may see it (only the person it acted for and the
 // organization's admins see that: it can hold what the run read for
-// them), who started it, and the run read again until it ends, with the
-// stop its builders may give it.
-
-/** How often a run still going is read again. */
-const followMs = 1500;
+// them), who started it, and the run read again each time it changed
+// (run-reads.ts), with the stop its builders may give it.
 
 const styles = stylex.create({
   // What stands in a section's card, in its rows' inset.
@@ -41,10 +44,44 @@ const styles = stylex.create({
     paddingInline: space.sidePanelPadding,
     minWidth: 0,
   },
+  // Why a read failed, with the press that reads again under it.
+  readFailed: {
+    display: "grid",
+    justifyItems: "start",
+    rowGap: space["2"],
+  },
 });
 
 /** Whether `run` has ended: nothing about it changes after. */
 const ended = (run: WorkflowResourceRun): boolean => run.endedAt !== null;
+
+/**
+ * Why the run's last read failed, and, where reading again may help, a
+ * press that reads it again, as a chat that didn't load is tried again:
+ * what shows is what was read before, and this says so. Nothing when the
+ * last read came back.
+ */
+export const RunReadFailed = ({
+  failure,
+  retry,
+}: {
+  failure: string | undefined;
+  /** Reads again: none where reading again can't help. */
+  retry?: () => void;
+}) => {
+  const { t } = useLingui();
+  return failure === undefined ? null : (
+    <div {...stylex.props(styles.readFailed)}>
+      <ErrorText>{failure}</ErrorText>
+      {retry === undefined ? null : (
+        <Button onClick={retry} size="sm" variant="outline">
+          <Icon icon={RefreshCwIcon} />
+          {t`Try again`}
+        </Button>
+      )}
+    </div>
+  );
+};
 
 /** A run's status, in words, as a Badge. */
 export const RunStatusBadge = ({ status }: { status: AnyRunStatus }) => {
@@ -133,59 +170,120 @@ export const RunResultView = ({
   );
 };
 
+/** A run's steps as its page shows them. */
+interface ShownSteps {
+  trace?: WorkflowRunTrace;
+  /** Why its steps' last read failed. */
+  failure?: string;
+  /** Whether that failure may pass, so reading again may help. */
+  passing?: boolean;
+}
+
 /**
- * Run `opened`, read again until it ends; whether the reader builds the
- * workflow, and so may stop it; and the stop.
+ * Run `opened`, read again each time it changed until it ended; whether
+ * the reader builds the workflow, and so may stop it; and the stop. While
+ * the page shows its steps (`steps`) to a builder, what it did step by
+ * step (`trace`) is read as they open and after each read of the run, as
+ * a read of its own, one at a time: a steps read that fails never fails
+ * the run's, and says why in their place (`stepsFailure`). A failure that
+ * may pass keeps what was read before, with `retrySteps`; one that won't
+ * (a refusal) shows alone, what was read before gone with it.
  */
 export const useFollowedRun = (
   workflow: string,
-  opened: WorkflowResourceRun
+  opened: WorkflowResourceRun,
+  { steps = false }: { steps?: boolean } = {}
 ) => {
   const core = useCore();
   const [run, setRun] = useState(opened);
   const [failure, setFailure] = useState<string>();
+  const [shownSteps, setShownSteps] = useState<ShownSteps>({});
+  const retry = useRef<() => void>(() => {
+    // Nothing read yet.
+  });
+  const readSteps = useRef<() => void>(() => {
+    // Not shown.
+  });
 
+  // Only its builders may stop a run, or read its steps: the reader's
+  // role, as core says it.
+  const [builder, setBuilder] = useState(false);
+  const withSteps = steps && builder;
   useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = async (): Promise<void> => {
-      try {
-        const read = await core.withSession(
-          async (session) =>
-            await session.workflowResources.run(workflow, opened.id),
-          undefined,
-          { repeatable: true }
-        );
+    // Closed, or not theirs to see: nothing is read.
+    let stopped = !withSteps;
+    // One read at a time; what asks while one is on its way reads once
+    // more after it, as `followRunReads` reads the run.
+    let reading = false;
+    let again = false;
+    const readNow = (): void => {
+      if (stopped) {
+        return;
+      }
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      again = false;
+      void (async () => {
+        let next: ShownSteps;
+        try {
+          next = {
+            trace: await core.withSession(
+              async (session) =>
+                await session.workflowResources.runTrace(workflow, opened.id),
+              undefined,
+              { repeatable: true }
+            ),
+          };
+        } catch (error) {
+          next = { failure: failureText(error), passing: isTransient(error) };
+        }
+        reading = false;
         if (stopped) {
           return;
         }
-        setRun(read);
-        setFailure(undefined);
-        if (!ended(read)) {
-          timer = setTimeout(() => {
-            void follow();
-          }, followMs);
+        setShownSteps((last) =>
+          next.passing === true ? { ...next, trace: last.trace } : next
+        );
+        if (again) {
+          readNow();
         }
-      } catch (error) {
-        if (!stopped) {
-          setFailure(failureText(error));
-          if (isTransient(error)) {
-            timer = setTimeout(() => {
-              void follow();
-            }, followMs);
-          }
-        }
-      }
+      })();
     };
-    void follow();
+    readSteps.current = readNow;
+    readNow();
     return () => {
+      // Closed: a read on its way shows nothing.
       stopped = true;
-      clearTimeout(timer);
+      readSteps.current = () => {
+        // Not shown.
+      };
     };
+  }, [core, opened.id, workflow, withSteps]);
+
+  useEffect(() => {
+    const watch: RunWatch = async (session, onTold) =>
+      await session.workflowResources.watchRun(workflow, opened.id, onTold);
+    const following = followRunReads(
+      core,
+      () => new Map([[opened.id, watch]]),
+      async (session) =>
+        await session.workflowResources.run(workflow, opened.id),
+      ended,
+      (next) => {
+        setRun(next);
+        setFailure(undefined);
+        // Read after the run, its steps are as far as it got.
+        readSteps.current();
+      },
+      setFailure
+    );
+    retry.current = following.retry;
+    return following.stop;
   }, [core, opened.id, workflow]);
 
-  // Only its builders may stop a run: the reader's role, as core says it.
-  const [builder, setBuilder] = useState(false);
   useEffect(() => {
     let stopped = false;
     const readRole = async (): Promise<void> => {
@@ -213,10 +311,28 @@ export const useFollowedRun = (
       async (session) =>
         await session.workflowResources.terminateRun(workflow, run.id)
     );
+    // Its steps come with the telling of its end.
     setRun(stopped);
   };
 
-  return { run, failure, builder, stop };
+  return {
+    run,
+    trace: shownSteps.trace,
+    stepsFailure: shownSteps.failure,
+    failure,
+    retry: () => {
+      retry.current();
+    },
+    // Only where reading again may help.
+    retrySteps:
+      shownSteps.passing === true
+        ? () => {
+            readSteps.current();
+          }
+        : undefined,
+    builder,
+    stop,
+  };
 };
 
 /** Who started a run, in words, by its person's ID. */

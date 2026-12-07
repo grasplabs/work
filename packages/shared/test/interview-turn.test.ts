@@ -329,6 +329,19 @@ describe("a turn from the model", () => {
     });
   });
 
+  it("keeps the area of their work a fact belongs to, trimmed, and none when it names none", () => {
+    const turn = checked({
+      facts: [
+        { ...stepFrom("I copy the client number"), area: "  invoices " },
+        { ...stepFrom("check it in our sheet"), area: "" },
+      ],
+    });
+    expect(turn.facts.map(({ area }) => area)).toStrictEqual([
+      "invoices",
+      undefined,
+    ]);
+  });
+
   it("keeps the example someone shared without a word", () => {
     const turn = checked(
       {

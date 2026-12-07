@@ -29,7 +29,12 @@ import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
 import type { SpokenKey } from "../speech-cache.ts";
 import { platformSpeech, speechModelOf, speechOf } from "../speech.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
-import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
+import {
+  fromOwnSite,
+  interviewCaller,
+  isNoCaller,
+  linkHolder,
+} from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { shownWordsOf, spokenOf } from "./spoken-lines.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -164,14 +169,18 @@ const onLink = async (
   stored: string,
   requestId: string
 ): Promise<Listener | Response> => {
-  // The session names whose interview it may be (interview-caller.ts).
-  const caller = await interviewCaller(env, request.headers);
-  if (typeof caller === "string") {
-    return noCallerRefusal(caller, requestId);
+  // The session names whose interview it may be, or, where its secret
+  // alone opens it, the link (interview-caller.ts).
+  const asking = await interviewCaller(env, request.headers, {
+    allowLinkOpen: true,
+  });
+  if (isNoCaller(asking)) {
+    return noCallerRefusal(asking, requestId);
   }
+  const secretMark = await sha256Hex(link.secret);
   const found = await onboardingStore(env).speechOnLink(
-    await sha256Hex(link.secret),
-    caller.account,
+    secretMark,
+    linkHolder(asking, secretMark).account,
     stored,
     voiceBudgets.link
   );

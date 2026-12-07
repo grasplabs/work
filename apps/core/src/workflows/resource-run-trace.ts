@@ -1,4 +1,4 @@
-import { isExpectedCode } from "@grasp-os/shared/errors";
+import { isExpectedCode, isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type {
   DiagramTask,
@@ -17,7 +17,6 @@ import type { Acting } from "../auth/identity.ts";
 import { workflowStartReceipts } from "../db/core/schema.ts";
 import type { LoadedBuild } from "../workflow-builds.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
-import { workflowDiagram } from "../workflow-diagram.ts";
 import {
   requireWorkflowRole,
   workflowDefinition,
@@ -28,6 +27,7 @@ import { resourceRunFor } from "./resource-runs.ts";
 import { detailsRemoved } from "./retention.ts";
 import { sealedStepOf, sealedStepsOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
+import { drawnFor } from "./step-apps.ts";
 
 // A run of an independent workflow laid over its version's diagram
 // (platform specification 13.10): the tasks its journal reached, read from
@@ -436,8 +436,13 @@ export const tracedSteps = async (
   try {
     sealed = sealedStepsOf(await build());
   } catch (error) {
-    // Logged where it loads (workflow-builds.ts): with no table to place
-    // its steps by, it shows none.
+    // A fault on the way (storage) fails the read, to be read again.
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    // Refused as it loads (workflow-builds.ts: a version from before a
+    // format change, damaged or gone): with no table to place its steps
+    // by, it shows none.
     log.error("workflow.trace_build_unreadable", {
       runId: id,
       ...errorFields(error),
@@ -514,7 +519,18 @@ const raiseThatEnded = async (
   if (code === undefined) {
     return undefined;
   }
-  const build = await built();
+  let build: LoadedBuild;
+  try {
+    build = await built();
+  } catch (error) {
+    // As where its steps were read (`tracedSteps`), the same load: a
+    // fault fails the read; refused, no raise is known, and its steps
+    // show as they are.
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    return undefined;
+  }
   const raises = build.tasks.filter(
     (task) => task.kind === "raise" && task.error.code === code
   );
@@ -539,7 +555,7 @@ export const resourceRunTrace = async (
     workflow.id,
     run.version
   );
-  const diagram = workflowDiagram(definition);
+  const diagram = await drawnFor(env, by, workflow.id, definition);
   // Past its retention, or once swept, no more of it is shown than of its
   // result (resource-runs.ts): the engine may still hold its journal a
   // moment longer, on its own clock.
@@ -564,11 +580,10 @@ export const resourceRunTrace = async (
       detailsRemoved: true,
     };
   }
-  let build: LoadedBuild | undefined;
-  const builtOnce = async (): Promise<LoadedBuild> => {
-    build ??= await loadWorkflowBuild(env, workflow.id, run.version);
-    return build;
-  };
+  // Loaded once for the steps and the raise alike: both see one outcome.
+  let build: Promise<LoadedBuild> | undefined;
+  const builtOnce = async (): Promise<LoadedBuild> =>
+    await (build ??= loadWorkflowBuild(env, workflow.id, run.version));
   const { steps, truncated } = await tracedSteps(env, run.id, builtOnce);
   // A task's steps together: the most telling of their states, the most
   // attempts any made.

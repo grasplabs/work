@@ -189,6 +189,11 @@ class CoreSide extends RpcTarget {
     this.#note("guestSignIn");
     return false;
   }
+
+  frontendBuild(): string {
+    this.#note("frontendBuild");
+    return "index-B3xk9aQ1.js";
+  }
 }
 
 /**
@@ -337,7 +342,7 @@ describe("a tab opened on a page of the shell", () => {
     vi.useRealTimers();
   });
 
-  it("sends the page's read one round trip after it opens, asking who is signed in and the onboarding in that one", async () => {
+  it("sends the page's read one round trip after it opens, asking who is signed in, the onboarding and the build core serves in that one", async () => {
     const opened = await openTab({
       role: "user",
       behind: () => true,
@@ -355,7 +360,7 @@ describe("a tab opened on a page of the shell", () => {
     }).toStrictEqual({
       pageReadAfter: 1,
       whoami: 1,
-      first: ["authenticate", "onboarding.behind", "whoami"],
+      first: ["authenticate", "frontendBuild", "onboarding.behind", "whoami"],
       at: "/apps",
     });
   });
@@ -528,6 +533,7 @@ describe("a tab opened on a page of the shell", () => {
         },
         outsideAsked: [
           "authenticate",
+          "frontendBuild",
           "guestSignIn",
           "ping",
           "signInOptions",
@@ -539,7 +545,13 @@ describe("a tab opened on a page of the shell", () => {
           guestSignIn: false,
           identity: undefined,
         },
-        nobodyAsked: ["authenticate", "guestSignIn", "ping", "signInOptions"],
+        nobodyAsked: [
+          "authenticate",
+          "frontendBuild",
+          "guestSignIn",
+          "ping",
+          "signInOptions",
+        ],
         unheard: [],
       });
     } finally {

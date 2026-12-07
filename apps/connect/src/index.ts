@@ -418,8 +418,8 @@ export default class Connect
   // listens where, then takes the events read, delivers them to workflows,
   // and settles them.
 
-  async syncEventSources(listeners: unknown): Promise<void> {
-    await syncEventSources(this.env, listeners);
+  async syncEventSources(request: unknown): Promise<void> {
+    await syncEventSources(this.env, request);
   }
 
   async takeConnectorEvents(): Promise<OutboxedConnectorEvent[]> {

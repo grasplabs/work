@@ -107,7 +107,6 @@ const problemWords: Record<FlowProblem, string> = {
 
 /** How the company's Grasp opens in a flow, in a sentence. */
 const openingWords: Record<ReturnType<typeof flowOpening>, string> = {
-  go: "Its Grasp opens when Grasp gives its go, once the interviews told enough.",
   finished: "Its Grasp opens when its admin finishes the last step.",
   at_once:
     "Its Grasp opens at once: everyone signs in straight to the platform.",

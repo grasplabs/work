@@ -1,5 +1,5 @@
-import { subjectKinds } from "@grasp-os/shared/subject";
-import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import { chatSubjectKinds } from "@grasp-os/shared/subject";
+import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useEffect, useState } from "react";
@@ -37,13 +37,13 @@ export const subjectWords = {
 } satisfies Record<string, MessageDescriptor>;
 
 /** The tab's slot for `subject`'s chat. */
-export const slotOf = ({ kind, id }: Subject): ChatSlot => `${kind}:${id}`;
+export const slotOf = ({ kind, id }: ChatSubject): ChatSlot => `${kind}:${id}`;
 
-const isKind = (kind: string): kind is SubjectKind =>
-  subjectKinds.some((each) => each === kind);
+const isKind = (kind: string): kind is ChatSubjectKind =>
+  chatSubjectKinds.some((each) => each === kind);
 
 /** The subject whose chat `slot` holds; none for the person's own. */
-export const subjectOf = (slot: ChatSlot): Subject | undefined => {
+export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
   if (slot === "chat") {
     return undefined;
   }
