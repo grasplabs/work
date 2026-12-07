@@ -70,6 +70,7 @@ export type RefusedLine =
   | "accessStopped"
   | "removed"
   | "heldUnheard"
+  | "changeWaiting"
   | "failed";
 
 /**
@@ -114,6 +115,8 @@ const agentLines: Partial<
   "agent.held_not_cancelled": "failed",
   // The run that held a change went on before it heard the decision.
   "agent.held_unheard": "heldUnheard",
+  // A new message while a change waits on its card, no run going on.
+  "agent.change_waiting": "changeWaiting",
 };
 
 /** The line for an error a turn was refused or failed with. */
@@ -159,6 +162,7 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   accessStopped: "failed",
   removed: "stopped",
   heldUnheard: "failed",
+  changeWaiting: "stopped",
   failed: "failed",
 };
 
@@ -179,6 +183,8 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     accessStopped: "failed",
     heldUnheard: "failed",
     failed: "failed",
+    // Their own card waits on them: nothing about Stephen.
+    changeWaiting: null,
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
   };

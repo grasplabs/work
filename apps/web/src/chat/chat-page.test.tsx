@@ -499,77 +499,86 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("shows a question in the thread the moment it is sent, and puts it back in the box with why once core refuses it, before what was typed since", async () => {
-    const taken = Promise.withResolvers<undefined>();
-    await opened(
-      "chat-a",
-      undefined,
-      async (_chatId, _after, onUpdate) => {
-        await Promise.resolve();
-        onUpdate({
-          messages: [
-            {
-              id: 1,
-              role: "user",
-              text: "Which deals closed?",
-              at: "2026-11-01T08:00:00.000Z",
-            },
-          ],
-          partial: null,
-          running: false,
-          stopped: null,
-          cutOff: false,
-          worked: [],
-        });
-        return await Promise.withResolvers<never>().promise;
-      },
-      async () => {
-        await taken.promise;
-      }
-    );
-    await typed("And which are late?");
-    await sent();
-    // The thread, drawn once a chat is shown.
-    await vi.waitFor(async () => {
+  it.each([
+    // A question core can't take.
+    ["agent.invalid_question"],
+    // A change waits for its person, no run going on: its card first.
+    ["agent.change_waiting"],
+  ] as const)(
+    "shows a question in the thread the moment it is sent, and puts it back in the box with why once core refuses it (%s), before what was typed since",
+    async (code) => {
+      const taken = Promise.withResolvers<undefined>();
+      await opened(
+        "chat-a",
+        undefined,
+        async (_chatId, _after, onUpdate) => {
+          await Promise.resolve();
+          onUpdate({
+            messages: [
+              {
+                id: 1,
+                role: "user",
+                text: "Which deals closed?",
+                at: "2026-11-01T08:00:00.000Z",
+              },
+            ],
+            partial: null,
+            running: false,
+            stopped: null,
+            cutOff: false,
+            worked: [],
+          });
+          return await Promise.withResolvers<never>().promise;
+        },
+        async () => {
+          await taken.promise;
+        }
+      );
+      await typed("And which are late?");
+      await sent();
+      // The thread, drawn once a chat is shown.
+      await vi.waitFor(async () => {
+        await settled();
+        expect(document.querySelector("article")).not.toBeNull();
+      });
+      const meanwhile = {
+        box: box()?.textContent,
+        thread: [...document.querySelectorAll("article")].map((row) =>
+          wordsOf(row)
+        ),
+      };
+      await typed("Only this month");
+      await act(async () => {
+        taken.reject(agentErrors.create(code));
+        await taken.promise.catch(() => {});
+      });
       await settled();
-      expect(document.querySelector("article")).not.toBeNull();
-    });
-    const meanwhile = {
-      box: box()?.textContent,
-      thread: [...document.querySelectorAll("article")].map((row) =>
-        wordsOf(row)
-      ),
-    };
-    await typed("Only this month");
-    await act(async () => {
-      taken.reject(agentErrors.create("agent.invalid_question"));
-      await taken.promise.catch(() => {});
-    });
-    await settled();
 
-    expect({
-      meanwhile,
-      box: box()?.textContent,
-      thread: document.body.textContent.split("And which are late?").length - 1,
-      notes: [
-        ...document.querySelectorAll('[data-slot="prompt-input-note"]'),
-      ].map((note) => note.textContent),
-    }).toStrictEqual({
-      meanwhile: {
-        box: "",
-        thread: [
-          expect.stringContaining("Which deals closed?"),
-          expect.stringContaining("And which are late?"),
+      expect({
+        meanwhile,
+        box: box()?.textContent,
+        thread:
+          document.body.textContent.split("And which are late?").length - 1,
+        notes: [
+          ...document.querySelectorAll('[data-slot="prompt-input-note"]'),
+        ].map((note) => note.textContent),
+      }).toStrictEqual({
+        meanwhile: {
+          box: "",
+          thread: [
+            expect.stringContaining("Which deals closed?"),
+            expect.stringContaining("And which are late?"),
+          ],
+        },
+        box: "And which are late?\n\nOnly this month",
+        thread: 1,
+        notes: [
+          "Could not send. Your message is kept.",
+          agentErrors.create(code).message,
         ],
-      },
-      box: "And which are late?\n\nOnly this month",
-      thread: 1,
-      notes: [
-        "Could not send. Your message is kept.",
-        agentErrors.create("agent.invalid_question").message,
-      ],
-    });
-  });
+      });
+    }
+  );
 
   it("attaches a file again with the key it went with on the next connection when the one it went on broke mid-upload, and the question names it once", async () => {
     const { asked, attachedWith, named } = await opened(

@@ -1877,6 +1877,10 @@ msgstr "Un outil bloqué ne peut être autorisé sur aucune connexion, pas même
 msgid "A change applies to runs that start after it."
 msgstr "Une modification s’applique aux exécutions qui démarrent après."
 
+#: src/error-words.ts
+msgid "A change is waiting for your OK. Decide on it first, then send your message again."
+msgstr "Une modification attend votre accord. Prenez d’abord une décision à son sujet, puis renvoyez votre message."
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"

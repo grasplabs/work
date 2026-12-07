@@ -264,6 +264,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.held_asked_before_update": msg`Grasp was updated after this was asked, so it can't be done. Ask for it again.`,
   "agent.held_call_failed": msg`The App ran into a problem with this change, so it may not have been made. Check the App.`,
   "agent.held_not_cancelled": msg`The change that was waiting couldn't be cancelled. Try again.`,
+  "agent.change_waiting": msg`A change is waiting for your OK. Decide on it first, then send your message again.`,
   "agent.record_invalid": msg`The agent's name, job or picture can't be used. Check them and try again.`,
   "agent.unknown": msg`This agent no longer exists.`,
   "agent.name_taken": msg`Another agent already has that name.`,

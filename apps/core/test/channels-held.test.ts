@@ -1132,3 +1132,153 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     }).toStrictEqual({ carried: true, notice: true, inOrder: true });
   });
 });
+
+/** A script's call of `action` on connection `binding`, with `input`. */
+const call = (binding: string, action: string, input: unknown): string =>
+  `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+
+/** How many lines posted in `conversation` say `line`. */
+const timesSaid = async (
+  conversation: string,
+  line: string
+): Promise<number> => {
+  const { lines } = await reached(conversation);
+  return lines.filter((each) => each === line).length;
+};
+
+/** How many writes wait for `person` on a chat app's card. */
+const waitingFor = async (
+  person: Parameters<typeof heldFor>[0]
+): Promise<number> => {
+  const waiting = await heldFor(person, "chat_app");
+  return waiting.length;
+};
+
+/** How many calls reached `mail`'s server. */
+const sentCalls = async (mail: {
+  did: () => Promise<{ calls: number }>;
+}): Promise<number> => {
+  const { calls } = await mail.did();
+  return calls;
+};
+
+describe(
+  "a Teams message while a change waits that no run is parked on",
+  setUpTime,
+  () => {
+    it("is refused with one line that points at the card, nothing asked, and a press on the card still decides the change; the same message is answered after", async () => {
+      const answered = `It went out. ${unique()}`;
+      const admin = await signedInApi(idp, "admin");
+      // A read on one connection, and the send on another.
+      const found = await mailConnection(
+        [],
+        [{ name: "mail.search", read: true }],
+        {
+          audience: "everyone",
+        }
+      );
+      const mail = await mailConnection([], ["MAIL_SEND"], {
+        audience: "everyone",
+      });
+      const reads = `READ${unique()}`.toUpperCase();
+      const sends = `MAIL${unique()}`.toUpperCase();
+      const readGrant = await requestGranted(idp, admin, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "connection", connectionId: found.id },
+        actions: ["mail.search"],
+        binding: reads,
+      });
+      await requestGranted(idp, admin, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["MAIL_SEND"],
+        binding: sends,
+      });
+      const person = await memberAnsweredBy(
+        idp,
+        await fakeProvider(
+          saying(
+            "It waits for you.",
+            `await ${call(reads, "mail.search", { query: "invoices" })}; await ${call(sends, "MAIL_SEND", ben)}; return "held";`
+          ),
+          says(answered)
+        )
+      );
+      const { conversation } = person.teams;
+      await post(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      const card = await lastCard(conversation);
+      // The read's permission goes, and the conversation's object restarts:
+      // its guard stops the run that waited as it is set up again, declining
+      // nothing, so the change still waits with no run parked on it.
+      await admin.api.permissions.revoke(readGrant);
+      await restart(await conversationObject(person));
+      const object = await conversationObject(person);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).activeTurn()
+            )
+          ).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const asked = person.provider.requests.length;
+      const line = say("changeWaiting", "en");
+
+      await handOver(messageFrom(person.teams, { text: "Did it go?" }));
+      await vi.waitFor(
+        async () => {
+          await expect(timesSaid(conversation, line)).resolves.toBe(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const refused = {
+        lines: await timesSaid(conversation, line),
+        asked: person.provider.requests.length - asked,
+        waiting: await waitingFor(person),
+        parked: await runInDurableObject(
+          object,
+          async (instance) => await conversationIn(instance).settled()
+        ),
+      };
+      expect(refused).toStrictEqual({
+        lines: 1,
+        asked: 0,
+        waiting: 1,
+        parked: "parked",
+      });
+      await post(pressOn(person.teams, await pressFor(person, card)));
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              (instance) => conversationIn(instance).write.get() ?? null
+            )
+          ).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const pressed = {
+        sent: await sentCalls(mail),
+        waiting: await waitingFor(person),
+      };
+      await post(messageFrom(person.teams, { text: "Did it go?" }));
+      await vi.waitFor(
+        async () => {
+          expect(count(await shownLast(conversation), answered)).toBe(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        pressed,
+        lines: await timesSaid(conversation, line),
+      }).toStrictEqual({ pressed: { sent: 1, waiting: 0 }, lines: 1 });
+    });
+  }
+);

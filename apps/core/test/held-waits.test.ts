@@ -2,7 +2,12 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { StorageWrite } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatMessage, ChatStop, ChatWaits } from "@grasp-os/shared/chat";
+import type {
+  ChatMessage,
+  ChatsApi,
+  ChatStop,
+  ChatWaits,
+} from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -1735,5 +1740,337 @@ describe(
         leaked: 0,
       });
     });
+  }
+);
+
+/** How a person ends what a change waits on: on its card, or by Stop. */
+type WayOut = "approve" | "decline" | "stop";
+
+/** The ways out of a change that waits, with how many mails each sends. */
+const waysOut = [
+  ["approves it", "approve", 1],
+  ["declines it", "decline", 0],
+  ["stops it again", "stop", 0],
+] as const;
+
+/** The IDs of the changes connect holds for `person`, as their Inbox lists them. */
+const heldIds = async (person: SetUp["person"]): Promise<string[]> => {
+  const held = await inboxHeld(person);
+  return held.map(({ id }) => id);
+};
+
+/**
+ * What chat `chat` does with `question`, sent as its page sends it while
+ * a change waits that no run is parked on: how the send ended, the
+ * requests it made, what connect still holds for the person, and the card
+ * as a page opened now reads it, by its calls' states and their actions.
+ */
+const sentWhileWaiting = async (
+  person: SetUp["person"],
+  chat: SetUp["chat"],
+  question: string
+) => {
+  const before = chat.provider.requests.length;
+  const refused = await settledOutcome(
+    person.api.chats.send(chat.chat.id, { text: question, model })
+  );
+  const { step, held } = await waitingStep(person, chat.chat.id, 1);
+  return {
+    refused,
+    requests: chat.provider.requests.length - before,
+    waiting: await heldIds(person),
+    card: {
+      states: step.calls.map(({ state }) => state),
+      actions: held.map(({ action }) => action),
+    },
+  };
+};
+
+/**
+ * A press on the card of `held` while connect can't be reached: what the
+ * person is told, by its code, the change still waiting on the card.
+ */
+const pressedUnreached = async (
+  person: SetUp["person"],
+  chat: SetUp["chat"],
+  held: PendingAction
+) => {
+  const { CONNECT: connect } = env;
+  Reflect.set(env, "CONNECT", connectFailing("pendingAction", 100).CONNECT);
+  try {
+    return await settledOutcome(
+      person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ])
+    );
+  } finally {
+    Reflect.set(env, "CONNECT", connect);
+  }
+};
+
+/**
+ * Ends the change `held` chat `chat` waits on as its person does, `way`:
+ * once the chat waits on it no more. What Stop answered, for a stop.
+ */
+const endedAs = async (
+  person: {
+    api: {
+      chats: Pick<ChatsApi, "decide"> & {
+        cancel: (chatId: string) => Promise<unknown>;
+      };
+    };
+  },
+  chat: SetUp["chat"],
+  held: PendingAction,
+  way: WayOut
+): Promise<unknown> => {
+  let stopped: unknown = null;
+  if (way === "stop") {
+    stopped = await person.api.chats.cancel(chat.chat.id);
+  } else {
+    await person.api.chats.decide(chat.chat.id, [
+      way === "approve"
+        ? { id: held.id, decision: way, inputHash: held.inputHash }
+        : { id: held.id, decision: way },
+    ]);
+  }
+  await vi.waitFor(
+    async () => {
+      await expect(
+        runInDurableObject(
+          chatObjectOf(chat.stub, chat.chat.id),
+          (instance) => conversationIn(instance).write.get() ?? null
+        )
+      ).resolves.toBeNull();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return stopped;
+};
+
+/** What every refusal of a message while the change waits shows. */
+const refusedWhileWaiting = (held: PendingAction) => ({
+  refused: "agent.change_waiting",
+  requests: 0,
+  waiting: [held.id],
+  card: { states: ["waiting"], actions: ["mail.send"] },
+});
+
+/**
+ * A chat whose script reads the mail on connection A (`MAILA`), then
+ * holds a send to Ben on `MAIL`, answered by `replies` after: its person,
+ * the admin who granted A's read (`readA`), and the chat.
+ */
+const readThenSend = async (...replies: ProviderReply[]) => {
+  const person = await signedInApi(idp, "user");
+  const admin = await signedInApi(idp, "admin");
+  const chat = await chatOf(
+    person.userId,
+    codeStep(
+      `const found = await tools.connectionsCall({ connection: "MAILA", action: "mail.search", input: { query: "invoices" } }); return { found, pending: (await ${send("One")}).pending?.id ?? null };`
+    ),
+    ...replies
+  );
+  const a = await mailConnection([], mailWithSearch, { audience: "everyone" });
+  const mail = await mailConnection([], mailWithSearch, {
+    audience: "everyone",
+  });
+  const readA = await requestGranted(idp, admin, {
+    subject: chat.agent,
+    object: { type: "connection", connectionId: a.id },
+    actions: ["mail.search"],
+    binding: "MAILA",
+  });
+  await requestGranted(idp, admin, {
+    subject: chat.agent,
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["mail.send"],
+    binding: "MAIL",
+  });
+  return { person, admin, chat, mail, readA };
+};
+
+describe(
+  "a message sent while a change waits that no run is parked on",
+  setUpTime,
+  () => {
+    it.each(waysOut)(
+      "is refused after a Stop connect couldn't take, nothing asked, the change waiting on its card; a press while connect is out of reach says why; then its person %s, and the same message is answered",
+      async (_, way, sent) => {
+        const question = "Did Ben get it?";
+        const { person, mail, chat } = await setUp(
+          [],
+          sendStep,
+          says("Answered.")
+        );
+        const { held } = await heldOnHost(person, chat);
+        // Its person's Stop: the run stops, but connect can't decline it.
+        const connect = connectFailing("declineAction", 1);
+        const stop = await hostedOn(
+          chat,
+          { env: { CONNECT: connect.CONNECT } },
+          async (hosted) => {
+            const refused = await settledOutcome(hosted.harness().abort());
+            await hosted.settled();
+            return {
+              refused,
+              waits: waitsOn(hosted),
+              active: hosted.harness().activeTurn() ?? null,
+            };
+          }
+        );
+        const refused = await sentWhileWaiting(person, chat, question);
+        const unreached = await pressedUnreached(person, chat, held);
+        const stillWaiting = await heldIds(person);
+        const stopped = await endedAs(person, chat, held, way);
+        const next = await chat.ask(question);
+
+        expect({
+          stop,
+          refused,
+          unreached,
+          stillWaiting,
+          stopped,
+          answer: next.answer,
+          sent: await sentCalls(mail),
+        }).toStrictEqual({
+          stop: {
+            refused: "agent.held_not_cancelled",
+            waits: held.id,
+            active: null,
+          },
+          refused: refusedWhileWaiting(held),
+          unreached: "internal.unexpected",
+          stillWaiting: [held.id],
+          stopped: way === "stop" ? { dropped: [] } : null,
+          answer: "Answered.",
+          sent,
+        });
+      }
+    );
+
+    it.each(waysOut)(
+      "is refused after pi ended the task that waited on it and the turn stopped, nothing asked, the change waiting on its card; then its person %s, and the same message is answered",
+      async (_, way, sent) => {
+        const question = "Did Ben get it?";
+        const { person, mail, chat } = await setUp(
+          [],
+          sendStep,
+          says("Answered.")
+        );
+        let cut = false;
+        const gates: HostGates = {
+          // pi ends a task of ours once cut off this many times as it ran.
+          env: { CHAT_RESTART_LIMIT: "1" },
+          // The object restarts as the task would sleep: cut off as it ran.
+          storing: (batches) => {
+            if (!cut && sleepsTheWait(batches)) {
+              cut = true;
+              throw new Error("The object restarted");
+            }
+          },
+        };
+        const stop = await hostedOn(chat, gates, async (hosted) => {
+          const asked = await hosted.request("Send Ben the mail.");
+          void (async () => {
+            try {
+              await hosted.harness().run(asked);
+            } catch {
+              // Ends with the Harness the restart closed.
+            }
+          })();
+          await vi.waitFor(
+            () => {
+              expect(cut).toBeTruthy();
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          await hosted.reopen();
+          // Asked for again, as its Workspace does after a call that broke.
+          const end = await hosted.harness().run(asked);
+          await hosted.settled();
+          return {
+            stopped: end.stopped,
+            waits: waitsOn(hosted) !== null,
+            active: hosted.harness().activeTurn() ?? null,
+          };
+        });
+        const [held] = await inboxHeld(person);
+        if (held === undefined) {
+          throw new Error("Expected a held change");
+        }
+        const refused = await sentWhileWaiting(person, chat, question);
+        const stopped = await endedAs(person, chat, held, way);
+        const next = await chat.ask(question);
+
+        expect({
+          stop,
+          refused,
+          stopped,
+          answer: next.answer,
+          sent: await sentCalls(mail),
+        }).toStrictEqual({
+          stop: { stopped: "held_unheard", waits: true, active: null },
+          refused: refusedWhileWaiting(held),
+          stopped: way === "stop" ? { dropped: [] } : null,
+          answer: "Answered.",
+          sent,
+        });
+      }
+    );
+
+    it.each(waysOut)(
+      "is refused after its guard stopped the run that waited, a permission its script read with revoked, declining nothing, nothing asked, the change waiting on its card; then its person %s, and the same message is answered",
+      async (_, way, sent) => {
+        const question = "Did Ben get it?";
+        const { person, admin, chat, mail, readA } = await readThenSend(
+          says("Answered.")
+        );
+        const asked = await chat.ask("Send Ben the mail.");
+        const held = await waitingOne(person, chat.chat.id);
+        await revokedAs(admin, readA);
+        // Its object restarts, and its guard stops the run as it is set up
+        // again: what it read from A is no longer its to read.
+        await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+        await vi.waitFor(
+          async () => {
+            await expect(
+              runInDurableObject(
+                chatObjectOf(chat.stub, chat.chat.id),
+                async (instance) => await conversationIn(instance).activeTurn()
+              )
+            ).resolves.toBeUndefined();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        const [turn] = await turnRecordsOf(chat.chat.id, 1);
+        const stop = {
+          outcome: asked.outcome,
+          code: turn?.code,
+          waits:
+            (await runInDurableObject(
+              chatObjectOf(chat.stub, chat.chat.id),
+              (instance) => conversationIn(instance).write.get()?.id
+            )) ?? null,
+        };
+        const refused = await sentWhileWaiting(person, chat, question);
+        const stopped = await endedAs(person, chat, held, way);
+        const next = await chat.ask(question);
+
+        expect({
+          stop,
+          refused,
+          stopped,
+          answer: next.answer,
+          sent: await sentCalls(mail),
+        }).toStrictEqual({
+          stop: { outcome: "waiting", code: "history_revoked", waits: held.id },
+          refused: refusedWhileWaiting(held),
+          stopped: way === "stop" ? { dropped: [] } : null,
+          answer: "Answered.",
+          sent,
+        });
+      }
+    );
   }
 );

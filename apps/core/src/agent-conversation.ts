@@ -3109,6 +3109,11 @@ export class AgentConversation {
           if ((await this.activeTurn()) !== undefined) {
             throw agentErrors.create("agent.busy");
           }
+          // A change a run that ended held still waits: its person decides
+          // it on its card first, as nothing goes on before their decision.
+          if (!continues && this.write.get() !== undefined) {
+            throw agentErrors.create("agent.change_waiting");
+          }
           if (
             continues &&
             !(await this.work(async (harness) => await harness.cutOff()))

@@ -277,6 +277,17 @@ const lines = {
     fr: "Un problème est survenu, je me suis donc arrêté. La modification attend toujours que vous la confirmiez.",
     es: "Algo ha fallado, así que me he detenido. El cambio sigue esperando a que lo confirmes.",
   },
+  /**
+   * A new message while a change of a run that ended still waits: refused
+   * until the person decides it on its card, which is still there.
+   */
+  changeWaiting: {
+    en: "A change is waiting for your OK. Decide on it first, then send your message again.",
+    nl: "Er wacht een wijziging op je akkoord. Beslis er eerst over en stuur je bericht dan opnieuw.",
+    de: "Eine Änderung wartet auf Ihr OK. Entscheiden Sie zuerst darüber und senden Sie Ihre Nachricht dann noch einmal.",
+    fr: "Une modification attend votre accord. Prenez d’abord une décision à son sujet, puis renvoyez votre message.",
+    es: "Hay un cambio esperando tu visto bueno. Decide primero sobre él y luego vuelve a enviar tu mensaje.",
+  },
   /** Any other turn that failed. */
   failed: {
     en: "I couldn't answer just now. Try again in a moment.",
