@@ -43,7 +43,6 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { ErrorText } from "../error-text.tsx";
 import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -53,6 +52,7 @@ import type { Names } from "./activity-words.ts";
 import { ItemTest } from "./item-test.tsx";
 import { ListedCount } from "./listed-count.tsx";
 import { WorkflowRunsTable } from "./resource-runs.tsx";
+import { RunReadFailed } from "./run-detail.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 
@@ -168,27 +168,25 @@ const StepByStep = ({
 };
 
 /**
- * What a run did, as its page read it with the run (run-detail.tsx
- * `useFollowedRun`): nothing until it is read.
+ * What a run did, as its page read it after the run (run-detail.tsx
+ * `useFollowedRun`): nothing until it is read. Why its last read failed,
+ * if it did, is said over what was read before, with `retry`.
  */
 export const RunTraceDetail = ({
   trace,
   failure,
+  retry,
 }: {
   trace: WorkflowRunTrace | undefined;
-  /** Why its steps weren't read last, said in their place. */
-  failure?: string;
+  failure: string | undefined;
+  retry: () => void;
 }) => {
   const { t } = useLingui();
-  if (failure !== undefined) {
-    return (
-      <div {...stylex.props(styles.did)}>
-        <ErrorText>{failure}</ErrorText>
-      </div>
-    );
-  }
+  const failed = <RunReadFailed failure={failure} retry={retry} />;
   if (trace === undefined) {
-    return null;
+    return failure === undefined ? null : (
+      <div {...stylex.props(styles.did)}>{failed}</div>
+    );
   }
   const { version } = trace;
   const states = new Map(trace.tasks.map(({ task, state }) => [task, state]));
@@ -202,6 +200,7 @@ export const RunTraceDetail = ({
   // How it stands is said over it, with its result (run-detail.tsx).
   return (
     <div {...stylex.props(styles.did)}>
+      {failed}
       {trace.detailsRemoved ? (
         <Text color="muted" size="sm">
           {t`The details of this run were removed when its retention ended.`}

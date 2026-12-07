@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowResourceRun,
   WorkflowRunTold,
@@ -19,15 +20,18 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { droppedUnder } from "../test-core.ts";
+import { CoreConnection } from "../core-connection.ts";
+import { coreStandIn } from "../test-core.ts";
 import { RunPage } from "./run-page.tsx";
 
 // A run's page follows its run while it goes on: it reads the run again
 // each time core tells it the run changed, so a step's wait for its AI
 // provider, begun or ended, shows and goes though the run's status stays
 // running, and its end shows once it comes. Core's `workflowResources`
-// (`run`, `watchRun`) is the boundary, faked: the test tells the page, as
-// the run's object does, and waits for the read it makes.
+// (`run`, `watchRun`, `runTrace`) is the boundary, faked: the test tells
+// the page, as the run's object does, and waits for the read it makes. A
+// connection that drops is the tab's own (`CoreConnection`) to a stand-in
+// core whose socket breaks.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -62,38 +66,66 @@ let released = Promise.withResolvers<true>();
 let releases = 0;
 
 /**
- * How many reads of the run the page began, and who waits for how many
- * to have ended; and a read held on its way until the test lets it go.
+ * How many reads of the run the page began; how many of the run, and of
+ * its steps, had ended, and who waits for how many to have; and a read
+ * held on its way until the test lets it go.
  */
 let reads = 0;
-let readsEnded = 0;
-const readers = new Set<{ count: number; resolve: () => void }>();
+const ends = { run: 0, steps: 0 };
+const readers = new Set<{
+  of: keyof typeof ends;
+  count: number;
+  resolve: () => void;
+}>();
 let gate: PromiseWithResolvers<true> | undefined;
 
+/** One read of `of` ended: whoever waited for it is let go. */
+const endOne = (of: keyof typeof ends): void => {
+  ends[of] += 1;
+  for (const reader of readers) {
+    if (reader.of === of && ends[of] >= reader.count) {
+      readers.delete(reader);
+      reader.resolve();
+    }
+  }
+};
+
 /**
- * How many of the next reads fail; whether its steps are refused; and how
- * many of the next reads of its steps fail as a dropped connection does.
+ * How many of the next reads fail; what refuses its steps, if anything;
+ * and how many of the next reads of its steps the socket breaks under.
  */
 let failingReads = 0;
-let stepsRefused = false;
+let stepsRefusal: Error | undefined;
 let failingSteps = 0;
+
+/** Breaks the socket the page's connection is on, if it is a real one. */
+let breakSocket: ((error: unknown) => void) | undefined;
 
 /** The reader's role, as core says it. */
 let role = "user";
 
-/** Resolves once `count` of the page's reads of the run had ended. */
-const readTimes = async (count: number): Promise<void> => {
-  if (readsEnded >= count) {
+/** Resolves once `count` of the page's reads of `of` had ended. */
+const endedTimes = async (
+  of: keyof typeof ends,
+  count: number
+): Promise<void> => {
+  if (ends[of] >= count) {
     return;
   }
   const read = Promise.withResolvers<true>();
   readers.add({
+    of,
     count,
     resolve: () => {
       read.resolve(true);
     },
   });
   await read.promise;
+};
+
+/** Resolves once `count` of the page's reads of the run had ended. */
+const readTimes = async (count: number): Promise<void> => {
+  await endedTimes("run", count);
 };
 
 /** The page's hold on its follow of the run. */
@@ -115,13 +147,7 @@ const session = {
       reads += 1;
       const call = reads;
       await (gate?.promise ?? Promise.resolve());
-      readsEnded += 1;
-      for (const reader of readers) {
-        if (readsEnded >= reader.count) {
-          readers.delete(reader);
-          reader.resolve();
-        }
-      }
+      endOne("run");
       if (failingReads > 0) {
         failingReads -= 1;
         throw new Error("Grasp can't be reached");
@@ -130,13 +156,17 @@ const session = {
     },
     runTrace: async (): Promise<WorkflowRunTrace> => {
       await Promise.resolve();
-      if (stepsRefused) {
-        throw roleErrors.create("role.forbidden");
+      endOne("steps");
+      if (stepsRefusal !== undefined) {
+        throw stepsRefusal;
       }
       if (failingSteps > 0) {
         failingSteps -= 1;
-        // As the tab's connection rejects a call whose socket dropped.
-        throw droppedUnder();
+        // As Cap'n Web fails a call whose socket broke: heard first, then
+        // the call fails with the same error, the socket's own words.
+        const closed = new Error("Peer closed WebSocket: 1006");
+        breakSocket?.(closed);
+        throw closed;
       }
       // Its details gone: what shows of its steps is only that.
       return {
@@ -164,16 +194,45 @@ const session = {
   },
 };
 
-const core = {
+/** Core as the page has it: a fake that never drops, unless a test says. */
+const fakeCore = {
   withSession: async <T,>(
     action: (on: typeof session) => Promise<T>
   ): Promise<T> => await action(session),
 };
+let core: object = fakeCore;
+
+/**
+ * The tab's own connection to a stand-in core whose signed-in API is the
+ * fake session, its socket broken as `breakSocket` says, and connected
+ * again at once: the tab stays in front.
+ */
+const tabConnection = (): CoreConnection =>
+  new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    connect: () =>
+      coreStandIn({
+        authenticate: async () =>
+          await Promise.resolve({
+            whoami: async () => await Promise.resolve({ userId: "ada" }),
+            ...session,
+          }),
+        onRpcBroken: (onBroken) => {
+          breakSocket = onBroken;
+        },
+      }).api,
+    watchPage: () => {
+      // The page never comes back here.
+    },
+    clock: { now: () => 0, visible: () => true },
+  });
 
 /** Core tells the page the run changed, now `run`, and the page reads it. */
 const changed = async (run: WorkflowResourceRun): Promise<void> => {
   now = run;
-  const read = readsEnded + 1;
+  const read = ends.run + 1;
   const onTold = await tell.promise;
   await act(async () => {
     onTold({});
@@ -195,6 +254,34 @@ const buttonNamed = (name: string): HTMLButtonElement | undefined =>
 
 /** The page's text, as a person reads it. */
 const pageText = (): string => document.body.textContent ?? "";
+
+/** How many Try again buttons the page shows. */
+const tryAgains = (): number =>
+  [...document.querySelectorAll("button")].filter(
+    (button) => button.textContent?.trim() === "Try again"
+  ).length;
+
+/** Whether the page says `sentence` where its steps show, under their opener. */
+const saidInSteps = (sentence: string): boolean => {
+  const text = pageText();
+  return (
+    text.includes(sentence) &&
+    text.indexOf(sentence) > text.indexOf("Open its steps")
+  );
+};
+
+/** Opens the run's steps, once their first read had ended. */
+const openSteps = async (): Promise<void> => {
+  // Read after the run from now on, on its follow opened anew.
+  tell = Promise.withResolvers();
+  const read = ends.steps + 1;
+  await act(async () => {
+    buttonNamed("Open its steps")?.click();
+    await endedTimes("steps", read);
+  });
+};
+
+const unreachable = "Grasp can't be reached right now. Try again in a moment.";
 
 let root: Root | undefined;
 
@@ -251,11 +338,14 @@ describe("a run's page, following its run", () => {
     released = Promise.withResolvers();
     releases = 0;
     reads = 0;
-    readsEnded = 0;
+    ends.run = 0;
+    ends.steps = 0;
     readers.clear();
     failingReads = 0;
-    stepsRefused = false;
+    stepsRefusal = undefined;
     failingSteps = 0;
+    breakSocket = undefined;
+    core = fakeCore;
     role = "user";
     document.body.replaceChildren();
   });
@@ -379,56 +469,98 @@ describe("a run's page, following its run", () => {
 
   it("shows the run's end though its steps are refused, and says so where they show", async () => {
     role = "builder";
-    stepsRefused = true;
+    stepsRefusal = roleErrors.create("role.forbidden");
     await opened(running);
-    // Its steps opened: read with the run from now on, on its follow,
-    // opened anew.
-    tell = Promise.withResolvers();
-    await act(async () => {
-      buttonNamed("Open its steps")?.click();
-      await readTimes(2);
-    });
+    await openSteps();
 
     await changed(ended);
 
     expect({
       done: pageText().includes("Done"),
-      refused: pageText().includes("You don't have permission to do this."),
+      refused: saidInSteps("You don't have permission to do this."),
     }).toStrictEqual({ done: true, refused: true });
   });
 
-  it("says a read of the run with its steps failed for anything but a refusal, and reads both again as the person tries again", async () => {
+  it("shows an ended run as ended and follows nothing when its steps can never be read, says so where they show, and reads them again as the person tries again", async () => {
     role = "builder";
-    await opened(running);
-    tell = Promise.withResolvers();
-    await act(async () => {
-      buttonNamed("Open its steps")?.click();
-      await readTimes(2);
-    });
-    failingSteps = 1;
+    now = ended;
+    // As a failed run of a version from before a format change.
+    stepsRefusal = workflowResourceErrors.create("workflow.format_unsupported");
+    await opened(ended);
 
-    // The run ended, but its steps couldn't be read with it.
+    await openSteps();
+    const refused = {
+      reads,
+      follows,
+      done: pageText().includes("Done"),
+      said: saidInSteps("has to be published again after a Grasp update"),
+      tryAgains: tryAgains(),
+    };
+    stepsRefusal = undefined;
+    await act(async () => {
+      buttonNamed("Try again")?.click();
+      await endedTimes("steps", 2);
+    });
+
+    expect({
+      refused,
+      tried: {
+        reads,
+        said: pageText().includes("has to be published again"),
+        steps: pageText().includes("The details of this run were removed"),
+        tryAgains: tryAgains(),
+      },
+    }).toStrictEqual({
+      // Its read with the steps opened came back: ended, so let be.
+      refused: { reads: 2, follows: 0, done: true, said: true, tryAgains: 1 },
+      // Only its steps read again.
+      tried: { reads: 2, said: false, steps: true, tryAgains: 0 },
+    });
+  });
+
+  it("says plainly where its steps show that Grasp can't be reached when the connection dropped under their read and again on the next, leaves the run as read, and reads them again as the person tries again", async () => {
+    role = "builder";
+    core = tabConnection();
+    await opened(running);
+    await openSteps();
+    // Its socket breaks under the read of its steps, and under the one
+    // more it is safe to make.
+    failingSteps = 2;
+
     await changed(ended);
+    await act(async () => {
+      await endedTimes("steps", 3);
+    });
     const failed = {
       done: pageText().includes("Done"),
-      tryAgain: buttonNamed("Try again") !== undefined,
+      said: saidInSteps(unreachable),
       socketWords: pageText().includes("Peer closed"),
+      tryAgains: tryAgains(),
     };
     await act(async () => {
       buttonNamed("Try again")?.click();
-      await readTimes(4);
+      await endedTimes("steps", 4);
     });
 
     expect({
       failed,
       tried: {
         done: pageText().includes("Done"),
-        tryAgain: buttonNamed("Try again") !== undefined,
+        said: pageText().includes(unreachable),
         steps: pageText().includes("The details of this run were removed"),
+        tryAgains: tryAgains(),
+        stepsReads: ends.steps,
       },
     }).toStrictEqual({
-      failed: { done: false, tryAgain: true, socketWords: false },
-      tried: { done: true, tryAgain: false, steps: true },
+      failed: { done: true, said: true, socketWords: false, tryAgains: 1 },
+      // Read on opening, twice as the socket broke, once as tried again.
+      tried: {
+        done: true,
+        said: false,
+        steps: true,
+        tryAgains: 0,
+        stepsReads: 4,
+      },
     });
   });
 });

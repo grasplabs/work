@@ -514,7 +514,14 @@ const raiseThatEnded = async (
   if (code === undefined) {
     return undefined;
   }
-  const build = await built();
+  let build: LoadedBuild;
+  try {
+    build = await built();
+  } catch {
+    // Logged where its steps were read (`tracedSteps`): with no build to
+    // seal it, no raise is known, and its steps show as they are.
+    return undefined;
+  }
   const raises = build.tasks.filter(
     (task) => task.kind === "raise" && task.error.code === code
   );

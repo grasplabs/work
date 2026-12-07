@@ -1,5 +1,6 @@
 /* oxlint-disable unicorn/no-thenable -- an if step's list is its then */
 import { v } from "@grasp-os/runtime/app";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
@@ -295,6 +296,53 @@ describe("a run's trace", () => {
       // A raise has no step: its code throws it, and the run fails with
       // it, no step of it to show.
       raised: [],
+    });
+  });
+
+  it("still comes back for a failed run of a version an earlier platform release built, its raise not placed", async () => {
+    const by = await person();
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `traced-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      by,
+      workflow.id,
+      definitionOf([raising("refuse")])
+    );
+    const failed = await ranFor(by, workflow.id, 1, "Ada");
+    // Its version as one published while builds named a protocol: a
+    // build this release no longer loads.
+    const row = await env.DB.prepare(
+      "SELECT manifest FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
+    )
+      .bind(workflow.id)
+      .first<{ manifest: string }>();
+    const manifest = (row?.manifest ?? "").replace(
+      '"build":{',
+      '"build":{"protocol":9,'
+    );
+    expect(manifest).not.toBe(row?.manifest);
+    await env.DB.batch([
+      env.DB.prepare(
+        "DROP TRIGGER workflow_resource_versions_immutable_update"
+      ),
+      env.DB.prepare(
+        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
+      ).bind(manifest, await sha256Hex(manifest), workflow.id),
+      env.DB.prepare(
+        // Back as migration 0250 left it: only a version's label changes.
+        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, definition_version, definition, definition_json_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+      ),
+    ]);
+    expect(
+      pathOf(await resourceRunTrace(env, by, workflow.id, failed))
+    ).toStrictEqual({
+      status: "failed",
+      declared: ["refuse"],
+      reached: [],
     });
   });
 

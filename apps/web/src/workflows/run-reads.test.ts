@@ -151,6 +151,7 @@ const scripted = (
 describe("runs read as one", () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("follows each once while it goes, and lets go of each alone as it ends", async () => {
@@ -194,26 +195,33 @@ describe("runs read as one", () => {
   });
 
   it("follows a run anew when its follow dropped and following it again failed for good while the read for the drop was on its way", async () => {
-    // The pause before following again after a drop (follow-chat.ts) is
-    // none at first: a timer of no length, run here when the test says.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // The pause before following again after a drop (follow-chat.ts): a
+    // follow that ended soon after it began waits a jittered share of a
+    // second, pinned here at half of it, on a clock that stands still.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const runs = scripted([["a"]], { a: [2] });
     await runs.readTimes(1);
 
     runs.holdReads();
-    // Core let go of the follow by itself: the page reads, and follows again.
+    // Core let go of the follow by itself: the page reads, and follows
+    // again after its pause.
     runs.tellers.get("a")?.[Symbol.dispose]();
-    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(499);
+    const inPause = runs.opens.get("a");
+    await vi.advanceTimersByTimeAsync(1);
     await runs.failsNext();
     const whileReading = runs.state();
     runs.letReadsGo();
     await runs.readTimes(2);
 
     expect({
+      inPause,
       whileReading,
       opens: Object.fromEntries(runs.opens),
       now: runs.state(),
     }).toStrictEqual({
+      inPause: 1,
       whileReading: { begun: 2, reads: 1, failing: true },
       // Followed a third time once the read came back: current again.
       opens: { a: 3 },

@@ -211,10 +211,18 @@ export const RunPage = ({
   admin: boolean;
 }) => {
   const { t, i18n } = useLingui();
-  // Its steps are read with it while they show (`useFollowedRun`).
+  // Its steps are read after it while they show (`useFollowedRun`).
   const [stepsOpen, setStepsOpen] = useState(false);
-  const { run, trace, stepsFailure, failure, retry, builder, stop } =
-    useFollowedRun(workflow, opened, { steps: stepsOpen });
+  const {
+    run,
+    trace,
+    stepsFailure,
+    failure,
+    retry,
+    retrySteps,
+    builder,
+    stop,
+  } = useFollowedRun(workflow, opened, { steps: stepsOpen });
   const router = useRouter();
   const title = useRunTitle()(run);
   const updates = useUpdates(names);
@@ -325,7 +333,11 @@ export const RunPage = ({
                 <Collapsible onOpenChange={setStepsOpen} open={stepsOpen}>
                   <CollapsibleTrigger>{t`Open its steps`}</CollapsibleTrigger>
                   <CollapsibleContent>
-                    <RunTraceDetail failure={stepsFailure} trace={trace} />
+                    <RunTraceDetail
+                      failure={stepsFailure}
+                      retry={retrySteps}
+                      trace={trace}
+                    />
                   </CollapsibleContent>
                 </Collapsible>
               </section>
