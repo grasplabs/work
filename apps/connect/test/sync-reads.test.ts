@@ -2219,6 +2219,39 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("stops a source whose index was erased for it before asking its failing vendor anything, counting no failure", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const [before = ""] = await sourceIdsOf(id);
+    // Erased by a sync that stopped before it removed the source, while
+    // another sync still listed it; Pipedrive failing from then on.
+    await indexOf(id).erase(before);
+    const asked = dealRequests().length;
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    later();
+    await sync([listener]);
+    const events = await audit.events();
+    expect({
+      asked: dealRequests().slice(asked),
+      left: await sourceIdsOf(id),
+      recorded: events
+        .filter(({ action }) =>
+          [
+            "connection.events.stopped",
+            "connection.events.failed",
+            "connection.events.refused",
+          ].includes(action)
+        )
+        .map(({ action, detail }) => [action, detail]),
+    }).toStrictEqual({
+      asked: [],
+      left: [],
+      recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+    });
+  });
+
   it("keeps a person's erasure pending, losing nothing, while an index of theirs can't be erased, and completes it on the next try, recorded once", async () => {
     const { id, person, listener } = await midListing();
     await sync([listener]);

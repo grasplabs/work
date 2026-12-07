@@ -157,8 +157,8 @@ const deletionsPage = async (
   leaseEnds = 0
 ): Promise<DeletionPage | null> => {
   const page = await index().nextDeletions(index.source, leaseEnds);
-  if (page === "stale") {
-    throw new Error("The deletions were refused: stale");
+  if (page === "stale" || page === "erased") {
+    throw new Error(`The deletions were refused: ${page}`);
   }
   return page;
 };
@@ -1213,7 +1213,7 @@ describe("a sync source's index", () => {
       answers: [
         { outcome: "erased" },
         { outcome: "erased" },
-        null,
+        "erased",
         "erased",
         "erased",
         false,
