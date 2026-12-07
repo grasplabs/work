@@ -682,12 +682,15 @@ describe("a suite's extra grants", () => {
   it("EG2: only a suite's sign-in has them, and a connector serving an MCP server has none", () => {
     const grants = { extraGrants: { documents: documentsGrant } };
     expect(
-      signInSchema.safeParse({
-        ...oauth2,
-        scopes: ["openid", "read"],
-        ...grants,
-      }).success
-    ).toBeFalsy();
+      [grants, { extraGrants: { directory: directoryGrant } }].filter(
+        (each) =>
+          signInSchema.safeParse({
+            ...oauth2,
+            scopes: ["openid", "read"],
+            ...each,
+          }).success
+      )
+    ).toStrictEqual([]);
     expect(
       connectorManifestSchema.safeParse(
         manifest({

@@ -807,8 +807,10 @@ const grantClientPart = (
  * as the suite's record says, with a client of its own
  * (`grantClientPart`), so a grant of its own; it asks for exactly its
  * scopes and keeps only a token granted no more and all it requires; it is
- * shared only; and it has no connector (its `server` is its own ID, which
- * no connector of a release can take), so no call ever runs on its token.
+ * shared only; and no call ever runs on its token: its `server` is its own
+ * ID, and a call runs only on a connector whose provider is the
+ * connection's (connectors.ts `nativeAction`), which no connector's can
+ * be, since an app's provider is never one of these reserved IDs.
  * None while the release has no such suite, or its record no such grant.
  */
 const extraGrantProvider = (

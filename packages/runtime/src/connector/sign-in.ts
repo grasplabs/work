@@ -380,7 +380,7 @@ const rightsScopes = ({
  * documents its admin picks from. Connect knows them by these names alone,
  * and which suites' grants core reads is the platform's to say.
  */
-export const extraGrantNames = ["directory", "documents"] as const;
+const extraGrantNames = ["directory", "documents"] as const;
 export type ExtraGrantName = (typeof extraGrantNames)[number];
 
 /** A tenant a flow for any organization signs in at: a fixed path segment, or none. */
@@ -395,9 +395,10 @@ const openTenantSchema = z.string().regex(/^[a-z0-9-]{0,63}$/u);
  * no connector calls: only the platform's own reads use them.
  *
  * `anyTenant`, the directory's only: how a flow for any organization signs
- * in, at the tenant `at` of the suite's endpoints, with `params` instead of
- * the suite's where it names them; the organization its tokens are then
- * for is the ID token's `claim`, a tenant of the suite's kind.
+ * in, at the tenant `at` of the suite's endpoints, with `params`, when it
+ * names them, as the whole of its parameters in place of the suite's (none
+ * of the suite's is kept); the organization its tokens are then for is the
+ * ID token's `claim`, a tenant of the suite's kind.
  */
 const extraGrantSchema = z
   .strictObject({
@@ -426,7 +427,6 @@ const extraGrantSchema = z
     ({ scopes, requires }) => requires.every((scope) => scopes.includes(scope)),
     "What a grant requires is among its scopes"
   );
-export type ExtraGrant = z.output<typeof extraGrantSchema>;
 
 /** A display name, as the catalog will show it. */
 const appNameSchema = z.string().min(1).max(64);
@@ -533,6 +533,8 @@ const oauth2SignInSchema = z
       Object.values(extraGrants).every(
         ({ anyTenant }) =>
           anyTenant === undefined ||
+          // Refused above, but zod runs every refine: without a tenant
+          // there is no kind to test `at` against.
           tenant === undefined ||
           (!tenantKinds[tenant].test(anyTenant.at) &&
             [authorizationEndpoint, tokenEndpoint].every((each) =>
