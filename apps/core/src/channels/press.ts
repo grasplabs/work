@@ -7,6 +7,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ActionEvent, StateAdapter } from "chat";
 
+import { heldCallOf } from "../agent-connections.ts";
+import { chatAgentId } from "../agent-scope.ts";
 import { channelThreadFound } from "../channel-threads.ts";
 import { memberOf } from "../connections.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "../held-app-calls.ts";
@@ -459,12 +461,36 @@ const decide = async (
 };
 
 /**
- * Whether a write on the card `press` names lapsed (`endsAt`): Confirm can
- * run nothing on it any more, whatever still waits until connect's clock
- * declines it; Cancel still declines what does.
+ * Why a press on writes that no longer all wait as its card showed them
+ * (`stillAsShown`) in conversation `here` of `userId` runs nothing, as
+ * connect's one record of each connection's write it names says
+ * (`heldCallOf`): `expired` once connect ended one with its day, which
+ * only connect's clock decides; else `changedSince`, as for one decided,
+ * changed or gone. One that can't be read says nothing of it.
  */
-const lapsed = (press: Press): boolean =>
-  press.endsAt !== undefined && press.endsAt <= Date.now();
+const goneAs = async (
+  env: Env,
+  userId: string,
+  here: ChatRef,
+  press: Press
+): Promise<"expired" | "changedSince"> => {
+  const scope = { agentId: chatAgentId, personId: userId, ...here };
+  const states = await Promise.all(
+    press.writes.map(async ({ id, chatId }) => {
+      if (chatId !== undefined) {
+        return null;
+      }
+      try {
+        const { state } = await heldCallOf(env, scope, id);
+        return state;
+      } catch (error) {
+        log.warn("channel.held_unread", errorFields(error));
+        return null;
+      }
+    })
+  );
+  return states.includes("expired") ? "expired" : "changedSince";
+};
 
 /**
  * Declines each of `held`, one at a time, each marked on its card as not
@@ -547,14 +573,8 @@ const offerAgain = async (
 const theirsToRun = async (
   env: Env,
   { platform, userId, event, state }: CardPress,
-  {
-    press,
-    expired,
-    locale,
-  }: { press: Press; expired: boolean; locale: ChannelLocale }
-): Promise<
-  { identity: Identity; named: StillHeld[]; here: ChatRef } | undefined
-> => {
+  { press, locale }: { press: Press; locale: ChannelLocale }
+): Promise<{ identity: Identity; named: StillHeld[] } | undefined> => {
   const pressed = pressedKey(platform, event);
   if ((await state.get(pressed)) !== null) {
     await sayThere(event, "alreadyAnswered", locale);
@@ -579,10 +599,11 @@ const theirsToRun = async (
     // Gone: lapsed and declined by connect's clock, or decided or changed;
     // or not theirs to press. Its conversation asks connect after what it
     // waits on, should it have heard nothing of it (a drop, a word lost).
+    let why: "expired" | "changedSince" = "changedSince";
     if (here !== undefined) {
+      why = await goneAs(env, userId, here, press);
       await askChatAfter(env, here, userId);
     }
-    const why = expired ? "expired" : "changedSince";
     log.info("channel.press_refused", { platform, reason: why });
     await sayThere(event, why, locale);
     return undefined;
@@ -591,15 +612,14 @@ const theirsToRun = async (
     await sayThere(event, "alreadyAnswered", locale);
     return undefined;
   }
-  return { identity, named, here };
+  return { identity, named };
 };
 
 /**
  * Runs a press on a card of held writes: Confirm runs exactly the card's
- * writes, in order, once, stopping at the first that fails; Cancel
- * declines them. Anything else, a card pressed before, or a Confirm on
- * one a write of which lapsed (`expired`, which ends the card), runs
- * nothing.
+ * writes, in order, once, stopping at the first that fails, connect
+ * refusing one whose day ended by its own clock (`unrunAs`); Cancel
+ * declines them. Anything else, or a card pressed before, runs nothing.
  */
 export const pressCard = async (
   env: Env,
@@ -618,20 +638,15 @@ export const pressCard = async (
     await sayThere(event, "changedSince", locale);
     return;
   }
-  const expired = lapsed(press);
   const pressed = await theirsToRun(
     env,
     { platform, userId, event, state },
-    {
-      press,
-      expired,
-      locale,
-    }
+    { press, locale }
   );
   if (pressed === undefined) {
     return;
   }
-  const { identity, named, here } = pressed;
+  const { identity, named } = pressed;
   // As their card lists them, whatever order the press names them in
   // (`inOrderAsked`).
   const held = named.toSorted(inOrderAsked);
@@ -643,17 +658,6 @@ export const pressCard = async (
     writes,
     ...(outcome === undefined ? {} : { outcome }),
   });
-  if (confirming && expired) {
-    // The card ends, as every press that runs nothing more does.
-    log.info("channel.press_refused", { platform, reason: "expired" });
-    for (const write of writes) {
-      write.state = "notRun";
-    }
-    await editCard(event, shown("expired"));
-    // Its conversation asks connect after it, which says it expired.
-    await askChatAfter(env, here, userId);
-    return;
-  }
   // Confirm only what a card to confirm could carry (`notConfirmable`): a
   // press sent with a card's writes that has Cancel alone runs nothing.
   const refused = confirming

@@ -586,44 +586,62 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and its Cancel still declines what waits", async () => {
-    const confirmed = await heldTurn(idp);
-    const cancelled = await heldTurn(idp);
-    const carried = await lapsed(confirmed, confirmAction);
-    // Its card ended: a second press runs nothing either.
-    await lapsed(confirmed, confirmAction);
-    await lapsed(cancelled, cancelAction);
-    // Declined, so decided: its turn went on to hear it.
-    await carriedOn(
-      cancelled.person.teams.conversation,
-      cancelled.cardId,
-      carriedOnWith
+  it("[GRA-700 P?] a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and a second press runs nothing either", async () => {
+    const turn = await heldTurn(idp);
+    // When its write lapses, as connect holds it: what its card carries.
+    const endsAt = endOf(await heldFor(turn.person, "chat_app"));
+    const { sent } = await reached(turn.person.teams.conversation);
+    const shown = sent.find(({ id }) => id === turn.cardId);
+    const carried = pressOf(
+      valueIn({ json: JSON.stringify(shown?.activity) }, confirmAction)
     );
-    const edits = await editsOf(confirmed);
-    const cancelledCard = await lastEditOf(cancelled);
+    await dayEnded(turn.press[0]?.id);
+    await post(pressOn(turn.person.teams, turn));
+    // Its card ended: a second press runs nothing either.
+    await post(pressOn(turn.person.teams, turn));
+    // Ended, so decided: its turn went on to hear it.
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    const card = await lastEditOf(turn);
     expect({
       endsAt: carried?.endsAt,
-      mail: await mailOf(confirmed.mail),
+      mail: await mailOf(turn.mail),
       card: [
-        edits.at(-1)?.includes(inJson(say("expired", "en"))),
-        edits.at(-1)?.includes(confirmAction),
+        card.includes(inJson(say("expired", "en"))),
+        card.includes(confirmAction),
         // Nothing before it failed: it says no earlier change didn't work.
-        edits.at(-1)?.includes(inJson(say("stepSkipped", "en"))),
+        card.includes(inJson(say("stepSkipped", "en"))),
       ],
-      said: await linesAfterCard(confirmed),
-      declined: await waitingOf(cancelled.person),
-      cancelledCard: [
-        cancelledCard.includes(inJson(say("cancelled", "en"))),
-        cancelledCard.includes(inJson(say("stepSkipped", "en"))),
-      ],
+      said: await linesAfterCard(turn),
     }).toStrictEqual({
-      // When its write lapses, as connect holds it.
-      endsAt: endOf(await heldFor(confirmed.person, "chat_app")),
+      endsAt,
       mail: { calls: 0, to: [] },
       card: [true, false, false],
       said: [say("alreadyAnswered", "en")],
-      declined: [],
-      cancelledCard: [true, false],
+    });
+  });
+
+  it("[GRA-700 P?] a card Cancelled after the day its write was asked on ended declines what waits, and runs nothing", async () => {
+    const turn = await heldTurn(idp);
+    await dayEnded(turn.press[0]?.id);
+    await post(pressOn(turn.person.teams, turn, cancelAction));
+    // Declined, so decided: its turn went on to hear it.
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    const card = await lastEditOf(turn);
+    const { results: kept } = await connectDb()
+      .prepare("SELECT id FROM pending_actions WHERE id = ?")
+      .bind(turn.press[0]?.id ?? "")
+      .all();
+    expect({
+      mail: await mailOf(turn.mail),
+      kept,
+      card: [
+        card.includes(inJson(say("cancelled", "en"))),
+        card.includes(inJson(say("stepSkipped", "en"))),
+      ],
+    }).toStrictEqual({
+      mail: { calls: 0, to: [] },
+      kept: [],
+      card: [true, false],
     });
   });
 
@@ -738,6 +756,99 @@ describe("a press that mustn't run anything", setUpTime, () => {
         },
       ],
     });
+  });
+
+  it("never says a card's write expired when it was sent from the person's Inbox before its day ended, and the card is pressed after", async () => {
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write === undefined) {
+      throw new Error("Expected a held write");
+    }
+    await turn.person.api.pendingActions.confirm(write.id, write.inputHash);
+    // Decided, so its turn went on to hear it.
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    // The card is pressed after its write's day ended, as core's clock
+    // has it.
+    await lapsed(turn, confirmAction);
+
+    expect({
+      mail: await mailOf(turn.mail),
+      said: await linesAfterCard(turn),
+    }).toStrictEqual({
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      said: [say("changedSince", "en")],
+    });
+  });
+
+  it("says a card expired when connect ended its write with its day before the press, by connect's clock, whatever core's says", async () => {
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write?.context.type !== "chat") {
+      throw new Error("Expected a write held in a conversation");
+    }
+    // Connect's day for it ended; its conversation asks after it, and
+    // connect ends it as it answers, before the card is pressed.
+    await dayEnded(write.id);
+    await channelConversation(env, write.context).askAfterHeld(
+      turn.person.userId
+    );
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    await post(pressOn(turn.person.teams, turn));
+
+    expect({
+      mail: await mailOf(turn.mail),
+      said: await linesAfterCard(turn),
+    }).toStrictEqual({
+      mail: { calls: 0, to: [] },
+      said: [say("expired", "en")],
+    });
+  });
+
+  it("runs a card's write when core's clock is past its day's end and connect's, which decides, isn't yet", async () => {
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write?.endsAt === undefined) {
+      throw new Error("Expected a write with an end");
+    }
+    // Core's clock is past the write's end as the press comes in, and
+    // right again as the press asks connect after the card's write, whose
+    // clock isn't: a capability core signs ahead of it is refused there.
+    const coreEnv = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, key): unknown => {
+          const value: unknown = Reflect.get(target, key);
+          return key === "pendingAction" && typeof value === "function"
+            ? async (...args: unknown[]): Promise<unknown> => {
+                vi.useRealTimers();
+                return await Reflect.apply(value, target, args);
+              }
+            : value;
+        },
+      }),
+    };
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(write.endsAt) + 1 });
+    try {
+      await post(pressOn(turn.person.teams, turn), { coreEnv });
+    } finally {
+      vi.useRealTimers();
+    }
+    const card = await lastEditOf(turn);
+
+    expect({
+      mail: await mailOf(turn.mail),
+      waiting: await waitingOf(turn.person),
+      card: [
+        card.includes(inJson(say("allDone", "en"))),
+        card.includes(inJson(say("expired", "en"))),
+      ],
+    }).toStrictEqual({
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      waiting: [],
+      card: [true, false],
+    });
+    // Sent, so decided: its turn went on to hear it.
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
   });
 
   it("[GRA-700 P?] a write whose day ended as its card was pressed runs nothing, and the card says it expired", async () => {
