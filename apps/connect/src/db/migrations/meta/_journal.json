@@ -407,6 +407,13 @@
       "when": 1796654859289,
       "tag": "0057_event_sources_quiet",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1796680134182,
+      "tag": "0058_connector_events_triggered",
+      "breakpoints": true
     }
   ]
 }

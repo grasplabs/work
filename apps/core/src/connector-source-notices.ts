@@ -1,4 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { eventListenersMax } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { sourceEventDetailSchema } from "@grasp-os/shared/notifications";
@@ -11,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { drainAuditOutboxes } from "./audit-drains.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
 import { eventsDropNoticed, eventsStopNoticed } from "./notifications.ts";
-import { listenersOf } from "./workflows/connector-events.ts";
+import { triggerListeners } from "./workflows/connector-triggers.ts";
 
 // Telling people that connect stopped hearing a source their triggers
 // listen to, a mailbox or drive whose provider refused access, or whose
@@ -26,8 +27,8 @@ import { listenersOf } from "./workflows/connector-events.ts";
 // leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as the clock drains connect's outbox, and that is
 // where this tells the owners of the triggers listening there, as core
-// lists them for connect (`listenersOf`: the owners of the connector
-// triggers listening there). What could go wrong, and what stops it:
+// lists them for connect (`triggerListeners`: the owners of the connector
+// triggers listening there; a waiting run's binding tells no one). What could go wrong, and what stops it:
 //
 // - Told twice, or never: a drain cut short hands the same events over
 //   again, and each notice's ID comes from the stop's event, or from the
@@ -162,7 +163,7 @@ export const noticeSources = async (
   if (heard.length === 0) {
     return;
   }
-  const listeners = await listenersOf(env);
+  const listeners = await triggerListeners(env, eventListenersMax);
   const notices = await Promise.all(
     heard.flatMap(({ named, ...one }) =>
       [
@@ -174,7 +175,7 @@ export const noticeSources = async (
                 listener.type === one.type &&
                 listener.resource === one.resource
             )
-            .map(({ owner }) => owner)
+            .flatMap(({ owner }) => (owner === null ? [] : [owner]))
         ),
       ].map(async (personId) => ({
         ...one,
