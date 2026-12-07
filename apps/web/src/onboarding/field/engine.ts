@@ -1,7 +1,7 @@
 import { voiceLevel } from "../../voice/voice.ts";
-import { readTones } from "../campaign/pixels.ts";
 import { drawMarks } from "./marks.ts";
 import { FRAGMENT, VERTEX } from "./shader.ts";
+import { readTones } from "./tones.ts";
 
 // What drives Stephen's field (shader.ts): the canvas's size, the page's
 // colours, the pointer, what he holds, and where he rests on this screen.

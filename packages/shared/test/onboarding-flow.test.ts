@@ -9,6 +9,7 @@ import {
   flowInterviews,
   flowProblemOf,
   flowSteps,
+  onboardingBehind,
   onboardingFlowSchema,
   setupSteps,
   startingFlowOf,
@@ -179,7 +180,7 @@ describe("an onboarding flow", () => {
     });
   });
 
-  it("starts from presets that all work, each with its own way of opening", () => {
+  it("starts from presets that all work, each opening once its admin finished the last screen, or at once with none", () => {
     expect(
       Object.entries(flowPresets).map(([name, flow]) => [
         name,
@@ -191,14 +192,16 @@ describe("an onboarding flow", () => {
       [
         "full",
         true,
-        setupSteps.filter((step) => !["review", "open"].includes(step)),
-        "go",
+        setupSteps.filter(
+          (step) => !["listening", "review", "open"].includes(step)
+        ),
+        "finished",
       ],
       [
         "short",
         true,
-        ["welcome", "ai", "company", "leads", "team", "listening"],
-        "go",
+        ["welcome", "ai", "company", "leads", "team"],
+        "finished",
       ],
       [
         "setup",
@@ -231,7 +234,7 @@ describe("an onboarding flow", () => {
     });
   });
 
-  it("puts the interviews' screens last, the story of what comes next after telling the team, and the page the interviews are watched on at the end, wherever the flow has the steps", () => {
+  it("puts the interviews' screen last, then the story of what comes next, wherever the flow has the steps", () => {
     const early = {
       ...defaultFlow,
       steps: stepsOf([
@@ -247,10 +250,65 @@ describe("an onboarding flow", () => {
     };
     expect({
       step: order(early)[4],
-      screens: flowScreens(early).slice(-4),
+      screens: flowScreens(early).slice(-3),
     }).toStrictEqual({
       step: "interviews",
-      screens: ["leads", "team", "about", "listening"],
+      screens: ["leads", "team", "about"],
+    });
+  });
+
+  it("never shows the screens that are no longer shown, in any flow", () => {
+    const flows = [
+      defaultFlow,
+      ...Object.values(flowPresets),
+      { ...defaultFlow, steps: stepsOf(moved("interviews", "welcome")) },
+    ];
+    expect(
+      flows
+        .flatMap(flowScreens)
+        .filter((screen) => ["listening", "review", "open"].includes(screen))
+    ).toStrictEqual([]);
+  });
+
+  it("has the onboarding behind everyone once the gate is open, and while it is closed only an admin who finished every screen, interviews or not", () => {
+    const screens = flowScreens(defaultFlow);
+    const closed = { flow: defaultFlow, open: false };
+    expect({
+      interviews: flowInterviews(defaultFlow),
+      opening: flowOpening(defaultFlow),
+      adminHalfWay: onboardingBehind({
+        ...closed,
+        done: screens.slice(0, -1),
+        admin: true,
+      }),
+      adminFinished: onboardingBehind({
+        ...closed,
+        done: screens,
+        admin: true,
+      }),
+      // The gate closed: a member waits, however far the admins are.
+      memberFinished: onboardingBehind({ ...closed, done: screens }),
+      // A place kept from before still reads, the screens no longer shown in it.
+      keptFromBefore: onboardingBehind({
+        ...closed,
+        done: setupSteps,
+        admin: true,
+      }),
+      memberOpen: onboardingBehind({ flow: defaultFlow, done: [], open: true }),
+      noScreens: onboardingBehind({
+        flow: flowPresets.none,
+        done: [],
+        open: false,
+      }),
+    }).toStrictEqual({
+      interviews: true,
+      opening: "finished",
+      adminHalfWay: false,
+      adminFinished: true,
+      memberFinished: false,
+      keptFromBefore: true,
+      memberOpen: true,
+      noScreens: true,
     });
   });
 

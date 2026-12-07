@@ -279,33 +279,56 @@ test("while Stephen talks to the team, the admin sees the numbers of every team,
       json: { code: "speech.failed", message: "Not here" },
     });
   });
+  // The page the interviews were once watched on is gone: its old
+  // address goes home.
   await page.goto("/setup?step=listening");
-  await expect(
-    page.getByRole("heading", { name: "We’ve started." })
-  ).toBeVisible();
-  await expect(page.getByText("10 of 17 have talked.")).toBeVisible();
-  // Team by team: numbers for every team, however small, as each week's
-  // drawing names them to a screen reader.
-  for (const told of [
-    "Sales: 5 of 6 talked, day by day",
-    "Service: 0 of 5 talked, day by day",
-    "Ops: 3 of 3 talked, day by day",
-  ]) {
-    // oxlint-disable-next-line no-await-in-loop -- one team at a time
-    await expect(page.getByText(told)).toHaveCount(1);
-  }
-  // The quiet team, with the one press for it.
-  const asks = page.getByRole("list", { name: "For you" });
-  await expect(
-    asks.getByText("Service is quiet. 5 people are still to talk.")
-  ).toBeVisible();
-  await expect(
-    asks.getByRole("button", { name: "Remind Service" })
-  ).toBeVisible();
+  await expect(page).toHaveURL(/\/$/u);
 
   // The interviews stand under Settings, Interviews: an old link to
   // Settings, Onboarding leads there.
   await page.goto("/settings/onboarding");
   await expect(page).toHaveURL(/\/settings\/interviews$/u);
+  // Colleagues and leads apart: 8 of the 14 asked, and Lea and Ona of
+  // the three leads.
+  const glance = page.getByRole("list", {
+    name: "The interviews at a glance",
+  });
+  await expect(glance).toContainText("Colleagues talked8 of 14");
+  await expect(glance).toContainText("Team leads talked2 of 3");
+  // Team by team: numbers for every team, however small.
+  const table = page.getByRole("table", { name: "Teams" });
+  for (const [team, talked] of [
+    ["Sales", "5 of 6"],
+    ["Service", "0 of 5"],
+    ["Ops", "3 of 3"],
+  ] as const) {
+    const row = table.getByRole("row").filter({
+      has: page.getByRole("rowheader", { name: team, exact: true }),
+    });
+    // oxlint-disable-next-line no-await-in-loop -- one team at a time
+    await expect(
+      row.getByRole("progressbar", { name: `How many of ${team} talked` })
+    ).toHaveAttribute("aria-valuetext", talked);
+  }
+  // The quiet team, said in the line of what needs the admin, and a
+  // reminder for it one tick away; none for a team where everyone talked.
+  await expect(
+    page
+      .getByRole("list", { name: "What needs you" })
+      .getByRole("link", { name: "1 quiet team" })
+  ).toBeVisible();
+  const quietRow = table.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "Service", exact: true }),
+  });
+  await expect(quietRow.getByText("Quiet", { exact: true })).toBeVisible();
+  await expect(
+    table.getByRole("checkbox", { name: "Select Service" })
+  ).toBeEnabled();
+  await expect(
+    table.getByRole("checkbox", { name: "Select Ops" })
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Send reminder" })
+  ).toBeVisible();
   expect(cspViolations).toStrictEqual([]);
 });
