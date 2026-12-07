@@ -12,34 +12,11 @@ interface __BaseEnv_Env {
   TOKEN_ENCRYPTION_KEY?: string;
   /** Only while rotating: the key that sealed tokens before. */
   TOKEN_ENCRYPTION_KEY_PREVIOUS?: string;
-  /**
-   * Grasp's multi-tenant Entra app for the directory's read-only admin
-   * connection (src/providers.ts), apart from Microsoft 365's
-   * (`APP_OAUTH_CLIENTS`): Entra puts every scope a person ever granted an
-   * app into each token for it.
-   */
-  MICROSOFT_DIRECTORY_CLIENT_ID?: string;
-  MICROSOFT_DIRECTORY_CLIENT_SECRET?: string;
-  /**
-   * Grasp's multi-tenant Entra app for the documents' read-only admin
-   * connection (src/providers.ts), apart for the same reason.
-   */
-  MICROSOFT_DOCUMENTS_CLIENT_ID?: string;
-  MICROSOFT_DOCUMENTS_CLIENT_SECRET?: string;
-  /**
-   * Grasp's Google OAuth client for the directory's read-only admin
-   * connection (src/providers.ts), apart from Google Workspace's
-   * (`APP_OAUTH_CLIENTS`) so that disconnecting either leaves the other's
-   * grant alone.
-   */
-  GOOGLE_DIRECTORY_CLIENT_ID?: string;
-  GOOGLE_DIRECTORY_CLIENT_SECRET?: string;
-  /**
-   * Grasp's Google OAuth client for the documents' read-only admin
-   * connection (src/providers.ts), apart for the same reason.
-   */
-  GOOGLE_DOCUMENTS_CLIENT_ID?: string;
-  GOOGLE_DOCUMENTS_CLIENT_SECRET?: string;
+  // Grasp's client for each extra grant a suite's record declares (the
+  // directory's and the documents' read-only admin connections), apart
+  // from the suite's own (`APP_OAUTH_CLIENTS`): `<ID>_CLIENT_ID` and
+  // `<ID>_CLIENT_SECRET`, named after the grant's provider ID
+  // (src/providers.ts `grantClientPart`), read by that name alone.
   /**
    * Grasp's OAuth apps at the apps that aren't suites (src/providers.ts),
    * as JSON: `{"<provider>": {"id": "...", "secret": "..."}}`, by the

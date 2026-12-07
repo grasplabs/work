@@ -463,6 +463,19 @@ export const startAs = async (
   return new URL(url);
 };
 
+/**
+ * What a started flow asks the provider: where, and every parameter but
+ * the state and the PKCE challenge, which are new for each flow.
+ */
+export const authorizationRequest = (url: URL) => ({
+  endpoint: `${url.origin}${url.pathname}`,
+  params: Object.fromEntries(
+    [...url.searchParams]
+      .filter(([name]) => name !== "state" && name !== "code_challenge")
+      .toSorted(([one], [other]) => one.localeCompare(other))
+  ),
+});
+
 /** The state a started flow carries through the browser. */
 export const stateOf = (url: URL): string =>
   url.searchParams.get("state") ?? "";

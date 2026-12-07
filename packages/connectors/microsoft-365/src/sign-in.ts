@@ -172,4 +172,49 @@ export const microsoftAuth = auth.oauth2({
   },
   // Entra may name a Graph scope by its full URI in a token's answer.
   scopePrefix: "https://graph.microsoft.com/",
+  // Each with an Entra app registration of its own, since Entra puts every
+  // scope a person ever granted an app into each token for it.
+  extraGrants: {
+    // The directory's (GRA-369), for the onboarding to know who works
+    // where. For any organization it signs in at Entra's sign-in for work
+    // accounts of any organization, held to the tenant the ID token's `tid`
+    // names; the suite's own sign-in, and the documents', stay held to the
+    // tenant the flow names.
+    directory: {
+      scopes: {
+        openid: "Sign you in",
+        profile: "Read your name",
+        email: "Read your address",
+        offline_access: "Stay signed in",
+        "User.Read": "Read your profile",
+        // Everyone's department, job title and manager:
+        // `User.ReadBasic.All` holds names and addresses only.
+        "User.Read.All": "Read the profiles of everyone in your organization",
+        // The groups an admin maps to teams, and their members, nested
+        // groups' included (GRA-2056): asked of every company when it
+        // connects, so mapping a group never needs a second consent.
+        // `GroupMember.ReadBasic.All` reads members only, not the groups
+        // themselves, which a search and a group's properties need.
+        "Group.ReadBasic.All": "Read your organization's groups",
+      },
+      requires: ["User.Read.All", "Group.ReadBasic.All"],
+      anyTenant: { at: "organizations", claim: "tid" },
+    },
+    // The documents' (GRA-370), for the onboarding's documents step: the
+    // admin picks files in SharePoint and OneDrive instead of downloading
+    // and dropping them. Delegated: it opens what the admin who connected
+    // it can open, and nothing more.
+    documents: {
+      scopes: {
+        openid: "Sign you in",
+        profile: "Read your name",
+        email: "Read your address",
+        offline_access: "Stay signed in",
+        "User.Read": "Read your profile",
+        "Files.Read.All": "Read the files you can open",
+        "Sites.Read.All": "Read SharePoint sites you can open",
+      },
+      requires: ["Files.Read.All", "Sites.Read.All"],
+    },
+  },
 });
