@@ -864,6 +864,35 @@ describe("a connector's tools", () => {
           ],
         },
       }),
+      // Or offers it under a pattern, in a tuple, or in the past or any
+      // case.
+      tool("save_draft_pattern", {
+        inputSchema: {
+          type: "object",
+          properties: { to: text, body: text },
+          patternProperties: { "^mode$": { enum: ["draft", "send"] } },
+        },
+      }),
+      tool(
+        "save_draft_tuple",
+        takes({
+          to: text,
+          body: text,
+          modes: { type: "array", prefixItems: [{ enum: ["draft", "send"] }] },
+        })
+      ),
+      tool(
+        "save_draft_published",
+        takes({ to: text, body: text, mode: { enum: ["draft", "published"] } })
+      ),
+      tool(
+        "save_draft_caps",
+        takes({ to: text, body: text, mode: { enum: ["DRAFT", "SENT"] } })
+      ),
+      tool(
+        "save_draft_mixed",
+        takes({ to: text, body: text, mode: { enum: ["draft", "sEnd"] } })
+      ),
       tool("save_draft_loop", {
         inputSchema: {
           type: "object",
@@ -980,6 +1009,11 @@ describe("a connector's tools", () => {
         "list_alerts",
         takes({ notifyPolicy: { enum: ["always", "never"] } })
       ),
+      tool(
+        "list_alarms",
+        takes({ nOtifyPolicy: { enum: ["always", "never"] } })
+      ),
+      tool("list_pings", takes({ sEndUpdates: { enum: ["all", "none"] } })),
       tool(
         "get_sends",
         takes({
@@ -1121,6 +1155,11 @@ describe("a connector's tools", () => {
       save_draft_items: classes.save_draft_items,
       save_draft_root_ref: classes.save_draft_root_ref,
       save_draft_root_all: classes.save_draft_root_all,
+      save_draft_pattern: classes.save_draft_pattern,
+      save_draft_tuple: classes.save_draft_tuple,
+      save_draft_published: classes.save_draft_published,
+      save_draft_caps: classes.save_draft_caps,
+      save_draft_mixed: classes.save_draft_mixed,
       save_draft_loop: classes.save_draft_loop,
       send_draft: classes.send_draft,
       submit_draft: classes.submit_draft,
@@ -1151,6 +1190,8 @@ describe("a connector's tools", () => {
       get_form: classes.get_form,
       list_tickets: classes.list_tickets,
       list_alerts: classes.list_alerts,
+      list_alarms: classes.list_alarms,
+      list_pings: classes.list_pings,
       get_rollup: classes.get_rollup,
       update_rollup: classes.update_rollup,
       list_notifications: classes.list_notifications,
@@ -1199,6 +1240,11 @@ describe("a connector's tools", () => {
       save_draft_items: "reach-others",
       save_draft_root_ref: "reach-others",
       save_draft_root_all: "reach-others",
+      save_draft_pattern: "reach-others",
+      save_draft_tuple: "reach-others",
+      save_draft_published: "reach-others",
+      save_draft_caps: "reach-others",
+      save_draft_mixed: "reach-others",
       save_draft_loop: "change-own",
       send_draft: "reach-others",
       submit_draft: "reach-others",
@@ -1229,6 +1275,8 @@ describe("a connector's tools", () => {
       get_form: "read-own",
       list_tickets: "read-own",
       list_alerts: "reach-others",
+      list_alarms: "reach-others",
+      list_pings: "reach-others",
       get_rollup: "reach-others",
       update_rollup: "reach-others",
       list_notifications: "read-own",
@@ -1324,6 +1372,8 @@ describe("a connector's tools", () => {
       "drive_replies_create",
       "youtube_comments_insert",
       "create_sms",
+      "rewrite_comment",
+      "recreate_comment",
       // Past words for how or which version.
       "add_comment_v2",
       "add_comment_v",

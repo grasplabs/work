@@ -581,6 +581,25 @@ const wordsOf = (name: string): string[] =>
     .split(/[^a-z0-9]+/u)
     .filter((word) => word !== "");
 
+/**
+ * How the rules read a name, a path's piece, an input's property or a
+ * value by its words (`wordsOf`): as written, and lowercase, as a vendor
+ * may read it in any case (`cReate`, `sEnd`, `nOtifyPolicy` are `c reate`,
+ * `s end`, `n otify policy` as written, and `create`, `send`,
+ * `notifypolicy` lowercase). Every rule reads words through it. One that
+ * finds what makes a class higher finds it in either reading; one that
+ * lets a class be lower (a name that reads, a draft, a custom method
+ * that only reads) finds that in the reading as written, and a word of
+ * either reading that makes it higher undoes it.
+ */
+const readingsOf = (text: string): [written: string[], lowercase: string[]] => [
+  wordsOf(text),
+  wordsOf(text.toLowerCase()),
+];
+
+/** The words of both of `text`'s readings (`readingsOf`). */
+const allWordsOf = (text: string): string[] => readingsOf(text).flat();
+
 /** Whether `word` is one of `words`, or one after a prefix (`resend`). */
 const isOneOf = (words: ReadonlySet<string>, word: string): boolean =>
   words.has(word) ||
@@ -598,24 +617,28 @@ const joinedOf = (text: string): string =>
  */
 export const isNeverTool = (name: string): boolean => {
   const joined = joinedOf(name);
-  const words = wordsOf(name);
   return (
     !plainName.test(name) ||
     neverParts.some((part) => joined.includes(part)) ||
-    words.some(
-      (word) =>
-        neverWords.has(word) ||
-        neverStarts.some(
-          (start) =>
-            word.startsWith(start) &&
-            !otherWordStarts.some((other) =>
-              word.slice(start.length).startsWith(other)
+    readingsOf(name).some(
+      (words) =>
+        words.some(
+          (word) =>
+            neverWords.has(word) ||
+            neverStarts.some(
+              (start) =>
+                word.startsWith(start) &&
+                !otherWordStarts.some((other) =>
+                  word.slice(start.length).startsWith(other)
+                )
+            ) ||
+            neverEnds.some(
+              (end) => word.endsWith(end) || word.endsWith(`${end}s`)
             )
         ) ||
-        neverEnds.some((end) => word.endsWith(end) || word.endsWith(`${end}s`))
-    ) ||
-    (words.some((word) => grantingWords.has(word)) &&
-      words.slice(0, 2).some((word) => isOneOf(changeWords, word)))
+        (words.some((word) => grantingWords.has(word)) &&
+          words.slice(0, 2).some((word) => isOneOf(changeWords, word)))
+    )
   );
 };
 
@@ -770,7 +793,8 @@ const bareOf = (word: string): string => word.replace(/(?<=[a-z])\d+$/u, "");
  * (`deliveredWords`): led by a verb for saying it, whatever follows
  * (`sms_list`, and so any change named `sms_*`, `sms_update_template`
  * too), or with a verb that writes or inserts it where the noun is what
- * it writes, ending its name or followed by a word that ends the phrase
+ * it writes, or does again (`rewrite_comment`), ending its name or
+ * followed by a word that ends the phrase
  * or a verb, past words for how it is done (`add_comment`,
  * `add_comment_to_pending_review`, `posts_create`, `comments_insert`,
  * `create_comment_v2`, `comments_batch_create`), not by another noun it
@@ -780,7 +804,9 @@ const bareOf = (word: string): string => word.replace(/(?<=[a-z])\d+$/u, "");
  */
 const sendsByNoun = (words: readonly string[]): boolean =>
   (deliveredWords.has(words[0] ?? "") && sayingWords.has(words[0] ?? "")) ||
-  (words.some((word) => writingWords.has(word) || insertingWords.has(word)) &&
+  (words.some(
+    (word) => isOneOf(writingWords, word) || isOneOf(insertingWords, word)
+  ) &&
     words.some((word, index) => {
       const next = words.slice(index + 1).find((after) => !isMannerWord(after));
       return (
@@ -811,7 +837,7 @@ const pieceDelivers = (
 ): boolean => {
   const joined = joinedOf(piece);
   return (
-    wordsOf(piece).some(says) ||
+    allWordsOf(piece).some(says) ||
     [...sendingWords, "schedule"].some((sending) =>
       [...conversationWords]
         .filter((said) => said.length >= joinedSaidMinLength)
@@ -823,13 +849,14 @@ const pieceDelivers = (
 /**
  * Whether a path's literal `piece` may deliver to people: it says so
  * (`pieceDelivers`), or holds a sending stem or an answering word
- * anywhere in its joined words (`replyall`, `SENDMAIL`). That also hits
+ * or a word that answers an invitation anywhere in its joined words
+ * (`replyall`, `SENDMAIL`, `tentativelyaccept`). That also hits
  * reads (`deliveries`, `senders`), so it only makes a write reach others,
  * where a wrong hit only makes its class stricter.
  */
 const pieceMayDeliver = (piece: string): boolean =>
   pieceDelivers(piece) ||
-  [...sendingStems, ...answeringWords].some((part) =>
+  [...sendingStems, ...answeringWords, ...invitationWords].some((part) =>
     joinedOf(piece).includes(part)
   );
 
@@ -906,10 +933,14 @@ const addingWords: ReadonlySet<string> = new Set([
 /**
  * Whether a word of a write route's last segment is passed over to find
  * what it writes to: a format's (`json`), one for how or which version
- * (`isMannerWord`), or a verb that adds (`addingWords`).
+ * (`isMannerWord`), or a verb that adds (`addingWords`), a version's
+ * digits run onto it or not (`create2`, `add2`).
  */
 const passedInRoute = (word: string): boolean =>
-  formatWords.has(word) || isMannerWord(word) || addingWords.has(word);
+  isMannerWord(word) ||
+  [formatWords, mannerWords, addingWords].some((words) =>
+    words.has(bareOf(word))
+  );
 
 /**
  * Words before a collection's noun that say it holds ready-made texts to
@@ -942,17 +973,19 @@ const collectionOf = (words: readonly string[]): string => {
  * (`POST …/chats/{c}/messages`, `…/Messages.json`, `/api/chat.meMessage`,
  * `…/messages/{m}/reactions`, GRA-2374). Such a vendor route posts to
  * people with no word that delivers, whatever a tool is named, a draft
- * too. Its words are read as written and lowercase too, as a vendor may
- * read a path in any case (`mEssages`), past words for how, which
+ * too. Its words are read in both readings (`readingsOf`), as a vendor
+ * may read a path in any case (`mEssages`), past words for how, which
  * version or that add (`collectionOf`). A segment that only starts with
  * one holds something else (`emailTemplates`, `mailboxes`); a route to
  * one item of it (`PATCH …/messages/{id}`) edits or sorts what is there.
- * A last segment of only words passed over (`/comments/batch`,
- * `/comments/create`, `/messages/new`) adds to the one before it. A
- * custom method's segment holds what is before its colon
- * (`messages:batchCreate`), where that has words, and a custom method
- * led by a verb that reads, with no word that changes, reads it
- * (`messages:search`, `messages:batchGet`, not `messages:getOrCreate`).
+ * A last segment of only words passed over in either reading
+ * (`/comments/batch`, `/comments/create`, `/messages/new`, `/messages/cReate`)
+ * adds to the one before it. A custom method's segment holds what is
+ * before its colon (`messages:batchCreate`), where that has words, and
+ * one custom method led by a verb that reads, with no word in either
+ * reading that changes or delivers, reads it (`messages:search`,
+ * `messages:batchGet`, not `messages:getOrCreate`, `messages:get_pOst`
+ * or `messages:get:create`).
  */
 const writesToSaid = ({ method, path }: RuledRoute): boolean => {
   if (readMethods.has(method)) {
@@ -960,26 +993,29 @@ const writesToSaid = ({ method, path }: RuledRoute): boolean => {
   }
   const segments = path.split("/").map((each) => literalPieces(each).join(" "));
   const last =
-    segments.findLast((each) => {
-      const words = wordsOf(each);
-      return words.length === 0 || !words.every(passedInRoute);
-    }) ?? "";
-  const [segment, custom = ""] = last
+    segments.findLast(
+      (each) =>
+        !readingsOf(each).some(
+          (words) => words.length > 0 && words.every(passedInRoute)
+        )
+    ) ?? "";
+  const [segment, custom = "", ...more] = last
     .split(":")
-    .filter((part) => wordsOf(part).length > 0);
-  const customWords = wordsOf(custom);
+    .filter((part) => allWordsOf(part).length > 0);
+  const [customWords] = readingsOf(custom);
   const customReads =
+    more.length === 0 &&
     readVerbs.has(customWords.find((word) => !isMannerWord(word)) ?? "") &&
-    !customWords.some((word) => isOneOf(changeWords, word));
+    !allWordsOf(custom).some(
+      (word) => isOneOf(changeWords, word) || delivers(word)
+    );
   if (segment === undefined || customReads) {
     return false;
   }
   const inChat = segments.some((each) =>
-    [...wordsOf(each), ...wordsOf(each.toLowerCase())].some((word) =>
-      conversationWords.has(word)
-    )
+    allWordsOf(each).some((word) => conversationWords.has(word))
   );
-  return [wordsOf(segment), wordsOf(segment.toLowerCase())]
+  return readingsOf(segment)
     .map(collectionOf)
     .some((noun) => saidWords.has(noun) || (inChat && chatOnlyWords.has(noun)));
 };
@@ -1002,9 +1038,11 @@ export const isJsonArray = (
  * caught by it.
  */
 const namesOwner = ([property]: Property): boolean =>
-  wordsOf(property).some(
-    (word, index, words) =>
-      word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
+  readingsOf(property).some((words) =>
+    words.some(
+      (word, index) =>
+        word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
+    )
   );
 
 /**
@@ -1071,7 +1109,8 @@ const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
 
 /**
  * The properties an input's schema `root` declares itself, not those
- * within them: its own `properties`, and those of the schemas it is made
+ * within them: its own `properties` and `patternProperties`, and those of
+ * the schemas it is made
  * of (`allOf`, `anyOf`, `oneOf`, a `$ref`'s within it), as a generator
  * writes an input (`{$ref: "#/$defs/Input"}`). Each schema is read once,
  * so a `$ref` that names one it is in ends.
@@ -1085,8 +1124,10 @@ const topProperties = (root: Json): Property[] => {
       continue;
     }
     read.add(next);
-    if (isRecord(next.properties)) {
-      found.push(...Object.entries(next.properties));
+    for (const named of [next.properties, next.patternProperties]) {
+      if (isRecord(named)) {
+        found.push(...Object.entries(named));
+      }
     }
     for (const members of [next.allOf, next.anyOf, next.oneOf]) {
       if (isJsonArray(members)) {
@@ -1104,7 +1145,8 @@ const topProperties = (root: Json): Property[] => {
 /**
  * The values a property's `schema` offers, within the input's `root`:
  * its `enum` and `const`, and those of the schemas it is made of
- * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s) and of its `items`, as a
+ * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s) and of its `items` and
+ * `prefixItems`, as a
  * generator writes a choice (`{const: "send"}`, `anyOf: [{enum: [...]},
  * {type: "null"}]`). Not those of a property within it, which says what
  * a part of it is. Each schema is read once, so a `$ref` loop ends.
@@ -1138,22 +1180,43 @@ const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
     } else if (next.items !== undefined) {
       pending.push(next.items);
     }
+    if (isJsonArray(next.prefixItems)) {
+      pending.push(...next.prefixItems);
+    }
   }
   return values;
 };
 
 /**
+ * Values that say a draft is to be sent, in the past (`["draft",
+ * "published"]`, `SENT`): a state the call puts it in. Not `scheduled`,
+ * which a draft's mode may say of when its person sends it.
+ */
+const sentWords: ReadonlySet<string> = new Set([
+  "delivered",
+  "dispatched",
+  "posted",
+  "published",
+  "sent",
+  "submitted",
+]);
+
+/**
  * Whether an input of the schema `root` offers to send, whatever its
  * property is named (`mode: ["draft", "send"]`, `action: {const:
- * "post"}`): a draft that takes one may be sent by the call, so it is no
- * draft. Read of the input's own properties (`topProperties`): a value
- * deeper down says what a part of the draft is (`attachments: [{kind:
- * ["inline", "post"]}]`).
+ * "post"}`, `["DRAFT", "SENT"]`): a draft that takes one may be sent by
+ * the call, so it is no draft. Read of the input's own properties
+ * (`topProperties`): a value deeper down says what a part of the draft is
+ * (`attachments: [{kind: ["inline", "post"]}]`).
  */
 const offersSending = (root: Json): boolean =>
   topProperties(root).some(([, schema]) =>
     offeredValues(schema, root).some(
-      (value) => typeof value === "string" && wordsOf(value).some(delivers)
+      (value) =>
+        typeof value === "string" &&
+        allWordsOf(value).some(
+          (word) => delivers(word) || isOneOf(sentWords, word)
+        )
     )
   );
 
@@ -1385,15 +1448,16 @@ const namesPeople = (
   if (!plainName.test(name)) {
     return true;
   }
-  const nameWords = wordsOf(name);
-  if (
-    nameWords.some((word) => starts.some((start) => word.startsWith(start)))
-  ) {
-    return true;
-  }
-  const toFirst = to !== "none" && nameWords[0] === "to";
-  const toLast = to === "either" && nameWords.at(-1) === "to";
-  return (toFirst || toLast) && !namesNobody(schema);
+  return readingsOf(name).some((nameWords) => {
+    if (
+      nameWords.some((word) => starts.some((start) => word.startsWith(start)))
+    ) {
+      return true;
+    }
+    const toFirst = to !== "none" && nameWords[0] === "to";
+    const toLast = to === "either" && nameWords.at(-1) === "to";
+    return (toFirst || toLast) && !namesNobody(schema);
+  });
 };
 
 /**
@@ -1418,7 +1482,7 @@ const webAddressWords: readonly string[] = [
  */
 const namesWebAddress = (name: string): boolean =>
   !plainName.test(name) ||
-  wordsOf(name).some((word) =>
+  allWordsOf(name).some((word) =>
     webAddressWords.some((start) => word.startsWith(start))
   );
 
@@ -1589,7 +1653,11 @@ const findingsOf = (
   routes: readonly RuledRoute[],
   mail?: DeclaredMail
 ): Findings => {
-  const words = wordsOf(name);
+  // The name as written finds that it reads or is a draft; a word of
+  // either reading finds what makes its class higher (`readingsOf`).
+  const readings = readingsOf(name);
+  const [words] = readings;
+  const nameWords = readings.flat();
   const properties = allProperties(inputSchema);
   const actedOn = withoutMailbox(properties, inputSchema, mail?.mailbox);
   // A draft is written for its person to send: whoever it is addressed to
@@ -1602,7 +1670,7 @@ const findingsOf = (
     words.some((word) => word === "draft" || word === "drafts") &&
     words.some((word) => writingWords.has(word)) &&
     !offersSending(inputSchema) &&
-    words.every(
+    nameWords.every(
       (word) =>
         !isOneOf(sendingWords, word) &&
         (!isOneOf(changeWords, word) ||
@@ -1633,7 +1701,7 @@ const findingsOf = (
     clean: new Set<Json>(),
   };
   const sendsByFlag = ([property, schema]: Property) => {
-    const switching = wordsOf(property).some(namesSwitch);
+    const switching = allWordsOf(property).some(namesSwitch);
     const flags = switching ? switchValues : flagValues;
     const { known, clean } = switching ? switchReads : plainReads;
     return (
@@ -1644,13 +1712,11 @@ const findingsOf = (
   return {
     reads: readsByName(words),
     changes:
-      words.some((word) => isOneOf(changeWords, word)) ||
+      nameWords.some((word) => isOneOf(changeWords, word)) ||
       pieces.some(
         (piece) =>
           pieceDelivers(piece) ||
-          [...wordsOf(piece), ...wordsOf(piece.toLowerCase())].some((word) =>
-            isOneOf(changeWords, word)
-          )
+          allWordsOf(piece).some((word) => isOneOf(changeWords, word))
       ),
     recipients:
       (!draft && names(recipientWords, "first")) ||
@@ -1658,12 +1724,12 @@ const findingsOf = (
       properties.some((property) => sends(property) && sendsByFlag(property)),
     targets:
       names(targetWords, draft ? "none" : "either", actedOn) ||
-      (!draft && (words.some(delivers) || sendsByNoun(words))) ||
+      (!draft && (nameWords.some(delivers) || readings.some(sendsByNoun))) ||
       pathDelivers ||
       properties.some(sends) ||
       actedOn.some(namesOwner),
-    conversations: words.some((word) => conversationWords.has(word)),
-    writesConversations: writesConversation(words, {
+    conversations: nameWords.some((word) => conversationWords.has(word)),
+    writesConversations: writesConversation(nameWords, {
       draft,
       sortsMail: mail?.sortsOnly === true,
     }),
@@ -1738,7 +1804,7 @@ const mailParts: readonly string[] = ["inbox", "mail"];
  * once more that the turn read mail, which others wrote.
  */
 export const readsMailByRules = (name: string, serverName: string): boolean =>
-  [...wordsOf(name), ...wordsOf(serverName)].some((word) =>
+  [...allWordsOf(name), ...allWordsOf(serverName)].some((word) =>
     mailParts.some((part) => word.includes(part))
   );
 

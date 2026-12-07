@@ -787,12 +787,23 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /chats/{c}/messages/add"],
       ["notes.save", "POST /messages/create"],
       ["notes.save", "POST /messages/new"],
-      // A custom method that reads and changes too.
+      ["notes.save", "POST /chats/{c}/messages/create2"],
+      ["notes.save", "POST /api/comments.add2"],
+      // Such words in any case, as a vendor may read a path.
+      ["notes.save", "POST /chats/{c}/messages/cReate"],
+      ["notes.save", "POST /chats/{c}/messages/bAtch"],
+      ["notes.save", "POST /chats/{c}/messages/aDd"],
+      ["notes.save", "POST /chats/{c}/messages/nEw"],
+      // A custom method that reads and changes too, in any case, or that
+      // has more than one part.
       ["notes.save", "POST /chats/{c}/messages:getOrCreate"],
       ["notes.save", "POST /chats/{c}/messages:searchAndCreate"],
       ["notes.save", "POST /chats/{c}/messages:findOrCreate"],
       ["notes.save", "POST /chats/{c}/messages:get_and_create"],
       ["notes.save", "POST /chats/{c}/messages:fetchAndPin"],
+      ["notes.save", "POST /chats/{c}/messages:get_cReate"],
+      ["notes.save", "POST /chats/{c}/messages:get_pOst"],
+      ["notes.save", "POST /chats/{c}/messages:get:create"],
       // A reaction anywhere, a pin in a chat.
       ["notes.save", "POST /chats/{c}/messages/{m}/reactions"],
       ["notes.save", "POST /api/reactions.add"],
@@ -889,6 +900,24 @@ describe("a connector's definition", () => {
     ).toThrow("chat.note: a route's path delivers to people");
   });
 
+  it("reads a name's and a path's words in any case", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    expect(
+      connectorWithTool(
+        "items.store",
+        declared({ ...write, routes: ["POST /v1/items/pOst"] })
+      )
+    ).toThrow("items.store: a route's path delivers to people");
+    expect(
+      connectorWithTool(
+        "notes.sEnd",
+        declared({ ...write, routes: ["POST /v1/notes"] })
+      )
+    ).toThrow(
+      "notes.sEnd: its name or input says it reaches people, or it writes where people talk, so it reaches others"
+    );
+  });
+
   it("refuses a read whose path changes or delivers", () => {
     const read = { readOnly: true, reach: "own", args: {} } as const;
     expect(
@@ -944,6 +973,9 @@ describe("a connector's definition", () => {
       "POST /v1.0/me/events/{id}/accept",
       "POST /v1.0/me/events/{id}/tentativelyAccept",
       "POST /v1.0/me/events/{id}/decline",
+      "POST /v1.0/me/events/{id}/tentativelyaccept",
+      "POST /v1.0/me/events/{id}/aCcept",
+      "POST /v1.0/me/events/{id}/dEcline",
     ] as const) {
       expect(
         connectorWithTool(
