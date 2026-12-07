@@ -79,6 +79,19 @@ const refusalOf = async (
   }
 };
 
+/** The details of every refused connection to an address, oldest first. */
+const refusedHosts = async (): Promise<Record<string, unknown>[]> => {
+  const events = await allEvents();
+  return events
+    .filter(
+      ({ action, detail }) =>
+        action === "connection.connect" &&
+        detail?.provider === app &&
+        detail.reason === "connection.host_invalid"
+    )
+    .map(({ detail }) => detail ?? {});
+};
+
 describe("an app at a server of the company's own", () => {
   it(
     "is in the catalog with its host template for admins alone, and an admin connects it with its key and the server's address, where the key goes and nowhere else",
@@ -201,8 +214,10 @@ describe("an app at a server of the company's own", () => {
         // `testAppsOrigin`'s domain.
         "erp.graspusercontent.test",
       ];
+      const keys = given.map(() => `key-${unique()}`);
+      const before = await refusedHosts();
       const ends = [];
-      for (const address of given) {
+      for (const [index, address] of given.entries()) {
         ends.push(
           // oxlint-disable-next-line no-await-in-loop -- one attempt after another
           await refusalOf(
@@ -210,16 +225,31 @@ describe("an app at a server of the company's own", () => {
               source: "native",
               provider: app,
               scope: "shared",
-              key: `key-${unique()}`,
+              key: keys[index] ?? "",
               hosts: { "{host}": address },
             })
           )
         );
       }
+      const after = await refusedHosts();
+      const recorded = after.slice(before.length);
       const words = connectionErrors.create("connection.host_invalid").message;
-      expect({ ends, sent: await sent() }).toStrictEqual({
+      expect({
+        ends,
+        sent: await sent(),
+        recorded: recorded.length,
+        // Neither what was typed for the server nor the key.
+        told: recorded.filter((detail) =>
+          [...given, ...keys].some((each) =>
+            JSON.stringify(detail).includes(each)
+          )
+        ),
+      }).toStrictEqual({
         ends: given.map(() => ({ code: "connection.host_invalid", words })),
         sent: [],
+        // One each, by core for its own addresses, by connect for the rest.
+        recorded: given.length,
+        told: [],
       });
       expect(words).toContain("Enter only the server's name");
     }
@@ -231,22 +261,31 @@ describe("an app at a server of the company's own", () => {
     async () => {
       const sent = await sentFrom();
       const member = await signedInApi(idp, "user");
+      const ownHost = new URL(clientOrigin).hostname;
       const ends = await Promise.all(
-        (["shared", "personal"] as const).map(
-          async (scope) =>
+        (
+          [
+            ["shared", server()],
+            ["personal", server()],
+            // The deployment's own address, for the company: refused by
+            // role, as any other address is.
+            ["shared", ownHost],
+          ] as const
+        ).map(
+          async ([scope, host]) =>
             await outcome(
               member.api.connections.connectWithKey({
                 source: "native",
                 provider: app,
                 scope,
                 key: `key-${unique()}`,
-                hosts: { "{host}": server() },
+                hosts: { "{host}": host },
               })
             )
         )
       );
       expect({ ends, sent: await sent() }).toStrictEqual({
-        ends: ["role.forbidden", "connection.invalid"],
+        ends: ["role.forbidden", "connection.invalid", "role.forbidden"],
         sent: [],
       });
     }

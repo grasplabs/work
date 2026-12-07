@@ -976,16 +976,31 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     ) {
       throw connectionErrors.create("connection.invalid");
     }
+    await requireListed(this.#env, source, provider);
+    await requireOffered(this.#env, person, { source, id: provider, scope });
+    // Only for a connection this person may make (their own, or an
+    // admin's for the company): connect refuses and records the others
+    // by role, as it does wherever they point.
     if (
       hosts !== undefined &&
+      (scope === "personal" || isAdmin(person.role)) &&
       Object.values(hosts).some((host) =>
         isOwnHost(this.#env, config.origin, host)
       )
     ) {
+      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+        actor: actorOf(person),
+        action: "connection.connect",
+        detail: {
+          source,
+          provider,
+          scope,
+          outcome: "refused",
+          reason: "connection.host_invalid",
+        },
+      });
       throw connectionErrors.create("connection.host_invalid");
     }
-    await requireListed(this.#env, source, provider);
-    await requireOffered(this.#env, person, { source, id: provider, scope });
     const { connectionId } = await this.#env.CONNECT.connectWithKey({
       person,
       provider,

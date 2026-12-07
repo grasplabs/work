@@ -258,7 +258,9 @@ const ranOutText = (
     );
   }
   if (!known) {
-    return i18n._(msg`Its access ran out, and it can't be reconnected here.`);
+    return i18n._(
+      msg`Its access ran out, and someone who manages connections has to connect it again.`
+    );
   }
   if (!offered) {
     return i18n._(

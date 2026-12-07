@@ -167,6 +167,11 @@ msgstr "{answered} de {questions} preguntas"
 msgid "{app} address"
 msgstr "Dirección de {app}"
 
+#. {under} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "{app} address at {under}"
+msgstr "Dirección de {app} en {under}"
+
 #: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
 msgstr "{app} no ha aceptado estos datos de inicio de sesión. Revísalos y vuelve a intentarlo."
@@ -9990,8 +9995,8 @@ msgid "Items"
 msgstr "Elementos"
 
 #: src/connections/connection-list.tsx
-msgid "Its access ran out, and it can't be reconnected here."
-msgstr "Su acceso caducó y no se puede volver a conectar aquí."
+msgid "Its access ran out, and someone who manages connections has to connect it again."
+msgstr "Su acceso caducó, y alguien que gestiona las conexiones tiene que volver a conectarla."
 
 #: src/connections/connection-list.tsx
 msgid "Its access ran out. An admin must offer this connector again before it can be reconnected."

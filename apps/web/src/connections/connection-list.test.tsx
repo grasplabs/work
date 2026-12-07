@@ -214,14 +214,15 @@ describe("a connection whose access ran out", () => {
     document.body.replaceChildren();
   });
 
-  it("asks for an admin to offer a suite's again where the organization hid it, and says no other native one can be reconnected here", async () => {
+  it("asks for an admin to offer a suite's again where the organization hid it, and says another native one waits for someone who manages connections", async () => {
     expect({
       hiddenSuite: await saidOf("google", true),
       adminConnection: await saidOf("google-directory", false),
     }).toStrictEqual({
       hiddenSuite:
         "Its access ran out. An admin must offer this connector again before it can be reconnected.",
-      adminConnection: "Its access ran out, and it can't be reconnected here.",
+      adminConnection:
+        "Its access ran out, and someone who manages connections has to connect it again.",
     });
   });
 
@@ -244,6 +245,30 @@ describe("a connection whose access ran out", () => {
     });
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
       "Its access ran out. Disconnect it, then connect the app again."
+    );
+  });
+
+  it("tells a member looking at the company's one at an address of its own that someone who manages connections connects it again, as the page says an admin does", async () => {
+    const expired = connection({
+      source: "native",
+      provider: "books",
+      name: "books",
+      status: "needs_reauth",
+      accountName: "books-1",
+      scope: "shared",
+      ownerUserId: null,
+    });
+    await showing(expired, {
+      ...integrationOf([expired]),
+      key: "native:books",
+      source: "native",
+      id: "books",
+      name: "Books",
+      auth: "key",
+      hosts: [{ template: "{company}.books.test", under: "books.test" }],
+    });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Its access ran out, and someone who manages connections has to connect it again."
     );
   });
 });

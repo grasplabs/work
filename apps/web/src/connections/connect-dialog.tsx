@@ -590,7 +590,8 @@ const hostsFilled = (
  * typed in the clear: a whole host, the server the key or sign-in details
  * go to, which could be any server, so the field says so; or the name the
  * company has under the app's own (`acme` in `acme.example.com`), typed
- * whole. Connect checks each against its template.
+ * whole, each labelled with that name when there are several. Connect
+ * checks each against its template.
  */
 const HostFields = ({
   app,
@@ -609,8 +610,19 @@ const HostFields = ({
   onChange: (template: string, value: string) => void;
 }) => {
   const { t } = useLingui();
+  // Several under vendors' names are told apart by the name each is under.
+  const severalUnder = hosts.filter(({ under }) => under !== null).length > 1;
   return hosts.map(({ template, under }) => {
-    const label = under === null ? t`Server address` : t`${app} address`;
+    let label = t`${app} address`;
+    if (under === null) {
+      label = t`Server address`;
+    } else if (severalUnder) {
+      label = t({
+        message: `${app} address at ${under}`,
+        comment:
+          "{under} is the app's own domain the company's address is under, e.g. example.com.",
+      });
+    }
     const sentTo = login
       ? t`Grasp sends the sign-in details to this server. Enter your company's own ${app} server.`
       : t`Grasp sends the key to this server. Enter your company's own ${app} server.`;

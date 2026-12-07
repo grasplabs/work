@@ -809,7 +809,7 @@ describe("connecting an app at an address of the company's own", () => {
     });
   });
 
-  it("says to enter each address as its field says when one of several under vendors' names isn't one Grasp can use, never a whole server's example", async () => {
+  it("names the domain of each of several addresses under vendors' names, and says to enter each as its field says when one isn't one Grasp can use, never a whole server's example", async () => {
     const [twice] = integrationsOf(
       [
         {
@@ -827,6 +827,9 @@ describe("connecting an app at an address of the company's own", () => {
       throw new Error("No integration");
     }
     await opened(twice, refusing("connection.host_invalid", []));
+    const labels = [...document.querySelectorAll("label")]
+      .map(({ textContent }) => textContent)
+      .filter((text) => text.includes("address"));
     const addresses = document.querySelectorAll('input[type="text"]');
     await type(addresses.item(0), "acme.books.test");
     await type(addresses.item(1), "acme.other.test");
@@ -834,11 +837,16 @@ describe("connecting an app at an address of the company's own", () => {
     await press(button("Connect Books"));
     const text = document.body.textContent;
     expect({
+      labels,
       each: text.includes(
         "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
       ),
       wholeServer: text.includes("erp.example.com"),
-    }).toStrictEqual({ each: true, wholeServer: false });
+    }).toStrictEqual({
+      labels: ["Books address at books.test", "Books address at files.test"],
+      each: true,
+      wholeServer: false,
+    });
   });
 });
 
