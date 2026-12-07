@@ -747,8 +747,15 @@ export const pageOfEvent = (eventId: string): string =>
 //   the read action's routes, the sync's own and its content routes, the
 //   read action's resource bound to the place where a route names it
 //   (where none does, the connector's code alone holds it there, as the
-//   runtime's `ownRouteProblem` says) and `{item}` to the IDs read
-//   (`contentServer`).
+//   runtime's `ownRouteProblem` says), `{item}` in those routes to the
+//   IDs read, and a content route's `{item}` and the parts of an ID
+//   (`content.itemId`) bound together to one ID read, never one ID's part
+//   with another's, nor a part of no ID read (`contentServer`).
+// - A free parameter reaching past the item: only the one the sync
+//   declares (`content.free`), as a content route's last segment, under
+//   parameters all bound to one ID read: a child of that item, such as an
+//   attachment of a message read (Gmail's, whose ID changes on every
+//   read), never under the place alone, nor a container.
 // - A read past a page's bounds: at most `syncPageLimits.requests` IDs,
 //   each once, or the request is refused whole; the answer checked again
 //   as outside input (`syncContentResultSchemaOf`: only the IDs read, each
