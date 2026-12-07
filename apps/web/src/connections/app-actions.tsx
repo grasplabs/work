@@ -134,8 +134,9 @@ export const useAppActions = ({
     actions.onSignIn = openNative(again);
   }
   // The client the company registered at a built-in's vendor, entered
-  // again by an admin: when the vendor turned it down, or it was rotated.
-  if (integration.companyClient === "entered" && isAdmin(identity.role)) {
+  // by an admin: again, when the vendor turned it down or it was rotated
+  // there, or once a release moved its server while connections remain.
+  if (integration.companyClient !== undefined && isAdmin(identity.role)) {
     actions.onNewClient = () => {
       setNative({ again: undefined, newClient: true });
     };

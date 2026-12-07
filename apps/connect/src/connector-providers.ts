@@ -301,14 +301,18 @@ const builtInTaking = (
   return found;
 };
 
-/** Whether `row` holds the server `mcp` names, signed in to as it says. */
+/**
+ * Whether `row` holds the server `mcp` names, signed in to as it says:
+ * one that takes the company's client, with a client an admin entered.
+ */
 const holdsServer = (row: ConnectorRow, mcp: McpManifest): boolean => {
   const { registration } = mcp;
   const header = typeof registration === "object" ? registration.header : null;
   return (
     row.url === mcp.url &&
     row.auth === (header === null ? "oauth" : "header") &&
-    row.header === header
+    row.header === header &&
+    (registration !== "client" || row.registration === "preregistered")
   );
 };
 

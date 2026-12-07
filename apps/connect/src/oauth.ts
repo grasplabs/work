@@ -293,7 +293,8 @@ const flowContext = (stateHash: string): string => `flow:${stateHash}`;
 
 /**
  * `write`, refused as an attempt that is no longer valid when it failed
- * because the person it is for is being erased (`column` NULL then).
+ * because the person it is for is being erased, or what it was read
+ * with changed under it (`column` NULL then).
  */
 const refusingErased = async <T>(
   write: Promise<T>,
@@ -316,6 +317,10 @@ const refusingErased = async <T>(
     throw error;
   }
 };
+
+/** The connector's server still as `server` read it, or true for a provider no connector row backs. */
+const serverStill = (server: ConnectorServer | undefined): SQL =>
+  server === undefined ? sql`1` : serverStands(server);
 
 /** Starts a flow: the provider URL to send the person's browser to. */
 export const startConnection = async (
@@ -389,8 +394,11 @@ export const startConnection = async (
       .values({
         stateHash,
         // NULL, which fails the insert, for someone whose erasure began: a
-        // start already under way leaves no flow of theirs behind it.
-        userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)})`,
+        // start already under way leaves no flow of theirs behind it. So
+        // too where its connector's row no longer holds the server and
+        // client it was read with: a move, or a client entered again,
+        // deleted the flows started before it, and this one is too.
+        userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)} AND ${serverStill(provider.connector)})`,
         provider: provider.id,
         scope,
         tenant,
@@ -612,7 +620,7 @@ const flowStands = ({ stateHash, connector }: Target): SQL =>
       stateHash === undefined
         ? sql`1`
         : sql`EXISTS (SELECT 1 FROM ${oauthFlows} WHERE ${oauthFlows.stateHash} = ${stateHash})`,
-      connector === undefined ? sql`1` : serverStands(connector),
+      serverStill(connector),
     ],
     sql` AND `
   );

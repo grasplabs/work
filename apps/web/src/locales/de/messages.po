@@ -3122,7 +3122,7 @@ msgstr "Ein anderer Admin hat gleichzeitig die Rolle geändert. Prüfen Sie sie 
 
 #: src/error-words.ts
 msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
-msgstr "Ein anderer Admin hat gleichzeitig den Client für diesen Connector eingegeben, daher wurde Ihrer nicht gespeichert. Laden Sie die Seite neu, um den aktuellen Stand zu sehen."
+msgstr "Ein anderer Admin hat gleichzeitig den Client für diesen Connector eingegeben, daher wurde deiner nicht gespeichert. Lade die Seite neu, um den aktuellen Stand zu sehen."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -19005,7 +19005,7 @@ msgstr "Der Dienst konnte das nicht annehmen, deshalb wurde nichts ausgeführt. 
 
 #: src/error-words.ts
 msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
-msgstr "Der Dienst hat die App, die Ihr Unternehmen dafür registriert hat, nicht akzeptiert. Ein Admin kann diese App beim Dienst prüfen und ihre Client-ID und ihr Secret auf der Seite des Connectors erneut eingeben."
+msgstr "Der Dienst hat die App, die dein Unternehmen dafür registriert hat, nicht akzeptiert. Ein Admin kann diese App beim Dienst prüfen und ihre Client-ID und ihr Secret auf der Seite des Connectors erneut eingeben."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."

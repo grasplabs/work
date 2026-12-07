@@ -13,7 +13,7 @@ import { z } from "zod";
 import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
-import { disconnect, finishConnection } from "../src/oauth.ts";
+import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
 import {
@@ -1367,6 +1367,8 @@ describe("a built-in serving its vendor's MCP server with a client each company 
           client: { id: client.id },
         })
       ),
+      // Nor is one of spaces alone.
+      blank: await outcome(startChat(ada, { id: "   ", secret: " \n " })),
     };
     const adas = await finishChat(server, ada, await startChat(ada, client));
     const annasUrl = new URL(await startChat(anna));
@@ -1394,6 +1396,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
         memberWithClient: "role.forbidden",
         admin: "connection.client_required",
         withoutSecret: "connection.invalid",
+        blank: "connection.invalid",
       },
       connected: true,
       shown: "entered",
@@ -1430,7 +1433,17 @@ describe("a built-in serving its vendor's MCP server with a client each company 
       )
     );
     const shown = await companyClient();
-    const adas = await finishChat(server, ada, await startChat(ada, client));
+    // Pasted with the spaces around it: kept without them, as the token
+    // endpoint, which takes the secret alone, shows.
+    const adas = await finishChat(
+      server,
+      ada,
+      await startChat(ada, {
+        id: ` ${client.id} `,
+        secret: ` ${client.secret}\n`,
+      })
+    );
+    const [kept] = await rowsOf("sample-chat");
     const annas = await finishChat(server, anna, await startChat(anna));
     // The company rotates the secret at the vendor, and an admin enters it.
     const rotated = "acme-grasp-rotated";
@@ -1451,6 +1464,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
     expect({
       mistyped,
       shown,
+      kept: kept?.client_id,
       replaced,
       annasRead,
       again: { same: again === adas, state: await stateOf(again) },
@@ -1462,6 +1476,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
     }).toStrictEqual({
       mistyped: "connection.client_refused",
       shown: "entered",
+      kept: client.id,
       replaced: {
         annas: { status: "needs_reauth", tokens: 0 },
         adas: { status: "needs_reauth", tokens: 0 },
@@ -1540,6 +1555,74 @@ describe("a built-in serving its vendor's MCP server with a client each company 
         },
       ],
     });
+  });
+
+  it("keeps no sign-in started with a client an admin replaced before its flow was written", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client));
+    // Another app the company registered, entered by the admin just as
+    // Anna's start, which read the client kept, writes its flow.
+    const another = { id: "acme-grasp-2", secret: "acme-grasp-2-secret" };
+    server.registrations.push({
+      clientId: another.id,
+      clientSecret: another.secret,
+      clientName: "Acme's Grasp, again",
+      redirectUris: [`${clientOrigin}${connectionCallbackPath}`],
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "client_secret_basic",
+      applicationType: "web",
+    });
+    const racing: Env = {
+      ...env,
+      DB: racingRead(/^insert into "oauth_flows"/iu, async () => {
+        await startChat(ada, another);
+      }),
+    };
+    const started = await outcome(
+      startConnection(racing, {
+        person: anna,
+        provider: "sample-chat",
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+      })
+    );
+    const flows = await env.DB.prepare(
+      "SELECT count(*) AS flows FROM oauth_flows WHERE user_id = ?"
+    )
+      .bind(anna.userId)
+      .first<number>("flows");
+    expect({ started, flows }).toStrictEqual({
+      started: "connection.flow_invalid",
+      flows: 0,
+    });
+  });
+
+  it("is the only connector whose client the catalog asks an admin for: one made from a URL keeps the one it was added with", async () => {
+    const own = linearMcpFake("https://mcp.own-tracker.test");
+    servers.set(own.origin, async (request) => await own.handle(request));
+    dns.set(new URL(own.origin).hostname, ["34.120.10.4"]);
+    const { id } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Own tracker",
+        url: own.url,
+        auth: {
+          kind: "oauth",
+          client: { id: "own-client", secret: "own-secret" },
+        },
+      })
+    );
+    const { entries } = await exports.default.catalog();
+    const added = entries.find((entry) => entry.id === id);
+    expect({
+      listed: added?.id,
+      companyClient: added?.companyClient,
+    }).toStrictEqual({ listed: id, companyClient: undefined });
   });
 
   it("takes no client for a built-in whose server registers Grasp itself, and of two clients entered at once keeps the first and tells the second admin", async () => {

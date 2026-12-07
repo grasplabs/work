@@ -513,6 +513,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       id: connectors.id,
       url: connectors.url,
       auth: connectors.auth,
+      registration: connectors.registration,
       authorizationEndpoint: connectors.authorizationEndpoint,
       manifest: connectorVersions.manifest,
     })
@@ -530,15 +531,20 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       : [{ name: id, title: stored.title ?? id, mcp: stored.mcp }];
   });
   return [
-    ...builtIns(),
-    ...made.map((each) => ({ ...each, catalog: undefined })),
-  ].map(({ name, title, catalog: shown, mcp }) => {
+    ...builtIns().map((each) => ({ ...each, isBuiltIn: true })),
+    ...made.map((each) => ({ ...each, catalog: undefined, isBuiltIn: false })),
+  ].map(({ name, title, catalog: shown, mcp, isBuiltIn }) => {
     const network = networkAddressOf(mcp);
     const auth = typeof mcp.registration === "object" ? "header" : "oauth";
     const row = rowOf.get(name);
     // Its row's sign-in only while the row is for the server it names:
     // a release's move learns the new one on its next connection.
-    const current = row?.url === mcp.url && row.auth === auth;
+    // One that signs in with the company's client holds it only as one
+    // an admin entered (`holdsServer`).
+    const current =
+      row?.url === mcp.url &&
+      row.auth === auth &&
+      (mcp.registration !== "client" || row.registration === "preregistered");
     const authorizationEndpoint = current ? row.authorizationEndpoint : null;
     const signInHost =
       authorizationEndpoint === null
@@ -554,9 +560,12 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       description: null,
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
-      ...(mcp.registration === "client" && {
-        companyClient: current ? ("entered" as const) : ("needed" as const),
-      }),
+      // A built-in's alone: one made from a URL keeps the client it was
+      // added with, which nobody enters again.
+      ...(isBuiltIn &&
+        mcp.registration === "client" && {
+          companyClient: current ? ("entered" as const) : ("needed" as const),
+        }),
       ...(signInHost === undefined ? {} : { signInHost }),
     };
   });

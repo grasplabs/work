@@ -130,7 +130,7 @@ export const waitsForAdmin = (
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
-  integration: Pick<Integration, "offered" | "login">,
+  integration: Pick<Integration, "offered" | "login" | "companyClient">,
   identity: Pick<Identity, "role">
 ): boolean => canSignInAgain(connection, integration, identity);
 
@@ -275,7 +275,7 @@ const useClientWords = (app: string, identity: Pick<Identity, "role">) => {
   const router = useRouter();
   return {
     first: t`${app} signs in through an app your company registers with ${app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects ${app} then signs in through it.`,
-    again: t`Enter the client ID and secret of the app your company registered with ${app}. Everyone signed in to ${app} through the client it has now then has to sign in again.`,
+    again: t`Enter the client ID and secret of the app your company registered with ${app}. Everyone signed in to ${app} through the client it has now then has to sign in again. Access given through the previous app stays valid at ${app} until that app or its secret is turned off there.`,
     failed: (error: unknown): string | undefined => {
       const code = connectionErrors.codeOf(error);
       if (
@@ -814,6 +814,10 @@ const NativeConnect = ({
   // everyone; with a login's fields, once for everyone; with the key its
   // server takes; or by signing in.
   const description = (): string => {
+    // The company's client first: signing in again needs it too.
+    if (entered.needed) {
+      return replaceable ? clientWords.again : clientWords.first;
+    }
     if (again !== undefined) {
       return t`Its access ran out. Sign in again to keep it working.`;
     }
@@ -826,9 +830,6 @@ const NativeConnect = ({
     }
     if (login !== undefined) {
       return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant.`;
-    }
-    if (entered.needed) {
-      return replaceable ? clientWords.again : clientWords.first;
     }
     return withKey
       ? t`Through ${app}'s own MCP server, which carries out what you allow. Grasp keeps the access in your deployment, and your workflows can use it once it is connected.`

@@ -300,8 +300,8 @@ const connectorClientSchema = z.strictObject({
  * enters it: its ID and its secret, which such a client always has.
  */
 export const builtInClientSchema = z.strictObject({
-  id: z.string().min(1).max(512),
-  secret: z.string().min(1).max(4096),
+  id: z.string().trim().min(1).max(512),
+  secret: z.string().trim().min(1).max(4096),
 });
 
 /**
@@ -1058,16 +1058,21 @@ export const signsInAgainHere = (
  * Whether a person can sign in again to `connection`: whoever may
  * disconnect it (its owner, or an admin for a shared one), only one Grasp
  * signs in to again itself (`signsInAgainHere`), and only while its
- * catalog entry, `entry`, is offered.
+ * catalog entry, `entry`, is offered. While a built-in waits for the
+ * company's client (`companyClient` "needed"), only an admin, who enters
+ * it as they sign in: anyone else's sign-in can only be refused.
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
+  entry:
+    | (Pick<CatalogEntry, "login" | "companyClient"> & { offered: boolean })
+    | undefined,
   person: { role: string }
 ): boolean =>
   signsInAgainHere(connection, entry) &&
   entry?.offered === true &&
-  (connection.scope === "personal" || isAdmin(person.role));
+  (connection.scope === "personal" || isAdmin(person.role)) &&
+  (entry.companyClient !== "needed" || isAdmin(person.role));
 
 /**
  * An account at a suite a person connected as their own: the provider,
