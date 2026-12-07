@@ -106,8 +106,12 @@ import { runFollowUrl, runToldSchema } from "./workflows/run-followers.ts";
  */
 const maxWatches = 10;
 
-/** The most tellings a slow page's follow holds for it: each is `{}`. */
-const maxQueuedTellings = 64 * 1024;
+/**
+ * The most a slow page's follow holds for it, in UTF-16 code units: a
+ * few tellings of `{}`. Past it the follow opens again, and the one
+ * telling its object sends as it opens stands for every one it dropped.
+ */
+const maxQueuedTellings = 128;
 
 /** Independent workflows over `/rpc`, for the signed-in person. */
 export class WorkflowResourcesRpc

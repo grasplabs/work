@@ -622,6 +622,15 @@ export class WorkflowRuns extends WorkflowRun<Env> {
     }
   }
 
+  /**
+   * A change core made of the run alone, which this object never wrote
+   * (engine.ts, `tellRunFollowersOf`): the pages that follow it read it
+   * again.
+   */
+  tellFollowers(): void {
+    tellRunFollowers(this.ctx);
+  }
+
   /** Each write of the run's journal: the pages that follow it read it again. */
   // oxlint-disable-next-line grasp/no-unbounded-rpc-target -- the engine's hook, as `definition`
   protected override committed(): void {

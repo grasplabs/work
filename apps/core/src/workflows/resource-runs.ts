@@ -63,7 +63,11 @@ import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
 import { writeJson } from "./bounded-json.ts";
-import { markResourceRunStopped, runEngine } from "./engine.ts";
+import {
+  markResourceRunStopped,
+  runEngine,
+  tellRunFollowersOf,
+} from "./engine.ts";
 import type { PinnedResourceRun } from "./engine.ts";
 import {
   countedStep,
@@ -621,6 +625,7 @@ const startAbandoned = async (
     await settleCancels(env, ended);
   }
   await tellQueryFollowers(env, row.id);
+  await tellRunFollowersOf(env, row.id);
 };
 
 /**
@@ -1557,15 +1562,8 @@ export const readableRun = async (
   }
   // Someone else's run, only to its workflow's builders (admins among
   // them): a user sees their own, and learns nothing of others'.
-  if (row.principalId !== by.userId) {
-    try {
-      await requireWorkflowRole(env, by, workflow.id, "builder");
-    } catch (error) {
-      if (!isExpectedError(error)) {
-        throw error;
-      }
-      throw workflowResourceErrors.create("workflow.run_unavailable");
-    }
+  if (row.principalId !== by.userId && workflow.role !== "builder") {
+    throw workflowResourceErrors.create("workflow.run_unavailable");
   }
   return row;
 };
@@ -1665,6 +1663,7 @@ const cancelStarting = async (
       await settleCancels(env, ended);
     }
     await tellQueryFollowers(env, row.id);
+    await tellRunFollowersOf(env, row.id);
   }
   return cancelled.length > 0;
 };

@@ -27,7 +27,7 @@ import {
   handledAt,
   tick,
   measuredClock,
-  hostCommits,
+  heardCommit,
   hostFences,
   hostNotifications,
   notifyFailures,
@@ -1355,6 +1355,9 @@ export const startsOut = { now: 0, most: 0 };
 /** A run with an ID that starts with this is heard after each commit. */
 export const heardPrefix = "heard-";
 
+/** A run with an ID that starts with this has a host that fails as it hears each commit. */
+export const failingHearPrefix = "failing-hear-";
+
 /** A run with an ID that starts with this fails to be created. */
 export const unstartablePrefix = "unstartable-";
 /** A run with an ID that starts with this fails to be deleted. */
@@ -1459,19 +1462,25 @@ export class TestRuns extends WorkflowRun {
 
   /**
    * The host: hears each turn's committed writes of a run whose ID asks
-   * it to into `hostCommits`.
+   * it to into `hostCommits`, and fails as it hears them for one whose ID
+   * asks that too.
    */
   protected override committed(): void {
-    if (this.instanceId()?.startsWith(heardPrefix) !== true) {
+    const id = this.instanceId() ?? "";
+    const fails = id.startsWith(failingHearPrefix);
+    if (!fails && !id.startsWith(heardPrefix)) {
       return;
     }
     const journal = this.journal();
     if (journal !== undefined) {
-      hostCommits.push({
+      heardCommit({
         run: journal.run.instance_id,
         status: journal.run.status,
         events: journal.events.length,
       });
+    }
+    if (fails) {
+      throw new Error("the host failed as it heard the commit");
     }
   }
 

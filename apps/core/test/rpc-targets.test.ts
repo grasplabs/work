@@ -22,6 +22,7 @@ import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { endedCandidateRun, endedRun } from "./run-follows.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -563,17 +564,24 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
   return walked;
 };
 
-/** A definition that waits a moment, then ends. */
+/** A definition that ends as it starts. */
 const walkedDefinition = JSON.stringify({
   $schema: workflowSchemaUrl,
   args: objectSchema({}),
   returns: objectSchema({}),
   result: {},
-  steps: [{ id: "pause", type: "wait", for: "1 second" }],
+  steps: [],
 });
 
-/** A workflow of `by`'s, live, with a run of it and a test run of its draft. */
-const walkedWorkflow = async (by: Acting): Promise<Fixture["workflow"]> => {
+/**
+ * A workflow of `by`'s, live, with a run of it and a test run of its
+ * draft, each followed to its end over `api`, `by`'s session: nothing of
+ * them goes on past the test.
+ */
+const walkedWorkflow = async (
+  by: Acting,
+  api: Parameters<typeof endedRun>[0]
+): Promise<Fixture["workflow"]> => {
   const workflow = await createWorkflowResource(env, by, `walked-${unique()}`);
   await publishDefinition(env, by, workflow.id, walkedDefinition);
   const { runId: run } = await startWorkflow(
@@ -592,6 +600,8 @@ const walkedWorkflow = async (by: Acting): Promise<Fixture["workflow"]> => {
     workflow.id,
     { revision, args: {}, fixtures: {} }
   );
+  await endedRun(api, workflow.id, run);
+  await endedCandidateRun(api, workflow.id, candidateRun);
   return { id: workflow.id, run, candidateRun };
 };
 
@@ -654,12 +664,10 @@ describe("what a browser reaches over core's connection", () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Walked" });
     await release(builder, app, { "AGENTS.md": "# Walked\n" });
-    const workflow = await walkedWorkflow({
-      userId: builder.userId,
-      role: "builder",
-      teams: [],
-      staff: false,
-    });
+    const workflow = await walkedWorkflow(
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      builder.api
+    );
 
     const walked = await walkConnection(
       builder.session,

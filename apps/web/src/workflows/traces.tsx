@@ -42,20 +42,16 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
 import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { activityKey, activityText } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { ItemTest } from "./item-test.tsx";
 import { ListedCount } from "./listed-count.tsx";
 import { WorkflowRunsTable } from "./resource-runs.tsx";
-import { followRunReads } from "./run-reads.ts";
 import { SectionCard } from "./section-card.tsx";
 import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 
@@ -170,44 +166,18 @@ const StepByStep = ({
   );
 };
 
-/** What run `runId` did, read again each time it changed (run-reads.ts). */
+/**
+ * What a run did, as its page read it with the run (run-detail.tsx
+ * `useFollowedRun`): nothing until it is read.
+ */
 export const RunTraceDetail = ({
-  workflow,
-  runId,
+  trace,
 }: {
-  workflow: string;
-  runId: string;
+  trace: WorkflowRunTrace | undefined;
 }) => {
-  const core = useCore();
   const { t } = useLingui();
-  const [trace, setTrace] = useState<WorkflowRunTrace>();
-  const [failure, setFailure] = useState<string>();
-
-  useEffect(
-    () =>
-      followRunReads(
-        core,
-        [
-          async (session, onTold) =>
-            await session.workflowResources.watchRun(workflow, runId, onTold),
-        ],
-        async (session) =>
-          await session.workflowResources.runTrace(workflow, runId),
-        (read) => {
-          setTrace(read);
-          setFailure(undefined);
-        },
-        setFailure
-      ),
-    [core, runId, workflow]
-  );
-
   if (trace === undefined) {
-    return failure === undefined ? null : (
-      <div {...stylex.props(styles.did)}>
-        <ErrorText>{failure}</ErrorText>
-      </div>
-    );
+    return null;
   }
   const { version } = trace;
   const states = new Map(trace.tasks.map(({ task, state }) => [task, state]));
@@ -221,7 +191,6 @@ export const RunTraceDetail = ({
   // How it stands is said over it, with its result (run-detail.tsx).
   return (
     <div {...stylex.props(styles.did)}>
-      <ErrorText>{failure}</ErrorText>
       {trace.detailsRemoved ? (
         <Text color="muted" size="sm">
           {t`The details of this run were removed when its retention ended.`}

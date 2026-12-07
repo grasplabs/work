@@ -2,6 +2,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { WorkflowResourceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { Workflow } from "@grasp-os/workerflow/binding";
 import type { WorkflowOptions } from "@grasp-os/workerflow/binding";
 import { encode } from "@grasp-os/workerflow/codec";
@@ -366,6 +367,26 @@ export const markResourceRunStopped = async (
   actor: AuditActor
 ): Promise<"marked" | "rolling_back" | "ended" | "missing"> =>
   await runObjectOf(env, id).markStopped(id, actor, Date.now());
+
+/**
+ * Tells the pages that follow run `id` that it changed (run-followers.ts),
+ * for a change core made of it alone, which its object never wrote: its
+ * row ended while the engine had none of it. Best effort: a page that
+ * missed it reads the run again as it next follows or loads.
+ */
+export const tellRunFollowersOf = async (
+  env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
+  id: string
+): Promise<void> => {
+  try {
+    await runObjectOf(env, id).tellFollowers();
+  } catch (error) {
+    log.warn("workflow.run_followers_untold", {
+      runId: id,
+      ...errorFields(error),
+    });
+  }
+};
 
 /** Admits the run `id` of `pin`: created once, however often sent. */
 const admit = async (

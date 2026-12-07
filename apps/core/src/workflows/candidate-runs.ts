@@ -72,7 +72,7 @@ import {
   writersHeldSql,
 } from "../workflow-starts.ts";
 import { readableStateOf } from "../workflow-state.ts";
-import { runEngine } from "./engine.ts";
+import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";
 import { modelCallLimitOf } from "./host.ts";
 import type { RunStep } from "./host.ts";
@@ -225,6 +225,8 @@ const failedByCore = async (
       ),
     ...(entry === undefined ? [] : [outboxedIfChanged(db, entry)]),
   ]);
+  // Ended at core's word alone: its object wrote nothing of it.
+  await tellRunFollowersOf(env, run.id);
 };
 
 /**
@@ -880,6 +882,9 @@ export const terminateCandidateRun = async (
       detail: { run: before.id, candidate: true },
     }),
   ]);
+  // One still starting ended at core's word alone (above): its object
+  // may have written nothing of it.
+  await tellRunFollowersOf(env, before.id);
   return await candidateRunFor(env, by, id, before.id);
 };
 

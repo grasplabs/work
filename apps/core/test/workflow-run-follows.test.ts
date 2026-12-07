@@ -1,7 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
-import type { WorkflowRunTold } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -25,8 +24,16 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
+import { startItemTest } from "../src/workflows/item-tests.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import {
+  endedCandidateRun,
+  endedRun,
+  pageOf,
+  readUntil,
+} from "./run-follows.ts";
+import { whileEngineRefuses } from "./runs.ts";
 import { person as identityOf } from "./sealed-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -51,92 +58,6 @@ const signedIn = async (role: "builder" | "user") => {
     staff: false,
   };
   return { ...session, acting };
-};
-
-/**
- * A page's callback for a follow: what it was told, in order; a promise
- * that it was told so many times in all; and one that core let go of it.
- * A page that `holds` takes each telling only once the test lets it go
- * (`take`): core hands it the next one only after that, and checks the
- * person may still read the run as it does.
- */
-const pageOf = ({ holds = false }: { holds?: boolean } = {}) => {
-  const told: WorkflowRunTold[] = [];
-  const waiting = new Set<{ count: number; resolve: () => void }>();
-  const held = new Set<() => void>();
-  const gone = Promise.withResolvers<true>();
-  // A callback core calls, and waits on: one that holds answers once the
-  // test takes the telling, as a page's that is slow to take it would.
-  const onTold: ((telling: WorkflowRunTold) => void) & Disposable =
-    // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
-    Object.assign(
-      async (telling: WorkflowRunTold): Promise<void> => {
-        told.push(telling);
-        for (const waiter of waiting) {
-          if (told.length >= waiter.count) {
-            waiting.delete(waiter);
-            waiter.resolve();
-          }
-        }
-        if (holds) {
-          const taken = Promise.withResolvers<true>();
-          held.add(() => {
-            taken.resolve(true);
-          });
-          await taken.promise;
-        }
-      },
-      {
-        [Symbol.dispose]: () => {
-          gone.resolve(true);
-        },
-      }
-    );
-  /** Resolves once the page was told `count` times in all. */
-  const toldTimes = async (count: number): Promise<void> => {
-    if (told.length >= count) {
-      return;
-    }
-    const heard = Promise.withResolvers<true>();
-    waiting.add({
-      count,
-      resolve: () => {
-        heard.resolve(true);
-      },
-    });
-    await heard.promise;
-  };
-  /** Takes the tellings the page holds. */
-  const take = (): void => {
-    for (const release of held) {
-      held.delete(release);
-      release();
-    }
-  };
-  return { told, onTold, gone: gone.promise, toldTimes, take };
-};
-
-/**
- * Reads `read` each time `page` is told, as a page does, from the telling
- * after the `after` first, until what it read is `done`: that read, the
- * telling it read on still held by a page that holds them.
- */
-const readUntil = async <T>(
-  page: ReturnType<typeof pageOf>,
-  read: () => Promise<T>,
-  done: (value: T) => boolean,
-  after = 0
-): Promise<T> => {
-  for (let count = after + 1; ; count += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one telling, then one read
-    await page.toldTimes(count);
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    const value = await read();
-    if (done(value)) {
-      return value;
-    }
-    page.take();
-  }
 };
 
 /** Whether a trace shows a step waiting. */
@@ -188,6 +109,28 @@ const deciding = async (builder: Acting, reviewer: Acting): Promise<string> => {
     target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
     reviewed: { version: 1 },
   });
+  return workflow.id;
+};
+
+/** A live workflow of `builder`'s whose run ends as it starts: its ID. */
+const endingAtOnce = async (builder: Acting): Promise<string> => {
+  const workflow = await createWorkflowResource(
+    env,
+    builder,
+    `ending-${unique()}`
+  );
+  await publishDefinition(
+    env,
+    builder,
+    workflow.id,
+    JSON.stringify({
+      $schema: workflowSchemaUrl,
+      args: objectSchema({ who: { kind: "string" } }),
+      returns: objectSchema({ status: { kind: "string" } }),
+      result: { status: { $expr: "args.who" } },
+      steps: [],
+    })
+  );
   return workflow.id;
 };
 
@@ -243,6 +186,51 @@ const answered = async (
   );
 };
 
+/** How a follow and a read of the same run each came out. */
+const settled = async ({
+  follow,
+  read,
+}: {
+  follow: Promise<string>;
+  read: Promise<string>;
+}) => ({ follow: await follow, read: await read });
+
+/**
+ * Run `runId` of workflow `id` (`deciding`) once it ended: `builder`
+ * follows it until it waits on its decision, which `reviewer` then
+ * answers, and on to its end.
+ */
+const answeredToEnd = async (
+  builder: Awaited<ReturnType<typeof signedIn>>,
+  reviewer: Acting & Identity,
+  id: string,
+  runId: string
+) => {
+  const page = pageOf();
+  const subscription = await builder.api.workflowResources.watchRun(
+    id,
+    runId,
+    page.onTold
+  );
+  try {
+    await readUntil(
+      page,
+      async () => await builder.api.workflowResources.runTrace(id, runId),
+      waits
+    );
+    const toldWaiting = page.told.length;
+    await answered(reviewer, runId);
+    return await readUntil(
+      page,
+      async () => await builder.api.workflowResources.run(id, runId),
+      (run) => run.endedAt !== null,
+      toldWaiting
+    );
+  } finally {
+    await subscription.release();
+  }
+};
+
 describe("a run followed over the session API", () => {
   it("tells the page, with nothing, each time the run changed: its wait for a decision, then its end once answered", async () => {
     const builder = await signedIn("builder");
@@ -250,7 +238,11 @@ describe("a run followed over the session API", () => {
     const id = await deciding(builder.acting, reviewer);
     const runId = await started(builder.acting, id);
     const page = pageOf();
-    await builder.api.workflowResources.watchRun(id, runId, page.onTold);
+    const subscription = await builder.api.workflowResources.watchRun(
+      id,
+      runId,
+      page.onTold
+    );
     const trace = async () =>
       await builder.api.workflowResources.runTrace(id, runId);
 
@@ -263,6 +255,7 @@ describe("a run followed over the session API", () => {
       (run) => run.endedAt !== null,
       toldWaiting
     );
+    await subscription.release();
 
     expect({
       waiting: waiting.steps.map(({ task, state }) => `${task} ${state}`),
@@ -303,26 +296,37 @@ describe("a run followed over the session API", () => {
       workflow: string
     ): Promise<string> => {
       const page = pageOf();
-      const followed = await outcome(
-        who.api.workflowResources.watchRun(workflow, runId, page.onTold)
+      return await outcome(
+        (async () => {
+          const subscription = await who.api.workflowResources.watchRun(
+            workflow,
+            runId,
+            page.onTold
+          );
+          // Told once as it follows: the run as it is now is read. Let go
+          // of after that.
+          await page.toldTimes(1);
+          await subscription.release();
+        })()
       );
-      // Told once as it follows: the run as it is now is read.
-      if (followed === "ok") {
-        await page.toldTimes(1);
-      }
-      return followed;
     };
-
-    expect({
+    const followed = {
       starter: await follows(starter, id),
       builder: await follows(builder, id),
       colleague: await follows(colleague, id),
       underAnotherWorkflow: await follows(builder, other.id),
-    }).toStrictEqual({
-      starter: "ok",
-      builder: "ok",
-      colleague: "workflow.run_unavailable",
-      underAnotherWorkflow: "workflow.run_unavailable",
+    };
+    // The run answered, and followed to its end: nothing of it left going.
+    const { status } = await answeredToEnd(builder, reviewer, id, runId);
+
+    expect({ followed, status }).toStrictEqual({
+      followed: {
+        starter: "ok",
+        builder: "ok",
+        colleague: "workflow.run_unavailable",
+        underAnotherWorkflow: "workflow.run_unavailable",
+      },
+      status: "completed",
     });
   });
 
@@ -340,7 +344,11 @@ describe("a run followed over the session API", () => {
     // The page holds each telling until it read the run: no other is on
     // its way to it while it holds one.
     const page = pageOf({ holds: true });
-    await starter.api.workflowResources.watchRun(id, runId, page.onTold);
+    const subscription = await starter.api.workflowResources.watchRun(
+      id,
+      runId,
+      page.onTold
+    );
     await readUntil(
       page,
       async () => await builder.api.workflowResources.runTrace(id, runId),
@@ -354,11 +362,19 @@ describe("a run followed over the session API", () => {
     });
     page.take();
     await answered(reviewer, runId);
+    const letGo = await page.gone;
+    const toldSince = page.told.length - toldBefore;
+    // Followed to its end by its builder: nothing of it left going. It
+    // acts for a person who may no longer use the workflow: once answered,
+    // what it does next is refused, and it ends failed.
+    const { status } = await endedRun(builder.api, id, runId);
+    await subscription.release();
 
-    expect({
-      letGo: await page.gone,
-      toldSince: page.told.length - toldBefore,
-    }).toStrictEqual({ letGo: true, toldSince: 0 });
+    expect({ letGo, toldSince, status }).toStrictEqual({
+      letGo: true,
+      toldSince: 0,
+      status: "failed",
+    });
   });
 
   it("tells a page that followed the run across its object's reset of what changed meanwhile, as its socket opens again", async () => {
@@ -374,7 +390,11 @@ describe("a run followed over the session API", () => {
     const id = await deciding(builder.acting, reviewer);
     const runId = await started(builder.acting, id);
     const page = pageOf();
-    await builder.api.workflowResources.watchRun(id, runId, page.onTold);
+    const subscription = await builder.api.workflowResources.watchRun(
+      id,
+      runId,
+      page.onTold
+    );
     await readUntil(
       page,
       async () => await builder.api.workflowResources.runTrace(id, runId),
@@ -394,6 +414,7 @@ describe("a run followed over the session API", () => {
       (run) => run.endedAt !== null,
       toldBefore
     );
+    await subscription.release();
 
     expect(ended.status).toBe("completed");
   });
@@ -440,7 +461,7 @@ describe("a run followed over the session API", () => {
         pageOf().onTold
       )
     );
-    await builder.api.workflowResources.watchCandidateRun(
+    const subscription = await builder.api.workflowResources.watchCandidateRun(
       workflow.id,
       runId,
       page.onTold
@@ -452,10 +473,119 @@ describe("a run followed over the session API", () => {
         await builder.api.workflowResources.candidateRun(workflow.id, runId),
       (run) => run.endedAt !== null
     );
+    await subscription.release();
 
     expect({ refused, status: ended.status }).toStrictEqual({
       refused: "workflow.resource_unavailable",
       status: "completed",
     });
+  });
+
+  it("is refused as reading the run is refused: another builder's test of a real item, a guessed run, a deleted workflow", async () => {
+    const builder = await signedIn("builder");
+    const other = await signedIn("builder");
+    const id = await endingAtOnce(builder.acting);
+    await shareWorkflowResource(env, builder.acting, id, {
+      type: "person",
+      id: other.userId,
+      role: "builder",
+    });
+    const runId = await started(builder.acting, id);
+    await endedRun(builder.api, id, runId);
+    // The builder's test of the draft over their real run: its run is
+    // theirs alone to read, though both build the workflow.
+    const { revision } = await workflowDraft(env, builder.acting, id);
+    const test = await startItemTest(env, builder.acting, id, {
+      revision,
+      fixtures: {},
+    });
+    const itemRunId = test.items[0]?.run?.id;
+    if (itemRunId === undefined) {
+      throw new Error("The item ran");
+    }
+    await endedCandidateRun(builder.api, id, itemRunId);
+    const guessed = crypto.randomUUID();
+    const runs = (who: typeof builder, runOf: string) => ({
+      follow: outcome(
+        who.api.workflowResources.watchRun(id, runOf, pageOf().onTold)
+      ),
+      read: outcome(who.api.workflowResources.run(id, runOf)),
+    });
+    const testRuns = (who: typeof builder, runOf: string) => ({
+      follow: outcome(
+        who.api.workflowResources.watchCandidateRun(id, runOf, pageOf().onTold)
+      ),
+      read: outcome(who.api.workflowResources.candidateRun(id, runOf)),
+    });
+
+    const anotherBuildersItemRun = await settled(testRuns(other, itemRunId));
+    const guessedRun = await settled(runs(builder, guessed));
+    const guessedTestRun = await settled(testRuns(builder, guessed));
+    await builder.api.workflowResources.delete(id);
+    const deletedRun = await settled(runs(builder, runId));
+    const deletedTestRun = await settled(testRuns(builder, itemRunId));
+
+    expect({
+      anotherBuildersItemRun,
+      guessedRun,
+      guessedTestRun,
+      deletedRun,
+      deletedTestRun,
+    }).toStrictEqual({
+      anotherBuildersItemRun: {
+        follow: "workflow.candidate_unavailable",
+        read: "workflow.candidate_unavailable",
+      },
+      guessedRun: {
+        follow: "workflow.run_unavailable",
+        read: "workflow.run_unavailable",
+      },
+      guessedTestRun: {
+        follow: "workflow.candidate_unavailable",
+        read: "workflow.candidate_unavailable",
+      },
+      deletedRun: {
+        follow: "workflow.resource_unavailable",
+        read: "workflow.resource_unavailable",
+      },
+      deletedTestRun: {
+        follow: "workflow.resource_unavailable",
+        read: "workflow.resource_unavailable",
+      },
+    });
+  });
+
+  it("tells the page as a builder stops a run the engine never took, which core ends on its own word", async () => {
+    const builder = await signedIn("builder");
+    const id = await endingAtOnce(builder.acting);
+    // A start the engine never took: its run is still starting, and its
+    // object holds nothing of it to tell the page with.
+    const runId = await whileEngineRefuses(
+      () => true,
+      async () => await started(builder.acting, id)
+    );
+    const page = pageOf();
+    const subscription = await builder.api.workflowResources.watchRun(
+      id,
+      runId,
+      page.onTold
+    );
+    const read = async () => await builder.api.workflowResources.run(id, runId);
+    const starting = await readUntil(page, read, () => true);
+    const toldStarting = page.told.length;
+
+    await builder.api.workflowResources.terminateRun(id, runId);
+    const stopped = await readUntil(
+      page,
+      read,
+      (run) => run.endedAt !== null,
+      toldStarting
+    );
+    await subscription.release();
+
+    expect({
+      starting: starting.status,
+      stopped: stopped.status,
+    }).toStrictEqual({ starting: "starting", stopped: "cancelled" });
   });
 });

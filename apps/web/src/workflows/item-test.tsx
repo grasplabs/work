@@ -157,33 +157,34 @@ export const ItemTest = ({
   const testId = test?.id;
   const settled = test === undefined || itemTestSettled(test);
 
-  // Its items' test runs, each followed while the panel shows: the test is
-  // read again whenever one of them changed.
-  const runIds =
-    test?.items.flatMap(({ run }) => (run === null ? [] : [run.id])) ?? [];
-  const followed = runIds.join(" ");
+  // Its items' test runs that haven't ended, each followed while the
+  // panel shows: the test is read again whenever one of them changed, and
+  // no longer once every item is done.
+  const going =
+    test?.items.flatMap(({ run }) =>
+      run === null || endedStatuses.has(run.status) ? [] : [run.id]
+    ) ?? [];
+  const followed = going.join(" ");
   useEffect(() => {
-    if (testId === undefined) {
+    if (testId === undefined || followed === "") {
       return () => {
-        // Nothing followed.
+        // Nothing to follow.
       };
     }
     return followRunReads(
       core,
-      followed
-        .split(" ")
-        .filter((runId) => runId !== "")
-        .map(
-          (runId): RunWatch =>
-            async (session, onTold) =>
-              await session.workflowResources.watchCandidateRun(
-                workflow,
-                runId,
-                onTold
-              )
-        ),
+      followed.split(" ").map(
+        (runId): RunWatch =>
+          async (session, onTold) =>
+            await session.workflowResources.watchCandidateRun(
+              workflow,
+              runId,
+              onTold
+            )
+      ),
       async (session) =>
         await session.workflowResources.itemTest(workflow, testId),
+      itemTestSettled,
       (read) => {
         setTest(read);
         setFailure(undefined);

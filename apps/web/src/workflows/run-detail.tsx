@@ -1,3 +1,4 @@
+import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
@@ -131,17 +132,27 @@ export const RunResultView = ({
 };
 
 /**
- * Run `opened`, read again each time it changed; whether the reader
- * builds the workflow, and so may stop it; and the stop.
+ * Run `opened`, read again each time it changed until it ended, with what
+ * it did step by step (`trace`) while the page shows its steps (`steps`)
+ * to a builder, read with it on one follow; whether the reader builds the
+ * workflow, and so may stop it; and the stop.
  */
 export const useFollowedRun = (
   workflow: string,
-  opened: WorkflowResourceRun
+  opened: WorkflowResourceRun,
+  { steps = false }: { steps?: boolean } = {}
 ) => {
   const core = useCore();
-  const [run, setRun] = useState(opened);
+  const [shown, setShown] = useState<{
+    run: WorkflowResourceRun;
+    trace?: WorkflowRunTrace;
+  }>({ run: opened });
   const [failure, setFailure] = useState<string>();
 
+  // Only its builders may stop a run, or read its steps: the reader's
+  // role, as core says it.
+  const [builder, setBuilder] = useState(false);
+  const withSteps = steps && builder;
   useEffect(
     () =>
       followRunReads(
@@ -154,19 +165,29 @@ export const useFollowedRun = (
               onTold
             ),
         ],
-        async (session) =>
-          await session.workflowResources.run(workflow, opened.id),
-        (read) => {
-          setRun(read);
+        async (session) => {
+          const run = await session.workflowResources.run(workflow, opened.id);
+          return withSteps
+            ? {
+                run,
+                trace: await session.workflowResources.runTrace(
+                  workflow,
+                  opened.id
+                ),
+              }
+            : { run };
+        },
+        // Read after the run, its steps are as far as it got.
+        ({ run }) => ended(run),
+        (next) => {
+          setShown(next);
           setFailure(undefined);
         },
         setFailure
       ),
-    [core, opened.id, workflow]
+    [core, opened.id, workflow, withSteps]
   );
 
-  // Only its builders may stop a run: the reader's role, as core says it.
-  const [builder, setBuilder] = useState(false);
   useEffect(() => {
     let stopped = false;
     const readRole = async (): Promise<void> => {
@@ -189,15 +210,17 @@ export const useFollowedRun = (
     };
   }, [core, workflow]);
 
+  const { run, trace } = shown;
   const stop = async (): Promise<void> => {
     const stopped = await core.withSession(
       async (session) =>
         await session.workflowResources.terminateRun(workflow, run.id)
     );
-    setRun(stopped);
+    // Its steps come with the telling of its end.
+    setShown((last) => ({ ...last, run: stopped }));
   };
 
-  return { run, failure, builder, stop };
+  return { run, trace, failure, builder, stop };
 };
 
 /** Who started a run, in words, by its person's ID. */
