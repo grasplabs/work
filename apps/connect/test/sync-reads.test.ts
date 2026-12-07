@@ -444,6 +444,14 @@ const failedAudited = async () => {
   return events.filter(([action]) => action !== "connection.events.read");
 };
 
+/** The audit log's records of the gaps empty listings found. */
+const gaps = async () => {
+  const events = await audit.events();
+  return events
+    .filter(({ action }) => action === "connection.events.truncated")
+    .map(({ detail }) => detail);
+};
+
 /** A method of an index, as a steered one calls on to it. */
 type IndexMethod = (...args: unknown[]) => Promise<unknown>;
 
@@ -2836,6 +2844,45 @@ describe("a sync connect reads where a listener names it", () => {
           { type, emptyListing: true, records: 3 },
         ],
       ],
+    });
+  });
+
+  it("records an empty listing's gap with the page it keeps, before the commit, so a commit lost after it loses no record", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    hidden = true;
+    const stopping = steeredIndexes({
+      commit: () => {
+        throw new Error("Connect stopped before the commit");
+      },
+    });
+    later();
+    await sync([listener], stopping);
+    const lost = await gaps();
+    // Read again, it is kept and committed: at least once.
+    later(60 * 60_000);
+    await sync([listener]);
+    hidden = false;
+    put(2, { status: "won" });
+    const listed = dealRequests().length;
+    later();
+    await sync([listener]);
+    expect({
+      lost,
+      next: dealRequests()
+        .slice(listed)
+        .map((path) => path.includes("updated_since")),
+      changes: told(await delivered()),
+    }).toStrictEqual({
+      lost: [{ type, emptyListing: true, records: 3 }],
+      next: [true],
+      changes: [{ records: ["2"], deleted: [] }],
     });
   });
 

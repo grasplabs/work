@@ -147,7 +147,9 @@ import type {
 //   start is never read. Staging its last page says so (sync-index.ts
 //   `emptyListing`), and the audit log records it with that page's
 //   keeping, in the same batch, before the commit: never lost, at least
-//   once (events.ts `keepRead`).
+//   once (events.ts `keepRead`). A page kept whose commit is then refused
+//   may so leave a record of a gap that never was: the accepted price of
+//   recording first.
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
 //   turns what it didn't see into deletions. One that left out a record
