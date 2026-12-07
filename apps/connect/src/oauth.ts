@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
+  clientConnectorIdSchema,
   connectErrors,
   connectionCallbackPath,
   connectionErrors,
@@ -1604,7 +1605,8 @@ const replaceKey = async (
  * network (company-network.ts), if it is: the one a connector made from a
  * URL names, or the one the admin gave (`asked`) for an app whose
  * connector has one host. Refused, and audited, for a person's own
- * connection, and where the deployment has no route there.
+ * connection, for a client's connector, which v1 keeps off the company
+ * network, and where the deployment has no route there.
  */
 const keyCompanyNetwork = async (
   env: Env,
@@ -1630,6 +1632,7 @@ const keyCompanyNetwork = async (
     companyNetwork === undefined ||
     (asked !== undefined && provider.companyNetwork !== undefined) ||
     scope !== "shared" ||
+    clientConnectorIdSchema.safeParse(provider.id).success ||
     !reachesOneHost
   ) {
     await refuse("connection.invalid");

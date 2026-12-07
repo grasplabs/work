@@ -1,13 +1,16 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import builtProbe from "#test-client-probe-connector";
 
 import type Connect from "../src/index.ts";
 import { clientConnectorPlaceholders } from "./client-connector-placeholders.ts";
+import { systemOfItsOwn } from "./company-network-fake.ts";
 import {
   agentFor,
+  auditEvents,
   callAs,
   choose,
   connectWith,
@@ -43,9 +46,18 @@ import type { Connection, Extra } from "./tool-calls.ts";
 //   enforces, so nothing runs elsewhere (the last test); plain workerd
 //   enforces neither its CPU time nor its subrequests, so neither is
 //   tested here;
+// - a stored manifest v1 no longer allows: refused as it is read;
+// - code that isn't the SDK's reading the env its isolate is given: it is
+//   given an empty one;
 // - a version not approved, or withdrawn, asked to run: nothing runs;
 // - another version recovering a call of unknown outcome: only the
 //   version that claimed it does;
+// - a key sent where an admin didn't approve it: a client's connector is
+//   connected for the organization alone, never through the company
+//   network, and a person's own connection is refused before its key is
+//   sent anywhere;
+// - a call whose version an auditor can't tell: each call's event names
+//   the version that ran it, or why a version kept wasn't run;
 // - a deployment that doesn't enforce a connector isolate's limits (plain
 //   workerd, on-prem): nothing runs.
 
@@ -72,6 +84,22 @@ const probeCode = (id: string, title = "Acme probe"): string =>
     .replace(JSON.stringify(clientConnectorPlaceholders.title), () =>
       JSON.stringify(title)
     );
+
+/**
+ * The probe connector's code for connector `id` as a module of a client's
+ * own rather than the SDK's entry, which drops the env its isolate is
+ * given: its default export answers MCP itself, taking that env, and puts
+ * it where `probe.escape` looks.
+ */
+const rawProbeCode = (id: string): string => {
+  const code = probeCode(id, "Acme probe, raw");
+  const entry = /export\s*\{\s*(?<name>\w+) as default\s*\};?\s*$/u.exec(code);
+  const name = entry?.groups?.name;
+  if (entry === null || name === undefined) {
+    throw new Error("Expected the built code to end with its default export");
+  }
+  return `${code.slice(0, entry.index)}export default { fetch: (request, env) => { globalThis.env = env; return ${name}.fetch(request); } };\n`;
+};
 
 /** The prefix the probe connector sends its key with. */
 const keyPrefix = JSON.stringify("Bearer ");
@@ -244,6 +272,84 @@ connectorCodeContract("a client's approved connector", {
   call,
 });
 
+const audit = auditEvents();
+
+/** What the audit log keeps of a call, as these tests read it. */
+const calledKeys = [
+  "action",
+  "outcome",
+  "reason",
+  "connectorVersion",
+  "versionRefused",
+] as const;
+
+/** What the audit log says of each call of `connection`, in order. */
+const callsAudited = async ({
+  id,
+}: Connection): Promise<Record<string, unknown>[]> => {
+  const events = await audit.events();
+  return events.flatMap(({ action, target, detail }) =>
+    action === "connection.call" && target?.id === id
+      ? [
+          Object.fromEntries(
+            calledKeys.flatMap((key): [string, unknown][] =>
+              detail?.[key] === undefined ? [] : [[key, detail[key]]]
+            )
+          ),
+        ]
+      : []
+  );
+};
+
+/** The details of each connection the audit log says was connected or refused. */
+const connectsAudited = async (): Promise<unknown[]> => {
+  const events = await audit.events();
+  return events
+    .filter(({ action }) => action === "connection.connect")
+    .map(({ detail }) => detail);
+};
+
+/** A system inside the company network, this file's own. */
+const companyNetwork = env.COMPANY_NETWORK;
+if (companyNetwork === undefined) {
+  throw new Error("The tests' company network isn't bound");
+}
+const companyAddress = await systemOfItsOwn(
+  companyNetwork,
+  z.string().parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"))
+);
+
+/** The paths that reached that system, in order. */
+const companyPaths = async (): Promise<string[]> => {
+  const response = await companyNetwork.fetch(`${companyAddress}/__test/sent`);
+  return z
+    .array(z.object({ path: z.string() }))
+    .parse(await response.json())
+    .map(({ path }) => path);
+};
+
+/**
+ * Replaces what is kept of version `version` with `change`, as no
+ * statement of connect's can (migration 0055's triggers): the trigger
+ * dropped, the row changed, the trigger made again.
+ */
+const changeKept = async (
+  version: string,
+  change: D1PreparedStatement
+): Promise<void> => {
+  const trigger = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'connector_versions_unchanged'"
+  ).first<{ sql: string }>();
+  if (trigger === null) {
+    throw new Error(`Expected the trigger that keeps ${version} unchanged`);
+  }
+  await env.DB.batch([
+    env.DB.prepare("DROP TRIGGER connector_versions_unchanged"),
+    change,
+    env.DB.prepare(trigger.sql),
+  ]);
+};
+
 /** The build that claimed each call `connection` stored. */
 const claimedBy = async ({ id }: Connection): Promise<(string | null)[]> => {
   const { results } = await env.DB.prepare(
@@ -305,7 +411,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
 
   it("runs a call wholly as the version it began with when a newer one is approved as it is made, its key in that version's header", async () => {
     const id = clientConnectorId();
-    await live(id);
+    const first = await live(id);
     const { connection, secret } = await connectTo(id);
     // A newer version that sends the key with another prefix.
     const second = await hosted.proposeConnectorVersion({
@@ -332,12 +438,46 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       listed,
       sent: api.sent.map(({ headers }) => headers.authorization),
       liveNow: await liveOf(id),
+      audited: await callsAudited(connection),
     }).toStrictEqual({
       listed: "ok",
       // The first version's prefix, as its code ran.
       sent: [`Bearer ${secret}`],
       liveNow: second.id,
+      audited: [
+        { action: "items.list", outcome: "ok", connectorVersion: first.id },
+      ],
     });
+  });
+
+  it("names in each call's audit event the version that ran it, across an approval, and for a repeat the version that claimed it", async () => {
+    const id = clientConnectorId();
+    const first = await live(id);
+    const { connection } = await connectTo(id);
+    const send = async () =>
+      await call(
+        connection,
+        "items.send",
+        { mailbox: "invoices@acme.test", subject: "Paid" },
+        { resource: "invoices@acme.test", idempotencyKey: "run-4:send" }
+      );
+    await list(connection);
+    await send();
+    const second = await live(id, "Acme probe, again");
+    await list(connection);
+    // Answered from the call the first version made.
+    await send();
+
+    await expect(callsAudited(connection)).resolves.toStrictEqual([
+      { action: "items.list", outcome: "ok", connectorVersion: first.id },
+      { action: "items.send", outcome: "ok", connectorVersion: first.id },
+      { action: "items.list", outcome: "ok", connectorVersion: second.id },
+      {
+        action: "items.send",
+        outcome: "replayed",
+        connectorVersion: first.id,
+      },
+    ]);
   });
 
   it("runs nothing of a version not approved, nor of one withdrawn, and runs the one approved after it", async () => {
@@ -382,32 +522,121 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refuses an approved version whose code was swapped under its approval, sending nothing", async () => {
+  it("refuses an approved version whose code was swapped under its approval, sending nothing, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
     const { connection } = await connectTo(id);
-    // What no statement of connect's can do (migration 0055's triggers):
-    // the trigger dropped, the code changed, the trigger made again.
-    const trigger = await env.DB.prepare(
-      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'connector_versions_unchanged'"
-    ).first<{ sql: string }>();
-    if (trigger === null) {
-      throw new Error("Expected the trigger that keeps versions unchanged");
-    }
-    await env.DB.batch([
-      env.DB.prepare("DROP TRIGGER connector_versions_unchanged"),
+    await changeKept(
+      version,
       env.DB.prepare(
         "UPDATE connector_versions SET code = ? WHERE id = ?"
-      ).bind(probeCode(id, "Swapped"), version),
-      env.DB.prepare(trigger.sql),
-    ]);
+      ).bind(probeCode(id, "Swapped"), version)
+    );
 
     expect({
       listed: await outcome(list(connection)),
       sent: api.sent,
+      audited: await callsAudited(connection),
     }).toStrictEqual({
       listed: "connect.server_unavailable",
       sent: [],
+      audited: [
+        {
+          action: "items.list",
+          outcome: "failed",
+          reason: "connect.server_unavailable",
+          connectorVersion: version,
+          versionRefused: "code_changed",
+        },
+      ],
+    });
+  });
+
+  it("refuses an approved version whose kept manifest v1 no longer allows, sending nothing, and audits why", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    const kept = await env.DB.prepare(
+      "SELECT manifest FROM connector_versions WHERE id = ?"
+    )
+      .bind(version)
+      .first<{ manifest: string }>();
+    if (kept === null) {
+      throw new Error(`Expected ${version}'s manifest`);
+    }
+    // Its account lookup now names an email address, which v1 refuses.
+    const manifest = z
+      .object({
+        signIn: z.looseObject({ account: z.looseObject({}) }),
+      })
+      .loose()
+      .parse(JSON.parse(kept.manifest));
+    manifest.signIn.account = { ...manifest.signIn.account, email: "/email" };
+    await changeKept(
+      version,
+      env.DB.prepare(
+        "UPDATE connector_versions SET manifest = ? WHERE id = ?"
+      ).bind(JSON.stringify(manifest), version)
+    );
+
+    expect({
+      listed: await outcome(list(connection)),
+      sent: api.sent,
+      audited: await callsAudited(connection),
+    }).toStrictEqual({
+      listed: "connect.server_unavailable",
+      sent: [],
+      audited: [
+        {
+          action: "items.list",
+          outcome: "failed",
+          reason: "connect.server_unavailable",
+          connectorVersion: version,
+          versionRefused: "manifest_refused",
+        },
+      ],
+    });
+  });
+
+  it("is connected for the organization alone, never through the company network, its key sent nowhere otherwise", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const person = someone("admin");
+    const key = `key-${crypto.randomUUID()}`;
+    api.sent.length = 0;
+
+    const personal = await outcome(
+      hosted.connectWithKey({ person, provider: id, scope: "personal", key })
+    );
+    const throughCompany = await outcome(
+      hosted.connectWithKey({
+        person,
+        provider: id,
+        scope: "shared",
+        key,
+        companyNetwork: companyAddress,
+      })
+    );
+
+    expect({
+      personal,
+      throughCompany,
+      internet: api.sent,
+      company: await companyPaths(),
+      refused: await connectsAudited(),
+    }).toStrictEqual({
+      personal: "connection.invalid",
+      throughCompany: "connection.invalid",
+      internet: [],
+      company: [],
+      refused: [
+        {
+          provider: id,
+          scope: "shared",
+          outcome: "refused",
+          reason: "connection.invalid",
+        },
+      ],
     });
   });
 
@@ -442,19 +671,28 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("can't read connect's env or a key from its isolate", async () => {
+  it("can't read connect's env or a key from its isolate, even as a module of its own that takes the env it is given", async () => {
     const id = clientConnectorId();
-    await live(id);
+    const proposed = await hosted.proposeConnectorVersion({
+      person: someone("builder"),
+      id,
+      code: rawProbeCode(id),
+      compiler: "test",
+    });
+    await approve(someone("admin"), id, proposed);
     const { connection, secret } = await connectTo(id);
 
     const { output } = await call(connection, "probe.escape", {});
+    const { found } = z.object({ found: z.string() }).parse(JSON.parse(output));
 
     expect({
+      env: z.object({ env: z.unknown() }).parse(JSON.parse(found)).env,
       key: output.includes(secret),
       egress: output.includes("ConnectorEgress"),
       signingKey: output.includes("CAPABILITY_SIGNING_KEY"),
       tokenKey: output.includes("TOKEN_ENCRYPTION_KEY"),
     }).toStrictEqual({
+      env: {},
       key: false,
       egress: false,
       signingKey: false,

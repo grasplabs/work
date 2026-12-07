@@ -243,6 +243,14 @@ export interface CallRecord {
    * was in, never which connection (a person's own names that person).
    */
   provider?: string;
+  /**
+   * For a call of a client's connector, the version that ran it, or would
+   * have (the build that claimed the call, for a repeat): an admin's
+   * approval changes which version a connector runs, between calls.
+   */
+  connectorVersion?: string;
+  /** Why that version wasn't run: what is kept isn't what was approved. */
+  versionRefused?: string;
   /** The held action it made, or the one its person confirmed. */
   pendingActionId?: string;
   /**
@@ -353,6 +361,8 @@ export const auditCall = async (
   };
   add("action", call?.action);
   add("provider", record.provider);
+  add("connectorVersion", record.connectorVersion);
+  add("versionRefused", record.versionRefused);
   add("resource", call?.resource);
   // App code chooses keys, so the log gets a hash, never the key itself.
   add(

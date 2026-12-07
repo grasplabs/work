@@ -12,6 +12,7 @@ import {
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
 import {
+  clientConnectorIdSchema,
   confirmActionSchema,
   connectCallSchema,
   connectErrors,
@@ -285,6 +286,20 @@ const auditFailure = async (env: Env, record: CallRecord): Promise<void> => {
     log.error("audit.record_failed", errorFields(error));
   }
 };
+
+/**
+ * Which version of a client's connector a call ran, or would have, and
+ * why it wasn't run, for its audit event (`CallRecord`). Only a client's:
+ * a release's connectors change with the release, which the log has.
+ */
+const versionAudited = ({
+  provider,
+  connectorVersion,
+  versionRefused,
+}: CallProgress): Pick<CallRecord, "connectorVersion" | "versionRefused"> =>
+  clientConnectorIdSchema.safeParse(provider).success
+    ? { connectorVersion, versionRefused }
+    : {};
 
 /** How a call that returned ended, for the audit log. */
 const callOutcome = ({
@@ -1158,6 +1173,7 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
+        ...versionAudited(progress),
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1180,6 +1196,7 @@ export default class Connect
       recovery: done.recovery,
       provenance: done.result.provenance,
       provider: progress.provider,
+      ...versionAudited(progress),
       pendingActionId: done.pending?.id ?? held?.id,
     };
     try {

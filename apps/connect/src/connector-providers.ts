@@ -601,12 +601,18 @@ export const clientProviderOf = (
 ): ProviderConfig | undefined =>
   manifest.signIn === undefined
     ? undefined
-    : appProvider({
-        provider: id,
-        server: id,
-        signIn: manifest.signIn,
-        hosts: manifest.hosts,
-      });
+    : {
+        ...appProvider({
+          provider: id,
+          server: id,
+          signIn: manifest.signIn,
+          hosts: manifest.hosts,
+        }),
+        // Its account lookup is its builder's to write, so what it answers
+        // proves no person's own account: an admin connects it for the
+        // organization, refused as a person's own before its key is sent.
+        sharedOnly: true,
+      };
 
 /**
  * The provider `id` names: a suite, an admin connection's, an app of this

@@ -103,6 +103,17 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   `nativeAction`, `nativeServer`).
 // - A call of unknown outcome recovered by other code: a version's ID is
 //   its build, which only the build that claimed a call recovers (call.ts).
+// - Its key sent to a system inside the company's network: a connection to
+//   a client's connector is refused the company network as it is made
+//   (oauth.ts `keyCompanyNetwork`).
+// - Its account lookup taken as proof of a person's own account: it is
+//   connected for the organization alone (`clientProviderOf`'s
+//   `sharedOnly`), a person's own connection refused before its key is
+//   sent anywhere.
+// - A call an auditor can't tie to the code that ran it: each call's
+//   audit event names the version that ran it, the claiming one for a
+//   repeat, and why a version kept wasn't run (index.ts
+//   `versionAudited`).
 
 /**
  * Most bytes of a version's manifest as kept: with its code (at most
@@ -143,8 +154,6 @@ const issues = {
   mcp: "manifest.mcp: A connector built in Grasp can't serve its vendor's MCP server yet.",
   catalog:
     "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
-  addresses:
-    "manifest.addresses: A connector built in Grasp can't reach a company network yet.",
   syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
   accountEmail:
@@ -156,8 +165,11 @@ const issues = {
 /**
  * The issues of `manifest` with v1's rules for a client's connector `id`:
  * named and provided by its ID, signing in with an API key whose account
- * lookup names no email address, and with no MCP server, syncs, events or
- * addresses of its own. OAuth, logins, syncs and events come later
+ * lookup names no email address, and with no MCP server, syncs or events
+ * of its own. Its key's sign-in rules out an OAuth sign-in's reader of the
+ * account's addresses (the manifest's schema); the company network is a
+ * connection's, refused to a client's connector as it is connected
+ * (oauth.ts `keyCompanyNetwork`). OAuth, logins, syncs and events come later
  * (GRA-1378). None when it keeps them.
  */
 const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
@@ -169,7 +181,6 @@ const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
       issues.accountEmail,
     manifest.mcp !== undefined && issues.mcp,
     manifest.catalog !== undefined && issues.catalog,
-    manifest.addresses !== undefined && issues.addresses,
     Object.keys(manifest.syncs ?? {}).length > 0 && issues.syncs,
     Object.keys(manifest.events ?? {}).length > 0 && issues.events,
   ].filter((issue) => issue !== false);
@@ -212,18 +223,33 @@ const manifestOrIssues = (
 };
 
 /**
+ * Why a client connector's live version, as read, isn't run: its code's
+ * hash isn't its version's (`code_changed`), or its manifest no longer
+ * keeps v1's rules (`manifest_refused`).
+ */
+export type VersionRefusal = "code_changed" | "manifest_refused";
+
+/** A client connector's live version that isn't run, and why. */
+export interface RefusedVersion {
+  refused: VersionRefusal;
+  version: string;
+}
+
+/**
  * Connector `id`'s live version, as connect runs it: its kept manifest
  * and code, and its ID as its build. None while it has no live version,
- * where client connectors don't run (`clientConnectorsRun`), or when
- * what is kept isn't what was approved: code whose hash isn't its
- * version's, or a manifest that no longer keeps v1's rules. Each of those
- * is logged as an error, naming the version alone.
+ * or where client connectors don't run (`clientConnectorsRun`). Refused
+ * when what is kept isn't what was approved (`VersionRefusal`), logged
+ * as an error naming the version alone, and audited by the call it
+ * refuses (call.ts).
  */
 export const liveClientConnector = async (
   env: Env,
   id: string
 ): Promise<
-  { manifest: ConnectorManifest; code: string; release: string } | undefined
+  | { manifest: ConnectorManifest; code: string; release: string }
+  | RefusedVersion
+  | undefined
 > => {
   if (!clientConnectorsRun(env)) {
     return undefined;
@@ -257,12 +283,12 @@ export const liveClientConnector = async (
     releaseNamed(id, codeSha256) !== live.version
   ) {
     log.error("client_connector.code_changed", { version: live.version });
-    return undefined;
+    return { refused: "code_changed", version: live.version };
   }
   const read = manifestOrIssues(live.manifest, id);
   if ("issues" in read) {
     log.error("client_connector.manifest_refused", { version: live.version });
-    return undefined;
+    return { refused: "manifest_refused", version: live.version };
   }
   return { manifest: read.manifest, code: live.code, release: live.version };
 };

@@ -3,6 +3,7 @@ import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
 import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import { liveClientConnector } from "./client-connectors.ts";
+import type { RefusedVersion } from "./client-connectors.ts";
 import { releaseOf } from "./connector-isolate.ts";
 
 // How connect finds a connection's connector: one lookup by ID, which
@@ -51,15 +52,25 @@ const ofRelease = async (connector: NativeConnector): Promise<Connector> => {
 
 /**
  * The connector named `id`, if there is one: a release's, or a client's
- * live version where client connectors run.
+ * live version where client connectors run; or a client's live version
+ * that isn't run as kept, and why (a call audits it: call.ts).
  */
-export const connectorFor = async (
+export const connectorLookup = async (
   env: Env,
   id: string
-): Promise<Connector | undefined> => {
+): Promise<Connector | RefusedVersion | undefined> => {
   if (clientConnectorIdSchema.safeParse(id).success) {
     return await liveClientConnector(env, id);
   }
   const native = nativeConnector(id);
   return native === undefined ? undefined : await ofRelease(native);
+};
+
+/** The connector `connectorLookup` finds for `id`, if it runs. */
+export const connectorFor = async (
+  env: Env,
+  id: string
+): Promise<Connector | undefined> => {
+  const found = await connectorLookup(env, id);
+  return found === undefined || "refused" in found ? undefined : found;
 };
