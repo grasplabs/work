@@ -187,13 +187,17 @@ export const turnHeldWrites = async (
           Date.parse(requestedAt) >= since
       )
       .map(async (held) => {
-        // Never shown with what its turn may no longer read: left out once
-        // the chat declined it; while that can't be checked, the cards
-        // wait for the delivery's next try, as when connect can't list it.
+        // Shown only once its turn waits on it: left out while its turn
+        // still runs, as the turn's park delivers again, and once the chat
+        // declined it; while that can't be checked, the cards wait for the
+        // delivery's next try, as when connect can't list it.
         try {
           await own.heldChecked(userId, held.id);
         } catch (error) {
-          if (permissionErrors.codeOf(error) !== "permission.denied") {
+          if (
+            permissionErrors.codeOf(error) !== "permission.denied" &&
+            agentErrors.codeOf(error) !== "agent.busy"
+          ) {
             throw error;
           }
           return [];

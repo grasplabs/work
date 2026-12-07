@@ -698,9 +698,12 @@ export const pressCard = async (
       await decide(env, identity, platform, still, true);
       write.state = "done";
     } catch (error) {
-      // Its conversation couldn't check it (`agent.erasure_unchecked`),
-      // so nothing of it was taken.
-      const unchecked = agentErrors.codeOf(error) === "agent.erasure_unchecked";
+      // Its conversation couldn't check it (`agent.erasure_unchecked`), or
+      // its turn hasn't come to wait on it yet (`agent.busy`), so nothing
+      // of it was taken.
+      const code = agentErrors.codeOf(error);
+      const unchecked =
+        code === "agent.erasure_unchecked" || code === "agent.busy";
       if (unchecked && index === 0) {
         // Nothing on the card was decided: it shows what it showed, to
         // press again, and the press isn't kept.

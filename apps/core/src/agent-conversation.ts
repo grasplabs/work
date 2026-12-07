@@ -3070,9 +3070,10 @@ export class AgentConversation {
    * The one check of `personId`'s held write `id` of the chat before it
    * is listed, shown, approved or sent (`ChatHarness.heldChecked`): it
    * goes only while the chat's turn is parked on exactly it and the turn's
-   * guard (`#guardOf`) is clean. Refused as unchecked
-   * (`agent.erasure_unchecked`) while its turn may still park on it, or
-   * what it reads can't be read, nothing declined; refused
+   * guard (`#guardOf`) is clean. Refused as busy (`agent.busy`) while
+   * its turn may still park on it, and as unchecked
+   * (`agent.erasure_unchecked`) while what it reads can't be read,
+   * nothing declined either way; refused
    * (`permission.denied`) once it was declined with connect for anything
    * else. One connect holds waiting no more goes on, as connect answers
    * for a decided one (already answered).
@@ -3096,6 +3097,9 @@ export class AgentConversation {
         ...errorFields(error),
       });
       check = "later";
+    }
+    if (check === "running") {
+      throw agentErrors.create("agent.busy");
     }
     if (check === "later") {
       throw agentErrors.create("agent.erasure_unchecked");

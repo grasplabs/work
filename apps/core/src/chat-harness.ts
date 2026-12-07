@@ -373,7 +373,7 @@ export type TurnStop =
  * declined (`later`); never, declined with its holder (`ended`); or its
  * holder holds it waiting no more, as it was decided (`decided`).
  */
-export type HeldCheck = "goes" | "later" | "ended" | "decided";
+export type HeldCheck = "goes" | "running" | "later" | "ended" | "decided";
 
 /** What the one check of a held write reads besides the chat's own record. */
 export interface HeldCheckOf {
@@ -2622,9 +2622,10 @@ export class ChatHarness {
    * only while its turn's run is parked on exactly it, as pi's own record
    * of the task that waits says (`#standing`), and the turn's guard
    * (`check.guard`) is clean.
-   * - `later`: its turn still runs and may yet park on it (a code run of
-   *   it open, `check.runOpen`, or its round before its task sleeps), or
-   *   what this reads can't be read now: nothing is declined.
+   * - `running`: its turn still runs and may yet park on it (a code run
+   *   of it open, `check.runOpen`, or its round before its task sleeps):
+   *   nothing is declined.
+   * - `later`: what this reads can't be read now: nothing is declined.
    * - `ended`: anything else (its turn ended or stopped, for any reason;
    *   pi holds no live task that waits on it; its guard isn't clean):
    *   declined with its holder, awaited, the turn stopped when its guard
@@ -2641,7 +2642,7 @@ export class ChatHarness {
       return "later";
     }
     if (standing === "running") {
-      return "later";
+      return "running";
     }
     if (standing === "parked") {
       let stop: TurnStop | undefined;
@@ -3670,9 +3671,12 @@ export class ChatHarness {
       }
     );
     // The write the turn's code held, while it waits on its person.
+    // A turn stopped waits on nothing: it ends, and its end declines.
     const waiting = () => {
       const held = this.#write.get();
-      return held?.turnId === request.turnId ? held : undefined;
+      return held?.turnId === request.turnId && this.#stopped === undefined
+        ? held
+        : undefined;
     };
     // The turn's guard: no request while the write it held waits, and what
     // the chat may read now, asked before each request and each summary.
