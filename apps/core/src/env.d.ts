@@ -19,6 +19,11 @@ interface __BaseEnv_Env {
    * but "true", it opens nothing.
    */
   INTERVIEW_LINK_OPEN?: string;
+  /**
+   * On-prem, the secret of the install's own Entra app (src/auth/
+   * config.ts). A Grasp-hosted core signs in through the router's broker
+   * and never reads it, nor `GOOGLE_CLIENT_SECRET`.
+   */
   ENTRA_CLIENT_SECRET?: string;
   /**
    * The client's Teams bot: its Microsoft app id, the audience of every
@@ -32,6 +37,7 @@ interface __BaseEnv_Env {
    * Slack's door answers 404.
    */
   SLACK_SIGNING_SECRET?: string;
+  /** On-prem, the secret of the install's own Google app (src/auth/config.ts). */
   GOOGLE_CLIENT_SECRET?: string;
   /**
    * The change that made this version (src/platform-updates.ts): JSON,

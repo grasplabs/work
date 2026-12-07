@@ -74,9 +74,13 @@ export interface SignInProvider {
   /** The Google Workspace, pinned by its primary domain. */
   hostedDomain?: string;
   clientId: string;
-  /** Whether its client secret is set: never the secret. */
+  /**
+   * Whether it has its client secret, never the secret: on-prem the
+   * install's own; on a Grasp-hosted deployment the one derived for the
+   * sign-in broker.
+   */
   secretSet: boolean;
-  /** Offered on the sign-in page: set up, with its secret. */
+  /** Offered on the sign-in page: set up, with its client secret. */
   offered: boolean;
 }
 

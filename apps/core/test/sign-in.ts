@@ -40,7 +40,8 @@ export const withSignIn = (changes: Record<string, unknown>): Env => ({
 });
 
 /**
- * A request to the client's hostname, as core receives it from the router.
+ * A request to the client's hostname, as core receives it from the router,
+ * with the router secret the router has for that core.
  * What it leaves running after answering (`waitUntil`) goes on in `ctx`,
  * for a test that waits for it.
  */
@@ -51,7 +52,7 @@ export const routed = async (
   ctx: ExecutionContext = createExecutionContext()
 ): Promise<Response> => {
   const headers = new Headers(init.headers);
-  headers.set(routerSecretHeader, env.ROUTER_SECRET);
+  headers.set(routerSecretHeader, coreEnv.ROUTER_SECRET);
   // A browser follows redirects to other origins; the tests look at them.
   const request = new Request(`${coreOrigin}${path}`, {
     redirect: "manual",
