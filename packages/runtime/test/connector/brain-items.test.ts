@@ -213,6 +213,30 @@ const withRoutes = (routes: string[], redirects = {}) =>
     }),
   });
 
+/** A store whose content splits its item IDs by `itemId`, sending `routes`. */
+const withShapes = (
+  itemId: readonly string[],
+  routes: readonly `GET ${string}`[] = [
+    "GET /folders/{folder}/docs/{doc}/attachments/{attachment}",
+  ],
+  free?: string
+) =>
+  folders({
+    docs: docsSync({
+      routes,
+      itemId,
+      ...(free === undefined ? {} : { free }),
+      read: async () => await Promise.resolve([]),
+    }),
+  });
+
+/** A message's shapes and its part's routes: looked up through it, downloaded by `{download}`. */
+const partShapes = ["{doc}", "{doc}:{part}"];
+const partRoutes = [
+  "GET /docs/{doc}/parts/{part}",
+  "GET /docs/{doc}/downloads/{download}",
+] as const;
+
 describe("a sync of Brain items' definition", () => {
   withVendor();
 
@@ -332,8 +356,178 @@ describe("a sync of Brain items' definition", () => {
         .safeParse(manifest)
         .error?.issues.map(({ message: said }) => said)
     ).toContain(
-      "Content routes name no path parameter but {item} and their read action's resource, and one of them where it has a resource"
+      "Content routes name no path parameter but {item}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource"
     );
+  });
+
+  it("splits its item IDs by the shapes it declares, each one way only, and its routes name no part they don't give", () => {
+    const attachments = withShapes(["{doc}", "{doc}/{attachment}"]);
+    expect(attachments.manifest.events?.docs?.content).toMatchObject({
+      itemId: ["{doc}", "{doc}/{attachment}"],
+      routes: [
+        {
+          method: "GET",
+          host,
+          path: "/folders/{folder}/docs/{doc}/attachments/{attachment}",
+        },
+      ],
+    });
+    for (const [shapes, refused] of [
+      [["{doc}{attachment}"], "isn't {name} parts joined by / or :"],
+      [["doc-{doc}"], "isn't {name} parts joined by / or :"],
+      [["{doc}/{item}"], "names {item}, which is the whole ID"],
+      [["{doc}/{doc}"], "names a part twice"],
+      [["{doc}/{attachment}", "{a}/{b}"], "splits the same IDs as another"],
+      [["{folder}/{doc}"], "its read action's resource is named {folder}"],
+      [[], "its itemId declares no shape of item ID"],
+      [
+        [`{${"d".repeat(255)}}`],
+        "A shape of item ID is at most 256 characters",
+      ],
+      [
+        Array.from({ length: 9 }, (_, index) =>
+          Array.from({ length: index + 1 }, (__, part) => `{p${part}}`).join(
+            ":"
+          )
+        ),
+        "At most 8 shapes of item ID",
+      ],
+    ] as const) {
+      expect(() => withShapes(shapes)).toThrow(refused);
+    }
+    expect(() =>
+      withShapes(["{doc}"], ["GET /folders/{folder}/docs/{doc}/{other}"])
+    ).toThrow("which GET /folders/{folder}/docs/{doc}/{other} doesn't");
+    const manifest = structuredClone(attachments.manifest);
+    const content = manifest.events?.docs?.content;
+    if (content !== undefined) {
+      content.itemId = ["{doc}/{doc}"];
+    }
+    expect(connectorManifestSchema.safeParse(manifest).success).toBeFalsy();
+  });
+
+  it("keeps its content routes off its read action's and its own, which the egress would take in their place", () => {
+    for (const route of [
+      "GET /folders/{folder}/docs",
+      "GET /folders/{folder}/{item}",
+    ]) {
+      expect(() => withRoutes([route])).toThrow(
+        "a route of its read action or its own, which connect's egress would take in its place, without its redirects"
+      );
+    }
+    const manifest = structuredClone(store.manifest);
+    manifest.events?.docs?.content?.routes.push({
+      method: "GET",
+      host,
+      path: "/folders/{folder}/docs",
+    });
+    expect(
+      connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said)
+    ).toContain(
+      "A content route overlaps none of its read action's routes or its sync's own"
+    );
+  });
+
+  it("lets a content route name its free parameter once, last, under an item's parts alone", () => {
+    const parts = withShapes(partShapes, partRoutes, "download");
+    expect(parts.manifest.events?.docs?.content).toMatchObject({
+      itemId: partShapes,
+      free: "download",
+      routes: [
+        { method: "GET", host, path: "/docs/{doc}/parts/{part}" },
+        { method: "GET", host, path: "/docs/{doc}/downloads/{download}" },
+      ],
+    });
+    expect(
+      connectorManifestSchema.safeParse(parts.manifest).error
+    ).toBeUndefined();
+    for (const [route, refused] of [
+      [
+        "GET /docs/{doc}/downloads/{download}/raw",
+        "names {download} other than once, as its last segment",
+      ],
+      [
+        "GET /docs/{doc}/{download}/{download}",
+        "names {download} other than once, as its last segment",
+      ],
+      [
+        "GET /folders/{folder}/downloads/{download}",
+        "names {download} under a parameter that isn't an item ID or its part",
+      ],
+      [
+        "GET /downloads/{download}",
+        "names {download} under a parameter that isn't an item ID or its part",
+      ],
+      [
+        "GET /docs/{doc}/{other}/{download}",
+        "which GET /docs/{doc}/{other}/{download} doesn't",
+      ],
+    ] as const) {
+      expect(() =>
+        withShapes(partShapes, [partRoutes[0], route], "download")
+      ).toThrow(refused);
+    }
+    for (const named of ["doc", "item", "folder", "a-b"]) {
+      expect(() => withShapes(partShapes, partRoutes, named)).toThrow(
+        `its free parameter is {${named}}, which isn't a parameter's name or is bound already`
+      );
+    }
+    // Only a content route names it: the sync's own are held to the place.
+    expect(() =>
+      folders({
+        docs: sync({
+          description: "A folder's documents",
+          action: "docs.list",
+          place: v.string(),
+          record: brainItem,
+          routes: ["GET /folders/{folder}/downloads/{download}"],
+          content: {
+            routes: [...partRoutes],
+            itemId: partShapes,
+            free: "download",
+            read: async () => await Promise.resolve([]),
+          },
+          read: async () =>
+            await Promise.resolve({
+              records: [],
+              checkpoint: "c",
+              hasMore: false,
+            }),
+        }),
+      })
+    ).toThrow(
+      "which GET /folders/{folder}/downloads/{download} names another of"
+    );
+    const refusalsOf = (
+      edit: (content: { routes: unknown[]; free?: string }) => void
+    ) => {
+      const manifest = structuredClone(parts.manifest);
+      const content = manifest.events?.docs?.content;
+      if (content !== undefined) {
+        edit(content);
+      }
+      return connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said);
+    };
+    const freeRule =
+      "A content route names its free parameter once, as its last segment, under {item} or an item ID's parts alone; and it is none of those, nor the read action's resource";
+    expect(
+      refusalsOf((content) => {
+        content.routes.push({
+          method: "GET",
+          host,
+          path: "/docs/{doc}/downloads/{download}/raw",
+        });
+      })
+    ).toContain(freeRule);
+    expect(
+      refusalsOf((content) => {
+        content.free = "doc";
+      })
+    ).toContain(freeRule);
   });
 
   it("is refused on a connector made from a URL, and on one whose sign-in can't name its own account among the readers", () => {

@@ -53,11 +53,13 @@ import { McpError } from "./mcp.ts";
 //   it delivers it. A connector made from a URL, kept in connect's own
 //   tables, declares nothing connect listens for: only the release's do.
 // - A poll reaching past the action: the egress lets through only the
-//   action's routes, with its resource's path segment bound to the
-//   permission's resource, which is also the poll's one argument: an
-//   event requires no other (`connectorManifestSchema`). The connection's
-//   credential goes only where a call of the action's would
-//   (`credentialHosts`).
+//   action's routes (and a sync's own), with its resource's path segment
+//   bound to the permission's resource where a route names it (where none
+//   of the action's does, the connector's code holds both to it, as the
+//   runtime's `ownRouteProblem` says). That resource is also the poll's
+//   one argument: an event requires no other (`connectorManifestSchema`).
+//   The connection's credential goes only where a call of the action's
+//   would (`credentialHosts`).
 // - A hostile or broken answer: it is read as the shared shape strictly
 //   (`eventPollResultSchema`: at most 100 events of 16 KiB, IDs of at most
 //   512 characters, a cursor of at most 4 KiB, no `reason`), read up to

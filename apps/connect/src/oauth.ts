@@ -66,7 +66,7 @@ import {
   readToolNames,
   toolResourcesOf,
 } from "./connections.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
 import {
   builtIn,
   isConnectorId,
@@ -1540,8 +1540,13 @@ export const finishConnection = async (
  * since nothing tells connect the old one stopped working. Only one of
  * `scope` that the person may manage (their own if personal; any admin's
  * if shared, as checked before), so it keeps its ID and every permission
- * on it. In one write with its event, and only while it is still active.
- * Its ID if this call replaced the key.
+ * on it. In one write with its event, and only while it is still active
+ * and its flow still stands (`flowStands`). Its ID if this call replaced
+ * the key; none when no such connection holds the account. One that did
+ * as the key was checked, but no longer as it is written (disconnected,
+ * its owner's erasure begun, or its client connector's version moved), is
+ * refused as `connection.flow_invalid`, audited, with nothing kept: the
+ * key checked was for what is no longer there.
  */
 const replaceKey = async (
   env: Env,
@@ -1549,7 +1554,8 @@ const replaceKey = async (
   target: Target,
   person: ConnectionPerson,
   account: ProviderAccount,
-  tokens: Kept
+  tokens: Kept,
+  refuse: Refuse
 ): Promise<string | undefined> => {
   const held = await connectionHolding(env, provider.id, account.id);
   if (
@@ -1617,7 +1623,11 @@ const replaceKey = async (
         .where(stillActive),
     ]
   );
-  return replaced ? held.id : undefined;
+  if (!replaced) {
+    await refuse("connection.flow_invalid", { connectionId: held.id });
+    throw connectionErrors.create("connection.flow_invalid");
+  }
+  return held.id;
 };
 
 /**
@@ -1643,7 +1653,7 @@ const keyCompanyNetwork = async (
   }
   const connector =
     provider.companyNetwork === undefined
-      ? await connectorFor(env, provider.server)
+      ? await manifestFor(env, provider.server)
       : undefined;
   const reachesOneHost =
     provider.companyNetwork !== undefined ||
@@ -1902,7 +1912,8 @@ export const connectWithKey = async (
     target,
     person,
     account,
-    kept
+    kept,
+    refuse
   );
   if (replaced !== undefined) {
     return { connectionId: replaced };

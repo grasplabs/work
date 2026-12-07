@@ -251,11 +251,14 @@ export const fakeSampleApi = () => {
   };
   /**
    * The account a client connector's key is for: one of its own for each
-   * key, held first while `holdingLookups` says so.
+   * key, or the one its part before a `~` names, as keys of one account
+   * (`acct~1`, `acct~2`); held first while `holdingLookups` says so.
    */
   const lookUp = async (request: Request): Promise<Response> => {
-    const key = request.headers.get("authorization") ?? "";
-    const hash = await sha256Hex(key);
+    const [account = ""] = (request.headers.get("authorization") ?? "").split(
+      "~"
+    );
+    const hash = await sha256Hex(account);
     if (counters.holdingLookups === 0) {
       return Response.json({ id: hash.slice(0, 16) });
     }

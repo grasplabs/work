@@ -31,7 +31,7 @@ import {
 } from "./composio-contracts.ts";
 import { allowedToolNow } from "./connections.ts";
 import type { Connection } from "./connections.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
 import { connections } from "./db/schema.ts";
 import {
   connectorActionShape,
@@ -79,7 +79,7 @@ const nativeContract = async (
   ) {
     return undefined;
   }
-  const connector = await connectorFor(env, connection.server);
+  const connector = await manifestFor(env, connection.server);
   const served =
     connector === undefined
       ? undefined
@@ -176,7 +176,7 @@ export const connectorContracts = async (
   const connector =
     connection.server === composioContractPrefix
       ? undefined
-      : await connectorFor(env, connection.server);
+      : await manifestFor(env, connection.server);
   if (
     connection.serverKind !== "native" ||
     connector?.manifest.provider !== connection.provider
@@ -267,7 +267,7 @@ const describedTools = async (
       output: outputSchema,
     }));
   }
-  const connector = await connectorFor(env, connection.server);
+  const connector = await manifestFor(env, connection.server);
   const manifest = connector?.manifest;
   if (manifest?.provider !== connection.provider) {
     return [];
@@ -428,7 +428,7 @@ export const actionShape = async (
   if (connection.serverKind === "connector") {
     return await connectorActionShape(env, connection, action);
   }
-  const connector = await connectorFor(env, connection.server);
+  const connector = await manifestFor(env, connection.server);
   const manifest = connector?.manifest;
   const declared =
     manifest !== undefined &&
