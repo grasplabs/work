@@ -5,7 +5,6 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
   eventWaitRefusals,
-  eventWaits,
   keptEventKeys,
   keptEventTakes,
   keptEvents,
@@ -33,36 +32,6 @@ export const connectionPrefix = "connection:";
  * that many a batch (event-waits.ts `sweepEventWaits`).
  */
 export const keptPerStatement = 100;
-
-/** That a take's hold is over, its holder done with it or cut off: SQL on `kept_event_takes`. */
-export const holdOverSql = (now: number): SQL =>
-  sql`(${keptEventTakes.heldUntil} IS NULL OR ${keptEventTakes.heldUntil} <= ${now})`;
-
-/**
- * That a take is open: nobody holds it, and it was never sent to its run
- * (`sent_at`) nor handed, so its run can't have its event and another
- * event's hand-off may delete it (event-waits.ts `takes`), as SQL on
- * `kept_event_takes`.
- */
-export const openSql = (now: number): SQL =>
-  sql`(${keptEventTakes.handedAt} IS NULL AND ${keptEventTakes.sentAt} IS NULL
-    AND ${holdOverSql(now)})`;
-
-/**
- * That a take goes with its kept event: nobody holds it, it wasn't
- * handed, and its wait is gone, as SQL on `kept_event_takes`. Any other
- * stays (a hand-off may be handing it, its wait would take another), and
- * the sweep deletes it a day on (event-waits.ts `sweepEventWaits`).
- */
-const takeGoesSql = (now: number): SQL =>
-  sql`(${keptEventTakes.handedAt} IS NULL AND ${holdOverSql(now)}
-    AND NOT EXISTS (SELECT 1 FROM ${eventWaits}
-      WHERE ${eventWaits.runId} = ${keptEventTakes.runId}
-        AND ${eventWaits.step} = ${keptEventTakes.step}))`;
-
-/** The takes of kept events `ids` (SQL: a query of their IDs) that go with them (`takeGoesSql`), as SQL. */
-export const takesGoingSql = (ids: SQL, now: number): SQL =>
-  sql`${keptEventTakes.eventId} IN ${ids} AND ${takeGoesSql(now)}`;
 
 /**
  * That approval `approval` (an alias of `workflow_binding_approvals`) is
@@ -204,19 +173,17 @@ const unusedKeptIdsSql = (connections: SQL): SQL =>
  * The statements that delete, in the batch of an act that may end their
  * use (an approval revoked or replaced, a grant revoked), the personal
  * connections' kept events of `connections` (SQL: a query of their IDs)
- * that have none left after it (`unusedSql`), with their keys, refusals
- * and takes nobody holds or was handed whose wait is gone, read in each
- * statement: `keptPerStatement` at most, so the
+ * that have none left after it (`unusedSql`), with their keys, takes and
+ * refusals, read in each statement: `keptPerStatement` at most, so the
  * act never fails for a busy mailbox, the rest left to the sweep, which
- * deletes them the same way. None of them is handed meanwhile: a take
- * reads its run's approval and its owner's consent in its own statement
- * (event-waits.ts `takingSql`). Last, as the batch's last statement, the
+ * deletes them the same way. A hand-off reads its run's approval and
+ * its owner's consent as it hands one (event-waits.ts `takingSql`). Last, as the batch's last statement, the
  * events it deleted: pass the batch's results to `deletedPayloadsGone`.
  */
 export const unusedKeptDeleted = (db: DrizzleD1Database, connections: SQL) => {
   const ids = unusedKeptIdsSql(connections);
   return [
-    db.delete(keptEventTakes).where(takesGoingSql(ids, Date.now())),
+    db.delete(keptEventTakes).where(sql`${keptEventTakes.eventId} IN ${ids}`),
     db.delete(keptEventKeys).where(sql`${keptEventKeys.eventId} IN ${ids}`),
     db
       .delete(eventWaitRefusals)

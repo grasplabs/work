@@ -41,13 +41,6 @@ PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE INDEX `kept_events_origin` ON `kept_events` (`origin`,`received_at`);--> statement-breakpoint
 CREATE INDEX `kept_events_expires` ON `kept_events` (`expires_at`);--> statement-breakpoint
 CREATE INDEX `kept_events_owner` ON `kept_events` (`owner_id`);--> statement-breakpoint
-ALTER TABLE `kept_event_takes` ADD `handed_at` integer;--> statement-breakpoint
--- By hand: a take made before now was made as its event was handed
--- (main let go of it otherwise), so it is handed: never let go.
-UPDATE `kept_event_takes` SET `handed_at` = `taken_at`;--> statement-breakpoint
-ALTER TABLE `kept_event_takes` ADD `holder` text;--> statement-breakpoint
-ALTER TABLE `kept_event_takes` ADD `held_until` integer;--> statement-breakpoint
-ALTER TABLE `kept_event_takes` ADD `sent_at` integer;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `event_listen` text;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_by` text;--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_at` integer;

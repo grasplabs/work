@@ -457,7 +457,8 @@ const inboxOf = async (runId: string): Promise<unknown[]> => {
 const enteredWait = async (
   paying: PaymentWorkflow,
   runId: string,
-  coreEnv: Env = env
+  coreEnv: Env = env,
+  step = "awaitPaid"
 ): Promise<void> => {
   const run = await callingRunOf(env, paying.workflow.id, runId);
   if (run === undefined) {
@@ -467,7 +468,7 @@ const enteredWait = async (
     coreEnv,
     {
       run,
-      step: "awaitPaid",
+      step,
       binding: "payments",
       types: [paid],
       matchHash: await matchHashOf("/invoice", "INV-1"),
@@ -1107,11 +1108,11 @@ describe(
         },
         Date.now() + 3_600_000
       );
-      // The second comes once the first's delivery took the wait for it
-      // and read that it did, before it hands it.
+      // The second comes once the first's delivery found the wait, before
+      // it hands it.
       let second = 0;
       const handing = interleaving(
-        { pattern: /^select .* from "kept_event_takes" where/u, bound: runId },
+        { pattern: / AS held$/u, bound: paying.source.id },
         async () => {},
         async () => {
           second = await send(paying.source, invoice("INV-1"));
@@ -1148,11 +1149,11 @@ describe(
         Date.now() + 3_600_000
       );
       const id = `msg_${unique()}`;
-      // The sender's retry of the same event comes once the first try took
-      // the wait, and is handed it; the first try's run then refuses it
-      // (as one past its age does), and the first try lets the wait go.
+      // The sender's retry of the same event comes once the first try found
+      // the wait, and is handed it; the first try's run then refuses it (as
+      // one past its age does).
       const handing = interleaving(
-        { pattern: /^select .* from "kept_event_takes" where/u, bound: runId },
+        { pattern: / AS held$/u, bound: paying.source.id },
         async () => {},
         async () => {
           await send(paying.source, invoice("INV-1"), { id });
@@ -1168,22 +1169,19 @@ describe(
       await expect(inboxOf(runId)).resolves.toStrictEqual(["INV-1"]);
     });
 
-    it("hands a wait one event when marking its take handed fails once its run took the event, and the next one comes", async () => {
+    it("hands a wait one event when recording its take fails once its run took the event, and the next one comes", async () => {
       const paying = await paymentWorkflow();
       const runId = await waitingRun(paying, "INV-1");
       await enteredWait(paying, runId);
-      // D1 fails the mark once the run's inbox took the event.
-      const unmarked = interleaving(
-        {
-          pattern: /^update "kept_event_takes" set "handed_at"/u,
-          bound: runId,
-        },
+      // D1 fails the record once the run's inbox took the event.
+      const unrecorded = interleaving(
+        { pattern: /^insert into "kept_event_takes"/u, bound: runId },
         () => {
           throw new Error("D1 went away");
         }
       );
       const first = await send(paying.source, invoice("INV-1"), {
-        coreEnv: unmarked,
+        coreEnv: unrecorded,
       });
       await send(paying.source, invoice("INV-1", 80));
 
@@ -1193,37 +1191,55 @@ describe(
       }).toStrictEqual({ first: 503, inbox: ["INV-1"] });
     });
 
-    it("hands a wait one event when its hand-off outlives its hold and the next one comes meanwhile", async () => {
-      const paying = await paymentWorkflow();
-      const runId = await waitingRun(paying, "INV-1");
-      await enteredWait(paying, runId);
-      // Its take sent, the hand-off takes longer than its hold, and the
-      // next event comes before it reaches the run.
-      const slow = interleaving(
-        { pattern: /^update "kept_event_takes" set "sent_at"/u, bound: runId },
-        async () => {},
-        async () => {
-          await env.DB.prepare(
-            "UPDATE kept_event_takes SET held_until = ? WHERE run_id = ?"
-          )
-            .bind(Date.now() - 1, runId)
-            .run();
-          await send(paying.source, invoice("INV-1", 80));
-        }
-      );
-      await send(paying.source, invoice("INV-1"), { coreEnv: slow });
+    // A wait is answered by the one event its run took under the wait's
+    // key (event-waits.ts `fenceOf`): another event that reaches the run
+    // for it, before D1 records the first's take, is answered so and
+    // stays kept, for the run's later wait. Byte for byte the same data,
+    // or not.
+    it.each([
+      ["another", 80],
+      ["a byte-identical", 120],
+    ] as const)(
+      "hands a wait one event when %s event reaches its run for it, and that one to the run's later wait",
+      async (_kind, amount) => {
+        const paying = await paymentWorkflow();
+        const runId = await waitingRun(paying, "INV-1");
+        await enteredWait(paying, runId);
+        let second = 0;
+        const racing = interleaving(
+          { pattern: /^insert into "kept_event_takes"/u, bound: runId },
+          async () => {
+            second = await send(paying.source, invoice("INV-1", amount));
+          }
+        );
+        const first = await send(paying.source, invoice("INV-1"), {
+          coreEnv: racing,
+        });
+        const answered = await inboxOf(runId);
+        await enteredWait(paying, runId, env, "awaitPaidAgain");
 
-      await expect(inboxOf(runId)).resolves.toStrictEqual(["INV-1"]);
-    });
+        expect({
+          first,
+          second,
+          answered,
+          later: await inboxOf(runId),
+        }).toStrictEqual({
+          first: 202,
+          second: 202,
+          answered: ["INV-1"],
+          later: ["INV-1", "INV-1"],
+        });
+      }
+    );
 
     it("hands a wait one event when the sweep deletes the kept event it is being handed, at its day, and the next one comes", async () => {
       const paying = await paymentWorkflow();
       const runId = await waitingRun(paying, "INV-1");
       await send(paying.source, invoice("INV-1"));
-      // The wait claimed the kept event; before it is sent to the run, its
-      // day passes, the sweep comes, and so does the next event.
+      // The wait's run took the kept event; before its take is recorded,
+      // its day passes, the sweep comes, and so does the next event.
       const swept = interleaving(
-        { pattern: /^update "kept_event_takes" set "sent_at"/u, bound: runId },
+        { pattern: /^insert into "kept_event_takes"/u, bound: runId },
         async () => {
           await env.DB.prepare(
             "UPDATE kept_events SET expires_at = ? WHERE origin = 'source:' || ?"
@@ -1234,10 +1250,7 @@ describe(
           await send(paying.source, invoice("INV-1", 80));
         }
       );
-      // Its step, tried again should entering fail, as the engine does.
-      await enteredWait(paying, runId, swept).catch(async () => {
-        await enteredWait(paying, runId);
-      });
+      await enteredWait(paying, runId, swept);
 
       await expect(inboxOf(runId)).resolves.toStrictEqual(["INV-1"]);
     });
@@ -1297,13 +1310,13 @@ describe(
       const runId = await waitingRun(paying, "INV-1");
       await send(paying.source, invoice("INV-1"));
       await send(paying.source, invoice("INV-1", 2));
-      // Killed after the wait took the kept event, before it handed it
-      // over: its wait's step never journaled.
+      // Killed after its run took the kept event, before its take was
+      // recorded: its wait's step never journaled.
       const killed = await ranAs(
         runId,
         waiting(),
         inboxEngine(runId),
-        failingAt(/from "kept_event_takes" left join/u)
+        failingAt(/^insert into "kept_event_takes"/u)
       )
         .then((outcome) => outcome)
         .catch(() => ({ ended: "killed", tampered: [] }));

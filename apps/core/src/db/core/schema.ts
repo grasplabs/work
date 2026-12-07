@@ -4001,17 +4001,11 @@ export const keptEvents = sqliteTable(
 
 /**
  * Which run took an outside event, and at which wait (workflows/event-
- * waits.ts): a run takes an event once (its primary key), and a wait
- * takes at most one (`run_id`, `step`), whether it was handed live or
- * taken kept, and when it was handed to the run (`handed_at`), so a take
- * that was handed is never let go for a later wait of the run. Until it
- * is handed, only its holder hands it or lets it go (`holder`, while
- * `held_until` is ahead), and once it was sent to the run (`sent_at`),
- * which may then have it, no other event's hand-off deletes it. What
- * makes a wait take one event is its run's object, not this table
- * (event-waits.ts `handed`): this saves hand-offs that would come to
- * nothing and routes kept events. Deleted with its event while nobody
- * holds it and its wait is gone, or past a day once its event is.
+ * waits.ts), recorded once its run answered it as taken (`handed`): so a
+ * run's later wait never takes it again, and no hand-off asks a run
+ * whose wait has its answer. What makes a run take an event once, and a
+ * wait one event, is its run's object (`fenceOf`), not this table.
+ * Deleted with its event, or past a day for one never kept.
  */
 export const keptEventTakes = sqliteTable(
   "kept_event_takes",
@@ -4020,13 +4014,6 @@ export const keptEventTakes = sqliteTable(
     runId: text("run_id").notNull(),
     step: text().notNull(),
     takenAt: timestamp("taken_at").notNull(),
-    handedAt: timestamp("handed_at"),
-    /** The hand-off that holds it: a delivery's own, or its wait's claim. */
-    holder: text(),
-    /** Until when its holder holds it; null once the holder is done with it. */
-    heldUntil: timestamp("held_until"),
-    /** When a hand-off first sent it to its run's inbox: its run may have it from then on. */
-    sentAt: timestamp("sent_at"),
   },
   (table) => [
     primaryKey({ columns: [table.eventId, table.runId] }),
