@@ -1605,39 +1605,99 @@ describe("a sync source's index", () => {
     });
   });
 
-  it("[failures] counts a relist's failed read once, and takes no page read before it", async () => {
+  it("[failures] counts a relist's failed read once, and none while its page core took waits for its commit, which then commits once", async () => {
     const index = freshSource();
     await listAll(index, [await records(["a"])]);
     await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    const failure = {
+      kind: "failed",
+      limit: 2,
+      retryAt: 0,
+      leaseEnds: 0,
+    } as const;
+    // The relist's first page staged, core taking it, its commit to come.
+    const taken = await relist(index, await records(["a"]), {
+      checkpoint: "r1",
+    });
+    const { pageId } = await stage(index, taken);
+    const { relistTurn: turnWhileAwaited } = await index().standing();
+    const whileAwaited = await index().relistFailed(
+      await relistAt(index),
+      failure
+    );
+    const { relistTurn: turnAfter } = await index().standing();
+    const committed = await index().commit(pageId);
+    const replayed = await index().commit(pageId);
+    // The relist's next page fails.
+    await apply(index, await changes(index, [], { checkpoint: "c2" }));
     const page = await relist(index, await records(["a"]), {
       checkpoint: "r2",
     });
-    // The same page read before, staged and taken by core.
-    const { pageId } = await stage(index, page);
-    const at: ReadPosition = {
-      source: index.source,
-      stream: "relist",
-      from: page.from,
-      after: page.after,
-    };
-    const failure = { kind: "failed", limit: 2, retryAt: 0 } as const;
+    const at = await relistAt(index);
     const first = await index().relistFailed(at, failure);
     const again = await index().relistFailed(at, failure);
     const late = await index().stage(page);
-    // Core then refuses the page taken before the failure.
-    const refused = await index().discard(pageId, relistLimit);
-    const lateCommit = await index().commit(pageId);
-    expect({ first, again, late, refused, lateCommit }).toStrictEqual({
+    expect({
+      turnWhileAwaited,
+      whileAwaited,
+      turnAfter,
+      committed,
+      replayed,
+      first,
+      again,
+      late,
+    }).toStrictEqual({
+      turnWhileAwaited: true,
+      whileAwaited: "stale",
+      turnAfter: false,
+      committed: "committed",
+      replayed: "replayed",
       first: "counted",
       again: "stale",
       late: { outcome: "stale" },
-      refused: "none",
-      lateCommit: "stale",
     });
   });
 
-  it("[failures] counts no relist failure where no relist may run, nor while a page of changes waits for its commit, which then commits", async () => {
-    const failure = { kind: "failed", limit: 1, retryAt: 0 } as const;
+  it("[failures] counts no failure of a relist read whose lease a later read's outlasts", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await listing(index, await records(["a"]), {
+        checkpoint: "p2",
+        restart: true,
+      })
+    );
+    // A page a read leased until 2 staged, left staged where the index no
+    // longer stands once the listing is given up.
+    await stage(index, {
+      ...(await listing(index, await records(["a"]), { checkpoint: "p3" })),
+      leaseEnds: 2,
+    });
+    await index().abandonListing(await here(index(), index.source));
+    const failure = { kind: "failed", limit: 10, retryAt: 0 } as const;
+    const outlasted = await index().relistFailed(await relistAt(index), {
+      ...failure,
+      leaseEnds: 1,
+    });
+    const own = await index().relistFailed(await relistAt(index), {
+      ...failure,
+      leaseEnds: 2,
+    });
+    expect({ outlasted, own }).toStrictEqual({
+      outlasted: "stale",
+      own: "counted",
+    });
+  });
+
+  it("[failures] counts no relist failure where no relist may run, nor while a page of changes or of deletions waits for its commit, which then commits", async () => {
+    const failure = {
+      kind: "failed",
+      limit: 1,
+      retryAt: 0,
+      leaseEnds: 0,
+    } as const;
     // Nothing staged here ever: no state at all.
     const empty = freshSource();
     const nothing = await empty().relistFailed(await relistAt(empty), failure);
@@ -1665,11 +1725,31 @@ describe("a sync source's index", () => {
     );
     const awaiting = await index().relistFailed(await relistAt(index), failure);
     const committed = await index().commit(pageId);
-    expect({ nothing, duringListing, awaiting, committed }).toStrictEqual({
+    // A page of a finished relist's deletions staged, its commit to come.
+    const relisted = freshSource();
+    await listAll(relisted, [await records(["a", "b"])]);
+    await apply(relisted, await changes(relisted, [], { checkpoint: "c1" }));
+    await apply(relisted, await relist(relisted, await records(["a"])));
+    const deletions = await deletionsPage(relisted);
+    const deletionsAwaiting = await relisted().relistFailed(
+      await relistAt(relisted),
+      failure
+    );
+    const deletionsCommitted = await relisted().commit(deletions?.pageId ?? "");
+    expect({
+      nothing,
+      duringListing,
+      awaiting,
+      committed,
+      deletionsAwaiting,
+      deletionsCommitted,
+    }).toStrictEqual({
       nothing: "stale",
       duringListing: "stale",
       awaiting: "stale",
       committed: "committed",
+      deletionsAwaiting: "stale",
+      deletionsCommitted: "committed",
     });
   });
 

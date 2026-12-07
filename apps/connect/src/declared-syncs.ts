@@ -417,15 +417,15 @@ const relistFailureOf = (error: unknown): "failed" | "lost" | "cycle" => {
  * alone (sync-index.ts `relistFailed`), never its source (events.ts):
  * `RelistLostError` gives up its cursor, and a cycle, or the `limit`th
  * failure since the relist began, gives it up until its next time of day
- * after `now`, which is logged. Nothing for a read of another stream.
+ * after `now`, which is logged. Nothing for a read of another stream, nor
+ * for a read whose lease (`leaseEnds`) a later read's outlasts.
  */
 export const countRelistFailure = async (
   env: Env,
   source: EventSource,
   began: ReadPosition,
   error: unknown,
-  limit: number,
-  now: number
+  { limit, now, leaseEnds }: { limit: number; now: number; leaseEnds: number }
 ): Promise<void> => {
   if (began.stream !== "relist") {
     return;
@@ -435,6 +435,7 @@ export const countRelistFailure = async (
     kind: relistFailureOf(error),
     limit,
     retryAt,
+    leaseEnds,
   });
   if (counted === "given_up") {
     log.error("events.sync_relist_given_up", {

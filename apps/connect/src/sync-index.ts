@@ -238,14 +238,19 @@ const erasedTables = Object.values(schema).filter(
 //   turn (`relist_turn`), which a page of changes committed gives it and
 //   its own page or failure gives back: the changes are read between any
 //   two pages or failures of a relist, so a relist never holds them back.
-//   And none while a page of another stream staged at the page committed
-//   last waits for its commit (`pageAwaited`): a relist read then would
-//   replace that page, or its failure move the page committed last from
-//   under it, and core would be told it again under other event IDs.
+//   While a page staged at the page committed last waits for its commit
+//   (`awaitedStream`), no relist failure counts, which would move the
+//   page committed last from under it, and no relist reads while it is
+//   another stream's (a page of deletions included), whose page it would
+//   replace: core would be told it again under other event IDs. A read
+//   of the relist then reads its own page again where it was, under the
+//   same event IDs, and a failure of it gives the turn back alone, so a
+//   page whose commit is lost for good is replaced by the changes'.
 // - [failures] A relist's failure counts against the relist alone
 //   (`relistFailed`, and a relist's page core won't take, `discard`), and
 //   moves the page committed last on, so it is counted once, only while a
-//   relist may run: a `restart` gives up its cursor, so the next starts from
+//   relist may run and no read with a later lease staged a page: a
+//   `restart` gives up its cursor, so the next starts from
 //   none, its failures counted on; a cycle, or the caller's limit of
 //   failures since the relist began, gives it up until the time the caller
 //   names (`relist_after`), deleting nothing. None moves the restart mark
@@ -570,19 +575,21 @@ const relistMayRun = (tx: Tx): boolean =>
   checkpointOf(tx, "listing") === null && checkpointOf(tx, "changes") !== null;
 
 /**
- * Whether a page of another stream than the relist is staged at the page
- * committed last, waiting for its commit: core may have taken it already,
- * its commit landing a moment later or lost (connect's events.ts
- * `commitTakenPages`). No relist reads, nor counts a failure, until it is
- * committed, replaced or discarded: a relist's page staged would replace
- * it, and a failure would move the page committed last from under it, so
- * it would be read again under other event IDs ([turns]).
+ * The stream of the page staged at the page committed last, waiting for
+ * its commit, if one is: core may have taken it already, its commit
+ * landing a moment later or lost (connect's events.ts `commitTakenPages`).
+ * Until it is committed, replaced or discarded, no relist failure counts,
+ * which would move the page committed last from under it, and no relist
+ * reads while it is another stream's, whose page it would replace: either
+ * way it would be read again under other event IDs ([turns]). A relist's
+ * own page is read again where it was, under the same event IDs.
  */
-const pageAwaited = (tx: Tx): boolean =>
-  tx.get(
-    sql`SELECT 1 FROM ${staged}
-      WHERE ${staged.stream} <> 'relist' AND ${staged.after} IS ${stateOf(tx).committed}`
-  ) !== undefined;
+const awaitedStream = (tx: Tx): string | null =>
+  tx
+    .select({ stream: staged.stream })
+    .from(staged)
+    .where(sql`${staged.after} IS ${stateOf(tx).committed}`)
+    .get()?.stream ?? null;
 
 /** What counting a relist's failure did: counted it, or gave the relist up. */
 export type RelistCount = "counted" | "given_up";
@@ -1069,7 +1076,9 @@ export class SyncIndex extends DurableObject<Env> {
         sequence,
         stream: "deletions",
         from: null,
-        after: null,
+        // Where the index stands, as every page's: so it waits for its
+        // commit as theirs do (`awaitedStream`).
+        after: stateOf(tx).committed,
         checkpoint: null,
         checkpointDigest: null,
         hasMore,
@@ -1259,7 +1268,7 @@ export class SyncIndex extends DurableObject<Env> {
    * here), the time before which no relist begins (`relistAfter`), and
    * whether the next page of the relist under way is due before the
    * changes' (`relistTurn`): never while a page of another stream waits
-   * for its commit (`pageAwaited`).
+   * for its commit (`awaitedStream`).
    */
   async standing(): Promise<Standing> {
     const db = await this.#open();
@@ -1272,7 +1281,8 @@ export class SyncIndex extends DurableObject<Env> {
         after: current.committed,
         listedAt: current.listedAt,
         relistAfter: current.relistAfter,
-        relistTurn: current.relistTurn && !pageAwaited(tx),
+        relistTurn:
+          current.relistTurn && [null, "relist"].includes(awaitedStream(tx)),
       };
     });
   }
@@ -1289,9 +1299,11 @@ export class SyncIndex extends DurableObject<Env> {
    * failure is never counted twice, and drops the page staged, so no page
    * read before it is taken. `stale` for a read the index moved on from
    * since it began (`standsAt`), where no relist may run (a listing under
-   * way, or no changes to read on from), or while a page of another
-   * stream waits for its commit (`pageAwaited`), and `erased` for a source
-   * erased here: none changes anything.
+   * way, or no changes to read on from), where a read whose lease ends
+   * later than this one's (`leaseEnds`) staged its page, as `stage` keeps
+   * it, or while a page waits for its commit (`awaitedStream`); and
+   * `erased` for a source erased here: none changes anything but a
+   * relist's own page waiting, which gives the changes the turn.
    */
   async relistFailed(
     at: ReadPosition,
@@ -1299,6 +1311,7 @@ export class SyncIndex extends DurableObject<Env> {
       kind: "failed" | "lost" | "cycle";
       limit: number;
       retryAt: number;
+      leaseEnds: number;
     }
   ): Promise<"counted" | "given_up" | "stale" | "erased"> {
     const db = await this.#open();
@@ -1306,12 +1319,30 @@ export class SyncIndex extends DurableObject<Env> {
       if (erasedFor(tx, at.source)) {
         return "erased";
       }
+      const current = tx
+        .select({ leaseEnds: staged.leaseEnds })
+        .from(staged)
+        .get();
       if (
         at.stream !== "relist" ||
         !standsAt(tx, at) ||
         !relistMayRun(tx) ||
-        pageAwaited(tx)
+        (current?.leaseEnds ?? 0) > failure.leaseEnds
       ) {
+        return "stale";
+      }
+      const awaited = awaitedStream(tx);
+      if (awaited !== null) {
+        // The relist's own page waiting: the changes' turn next, the page
+        // committed last kept, so its commit still lands; one lost for
+        // good is replaced by the changes' next page, which a relist
+        // failing there never starves.
+        if (awaited === "relist") {
+          tx.update(state)
+            .set({ relistTurn: false })
+            .where(eq(state.id, 1))
+            .run();
+        }
         return "stale";
       }
       tx.delete(staged).run();

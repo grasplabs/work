@@ -3973,6 +3973,88 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("[failures] counts no failure of a relist read that lands after a later read staged the relist's page, which core is told once", async () => {
+    const { listener } = await listedThenDue(150);
+    // Changed with no signal: the relist's first page tells it.
+    quietly(20, { title: "Renamed quietly" });
+    // A read of the relist fails at Pipedrive; its count is held.
+    const reached = gate();
+    const held = gate();
+    listingDown = true;
+    const failing = sync(
+      [listener],
+      steeredIndexes({
+        relistFailed: async (own, args) => {
+          reached.open();
+          await held.passed;
+          return await own(...args);
+        },
+      })
+    );
+    await reached.passed;
+    // The next read, a poll interval on, reads the page and keeps it.
+    listingDown = false;
+    later();
+    await sync([listener]);
+    held.open();
+    await failing;
+    const first = await delivered();
+    later();
+    const rest = await pollsOf(listener, 3);
+    expect({ first: told(first), rest }).toStrictEqual({
+      first: [{ records: ["20"], deleted: [] }],
+      rest: [quiet("changes"), quiet("listing"), quiet("changes")],
+    });
+  });
+
+  it("[turns] tells core a relist's page it took once, its commit held while a read of the relist fails", async () => {
+    const { listener } = await listedThenDue(150);
+    quietly(20, { title: "Renamed quietly" });
+    await sync([listener]);
+    // Core takes the relist's first page and acks it; connect is held
+    // before the commit.
+    const reached = gate();
+    const held = gate();
+    const acking = delivered(
+      steeredIndexes({
+        commit: async (own, args) => {
+          reached.open();
+          await held.passed;
+          return await own(...args);
+        },
+      })
+    );
+    await reached.passed;
+    listingDown = true;
+    const asked = dealRequests().length;
+    await sync([listener]);
+    const windowRead = kindsOf(dealRequests().slice(asked));
+    held.open();
+    const first = await acking;
+    listingDown = false;
+    later();
+    const rest = await pollsOf(listener, 3);
+    expect({ windowRead, first: told(first), rest }).toStrictEqual({
+      windowRead: ["listing"],
+      first: [{ records: ["20"], deleted: [] }],
+      rest: [quiet("changes"), quiet("listing"), quiet("changes")],
+    });
+  });
+
+  it("[turns] reads the changes next when a relist's page core took never commits and the relist then fails", async () => {
+    const { listener } = await listedThenDue(150);
+    quietly(20, { title: "Renamed quietly" });
+    await sync([listener]);
+    const taken = await delivered(stoppedBeforeCommit());
+    listingDown = true;
+    later();
+    const polls = await pollsOf(listener, 3);
+    expect({ taken: told(taken), polls }).toStrictEqual({
+      taken: [{ records: ["20"], deleted: [] }],
+      polls: [quiet("listing"), quiet("changes"), quiet("listing")],
+    });
+  });
+
   it("[failures] has a failed page of the relist wait the poll interval, touching none of the source's failures, wait or told mark, its changes read next", async () => {
     const { id, listener } = await listedThenDue(150);
     listingDown = true;

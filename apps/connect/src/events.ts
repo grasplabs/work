@@ -1577,14 +1577,17 @@ const failRelistRead = async (
   if (held.length === 0) {
     return;
   }
-  await countRelistFailure(env, source, began, error, failedLimit, now).catch(
-    (countError: unknown) => {
-      log.error("events.sync_relist_failure_uncounted", {
-        type: source.type,
-        ...errorFields(countError),
-      });
-    }
-  );
+  // The read's own lease, as it staged under: a later read's page is kept.
+  await countRelistFailure(env, source, began, error, {
+    limit: failedLimit,
+    now,
+    leaseEnds: now + readLeaseMs,
+  }).catch((countError: unknown) => {
+    log.error("events.sync_relist_failure_uncounted", {
+      type: source.type,
+      ...errorFields(countError),
+    });
+  });
 };
 
 /**
