@@ -575,10 +575,15 @@ const unreadable = (error: unknown, failed: string): SpecError => {
 /**
  * Where the YAML reader stopped in a spec it threw `error` for ("line 3,
  * column 1"), when it says: its errors carry the position (`linePos`), and
- * their own words are the parser's, not a person's.
+ * their own words are the parser's, not a person's. None where it ran out
+ * of room (`RESOURCE_EXHAUSTION`, its stack overflowed): that position is
+ * where the engine's stack ended, nothing in the spec.
  */
 const stoppedAt = (error: unknown): string | undefined => {
-  const positions: unknown = isRecord(error) ? error.linePos : undefined;
+  if (!isRecord(error) || error.code === "RESOURCE_EXHAUSTION") {
+    return undefined;
+  }
+  const positions: unknown = error.linePos;
   const start: unknown = Array.isArray(positions) ? positions[0] : undefined;
   return isRecord(start) &&
     typeof start.line === "number" &&
