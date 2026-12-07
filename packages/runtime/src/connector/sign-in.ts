@@ -222,6 +222,16 @@ export const accountLookupSchema = z.strictObject({
 export type AccountLookup = z.infer<typeof accountLookupSchema>;
 
 /**
+ * How the account a sign-in signs in is named among the readers of the
+ * Brain items its connector's syncs read (brain-item.ts `brainItemReader`):
+ * by the address the sign-in reads and the vendor vouches for (`address`),
+ * or by its stable ID (`subject`: the lookup's `id`, the ID token's
+ * `subject`). Required of a connector that carries Brain items.
+ */
+const ownReaderSchema = z.enum(["address", "subject"]);
+export type OwnReaderInput = z.infer<typeof ownReaderSchema>;
+
+/**
  * An OpenID issuer: an HTTPS URL on a DNS name, with no query or fragment,
  * or a bare DNS name (as some issuers also name themselves), compared
  * exactly.
@@ -405,6 +415,7 @@ const oauth2SignInSchema = z
     /** Whose account a token is for: a lookup's, or the ID token's. */
     account: accountLookupSchema.optional(),
     idToken: idTokenSchema.optional(),
+    ownReader: ownReaderSchema.optional(),
     /** The kind of the organization's own tenant, which pins the flow to it. */
     tenant: z.enum(tenantKindNames).optional(),
     /** What a consent asks for by tool class; without it, all of `scopes`. */
@@ -446,6 +457,13 @@ const oauth2SignInSchema = z
     ({ account, idToken }) =>
       (account === undefined) !== (idToken === undefined),
     "An account lookup or an ID token, one of them"
+  )
+  .refine(
+    ({ ownReader, account, idToken }) =>
+      ownReader !== "address" ||
+      account?.email !== undefined ||
+      idToken?.email !== undefined,
+    "Its own account is named by its address only where the sign-in reads one"
   )
   .refine(
     ({ idToken }) =>
@@ -611,13 +629,20 @@ const keyPrefixSchema = z
  * An API key the person gives, sent on every request in one header:
  * `authorization` with a `Bearer ` prefix, say, or `x-api-key` alone.
  */
-const apiKeySignInSchema = z.strictObject({
-  kind: z.literal("api_key"),
-  name: appNameSchema,
-  header: keyHeaderSchema,
-  prefix: keyPrefixSchema,
-  account: accountLookupSchema,
-});
+const apiKeySignInSchema = z
+  .strictObject({
+    kind: z.literal("api_key"),
+    name: appNameSchema,
+    header: keyHeaderSchema,
+    prefix: keyPrefixSchema,
+    account: accountLookupSchema,
+    ownReader: ownReaderSchema.optional(),
+  })
+  .refine(
+    ({ ownReader, account }) =>
+      ownReader !== "address" || account.email !== undefined,
+    "Its own account is named by its address only where the sign-in reads one"
+  );
 
 /** A login field's name, as its placeholder (`{name}`) names it too. */
 const fieldNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);

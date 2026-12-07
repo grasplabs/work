@@ -549,6 +549,7 @@ A vendor whose accounts belong to a company's own tenant (a directory, a workspa
 - `scopeAliases`: other names the vendor's token answer may give an OpenID scope (`openid`, `profile`, `email`, `offline_access`) among `scopes`, such as a URI of its own for `email`, which an answer may also leave out. None of them is one of `scopes`, compared without case or `scopePrefix`, and each names one scope only.
 - `renewalRequires`: scopes a renewed token must still hold, or its connection is asked to connect again. With `rights`, only scopes of `signIn`, which every consent asks for.
 - `grant: "account"`: revoking one token revokes the account's whole grant with Grasp's client, so connect never revokes an old token while the same account holds the grant again.
+- `ownReader`: how the signed-in account appears among the readers of the connector's Brain items (see [Brain items](#brain-items)): `"address"`, by the address the sign-in reads, which needs `email` in `idToken` or `account`; or `"subject"`, by its stable ID (`idToken`'s `subject` or `account`'s `id`). `auth.apiKey` takes it too. A connector whose syncs carry Brain items must declare it.
 - `addresses`: how the account's own mail addresses are read each time it connects, with the token just issued: `routes`, the GETs it sends, on the hosts the credential goes to, and a `handler` that answers `receives`, the addresses mail is delivered to it at, and `sends`, those it may send as. Answer only addresses the vendor vouches are the account's (verified ones, say): mail at them counts as the account's own. Only a connector with a mail tool may declare it. Each answer it reads is small (64 KiB at most), the whole read takes at most 10 seconds, and a read that fails leaves the addresses as they were. Only a connector shipped with Grasp has its addresses read.
 
 ```ts suite.ts
@@ -1074,6 +1075,135 @@ export const messages = sync({
       }
     );
     return { records, checkpoint: "listed", hasMore: false };
+  },
+});
+```
+
+### Brain items
+
+A sync whose `record` is `brainItem` carries the Brain's items: mail, files and calendar events, each with who may read it. Only a connector shipped with Grasp may declare one. A connector made from a URL that declares one isn't taken, and connect reads a sync of Brain items only of the connectors in the release. Its sign-in must say how its own account appears among the readers (`ownReader`, see [A suite's sign-in](#a-suites-sign-in)).
+
+A `brainItem` is a strict object:
+
+- `id`: the vendor's stable ID of the item, at most 512 characters.
+- `kind`: `"mail"`, `"file"` or `"event"`.
+- `version`: the vendor's version of it, at most 1,024 characters. Each version is kept by it.
+- `changedAt`: when it last changed, an RFC 3339 time with its offset.
+- `title`: at most 1,024 characters. A longer one is cut, on a character's boundary.
+- `readers`: who may open it, as the source lists it, or `null` when the list couldn't be read whole. Each is `{ kind: "account", id }` (by the address or the subject, as `ownReader` says for the connection's own account), `{ kind: "group", id }`, `{ kind: "tenant", id }` (everyone in an organisation or domain) or `{ kind: "link" }` (whoever has a link, which counts for nobody). An ID is at most 1,024 characters.
+- `changedBy`: the account ID of who changed it last, or `null`.
+- `partOf`: for an attachment, the ID of the item it belongs to, or `null`.
+
+An item that is gone goes in the page's `deleted`. Its content isn't part of it: a record stays within 16 KiB, and the Brain asks for content by ID through the sync's `content`.
+
+Who may read an item is the connector's word, so the connector's own server fits each item before it checks it, and a part that doesn't fit never adds a reader. A reader that isn't one of the four shapes, has a field more, or has an ID that is too long is dropped alone: the item keeps its other readers. A `readers` that isn't a list, or a list that would take the item past 16 KiB, becomes `null`. A `changedBy` or `partOf` that doesn't fit becomes `null`. An item whose `id`, `kind`, `version` or `changedAt` doesn't fit is left out, as any record that doesn't fit is.
+
+`content` (only on a sync of Brain items) reads the content of items the sync listed. It is an object:
+
+- `routes`: the requests it may send besides `read`'s, GETs and HEADs on the connector's hosts. A path names no parameter but `{item}` and the place's parameter (the tool's `resource`), and on a sync with a place each names at least one of them. Connect's egress binds `{item}` to the IDs being read and the place's parameter to the sync's place. So every request a content read sends stays in the sync's place, and one on a content route that names `{item}` reaches only the items being read. A content read can also send the tool's routes and the sync's own, which reach any item in the place. On a sync without a place, a content route that names no parameter reaches its one path, with any query.
+- `redirects`: for one of its GET routes, the hosts its answer may redirect to, as `*.<host>`, as a tool's [`redirects`](#tools) are: a download whose vendor answers with a link to its storage. Connect's egress follows one such redirect itself, without the token.
+- `read({ ids, args, deadline }, api)`: answers a list of `{ id, content }`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null` where none is readable. Its `api` is held to the tool's routes, the sync's own and `routes`. `deadline` (milliseconds since the epoch) is 15 seconds after the read began: stop taking more then, and leave the IDs not read yet out of the answer. Connect's own bound is its 30-second timeout on a call, past which the read fails whole.
+
+Connect reads only items the source's index holds, those the sync listed and core took, and only while a trigger still listens for the source. An ID the index doesn't hold, because core hasn't taken its page yet or the item was deleted since, isn't read: connect answers it as not held, beside the content of the others. One read asks for at most 50 IDs, each once, and like any call of the connector it sends at most 50 requests: a read that sends more than one request per ID should count them and stop before it runs out. The server keeps only the IDs asked for, each once, and their content together within 8 MiB as JSON: the first alone past that is answered with `null`, and the rest past it are left out, for the Brain to ask for again.
+
+```ts brain-items.ts
+import { brainItem, sync, toBase64, v } from "@grasp-os/sdk/connector";
+import type { Api, BrainContent } from "@grasp-os/sdk/connector";
+
+/** Every request one call of the connector may send. */
+const requestsPerCall = 50;
+
+const File = v.object({
+  id: v.string(),
+  name: v.string(),
+  etag: v.string(),
+  modified: v.string(),
+  sharedWith: v.array(v.string()),
+});
+
+const FilesPage = v.object({
+  files: v.array(File),
+  next: v.string().nullable(),
+});
+
+/**
+ * The content of the file `id`, its text or the file itself, and the
+ * requests it took.
+ */
+const contentOf = async (
+  api: Api,
+  id: string
+): Promise<{ read: BrainContent; requests: number }> => {
+  const { text } = await api.get("/v1/files/{item}/text", {
+    path: { item: id },
+    returns: v.object({ text: v.string().nullable() }),
+  });
+  if (text !== null) {
+    return { read: { id, content: { type: "text", text } }, requests: 1 };
+  }
+  // The vendor answers with a redirect to its storage, which `redirects` allows.
+  const bytes = await api.get("/v1/files/{item}/download", {
+    path: { item: id },
+    as: "bytes",
+  });
+  return {
+    read: {
+      id,
+      content: {
+        type: "file",
+        contentType: "application/octet-stream",
+        base64: toBase64(bytes),
+      },
+    },
+    requests: 2,
+  };
+};
+
+export const files = sync({
+  description: "The account's files",
+  action: "files.list",
+  record: brainItem,
+  read: async ({ checkpoint }, api) => {
+    const page = await api.get("/v1/files", {
+      query: { page: checkpoint ?? undefined },
+      returns: FilesPage,
+    });
+    return {
+      records: page.files.map((file) => ({
+        id: file.id,
+        kind: "file" as const,
+        version: file.etag,
+        changedAt: file.modified,
+        title: file.name,
+        readers: file.sharedWith.map((id) => ({
+          kind: "account" as const,
+          id,
+        })),
+        changedBy: null,
+        partOf: null,
+      })),
+      checkpoint: page.next ?? "done",
+      hasMore: page.next !== null,
+    };
+  },
+  content: {
+    routes: ["GET /v1/files/{item}/text", "GET /v1/files/{item}/download"],
+    redirects: { "GET /v1/files/{item}/download": ["*.storage.files.example"] },
+    // One file at a time, in order, while time and requests last: a file
+    // takes up to two. The IDs left out are the Brain's to ask for again.
+    read: async ({ ids, deadline }, api) => {
+      const read: BrainContent[] = [];
+      let left = requestsPerCall;
+      for (const id of ids) {
+        if (Date.now() >= deadline || left < 2) {
+          break;
+        }
+        const each = await contentOf(api, id);
+        read.push(each.read);
+        left -= each.requests;
+      }
+      return read;
+    },
   },
 });
 ```

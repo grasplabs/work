@@ -16,12 +16,17 @@ export {
   toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
-export { event, sync } from "./event.ts";
+export { brainItem } from "./brain-item.ts";
+export { syncContentResultSchemaOf } from "./brain-content.ts";
+export type { BrainContent } from "./brain-item.ts";
+export type { SyncContentResult } from "./brain-content.ts";
+export { event, sync, syncPageLimits } from "./event.ts";
 export type {
   ConnectorEvent,
   EventDeclaration,
   EventOccurrence,
   EventPoll,
+  ContentDeclaration,
   ListedPlaces,
   PlaceChoice,
   PlaceChoices,
@@ -44,6 +49,7 @@ export type {
   LoginDeclaration,
   McpDeclaration,
   OAuth2Declaration,
+  OwnReader,
   RightsDeclaration,
   ToolArgs,
   ToolCall,
@@ -190,6 +196,8 @@ export {
   syncEventMetaKey,
   syncMethod,
   syncModeMetaKey,
+  contentItemParameter,
+  syncContentMethod,
   syncModes,
   syncPlacesMethod,
 } from "./protocol.ts";
@@ -266,7 +274,6 @@ export {
   mayRequest,
   startOfPage,
   syncFailureSchema,
-  syncPageLimits,
   syncPlacesResultSchema,
   syncResultSchema,
   syncRoom,

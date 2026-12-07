@@ -1909,7 +1909,9 @@ describe("a sync connect reads where a listener names it", () => {
       failures: syncStallLimit,
       // Abandoned: once signed in again, it lists from the start.
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 48 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+      ],
     });
   });
 
@@ -1948,7 +1950,9 @@ describe("a sync connect reads where a listener names it", () => {
       failed: [syncStallLimit, null],
       after: [syncStallLimit, null],
       asked: 0,
-      audited: [["connection.events.failed", { type, failures: 48 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+      ],
     });
   });
 
@@ -1992,7 +1996,9 @@ describe("a sync connect reads where a listener names it", () => {
     const failedEvents = await audited();
     expect(
       failedEvents.filter(([action]) => action === "connection.events.failed")
-    ).toStrictEqual([["connection.events.failed", { type, failures: 48 }]]);
+    ).toStrictEqual([
+      ["connection.events.failed", { type, failures: 48, failsSource: true }],
+    ]);
   });
 
   it("lists from the start once, failing nothing, when a healthy sync's first restart loses its lease before counting it", async () => {
@@ -2782,7 +2788,9 @@ describe("a sync connect reads where a listener names it", () => {
       due: null,
       failures: syncStallLimit,
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 48 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+      ],
     });
   });
 
