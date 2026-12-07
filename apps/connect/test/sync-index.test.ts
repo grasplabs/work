@@ -80,6 +80,7 @@ const listing = async (
     hasMore: !last,
     leaseEnds: 0,
     readAt: 0,
+    whole: true,
   };
 };
 
@@ -101,17 +102,22 @@ const changes = async (
     hasMore: false,
     leaseEnds: 0,
     readAt: 0,
+    whole: true,
   };
 };
 
 /**
  * A relist's page read now, from where the relist is (from its start
- * when none is under way); with a `checkpoint`, more follow.
+ * when none is under way); with a `checkpoint`, more follow. Not `whole`
+ * when it left out a record it couldn't name.
  */
 const relist = async (
   index: Index,
   pageRecords: IndexedRecord[],
-  { checkpoint = null }: { checkpoint?: string | null } = {}
+  {
+    checkpoint = null,
+    whole = true,
+  }: { checkpoint?: string | null; whole?: boolean } = {}
 ): Promise<IndexPage> => {
   const at = await index().checkpoint("relist");
   return {
@@ -125,6 +131,7 @@ const relist = async (
     hasMore: checkpoint !== null,
     leaseEnds: 0,
     readAt: 0,
+    whole,
   };
 };
 
@@ -1212,6 +1219,7 @@ describe("a sync source's index", () => {
             ["relist_since", null],
             ["relist_turn", 0],
             ["relist_failures", 0],
+            ["relist_cut", 0],
             ["relist_after", null],
           ],
         ],
@@ -1550,6 +1558,49 @@ describe("a sync source's index", () => {
       await relist(index, [await record("a", 3)])
     );
     expect(relisted).toStrictEqual({ changed: ["a"], deleted: [] });
+  });
+
+  it("[empty] deletes nothing at the end of a relist a page of which left out a record it couldn't name", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b", "c"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await relist(index, await records(["a"]), {
+        checkpoint: "r2",
+        whole: false,
+      })
+    );
+    // Its last page whole, and c seen by neither.
+    const last = await apply(index, await relist(index, await records(["b"])));
+    expect({ last, deletions: await deletionsPage(index) }).toStrictEqual({
+      last: { changed: [], deleted: [] },
+      deletions: null,
+    });
+  });
+
+  it("[failures] counts a relist's failed read once, and takes no page read before it", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    const page = await relist(index, await records(["a"]), {
+      checkpoint: "r2",
+    });
+    const at: ReadPosition = {
+      source: index.source,
+      stream: "relist",
+      from: page.from,
+      after: page.after,
+    };
+    const failure = { kind: "failed", limit: 2, retryAt: 0 } as const;
+    const first = await index().relistFailed(at, failure);
+    const again = await index().relistFailed(at, failure);
+    const late = await index().stage(page);
+    expect({ first, again, late }).toStrictEqual({
+      first: "counted",
+      again: "stale",
+      late: { outcome: "stale" },
+    });
   });
 
   it("[relist] is as before a relist's last commit or as after it, never between, wherever the object dies in it", async () => {

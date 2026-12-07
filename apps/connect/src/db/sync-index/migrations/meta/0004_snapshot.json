@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c7bcc785-9523-4633-8d9e-1bf5ddc546ba",
+  "id": "60a43758-3d34-418d-a7b0-311c0818f2e1",
   "prevId": "6d68aed9-9f94-4b46-b1f6-3904455a932f",
   "tables": {
     "checkpoints": {
@@ -185,6 +185,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "whole": {
+          "name": "whole",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
         "lease_ends": {
           "name": "lease_ends",
           "type": "integer",
@@ -312,6 +320,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "relist_cut": {
+          "name": "relist_cut",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "relist_after": {
           "name": "relist_after",

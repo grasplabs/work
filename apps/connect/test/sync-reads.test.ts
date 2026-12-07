@@ -88,6 +88,9 @@ let brokenCursor: string | null = null;
 /** Whether Pipedrive fails every list by ID, its first page too. */
 let listingDown = false;
 
+/** Whether Pipedrive fails every list of deals updated since a time. */
+let changesDown = false;
+
 /** The accounts Pipedrive has signed in so far: each key is another's. */
 let accounts = 0;
 
@@ -219,10 +222,11 @@ const { sent } = fakeInternet(async (request, url) => {
     return Response.json({ error: "No such route" }, { status: 404 });
   }
   if (
-    url.searchParams.get("sort_by") === "id" &&
-    (listingDown ||
-      (brokenCursor !== null &&
-        url.searchParams.get("cursor") === brokenCursor))
+    (url.searchParams.get("sort_by") === "id" &&
+      (listingDown ||
+        (brokenCursor !== null &&
+          url.searchParams.get("cursor") === brokenCursor))) ||
+    (changesDown && url.searchParams.has("updated_since"))
   ) {
     return Response.json({ error: "Broken" }, { status: 500 });
   }
@@ -382,13 +386,14 @@ const sourceSchema = z.object({
   poll_at: z.number(),
   lost_at: z.number().nullable(),
   cursor: z.string().nullable(),
+  failing_told_at: z.number().nullable(),
 });
 
 /** The source of connection `id`, as it stands. */
 const theSource = async (id: string) =>
   sourceSchema.parse(
     await env.DB.prepare(
-      "SELECT failures, poll_at, lost_at, cursor FROM event_sources WHERE connection_id = ?"
+      "SELECT failures, poll_at, lost_at, cursor, failing_told_at FROM event_sources WHERE connection_id = ?"
     )
       .bind(id)
       .first()
@@ -494,6 +499,7 @@ const moveTo = async (
     hasMore: stream !== "changes",
     leaseEnds: Date.now(),
     readAt: Date.now(),
+    whole: true,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -800,6 +806,7 @@ const redeclaredLeft = async (end: End) => {
     hasMore: false,
     leaseEnds: now,
     readAt: now,
+    whole: true,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -976,6 +983,7 @@ describe("a sync connect reads where a listener names it", () => {
     expiredBefore = null;
     brokenCursor = null;
     listingDown = false;
+    changesDown = false;
     google = googleEventsFake();
     clock = clockStart;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -1377,6 +1385,7 @@ describe("a sync connect reads where a listener names it", () => {
       hasMore: false,
       leaseEnds: Date.now() + leaseOutrun,
       readAt: Date.now(),
+      whole: true,
     });
     await index.commit(staged.outcome === "staged" ? staged.pageId : "");
     const refused = await delivered();
@@ -2843,7 +2852,10 @@ describe("a sync connect reads where a listener names it", () => {
       await delivered();
     };
     await outage(10);
-    // The listing, its first page to its last.
+    // The listing, its first page to its last, begun just past the
+    // source's time of day: no relist is due before this test ends, 14
+    // hours on, so every read below is the listing's or its changes'.
+    await hourPastItsTime(id);
     await page();
     const listing = await theSource(id);
     await page();
@@ -2863,7 +2875,9 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const refused = await theSource(id);
     const events = await audited();
+    const relistDue = await relistTime(id);
     expect({
+      beforeRelist: Date.now() < relistDue,
       listing: listing.failures,
       stray: [stray.failures, strayWait],
       refused: [refused.failures, refused.poll_at - Date.now()],
@@ -2871,6 +2885,7 @@ describe("a sync connect reads where a listener names it", () => {
         .filter(([action]) => action !== "connection.events.read")
         .map(([action]) => action),
     }).toStrictEqual({
+      beforeRelist: true,
       // Each page kept counts failures afresh.
       listing: 0,
       stray: [1, 60_000],
@@ -3776,56 +3791,68 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("[failures] gives up only the relist when its page can't be read on from: the source keeps its place, its changes read on, and the next relist starts from the start", async () => {
-    const { id, listener } = await listedThenDue(150);
-    const [relisted] = await pollsOf(listener, 1);
-    // A relist checkpoint the sync can't go on from: it answers `restart`.
-    await moveTo(id, "relist", "not a checkpoint");
-    put(7, { status: "won" });
-    const [changed, restarted] = await pollsOf(listener, 2);
-    const source = await theSource(id);
-    const afterRestart = await relistOf(id);
+  it("[failures] starts the relist over from the start when its page can't be read on from, and gives it up until its next time of day once that happened ten times, the source keeping its place and its changes read on", async () => {
+    const { id, listener, due } = await listedThenDue(150);
     const listings = listingReads().length;
-    const [more, again] = await pollsOf(listener, 2);
-    const afterAgain = await relistOf(id);
+    const polls = [];
+    for (let lost = 0; lost < 10; lost += 1) {
+      // The relist's first page, and a page of changes, in turn.
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      polls.push(...(await pollsOf(listener, 2)));
+      // Its checkpoint lost, every time: Pipedrive answers `restart`.
+      // oxlint-disable-next-line no-await-in-loop -- before its next page
+      await moveTo(id, "relist", "not a checkpoint");
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      polls.push(...(await pollsOf(listener, 3)));
+    }
+    const relisted = listingReads().slice(listings);
+    const givenUp = await relistOf(id);
+    const source = await theSource(id);
+    const after = await pollsOf(listener, 2);
     const failedEvents = await audited();
     expect({
-      polls: [relisted, changed, restarted, more, again],
+      polls,
+      relisted: [relisted.length, fromTheStart(relisted)],
+      givenUp,
+      after,
       source: { lostAt: source.lost_at, failures: source.failures },
-      underWay: [afterRestart.underWay, afterAgain.underWay],
-      fromTheStart: fromTheStart(listingReads().slice(listings)),
       failed: failedEvents.filter(
         ([action]) => action === "connection.events.failed"
       ),
     }).toStrictEqual({
-      polls: [
+      polls: Array.from({ length: 10 }, () => [
         quiet("listing"),
-        { read: ["changes"], told: [{ records: ["7"], deleted: [] }] },
+        quiet("changes"),
+        quiet("changes"),
         // The checkpoint refused before anything is asked.
         quiet(),
         quiet("changes"),
-        quiet("listing"),
-      ],
-      source: { lostAt: null, failures: 1 },
-      underWay: [false, true],
-      fromTheStart: 1,
+      ]).flat(),
+      // Each try reads its first page again: never past it.
+      relisted: [10, 10],
+      givenUp: {
+        underWay: false,
+        listedAt: due - 23 * 3_600_000,
+        relistAfter: due + 24 * 3_600_000,
+      },
+      after: [quiet("changes"), quiet("changes")],
+      source: { lostAt: null, failures: 0 },
       failed: [],
     });
   });
 
-  it("[failures] gives up only the relist when its page leads back to a checkpoint it already reached, failing nothing of the source, and the next relist starts from the start", async () => {
-    const { id, listener } = await listedThenDue(250);
+  it("[failures] gives up the relist until its next time of day at once when its page leads back to a checkpoint it already reached, failing nothing of the source", async () => {
+    const { id, listener, due } = await listedThenDue(250);
+    // For good: reading it again never mends it.
     cycling = true;
-    const polls = await pollsOf(listener, 6);
+    const polls = await pollsOf(listener, 8);
+    const givenUp = await relistOf(id);
     const source = await theSource(id);
-    cycling = false;
-    const listings = listingReads().length;
-    const [again] = await pollsOf(listener, 1);
     const failedEvents = await audited();
     expect({
-      polls: [...polls, again],
-      lostAt: source.lost_at,
-      fromTheStart: fromTheStart(listingReads().slice(listings)),
+      polls,
+      givenUp,
+      source: { lostAt: source.lost_at, failures: source.failures },
       failed: failedEvents.filter(
         ([action]) => action === "connection.events.failed"
       ),
@@ -3838,11 +3865,82 @@ describe("a sync connect reads where a listener names it", () => {
         // Its third page leads back to where its first did.
         quiet("listing"),
         quiet("changes"),
-        quiet("listing"),
+        quiet("changes"),
+        quiet("changes"),
       ],
-      lostAt: null,
-      fromTheStart: 1,
+      givenUp: {
+        underWay: false,
+        listedAt: due - 23 * 3_600_000,
+        relistAfter: due + 24 * 3_600_000,
+      },
+      source: { lostAt: null, failures: 0 },
       failed: [],
+    });
+  });
+
+  it("[failures] has a failed page of the relist wait the poll interval, touching none of the source's failures, wait or told mark, its changes read next", async () => {
+    const { id, listener } = await listedThenDue(150);
+    listingDown = true;
+    await sync([listener]);
+    const failed = await theSource(id);
+    const wait = failed.poll_at - Date.now();
+    later();
+    const [next] = await pollsOf(listener, 1);
+    expect({
+      failures: failed.failures,
+      told: failed.failing_told_at,
+      wait,
+      next,
+    }).toStrictEqual({
+      failures: 0,
+      told: null,
+      wait: pollIntervalMs,
+      next: quiet("changes"),
+    });
+  });
+
+  it("[failures] reads no relist while the source's changes fail, so their stretch of failing is told once, however long, and the relist goes on once they read again", async () => {
+    const { id, listener } = await connected();
+    await hourPastItsTime(id);
+    putEach(1, 150);
+    for (let page = 0; page < 2; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    // A page of changes: the relist's turn next, once it is due.
+    await pollsOf(listener, 1);
+    const due = await relistTime(id);
+    changesDown = true;
+    const read = [];
+    // Hourly, from before the relist is due to well past it.
+    for (let poll = 0; poll < 25; poll += 1) {
+      later(60 * 60_000);
+      const asked = dealRequests().length;
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await sync([listener]);
+      read.push(...kindsOf(dealRequests().slice(asked)));
+    }
+    const failing = await theSource(id);
+    changesDown = false;
+    later(60 * 60_000);
+    const back = await pollsOf(listener, 2);
+    const events = await audited();
+    expect({
+      crossed: Date.now() > due,
+      read: [...new Set(read)],
+      failures: failing.failures,
+      told: events
+        .filter(([action]) => action !== "connection.events.read")
+        .map(([action]) => action),
+      back,
+    }).toStrictEqual({
+      crossed: true,
+      read: ["changes"],
+      failures: 25,
+      told: ["connection.events.failed"],
+      back: [quiet("changes"), quiet("listing")],
     });
   });
 

@@ -46,8 +46,9 @@ export const checkpoints = sqliteTable("checkpoints", {
  * last listing or relist that finished began (`listed_at`, the caller's
  * clock), when the one under way began (`listing_began`), the sequence
  * of the relist's first page (`relist_since`), whether its next page is
- * the relist's (`relist_turn`), its failures in a row, and the time
- * before which none begins once one was given up (`relist_after`).
+ * the relist's (`relist_turn`), its failures since it began, whether a
+ * page of it left out a record it couldn't name (`relist_cut`), and the
+ * time before which none begins once one was given up (`relist_after`).
  */
 export const state = sqliteTable("state", {
   id: integer().primaryKey(),
@@ -65,6 +66,9 @@ export const state = sqliteTable("state", {
     .notNull()
     .default(false),
   relistFailures: integer("relist_failures").notNull().default(0),
+  relistCut: integer("relist_cut", { mode: "boolean" })
+    .notNull()
+    .default(false),
   relistAfter: integer("relist_after"),
 });
 
@@ -105,6 +109,11 @@ export const staged = sqliteTable("staged", {
   checkpoint: text(),
   checkpointDigest: text("checkpoint_digest"),
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
+  /**
+   * Whether the page named every record its connector's server left out
+   * (runtime/connector's `isWhole`); none of deletions leaves any out.
+   */
+  whole: integer({ mode: "boolean" }).notNull().default(true),
   /**
    * When the lease of the read that staged it ends (connect's events.ts),
    * so an older read never replaces it.

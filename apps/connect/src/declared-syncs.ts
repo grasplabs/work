@@ -205,11 +205,17 @@ import { pausedWait } from "./tokens.ts";
 // - A relist that holds the changes back: it runs alongside them, one
 //   page each in turn, and reads only on its turn, so a relist that fails
 //   on every page still lets a page of changes through between each two.
-// - A relist that fails the source: its `restart`, or a page that leads
-//   back to a checkpoint it already reached, gives up the relist alone
-//   (`RelistLostError`), never the source's place; `failedLimit` failures
-//   of its pages in a row give it up until its next time of day
-//   (`countRelistFailure`). Its source's failures count as any read's.
+// - A relist that fails the source: its `restart` gives up the relist
+//   alone (`RelistLostError`), never the source's place; a page that
+//   leads back to a checkpoint it already reached, or `failedLimit`
+//   failures since it began, restarts included, give it up until its next
+//   time of day (`countRelistFailure`), so a relist that fails past its
+//   first page never goes round for good. It touches none of the source's
+//   failures, wait or told mark: a failed page of it waits the poll
+//   interval, and none is read while the source's changes fail, so it
+//   neither holds them back nor ends their stretch of failing, told once.
+// - A relist page that left out a record it couldn't name: that relist
+//   deletes nothing at its end (sync-index.ts [empty]).
 // - A relist that saw nothing: as a listing that saw nothing, it deletes
 //   nothing and is recorded as a gap.
 // - Every source relisting at once: each relists at a time of day from a
@@ -383,22 +389,35 @@ export const relistDueAt = async (
  * vendor's `restart`, or a page that leads back to a checkpoint it
  * already reached. A failure of the relist alone: never the sync's
  * `resync`, which would have its source lose its place and list from the
- * start, holding its changes back; the next relist starts from none
- * (`countRelistFailure`).
+ * start, holding its changes back. The next relist starts from none, at
+ * once for a restart, at its next time of day for a cycle, which reading
+ * again never mends (`countRelistFailure`).
  */
 export class RelistLostError extends SourceError {
-  constructor(cause: SourceError) {
+  /** Whether a page led back to a checkpoint the relist already reached. */
+  readonly cycled: boolean;
+
+  constructor(cause: SourceError, cycled: boolean) {
     super(cause.message, { retryAfterMs: cause.retryAfterMs });
     this.name = "RelistLostError";
+    this.cycled = cycled;
   }
 }
 
+/** What a failed read of a relist was, as `relistFailed` counts it. */
+const relistFailureOf = (error: unknown): "failed" | "lost" | "cycle" => {
+  if (!(error instanceof RelistLostError)) {
+    return "failed";
+  }
+  return error.cycled ? "cycle" : "lost";
+};
+
 /**
- * Counts a failed read of the relist `began` read, once its source
- * counted it (events.ts), against the relist alone (sync-index.ts
- * `relistFailed`): `RelistLostError` gives up its cursor, and the
- * `limit`th in a row gives it up until its next time of day after `now`,
- * which is logged. Nothing for a read of another stream.
+ * Counts a failed read of the relist `began` read against the relist
+ * alone (sync-index.ts `relistFailed`), never its source (events.ts):
+ * `RelistLostError` gives up its cursor, and a cycle, or the `limit`th
+ * failure since the relist began, gives it up until its next time of day
+ * after `now`, which is logged. Nothing for a read of another stream.
  */
 export const countRelistFailure = async (
   env: Env,
@@ -413,7 +432,7 @@ export const countRelistFailure = async (
   }
   const retryAt = await relistDueAt(source, now);
   const counted = await indexOf(env, source).relistFailed(began, {
-    restart: error instanceof RelistLostError,
+    kind: relistFailureOf(error),
     limit,
     retryAt,
   });
@@ -434,7 +453,10 @@ export const countRelistFailure = async (
  * on its turn, once a page of changes committed since its last page or
  * failure: the next page of the one under way, or one from the start once
  * due (`relistDueAt`, and not before `relist_after`). So a relist that
- * fails, however often, never holds the changes back.
+ * fails, however often, never holds the changes back. None while the
+ * source's changes fail (its `failures`): a relist touches none of the
+ * source's failures, wait or told mark (events.ts), so it never ends or
+ * hides their stretch of failing.
  */
 export const syncPositionOf = async (
   env: Env,
@@ -455,7 +477,7 @@ export const syncPositionOf = async (
   ) {
     return at("listing", standing.listing);
   }
-  if (!standing.relistTurn) {
+  if (!standing.relistTurn || source.failures > 0) {
     return at("changes", standing.changes);
   }
   if (standing.relist !== null) {
@@ -663,7 +685,7 @@ const restartOf = async (
   error: SourceError
 ): Promise<SyncRestart | { notStaged: NotStaged }> => {
   if (began.stream === "relist") {
-    throw new RelistLostError(error);
+    throw new RelistLostError(error, false);
   }
   const answer = await index.restart(began);
   if (answer === "stale" || answer === "erased") {
@@ -700,7 +722,10 @@ const cycleOf = async (
 ): Promise<"stale" | "erased"> => {
   if (began.stream === "relist") {
     throw new RelistLostError(
-      new SourceError("The relist came back to a checkpoint it already reached")
+      new SourceError(
+        "The relist came back to a checkpoint it already reached"
+      ),
+      true
     );
   }
   const abandoned = await index.abandonListing(began);
@@ -784,6 +809,7 @@ export const readSyncPage = async (
     ...began,
     leaseEnds,
     readAt,
+    whole: isWhole(page, mode),
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],
