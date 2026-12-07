@@ -59,10 +59,10 @@ const staffViews = (events: readonly AuditEvent[]): unknown[] =>
     .map(({ detail, provenance }) => [detail.surface, provenance]);
 
 /**
- * How serveRpc ended what its connection may do (`api`'s, after `send`
- * from the page): whether it did, the socket's state the first time (open
- * means before it started to close), and the code the page's side closed
- * with.
+ * How serveRpc ended its connection (`api`'s, after `send` from the page):
+ * whether it ended it (rpc.ts `endConnection`), the socket's state the
+ * first time (open means before it started to close), and the code the
+ * page's side closed with.
  */
 const endingOf = async (
   api: InstanceType<typeof CoreRpcTarget>,
@@ -261,12 +261,12 @@ describe("an area of a session, loaded at the first call into it", () => {
     });
   });
 
-  it("ends what its connection may do as Cap'n Web aborts it, or the invocation runs out of subrequests, before the socket starts to close", async () => {
-    // serveRpc ends the connection's authority (rpc.ts `endAuthority`)
-    // before the transport closes the socket, for each abort: what that
-    // ends is the test above's.
-    // Each ends it before the socket starts to close (a refusal also
-    // aborts the session after, which ends nothing more).
+  it("ends its connection as Cap'n Web aborts it, or the invocation runs out of subrequests, before the socket starts to close", async () => {
+    // serveRpc ends the connection (rpc.ts `endConnection`: what it
+    // follows lets go, and it starts no more following) before the
+    // transport closes the socket, for each abort. Each ends it before the
+    // socket starts to close (a refusal also aborts the session after,
+    // which ends nothing more).
     const aborted = await endingOf(new CoreRpcTarget(), (page) => {
       page.send(JSON.stringify(["abort", ["error", "Error", "gone"]]));
     });
@@ -298,7 +298,7 @@ describe("an area of a session, loaded at the first call into it", () => {
     });
   });
 
-  it("refuses a call and a watch already on their way into a loaded area as the connection ends with its session still valid, and keeps no reading for it", async () => {
+  it("lets a call already on its way into a loaded area finish as the page closes the connection, its session still valid, and starts no watch for the closed connection", async () => {
     const { session: cookie } = await signedInWithRole(idp, "user");
     const opened = Promise.withResolvers<true>();
     const gate: Gate = { held: false, failing: false, opened: opened.promise };
@@ -322,7 +322,9 @@ describe("an area of a session, loaded at the first call into it", () => {
     const listed = outcome(session.chats.list());
     const watched = outcome(session.chats.watchList(() => {}));
     // The page goes meanwhile: the connection ends, its session still
-    // valid. Then the reading comes back.
+    // valid. Then the reading comes back: the call it made goes on, as one
+    // that dropped mid-call does (its answer going nowhere); the watch
+    // would follow for a connection that's gone, and starts nothing.
     page.close(1000, "Gone");
     await ended.promise;
     gate.held = false;
@@ -331,11 +333,9 @@ describe("an area of a session, loaded at the first call into it", () => {
     expect({
       listed: await listed,
       watched: await watched,
-      after: await outcome(session.whoami()),
     }).toStrictEqual({
-      listed: "auth.unauthenticated",
+      listed: "ok",
       watched: "auth.unauthenticated",
-      after: "auth.unauthenticated",
     });
   });
 
