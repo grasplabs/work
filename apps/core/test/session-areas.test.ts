@@ -27,6 +27,7 @@ import {
   signedInApi,
   signedInWithRole,
   staffPerson,
+  whoami,
 } from "./sign-in.ts";
 
 // A signed-in connection loads each area of its session (session-rpc.ts)
@@ -125,6 +126,16 @@ const gated = <T extends object>(db: T, gate: Gate): T =>
     },
   });
 
+/** When App `app` was archived, if it was. */
+const archivedAt = async (app: string): Promise<number | null | undefined> => {
+  const row = await env.DB.prepare(
+    "SELECT archived_at AS archivedAt FROM apps WHERE id = ?"
+  )
+    .bind(app)
+    .first<{ archivedAt: number | null }>();
+  return row?.archivedAt;
+};
+
 describe("an area of a session, loaded at the first call into it", () => {
   it("is handed out by a getter of its own name, each a promise of it, and the session has no other getter", () => {
     const { signal } = new AbortController();
@@ -177,34 +188,170 @@ describe("an area of a session, loaded at the first call into it", () => {
     });
   });
 
-  it("is handed out to nobody once the connection closed, also when its code was still loading as it closed: what was waiting on it is refused and opens nothing", async () => {
-    // A connection closes (its session ended, or the page went) while an
-    // area a call is waiting on still loads: on a new copy of core that
-    // takes its code's loading, here the turn the getter starts it in, so
-    // the session is made here directly (`SessionRpc`, with the signal
-    // rpc.ts aborts as a connection ends) and called without a socket.
-    const ending = new AbortController();
-    const session = new SessionRpc(
-      env,
-      neverAsked,
-      crypto.randomUUID(),
-      ending.signal
-    );
-    // Called for before the close, each starts loading its area.
-    const { apps } = session;
-    const watch = session.chats.watchList(() => {});
-    ending.abort();
-    // Called for after it.
-    const after = session.drafts;
+  it("is handed out to nobody once what its connection may do ended, also when its code was still loading; once only the connection ended, a call made goes on and a watch starts nothing", async () => {
+    // A connection ends while an area a call is waiting on still loads: on
+    // a new copy of core that takes its code's loading, here the turn the
+    // getter starts it in, so the session is made here directly
+    // (`SessionRpc`, with the two signals rpc.ts aborts: `closed` as the
+    // connection ends, `ended` as what it may do ends) and called without a
+    // socket.
+    const { session: cookie } = await signedInWithRole(idp, "user");
+    const person = await whoami(cookie);
+    const check = async () => await Promise.resolve(person);
+    const sessionOf = (closed: AbortController, ended: AbortController) =>
+      new SessionRpc(
+        env,
+        check,
+        crypto.randomUUID(),
+        closed.signal,
+        ended.signal
+      );
+
+    // Only the connection ended (the page went), its person still behind
+    // it: the call it made goes on, its answer going nowhere; a watch
+    // would follow for nobody.
+    const pageWent = {
+      closed: new AbortController(),
+      ended: new AbortController(),
+    };
+    const leftBy = sessionOf(pageWent.closed, pageWent.ended);
+    const listed = leftBy.chats.list();
+    const watched = leftBy.chats.watchList(() => {});
+    pageWent.closed.abort();
+
+    // What it may do ended (its session ended): nothing is handed out.
+    const sessionEnded = {
+      closed: new AbortController(),
+      ended: new AbortController(),
+    };
+    const endedFor = sessionOf(sessionEnded.closed, sessionEnded.ended);
+    const { apps } = endedFor;
+    const watch = endedFor.chats.watchList(() => {});
+    sessionEnded.ended.abort();
+    sessionEnded.closed.abort();
+    const after = endedFor.drafts;
 
     expect({
-      apps: await outcome(apps),
-      watch: await outcome(watch),
-      after: await outcome(after),
+      connection: {
+        listed: await outcome(listed),
+        watched: await outcome(watched),
+      },
+      authority: {
+        apps: await outcome(apps),
+        watch: await outcome(watch),
+        after: await outcome(after),
+      },
     }).toStrictEqual({
-      apps: "auth.unauthenticated",
-      watch: "auth.unauthenticated",
-      after: "auth.unauthenticated",
+      connection: { listed: "ok", watched: "auth.unauthenticated" },
+      authority: {
+        apps: "auth.unauthenticated",
+        watch: "auth.unauthenticated",
+        after: "auth.unauthenticated",
+      },
+    });
+  });
+
+  it("reads the session afresh for every call once its connection closed: a session revoked or run out after the close is refused, also after another call's reading", async () => {
+    // Nothing tells a closed connection of its session's end (its timer
+    // and the person's socket stop with it), so a reading kept from before
+    // the close, or made after it for another call, must not stand for a
+    // call queued on an area still loading.
+    const builder = await signedInApi(idp, "builder");
+    const connect = async () => {
+      const { 0: page, 1: socket } = new WebSocketPair();
+      socket.accept();
+      page.accept();
+      const closed = Promise.withResolvers<true>();
+      socket.addEventListener("close", () => {
+        closed.resolve(true);
+      });
+      const api = await browserApi(
+        env,
+        new Headers({ cookie: builder.session }),
+        socket
+      );
+      const session = api.authenticate();
+      // A reading of the session, kept for a few seconds.
+      await session.whoami();
+      return {
+        session,
+        closeByPage: async () => {
+          page.close(1000, "Gone");
+          await closed.promise;
+        },
+      };
+    };
+    const removeSessions = async () => {
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+        .bind(builder.userId)
+        .run();
+    };
+
+    // Revoked after the close: a call queued after it is refused.
+    const { id: revokedApp } = await builder.api.apps.create({ name: "R" });
+    const { id: otherApp } = await builder.api.apps.create({ name: "O" });
+    const revokedConnection = await connect();
+    // Another connection, whose call after the close reads before the
+    // revocation.
+    const secondConnection = await connect();
+    await revokedConnection.closeByPage();
+    await secondConnection.closeByPage();
+    const before = await outcome(secondConnection.session.chats.list());
+    await removeSessions();
+    const revoked = await outcome(
+      revokedConnection.session.apps.archive(revokedApp)
+    );
+    const afterAnother = await outcome(
+      secondConnection.session.apps.archive(otherApp)
+    );
+
+    expect({
+      revoked,
+      before,
+      afterAnother,
+      kept: [await archivedAt(revokedApp), await archivedAt(otherApp)],
+    }).toStrictEqual({
+      revoked: "auth.unauthenticated",
+      before: "ok",
+      afterAnother: "auth.unauthenticated",
+      kept: [null, null],
+    });
+  });
+
+  it("reads the session afresh for a call once its connection closed: a session run out after the close is refused", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Kept" });
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    let refused: string;
+    try {
+      const { 0: page, 1: socket } = new WebSocketPair();
+      socket.accept();
+      page.accept();
+      const closed = Promise.withResolvers<true>();
+      socket.addEventListener("close", () => {
+        closed.resolve(true);
+      });
+      const api = await browserApi(
+        env,
+        new Headers({ cookie: builder.session }),
+        socket
+      );
+      const session = api.authenticate();
+      // Two seconds before the session's time runs out, a reading of it.
+      vi.setSystemTime(Date.now() + 12 * hour - 2000);
+      await session.whoami();
+      page.close(1000, "Gone");
+      await closed.promise;
+      // Its time runs out, which the closed connection's timer no longer
+      // notices, within the reading's few seconds.
+      vi.setSystemTime(Date.now() + 2001);
+      refused = await outcome(session.apps.archive(app));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect({ refused, archivedAt: await archivedAt(app) }).toStrictEqual({
+      refused: "auth.unauthenticated",
+      archivedAt: null,
     });
   });
 

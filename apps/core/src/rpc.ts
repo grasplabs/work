@@ -247,6 +247,11 @@ const sessionApi = async (
    */
   const endConnection = (): void => {
     closing.abort();
+    // With the connection gone, nothing tells it of its session's end any
+    // more (its timer and the person's socket stop): every later reading
+    // is made afresh (`check` keeps none from here on).
+    // oxlint-disable-next-line no-use-before-define -- made below; nothing ends the connection before both are
+    check.forget();
   };
   /**
    * Ends what the connection may do, at once: its session ended (`close`,
@@ -257,8 +262,6 @@ const sessionApi = async (
   const endAuthority = (): void => {
     ending.abort();
     endConnection();
-    // oxlint-disable-next-line no-use-before-define -- made below; nothing ends the connection before both are
-    check.forget();
   };
   /**
    * Closes the connection as its session ended: as run out once its time
@@ -304,6 +307,12 @@ const sessionApi = async (
         endAuthority();
         setTimeout(close, 0);
         throw authErrors.create("auth.unauthenticated");
+      }
+      // A reading made as or after the connection ended answers the call
+      // that asked, and is kept for no other: nothing would tell this one
+      // of the session's end.
+      if (closing.signal.aborted) {
+        check.forget();
       }
       return identity;
     }
@@ -372,7 +381,7 @@ const sessionApi = async (
    */
   const follow = async (): Promise<void> => {
     for (let attempt = 0; ; attempt += 1) {
-      if (closed) {
+      if (closed || ending.signal.aborted) {
         return;
       }
       try {
@@ -405,7 +414,7 @@ const sessionApi = async (
           },
           logged: { purpose: "connection" },
         });
-        if (closed) {
+        if (closed || ending.signal.aborted) {
           followed[Symbol.dispose]();
           return;
         }
@@ -481,7 +490,7 @@ const browserConnection = async (
   return {
     api: new CoreRpc(signInOptions(env), mailSends(env), opened?.session),
     signedIn: opened !== undefined,
-    // A connection signed out may do nothing a session could.
+    // A connection signed out follows nothing, and reads no session.
     endConnection: opened?.endConnection,
   };
 };
