@@ -75,6 +75,7 @@ import {
   serverStands,
 } from "./connector-providers.ts";
 import {
+  clientConnectors,
   connections,
   connectionTokens,
   connectionToolChoices,
@@ -568,11 +569,13 @@ const confirmedAddressOf = (
 /**
  * What a connection is connected for: its scope, and its tenant if pinned.
  * `stateHash` is the sign-in flow it came back through; `connector` the
- * connector's server a key was checked at.
+ * connector's server a key was checked at; `liveVersion` the version of a
+ * client's connector whose sign-in checked it.
  */
 type Target = Pick<FlowRow, "scope" | "tenant"> & {
   stateHash?: string;
   connector?: ConnectorServer;
+  liveVersion?: { connector: string; version: string };
 };
 
 /**
@@ -580,18 +583,33 @@ type Target = Pick<FlowRow, "scope" | "tenant"> & {
  * its connector's server (connector-providers.ts `prepareBuiltIn`)
  * deletes its sign-in flows and changes the connector's URL or how it
  * signs in, and then what a flow's code was exchanged for, or a key
- * checked at the old server or in the old header, is kept nowhere.
+ * checked at the old server or in the old header, is kept nowhere. Nor is
+ * a key a client connector's version checked once another version, or
+ * none, is live: approving or withdrawing a version as the key is looked
+ * up keeps nothing of it.
  */
-const flowStands = ({ stateHash, connector }: Target): SQL =>
+const flowStands = ({ stateHash, connector, liveVersion }: Target): SQL =>
   sql.join(
     [
       stateHash === undefined
         ? sql`1`
         : sql`EXISTS (SELECT 1 FROM ${oauthFlows} WHERE ${oauthFlows.stateHash} = ${stateHash})`,
       connector === undefined ? sql`1` : serverStands(connector),
+      liveVersion === undefined
+        ? sql`1`
+        : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${liveVersion.connector} AND ${clientConnectors.liveVersion} = ${liveVersion.version})`,
     ],
     sql` AND `
   );
+
+/**
+ * The version of a client's connector a connection's event names: the one
+ * whose sign-in checked its key (`Target.liveVersion`). None for any other.
+ */
+const versionDetail = ({
+  liveVersion,
+}: Target): Record<string, AuditDetailValue> =>
+  liveVersion === undefined ? {} : { connectorVersion: liveVersion.version };
 
 /** A connection's tenant: none (`null`) for an app's (`""`). */
 const tenantOf = ({ tenant }: Target): string | null =>
@@ -671,6 +689,7 @@ const storeConnection = async (
         ...companyNetworkDetail(tokens, null),
         outcome: "ok",
         ...hostsDetail(tokens),
+        ...versionDetail(flow),
       }),
     ],
     writes
@@ -738,6 +757,7 @@ const reconnect = async (
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
       outcome: "ok",
+      ...versionDetail(flow),
     }),
     { from: connections, where: stillWaiting },
     [
@@ -812,6 +832,7 @@ const renewInPlace = async (
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
       outcome: "ok",
+      ...versionDetail(flow),
     }),
     { from: connections, where: stillActive },
     [
@@ -1549,6 +1570,7 @@ const replaceKey = async (
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
       outcome: "ok",
+      ...versionDetail(target),
     }),
     { from: connections, where: stillActive },
     [
@@ -1722,6 +1744,26 @@ const typedSignIn = async (
   };
 };
 
+/**
+ * What a key's or a login's connection is connected for: its scope, the
+ * connector's server a key is checked at, and the version of a client's
+ * connector whose lookup checks it, which it is kept only while live
+ * (`flowStands`).
+ */
+const keyTarget = (
+  provider: TypedProviderConfig,
+  scope: ConnectionScope
+): Target => ({
+  scope,
+  tenant: "",
+  ...(provider.connector === undefined
+    ? {}
+    : { connector: provider.connector }),
+  ...(provider.kind === "api_key" && provider.liveVersion !== undefined
+    ? { liveVersion: { connector: provider.id, version: provider.liveVersion } }
+    : {}),
+});
+
 /** The error a typed sign-in's refusal `code` is, of its own family. */
 const refusalOf = (
   code: Extract<
@@ -1786,11 +1828,6 @@ export const connectWithKey = async (
   if (!givesWhatItAsks(provider, key, fields)) {
     throw connectionErrors.create("connection.invalid");
   }
-  // The HR platform's connection reads the whole company: the
-  // organization's, never a person's own.
-  if (provider.sharedOnly === true && scope !== "shared") {
-    throw connectionErrors.create("connection.invalid");
-  }
   const refuse: Refuse = async (
     reason,
     {
@@ -1806,6 +1843,13 @@ export const connectWithKey = async (
       connectionId
     );
   };
+  // The HR platform's connection reads the whole company, and a client's
+  // connector's lookup proves no person's account: the organization's,
+  // never a person's own, refused before anything is sent.
+  if (provider.sharedOnly === true && scope !== "shared") {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
   // A host for each of its connector's host templates, as a URL parser
   // reads it, fitting the template, and nothing else; each is sealed with
   // the key (GRA-2350). A whole host (`{host}`) makes the app shared only.
@@ -1851,13 +1895,7 @@ export const connectWithKey = async (
     ...(companyNetwork === undefined ? {} : { companyNetwork }),
     ...(templates.length === 0 ? {} : { hosts }),
   };
-  const target: Target = {
-    scope,
-    tenant: "",
-    ...(provider.connector === undefined
-      ? {}
-      : { connector: provider.connector }),
-  };
+  const target = keyTarget(provider, scope);
   const replaced = await replaceKey(
     env,
     { provider, vault },

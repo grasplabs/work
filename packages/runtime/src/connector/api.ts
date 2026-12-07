@@ -3,7 +3,12 @@ import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer } from "../common/value-types.ts";
 import { requestHost } from "./hosts.ts";
 import type { Route } from "./manifest.ts";
-import { egressHeader, httpMethods, pathMatches } from "./protocol.ts";
+import {
+  egressHeader,
+  httpMethods,
+  isTooLarge,
+  pathMatches,
+} from "./protocol.ts";
 import { providerFetch, segment } from "./provider.ts";
 import { isWriteMethod, ToolError } from "./server.ts";
 
@@ -402,6 +407,20 @@ const fromAnotherHost = (error: unknown): unknown =>
     : error;
 
 /**
+ * What a request's failure stands for: a read's answer past what connect's
+ * egress reads of one, cut off while it came, is a read that asked for too
+ * much, which the caller fixes by asking for less, as an answer too
+ * complex to check (`answerOf`). A write's answer cut off stays a failure
+ * of unknown outcome.
+ */
+const sentFailure = (name: string, write: boolean, error: unknown): unknown =>
+  !write && isTooLarge(error)
+    ? new ToolError(`${name}'s answer is too large to read: ask for less`, {
+        code: "too_large",
+      })
+    : error;
+
+/**
  * The API one call of a tool may use: its `routes` on the connector's
  * hosts under its base, its vendor's error answers read as its `errors`
  * say. A refusal of another route names whose routes they are (`owner`):
@@ -494,12 +513,13 @@ export const apiFor = (
             ? new Uint8Array(await response.arrayBuffer())
             : await response.text();
       } catch (error) {
+        const failure = sentFailure(name, write, error);
         // Refused (a throttle, a 4xx, egress) rather than lost on the way.
         writeDidNothing ||=
-          write && error instanceof ToolError && !error.outcomeUnknown;
+          write && failure instanceof ToolError && !failure.outcomeUnknown;
         throw credentialHosts.includes(target.host)
-          ? error
-          : fromAnotherHost(error);
+          ? failure
+          : fromAnotherHost(failure);
       } finally {
         pending -= 1;
       }

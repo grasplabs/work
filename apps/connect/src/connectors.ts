@@ -12,6 +12,7 @@ import { exports } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
 import { endRun, openRun, writesIn } from "./call-writes.ts";
+import type { Ending } from "./call-writes.ts";
 import type { VersionRefusal } from "./client-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { connectorEndpoint, loadConnector } from "./connector-isolate.ts";
@@ -128,17 +129,41 @@ const writeRefused = (status: number): boolean =>
   status === 429 || status === 403;
 
 /**
+ * Whether connect takes `result` as its call said it, by how its run
+ * ended (`ending`), or holds its outcome unknown. With no write sent, as
+ * it said. After a write that came back, connect goes by what went out
+ * and what its vendor answered, never by the code alone, which chooses
+ * what it says and may have caught the SDK's error or sent the write with
+ * `fetch` itself: what frees the key only after a refusal it believes
+ * (`writeRefused`), and an error only after a 4xx, the vendor's refusal.
+ * An error after a 2xx or 3xx, which acted, or a 5xx, which may have, is
+ * unknown, whatever the code marked it.
+ */
+const takenAsSaid = (ending: Ending, result: McpToolResult): boolean => {
+  if (ending === "no_write") {
+    return true;
+  }
+  if (ending === "unknown") {
+    return false;
+  }
+  if (freesKey(result)) {
+    return writeRefused(ending.wrote);
+  }
+  return !result.isError || (ending.wrote >= 400 && ending.wrote < 500);
+};
+
+/**
  * A result of a call whose outcome is unknown, whatever it said, by what
  * its writes' object saw (call-writes.ts): its connector sent a request
- * after its write, answered while its write was out or had no answer, or
- * said it did nothing, or was refused access, after a write that went out
- * and that its vendor didn't refuse (`writeRefused`). Its key is spent,
+ * after its write, answered while its write was out or had no answer, or,
+ * after a write that went out, said something its vendor's answer doesn't
+ * bear out (`takenAsSaid`). Its key is spent,
  * and it is never sent again under it unless its action declares a
  * recovery (call.ts `recover`).
  */
 const writeUnknown: McpToolResult = {
   output: JSON.stringify(
-    "The connector's write went out, and what it did is unknown: it didn't wait for its write, sent a request after it, or said it did nothing or was refused access though its vendor didn't refuse the write"
+    "The connector's write went out, and what it did is unknown: it didn't wait for its write, sent a request after it, said it did nothing or was refused access though its vendor didn't refuse the write, or answered an error though its vendor didn't refuse it"
   ),
   provenance: [],
   isError: true,
@@ -172,8 +197,8 @@ const writesUnopened: McpToolResult = {
  * can write is opened in its object (call-writes.ts) as the server is
  * called, and ended when it has answered: nothing of the connector's code
  * goes out after that, and a call whose run ended unknown, or that says
- * something that frees its key after a write that went out and wasn't
- * refused (`writeRefused`), is of unknown outcome.
+ * after a write that went out what its vendor's answer doesn't bear out
+ * (`takenAsSaid`), is of unknown outcome.
  */
 const serverWith = (
   env: Env,
@@ -221,12 +246,7 @@ const serverWith = (
         await endRun(env, run);
         throw error;
       }
-      const ending = await endRun(env, run);
-      if (
-        ending === "no_write" ||
-        (ending !== "unknown" &&
-          (!freesKey(result) || writeRefused(ending.wrote)))
-      ) {
+      if (takenAsSaid(await endRun(env, run), result)) {
         return result;
       }
       log.warn("call.write_unknown", {

@@ -75,6 +75,7 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
+import type { RefusedCall } from "./tokens.ts";
 import {
   asChosen,
   onlyReads,
@@ -136,21 +137,18 @@ const notPerformed = async (
  * class is on (`classesOn`, as core signed it), which marks it for its
  * person to reconnect, in place (tokens.ts `markIfGrantLacks`). Any other
  * refusal is the provider's to tell, with its reason: the connection stays
- * connected, its tokens kept.
+ * connected, its tokens kept. The tool is weighed as the call found it
+ * (`Refusable.rights`), never looked up again: a client connector's live
+ * version may have changed, or gone, since the call went out.
  */
 const refusedForRights = async (
-  { env, connection, tool, classesOn }: Refusable,
+  { env, connection, rights, classesOn }: Refusable,
   result: McpToolResult
 ): Promise<boolean> => {
-  if (!isAccessDenied(connection.serverKind, result)) {
+  if (rights === undefined || !isAccessDenied(connection.serverKind, result)) {
     return false;
   }
-  const { declared } = await nativeAction(env, connection, tool.name);
-  return await markIfGrantLacks(env, connection.id, {
-    toolClass: toolClassOf(declared),
-    readOnly: declared.readOnly,
-    classesOn,
-  });
+  return await markIfGrantLacks(env, connection.id, { ...rights, classesOn });
 };
 
 /** Most characters of a tool's error text connect logs. */
@@ -309,6 +307,8 @@ const actionFor = async (
   release: string | null;
   /** It attaches files (GRA-887): only a native connector's write does. */
   takesFiles: boolean;
+  /** A native connector's tool's own class, as declared: `Refusable.rights`. */
+  rights?: Refusable["rights"];
   open: () => Promise<CallServer>;
   openLookup: () => Promise<CallServer>;
 }> => {
@@ -335,6 +335,10 @@ const actionFor = async (
       ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
+      rights: {
+        toolClass: toolClassOf(native.declared),
+        readOnly: native.declared.readOnly,
+      },
       release: native.connector.release,
       open: async () => await nativeServer(env, connection, native, claims),
       openLookup: async () =>
@@ -676,6 +680,11 @@ interface Refusable {
   connection: Connection;
   tool: McpTool;
   input: Input;
+  /**
+   * A native connector's tool's own class and whether it only reads, as
+   * the call found it (`actionFor`); none for any other server's.
+   */
+  rights: Pick<RefusedCall, "toolClass" | "readOnly"> | undefined;
   /** The classes on for anyone: `CapabilityClaims.classesOn`. */
   classesOn: CapabilityClaims["classesOn"];
 }
@@ -1133,7 +1142,7 @@ export const carryOut = async (
     return { ...stored, sideEffect: true, replayed: true };
   }
 
-  const { tool, recovery, release, takesFiles, open, openLookup } =
+  const { tool, recovery, release, takesFiles, rights, open, openLookup } =
     await actionFor(env, connection, claims, call.action, progress);
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
@@ -1148,6 +1157,10 @@ export const carryOut = async (
   requirePointedResource(claims, connection, call.action, input);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {
+    // The call taken up is the one the build that claimed it made: its
+    // event names that build, whichever runs now, refused or not.
+    progress.connectorVersion =
+      recovering.connectorVersion ?? progress.connectorVersion;
     // Recovered only as the call itself would run now: every check above
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,
@@ -1178,7 +1191,14 @@ export const carryOut = async (
   if (!sideEffect) {
     return {
       ...(await readOnce(
-        { env, connection, tool, input, classesOn: claims.classesOn },
+        {
+          env,
+          connection,
+          tool,
+          input,
+          rights,
+          classesOn: claims.classesOn,
+        },
         open
       )),
       sideEffect,
@@ -1199,6 +1219,7 @@ export const carryOut = async (
     connection,
     tool,
     input,
+    rights,
     classesOn: claims.classesOn,
     meta,
     files,
