@@ -5,7 +5,7 @@
  * release.
  */
 import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
-import { subjectKinds } from "@grasp-os/shared/subject";
+import { chatSubjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -199,7 +199,7 @@ export const work = sqliteTable(
   "work",
   {
     id: integer().primaryKey({ autoIncrement: true }),
-    subjectKind: text("subject_kind", { enum: subjectKinds }).notNull(),
+    subjectKind: text("subject_kind", { enum: chatSubjectKinds }).notNull(),
     subjectId: text("subject_id").notNull(),
     turnId: text("turn_id"),
     callId: text("call_id"),

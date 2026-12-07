@@ -83,6 +83,7 @@ import {
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
+import { signedInSources } from "./events.ts";
 import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
@@ -766,6 +767,8 @@ const reconnect = async (
         .where(
           sql`${connectionTools.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillWaiting})`
         ),
+      // Signing in again gives failing sources a fresh start.
+      signedInSources(db, held.id, stillWaiting),
       db
         .update(connections)
         .set({
@@ -833,6 +836,8 @@ const renewInPlace = async (
         .where(
           sql`${connectionTools.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
         ),
+      // Signing in again gives failing sources a fresh start.
+      signedInSources(db, held.id, stillActive),
       db
         .update(connections)
         .set({
@@ -1573,6 +1578,8 @@ const replaceKey = async (
         .where(
           sql`${connectionTools.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
         ),
+      // Signing in again gives failing sources a fresh start.
+      signedInSources(db, held.id, stillActive),
       db
         .update(connections)
         .set({

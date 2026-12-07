@@ -13,7 +13,7 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import { canBuild, roleSchema } from "@grasp-os/shared/roles";
-import { subjectSchema } from "@grasp-os/shared/subject";
+import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
@@ -132,7 +132,7 @@ export const questionSchema = z.strictObject({
     .refine((files) => new Set(files).size === files.length)
     .optional(),
   /** What it is about, as core found it (`ChatsApi.send`): never the page's word alone. */
-  subject: subjectSchema.extend({ name: z.string().min(1) }).optional(),
+  subject: chatSubjectSchema.extend({ name: z.string().min(1) }).optional(),
   /**
    * What the person picked with `@` in it, as core found each for them
    * (`ChatsApi.send`), by name: never the page's word for a name.

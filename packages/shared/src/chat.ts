@@ -13,7 +13,7 @@ import type {
 } from "./models.ts";
 import type { PageBundle } from "./pages.ts";
 import type { Role } from "./roles.ts";
-import type { Subject, SubjectKind } from "./subject.ts";
+import type { ChatSubject, ChatSubjectKind } from "./subject.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -351,7 +351,7 @@ export interface ChatFileInput {
  * the chat's thread shows it.
  */
 export interface ChatWork {
-  kind: SubjectKind;
+  kind: ChatSubjectKind;
   id: string;
   /** When the chat's agent last wrote it (ISO 8601). */
   updatedAt: string;
@@ -1460,7 +1460,7 @@ export interface ChatQuestion {
    * about the App. Core tells the agent, by name, with the question, so
    * "this" and "it" mean that; only one the person may change.
    */
-  subject?: Subject;
+  subject?: ChatSubject;
   /**
    * What the person picked with `@` as they wrote it, at most
    * {@link chatMentionsMax}, each once: core tells the agent each by name
@@ -1648,7 +1648,7 @@ export interface ChatsApi {
    * when the next question asked about it starts one. Only for someone
    * who may change it: not an archived App.
    */
-  forSubject: (subject: Subject) => Promise<ChatSummary | null>;
+  forSubject: (subject: ChatSubject) => Promise<ChatSummary | null>;
   /**
    * The organization's members, by name, that a question can mention
    * (`ChatQuestion.mentions`): whoever asks needn't be an admin.

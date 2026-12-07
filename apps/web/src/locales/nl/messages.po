@@ -71,7 +71,7 @@ msgstr "{0} · onder leiding van {1}"
 msgid "{0} actions"
 msgstr "{0} acties"
 
-#. placeholder {0}: suiteNames[notConnected.suite]
+#. placeholder {0}: suiteNames[suite]
 #: src/onboarding/company-step.tsx
 msgid "{0} didn't connect"
 msgstr "{0} is niet gekoppeld"
@@ -156,8 +156,8 @@ msgid "{allLeads, plural, one {# lead} other {# leads}}"
 msgstr "{allLeads, plural, one {# teamleider} other {# teamleiders}}"
 
 #: src/onboarding/leads-step.tsx
-msgid "{allTaking} of {all} taking part"
-msgstr "{allTaking} van {all} doen mee"
+msgid "{allTaking, plural, one {# of {all} taking part} other {# of {all} taking part}}"
+msgstr "{allTaking, plural, one {# van {all} doet mee} other {# van {all} doen mee}}"
 
 #: src/settings/stephen-card.tsx
 msgid "{answered} of {questions} questions"
@@ -724,6 +724,10 @@ msgstr "{gaps, plural, one {# leemte} other {# leemtes}}"
 #: src/brain/brain-atlas.ts
 msgid "{goals, plural, one {# goal} other {# goals}}"
 msgstr "{goals, plural, one {# doel} other {# doelen}}"
+
+#: src/onboarding/team-step.tsx
+msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
+msgstr "{going, plural, one {Iedereen die meedoet in # team krijgt de link {when}.} other {Iedereen die meedoet in # teams krijgt de link {when}.}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {The lead of # team gets their link {when}. Everyone else right after their lead has talked to me.} other {The leads of # teams get their link {when}. Everyone else right after their lead has talked to me.}}"
@@ -2524,7 +2528,7 @@ msgstr "Wie antwoordt toevoegen"
 
 #: src/onboarding/leads-step.tsx
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
-msgstr "Voeg toe wie geïnterviewd moet worden, via e-mail of een personeelslijst. Markeer per team de leidinggevende: leidinggevenden worden eerst geïnterviewd."
+msgstr "Voeg toe wie geïnterviewd moet worden, via e-mail of een personeelslijst. Markeer per team de teamleider: teamleiders worden eerst geïnterviewd."
 
 #: src/error-words.ts
 msgid "Add your teams and people first."
@@ -7406,6 +7410,10 @@ msgstr "Iedereen met wie hij gedeeld is, kan hem openen zodra hij gepubliceerd i
 #: src/onboarding/team-step.tsx
 msgid "Everyone on your team"
 msgstr "Iedereen in je team"
+
+#: src/onboarding/team-step.tsx
+msgid "Everyone taking part gets their link {when}."
+msgstr "Iedereen die meedoet krijgt de link {when}."
 
 #: src/settings/interview-teams.tsx
 msgid "Everyone talked"
@@ -18114,13 +18122,13 @@ msgstr "Dat was alles. Ik laat je nog kort zien wat er nu gaat gebeuren."
 msgid "That’s it. No wrong answers."
 msgstr "Dat was het. Geen foute antwoorden."
 
-#: src/onboarding/people-add.tsx
-msgid "That’s more people than I can take: up to 2,000 in up to 120 teams."
-msgstr "Dat zijn meer mensen dan ik aankan: tot 2.000 in tot 120 teams."
-
 #: src/onboarding/leads-step.tsx
-msgid "That’s more people than I can take: up to 2,000."
-msgstr "Dat zijn meer mensen dan ik aankan: tot 2.000."
+msgid "That’s more people than I can take: up to {most}."
+msgstr "Dat zijn meer mensen dan ik aankan: tot {most}."
+
+#: src/onboarding/people-add.tsx
+msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
+msgstr "Dat zijn meer mensen dan ik aankan: tot {peopleMost} in tot {teamsMost} teams."
 
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
@@ -18908,6 +18916,10 @@ msgstr "De dienst reageert niet, dus er is niets gekoppeld. Probeer het over een
 #: src/error-words.ts
 msgid "The service said: {said}"
 msgstr "De dienst zei: {said}"
+
+#: src/onboarding/company-step.tsx
+msgid "The sign-in didn’t connect"
+msgstr "De aanmelding is niet gekoppeld"
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
@@ -20949,7 +20961,7 @@ msgstr "Onleesbare gebeurtenis"
 
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
-msgstr "Vink uit wie niet geïnterviewd moet worden. Markeer per team de leidinggevende: leidinggevenden worden eerst geïnterviewd."
+msgstr "Vink uit wie niet geïnterviewd moet worden. Markeer per team de teamleider: teamleiders worden eerst geïnterviewd."
 
 #: src/settings/directory-reads.tsx
 msgid "Until a read succeeds, nobody joins, moves or is suspended through the directory."

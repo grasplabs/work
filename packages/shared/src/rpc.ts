@@ -274,4 +274,11 @@ export interface CoreApi {
    * with. Throws `auth.unauthenticated` when there is none.
    */
   authenticate: () => SessionApi;
+  /**
+   * The build of the frontend core serves now: its entry file's name, as
+   * a page names its own (`entryBuild`); null where core serves none.
+   * Asked as each connection opens, so a page open across a release
+   * learns that a newer one is live (apps/web/src/newer-build.ts).
+   */
+  frontendBuild: () => Promise<string | null>;
 }
