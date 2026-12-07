@@ -21,6 +21,7 @@ import { someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { callTool, toolError } from "./tool-calls.ts";
 
 // A sync a release's connector declares, served as its events are and
 // marked as one: Pipedrive's deals (fixtures/pipedrive/deals-sync.ts),
@@ -134,6 +135,32 @@ const partAnswer = (path: string): Response | undefined => {
     : Response.json({ error: "No such download" }, { status: 404 });
 };
 
+/** The sample CRM's answer for a note, its summary or an attachment, if `pathname` names one. */
+const noteAnswer = (pathname: string): Response | undefined => {
+  const summary =
+    /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)\/summary$/u.exec(pathname)
+      ?.groups?.id;
+  if (summary !== undefined) {
+    return Response.json({ text: `Summary of ${summary}` });
+  }
+  const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
+    pathname
+  )?.groups?.id;
+  if (note !== undefined) {
+    return Response.json({ text: `Note ${note}` });
+  }
+  const attached =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/attachments\/(?<attachment>[^/]+)$/u.exec(
+      pathname
+    )?.groups;
+  if (attached !== undefined) {
+    return Response.json({
+      text: `Attachment ${attached.attachment} of ${attached.note}`,
+    });
+  }
+  return undefined;
+};
+
 /** Where the sample CRM keeps its notes' files, which it redirects to. */
 const notesStorage = "dl.files.sample-deals.test";
 
@@ -143,22 +170,11 @@ const { sent } = fakeInternet((_request, url) => {
   // The sample CRM (fixtures/sample-deals): its account lookup, and
   // whatever its pipeline sync reads.
   if (url.hostname === sampleDealsHost) {
-    // A note's text, and a note's file, which the app redirects to its
-    // storage for.
-    const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
-      url.pathname
-    )?.groups?.id;
-    if (note !== undefined) {
-      return Response.json({ text: `Note ${note}` });
-    }
-    const attached =
-      /^\/api\/v2\/notes\/(?<note>[^/]+)\/attachments\/(?<attachment>[^/]+)$/u.exec(
-        url.pathname
-      )?.groups;
-    if (attached !== undefined) {
-      return Response.json({
-        text: `Attachment ${attached.attachment} of ${attached.note}`,
-      });
+    // A note's text, its summary or an attachment, and a note's file,
+    // which the app redirects to its storage for.
+    const noted = noteAnswer(url.pathname);
+    if (noted !== undefined) {
+      return noted;
     }
     const part = partAnswer(url.pathname);
     if (part !== undefined) {
@@ -168,6 +184,25 @@ const { sent } = fakeInternet((_request, url) => {
       ?.groups?.id;
     if (file !== undefined) {
       return Response.redirect(`https://${notesStorage}/${file}`, 302);
+    }
+    // Pipeline 9 was deleted, and 8 too, which the app answers without
+    // saying more.
+    if (url.pathname === "/api/v2/pipelines/9/deals") {
+      return Response.json({ error: { code: "deleted" } }, { status: 410 });
+    }
+    if (url.pathname === "/api/v2/pipelines/8/deals") {
+      return new Response(null, { status: 410 });
+    }
+    // A change feed's token: the app has forgotten `forgotten`, fails on
+    // `broken`, and answers any other with the next.
+    const token = url.searchParams.get("token");
+    if (url.pathname.endsWith("/changes") && token !== null) {
+      if (token === "forgotten") {
+        return new Response(null, { status: 410 });
+      }
+      return token === "broken"
+        ? new Response(null, { status: 500 })
+        : Response.json({ token: `after-${token}` });
     }
     return Response.json(
       url.pathname === "/api/v2/users/me"
@@ -457,6 +492,81 @@ describe("a declared sync", () => {
   });
 });
 
+// A vendor's answer that what was asked for is gone for good (HTTP 410),
+// as connector code sees it through the SDK's `api`: a code of its own,
+// apart from not found and from any other failure, so a sync can start
+// over on it, which the runtime never does by itself.
+describe("a vendor's answer that something is gone", () => {
+  it("fails a tool's call as gone, naming the vendor's own code if it gave one", async () => {
+    const person = someone("admin");
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider: "sample-deals",
+      scope: "shared",
+      key: "a-deals-key",
+    });
+    const listed = async (pipeline: string) =>
+      await toolError(
+        callTool(
+          { id: connectionId, person },
+          "pipelines.deals.list",
+          { pipeline },
+          { resource: pipeline }
+        )
+      );
+    expect({
+      named: await listed("9"),
+      plain: await listed("8"),
+    }).toStrictEqual({
+      named: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item (deleted)",
+        },
+      },
+      plain: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item",
+        },
+      },
+    });
+  });
+
+  it("lets a sync start over when its checkpoint's token is gone, and fail the page on any other failure", async () => {
+    const id = await crmConnected();
+    const feed = {
+      id,
+      connector: "sample-deals",
+      sync: "pipeline.feed",
+      place: "7",
+    };
+    const answerTo = async (checkpoint: string) => {
+      try {
+        const { cursor } = syncPollResultSchemaOf({
+          mode: "changes",
+          cursor: checkpoint,
+        }).parse(await pollSync(feed, "changes", checkpoint));
+        return cursor;
+      } catch (error) {
+        if (error instanceof McpError) {
+          return error.refusal;
+        }
+        throw error;
+      }
+    };
+    expect({
+      known: await answerTo("first"),
+      forgotten: await answerTo("forgotten"),
+      broken: await answerTo("broken"),
+    }).toStrictEqual({
+      known: "after-first",
+      forgotten: { code: -32_603, data: { code: "restart" } },
+      broken: { code: -32_603, data: { code: "failed" } },
+    });
+  });
+});
+
 // A sync of Brain items' content (declared-syncs.ts `readSyncContent`),
 // read for core by ID: the sample CRM's notes of a pipeline. The ways it
 // can go wrong first: content read for a note the sync never listed, or
@@ -654,19 +764,41 @@ describe("a sync of Brain items' content", () => {
     const id = await crmConnected();
     // All listed: `sneak` reads `secret`, which it wasn't asked for,
     // `astray` reads its own note in another pipeline, and `odd;one`, which
-    // no shape splits into parts, reads an attachment of note n1.
-    await listed(id, "7", ["sneak", "secret", "astray", "odd;one", "n1/a1"]);
+    // no shape splits into parts, reads an attachment of note n1. Through
+    // the read action's own route, `summed` reads its own summary and
+    // `oversummed` the summary of `secret`.
+    await listed(id, "7", [
+      "sneak",
+      "secret",
+      "astray",
+      "odd;one",
+      "n1/a1",
+      "summed",
+      "oversummed",
+    ]);
     const before = noteRequests().length;
     expect({
       sneak: await contentOf(id, ["sneak"]),
       astray: await contentOf(id, ["astray"]),
       unsplit: await contentOf(id, ["odd;one"]),
+      summed: await contentOf(id, ["summed"]),
+      oversummed: await contentOf(id, ["oversummed"]),
       sent: noteRequests().slice(before),
     }).toStrictEqual({
       sneak: "sync.provider_failed",
       astray: "sync.provider_failed",
       unsplit: "sync.provider_failed",
-      sent: [],
+      summed: {
+        contents: [
+          {
+            id: "summed",
+            content: { type: "text", text: "Summary of summed" },
+          },
+        ],
+        notHeld: [],
+      },
+      oversummed: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/summed/summary`],
     });
   });
 
