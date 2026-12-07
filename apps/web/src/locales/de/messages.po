@@ -71,7 +71,7 @@ msgstr "{0} · geleitet von {1}"
 msgid "{0} actions"
 msgstr "{0} Aktionen"
 
-#. placeholder {0}: suiteNames[notConnected.suite]
+#. placeholder {0}: suiteNames[suite]
 #: src/onboarding/company-step.tsx
 msgid "{0} didn't connect"
 msgstr "{0} wurde nicht verbunden"
@@ -156,8 +156,8 @@ msgid "{allLeads, plural, one {# lead} other {# leads}}"
 msgstr "{allLeads, plural, one {# Teamleitung} other {# Teamleitungen}}"
 
 #: src/onboarding/leads-step.tsx
-msgid "{allTaking} of {all} taking part"
-msgstr "{allTaking} von {all} nehmen teil"
+msgid "{allTaking, plural, one {# of {all} taking part} other {# of {all} taking part}}"
+msgstr "{allTaking, plural, one {# von {all} nimmt teil} other {# von {all} nehmen teil}}"
 
 #: src/settings/stephen-card.tsx
 msgid "{answered} of {questions} questions"
@@ -724,6 +724,10 @@ msgstr "{gaps, plural, one {# Lücke} other {# Lücken}}"
 #: src/brain/brain-atlas.ts
 msgid "{goals, plural, one {# goal} other {# goals}}"
 msgstr "{goals, plural, one {# Ziel} other {# Ziele}}"
+
+#: src/onboarding/team-step.tsx
+msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
+msgstr "{going, plural, one {Alle Teilnehmenden in # Team bekommen ihren Link {when}.} other {Alle Teilnehmenden in # Teams bekommen ihren Link {when}.}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {The lead of # team gets their link {when}. Everyone else right after their lead has talked to me.} other {The leads of # teams get their link {when}. Everyone else right after their lead has talked to me.}}"
@@ -7398,6 +7402,10 @@ msgstr "Alle, mit denen sie geteilt ist, können sie öffnen, sobald sie veröff
 #: src/onboarding/team-step.tsx
 msgid "Everyone on your team"
 msgstr "Alle in deinem Team"
+
+#: src/onboarding/team-step.tsx
+msgid "Everyone taking part gets their link {when}."
+msgstr "Alle Teilnehmenden bekommen ihren Link {when}."
 
 #: src/settings/interview-teams.tsx
 msgid "Everyone talked"
@@ -18094,13 +18102,13 @@ msgstr "Das war alles. Hier ein kurzer Blick darauf, was als Nächstes passiert.
 msgid "That’s it. No wrong answers."
 msgstr "Das war's. Keine falschen Antworten."
 
-#: src/onboarding/people-add.tsx
-msgid "That’s more people than I can take: up to 2,000 in up to 120 teams."
-msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu 2.000 in bis zu 120 Teams."
-
 #: src/onboarding/leads-step.tsx
-msgid "That’s more people than I can take: up to 2,000."
-msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu 2.000."
+msgid "That’s more people than I can take: up to {most}."
+msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu {most}."
+
+#: src/onboarding/people-add.tsx
+msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
+msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu {peopleMost} in bis zu {teamsMost} Teams."
 
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
@@ -18884,6 +18892,10 @@ msgstr "Der Dienst antwortet nicht, deshalb wurde nichts verbunden. Versuchen Si
 #: src/error-words.ts
 msgid "The service said: {said}"
 msgstr "Der Dienst sagte: {said}"
+
+#: src/onboarding/company-step.tsx
+msgid "The sign-in didn’t connect"
+msgstr "Die Anmeldung wurde nicht verbunden"
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
@@ -20690,6 +20702,7 @@ msgstr "Versuchen"
 #: src/onboarding/document-shelf.tsx
 #: src/routes/interview.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/workflows/run-detail.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Erneut versuchen"

@@ -240,6 +240,7 @@ export const rpcParamNames: ParamNames = {
   },
   "CoreRpc": {
     "authenticate": [],
+    "frontendBuild": [],
     "guestSignIn": [],
     "ping": [],
     "signInOptions": [],
@@ -524,6 +525,8 @@ export const rpcParamNames: ParamNames = {
     "state": ["id"],
     "terminateCandidateRun": ["id","runId"],
     "terminateRun": ["id","runId"],
+    "watchCandidateRun": ["id","runId","onTold"],
+    "watchRun": ["id","runId","onTold"],
   },
   "WorkflowTriggersRpc": {
     "connectionEvents": ["workflowId","connectionId"],

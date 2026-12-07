@@ -23,6 +23,7 @@ import {
 } from "./core.ts";
 import type { Session } from "./core.ts";
 import { forgetKeptWhileSigningIn } from "./interview/signing-in.ts";
+import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
 import { forgetChatLink } from "./settings/chat-link.ts";
@@ -210,12 +211,23 @@ const signedIn = async (
 /**
  * `api` once it has said who is signed in on it, which is the first thing
  * every connection is asked. Core out of reach or failing rejects; nobody
- * signed in is an answer.
+ * signed in is an answer. Which build of the frontend core serves goes in
+ * the same round trip, as `behind` does in `signedIn`: told to the page
+ * (newer-build.ts) whenever it comes, never waited for, and nothing if it
+ * fails. A release drops every connection, so a page open across it hears
+ * of the newer one as it connects again.
  */
 const answered = async (
   api: RpcStub<CoreApi>,
   withBehind: boolean
 ): Promise<Connected> => {
+  void (async () => {
+    try {
+      liveBuild(await api.frontendBuild());
+    } catch {
+      // Not said: the page keeps what it knew.
+    }
+  })();
   try {
     return await withTimeout(signedIn(api, withBehind));
   } catch (error) {
@@ -593,13 +605,21 @@ export class CoreConnection {
     signal?: AbortSignal,
     repeat: Repeat = {}
   ): Promise<T> {
-    return await onceMoreIfDropped(
-      async (again) =>
-        await this.#withSessionOnce(run, signal ?? deadline(), {
-          patient: again,
-        }),
-      repeat
-    );
+    // On its way until it settled, tries and waits for the connection
+    // included: no navigation loads the page anew meanwhile
+    // (newer-build.ts), whatever the call is.
+    const arrived = onItsWay();
+    try {
+      return await onceMoreIfDropped(
+        async (again) =>
+          await this.#withSessionOnce(run, signal ?? deadline(), {
+            patient: again,
+          }),
+        repeat
+      );
+    } finally {
+      arrived();
+    }
   }
 
   /** `withSession`, on one connection, waited for as `waiting` says. */

@@ -12,7 +12,7 @@ import { checkedDraft } from "../src/agent-builds.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPreview, draftWatch } from "../src/durable-objects.ts";
+import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import { kitEntries } from "../src/kit-changes.ts";
 import { frameKey, previewAccessMs } from "../src/page-frame.ts";
 import { sweepBuilds } from "../src/pages.ts";
@@ -302,7 +302,10 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const before = await revisionOf(builder, app);
     // What the object that followed an App's draft before kept: a telling
     // of a revision far past the App's own object's.
-    await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+    const followedBefore = inJurisdiction(env, env.DRAFT_WATCHES).getByName(
+      `app:${app}`
+    );
+    await runInDurableObject(followedBefore, (_instance, state) => {
       state.storage.kv.put("told", { seq: 80, revision: 57 });
     });
     const heard: number[] = [];

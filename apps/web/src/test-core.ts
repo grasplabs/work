@@ -21,6 +21,8 @@ interface CoreStandIn {
   signInOptions: () => Promise<unknown[]>;
   /** Whether a guest signs in here with a code sent by email (`coreStatus`). */
   guestSignIn: () => Promise<boolean>;
+  /** The frontend build core serves, asked as each connection opens (newer-build.ts). */
+  frontendBuild: () => Promise<string | null>;
   /**
    * Hears the socket break, with the error every call on it then fails
    * with, as Cap'n Web tells it.
@@ -107,6 +109,7 @@ export const coreStandIn = (
     ping: async () => await Promise.resolve("pong"),
     signInOptions: async () => await Promise.resolve([]),
     guestSignIn: async () => await Promise.resolve(true),
+    frontendBuild: async () => await Promise.resolve(null),
     onRpcBroken: () => {
       // This one never breaks.
     },

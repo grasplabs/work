@@ -14,10 +14,11 @@ import { peopleIn } from "./people.ts";
 const TOGGLE = "Show or hide the sidebar";
 
 /**
- * The sidebar in every state. Folded away it is inert, out of a screen
- * reader's reach, so its role finds it only while it is open.
+ * The app's sidebar in every state. Folded away it is inert, out of a
+ * screen reader's reach, so its role finds it only while it is open. In
+ * the app's root: index.html's empty frame (#outline) holds one too.
  */
-const sidebarOf = (page: Page) => page.locator('[data-slot="sidebar"]');
+const sidebarOf = (page: Page) => page.locator('#root [data-slot="sidebar"]');
 
 /** The sidebar's landmark, as a screen reader finds it: only while open. */
 const landmarkOf = (page: Page) =>

@@ -16,6 +16,7 @@ import { oidcProviders, providerIds, signInConfig } from "./auth/config.ts";
 import { checkedInCall } from "./call-context.ts";
 import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
+import { frontendBuild } from "./frontend.ts";
 import { connectionSession } from "./guest-access.ts";
 import { mailSends } from "./mail.ts";
 import { isOwnOrigin } from "./own-origin.ts";
@@ -40,16 +41,19 @@ import { followObject } from "./upstream.ts";
 export class CoreRpc extends CoreRpcTarget implements CoreApi {
   readonly #options: SignInOption[];
   readonly #guestSignIn: boolean;
+  readonly #assets: Fetcher;
   readonly #session: SessionRpc | undefined;
 
   constructor(
     options: SignInOption[],
     guestSignIn: boolean,
+    assets: Fetcher,
     session?: SessionRpc
   ) {
     super();
     this.#options = options;
     this.#guestSignIn = guestSignIn;
+    this.#assets = assets;
     this.#session = session;
   }
 
@@ -72,6 +76,10 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
       throw authErrors.create("auth.unauthenticated");
     }
     return this.#session;
+  }
+
+  async frontendBuild(): Promise<string | null> {
+    return await frontendBuild(this.#assets);
   }
 }
 
@@ -564,7 +572,12 @@ const browserConnection = async (
       )
     : undefined;
   return {
-    api: new CoreRpc(signInOptions(env), mailSends(env), opened?.session),
+    api: new CoreRpc(
+      signInOptions(env),
+      mailSends(env),
+      env.ASSETS,
+      opened?.session
+    ),
     signedIn: opened !== undefined,
     // A connection signed out follows nothing, and reads no session.
     endConnection: opened?.endConnection,
