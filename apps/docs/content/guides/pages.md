@@ -24,9 +24,9 @@ Grasp generates the route tree from these files, as TanStack does in any project
 `useQuery` subscribes to a query. It returns `undefined` while the query loads, then the query's result, and renders again whenever that result changes: nobody refreshes a Page in Grasp.
 
 ```tsx src/routes/tasks.$taskId.tsx
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Skeleton } from "@grasp-os/app-kit/components/skeleton";
+import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { api } from "@server/_generated/api";
 import type { Id } from "@server/_generated/dataModel";
 import { createFileRoute } from "@tanstack/react-router";
@@ -86,8 +86,8 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 A change shows once Grasp has saved it and the Page's queries have its result, which takes a moment: meanwhile, show that it is saving on the control that made it, as `DataTable` and a form's `SubmitButton` do. Every Page works this way. Only when the person asks for a specific action to show its change at once, pass `optimisticUpdate` with that mutation's call, and add none they didn't ask for. It changes what the Page's queries show at once, and Grasp's own result takes its place as the mutation resolves. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
 
 ```tsx src/routes/open.tsx
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
+import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { api } from "@server/_generated/api";
 import type { Id } from "@server/_generated/dataModel";
 import { createFileRoute } from "@tanstack/react-router";
@@ -136,8 +136,8 @@ export const Route = createFileRoute("/open")({ component: OpenTasks });
 Pages link to each other with TanStack's `Link`, and move in code with its `useNavigate`, typed by the routes the App has:
 
 ```tsx src/routes/index.tsx
-import { useQuery } from "@grasp-os/sdk/react";
 import { Spinner } from "@grasp-os/app-kit/components/spinner";
+import { useQuery } from "@grasp-os/sdk/react";
 import { api } from "@server/_generated/api";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
@@ -210,12 +210,12 @@ export const ask = action({
 ```
 
 ```tsx src/routes/ask.tsx
-import { useAction } from "@grasp-os/sdk/react";
 import { Bubble, BubbleContent } from "@grasp-os/app-kit/components/bubble";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { Markdown } from "@grasp-os/app-kit/components/markdown";
 import { Message, MessageContent } from "@grasp-os/app-kit/components/message";
 import { Textarea } from "@grasp-os/app-kit/components/textarea";
+import { useAction } from "@grasp-os/sdk/react";
 import { api } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";

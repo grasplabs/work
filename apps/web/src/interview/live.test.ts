@@ -179,6 +179,31 @@ const wayOf = ({ options }: { options: object }) =>
 
 /** A summary of his, as he says it: long, well into the conversation, asking whether it is right. */
 const summaryLine = `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`;
+
+/** Joins the live interview as a conversation opens; fails the test if it is refused. */
+const join = async () => {
+  const { on } = handlers();
+  const live = await joinLive(
+    {
+      action: "open",
+      event: "start",
+      secret: "s".repeat(43),
+      locale: "en",
+      facts: [],
+      phase: "open",
+      minutes: 0,
+      adding: false,
+      before: [],
+    },
+    on,
+    true
+  );
+  if (live === null || "refused" in live) {
+    throw new Error("not joined");
+  }
+  return live;
+};
+
 describe("the live interview with the ElevenLabs agent", () => {
   // ElevenLabs's SDK, loaded before any test's clock starts: the page
   // loads it as a conversation opens.
@@ -543,28 +568,6 @@ describe("the live interview with the ElevenLabs agent", () => {
       })
     );
     const sockets = agentSockets();
-    const join = async () => {
-      const { on } = handlers();
-      const live = await joinLive(
-        {
-          action: "open",
-          event: "start",
-          secret: "s".repeat(43),
-          locale: "en",
-          facts: [],
-          phase: "open",
-          minutes: 0,
-          adding: false,
-          before: [],
-        },
-        on,
-        true
-      );
-      if (live === null || "refused" in live) {
-        throw new Error("not joined");
-      }
-      return live;
-    };
     /** What the page did as it went: its sockets' closes, and what it told core. */
     const asItGoes = async () => {
       window.dispatchEvent(new Event("pagehide"));

@@ -1120,6 +1120,33 @@ const shownAs = () => ({
   controls: document.querySelector('[aria-label="Reload"]') !== null,
 });
 
+/** The bar's controls: each one's name, and where a link goes. */
+const barControls = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>("header button, header a")]
+    .filter((each) =>
+      ["Reload", "Open full page", "Settings"].includes(nameOf(each))
+    )
+    .map((each) => `${nameOf(each)} ${each.getAttribute("href") ?? ""}`.trim());
+
+/** Each "\u2026" there is, its items, as a press opens it. */
+const moreMenus = async (): Promise<string[][]> => {
+  const seen: string[][] = [];
+  for (const more of [...document.querySelectorAll("button")].filter(
+    (each) => nameOf(each) === "More"
+  )) {
+    // oxlint-disable-next-line no-await-in-loop -- one menu at a time
+    await press(more);
+    seen.push(
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) =>
+        `${item.textContent?.trim() ?? ""} ${item.getAttribute("href") ?? ""}`.trim()
+      )
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one menu at a time
+    await press(more);
+  }
+  return seen;
+};
+
 describe(AppWorkspace, () => {
   // The chat's thread loads on its own (`lazy`), the first
   // time with its Markdown and highlighting: loaded once here, so what a
@@ -1178,15 +1205,6 @@ describe(AppWorkspace, () => {
   });
 
   it("gives one who uses the App Reload and its open page at full size, where it is, and Settings; an archived one Settings alone", async () => {
-    // The bar's controls: each one's name, and where a link goes.
-    const bar = (): string[] =>
-      [...document.querySelectorAll<HTMLElement>("header button, header a")]
-        .filter((each) =>
-          ["Reload", "Open full page", "Settings"].includes(nameOf(each))
-        )
-        .map((each) =>
-          `${nameOf(each)} ${each.getAttribute("href") ?? ""}`.trim()
-        );
     const { router } = await opened(
       fakeApps({ role: "user" }).apps,
       builder,
@@ -1205,7 +1223,7 @@ describe(AppWorkspace, () => {
       await router.load();
     });
     await settled();
-    const using = bar();
+    const using = barControls();
     takenDown();
 
     await opened(
@@ -1223,7 +1241,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
 
-    expect({ using, archived: bar() }).toStrictEqual({
+    expect({ using, archived: barControls() }).toStrictEqual({
       using: [
         "Reload",
         "Open full page /apps/invoice-desk/full?status=open#top",
@@ -1494,24 +1512,6 @@ describe(AppWorkspace, () => {
       "desktop"
     );
     await settled();
-    // Each "\u2026" there is, its items, as a press opens it.
-    const menus = async (): Promise<string[][]> => {
-      const seen: string[][] = [];
-      for (const more of [...document.querySelectorAll("button")].filter(
-        (each) => nameOf(each) === "More"
-      )) {
-        // oxlint-disable-next-line no-await-in-loop -- one menu at a time
-        await press(more);
-        seen.push(
-          [...document.querySelectorAll('[role="menuitem"]')].map((item) =>
-            `${item.textContent?.trim() ?? ""} ${item.getAttribute("href") ?? ""}`.trim()
-          )
-        );
-        // oxlint-disable-next-line no-await-in-loop -- one menu at a time
-        await press(more);
-      }
-      return seen;
-    };
     const go = async (to: string, on: typeof router = router) => {
       await act(async () => {
         on.history.push(to);
@@ -1519,9 +1519,9 @@ describe(AppWorkspace, () => {
       });
       await settled();
     };
-    const preview = await menus();
+    const preview = await moreMenus();
     await go("/apps/invoice-desk?width=desktop&env=live");
-    const theirs = await menus();
+    const theirs = await moreMenus();
     await go("/apps/invoice-desk?width=desktop");
     takenDown();
     // With no version of the team's, only the phone bar's.
@@ -1540,7 +1540,7 @@ describe(AppWorkspace, () => {
       "desktop"
     );
     await go("/apps/invoice-desk?width=desktop", second.router);
-    const noVersion = await menus();
+    const noVersion = await moreMenus();
 
     expect({ preview, theirs, noVersion }).toStrictEqual({
       // The wide bar's, then the phone bar's.
