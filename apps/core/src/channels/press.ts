@@ -75,11 +75,13 @@ import type { ChannelLocale } from "./words.ts";
 //   stop at the first that fails, or whose outcome is unknown: the rest
 //   are declined, nothing after runs, and the card says so, whether the
 //   one that stopped it was a connection's write or an App's. One a
-//   connection's pause refused before connect took it, or its conversation
-//   couldn't check just now, still waits, with the rest: the card says so,
-//   and a new card, pressed on its own, offers exactly those again, each
-//   checked again as it runs. Connect checks the pause again once it has
-//   taken one (its credential read); that one failed, as any other.
+//   connection's pause refused before connect took it still waits, with
+//   the rest: the card says so, and a new card, pressed on its own, offers
+//   exactly those again, each checked again as it runs. Connect checks the
+//   pause again once it has taken one (its credential read); that one
+//   failed, as any other. A press its conversation couldn't check before
+//   anything on the card was decided leaves the card as it was, to press
+//   again, and isn't kept; one after others ran declines it with the rest.
 // - [GRA-700 P?] The platform giving up and resending. The door answers at
 //   once; the writes run after, as the request's background work, and the
 //   card is edited in place as each ends.
@@ -140,6 +142,7 @@ export const sayThere = async (
     | "cardTooLong"
     | "changedSince"
     | "expired"
+    | "failed"
     | "heldLater"
     | "removed"
     | "undoFailed",
@@ -374,21 +377,19 @@ const stopLineOf = (error: unknown): PressLine => {
 
 /**
  * How confirmed write `write` that failed ended, as its card shows it. One
- * refused before anything of it was taken still waits, to confirm again:
- * a connection's write its pause refused before connect took it
- * (`connect.rate_limited`, not `wasTaken`), in the `minutes` the pause has
- * left, as connect said them; or one its conversation couldn't check just
- * now (`agent.erasure_unchecked`, refused before connect or the App was
- * asked). One that lapsed or changed meanwhile ran nothing, which the card
- * says only when no write before it on the card ran (`ranBefore`); else it
- * says the press stopped there.
+ * a connection's pause refused before connect took it
+ * (`connect.rate_limited`, not `wasTaken`) still waits, to confirm again
+ * in the `minutes` the pause has left, as connect said them. One that
+ * lapsed or changed meanwhile ran nothing, which the card says only when
+ * no write before it on the card ran (`ranBefore`); else it says the press
+ * stopped there.
  */
 const failedAs = (
   error: unknown,
   write: StillHeld,
   ranBefore: boolean
 ):
-  | { state: "held"; again: { minutes: number } | { unchecked: true } }
+  | { state: "held"; again: { minutes: number } }
   | { state: Exclude<WriteState, "held">; outcome: PressLine } => {
   const code = connectErrors.codeOf(error);
   if (code === "connect.rate_limited" && !wasTaken(error) && "held" in write) {
@@ -404,9 +405,6 @@ const failedAs = (
             : 1,
       },
     };
-  }
-  if (agentErrors.codeOf(error) === "agent.erasure_unchecked") {
-    return { state: "held", again: { unchecked: true } };
   }
   if (code === "connect.outcome_unknown") {
     return { state: "unknown", outcome: "unknownOutcome" };
@@ -564,17 +562,24 @@ const offerAgain = async (
 
 /**
  * The writes `press` names, as they still wait for the member who pressed,
- * when it is theirs to run, and who they are; else nothing, with why said
- * where it was pressed. Pressed before by its person, nothing more runs.
- * A press is marked only once it is known to be its person's on what
- * still waits for them, so nobody else's press locks them out; of two at
- * once, the second stops.
+ * in the order asked (`inOrderAsked`), when it is theirs to run, and who
+ * they are; else nothing, with why said where it was pressed. Pressed
+ * before by its person, nothing more runs. A press is marked only once it
+ * is known to be its person's on what still waits for them, and, to
+ * `confirm`, what a card to confirm could carry (`notConfirmable`): so
+ * nobody else's press locks them out, nor a press refused or that
+ * couldn't be checked (it throws then, marking nothing); of two at once,
+ * the second stops.
  */
 const theirsToRun = async (
   env: Env,
   { platform, userId, event, state }: CardPress,
-  { press, locale }: { press: Press; locale: ChannelLocale }
-): Promise<{ identity: Identity; named: StillHeld[] } | undefined> => {
+  {
+    press,
+    locale,
+    confirm,
+  }: { press: Press; locale: ChannelLocale; confirm: boolean }
+): Promise<{ identity: Identity; held: StillHeld[] } | undefined> => {
   const pressed = pressedKey(platform, event);
   if ((await state.get(pressed)) !== null) {
     await sayThere(event, "alreadyAnswered", locale);
@@ -608,11 +613,23 @@ const theirsToRun = async (
     await sayThere(event, why, locale);
     return undefined;
   }
+  // As their card lists them, whatever order the press names them in.
+  const held = named.toSorted(inOrderAsked);
+  // Confirm only what a card to confirm could carry: a press sent with a
+  // card's writes that has Cancel alone runs nothing.
+  const refused = confirm
+    ? await notConfirmable(env, userId, held, { platform, locale })
+    : null;
+  if (refused !== null) {
+    log.info("channel.press_refused", { platform, reason: refused });
+    await sayThere(event, refused, locale);
+    return undefined;
+  }
   if (!(await state.setIfNotExists(pressed, true, pressedTtlMs))) {
     await sayThere(event, "alreadyAnswered", locale);
     return undefined;
   }
-  return { identity, named };
+  return { identity, held };
 };
 
 /**
@@ -638,18 +655,23 @@ export const pressCard = async (
     await sayThere(event, "changedSince", locale);
     return;
   }
-  const pressed = await theirsToRun(
-    env,
-    { platform, userId, event, state },
-    { press, locale }
-  );
+  let pressed: Awaited<ReturnType<typeof theirsToRun>>;
+  try {
+    pressed = await theirsToRun(
+      env,
+      { platform, userId, event, state },
+      { press, locale, confirm: confirming }
+    );
+  } catch (error) {
+    // Not checked, so nothing was decided: the card stays to press again.
+    log.warn("channel.press_unchecked", { platform, ...errorFields(error) });
+    await sayThere(event, "failed", locale);
+    return;
+  }
   if (pressed === undefined) {
     return;
   }
-  const { identity, named } = pressed;
-  // As their card lists them, whatever order the press names them in
-  // (`inOrderAsked`).
-  const held = named.toSorted(inOrderAsked);
+  const { identity, held } = pressed;
   // As the card showed them, what the model wrote inert (held.ts).
   const writes: HeldWriteView[] = held.map(({ view }) => view);
   const shown = (outcome?: PressOutcome) => ({
@@ -658,16 +680,6 @@ export const pressCard = async (
     writes,
     ...(outcome === undefined ? {} : { outcome }),
   });
-  // Confirm only what a card to confirm could carry (`notConfirmable`): a
-  // press sent with a card's writes that has Cancel alone runs nothing.
-  const refused = confirming
-    ? await notConfirmable(env, userId, held, { platform, locale })
-    : null;
-  if (refused !== null) {
-    log.info("channel.press_refused", { platform, reason: refused });
-    await sayThere(event, refused, locale);
-    return;
-  }
   if (!confirming) {
     await declineEach(env, identity, platform, held);
     await editCard(event, shown("cancelled"));
@@ -686,6 +698,28 @@ export const pressCard = async (
       await decide(env, identity, platform, still, true);
       write.state = "done";
     } catch (error) {
+      // Its conversation couldn't check it (`agent.erasure_unchecked`),
+      // so nothing of it was taken.
+      const unchecked = agentErrors.codeOf(error) === "agent.erasure_unchecked";
+      if (unchecked && index === 0) {
+        // Nothing on the card was decided: it shows what it showed, to
+        // press again, and the press isn't kept.
+        write.state = "held";
+        log.info("channel.press_unchecked", {
+          platform,
+          ...errorFields(error),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- once, then out
+        await state.delete(pressedKey(platform, event));
+        // oxlint-disable-next-line no-await-in-loop -- once, then out
+        await editCard(event, {
+          ...shown(),
+          ...(press.check === undefined ? {} : { check: press.check }),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- once, then out
+        await sayThere(event, "failed", locale);
+        return;
+      }
       const ended = failedAs(error, still, index > 0);
       write.state = ended.state;
       if (ended.state === "held") {
@@ -714,9 +748,17 @@ export const pressCard = async (
       const { outcome } = ended;
       // The rest ran nothing, as the card says: declined, so none of them
       // waits on behind a card that ended, whether a connection's or an
-      // App's comes first.
+      // App's comes first; and so is one that couldn't be checked after
+      // others on the card ran.
       // oxlint-disable-next-line no-await-in-loop -- once, then out
-      await declineEach(env, identity, platform, held.slice(index + 1), true);
+      await declineEach(
+        env,
+        identity,
+        platform,
+        held.slice(unchecked ? index : index + 1),
+        true
+      );
+      write.state = ended.state;
       log.warn("channel.press_stopped", {
         platform,
         outcome,

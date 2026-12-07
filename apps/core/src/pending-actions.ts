@@ -100,6 +100,9 @@ const tellChat = async (
  * Refuses the held action `held` of a chat for `userId` while the chat
  * can't say the run that held it read nothing the chat may no longer
  * read, and declines it once it says it did (`ConversationObject.heldChecked`).
+ * A chat that couldn't be asked, or failed to answer, can't say either:
+ * refused unchecked (`agent.erasure_unchecked`), the action still waiting,
+ * never taken as checked or declined.
  */
 const heldChecked = async (
   env: Env,
@@ -110,12 +113,24 @@ const heldChecked = async (
     return;
   }
   const { workspaceId, chatId } = held.context;
-  await callObject(async () => {
-    await conversation(env, { workspaceId, chatId }).heldChecked(
-      userId,
-      held.id
-    );
-  });
+  try {
+    await callObject(async () => {
+      await conversation(env, { workspaceId, chatId }).heldChecked(
+        userId,
+        held.id
+      );
+    });
+  } catch (error) {
+    if (isExpectedError(error)) {
+      throw error;
+    }
+    log.warn("chat.held_unchecked", {
+      workspaceId,
+      chatId,
+      ...errorFields(error),
+    });
+    throw agentErrors.create("agent.erasure_unchecked");
+  }
 };
 
 /**

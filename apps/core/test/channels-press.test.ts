@@ -22,6 +22,7 @@ import {
   decidedHeld,
   says,
   setObjectEnv,
+  steeredObjects,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -259,6 +260,12 @@ const envIn = (instance: object): object => {
   }
   return objectEnv;
 };
+
+/** Whether `value` is the chat app conversations' namespace, as core binds it. */
+const isConversations = (
+  value: unknown
+): value is Env["CHANNEL_CONVERSATIONS"] =>
+  typeof value === "object" && value !== null && "getByName" in value;
 
 /** `line` as a card's JSON holds it. */
 const inJson = (line: string): string => JSON.stringify(line).slice(1, -1);
@@ -1223,92 +1230,105 @@ describe("the person's own press", setUpTime, () => {
     });
   });
 
-  it("keeps a write waiting when its conversation can't check it as the card is pressed: the card says so, and a new card for it sends it once, checked again", async () => {
-    const turn = await heldMail();
-    const [write] = await heldFor(turn.person, "chat_app");
-    if (write?.context.type !== "chat") {
-      throw new Error("Expected a write held in a conversation");
-    }
-    // Connect can't say once whose the connection the turn read is, as
-    // its conversation checks the write before it is sent.
-    const left = { times: 1 };
-    const restore = await setObjectEnv(
-      channelConversation(env, write.context),
-      {
-        CONNECT: new Proxy(env.CONNECT, {
-          get: (target, name): unknown => {
-            const value: unknown = Reflect.get(target, name);
-            return name === "connectionOwners" && typeof value === "function"
-              ? async (...args: unknown[]): Promise<unknown> => {
-                  await Promise.resolve();
-                  if (left.times > 0) {
-                    left.times -= 1;
-                    throw new Error("Connect is out of reach");
-                  }
-                  return await Reflect.apply(value, target, args);
-                }
-              : value;
-          },
-        }),
+  it.each(["can't check it", "can't be reached to check it"] as const)(
+    "keeps a card as it was, to press again, when its write's conversation %s as it is pressed: nothing is sent, and the next press sends it once, checked again",
+    async (away) => {
+      const turn = await heldMail();
+      const [write] = await heldFor(turn.person, "chat_app");
+      if (write?.context.type !== "chat") {
+        throw new Error("Expected a write held in a conversation");
       }
-    );
-    try {
+      const left = { times: 1 };
+      /** Fails once, then is `own`. */
+      const failingOnce =
+        (own: (...args: unknown[]) => unknown) =>
+        async (...args: unknown[]): Promise<unknown> => {
+          await Promise.resolve();
+          if (left.times > 0) {
+            left.times -= 1;
+            throw new Error("Out of reach");
+          }
+          return await own(...args);
+        };
+      let restore: (() => Promise<void>) | undefined;
+      let coreEnv: Env = env;
+      if (away === "can't check it") {
+        // Connect can't say once whose the connection the turn read is,
+        // as its conversation checks the write before it is sent.
+        restore = await setObjectEnv(channelConversation(env, write.context), {
+          CONNECT: new Proxy(env.CONNECT, {
+            get: (target, name): unknown => {
+              const value: unknown = Reflect.get(target, name);
+              return name === "connectionOwners" && typeof value === "function"
+                ? failingOnce((...args) => Reflect.apply(value, target, args))
+                : value;
+            },
+          }),
+        });
+      } else {
+        // The call that checks it with its conversation breaks once on
+        // its way, as a lost connection to the object does.
+        const steered = steeredObjects(env.CHANNEL_CONVERSATIONS, {
+          heldChecked: failingOnce,
+        });
+        if (!isConversations(steered)) {
+          throw new TypeError("Expected the conversations' namespace");
+        }
+        coreEnv = { ...env, CHANNEL_CONVERSATIONS: steered };
+      }
+      try {
+        await post(pressOnCard(turn.person.teams, turn.card), { coreEnv });
+      } finally {
+        await restore?.();
+      }
+      const kept = await lastEditOf(turn);
+      expect({
+        failed: left.times,
+        mail: await mailOf(turn.mail),
+        waiting: await waitingOf(turn.person),
+        card: [
+          kept.includes(confirmAction),
+          kept.includes(inJson(say("stopped", "en"))),
+        ],
+        said: await linesAfterCard(turn),
+        cards: await cardsAfter(turn),
+      }).toStrictEqual({
+        failed: 0,
+        mail: { calls: 0, to: [] },
+        waiting: [write.id],
+        card: [true, false],
+        said: [say("failed", "en")],
+        cards: [],
+      });
       await post(pressOnCard(turn.person.teams, turn.card));
-    } finally {
-      await restore();
+      const carried = await carriedOn(
+        turn.person.teams.conversation,
+        turn.cardId,
+        carriedOnWith
+      );
+      const done = await lastEditOf(turn);
+
+      expect({
+        mail: await mailOf(turn.mail),
+        waiting: await waitingOf(turn.person),
+        done: done.includes(say("allDone", "en")),
+        carried: carried !== "",
+        heard: decidedHeld(turn.person.provider),
+      }).toStrictEqual({
+        mail: { calls: 1, to: ["ben@acme.test"] },
+        waiting: [],
+        done: true,
+        carried: true,
+        heard: [
+          {
+            id: write.id,
+            action: "MAIL_SEND",
+            output: { messageId: "message-1" },
+          },
+        ],
+      });
     }
-    const unchecked = await lastEditOf(turn);
-    const cards = await cardsAfter(turn);
-    expect({
-      failed: left.times,
-      mail: await mailOf(turn.mail),
-      waiting: await waitingOf(turn.person),
-      said: [
-        unchecked.includes(inJson(say("uncheckedNewCard", "en"))),
-        unchecked.includes(inJson(say("stopped", "en"))),
-        unchecked.includes(confirmAction),
-      ],
-      offered: cards.map((card) => pressOf(valueIn(card, confirmAction))),
-      cancellable: cards.map(({ json }) => json.includes(cancelAction)),
-    }).toStrictEqual({
-      failed: 0,
-      mail: { calls: 0, to: [] },
-      waiting: [write.id],
-      said: [true, false, false],
-      offered: [{ writes: turn.press, check: { read: "mail" } }],
-      cancellable: [true],
-    });
-    const [card] = cards;
-    if (card === undefined) {
-      throw new Error("Expected a new card of held writes");
-    }
-    await post(pressOnCard(turn.person.teams, card));
-    const carried = await carriedOn(
-      turn.person.teams.conversation,
-      card.id,
-      carriedOnWith
-    );
-    const edits = await editsOf({ ...turn, cardId: card.id });
-    expect({
-      mail: await mailOf(turn.mail),
-      waiting: await waitingOf(turn.person),
-      done: edits.at(-1)?.includes(say("allDone", "en")),
-      carried: carried !== "",
-      heard: decidedHeld(turn.person.provider),
-    }).toStrictEqual({
-      mail: { calls: 1, to: ["ben@acme.test"] },
-      waiting: [],
-      done: true,
-      carried: true,
-      heard: [
-        {
-          id: write.id,
-          action: "MAIL_SEND",
-          output: { messageId: "message-1" },
-        },
-      ],
-    });
-  });
+  );
 
   it("warns of nothing on the card of a turn that read only what isn't mail", async () => {
     const turn = await heldMail({

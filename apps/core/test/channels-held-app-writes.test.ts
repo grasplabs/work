@@ -13,7 +13,14 @@ import { heldOutcomes } from "../src/chat-held-calls.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { askIn, codeStep, model, says } from "./agent-chat.ts";
+import {
+  askIn,
+  codeStep,
+  model,
+  refusingCallsOf,
+  says,
+  setObjectEnv,
+} from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
@@ -1211,6 +1218,23 @@ const readsMailThenWrites =
 const replies = (body: string): string =>
   `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
 
+/**
+ * A code step reading the mail, holding a note titled `title`, then a
+ * reply `body` to the mail, which waits for its person.
+ */
+const holdsThenReplies =
+  (title: string, body: string): Step =>
+  (app, release) =>
+    codeStep(
+      `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
+        try {
+          await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+            callOf(release, "notes.create", { title })
+          )}) });
+        } catch {}
+        ${replies(body)} return "held";`
+    );
+
 /** Whether `card` warns that the writes on it came after mail was read. */
 const warnsOfMail = (card: PostedCard | undefined): boolean =>
   card?.shown.texts.includes(say("checkMail", "en")) === true;
@@ -1313,6 +1337,59 @@ describe("a held write to an App beside mail in Teams", () => {
       );
 
       expect(warns).toBeTruthy();
+    }
+  );
+
+  it(
+    "keeps the card of a mail reply to press again when what the chat read can't be checked as it is pressed: nothing marks it answered, and the next press sends it",
+    slow,
+    async () => {
+      await mailGranted();
+      // Too long for any card: on one of its own, with Cancel alone.
+      const held = await heldInTeams("x".repeat(20_000), {
+        first: holdsThenReplies("x".repeat(20_000), "Opens at seven"),
+      });
+      const card = held.cards.find(({ value }) => value !== undefined);
+      const press = {
+        ...messageFrom(held.person.teams, { text: undefined }),
+        replyToId: card?.cardId,
+        value: { actionId: confirmAction, value: card?.value },
+      };
+      const linesBefore = await linesAfterCard(held);
+      // The Brain can't say what was erased as the press comes in.
+      const restore = await setObjectEnv(held.ownChat, {
+        BRAIN_STORE: refusingCallsOf(env.BRAIN_STORE, "erasedOf"),
+      });
+      try {
+        await post(press);
+      } finally {
+        await restore();
+      }
+      const linesUnchecked = await linesAfterCard(held);
+      const unchecked = {
+        said: linesUnchecked.slice(linesBefore.length),
+        waiting: await heldFor(held.person, "chat_app"),
+      };
+      await post({ ...press, id: `1729${unique()}` });
+      const edits = await editsOf({ ...held, cardId: card?.cardId ?? "" });
+      const linesAfter = await linesAfterCard(held);
+      const waiting = await heldFor(held.person, "chat_app");
+
+      expect({
+        card: card?.shown.facts.some(({ value }) =>
+          value.includes("Opens at seven")
+        ),
+        unchecked: { ...unchecked, waiting: unchecked.waiting.length },
+        said: linesAfter.slice(linesUnchecked.length),
+        done: edits.at(-1)?.includes(say("allDone", "en")),
+        waiting: waiting.length,
+      }).toStrictEqual({
+        card: true,
+        unchecked: { said: [say("failed", "en")], waiting: 1 },
+        said: [],
+        done: true,
+        waiting: 0,
+      });
     }
   );
 });

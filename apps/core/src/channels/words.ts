@@ -654,26 +654,6 @@ const lines = {
     es: "Un servicio me ha pedido que vaya más despacio, así que los cambios pendientes no se han hecho, y no he podido mostrarlos en una tarjeta nueva. Vuelve a pedírmelos dentro de unos minutos.",
   },
   /**
-   * Its conversation couldn't check a change just now
-   * (`agent.erasure_unchecked`): nothing was taken from that change on,
-   * and a new card offers what still waits, to confirm again; or, where
-   * none could be posted, to ask again.
-   */
-  uncheckedNewCard: {
-    en: "I couldn't check just now whether a change may still be made, so nothing from there on has been made yet. Confirm again on the new card in a moment.",
-    nl: "Ik kon net niet controleren of een wijziging nog mag worden doorgevoerd, dus vanaf daar is nog niets doorgevoerd. Bevestig over een moment opnieuw op de nieuwe kaart.",
-    de: "Ich konnte gerade nicht prüfen, ob eine Änderung noch vorgenommen werden darf, deshalb wurde ab dort noch nichts geändert. Bestätigen Sie gleich noch einmal auf der neuen Karte.",
-    fr: "Je n’ai pas pu vérifier à l’instant si une modification peut encore être effectuée, rien n’a donc encore été modifié à partir de là. Confirmez à nouveau dans un instant sur la nouvelle carte.",
-    es: "No he podido comprobar ahora mismo si un cambio todavía se puede hacer, así que a partir de ahí aún no se ha hecho nada. Vuelve a confirmarlo en un momento en la tarjeta nueva.",
-  },
-  uncheckedAskAgain: {
-    en: "I couldn't check just now whether a change may still be made, so nothing from there on has been made, and I couldn't show what's left on a new card. Ask me for it again in a moment.",
-    nl: "Ik kon net niet controleren of een wijziging nog mag worden doorgevoerd, dus vanaf daar is niets doorgevoerd, en ik kon de rest niet op een nieuwe kaart laten zien. Vraag me er over een moment opnieuw om.",
-    de: "Ich konnte gerade nicht prüfen, ob eine Änderung noch vorgenommen werden darf, deshalb wurde ab dort nichts geändert, und ich konnte den Rest nicht auf einer neuen Karte zeigen. Fragen Sie mich gleich noch einmal danach.",
-    fr: "Je n’ai pas pu vérifier à l’instant si une modification peut encore être effectuée, rien n’a donc été modifié à partir de là, et je n’ai pas pu afficher le reste sur une nouvelle carte. Redemandez-le-moi dans un instant.",
-    es: "No he podido comprobar ahora mismo si un cambio todavía se puede hacer, así que a partir de ahí no se ha hecho nada, y no he podido mostrar el resto en una tarjeta nueva. Vuelve a pedírmelo en un momento.",
-  },
-  /**
    * A card pressed after a write on it lapsed: a connection's at the end
    * of the day it was asked on, a write to an App a day after it was held.
    */
