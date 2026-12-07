@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
-import { eq, is, sql } from "drizzle-orm";
+import { eq, inArray, is, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
@@ -537,6 +537,20 @@ export class SyncIndex extends DurableObject<Env> {
       this.#migrated = true;
     }
     return this.#db;
+  }
+
+  /**
+   * Those of `ids` core has, as committed pages told it: what the sync
+   * listed and hasn't since deleted. A staged page's records aren't yet.
+   */
+  async held(ids: readonly string[]): Promise<string[]> {
+    const db = await this.#open();
+    return db
+      .select({ id: records.id })
+      .from(records)
+      .where(inArray(records.id, [...ids]))
+      .all()
+      .map(({ id }) => id);
   }
 
   /** Where `stream` reads on from: the checkpoint and the `after` to read with. */

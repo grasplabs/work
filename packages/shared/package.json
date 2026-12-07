@@ -221,6 +221,7 @@
     "./stores": "./src/stores.ts",
     "./submissions": "./src/submissions.ts",
     "./sync": "./src/sync.ts",
+    "./sync-limits": "./src/sync-limits.ts",
     "./token-bucket": "./src/token-bucket.ts",
     "./trace-sampling": "./src/trace-sampling.ts",
     "./transcripts": "./src/transcripts.ts",
