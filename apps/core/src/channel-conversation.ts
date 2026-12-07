@@ -775,9 +775,12 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Gives delivery up after its window (`#later`): the line that something
    * went wrong, best effort, should anything said not be posted,
-   * everything said so far marked posted, every memory saved whose notice
-   * wasn't posted retired, and what waits on a card left to the Inbox in
-   * Grasp.
+   * everything said so far marked posted, and every memory saved whose
+   * notice wasn't posted retired. A change the turn waits on that no card
+   * showed can be decided nowhere else (a chat app's isn't in the Inbox):
+   * the turn stops, as its person's Stop would, which declines it, and its
+   * end says something went wrong. A stop that couldn't decline it throws,
+   * given up again at the next try (`#later`).
    */
   async #giveUp(): Promise<void> {
     log.error("channel.delivery_given_up", {
@@ -787,7 +790,10 @@ export class ChannelConversation extends ConversationObject {
     const seen = this.conversation.marks.of(postsDestination);
     const where = await this.#place();
     const unposted = await this.#unposted();
-    if (this.#posted().part !== undefined || unposted.said) {
+    const held = this.conversation.write.get();
+    if (held !== undefined && !this.#heldShown(held.turnId).includes(held.id)) {
+      await this.conversation.abort();
+    } else if (this.#posted().part !== undefined || unposted.said) {
       await this.#failedLine(unposted.locale);
     }
     await retireUnseen(

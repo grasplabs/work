@@ -5,7 +5,7 @@ import {
 } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import {
@@ -1410,6 +1410,67 @@ const postedWith = async (
   return sent.some(({ activity }) => JSON.stringify(activity).includes(text));
 };
 
+/**
+ * `readThenHeld`, its card let through by Teams once connect can't say
+ * whose the connection its turn read is, so the change can't be checked:
+ * tried again until delivery gave up. `restore` gives connect back, as
+ * the test's end does.
+ */
+const uncheckedTillGivenUp = async () => {
+  const subject = `Invoice ${unique()}`;
+  const { person, mail, letGo } = await readThenHeld(subject);
+  const object = await conversationObject(person);
+  const { CONNECT: connect } = env;
+  Reflect.set(
+    env,
+    "CONNECT",
+    new Proxy(connect, {
+      get: (target, name): unknown => {
+        if (name === "connectionOwners") {
+          return async (): Promise<never> => {
+            await Promise.resolve();
+            throw new Error("Connect is out of reach");
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    })
+  );
+  const restore = () => {
+    Reflect.set(env, "CONNECT", connect);
+  };
+  onTestFinished(restore);
+  await letGo();
+  await retriedUntil(object, async () => {
+    const mark = await runInDurableObject(
+      object,
+      (instance) => conversationIn(instance).marks.of("posts") ?? null
+    );
+    expect(mark).toBeNull();
+  });
+  return { person, mail, object, subject, restore };
+};
+
+/**
+ * The delivery mark of the conversation `object` once its delivery is
+ * done or failing: none once nothing is left to try.
+ */
+const deliverySettled = async (object: DurableObjectStub) =>
+  await vi.waitFor(
+    async () => {
+      const mark = await runInDurableObject(
+        object,
+        (instance) => conversationIn(instance).marks.of("posts") ?? null
+      );
+      expect(mark === null || mark.failing !== undefined).toBeTruthy();
+      return mark;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+
 describe(
   "a Teams card of a change whose turn read what may change before it is posted",
   setUpTime,
@@ -1508,6 +1569,50 @@ describe(
         waiting: 0,
         sent: 0,
       });
+    });
+
+    it("is declined once it can't be checked for as long as delivery tries: its turn ends, and the thread says once that something went wrong", async () => {
+      const { person, mail, object, subject } = await uncheckedTillGivenUp();
+      const { conversation } = person.teams;
+      const line = say("failed", "en");
+      await vi.waitFor(
+        async () => {
+          await expect(timesSaid(conversation, line)).resolves.toBe(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const delivery = await deliverySettled(object);
+
+      expect({
+        delivery,
+        said: await timesSaid(conversation, line),
+        shown: await postedWith(conversation, subject),
+        turn: await runInDurableObject(
+          object,
+          async (instance) => await conversationIn(instance).settled()
+        ),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        delivery: null,
+        said: 1,
+        shown: false,
+        turn: "settled",
+        waiting: 0,
+        sent: 0,
+      });
+    });
+
+    it("answers the next message once its change was given up on, and its delivery tries nothing again", async () => {
+      const { person, object, restore } = await uncheckedTillGivenUp();
+      const { conversation } = person.teams;
+      restore();
+      await post(messageFrom(person.teams, { text: "Did Ben get it?" }));
+
+      expect({
+        answered: await postedWith(conversation, "The mail was not sent."),
+        delivery: await deliverySettled(object),
+      }).toStrictEqual({ answered: true, delivery: null });
     });
   }
 );
