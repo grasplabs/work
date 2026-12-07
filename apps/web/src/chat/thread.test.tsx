@@ -304,6 +304,34 @@ const stoppedShown = () => ({
   ].map((response) => response.textContent),
 });
 
+/** The first step line a thread of `messages` shows, with `decided` as connect decided its calls. */
+const shownWith = async (
+  messages: readonly ChatMessage[],
+  partial: ChatPartial | null,
+  decided: ReadonlyMap<string, HeldStatus>
+): Promise<string | undefined> => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  await thread(
+    messages,
+    partial,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    decided
+  );
+  return firstStep().line;
+};
+
 describe(ChatThread, () => {
   afterEach(() => {
     act(() => {
@@ -823,32 +851,6 @@ describe(ChatThread, () => {
       text: '{"pending":{"id":"held"}}',
       failed: false,
       at: "2026-10-27T09:00:09.000Z",
-    };
-    const shownWith = async (
-      messages: readonly ChatMessage[],
-      partial: ChatPartial | null,
-      decided: ReadonlyMap<string, HeldStatus>
-    ): Promise<string | undefined> => {
-      act(() => {
-        root?.unmount();
-      });
-      document.body.replaceChildren();
-      await thread(
-        messages,
-        partial,
-        [],
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        decided
-      );
-      return firstStep().line;
     };
     // Decided, its run still parked; then the same run answers the next
     // morning, its words arriving; then they are kept.

@@ -378,6 +378,15 @@ const of = (writes: HeldWriteView[]) =>
     )
   );
 
+/** The last line of a Teams card of `writes` that stopped as `outcome`. */
+const footOf = (
+  writes: HeldWriteView[],
+  outcome: PressOutcome
+): string | undefined =>
+  inTeams(
+    heldWritesCard({ locale: "en", platform: "teams", writes, outcome })
+  ).texts.at(-1);
+
 describe("Stephen's cards in Teams", () => {
   it("are all within Teams' size, action, version and element limits", () => {
     expect(
@@ -475,14 +484,6 @@ describe("Stephen's cards in Teams", () => {
   });
 
   it("says truly how a press stopped: that nothing after the change that failed was made only when one came after it, and where to check one of unknown outcome", () => {
-    const footOf = (
-      writes: HeldWriteView[],
-      outcome: PressOutcome
-    ): string | undefined =>
-      inTeams(
-        heldWritesCard({ locale: "en", platform: "teams", writes, outcome })
-      ).texts.at(-1);
-
     expect({
       alone: footOf([write(1, { state: "failed" })], "stoppedRefused"),
       first: footOf(

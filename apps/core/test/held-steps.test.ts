@@ -1354,10 +1354,10 @@ describe("a step that held calls", setUpTime, () => {
           sessionOf(chat),
           (instance) => conversationIn(instance).write.get()?.id ?? null
         );
-      const reply = chat.ask("Send Ben the mail.").then(
-        () => "settled",
-        () => "settled"
-      );
+      const reply = chat
+        .ask("Send Ben the mail.")
+        .then(() => "settled")
+        .catch(() => "settled");
       // The send held, its round still under way at the search: kept as
       // connect has it, or as the chat's own record has it too.
       const held = async (): Promise<boolean> => {
@@ -1650,10 +1650,10 @@ describe(
           await runInDurableObject(sessionOf(chat), (instance) =>
             conversationIn(instance).shown.queued.map(({ text }) => text)
           );
-        const asked = chat.ask("Send Ben the mail.").then(
-          () => "settled",
-          () => "settled"
-        );
+        const asked = chat
+          .ask("Send Ben the mail.")
+          .then(() => "settled")
+          .catch(() => "settled");
         await serverHolds(mail);
         // Sent while the script searches: queued into its turn.
         await person.api.chats.send(chat.chat.id, { text: question, model });

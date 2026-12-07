@@ -184,7 +184,10 @@ const withheldLater = async (chat: Chat, runId: unknown): Promise<string> => {
       );
     }
   );
-  const asked = await chat.ask("And now?").then(() => "answered", String);
+  const asked = await chat
+    .ask("And now?")
+    .then(() => "answered")
+    .catch(String);
   return asked === "answered" &&
     JSON.stringify(chat.provider.requests.at(-1)?.body).includes(withheldResult)
     ? "withheld"
@@ -237,10 +240,10 @@ const restartedAsRunEnds = async (chat: Chat, revoke: boolean) => {
       throw new Error("The object restarted");
     },
     async () => {
-      const reply = chat.ask("Run it.").then(
-        () => "settled",
-        () => "settled"
-      );
+      const reply = chat
+        .ask("Run it.")
+        .then(() => "settled")
+        .catch(() => "settled");
       await vi.waitFor(
         () => {
           expect(reached).toBeTruthy();
