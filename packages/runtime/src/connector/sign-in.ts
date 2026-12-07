@@ -665,8 +665,15 @@ const oauth2SignInSchema = z
     "Only an OpenID scope among its scopes has aliases"
   )
   .refine(
-    ({ scopes, scopeAliases = {}, scopePrefix = "" }) => {
-      const own = new Set(scopes.map((scope) => scope.toLowerCase()));
+    ({ scopes, scopeAliases = {}, scopePrefix = "", extraGrants = {} }) => {
+      // An extra grant reads the suite's aliases too: none may name its
+      // scopes either.
+      const own = new Set(
+        [
+          ...scopes,
+          ...Object.values(extraGrants).flatMap((each) => each.scopes),
+        ].map((scope) => scope.toLowerCase())
+      );
       // As connect compares them: without case, and without the prefix.
       const prefix = scopePrefix.toLowerCase();
       const aliases = Object.values(scopeAliases)

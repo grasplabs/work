@@ -729,6 +729,23 @@ describe("a suite's extra grants", () => {
         },
       })
     ).toBeFalsy();
+    // Nor one an OpenID scope's alias names, in any case or with the
+    // prefix: a renewal that lost the grant's read would hold it, as a
+    // sign-in scope an answer may leave out.
+    const prefix = "https://api.example.test/";
+    expect(
+      [
+        { email: ["Directory.Read"] },
+        { email: ["directory.read"] },
+        { email: [`${prefix}Directory.Read`] },
+      ].filter((scopeAliases) =>
+        accepts({
+          scopePrefix: prefix,
+          scopeAliases,
+          extraGrants: { directory: directoryGrant },
+        })
+      )
+    ).toStrictEqual([]);
   });
 
   it("EG5: names only a grant the platform knows, and nothing else: no client, variable or flag of its own", () => {
