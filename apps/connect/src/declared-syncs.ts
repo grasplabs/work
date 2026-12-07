@@ -23,7 +23,7 @@ import {
 import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
-import { and, eq, exists, not } from "drizzle-orm";
+import { and, eq, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Connection } from "./connections.ts";
@@ -104,11 +104,15 @@ import { pausedWait } from "./tokens.ts";
 //   sent again, under the same event IDs if nothing changed meanwhile
 //   (`pageDigest`). An index the ack can't reach drops nothing of its
 //   source: the events wait as failed ones do.
-// - A page dropped with its connection, disconnected (events.ts
-//   `dropDisconnected`): its events go without a discard. That can't
-//   commit it wrongly, since a disconnect is final; connecting again
-//   makes a new connection with its own index, which lists from the
-//   start.
+// - A source that ended (its place no longer listened to, its connection
+//   disconnected, its owner erased) while a page of it was read, staged,
+//   kept or taken by core: its index is erased for it (`eraseIndexOf`)
+//   before its row and its waiting events go (events.ts `stopSource`,
+//   person-erasure.ts), and refuses every write of it from then on, so
+//   the read stages nothing, or what it staged is gone, and no ack
+//   commits it. A source picked again at the same place is another: it
+//   lists from the start, under other event IDs. Connecting again makes
+//   a new connection with its own index.
 // - A crash in the ack between removing the page's last events and the
 //   commit, or a commit that fails: the index didn't move, and the page is
 //   read again and sent again, nothing lost. Read from the same place
@@ -273,11 +277,13 @@ export interface SyncRestart {
 
 /**
  * Why a poll staged nothing: the index refused the page (`Refusal`), or
- * the connection's owner's erasure began, or the connection is gone.
+ * the source was erased there (`erased`: it ended, and is to be stopped),
+ * or the connection's owner's erasure began, or the connection is gone
+ * (`gone`).
  */
-export type NotStaged = Refusal | "erased";
+export type NotStaged = Refusal | "erased" | "gone";
 
-/** The index of `source`. */
+/** The index of `source`, by its connection, type and part. */
 const indexOf = (
   env: Env,
   source: Pick<EventSource, "connectionId" | "type" | "resource">
@@ -287,6 +293,18 @@ const indexOf = (
     feed: source.type,
     place: source.resource,
   });
+
+/**
+ * Erases the index of `source`, which ended, for good (sync-index.ts
+ * `erase`): before its row goes, which lists the index until then. Again
+ * changes nothing.
+ */
+export const eraseIndexOf = async (
+  env: Env,
+  source: Pick<EventSource, "id" | "connectionId" | "type" | "resource">
+): Promise<void> => {
+  await indexOf(env, source).erase(source.id);
+};
 
 /**
  * Where a read of `source` begins, as its index and its `lost_at` say:
@@ -300,6 +318,7 @@ export const syncPositionOf = async (
   const index = indexOf(env, source);
   const listing = await index.checkpoint("listing");
   const listed = {
+    source: source.id,
     stream: "listing",
     from: listing.checkpoint,
     after: listing.after,
@@ -310,7 +329,12 @@ export const syncPositionOf = async (
   const changes = await index.checkpoint("changes");
   return changes.checkpoint === null
     ? listed
-    : { stream: "changes", from: changes.checkpoint, after: changes.after };
+    : {
+        source: source.id,
+        stream: "changes",
+        from: changes.checkpoint,
+        after: changes.after,
+      };
 };
 
 /**
@@ -525,7 +549,7 @@ export const readSyncPage = async (
   began: ReadPosition
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
   const index = indexOf(env, source);
-  const deletions = await index.nextDeletions(leaseEnds);
+  const deletions = await index.nextDeletions(source.id, leaseEnds);
   if (deletions === "stale") {
     return { notStaged: "stale" };
   }
@@ -547,13 +571,13 @@ export const readSyncPage = async (
       throw error;
     }
     const answer = await index.restart(began);
-    if (answer === "stale") {
-      return { notStaged: "stale" };
+    if (answer === "stale" || answer === "erased") {
+      return { notStaged: answer };
     }
     if (answer === "first") {
       return {
         restart: error,
-        mark: async () => await index.markRestart("none"),
+        mark: async () => await index.markRestart(source.id, "none"),
       };
     }
     // Failed once, on the second; any after it is an hour's wait more.
@@ -564,12 +588,12 @@ export const readSyncPage = async (
     return answer === "again"
       ? {
           restart: again,
-          mark: async () => await index.markRestart("restarted"),
+          mark: async () => await index.markRestart(source.id, "restarted"),
         }
       : { restart: again };
   }
   if (!(await stillReadFor(env, connection))) {
-    return { notStaged: "erased" };
+    return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
@@ -587,8 +611,9 @@ export const readSyncPage = async (
     hasMore: page.hasMore,
   });
   if (staged.outcome === "cycle") {
-    if ((await index.abandonListing(began)) === "stale") {
-      return { notStaged: "stale" };
+    const abandoned = await index.abandonListing(began);
+    if (abandoned === "stale" || abandoned === "erased") {
+      return { notStaged: abandoned };
     }
     throw new SourceError(
       "The listing came back to a checkpoint it already reached",
@@ -688,9 +713,12 @@ export const pageOfEvent = (eventId: string): string =>
 //   sync listed and core took. Any other is answered as not held
 //   (`notHeld`), never sent: a page core hasn't taken yet, or an item
 //   deleted since, is a race, not a fault.
-// - Content of a place no longer synced: only a source still listened for
-//   is read (its `event_sources` row, in the same read as the connection),
-//   though its index outlives it.
+// - Content of a place no longer synced, or of a source that ended: only
+//   a source still listened for is read (its `event_sources` row, in the
+//   same read as the connection), and its index answers for that source
+//   alone: one erased (stopped, or stopping, its row not yet gone) is
+//   refused before anything is sent, whatever a source picked again at
+//   the place since has listed (sync-index.ts `held`).
 // - A sync that isn't the release's, or carries no Brain items: only a
 //   release's connector's sync of Brain items with `content`
 //   (`declaredSyncOf`) is read, on a native connection to that connector,
@@ -793,32 +821,28 @@ export const readSyncContent = async (
   if ((field === null) !== (place === "")) {
     throw syncErrors.create("sync.invalid");
   }
-  // Only a source still listened for: its index outlives it (events.ts
-  // `reconcile` deletes its row), and a place no longer synced is read
-  // no more.
-  const connection = await drizzle(env.DB)
-    .select()
+  // Only a source still listened for, read as that source: a place no
+  // longer synced is read no more (events.ts `stopSource` erases its
+  // index, then deletes its row), and the index answers for the source it
+  // names, never for one erased (sync-index.ts `held`).
+  const found = await drizzle(env.DB)
+    .select({ connection: connections, source: eventSources.id })
     .from(connections)
-    .where(
+    .innerJoin(
+      eventSources,
       and(
-        eq(connections.id, connectionId),
-        not(ownerErased(connectionId)),
-        exists(
-          drizzle(env.DB)
-            .select({ id: eventSources.id })
-            .from(eventSources)
-            .where(
-              and(
-                eq(eventSources.connectionId, connectionId),
-                eq(eventSources.type, type),
-                eq(eventSources.resource, place)
-              )
-            )
-        )
+        eq(eventSources.connectionId, connections.id),
+        eq(eventSources.type, type),
+        eq(eventSources.resource, place)
       )
     )
+    .where(
+      and(eq(connections.id, connectionId), not(ownerErased(connectionId)))
+    )
     .get();
+  const connection = found?.connection;
   if (
+    found === undefined ||
     connection === undefined ||
     connection.status === "disconnected" ||
     !reportsDeclared(sync, connection)
@@ -828,9 +852,16 @@ export const readSyncContent = async (
   if (connection.status !== "active") {
     throw syncErrors.create("sync.inactive");
   }
-  const held = new Set(
-    await syncIndex(env, { connectionId, feed: type, place }).held(ids)
-  );
+  const holds = await syncIndex(env, {
+    connectionId,
+    feed: type,
+    place,
+  }).held(found.source, ids);
+  // A source erased here ended, its row going next: nothing of it is read.
+  if (holds === "erased") {
+    throw syncErrors.create("sync.not_found");
+  }
+  const held = new Set(holds);
   // One the index doesn't hold (a page core hasn't taken yet, or deleted
   // since) is answered as such, never read.
   const asked = ids.filter((id) => held.has(id));
