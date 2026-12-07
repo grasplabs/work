@@ -275,14 +275,11 @@ export const PageWithPanel = ({
  */
 export const usePagePanelShown = (): {
   shown: boolean;
-  /** Whether it is the sheet over the page, where the card is too narrow. */
-  sheet: boolean;
   show: (shown: boolean) => void;
 } => {
   const seat = use(SeatContext);
   return {
     shown: seat?.shown ?? false,
-    sheet: seat?.placement === "sheet",
     show: (shown) => {
       seat?.show(shown);
     },

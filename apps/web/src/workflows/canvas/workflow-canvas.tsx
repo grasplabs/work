@@ -11,7 +11,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
-import { Separator } from "@grasp-os/ui/components/separator";
 import {
   CalendarIcon,
   CircleCheckIcon,
@@ -874,7 +873,7 @@ export const WorkflowCanvas = ({
   source?: string;
   /** The open step's panel, and how it closes: Escape in it or on its step, or its own close. */
   panel?: { content: ReactNode; onClose: () => void };
-  /** Run, which starts the workflow by hand, at the end of the bar at its foot. */
+  /** Run, which starts the workflow by hand, at the end of the bar at its foot, after its separator. */
   run?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -1052,12 +1051,8 @@ export const WorkflowCanvas = ({
               <Icon icon={ZoomInIcon} />
             </Button>
           </fieldset>
-          {run === undefined ? null : (
-            <>
-              <Separator decorative orientation="vertical" />
-              {run}
-            </>
-          )}
+          {/* After a separator of its own, drawn with its button. */}
+          {run}
         </div>
       </div>
     </section>

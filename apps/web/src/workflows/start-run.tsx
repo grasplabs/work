@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, PlayIcon } from "@grasp-os/ui/lib/icons";
@@ -35,6 +36,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
+import type { ReactElement } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
@@ -73,8 +75,9 @@ interface Started {
 }
 
 /**
- * How Run shows: its icon alone, named in its tooltip (the canvas's
- * toolbar), or its icon and its word (where nothing is drawn yet).
+ * How Run shows: its icon alone, named in its tooltip, after a separator
+ * drawn with it (the canvas's toolbar), or its icon and its word (where
+ * nothing is drawn yet).
  */
 export type RunFace = "icon" | "words";
 
@@ -499,26 +502,38 @@ export const StartIndependentRun = ({
     };
   }, [core, workflow, live]);
 
+  // In a toolbar, after a separator that stands only while it does.
+  const placed = (button: ReactElement): ReactElement =>
+    face === "icon" ? (
+      <>
+        <Separator decorative orientation="vertical" />
+        {button}
+      </>
+    ) : (
+      button
+    );
   if (live === null) {
     return null;
   }
   if (unread !== undefined) {
     const why = t`Run isn't available: ${unread}`;
     return face === "icon" ? (
-      // Kept in reach, off, its tooltip saying why.
-      <Button
-        aria-label={t({
-          message: "Run",
-          context: "start a workflow's run by hand",
-        })}
-        disabled
-        focusableWhenDisabled
-        size="icon-sm"
-        tooltip={why}
-        variant="outline"
-      >
-        <Icon icon={PlayIcon} />
-      </Button>
+      placed(
+        // Kept in reach, off, its tooltip saying why.
+        <Button
+          aria-label={t({
+            message: "Run",
+            context: "start a workflow's run by hand",
+          })}
+          disabled
+          focusableWhenDisabled
+          size="icon-sm"
+          tooltip={why}
+          variant="outline"
+        >
+          <Icon icon={PlayIcon} />
+        </Button>
+      )
     ) : (
       <ErrorText>{why}</ErrorText>
     );
@@ -527,7 +542,7 @@ export const StartIndependentRun = ({
   if (version === null) {
     return null;
   }
-  return (
+  return placed(
     <StartDialog
       description={t`Starts version ${version} as you, with the input you give it.`}
       fields={startFieldsOf(form?.args)}

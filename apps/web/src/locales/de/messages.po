@@ -12129,7 +12129,7 @@ msgstr "Noch keine Läufe; der erste ist {when}."
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
 msgid "No runs yet."
-msgstr "Noch keine Läufe."
+msgstr "Noch keine Ausführungen."
 
 #: src/frame/ui-words.tsx
 msgid "No stack frames"
@@ -14758,8 +14758,9 @@ msgid "Receipt"
 msgstr "Beleg"
 
 #: src/settings/event-sources.tsx
+#: src/workflows/runs-panel.tsx
 msgid "Recent runs"
-msgstr "Letzte Läufe"
+msgstr "Letzte Ausführungen"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/agents/setup/apps-step.tsx
@@ -23150,7 +23151,7 @@ msgstr "Sie haben ihn noch nicht ausgeführt"
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
-msgstr "Sie haben ihn noch nicht ausgeführt. Hier erscheinen nur Ihre eigenen Läufe."
+msgstr "Sie haben ihn noch nicht ausgeführt. Hier erscheinen nur Ihre eigenen Ausführungen."
 
 #: src/brain/memories-page.tsx
 msgid "You haven't shared any of your memories."

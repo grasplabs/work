@@ -14758,6 +14758,7 @@ msgid "Receipt"
 msgstr "Comprobante"
 
 #: src/settings/event-sources.tsx
+#: src/workflows/runs-panel.tsx
 msgid "Recent runs"
 msgstr "Ejecuciones recientes"
 

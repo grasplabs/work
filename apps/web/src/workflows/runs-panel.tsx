@@ -25,8 +25,9 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { useAnswersPause } from "../answer-pause.tsx";
 import { formatNumber, formatSince } from "../format.ts";
 import { PagePanel, usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -47,7 +48,10 @@ import { runStatusLabels, runToneOf } from "./run-status.ts";
 // button says how many answers wait, as the panel may be closed. Whether it
 // shows is the frame's to keep (frame/page-panel.tsx), so the button and
 // the panel never disagree. An answer given in it is said to a screen
-// reader, and focus the answered card took with it goes on in the panel.
+// reader, and its card goes as the page is read again, as the Inbox's item
+// does, the cards under it holding their answers a moment
+// (answer-pause.tsx); focus the answered card took with it goes on in the
+// panel, as the Inbox's does (inbox-page.tsx).
 
 /** The bar's width (frame/item-shell.tsx) below which Runs is its icon alone, as Share is (frame/setting-up.tsx). */
 const narrowBar = "@container bar (width < 36rem)";
@@ -63,8 +67,8 @@ const styles = stylex.create({
     clipPath: { default: null, [narrowBar]: "inset(50%)" },
     whiteSpace: { default: null, [narrowBar]: "nowrap" },
   },
-  // One element round the panel's content, for focus to go on in, laid
-  // out as the content's own.
+  // One element round the panel's content, to find where focus goes on
+  // in, laid out as the content's own.
   content: { display: "contents" },
 });
 
@@ -77,6 +81,27 @@ const focusFell = (): boolean => {
     !active.isConnected ||
     active.matches(":disabled")
   );
+};
+
+/**
+ * Where focus goes on in the panel round `content`: the first thing in it
+ * to use (in the next card, or a run), or, with nothing there, the
+ * panel's heading, beside the canvas as in the sheet.
+ */
+const landIn = (content: HTMLElement | null): void => {
+  const next =
+    content?.querySelector<HTMLElement>("a[href], button:not(:disabled)") ??
+    content
+      ?.closest('[data-slot="side-panel"]')
+      ?.querySelector<HTMLElement>('[data-slot="side-panel-header"] h2');
+  if (next === null || next === undefined) {
+    return;
+  }
+  // The heading takes focus from here only, never a Tab stop.
+  if (!next.hasAttribute("tabindex") && next.matches("h2")) {
+    next.tabIndex = -1;
+  }
+  next.focus({ preventScroll: true });
 };
 
 /** How many of its runs show before the rest are asked for. */
@@ -141,7 +166,7 @@ const Runs = ({
 }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
-  const label = t({ message: "Runs", context: "a workflow's runs" });
+  const label = t`Recent runs`;
   if (runs.state !== "ready") {
     return <NotLoadedState heading="h3" page={runs} />;
   }
@@ -254,22 +279,32 @@ export const WorkflowRunsPanel = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const { sheet, show } = usePagePanelShown();
   const content = useRef<HTMLDivElement>(null);
   const label = t({ message: "Runs", context: "a workflow's runs" });
-  /**
-   * An answer is through: said, the page read again, and focus that went
-   * with the answered card goes on in the panel (the next card, or what
-   * leads to the runs).
-   */
-  const answered = async (said: string): Promise<void> => {
-    announce(said);
-    await router.invalidate();
-    if (focusFell()) {
-      content.current
-        ?.querySelector<HTMLElement>("a[href], button:not(:disabled)")
-        ?.focus({ preventScroll: true });
+  // The cards answered, gone at once: the outcome is said once, not read
+  // again on the card while the page is read again.
+  const [gone, setGone] = useState<readonly string[]>([]);
+  const waiting = decisions.filter(({ id }) => !gone.includes(id));
+  // The cards under one answered move up into its place: their answers
+  // wait a moment, so a second press never answers one unread.
+  const pause = useAnswersPause();
+  // Once the page is read again, focus that fell to the page (it went with
+  // the answered card) goes on in the panel.
+  const [landed, setLanded] = useState(0);
+  useEffect(() => {
+    if (landed > 0 && focusFell()) {
+      landIn(content.current);
     }
+  }, [landed]);
+  const answered = (id: string, said: string): void => {
+    setGone((before) => [...before, id]);
+    pause.hold();
+    announce(said);
+    void (async () => {
+      // `sync` waits for the read, so focus goes on in what it shows.
+      await router.invalidate({ sync: true });
+      setLanded((count) => count + 1);
+    })();
   };
   return (
     <PagePanel label={label}>
@@ -279,15 +314,16 @@ export const WorkflowRunsPanel = ({
         <SidePanelHeader title={label} />
         <SidePanelContent>
           <div ref={content} {...stylex.props(styles.content)}>
-            {decisions.length > 0 ? (
+            {waiting.length > 0 ? (
               <SidePanelSection card={false} title={t`Waiting for you`}>
-                {decisions.map((decision) => (
+                {waiting.map((decision) => (
                   <DecisionCard
                     decision={decision}
+                    held={pause.held}
                     key={decision.id}
                     level={4}
                     onAnswered={(said) => {
-                      void answered(said);
+                      answered(decision.id, said);
                     }}
                   />
                 ))}
@@ -297,13 +333,9 @@ export const WorkflowRunsPanel = ({
               action={
                 builder ? (
                   <Button
-                    onClick={() => {
-                      // Its sheet goes as Runs and tests opens.
-                      if (sheet) {
-                        show(false);
-                      }
-                      onAllRuns();
-                    }}
+                    // Runs and tests takes the page's place, and the panel,
+                    // its sheet too, goes with the page.
+                    onClick={onAllRuns}
                     size="sm"
                     variant="ghost"
                   >
@@ -314,7 +346,7 @@ export const WorkflowRunsPanel = ({
                   </Button>
                 ) : null
               }
-              title={label}
+              title={t`Recent runs`}
             >
               <Runs
                 names={names}

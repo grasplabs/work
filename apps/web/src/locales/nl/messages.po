@@ -14758,6 +14758,7 @@ msgid "Receipt"
 msgstr "Ontvangstbewijs"
 
 #: src/settings/event-sources.tsx
+#: src/workflows/runs-panel.tsx
 msgid "Recent runs"
 msgstr "Recente runs"
 

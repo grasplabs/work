@@ -42,8 +42,12 @@ import { RunsToggle, WorkflowRunsPanel } from "./runs-panel.tsx";
 // unasked where it hasn't (a phone, or beside the docked chat), and there
 // Runs opens them in a sheet. Runs says the panel shows only while it
 // does, however it went (the sheet closed, the card narrowed, All runs
-// opened). A wait answered in it, against core's decisions faked as core
-// answers them, is said to a screen reader, and focus goes on in it.
+// opened), and All runs leaves what the person chose for a wide card as it
+// was. A wait answered in it, against core's decisions faked as core
+// answers them, is said to a screen reader, its card goes at once, and
+// focus that went with it goes on in the panel once the page is read
+// again: to its heading when nothing in it is left to use, beside the
+// canvas as in the sheet, and nowhere when the person moved on meanwhile.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -91,6 +95,12 @@ let waiting: DecisionView[] = [];
 /** Whether the reader builds the workflow, who has All runs. */
 let builds = false;
 
+/** The workflow's runs the reader sees. */
+let listed: WorkflowResourceRun[] = [];
+
+/** What the page's read of core waits on, when a test holds it. */
+let reading: Promise<unknown> | undefined;
+
 /** The router the page is open in. */
 let opening: AnyRouter | undefined;
 
@@ -120,7 +130,7 @@ const WorkflowPage = ({
             search: { view: "runs" },
           });
         }}
-        runs={{ state: "ready", data: [ran] }}
+        runs={{ state: "ready", data: listed }}
         workflow="wf-invoices"
       />
     </>
@@ -198,7 +208,10 @@ const opened = async (
     validateSearch: (search: Record<string, unknown>) => ({
       view: typeof search.view === "string" ? search.view : undefined,
     }),
-    loader: () => ({ decisions: waiting }),
+    loader: async () => {
+      await reading;
+      return { decisions: waiting };
+    },
     component: OnItsPage,
   });
   const router = createRouter({
@@ -267,6 +280,62 @@ const said = (): string =>
     .map((region) => region.textContent.trim())
     .join(" ");
 
+/** Core's decisions, taking `answer` to the wait as core does: asked to confirm it, then recorded as `status` by Max. */
+const answering = (status: "approved" | "rejected") => {
+  const answered: DecisionView = {
+    ...wait,
+    status,
+    decided: { by: { userId: "max", name: "Max" }, at: wait.expiresAt },
+  };
+  return {
+    review: async (_id: string, given: { approved: boolean }) =>
+      await Promise.resolve({
+        state: "review",
+        decision: wait,
+        response: given,
+      }),
+    confirm: async () =>
+      await Promise.resolve({
+        confirmation: "confirmation-1",
+        expiresAt: wait.expiresAt,
+      }),
+    answer: async () => {
+      // Answered: core lists it no more.
+      waiting = [];
+      return await Promise.resolve(answered);
+    },
+  };
+};
+
+/** Lets the pauses that started run out: the confirm dialog's, and the one after an answer. */
+const paused = async (): Promise<void> => {
+  await act(async () => {
+    vi.runOnlyPendingTimers();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Gives `answer` to the wait on its card and confirms it, as the person does. */
+const answer = async (given: "Approve" | "Decline"): Promise<void> => {
+  await press(given);
+  // Confirm waits a moment as the dialog opens, so a click already on its
+  // way confirms nothing.
+  await paused();
+  await press("Confirm");
+};
+
+/** The element with focus: its name, and whether it is in the runs, and in their sheet. */
+const focused = () => {
+  const active = document.activeElement;
+  return {
+    tag: active?.tagName.toLowerCase(),
+    words: active?.textContent.trim(),
+    inRuns: active?.closest('aside[aria-label="Runs"]') !== null,
+    inSheet: active?.closest('[role="dialog"]') !== null,
+  };
+};
+
 /** The panel's card for the wait, while it shows: the innermost part that asks it. */
 const card = (): Element | null =>
   [...document.querySelectorAll('aside[aria-label="Runs"] section')].findLast(
@@ -278,6 +347,8 @@ describe("a workflow's runs beside its canvas", () => {
     vi.stubGlobal("ResizeObserver", Watching);
     waiting = [];
     builds = false;
+    listed = [ran];
+    reading = undefined;
   });
 
   afterEach(() => {
@@ -344,7 +415,7 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
-  it("close their sheet as a builder opens All runs, and say so back on the canvas, where one press opens them again", async () => {
+  it("go with their sheet as a builder opens All runs, and say so back on the canvas, where one press opens them again", async () => {
     builds = true;
     await opened(390);
     await press("Runs");
@@ -369,52 +440,34 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
+  it("stand beside the canvas again once the card is wide, after a builder opened All runs from their sheet", async () => {
+    builds = true;
+    await opened(390);
+    await press("Runs");
+    await press("All runs");
+    await act(async () => {
+      await opening?.navigate({
+        to: "/workflows/$workflow",
+        params: { workflow: "wf-invoices" },
+      });
+    });
+    await settled();
+    await resizedTo(1200);
+    expect(seen()).toStrictEqual({ where: "beside", expanded: "true" });
+  });
+
   it.each([
     ["Approve", "approved", "Approved by Max"],
     ["Decline", "rejected", "Declined by Max"],
   ] as const)(
     "take the answer %s to a wait: Runs counts it, the answer is said, the card goes and focus goes on to the runs",
-    async (answer, status, words) => {
+    async (given, status, words) => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       waiting = [wait];
-      const answered: DecisionView = {
-        ...wait,
-        status,
-        decided: { by: { userId: "max", name: "Max" }, at: wait.expiresAt },
-      };
-      await opened(1200, {
-        review: async (_id: string, given: { approved: boolean }) =>
-          await Promise.resolve({
-            state: "review",
-            decision: wait,
-            response: given,
-          }),
-        confirm: async () =>
-          await Promise.resolve({
-            confirmation: "confirmation-1",
-            expiresAt: wait.expiresAt,
-          }),
-        answer: async () => {
-          // Answered: core lists it no more.
-          waiting = [];
-          return await Promise.resolve(answered);
-        },
-      });
+      await opened(1200, answering(status));
       const counted = toggle().textContent;
-      await press(answer);
-      // Confirm waits a moment as the dialog opens, so a click already on
-      // its way confirms nothing.
-      await act(async () => {
-        vi.runOnlyPendingTimers();
-        await Promise.resolve();
-      });
-      await settled();
-      await press("Confirm");
-      await act(async () => {
-        vi.runOnlyPendingTimers();
-        await Promise.resolve();
-      });
-      await settled();
+      await answer(given);
+      await paused();
       expect({
         counted,
         now: toggle().textContent,
@@ -431,13 +484,60 @@ describe("a workflow's runs beside its canvas", () => {
     }
   );
 
+  it.each([
+    ["beside the canvas", 1200, false],
+    ["in their sheet", 390, true],
+  ] as const)(
+    "take a reader's last answer %s with no runs of theirs yet, and focus goes on to the panel's heading",
+    async (_where, width, sheet) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      waiting = [wait];
+      listed = [];
+      await opened(width, answering("approved"));
+      if (sheet) {
+        await press("Runs");
+      }
+      await answer("Approve");
+      await paused();
+      expect({ card: card(), focus: focused() }).toStrictEqual({
+        card: null,
+        focus: { tag: "h2", words: "Runs", inRuns: true, inSheet: sheet },
+      });
+    }
+  );
+
+  it("take the answer off its card at once, and leave focus where the person put it while the page is read again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    waiting = [wait];
+    await opened(1200, answering("approved"));
+    const { promise: read, resolve } = Promise.withResolvers<null>();
+    reading = read;
+    await answer("Approve");
+    const whileRead = card();
+    // The person goes on to the bar's Runs before the page is read again.
+    await act(async () => {
+      toggle().focus();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolve(null);
+      await Promise.resolve();
+    });
+    await paused();
+    expect({
+      whileRead,
+      card: card(),
+      focus: document.activeElement === toggle(),
+    }).toStrictEqual({ whileRead: null, card: null, focus: true });
+  });
+
   it("take a rejection once, however often it is pressed, and keep the wait with why when core refuses it", async () => {
     waiting = [wait];
     const reviews: boolean[] = [];
     const { promise: refusal, reject } = Promise.withResolvers<never>();
     await opened(1200, {
-      review: async (_id: string, answer: { approved: boolean }) => {
-        reviews.push(answer.approved);
+      review: async (_id: string, given: { approved: boolean }) => {
+        reviews.push(given.approved);
         return await refusal;
       },
       get: async () => await Promise.resolve(wait),
