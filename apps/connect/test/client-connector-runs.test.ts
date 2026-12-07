@@ -1015,6 +1015,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       id,
       code: withoutCache(id),
       compiler: "test",
+      ...builtFrom,
     });
     await approve(admin, id, second);
     const afterSecond = await chosenOn(connection.id);
@@ -1048,6 +1049,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       id,
       code: withoutCache(id),
       compiler: "test",
+      ...builtFrom,
     });
     const revision = await revisionOf(id);
     // Approved once the choice has read the first version's tools.
@@ -1080,7 +1082,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refuses an approved version whose kept manifest can't be read, sending nothing, and audits why", async () => {
+  it("refuses an approved version whose kept manifest can't be read, sending nothing, listing it nowhere, showing its manifest as unknown, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
     const { connection } = await connectTo(id);
@@ -1090,11 +1092,18 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         "UPDATE connector_versions SET manifest = ? WHERE id = ?"
       ).bind("{", version)
     );
+    const listed = await outcome(list(connection));
+    const { versions } = await hosted.clientConnectorVersions({
+      person: someone("admin"),
+      id,
+    });
 
     expect({
-      listed: await outcome(list(connection)),
+      listed,
       sent: api.sent,
       audited: await callsAudited(connection),
+      catalogued: await catalogued(id),
+      shown: versions.map(({ manifest }) => manifest),
     }).toStrictEqual({
       listed: "connect.server_unavailable",
       sent: [],
@@ -1107,6 +1116,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
           versionRefused: "manifest_refused",
         },
       ],
+      catalogued: false,
+      shown: [null],
     });
   });
 
