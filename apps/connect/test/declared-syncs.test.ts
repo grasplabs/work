@@ -473,15 +473,10 @@ describe("a vendor's answer that something is gone", () => {
     });
   });
 
-  it("lets a sync start over when its checkpoint's token is gone, and fail the page on any other failure", async () => {
+  it("lets a sync start over when its checkpoint's token is gone, fail the page on any other failure, and fail it as gone where it doesn't catch that", async () => {
     const id = await crmConnected();
-    const feed = {
-      id,
-      connector: "sample-deals",
-      sync: "pipeline.feed",
-      place: "7",
-    };
-    const answerTo = async (checkpoint: string) => {
+    const answerTo = async (sync: string, checkpoint: string) => {
+      const feed = { id, connector: "sample-deals", sync, place: "7" };
       try {
         const { cursor } = syncPollResultSchemaOf({
           mode: "changes",
@@ -496,13 +491,17 @@ describe("a vendor's answer that something is gone", () => {
       }
     };
     expect({
-      known: await answerTo("first"),
-      forgotten: await answerTo("forgotten"),
-      broken: await answerTo("broken"),
+      known: await answerTo("pipeline.feed", "first"),
+      forgotten: await answerTo("pipeline.feed", "forgotten"),
+      broken: await answerTo("pipeline.feed", "broken"),
+      // A sync that doesn't take the app's 410 for a restart: the page
+      // fails as gone, never a restart the sync didn't ask for.
+      uncaught: await answerTo("pipeline.history", "forgotten"),
     }).toStrictEqual({
       known: "after-first",
       forgotten: { code: -32_603, data: { code: "restart" } },
       broken: { code: -32_603, data: { code: "failed" } },
+      uncaught: { code: -32_603, data: { code: "gone" } },
     });
   });
 });

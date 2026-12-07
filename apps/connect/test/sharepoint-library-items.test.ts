@@ -852,7 +852,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("starts a new listing from a delta token Graph no longer knows, and waits out a rate limit from the same checkpoint", async () => {
+  it("starts a new listing from a delta token Graph no longer knows, whatever its 410 names or without a body, and waits out a rate limit from the same checkpoint", async () => {
     const { connectionId } = await sharedConnection();
     const kept = fresh();
     await readOn(connectionId, salesDocs.id, kept);
@@ -871,7 +871,8 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
 
     // Each way Graph says it no longer knows a token: a 410 with the
     // error page's code (`resyncRequired`, its detailed code inside), with
-    // each of the detailed codes or the delta page's own, and a 404.
+    // each of the detailed codes or the delta page's own, with a code no
+    // page of Microsoft's names, or with no body at all; and a 404.
     const goneAnswers = {
       resyncRequired: {
         status: 410,
@@ -896,6 +897,8 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
         status: 410,
         error: { code: "resyncChangesUploadDifferences" },
       },
+      undocumented: { status: 410, error: { code: "deltaTokenExpired" } },
+      bare: { status: 410 },
       notFound: { status: 404, error: { code: "itemNotFound" } },
     };
     const expired: Record<string, unknown> = {};

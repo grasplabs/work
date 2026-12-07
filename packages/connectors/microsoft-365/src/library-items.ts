@@ -134,22 +134,6 @@ const contentOverheadBytes = 1024;
 /** The content type of a file Graph names none for. */
 const unknownType = "application/octet-stream";
 
-/**
- * Graph's codes for a delta token it no longer knows (410 Gone): the
- * delta page's two, and the error page's (`resyncRequired`, its code for
- * that, and two detailed ones,
- * https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors).
- * The SDK's API passes on an error's code, not its status, so a 410 that
- * names none of them fails the page rather than starting a new listing.
- */
-const resyncCodes: ReadonlySet<string> = new Set([
-  "resyncRequired",
-  "resyncApplyDifferences",
-  "resyncUploadDifferences",
-  "resyncChangesApplyDifferences",
-  "resyncChangesUploadDifferences",
-]);
-
 const Library = v.object({
   id: v.string(),
   driveType: v.string().nullable().optional(),
@@ -365,11 +349,14 @@ const feedPage = async (
       returns: DeltaPage,
     });
   } catch (error) {
-    const reason = error instanceof ToolError ? error.reason : undefined;
-    if (
-      (reason !== undefined && resyncCodes.has(reason)) ||
-      (codeOf(error) === "not_found" && token !== null)
-    ) {
+    // Graph answers a delta token it no longer knows with a 410 Gone, the
+    // SDK's `gone`, whatever code it names: the delta page documents
+    // `resyncChangesApplyDifferences` and `resyncChangesUploadDifferences`
+    // on it; the errors page names `resyncRequired`,
+    // `resyncApplyDifferences` and `resyncUploadDifferences` with no
+    // status, and none of them on another. A 404 to a token says the same.
+    const code = codeOf(error);
+    if (code === "gone" || (code === "not_found" && token !== null)) {
       throw restart("Graph no longer knows the library's delta token");
     }
     throw error;
