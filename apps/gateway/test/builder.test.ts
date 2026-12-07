@@ -3,12 +3,16 @@ import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Builder } from "../src/builder.ts";
+import { rateLimiter } from "./rate-limiter.ts";
 
 // The gateway's package builder (src/builder.ts), from outside its
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
 // 1. Something but a build or types request, or a caller the deployer
-//    didn't bind (no organization), reaches the builder's container.
+//    didn't bind (no organization), reaches the builder's container; or
+//    asking which builder runs starts one.
+// 1a. One organization's builds, by abuse or a bug, start containers
+//    without end, or hold back another organization's.
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
@@ -42,14 +46,6 @@ const keyOf = (name: string, version: string, integrity: string): string =>
     ),
     (byte) => byte.toString(16).padStart(2, "0")
   ).join("")}`;
-
-/** The package builder's bucket, which staging binds (vite.config.ts binds it in tests). */
-const packages = (): R2Bucket => {
-  if (env.PACKAGES === undefined) {
-    throw new Error("No PACKAGES bucket in the tests");
-  }
-  return env.PACKAGES;
-};
 
 const store = async (path: string, init: RequestInit = {}) =>
   await exports.PackageStore.fetch(`http://packages.internal${path}`, init);
@@ -108,17 +104,51 @@ const standIn = (build: () => Promise<Response>) => {
   };
 };
 
+/**
+ * The entrypoint as a core's binding naming `organization` reaches it,
+ * held to `limiter`, its builder objects answering at once, the
+ * organization of each request they take listed in `reached`.
+ */
+const builderFor = (
+  organization: string,
+  limiter: ReturnType<typeof rateLimiter>,
+  reached: string[]
+): Builder => {
+  const answering = new Proxy(env.BUILDERS, {
+    get: (target, key): unknown => {
+      if (key === "get") {
+        return () => ({
+          fetch: async (request: Request) => {
+            reached.push(request.headers.get("x-grasp-organization") ?? "");
+            return await Promise.resolve(new Response("built"));
+          },
+        });
+      }
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const ctx = createExecutionContext();
+  Object.defineProperty(ctx, "props", { value: { organization } });
+  return new Builder(ctx, {
+    BUILDERS: answering,
+    BUILD_LIMIT: limiter,
+    BUILDER_VERSION: "the builder's version",
+    DURABLE_OBJECT_JURISDICTION: "none",
+  });
+};
+
+/** One build request, as core sends it. */
+const buildRequest = (): Request =>
+  new Request("http://builder/build", { method: "POST", body: "{}" });
+
 /** `container` as builder object `name`'s, asked one build: its answer's status, body as `read` reads it, and log header. */
 const askedWith = async (
   name: string,
   container: object,
   read = async (answer: Response): Promise<string> => await answer.text()
 ) => {
-  const builders = env.BUILDERS;
-  if (builders === undefined) {
-    throw new Error("No BUILDERS namespace in the tests");
-  }
-  const stub = builders.get(builders.idFromName(name));
+  const stub = env.BUILDERS.get(env.BUILDERS.idFromName(name));
   return await runInDurableObject(stub, async (instance, state) => {
     Object.defineProperty(state, "container", { value: container });
     const answer = await instance.fetch(
@@ -178,15 +208,62 @@ describe("the gateway's package builder", () => {
       }).toStrictEqual({ unbound: 403, large: 413, bound: 503 });
     });
 
+    it("answers which builder it runs without starting one", async () => {
+      const reached: string[] = [];
+      const answer = await builderFor("acme", rateLimiter(20), reached).fetch(
+        new Request("http://builder/version")
+      );
+
+      expect({
+        status: answer.status,
+        body: await answer.json(),
+        reached,
+      }).toStrictEqual({
+        status: 200,
+        body: { version: "the builder's version" },
+        reached: [],
+      });
+    });
+
+    it("holds an organization to twenty builds a minute, refusing the next as unavailable, and no other organization", async () => {
+      // Cloudflare's limit, twenty a minute as wrangler.jsonc sets it.
+      const limiter = rateLimiter(20);
+      const reached: string[] = [];
+      const acme = builderFor("acme", limiter, reached);
+      const twenty = await Promise.all(
+        Array.from({ length: 20 }, async () => {
+          const { status } = await acme.fetch(buildRequest());
+          return status;
+        })
+      );
+      const next = await acme.fetch(buildRequest());
+      const other = await builderFor("globex", limiter, reached).fetch(
+        buildRequest()
+      );
+      limiter.nextWindow();
+      const nextMinute = await acme.fetch(buildRequest());
+
+      expect({
+        twenty,
+        next: { status: next.status, body: await next.text() },
+        other: other.status,
+        nextMinute: nextMinute.status,
+        reached: reached.filter((organization) => organization === "acme")
+          .length,
+      }).toStrictEqual({
+        twenty: Array.from({ length: 20 }, () => 200),
+        next: { status: 429, body: JSON.stringify({ unavailable: true }) },
+        other: 200,
+        nextMinute: 200,
+        reached: 21,
+      });
+    });
+
     it("answers a builder object that fails (reset under its request) as unavailable", async () => {
       const ctx = createExecutionContext();
       Object.defineProperty(ctx, "props", { value: { organization: "acme" } });
-      const builders = env.BUILDERS;
-      if (builders === undefined) {
-        throw new Error("No BUILDERS namespace in the tests");
-      }
       // The tests' namespace, its objects' fetch failing as a reset one's does.
-      const failing = new Proxy(builders, {
+      const failing = new Proxy(env.BUILDERS, {
         get: (target, key): unknown =>
           key === "get"
             ? () => ({
@@ -199,6 +276,8 @@ describe("the gateway's package builder", () => {
       });
       const entry = new Builder(ctx, {
         BUILDERS: failing,
+        BUILD_LIMIT: rateLimiter(20),
+        BUILDER_VERSION: "the builder's version",
         DURABLE_OBJECT_JURISDICTION: "none",
       });
       const answer = await entry.fetch(
@@ -213,7 +292,7 @@ describe("the gateway's package builder", () => {
   describe("its package store", () => {
     it("serves a kept tarball by the integrity the build names", async () => {
       const { bytes, integrity } = await tarball("left-pad 1.3.0");
-      await packages().put(keyOf("left-pad", "1.3.0", integrity), bytes);
+      await env.PACKAGES.put(keyOf("left-pad", "1.3.0", integrity), bytes);
       const served = await store("/left-pad/-/left-pad-1.3.0.tgz", {
         headers: { "x-integrity": integrity },
       });
@@ -248,11 +327,11 @@ describe("the gateway's package builder", () => {
       // the integrity before it unpacks, to refuse; the bucket keeps none.
       const wrong = await store(path, { headers });
       await expect(wrong.text()).resolves.toBe("not what was asked for!");
-      await expect(packages().get(key)).resolves.toBeNull();
+      await expect(env.PACKAGES.get(key)).resolves.toBeNull();
       const served = await store(path, { headers });
       await expect(served.text()).resolves.toBe("@scope/name 2.0.0");
       await vi.waitFor(async () => {
-        const kept = await packages().get(key);
+        const kept = await env.PACKAGES.get(key);
         await expect(kept?.text()).resolves.toBe("@scope/name 2.0.0");
       });
       expect(
@@ -312,7 +391,7 @@ describe("the gateway's package builder", () => {
       }
       const key = keyOf("arriving", "1.0.0", integrity);
       await vi.waitFor(async () => {
-        await expect(packages().head(key)).resolves.not.toBeNull();
+        await expect(env.PACKAGES.head(key)).resolves.not.toBeNull();
       });
 
       // Its length stated where the builder reads it, as the runtime
@@ -362,7 +441,7 @@ describe("the gateway's package builder", () => {
       });
 
       await expect(
-        packages().head(keyOf("stopped", "1.0.0", integrity))
+        env.PACKAGES.head(keyOf("stopped", "1.0.0", integrity))
       ).resolves.toBeNull();
     });
 
@@ -402,7 +481,7 @@ describe("the gateway's package builder", () => {
             })
           )
       );
-      vi.spyOn(packages(), "put").mockRejectedValue(
+      vi.spyOn(env.PACKAGES, "put").mockRejectedValue(
         new Error("We encountered an internal error. Please try again.")
       );
       const served = await store("/failing/-/failing-1.0.0.tgz", {
@@ -430,13 +509,13 @@ describe("the gateway's package builder", () => {
         "The registry sent 65536 of 131072 bytes."
       );
       await expect(
-        packages().head(keyOf("short", "1.0.0", integrity))
+        env.PACKAGES.head(keyOf("short", "1.0.0", integrity))
       ).resolves.toBeNull();
     });
 
     it("never serves a tarball kept for another package under the same integrity", async () => {
       const { bytes, integrity } = await tarball("kept for another");
-      await packages().put(keyOf("other", "1.0.0", integrity), bytes);
+      await env.PACKAGES.put(keyOf("other", "1.0.0", integrity), bytes);
       vi.spyOn(globalThis, "fetch").mockImplementation(
         async () => await Promise.resolve(new Response(null, { status: 404 }))
       );

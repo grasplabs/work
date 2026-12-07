@@ -63,7 +63,7 @@ permissions:
   contents: read
 
 jobs:
-  # The deployer and the admin built for the stage, and staging's package
+  # The deployer and the admin built for the stage, and the package
   # builder's image context (.github/actions/platform-build), with the
   # workspace's whole toolchain, Vite and Rolldown among it, in a job that
   # holds no secret and can't ask GitHub for an OIDC token: what that
@@ -168,7 +168,7 @@ jobs:
           path: ${{ runner.temp }}/platform
           skip-decompress: true
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        run: node scripts/platform-artifact.ts "$STAGE" "$RUNNER_TEMP/platform/platform-$STAGE.tar"
+        run: node scripts/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$STAGE.tar"
       # The stage's Cloudflare API token, from its 1Password Environment:
       # OP_SERVICE_ACCOUNT_TOKEN, the environment's secret, is the only value
       # kept in GitHub. With it, who the deployer's alert mail is from and
@@ -248,11 +248,9 @@ jobs:
         run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
       # The package builder's tarball bucket (apps/gateway/src/builder.ts),
       # in the EU: a bucket's jurisdiction is set only when it is created,
-      # so create it before the gateway's first deploy binds it. Staging's
-      # alone until core builds through the builder there: production's
-      # gateway declares no builder yet (apps/gateway/wrangler.jsonc).
+      # so create it before the gateway's first deploy binds it.
       - name: Create the package builder's bucket in the EU
-        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/admin
         run: |
           set -euo pipefail
@@ -270,10 +268,16 @@ jobs:
       # builds the package builder's image with Docker from the context the
       # build wrote (packages/builder/image.ts), pushes it to the account's
       # registry and pins it by digest; an unchanged builder makes the same
-      # layers.
+      # layers. With it, the builder's version, which the gateway answers
+      # (`BUILDER_VERSION`, src/builder.ts): the hash of what the image is
+      # built from, its Dockerfile and context, each file by its path, so
+      # it changes only when the builder does.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
-        run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
+        run: |
+          set -euo pipefail
+          version=$(cd ../../packages/builder && find Dockerfile image -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          node ../../scripts/wrangler-deploy.ts --stage "$STAGE" --var "BUILDER_VERSION:$version"
       # Each database's migrations, applied right before the deploy that
       # ships their code, so the Worker still running serves on the new
       # schema as briefly as can be: a request it serves meanwhile may fail
@@ -350,14 +354,13 @@ jobs:
       # the release back while no core builds through it yet (core's
       # cutover makes it part of the deploy): a failure shows as a failed
       # step and an error on the run's summary, not as a failed job, so
-      # CI's publish-release doesn't wait on it beyond its few seconds.
-      # Staging's alone, where the builder is. It needs the deploy's token:
-      # a Wrangler remote binding uploads a preview Worker of its own, which
-      # only Workers Scripts Edit allows, the same permission that deploys
-      # any Worker.
+      # CI's publish-release doesn't wait on it beyond its few seconds. It
+      # needs the deploy's token: a Wrangler remote binding uploads a
+      # preview Worker of its own, which only Workers Scripts Edit allows,
+      # the same permission that deploys any Worker.
       - id: smoke
         name: Smoke-test the deployed package builder
-        if: ${{ !inputs.secrets-only && inputs.stage == 'staging' && steps.head.outputs.current == 'true' }}
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         continue-on-error: true
         timeout-minutes: 5
         run: node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json

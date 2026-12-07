@@ -14,6 +14,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 
 import { builderServer } from "./server.ts";
 import { builderLimits } from "./settings.ts";
@@ -49,13 +50,15 @@ const handle = builderServer({
   limits: builderLimits,
 });
 
+/** The handler's answer to `incoming`, passed on as it streams: never held whole here. */
 const answer = async (
   incoming: IncomingMessage,
   outgoing: ServerResponse,
   body: Buffer
 ): Promise<void> => {
+  let response: Response;
   try {
-    const response = await handle(
+    response = await handle(
       new Request(`http://builder${incoming.url ?? "/"}`, {
         method: incoming.method,
         headers: Object.entries(incoming.headers).flatMap(([name, value]) =>
@@ -67,14 +70,23 @@ const answer = async (
             : new Uint8Array(body),
       })
     );
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    outgoing.writeHead(
-      response.status,
-      Object.fromEntries(response.headers.entries())
-    );
-    outgoing.end(bytes);
   } catch {
     outgoing.writeHead(500).end();
+    return;
+  }
+  outgoing.writeHead(
+    response.status,
+    Object.fromEntries(response.headers.entries())
+  );
+  if (response.body === null) {
+    outgoing.end();
+    return;
+  }
+  try {
+    await pipeline(response.body, outgoing);
+  } catch {
+    // The reader went, or the answer failed part-way: the connection is
+    // cut, so the reader never takes a part of it for the whole.
   }
 };
 

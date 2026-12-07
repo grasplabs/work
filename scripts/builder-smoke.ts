@@ -27,6 +27,7 @@ import path from "node:path";
 
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { platformWorkerName, stageNamed } from "@grasp-os/shared/names";
+import { packageBuilderContract } from "@grasp-os/shared/packages";
 import { getPlatformProxy } from "wrangler";
 
 /** The value after argument `name`, if given. */
@@ -85,6 +86,7 @@ const locked = await Promise.all(
 const packages = Object.fromEntries(locked);
 const direct = Object.fromEntries(versions);
 const body = JSON.stringify({
+  contract: packageBuilderContract,
   lock: {
     lockfileVersion: 2,
     registry: npmRegistryOrigin,

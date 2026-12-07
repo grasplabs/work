@@ -18,6 +18,7 @@ import {
   needsNode,
   npmTarballPath,
   packageBuildAnswerSchema,
+  packageBuilderContract,
   packageFileName,
   tooLargeSentence,
 } from "@grasp-os/shared/packages";
@@ -233,12 +234,12 @@ const builder = (
 const ask = async (
   handle: ReturnType<typeof builder>,
   pathname: string,
-  body: unknown
+  body: object
 ): Promise<Response> =>
   await handle(
     new Request(`http://builder${pathname}`, {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify({ contract: packageBuilderContract, ...body }),
     })
   );
 
@@ -1380,16 +1381,31 @@ describe("the package builder", () => {
       });
     });
 
-    it("answers only its build, types and health requests", async () => {
+    it("answers only its build, types and health requests, in its own contract", async () => {
       const handle = builder();
       const health = await askToRead(handle, "/health");
       const read = await askToRead(handle, "/build");
       const elsewhere = await ask(handle, "/anything", {});
       const unlocked = await ask(handle, "/build", { lock: {} });
+      const app = refusalApp({ "index.js": "export const value = 1;" });
+      const lock = await lockOf(app);
+      const answers = await Promise.all(
+        [packageBuilderContract, packageBuilderContract + 1].map(
+          async (contract) =>
+            await ask(handle, "/build", {
+              contract,
+              lock,
+              target: "browser",
+              imports: app.imports,
+            })
+        )
+      );
 
       expect(
-        [health, read, elsewhere, unlocked].map(({ status }) => status)
-      ).toStrictEqual([200, 404, 404, 400]);
+        [health, read, elsewhere, unlocked, ...answers].map(
+          ({ status }) => status
+        )
+      ).toStrictEqual([200, 404, 404, 400, 200, 400]);
     });
 
     it("leaves out a package whose declarations are more than a check is handed, reading only what it gives, and gives the others", async () => {

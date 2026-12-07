@@ -8,8 +8,8 @@
  * - every entry is listed and the archive refused, naming each, when one is
  *   anything but a file or a directory (a symbolic or hard link, a device),
  *   has an absolute path or a `..`, or lies outside what the build writes
- *   for the stage (`allowed`): never a script, a tool or a config the
- *   deploy runs or reads;
+ *   (`allowed`): never a script, a tool or a config the deploy runs or
+ *   reads;
  * - it is extracted into a new empty directory, never into the checkout,
  *   and that directory is checked again: files and directories alone, each
  *   allowed;
@@ -21,8 +21,8 @@
  * Worker's config is the deploy's own (scripts/cf-deploy.ts), from the
  * checkout's wrangler.jsonc.
  *
- * `node scripts/platform-artifact.ts <stage> <archive>`, from the
- * repository's root.
+ * `node scripts/platform-artifact.ts <archive>`, from the repository's
+ * root.
  */
 import {
   closeSync,
@@ -39,8 +39,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { stageNamed } from "@grasp-os/shared/names";
-import type { Stage } from "@grasp-os/shared/names";
 import { extract, list } from "tar";
 
 /** Each Worker's build output (Build Output Specification v1). */
@@ -48,40 +46,32 @@ const workerOutputs = [
   "apps/deployer/.cloudflare/output",
   "apps/admin/.cloudflare/output",
 ];
-/** The package builder's image context and its code's smoke answer: staging's alone. */
-const builderOutputs = [
-  "packages/builder/image",
-  "packages/builder/smoke-answer.json",
-];
+/** The package builder's image context and its code's smoke answer. */
+const builderImage = "packages/builder/image";
+const builderAnswer = "packages/builder/smoke-answer.json";
 
-/** What the build writes for `stage`, each copied into the checkout whole. */
-export const platformOutputs = (stage: Stage): string[] => [
-  ...workerOutputs,
-  ...(stage === "staging" ? builderOutputs : []),
-];
+/** What the build writes, each copied into the checkout whole. */
+const platformOutputs = [...workerOutputs, builderImage, builderAnswer];
 
 type Kind = "file" | "directory" | "other";
 
 /**
  * Whether `entry`, a path relative to the repository's root without a
- * trailing slash, of `kind`, is what the build writes for `stage`: within
- * a Worker's output, its one Worker's code and static files, its config
- * and the output's, as files, and the directories that hold them; nothing
- * else (no other Worker, no container).
+ * trailing slash, of `kind`, is what the build writes: within a Worker's
+ * output, its one Worker's code and static files, its config and the
+ * output's, as files; the builder's image context and its smoke answer;
+ * and the directories that hold them. Nothing else (no other Worker, no
+ * container).
  */
-const allowed = (entry: string, kind: Kind, stage: Stage): boolean => {
-  const files: string[] = [];
+const allowed = (entry: string, kind: Kind): boolean => {
+  const files: string[] = [builderAnswer];
   const directories: string[] = [];
-  const trees: string[] = [];
+  const trees: string[] = [builderImage];
   for (const output of workerOutputs) {
     const worker = `${output}/v1/workers/default`;
     files.push(`${output}/v1/config.json`, `${worker}/worker.config.json`);
     directories.push(output, `${output}/v1`, `${output}/v1/workers`, worker);
     trees.push(`${worker}/bundle`, `${worker}/assets`);
-  }
-  if (stage === "staging") {
-    files.push("packages/builder/smoke-answer.json");
-    trees.push("packages/builder/image");
   }
   // The directories that hold the outputs, which extracting them makes.
   directories.push(
@@ -110,12 +100,11 @@ const maxEntries = 20_000;
 
 /**
  * What's wrong with an entry at `raw` of `kind`, with `mode` and any
- * `linkpath`, for `stage`, or undefined when it is allowed.
+ * `linkpath`, or undefined when it is allowed.
  */
 const problemWith = (
   raw: string,
   kind: Kind,
-  stage: Stage,
   mode = 0,
   linkpath?: string
 ): string | undefined => {
@@ -137,9 +126,7 @@ const problemWith = (
   ) {
     return `${raw}: not a plain relative path`;
   }
-  return allowed(entry, kind, stage)
-    ? undefined
-    : `${raw}: not what the build writes`;
+  return allowed(entry, kind) ? undefined : `${raw}: not what the build writes`;
 };
 
 /** A tar entry's kind, by node-tar's type. */
@@ -191,12 +178,11 @@ const refuse = (archive: string, problems: (string | undefined)[]): void => {
 };
 
 /**
- * Takes the build's `archive` for `stage` into the checkout at `root`, or
+ * Takes the build's `archive` into the checkout at `root`, or
  * stops naming everything wrong with it, having changed nothing there.
  */
 export const unpackPlatform = async (
   archive: string,
-  stage: Stage,
   root: string
 ): Promise<void> => {
   // A plain tar, as the build writes it: the reader would decompress gzip
@@ -246,13 +232,7 @@ export const unpackPlatform = async (
   refuse(
     archive,
     entries.map((entry) =>
-      problemWith(
-        entry.path,
-        kindOf(entry.type),
-        stage,
-        entry.mode,
-        entry.linkpath
-      )
+      problemWith(entry.path, kindOf(entry.type), entry.mode, entry.linkpath)
     )
   );
   const work = mkdtempSync(
@@ -262,20 +242,17 @@ export const unpackPlatform = async (
     await extract({ file: archive, cwd: work, strict: true });
     refuse(
       archive,
-      onDisk(work).map(([entry, kind, mode]) =>
-        problemWith(entry, kind, stage, mode)
-      )
+      onDisk(work).map(([entry, kind, mode]) => problemWith(entry, kind, mode))
     );
-    const outputs = platformOutputs(stage);
     refuse(
       archive,
-      outputs.map((output) =>
+      platformOutputs.map((output) =>
         onDisk(work).some(([entry]) => entry === output)
           ? undefined
           : `${output}: missing`
       )
     );
-    for (const output of outputs) {
+    for (const output of platformOutputs) {
       const target = path.join(root, output);
       rmSync(target, { recursive: true, force: true });
       mkdirSync(path.dirname(target), { recursive: true });
@@ -292,12 +269,9 @@ export const unpackPlatform = async (
 };
 
 if (import.meta.main) {
-  const [stageName, archive] = process.argv.slice(2);
-  const stage = stageNamed(stageName);
-  if (stage === undefined || archive === undefined) {
-    throw new Error(
-      "Usage: node scripts/platform-artifact.ts <staging|production> <archive>"
-    );
+  const [archive] = process.argv.slice(2);
+  if (archive === undefined) {
+    throw new Error("Usage: node scripts/platform-artifact.ts <archive>");
   }
-  await unpackPlatform(archive, stage, process.cwd());
+  await unpackPlatform(archive, process.cwd());
 }
