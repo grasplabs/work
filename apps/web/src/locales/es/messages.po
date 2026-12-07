@@ -7103,8 +7103,8 @@ msgid "Enter the client for {app} again"
 msgstr "Volver a introducir el cliente de {app}"
 
 #: src/connections/connect-dialog.tsx
-msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again."
-msgstr "Introduce el ID de cliente y el secreto de la aplicación que tu empresa registró en {app}. Todos los que hayan iniciado sesión en {app} con el cliente actual tendrán que volver a iniciar sesión."
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+msgstr "Introduce el ID de cliente y el secreto de la aplicación que tu empresa registró en {app}. Todos los que hayan iniciado sesión en {app} con el cliente actual tendrán que volver a iniciar sesión. El acceso concedido a través de la aplicación anterior sigue siendo válido en {app} hasta que esa aplicación o su secreto se desactiven allí."
 
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."

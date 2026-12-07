@@ -7103,8 +7103,8 @@ msgid "Enter the client for {app} again"
 msgstr "Enter the client for {app} again"
 
 #: src/connections/connect-dialog.tsx
-msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again."
-msgstr "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again."
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+msgstr "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
 
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."

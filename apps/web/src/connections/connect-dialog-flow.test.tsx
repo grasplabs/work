@@ -338,7 +338,10 @@ describe("connecting a connector whose server takes a key", () => {
   });
 });
 
-const canva = (companyClient?: "needed" | "entered"): Integration => {
+const canva = (
+  companyClient?: "needed" | "entered",
+  connections: ListedConnection[] = []
+): Integration => {
   const [made] = integrationsOf(
     [
       {
@@ -346,12 +349,27 @@ const canva = (companyClient?: "needed" | "entered"): Integration => {
         ...(companyClient === undefined ? {} : { companyClient }),
       },
     ],
-    []
+    connections
   );
   if (made === undefined) {
     throw new Error("No integration");
   }
   return made;
+};
+
+/** Ada's own connection to Canva, whose access ran out as a release moved its server. */
+const adasCanva: ListedConnection = {
+  id: "canva-1",
+  source: "connector",
+  provider: "canva",
+  name: "Canva",
+  scope: "personal",
+  status: "needs_reauth",
+  ownerUserId: "u1",
+  connectedBy: "u1",
+  connectedByName: "Ada",
+  accountName: "ada@example.com",
+  createdAt: "2026-10-01T00:00:00.000Z",
 };
 
 /** Types the client's ID and secret, as pasted with the spaces around them. */
@@ -427,7 +445,7 @@ describe("connecting a built-in that signs in with the company's own client", ()
       before,
       title: said.includes("Enter the client for Canva again"),
       warned: said.includes(
-        "Everyone signed in to Canva through the client it has now then has to sign in again."
+        "Everyone signed in to Canva through the client it has now then has to sign in again. Access given through the previous app stays valid at Canva until that app or its secret is turned off there."
       ),
       asked,
     }).toStrictEqual({
@@ -466,6 +484,37 @@ describe("connecting a built-in that signs in with the company's own client", ()
     }).toStrictEqual({
       said: "An admin connects this for everyone.",
       offered: undefined,
+    });
+  });
+
+  it("is signed in to again by an admin alone while it waits for the company's client, whose fields the dialog explains", async () => {
+    const member: Identity = { ...admin, role: "user" };
+    const waiting = canva("needed", [adasCanva]);
+    await opened(waiting, {}, member, "row");
+    const offeredMember = button("Sign in again") !== undefined;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    const { asked, start } = starts();
+    await opened(waiting, { start }, admin, "row");
+    await press(button("Sign in again"));
+    const explained = document.body.textContent.includes(
+      "Canva signs in through an app your company registers with Canva."
+    );
+    await typeClient();
+    await press(button("Sign in to Canva"));
+    expect({ offeredMember, explained, asked }).toStrictEqual({
+      offeredMember: false,
+      explained: true,
+      asked: [
+        {
+          provider: "canva",
+          scope: "personal",
+          returnTo: "/connectors/connector:canva?again=1",
+          client: { id: "acme-grasp", secret: "acme-grasp-secret" },
+        },
+      ],
     });
   });
 
