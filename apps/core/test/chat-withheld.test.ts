@@ -12,6 +12,7 @@ import {
   brainVersionRead,
 } from "../src/history-access.ts";
 import {
+  activeTurnIn,
   askIn,
   chatObjectOf,
   chatOf,
@@ -22,7 +23,6 @@ import {
   pausedReply,
   says,
   setObjectEnv,
-  turnEnded,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { failingDb, requestGranted } from "./apps.ts";
@@ -396,22 +396,45 @@ describe("a result a chat can no longer read", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
+    // The turn parked on the decision: its run goes on once it is made.
+    const waited = await activeTurnIn(object);
     const from = provider.requests.length;
     await declinedByPerson(
       person.userId,
       step.calls.map(({ id }) => id)
     );
-    await turnEnded(asked);
+    // Its record, once it ended: what the next question's turn is told
+    // apart from (`askIn`), kept in the background after it settled.
+    const stopped = await vi.waitFor(
+      async () => {
+        const record = await env.DB.prepare(
+          "SELECT code FROM chat_turns WHERE id = ?"
+        )
+          .bind(waited ?? "")
+          .first<{ code: string | null }>();
+        expect(record).not.toBeNull();
+        return record?.code;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     await ask("And now?");
     // Whatever the turn the decision woke still asked, and the next.
     const sent = sentFrom(provider, from);
     const mailed = await mail.did();
     expect({
+      // It read the note of the decline, under the read: its guard stopped
+      // it before it sent anything (chat-agent.ts `requestRefusal`).
+      stopped,
       canary: sent.some((body) => body.includes(canary)),
       asked: sent.at(-1)?.includes("And now?"),
       sent: mailed.calls,
-    }).toStrictEqual({ canary: false, asked: true, sent: 0 });
+    }).toStrictEqual({
+      stopped: "history_revoked",
+      canary: false,
+      asked: true,
+      sent: 0,
+    });
   });
 });
 

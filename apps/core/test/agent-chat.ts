@@ -530,16 +530,21 @@ interface AskedChat {
 }
 
 /**
- * The last words of chat `chat`'s agent once its Workspace no longer shows
- * its turn running (`running:<chat>`, as the chat's own object tells it,
- * workspace.ts `chatChanged`): what a turn that went on after its step
- * waited ended in, with nobody's call waiting on it.
+ * The last words of chat `chat`'s agent once its own object holds no turn
+ * (`AgentConversation.activeTurn`), and its Workspace no longer shows one
+ * running (`running:<chat>`, as the chat's object tells it, workspace.ts
+ * `chatChanged`): what a turn that went on after its step waited ended in,
+ * with nobody's call waiting on it. The object first, as a run parked on
+ * its person's decision shows as not running while its turn still goes on.
  */
 export const turnEnded = async (chat: AskedChat): Promise<string> => {
   // A stub of its own each time: one to an object that restarted stays
   // broken.
   await vi.waitFor(
     async () => {
+      await expect(
+        activeTurnIn(chatObjectOf(chat.stub, chat.chat.id))
+      ).resolves.toBeUndefined();
       const running = await runInDurableObject(
         workspace(env, chat.id),
         (_instance, state) => state.storage.kv.get(`running:${chat.chat.id}`)
