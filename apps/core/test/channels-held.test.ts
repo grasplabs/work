@@ -32,9 +32,11 @@ import {
   messageFrom,
   post,
   reached,
+  refusedIn,
   retriedUntil,
   teamsConversationOf,
   teamsHeldTillRestart,
+  throttles,
   watched,
 } from "./teams-door.ts";
 import type { TeamsPerson } from "./teams-door.ts";
@@ -1343,6 +1345,169 @@ describe(
         pressed,
         lines: await timesSaid(conversation, line),
       }).toStrictEqual({ pressed: { sent: 0, waiting: 0 }, lines: 1 });
+    });
+  }
+);
+
+/**
+ * A member in Teams whose turn reads mail through one shared connection
+ * and holds a send to Ben, whose subject is `subject`, through another;
+ * Teams throttles the card of that send until `letGo`. Returned once it
+ * refused that card, the send waiting.
+ */
+const readThenHeld = async (subject: string) => {
+  const admin = await signedInApi(idp, "admin");
+  const found = await mailConnection(
+    [],
+    [{ name: "mail.search", read: true }],
+    {
+      audience: "everyone",
+    }
+  );
+  const mail = await mailConnection([], ["MAIL_SEND"], {
+    audience: "everyone",
+  });
+  const reads = `READ${unique()}`.toUpperCase();
+  const sends = `MAIL${unique()}`.toUpperCase();
+  const readGrant = await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: found.id },
+    actions: ["mail.search"],
+    binding: reads,
+  });
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND"],
+    binding: sends,
+  });
+  const person = await memberAnsweredBy(
+    idp,
+    await fakeProvider(
+      saying(
+        "It waits for you.",
+        `await ${call(reads, "mail.search", { query: "invoices" })}; await ${call(sends, "MAIL_SEND", { to: "ben@acme.test", subject })}; return "held";`
+      ),
+      says("The mail was not sent.")
+    )
+  );
+  const { conversation } = person.teams;
+  const { letGo } = await throttles(conversation, subject);
+  // Settled at the test's end: its delivery goes on until Teams takes the card.
+  const { settled } = await handOver(
+    messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+  );
+  await refusedIn(conversation, subject);
+  return { admin, person, mail, readGrant, letGo, settled };
+};
+
+/** Whether anything posted in `conversation` shows `text`. */
+const postedWith = async (
+  conversation: string,
+  text: string
+): Promise<boolean> => {
+  const { sent } = await reached(conversation);
+  return sent.some(({ activity }) => JSON.stringify(activity).includes(text));
+};
+
+describe(
+  "a Teams card of a change whose turn read what may change before it is posted",
+  setUpTime,
+  () => {
+    it("is never posted with what it would send once a permission its turn read with was revoked while Teams refused it: the change is declined, nothing is sent, and the next message is answered", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { admin, person, mail, readGrant, letGo } =
+        await readThenHeld(subject);
+      const { conversation } = person.teams;
+      await admin.api.permissions.revoke(readGrant);
+      await letGo();
+
+      // Tried again until the card is out, or the change is gone.
+      await retriedUntil(await conversationObject(person), async () => {
+        const shown = await postedWith(conversation, subject);
+        const waiting = await waitingFor(person);
+        expect(shown || waiting === 0).toBeTruthy();
+      });
+      expect({
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ shown: false, waiting: 0, sent: 0 });
+      // The next message is a turn of its own, answered.
+      await post(messageFrom(person.teams, { text: "Did Ben get it?" }));
+
+      expect({
+        answered: await postedWith(conversation, "The mail was not sent."),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ answered: true, sent: 0 });
+    });
+
+    it("is not posted while what its turn read can't be checked, and posted with what it would send on a later try once it can: Cancel declines it, nothing is sent", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail, letGo, settled } = await readThenHeld(subject);
+      const { conversation } = person.teams;
+      const object = await conversationObject(person);
+      // Connect can't say whose the connection the turn read is.
+      const { CONNECT: connect } = env;
+      const out = { asked: 0 };
+      Reflect.set(
+        env,
+        "CONNECT",
+        new Proxy(connect, {
+          get: (target, name): unknown => {
+            if (name === "connectionOwners") {
+              return async (): Promise<never> => {
+                await Promise.resolve();
+                out.asked += 1;
+                throw new Error("Connect is out of reach");
+              };
+            }
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function"
+              ? (...args: unknown[]): unknown =>
+                  Reflect.apply(value, target, args)
+              : value;
+          },
+        })
+      );
+      let away: { shown: boolean; waiting: number };
+      try {
+        await letGo();
+        // Tried again until the check was asked, or the card is out.
+        await retriedUntil(object, async () => {
+          const shown = await postedWith(conversation, subject);
+          expect(shown || out.asked > 0).toBeTruthy();
+        });
+        away = {
+          shown: await postedWith(conversation, subject),
+          waiting: await waitingFor(person),
+        };
+      } finally {
+        Reflect.set(env, "CONNECT", connect);
+      }
+      await retriedUntil(object, async () => {
+        await expect(postedWith(conversation, subject)).resolves.toBeTruthy();
+      });
+      const card = await lastCard(conversation);
+      const shown = await shownLast(conversation);
+      const cardShown = shown.find((each) => each.includes(subject));
+      await post(
+        pressOn(person.teams, await pressFor(person, card), cancelAction)
+      );
+      await carriedOn(conversation, card, "The mail was not sent.");
+      await settled();
+
+      expect({
+        away,
+        card: cardShown?.includes(confirmAction),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        away: { shown: false, waiting: 1 },
+        card: true,
+        waiting: 0,
+        sent: 0,
+      });
     });
   }
 );

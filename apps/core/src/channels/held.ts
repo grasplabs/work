@@ -5,6 +5,7 @@ import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 
 import { memberOf } from "../connections.ts";
 import { ownChat, waitingAppCalls } from "../held-app-calls.ts";
@@ -154,7 +155,9 @@ export const heldAppCallsIn = async (
  * without one; a hold on two cards is decided once, by its id and hash,
  * and the card pressed after says it changed. None for someone no longer a
  * member, whose writes connect drops, and whose App writes could no longer
- * run.
+ * run. A connection's write is checked against what its turn read first
+ * (`ConversationObject.heldChecked`): left out once declined, and refused
+ * while that can't be checked.
  */
 export const turnHeldWrites = async (
   env: Env,
@@ -179,17 +182,33 @@ export const turnHeldWrites = async (
     member.person,
     "chat_app"
   );
-  const writes = waiting
-    .filter(
-      ({ context, requestedAt }) =>
-        context.type === "chat" &&
-        sameChat(context, chat) &&
-        Date.parse(requestedAt) >= since
-    )
-    .map((held) => ({
-      at: Date.parse(held.requestedAt),
-      view: viewOf(held, locale),
-    }));
+  const own = ownChat(env, userId, chat.chatId, platform);
+  const checked = await Promise.all(
+    waiting
+      .filter(
+        ({ context, requestedAt }) =>
+          context.type === "chat" &&
+          sameChat(context, chat) &&
+          Date.parse(requestedAt) >= since
+      )
+      .map(async (held) => {
+        // Never shown with what its turn may no longer read: left out once
+        // the chat declined it; while that can't be checked, the cards
+        // wait for the delivery's next try, as when connect can't list it.
+        try {
+          await own.heldChecked(userId, held.id);
+        } catch (error) {
+          if (permissionErrors.codeOf(error) !== "permission.denied") {
+            throw error;
+          }
+          return [];
+        }
+        return [
+          { at: Date.parse(held.requestedAt), view: viewOf(held, locale) },
+        ];
+      })
+  );
+  const writes = checked.flat();
   let calls: HeldAppCall[] = [];
   try {
     calls = await heldAppCallsIn(env, userId, chat.chatId, platform);
