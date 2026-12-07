@@ -3,11 +3,11 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   clientConnectorErrors,
   clientConnectorFileChangesSchema,
-  clientConnectorIdSchema,
   clientConnectorLimits,
   clientConnectorTitleSchema,
 } from "@grasp-os/shared/client-connectors";
 import type { ClientConnectorId } from "@grasp-os/shared/client-connectors";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";

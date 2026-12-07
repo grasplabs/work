@@ -3,6 +3,7 @@ import { z } from "zod";
 import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
 import { askLine } from "./chat.ts";
+import type { clientConnectorIdSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 // A client's own connector, built in Grasp by its builders and their
@@ -10,15 +11,7 @@ import { defineErrorFamily } from "./errors.ts";
 // alone. Its source is a draft in its own object, as an App's and a
 // workflow's are (core's client-connectors.ts), written as files.
 
-/**
- * A client connector's ID: `cc_` and 32 lowercase hex digits, minted by
- * core. Its connector's name and provider are this ID too, so no title a
- * person gives it can collide with a catalogue connector's name.
- */
-export const clientConnectorIdSchema = z
-  .string()
-  .regex(/^cc_[\da-f]{32}$/u)
-  .brand<"ClientConnectorId">();
+/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connect). */
 export type ClientConnectorId = z.infer<typeof clientConnectorIdSchema>;
 
 /** The most characters of a client connector's title. */
