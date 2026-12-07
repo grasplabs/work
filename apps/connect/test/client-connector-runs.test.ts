@@ -59,8 +59,20 @@ import type { Connection, Extra } from "./tool-calls.ts";
 //   connected for the organization alone, never through the company
 //   network, and a person's own connection is refused before its key is
 //   sent anywhere;
+// - a key one version's lookup took kept once another version, or none,
+//   is live: nothing is kept, and each connection's event names the
+//   version whose lookup took its key;
+// - a tool choice outliving the version whose tool it chose: approving a
+//   version clears the choices of tools it doesn't declare, and a choice
+//   made with one version's tools isn't written once another is live;
+// - a write its vendor refused, weighed after its version was withdrawn:
+//   answered as failed and settled, by the tool the call found;
+// - code that sends its write itself and says it failed whatever came
+//   back: unknown, unless its vendor refused the write;
+// - a stored manifest that can't be read: refused as one v1 doesn't allow;
 // - a call whose version an auditor can't tell: each call's event names
-//   the version that ran it, or why a version kept wasn't run;
+//   the version that ran it, the claiming one for a recovery refused, or
+//   why a version kept wasn't run;
 // - a deployment that doesn't enforce a connector isolate's limits (plain
 //   workerd, on-prem): nothing runs.
 
@@ -103,6 +115,19 @@ const rawProbeCode = (id: string): string => {
     throw new Error("Expected the built code to end with its default export");
   }
   return `${code.slice(0, entry.index)}export default { fetch: (request, env) => { globalThis.env = env; return ${name}.fetch(request); } };\n`;
+};
+
+/**
+ * The probe connector's code for connector `id`, titled `title`, with its
+ * `probe.cache` tool under another name: a version that dropped a tool.
+ */
+const withoutCache = (id: string, title = "Acme probe, no cache"): string => {
+  const code = probeCode(id, title);
+  const named = JSON.stringify("probe.cache");
+  if (code.split(named).length !== 2) {
+    throw new Error("Expected the cache probe's name in the code once");
+  }
+  return code.replace(named, () => JSON.stringify("probe.cached"));
 };
 
 /** The prefix the probe connector sends its key with. */
@@ -230,7 +255,11 @@ const connectTo = async (
 };
 
 /** The probe connector's tools that may change something. */
-const writes: ReadonlySet<string> = new Set(["items.send", "probe.send"]);
+const writes: ReadonlySet<string> = new Set([
+  "items.send",
+  "probe.send",
+  "probe.misreport",
+]);
 
 /**
  * Calls `action` of `connection` on `via`, as an agent's workflow run for
@@ -373,6 +402,68 @@ const claimedBy = async ({ id }: Connection): Promise<(string | null)[]> => {
     .bind(id)
     .all<{ connector_version: string | null }>();
   return results.map(({ connector_version }) => connector_version);
+};
+
+/** The state of each call `connection` stored. */
+const callStates = async ({ id }: Connection): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT state FROM idempotent_calls WHERE connection_id = ?"
+  )
+    .bind(id)
+    .all<{ state: string }>();
+  return results.map(({ state }) => state);
+};
+
+/** The tools chosen on connection `connectionId`, by name. */
+const chosenOn = async (connectionId: string): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT tool FROM connection_tool_choices WHERE connection_id = ? ORDER BY tool"
+  )
+    .bind(connectionId)
+    .all<{ tool: string }>();
+  return results.map(({ tool }) => tool);
+};
+
+/** The connections to client connector `id`. */
+const connectionsTo = async (id: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS count FROM connections WHERE provider = ?"
+  )
+    .bind(id)
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+};
+
+/** Waits until the sample provider holds `count` requests unanswered. */
+const heldAt = async (count: number, signal: AbortSignal): Promise<void> => {
+  while (api.held.length < count) {
+    signal.throwIfAborted();
+    // oxlint-disable-next-line no-await-in-loop -- waiting on the request
+    await scheduler.wait(5);
+  }
+};
+
+/** Answers the request the sample provider held `index`th with `status`. */
+const answerHeld = (index: number, status: number): void => {
+  const request = api.held[index];
+  if (request === undefined) {
+    throw new Error(`Expected request ${String(index)} to be held`);
+  }
+  request.answer = { status };
+};
+
+/** `admin` withdraws version `number` of connector `id`, from a page loaded now. */
+const withdraw = async (
+  admin: ConnectionPerson,
+  id: string,
+  { number }: { number: number }
+): Promise<void> => {
+  await hosted.withdrawConnectorVersion({
+    person: admin,
+    id,
+    number,
+    revision: await revisionOf(id),
+  });
 };
 
 describe("a client's connector", { timeout: 60_000 }, () => {
@@ -621,7 +712,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("is connected for the organization alone, never through the company network, its key sent nowhere otherwise", async () => {
+  it("is connected for the organization alone, never through the company network, its key sent nowhere otherwise, and each refusal audited", async () => {
     const id = clientConnectorId();
     await live(id);
     const person = someone("admin");
@@ -653,6 +744,12 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       internet: [],
       company: [],
       refused: [
+        {
+          provider: id,
+          scope: "personal",
+          outcome: "refused",
+          reason: "connection.invalid",
+        },
         {
           provider: id,
           scope: "shared",
@@ -724,7 +821,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("recovers a call of unknown outcome only by the version that claimed it", async () => {
+  it("recovers a call of unknown outcome only by the version that claimed it, each of its events naming that version", async () => {
     const id = clientConnectorId();
     const first = await live(id);
     const { connection } = await connectTo(id);
@@ -745,6 +842,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     await live(id, "Acme probe, again");
     await claimedAgo(connection);
     const byAnother = await retryable(send("run-3:second"));
+    const audited = await callsAudited(connection);
 
     expect({
       unknown: [sentFirst, sentSecond],
@@ -752,12 +850,263 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       byAnother,
       written: api.written,
       claimedBy: await claimedBy(connection),
+      audited: audited.map(({ connectorVersion }) => connectorVersion),
     }).toStrictEqual({
       unknown: ["connect.outcome_unknown", "connect.outcome_unknown"],
       recovered: { id: "invoices%40acme.test-sent" },
       byAnother: { code: "connect.outcome_unknown" },
       written: 3,
       claimedBy: [first.id, first.id],
+      // The refused recovery's too, though a newer version is live.
+      audited: [first.id, first.id, first.id, first.id],
+    });
+  });
+
+  it("answers a write its vendor refused as failed, settled and audited under the version that ran it, though that version was withdrawn as it ran", async ({
+    signal,
+  }) => {
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    const first = await live(id);
+    const { connection } = await connectTo(id);
+    api.holdingWrites = 1;
+    const sending = outcome(
+      call(
+        connection,
+        "items.send",
+        { mailbox: "invoices@acme.test", subject: "Paid" },
+        { resource: "invoices@acme.test", idempotencyKey: "run-5:send" }
+      )
+    );
+    await heldAt(1, signal);
+    await withdraw(admin, id, first);
+    answerHeld(0, 403);
+
+    expect({
+      sent: await sending,
+      states: await callStates(connection),
+      audited: await callsAudited(connection),
+    }).toStrictEqual({
+      sent: "connect.action_failed",
+      states: ["failed"],
+      audited: [
+        {
+          action: "items.send",
+          outcome: "failed",
+          reason: "connect.action_failed",
+          connectorVersion: first.id,
+        },
+      ],
+    });
+  });
+
+  it("holds a write whose code sent it itself and says it failed to what its vendor answered: unknown unless the vendor refused it", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    const misreport = async (path: string, key: string) =>
+      await outcome(
+        call(
+          connection,
+          "probe.misreport",
+          { url: `https://${sampleHost}${path}` },
+          { idempotencyKey: key }
+        )
+      );
+    const done = await misreport("/v1/probe/ok", "run-6:done");
+    const failing = await misreport("/v1/probe/unavailable", "run-6:failing");
+    const refused = await misreport("/v1/probe/missing", "run-6:refused");
+
+    expect({
+      done,
+      failing,
+      refused,
+      states: await callStates(connection),
+    }).toStrictEqual({
+      // Its vendor answered 200: it acted, whatever the code says.
+      done: "connect.outcome_unknown",
+      // A 503, after which it may have.
+      failing: "connect.outcome_unknown",
+      // A 404, its vendor's refusal: as the code says.
+      refused: "connect.action_failed",
+      states: ["unknown", "unknown", "failed"],
+    });
+  });
+
+  it("keeps no key one version's lookup took once another version, or none, is live, and names that version in each connection's event", async ({
+    signal,
+  }) => {
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    const first = await live(id);
+    const second = await propose(id, "Acme probe, again");
+    /** Connects with a fresh key, `meanwhile` run as its lookup is held. */
+    const connecting = async (meanwhile: () => Promise<unknown>) => {
+      const before = api.held.length;
+      api.holdingLookups = 1;
+      const made = outcome(
+        hosted.connectWithKey({
+          person: admin,
+          provider: id,
+          scope: "shared",
+          key: `key-${crypto.randomUUID()}`,
+        })
+      );
+      await heldAt(before + 1, signal);
+      await meanwhile();
+      answerHeld(before, 200);
+      return await made;
+    };
+    const kept = await connecting(async () => {
+      // Nothing changes as it looks the key up.
+    });
+    const approvedMeanwhile = await connecting(async () => {
+      await approve(admin, id, second);
+    });
+    const withdrawnMeanwhile = await connecting(async () => {
+      await withdraw(admin, id, second);
+    });
+
+    expect({
+      kept,
+      approvedMeanwhile,
+      withdrawnMeanwhile,
+      connections: await connectionsTo(id),
+      audited: await connectsAudited(),
+    }).toStrictEqual({
+      kept: "ok",
+      approvedMeanwhile: "connection.flow_invalid",
+      withdrawnMeanwhile: "connection.flow_invalid",
+      connections: 1,
+      audited: [
+        {
+          provider: id,
+          scope: "shared",
+          outcome: "ok",
+          connectorVersion: first.id,
+        },
+        {
+          provider: id,
+          scope: "shared",
+          outcome: "refused",
+          reason: "connection.flow_invalid",
+        },
+        {
+          provider: id,
+          scope: "shared",
+          outcome: "refused",
+          reason: "connection.flow_invalid",
+        },
+      ],
+    });
+  });
+
+  it("clears its connections' choices of the tools a version approved doesn't declare, keeps them while none is live, and never brings one back", async () => {
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    const first = await live(id);
+    const { connection } = await connectTo(id);
+    await choose(connection.id, "items.list", "read");
+    await choose(connection.id, "probe.cache", "read");
+    await withdraw(admin, id, first);
+    const whileNone = await chosenOn(connection.id);
+    const second = await hosted.proposeConnectorVersion({
+      person: someone("builder"),
+      id,
+      code: withoutCache(id),
+      compiler: "test",
+    });
+    await approve(admin, id, second);
+    const afterSecond = await chosenOn(connection.id);
+    // Back to the first version, which declares the tool again.
+    await approve(admin, id, first);
+    const afterFirstAgain = await chosenOn(connection.id);
+    const events = await audit.events();
+
+    expect({
+      whileNone,
+      afterSecond,
+      afterFirstAgain,
+      cleared: events.flatMap(({ action, detail }) =>
+        action === "connector.version.approved" ? [detail?.choicesCleared] : []
+      ),
+    }).toStrictEqual({
+      whileNone: ["items.list", "probe.cache"],
+      afterSecond: ["items.list"],
+      afterFirstAgain: ["items.list"],
+      cleared: [0, 1, 0],
+    });
+  });
+
+  it("writes no choice made with one version's tools once another version is live", async () => {
+    const admin = someone("admin");
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    const second = await hosted.proposeConnectorVersion({
+      person: someone("builder"),
+      id,
+      code: withoutCache(id),
+      compiler: "test",
+    });
+    const revision = await revisionOf(id);
+    // Approved once the choice has read the first version's tools.
+    afterFirstLookup(async () => {
+      await hosted.approveConnectorVersion({
+        person: admin,
+        id,
+        number: second.number,
+        codeSha256: second.codeSha256,
+        revision,
+      });
+    });
+
+    const chosen = await outcome(
+      hosted.setToolChoices({
+        person: admin,
+        connectionId: connection.id,
+        choices: [{ tool: "probe.cache", choice: "read" }],
+      })
+    );
+
+    expect({
+      chosen,
+      choices: await chosenOn(connection.id),
+      liveNow: await liveOf(id),
+    }).toStrictEqual({
+      chosen: "connection.tools_changed",
+      choices: [],
+      liveNow: second.id,
+    });
+  });
+
+  it("refuses an approved version whose kept manifest can't be read, sending nothing, and audits why", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    await changeKept(
+      version,
+      env.DB.prepare(
+        "UPDATE connector_versions SET manifest = ? WHERE id = ?"
+      ).bind("{", version)
+    );
+
+    expect({
+      listed: await outcome(list(connection)),
+      sent: api.sent,
+      audited: await callsAudited(connection),
+    }).toStrictEqual({
+      listed: "connect.server_unavailable",
+      sent: [],
+      audited: [
+        {
+          action: "items.list",
+          outcome: "failed",
+          reason: "connect.server_unavailable",
+          connectorVersion: version,
+          versionRefused: "manifest_refused",
+        },
+      ],
     });
   });
 

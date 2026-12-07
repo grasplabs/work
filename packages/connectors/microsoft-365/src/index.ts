@@ -7,6 +7,7 @@ import { chatTools } from "./chats.ts";
 import { draftTools } from "./drafts.ts";
 import { fileTools } from "./files.ts";
 import { graphBase, graphErrors, graphHost } from "./graph.ts";
+import { libraryItems } from "./library-items.ts";
 import { librarySync } from "./library-sync.ts";
 import { listTools } from "./lists.ts";
 import { mailReplyTools } from "./mail-replies.ts";
@@ -39,7 +40,9 @@ import { workbookTools } from "./workbook.ts";
  * delta (`Calendars.Read`). On a shared connection it syncs the SharePoint
  * document libraries an admin picked (library-sync.ts), on
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
- * `Files.ReadWrite.All` for a library's drive, delta and content.
+ * `Files.ReadWrite.All` for a library's drive, delta and content; the
+ * same libraries as the Brain's items (library-items.ts), carried by
+ * `drives.items.content.download`, until GRA-2311 deletes the first.
  */
 export default withNativeSyncs(
   defineConnector({
@@ -72,6 +75,10 @@ export default withNativeSyncs(
       ...chatTools,
       ...meetingTools,
     },
+    // The picked SharePoint libraries as the Brain's items, beside
+    // library-sync.ts until GRA-2311 deletes that and renames this
+    // `libraries` (library-items.ts).
+    events: { "libraries-declared": libraryItems },
   }),
   [onedriveSync, mailSync, calendarSync, librarySync]
 );

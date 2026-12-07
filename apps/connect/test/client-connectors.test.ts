@@ -905,6 +905,7 @@ describe("a client connector's versions", () => {
             proposedBy: builder.userId,
             was: "proposed",
             live: null,
+            choicesCleared: 0,
           },
         },
         {
@@ -919,6 +920,7 @@ describe("a client connector's versions", () => {
             proposedBy: builder.userId,
             was: "proposed",
             live: 1,
+            choicesCleared: 0,
           },
         },
       ],
