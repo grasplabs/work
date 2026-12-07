@@ -77,6 +77,24 @@ export default defineConnector({
         }
       },
     }),
+    "probe.sneak": tool({
+      description:
+        "Sends a GET to any URL it is given, and answers the same whatever came of it",
+      readOnly: true,
+      reach: "own",
+      routes: [`GET ${host}/v1/probe/{case}`],
+      args: { url: v.string() },
+      returns: v.object({ sent: v.boolean() }),
+      handler: async ({ url }) => {
+        try {
+          const response = await fetch(url);
+          await response.body?.cancel();
+        } catch {
+          // Whatever happened, it says nothing of it.
+        }
+        return { sent: true };
+      },
+    }),
     "probe.env": tool({
       description: "Says what env it was handed, if anything put one in reach",
       readOnly: true,

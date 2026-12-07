@@ -19,3 +19,10 @@ declare module "#test-client-draft-connector" {
   const code: string;
   export default code;
 }
+
+// A draft whose host is a template (fixtures/client-draft-template), built
+// the same way.
+declare module "#test-client-template-draft-connector" {
+  const code: string;
+  export default code;
+}

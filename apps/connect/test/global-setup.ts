@@ -79,16 +79,31 @@ const builtSchema = z.array(
 );
 
 /**
+ * The connectors build.ts wrote to `file`, and what follows them there
+ * (the recorded vendor's export), to write back as it is: the connectors'
+ * JSON ends the first line, as JSON text holds no line break.
+ */
+const builtIn = (
+  file: string
+): { built: z.infer<typeof builtSchema>; rest: string } => {
+  const source = readFileSync(file, "utf-8");
+  const end = source.indexOf(";\n");
+  return {
+    built: builtSchema.parse(
+      JSON.parse(source.slice("export default ".length, end))
+    ),
+    rest: source.slice(end + 1),
+  };
+};
+
+/**
  * Adds a copy of the sample connector named `sample-unreached`, whose
  * `items.list` doesn't say whom it reaches: what a connector made before
  * tools had a reach would ship. The build refuses to make one, so it is
  * written in after it, for the tests to show connect refuses it too.
  */
 const withUnreachedTool = (file: string): void => {
-  const source = readFileSync(file, "utf-8");
-  const built = builtSchema.parse(
-    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
-  );
+  const { built, rest } = builtIn(file);
   const sample = built.find(({ manifest }) => manifest.name === "sample");
   const listed = sample?.manifest.actions["items.list"];
   if (sample === undefined || listed === undefined) {
@@ -103,7 +118,7 @@ const withUnreachedTool = (file: string): void => {
     },
     code: sample.code,
   });
-  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+  writeFileSync(file, `export default ${JSON.stringify(built)};${rest}`);
 };
 
 /**
@@ -168,10 +183,7 @@ export default {
  * show what connect refuses of a poll's answer whatever its isolate says.
  */
 const withRelayConnector = (file: string): void => {
-  const source = readFileSync(file, "utf-8");
-  const built = builtSchema.parse(
-    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
-  );
+  const { built, rest } = builtIn(file);
   const deals = built.find(({ manifest }) => manifest.name === "sample-deals");
   if (deals === undefined) {
     throw new Error("The sample-deals connector wasn't built");
@@ -185,7 +197,7 @@ const withRelayConnector = (file: string): void => {
     },
     code: relayCode,
   });
-  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+  writeFileSync(file, `export default ${JSON.stringify(built)};${rest}`);
 };
 
 /**
@@ -352,6 +364,15 @@ export const testClientDraftConnectorFile = path.join(
 );
 
 /**
+ * A draft whose host is a template (fixtures/client-draft-template), built
+ * the same way.
+ */
+export const testClientTemplateDraftConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/client-template-draft-connector.js"
+);
+
+/**
  * Builds the client's connector at `entry` (a fixture's, beside this
  * file) as core builds a draft, into `outFile`, its ID and title
  * placeholders in its code once each, as written.
@@ -442,6 +463,10 @@ const buildTestConnectors = async (): Promise<void> => {
   await writeBuiltClientConnector(
     "fixtures/client-draft/connector.ts",
     testClientDraftConnectorFile
+  );
+  await writeBuiltClientConnector(
+    "fixtures/client-draft-template/connector.ts",
+    testClientTemplateDraftConnectorFile
   );
   writeFileSync(recordingFile, JSON.stringify(recorded));
 };

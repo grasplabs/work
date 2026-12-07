@@ -1150,6 +1150,47 @@ export const refuseUnwordedEvents = async (
 };
 
 /**
+ * The vendor a replay of a client's draft runs each call against
+ * (src/recorded-vendor-isolate.ts, with the runtime's `fixtureVendor`),
+ * bundled into one self-contained ES module, which connect loads into an
+ * isolate of its own (src/recorded-vendor.ts) as `#connectors` gives it.
+ * Built once per process: the same for every build.
+ */
+const recordedVendorModule = async (): Promise<string> => {
+  const chunks = chunksOf(
+    await build({
+      configFile: false,
+      root,
+      // No `.env` file's values in `import.meta.env`.
+      envDir: false,
+      logLevel: "warn",
+      mode: "production",
+      build: {
+        write: false,
+        minify: true,
+        target: "es2022",
+        modulePreload: false,
+        copyPublicDir: false,
+        rolldownOptions: {
+          input: path.join(root, "src/recorded-vendor-isolate.ts"),
+          preserveEntrySignatures: "strict",
+          // The runtime's own, which the isolate is given.
+          external: [/^cloudflare:/u],
+          output: { format: "es", codeSplitting: false },
+        },
+      },
+    })
+  );
+  const [chunk] = chunks;
+  if (chunk === undefined || chunks.length !== 1) {
+    throw new Error("The recorded vendor didn't bundle into one module");
+  }
+  return chunk.code;
+};
+
+let recordedVendorBuilt: Promise<string> | undefined;
+
+/**
  * Builds the connectors at `entries` into `outFile`. Each one's manifest
  * comes from its bundled module, as it answers in an isolate that reaches
  * nothing (`readConnector`), so the manifest and the tools can't drift
@@ -1158,7 +1199,8 @@ export const refuseUnwordedEvents = async (
  * beside its entry must replay it (`checkFixturesOf`), but for the one at
  * `recording`, whose cases a live run is recording. Each is read within
  * `timeoutMs`, the time connect waits for a connector unless a test says
- * otherwise. Returns the manifests it wrote.
+ * otherwise. Beside them, the recorded vendor (`recordedVendorModule`).
+ * Returns the manifests it wrote.
  */
 export const buildConnectors = async (
   entries: readonly string[],
@@ -1238,7 +1280,13 @@ export const buildConnectors = async (
     );
   }
   mkdirSync(path.dirname(outFile), { recursive: true });
-  writeFileSync(outFile, `export default ${JSON.stringify(connectors)};\n`);
+  recordedVendorBuilt ??= recordedVendorModule();
+  const recordedVendor = await recordedVendorBuilt;
+  // Each export on a line of its own: JSON text holds no line break.
+  writeFileSync(
+    outFile,
+    `export default ${JSON.stringify(connectors)};\nexport const recordedVendor = ${JSON.stringify(recordedVendor)};\n`
+  );
   for (const { manifest, code } of connectors) {
     console.info(
       `Connector ${manifest.name}: ${(code.length / 1e3).toFixed(0)} kB`

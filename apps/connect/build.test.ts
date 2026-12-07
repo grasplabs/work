@@ -4,13 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 
 import {
@@ -23,6 +23,8 @@ import type {
   FixtureCall,
   Fixtures,
 } from "@grasp-os/runtime/connector";
+import { isolateBase } from "@grasp-os/shared/runtime";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -199,6 +201,55 @@ describe(
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
+
+    it("writes beside the connectors the vendor a draft's replay runs, which loads on its own and answers only as recorded", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "vendor-"));
+      folders.push(folder);
+      writeFileSync(path.join(folder, "connector.ts"), connector);
+      const built = path.join(folder, "connectors.js");
+      await buildConnectors([path.join(folder, "connector.ts")], built);
+      // As connect imports it (`#connectors`), and loads it as text.
+      const { recordedVendor } = z
+        .object({ recordedVendor: z.string() })
+        .parse(await import(pathToFileURL(built).href));
+      const workerd = new Miniflare(
+        convertV4MiniflareOptions({
+          workers: [
+            {
+              name: "vendor",
+              modules: [
+                {
+                  type: "ESModule",
+                  path: "vendor.js",
+                  contents: recordedVendor,
+                },
+              ],
+              ...isolateBase,
+              bindings: { RECORDINGS: JSON.stringify([missing]) },
+            },
+          ],
+        })
+      );
+
+      const answers = [];
+      try {
+        for (const url of [`${api}/items/9`, `${api}/items/10`]) {
+          // oxlint-disable-next-line no-await-in-loop -- one request at a time
+          const response = await workerd.dispatchFetch(url);
+          // oxlint-disable-next-line no-await-in-loop -- one request at a time
+          const body = await response.text();
+          answers.push({ status: response.status, body });
+        }
+      } finally {
+        await workerd.dispose();
+      }
+
+      expect(answers).toStrictEqual([
+        { status: 404, body: '{"message":"No such item"}' },
+        { status: 501, body: "Not recorded" },
+      ]);
+    });
 
     it("builds a connector whose every case replays as recorded", async () => {
       await expect(buildWith(recorded())).resolves.toBeUndefined();
@@ -989,13 +1040,10 @@ const builtAlone = async (
   const outFile = path.join(folder, "connectors.js");
   try {
     await buildConnectors([entry], outFile, { timeoutMs });
-    const [written] = connectorsSchema.parse(
-      JSON.parse(
-        readFileSync(outFile, "utf-8")
-          .replace(/^export default /u, "")
-          .replace(/;\n$/u, "")
-      )
-    );
+    // As connect imports it (`#connectors`).
+    const [written] = z
+      .object({ default: connectorsSchema })
+      .parse(await import(pathToFileURL(outFile).href)).default;
     return { entry, built: written?.manifest };
   } catch (error) {
     return { entry, built: error };

@@ -693,7 +693,8 @@ export const recordedFixtures = (
  *
  * Self-contained, with nothing from outside the function: core's tests
  * run it inside the Worker that stands in for the internet behind connect
- * (test/connect-providers.ts embeds its source).
+ * (test/connect-providers.ts embeds its source). Connect never does: its
+ * bundle's source of a function may call helpers only that bundle holds.
  */
 export const fixtureVendor = (exchanges: readonly Exchange[]) => {
   const given = new Set<number>();
@@ -735,16 +736,23 @@ export const fixtureVendor = (exchanges: readonly Exchange[]) => {
         .map(([name, value]) => JSON.stringify([name, value]))
         .toSorted((a, b) => (a < b ? -1 : 1))
     );
-  const sameBody = (exchange: Exchange, text: string): boolean => {
-    if (exchange.request.body === undefined) {
-      return text === (exchange.request.text ?? "");
-    }
+  /** A request's body as `canonical` JSON, or undefined where it isn't JSON. */
+  const canonicalBody = (text: string): string | undefined => {
     try {
-      return canonical(JSON.parse(text)) === canonical(exchange.request.body);
+      return canonical(JSON.parse(text));
     } catch {
-      return false;
+      return undefined;
     }
   };
+  /** Whether a request whose body is `text` (`json` as JSON) sends `exchange`'s. */
+  const sameBody = (
+    exchange: Exchange,
+    text: string,
+    json: string | undefined
+  ): boolean =>
+    exchange.request.body === undefined
+      ? text === (exchange.request.text ?? "")
+      : json !== undefined && json === canonical(exchange.request.body);
   return {
     received,
     repeated,
@@ -759,6 +767,8 @@ export const fixtureVendor = (exchanges: readonly Exchange[]) => {
         return undefined;
       }
       const text = await request.clone().text();
+      // Read as JSON once, however many recordings it is compared with.
+      const sentJson = canonicalBody(text);
       received.push({
         method: request.method,
         url: url.href,
@@ -769,7 +779,7 @@ export const fixtureVendor = (exchanges: readonly Exchange[]) => {
         return exchange.request.method === request.method &&
           pathOf(recorded) === pathOf(url) &&
           queryOf(recorded) === queryOf(url) &&
-          sameBody(exchange, text)
+          sameBody(exchange, text, sentJson)
           ? [index]
           : [];
       });

@@ -5,6 +5,7 @@ import { startCompanyNetwork } from "./test/company-network-fake.ts";
 import {
   testClientConnectorFile,
   testClientDraftConnectorFile,
+  testClientTemplateDraftConnectorFile,
   testClientProbeConnectorFile,
   testConnectorsFile,
   testUrlConnectorFile,
@@ -81,6 +82,9 @@ export default defineProject({
       "#test-client-probe-connector": testClientProbeConnectorFile,
       // A draft of one, which connect replays against its fixtures.
       "#test-client-draft-connector": testClientDraftConnectorFile,
+      // One whose host is a template.
+      "#test-client-template-draft-connector":
+        testClientTemplateDraftConnectorFile,
     },
   },
   test: {

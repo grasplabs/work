@@ -461,59 +461,56 @@ const capped = (
 };
 
 /**
- * The connector's host a request's URL names, and the URL it goes to on
- * this connection: exactly one of the connector's hosts, over HTTPS on
- * its own port, without credentials in the URL; a template filled with
- * the host the connection signed in with, checked against it again.
- * Through the company network, its only one. None for any other.
+ * The connector's host and route a request of `call` with `method` to
+ * `url` is for, as declared, or why connect's egress refuses it: exactly
+ * one of the connector's hosts, a template by its stand-in
+ * (`declaredHost`), over HTTPS on its own port, without credentials in the
+ * URL, and through the company network its only one; on a route the
+ * called action declares (`routeFor`). A template isn't filled here: the
+ * egress fills it for the connection (`filledTarget`), and a draft's
+ * replay (draft-replay.ts), which has no connection, holds its requests to
+ * this alone, so a draft that replays sends only what its approved
+ * version could.
  */
-const reachedHost = (
-  {
-    hosts,
-    connectionHosts,
-    companyNetwork,
-  }: Pick<EgressProps, "hosts" | "connectionHosts" | "companyNetwork">,
+export const allowedRequest = (
+  call: Pick<EgressProps, "hosts" | "companyNetwork" | "routes" | "values">,
+  method: string,
   url: URL
-): { declared: string; target: URL } | undefined => {
+): { declared: string; route: Route } | { refused: "host" | "route" } => {
+  const { hosts, companyNetwork } = call;
   const declared = declaredHost(hosts, url);
-  const host =
-    declared === undefined ? undefined : filledHost(declared, connectionHosts);
   if (
     url.protocol !== "https:" ||
     url.username !== "" ||
     url.password !== "" ||
     url.port !== "" ||
     declared === undefined ||
-    host === undefined ||
     (companyNetwork !== undefined && hosts.length !== 1)
   ) {
+    return { refused: "host" };
+  }
+  const route = routeFor(call, method, declared, url);
+  return route === undefined ? { refused: "route" } : { declared, route };
+};
+
+/**
+ * The URL a request to `url`, for `declared` of the connector's hosts,
+ * goes to on a connection that signed in with `connectionHosts`: a
+ * template filled with the host the connection signed in with for it,
+ * checked against it again. None where it has none.
+ */
+const filledTarget = (
+  declared: string,
+  connectionHosts: EgressProps["connectionHosts"],
+  url: URL
+): URL | undefined => {
+  const host = filledHost(declared, connectionHosts);
+  if (host === undefined) {
     return undefined;
   }
   const target = new URL(url);
   target.hostname = host;
-  return { declared, target };
-};
-
-/**
- * Whether connect's egress lets a request of `call` with `method` to
- * `url` out at all: to one of its hosts (`reachedHost`), on a route the
- * called action declares (`routeFor`). A draft's replay (draft-replay.ts)
- * holds its requests to the same, so a draft that replays sends only
- * what its approved version could.
- */
-export const egressAllows = (
-  call: Pick<
-    EgressProps,
-    "hosts" | "connectionHosts" | "companyNetwork" | "routes" | "values"
-  >,
-  method: string,
-  url: URL
-): boolean => {
-  const reached = reachedHost(call, url);
-  return (
-    reached !== undefined &&
-    routeFor(call, method, reached.declared, url) !== undefined
-  );
+  return target;
 };
 
 /**
@@ -629,14 +626,14 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     if (expiresAt <= Date.now()) {
       return refuse(call, "expired", url, method);
     }
-    const reached = reachedHost(call, url);
-    if (reached === undefined) {
-      return refuse(call, "host", url, method);
+    const allowed = allowedRequest(call, method, url);
+    if ("refused" in allowed) {
+      return refuse(call, allowed.refused, url, method);
     }
-    const { declared, target } = reached;
-    const route = routeFor(call, method, declared, url);
-    if (route === undefined) {
-      return refuse(call, "route", url, method);
+    const { declared, route } = allowed;
+    const target = filledTarget(declared, call.connectionHosts, url);
+    if (target === undefined) {
+      return refuse(call, "host", url, method);
     }
     const admitted = await counted(this.env, call, method);
     if (admitted === "no_call") {
