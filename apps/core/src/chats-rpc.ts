@@ -37,8 +37,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { subjectSchema } from "@grasp-os/shared/subject";
-import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import { chatSubjectSchema } from "@grasp-os/shared/subject";
+import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -91,7 +91,7 @@ const ratedSchema = z.strictObject({
 const askedSchema = lazy(() =>
   questionSchema.omit({ built: true }).extend({
     model: questionSchema.shape.model.unwrap(),
-    subject: subjectSchema.optional(),
+    subject: chatSubjectSchema.optional(),
     mentions: chatMentionsSchema.optional(),
     key: requestKeySchema.optional(),
     start: chatStartSchema.optional(),
@@ -266,7 +266,7 @@ const keptInChat = async (
     personId,
     callId,
   }: { chat: ChatRef; personId: string; callId: string },
-  subject: Subject,
+  subject: ChatSubject,
   keep: () => Promise<void>
 ): Promise<void> => {
   const kept = await Promise.allSettled([
@@ -437,9 +437,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * The person's chat for an App or a workflow they may change (`ChatsApi.forSubject`):
    * the one that last worked on it, or null while none did.
    */
-  async forSubject(subject: Subject): Promise<ChatSummary | null> {
+  async forSubject(subject: ChatSubject): Promise<ChatSummary | null> {
     return await withPerson(this.#check, async (person) => {
-      const parsed = subjectSchema.safeParse(subject);
+      const parsed = chatSubjectSchema.safeParse(subject);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
@@ -454,7 +454,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const workspaceId = personalWorkspaceId(person.userId);
       return await this.#chatsOf(person.userId).subjectChat(
         person.userId,
-        drafted.subject,
+        { kind: parsed.data.kind, id: drafted.subject.id },
         await chatsOfObject(drafted, workspaceId)
       );
     });
@@ -868,8 +868,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async #subjectOf(
     person: Identity,
-    { kind, id }: Subject
-  ): Promise<{ kind: SubjectKind; id: string; name: string }> {
+    { kind, id }: ChatSubject
+  ): Promise<{ kind: ChatSubjectKind; id: string; name: string }> {
     const found =
       kind === "app"
         ? await editableApp(this.#env, person, id)

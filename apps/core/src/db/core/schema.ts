@@ -3619,6 +3619,35 @@ export const workflowResources = sqliteTable(
 );
 
 /**
+ * A client's own connector (client-connectors.ts): its draft is its own
+ * object's (connector-draft.ts), this row only what is read across
+ * connectors. `id` is `cc_` and 32 hex digits, which its connector's name
+ * and provider equal, so neither is stored; `title` is what people call
+ * it. Its company's builders write it, as they make Apps (`canBuild`).
+ */
+export const clientConnectors = sqliteTable("client_connectors", {
+  id: text().primaryKey(),
+  title: text().notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull(),
+  deletedAt: timestamp("deleted_at"),
+  deletedBy: text("deleted_by"),
+  /**
+   * Moves on whenever what its draft is over may have changed: its
+   * deletion (a trigger), so its draft's object follows at its next call
+   * (draft-store.ts, the fence), whichever release made the change.
+   */
+  draftGeneration: integer("draft_generation").notNull().default(0),
+  /**
+   * When its draft's object was erased after its deletion
+   * (draft-erasures.ts); null while that is owed, or for a live one.
+   */
+  draftErasedAt: timestamp("draft_erased_at"),
+  /** When the clock last tried and failed to erase it: the others go first. */
+  draftEraseTriedAt: timestamp("draft_erase_tried_at"),
+});
+
+/**
  * Each published version of a workflow: written once, by its publication,
  * and never changed. `version` counts publications from 1;
  * `definition_version` is the semantic version publication gives it,

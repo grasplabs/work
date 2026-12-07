@@ -222,9 +222,10 @@ export interface DraftsApi {
    * into the draft over `revision`, the one the person read, as their own
    * checkpoint; refused with `draft.conflict` once anyone wrote since. An
    * App's TypeScript is fixed and formatted as the lint does safely, and
-   * its definition changes only through `apps.define`. An App's alone: a
-   * workflow's draft is written with `workflowResources.edit`
-   * (`draft.invalid` here). For builders.
+   * its definition changes only through `apps.define`. A client
+   * connector's is written as it is sent, within
+   * `clientConnectorLimits` (`connector.too_large` past them). Not a workflow's: its draft is written
+   * with `workflowResources.edit` (`draft.invalid` here). For builders.
    */
   write: (
     subject: Subject,
@@ -261,7 +262,8 @@ export interface DraftsApi {
   /**
    * Checks the draft as publishing checks it: an App's builds, types,
    * lint and what its preview ran into; a workflow's definition, as the
-   * profile and the catalog take it.
+   * profile and the catalog take it. Not a client connector's yet
+   * (`draft.invalid`).
    */
   check: (subject: Subject) => Promise<DraftCheck>;
   /**
@@ -274,7 +276,7 @@ export interface DraftsApi {
    * `app.draft_failed`, a workflow's `workflow.definition_invalid`). A
    * workflow's runs keep the version they started on; its triggers start
    * the new one. Not for an archived App or a deleted
-   * workflow.
+   * workflow, nor yet for a client connector (`draft.invalid`).
    */
   publish: (subject: Subject, revision: number) => Promise<LiveVersion>;
 }

@@ -26,7 +26,7 @@ import {
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
   and,
   asc,
@@ -1666,7 +1666,7 @@ export class Workspace extends CoreObject {
    */
   subjectChat(
     personId: string,
-    subject: Subject,
+    subject: ChatSubject,
     drafted: readonly string[]
   ): ChatSummary | null {
     const chat = this.#db
