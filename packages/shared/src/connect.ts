@@ -734,7 +734,11 @@ export const connectWithKeySchema = z
      * another host takes signing in again. Connect checks each against its
      * template.
      */
-    hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
+    // A host as long as the URL it may be typed as: one that is no host,
+    // or too long for one, is refused as such (`connection.host_invalid`).
+    hosts: z
+      .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
+      .optional(),
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
@@ -950,13 +954,25 @@ export interface ListedConnection extends ConnectionSummary {
  * admin or person types (`entry.auth` `key`: a key, or a login), or a
  * connector's made from a URL. Any other is connected anew, or not here
  * at all.
+ *
+ * Not yet one at an address of the company's own (`entry.hosts`): nothing
+ * shows the address a connection uses, so signing in again would start
+ * from empty address fields, and a mistyped one would make a second
+ * connection while this one kept waiting. It is disconnected and
+ * connected anew until connection lists show each connection's host.
  */
 export const signsInAgainHere = (
   connection: Pick<ListedConnection, "source" | "suite">,
-  entry: { auth?: CatalogAuth | undefined } | undefined
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+      }
+    | undefined
 ): boolean =>
   (connection.source === "native" &&
-    (connection.suite === true || entry?.auth === "key")) ||
+    (connection.suite === true ||
+      (entry?.auth === "key" && entry.hosts === undefined))) ||
   connection.source === "connector";
 
 /**
@@ -967,7 +983,13 @@ export const signsInAgainHere = (
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  entry: { auth?: CatalogAuth | undefined; offered: boolean } | undefined,
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+        offered: boolean;
+      }
+    | undefined,
   person: { role: string }
 ): boolean =>
   signsInAgainHere(connection, entry) &&

@@ -128,7 +128,7 @@ export const waitsForAdmin = (
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
-  integration: Pick<Integration, "offered" | "auth">,
+  integration: Pick<Integration, "offered" | "auth" | "hosts">,
   identity: Pick<Identity, "role">
 ): boolean => canSignInAgain(connection, integration, identity);
 
@@ -605,8 +605,8 @@ const HostFields = ({
   return hosts.map(({ template, under }) => {
     const label = under === null ? t`Server address` : t`${app} address`;
     const sentTo = login
-      ? t`Grasp sends the sign-in details only to this server. Enter your company's own ${app} server.`
-      : t`Grasp sends the key only to this server. Enter your company's own ${app} server.`;
+      ? t`Grasp sends the sign-in details to this server. Enter your company's own ${app} server.`
+      : t`Grasp sends the key to this server. Enter your company's own ${app} server.`;
     return (
       <Field key={template}>
         <FieldLabel>{label}</FieldLabel>
@@ -646,8 +646,9 @@ const keySource = ({ source }: Integration): "native" | "connector" =>
  * the fields, none for an app without host templates; whether each is
  * typed; each template's host as typed, but for spaces around it, as
  * `connectWithKey`'s `hosts`; and the words for a host that doesn't fit
- * an address under the app's own name, naming that name. Any other
- * refusal is said in the page's words for it.
+ * where an address is under the app's own name: naming that name when it
+ * is the only address, else saying to enter each as its field says. A
+ * whole host's refusal alone is said in the page's words for it.
  */
 const useHostEntry = (
   hosts: readonly CatalogHost[] | undefined,
@@ -685,16 +686,23 @@ const useHostEntry = (
               ])
             ),
           },
-    refusal: (error: unknown): string | undefined =>
-      connectionErrors.codeOf(error) === "connection.host_invalid" &&
-      named !== undefined &&
-      moreNamed.length === 0
+    refusal: (error: unknown): string | undefined => {
+      if (
+        connectionErrors.codeOf(error) !== "connection.host_invalid" ||
+        named === undefined
+      ) {
+        return undefined;
+      }
+      // Its one address, under the app's own name; of several, the one
+      // refused isn't known, and an example of a whole host's wouldn't do.
+      return moreNamed.length === 0 && listed.length === 1
         ? t({
             message: `Grasp can't use that address. Enter your company's address at ${named}, such as acme.${named}, without https:// or a path.`,
             comment:
               "{named} is the app's own domain the company's address is under, e.g. example.com.",
           })
-        : undefined,
+        : t`Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path.`;
+    },
   };
 };
 

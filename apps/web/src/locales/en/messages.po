@@ -8549,6 +8549,10 @@ msgstr "Grasp can't store keys safely right now, so the key wasn't saved. Contac
 msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 msgstr "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 
+#: src/connections/connect-dialog.tsx
+msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
+msgstr "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
+
 #: src/error-words.ts
 msgid "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
 msgstr "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
@@ -8822,12 +8826,12 @@ msgid "Grasp sends no email, so let them know."
 msgstr "Grasp sends no email, so let them know."
 
 #: src/connections/connect-dialog.tsx
-msgid "Grasp sends the key only to this server. Enter your company's own {app} server."
-msgstr "Grasp sends the key only to this server. Enter your company's own {app} server."
+msgid "Grasp sends the key to this server. Enter your company's own {app} server."
+msgstr "Grasp sends the key to this server. Enter your company's own {app} server."
 
 #: src/connections/connect-dialog.tsx
-msgid "Grasp sends the sign-in details only to this server. Enter your company's own {app} server."
-msgstr "Grasp sends the sign-in details only to this server. Enter your company's own {app} server."
+msgid "Grasp sends the sign-in details to this server. Enter your company's own {app} server."
+msgstr "Grasp sends the sign-in details to this server. Enter your company's own {app} server."
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."

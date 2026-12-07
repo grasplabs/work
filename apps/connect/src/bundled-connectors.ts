@@ -116,14 +116,21 @@ export const suiteRecords = (): readonly AppRecord[] =>
   appRecords().filter((record) => isSuite(record));
 
 /**
- * Whether the catalog lists `record`, an app that isn't a suite: one that
- * signs in with what an admin or a person types, an API key or a login's
- * fields, and a host for each of its connector's host templates, if it
- * has any. An app that signs in with OAuth and is no suite has no flow
- * here to connect it.
+ * Whether an app signs in with what an admin or a person types: an API
+ * key, or a login's fields.
  */
-const listsTyped = ({ signIn }: AppRecord): boolean =>
+export const signsInTyped = (
+  signIn: AppRecord["signIn"]
+): signIn is Extract<AppRecord["signIn"], { kind: "login" | "api_key" }> =>
   signIn.kind === "login" || signIn.kind === "api_key";
+
+/**
+ * Whether the catalog lists `record`, an app that isn't a suite: one that
+ * signs in with what is typed (`signsInTyped`), and a host for each of
+ * its connector's host templates, if it has any. An app that signs in
+ * with OAuth and is no suite has no flow here to connect it.
+ */
+const listsTyped = ({ signIn }: AppRecord): boolean => signsInTyped(signIn);
 
 /**
  * The apps the catalog lists, as native entries: this release's suites,

@@ -8549,6 +8549,10 @@ msgstr "Grasp ne peut pas stocker de clés en toute sécurité pour le moment, l
 msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 msgstr "Grasp ne peut utiliser aucun des outils choisis, rien n’a donc changé. Autorisez au moins un autre outil."
 
+#: src/connections/connect-dialog.tsx
+msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
+msgstr "Grasp ne peut pas utiliser l’une de ces adresses. Saisissez chacune comme l’indique la ligne sous son champ, sans https:// ni chemin."
+
 #: src/error-words.ts
 msgid "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
 msgstr "Grasp ne peut pas utiliser cette adresse. Saisissez uniquement le nom du serveur, comme erp.example.com, sans https://, port ni chemin. Une adresse IP ne peut pas être utilisée."
@@ -8822,12 +8826,12 @@ msgid "Grasp sends no email, so let them know."
 msgstr "Grasp n’envoie aucun e-mail, prévenez-les donc."
 
 #: src/connections/connect-dialog.tsx
-msgid "Grasp sends the key only to this server. Enter your company's own {app} server."
-msgstr "Grasp envoie la clé uniquement à ce serveur. Saisissez le serveur {app} de votre entreprise."
+msgid "Grasp sends the key to this server. Enter your company's own {app} server."
+msgstr "Grasp envoie la clé à ce serveur. Saisissez le serveur {app} de votre entreprise."
 
 #: src/connections/connect-dialog.tsx
-msgid "Grasp sends the sign-in details only to this server. Enter your company's own {app} server."
-msgstr "Grasp envoie les identifiants uniquement à ce serveur. Saisissez le serveur {app} de votre entreprise."
+msgid "Grasp sends the sign-in details to this server. Enter your company's own {app} server."
+msgstr "Grasp envoie les identifiants à ce serveur. Saisissez le serveur {app} de votre entreprise."
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."

@@ -273,11 +273,7 @@ describe("an app at a server of the company's own", () => {
           hosts: { "{host}": server() },
         }),
         // An app the catalog lists, as another source.
-        asked({
-          source: "connector",
-          provider: app,
-          hosts: { "{host}": server() },
-        }),
+        asked({ source: "connector", provider: app }),
       ]);
       expect({ ends, sent: await sent() }).toStrictEqual({
         ends: ends.map(() => "connection.invalid"),

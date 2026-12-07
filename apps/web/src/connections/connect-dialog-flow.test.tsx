@@ -655,12 +655,12 @@ describe("connecting an app at an address of the company's own", () => {
     []
   );
 
-  it("asks an admin for the server's address beside the key, says the key goes there alone, and sends both, for the company, once both are typed", async () => {
+  it("asks an admin for the server's address beside the key, says the key goes there, and sends both, for the company, once both are typed", async () => {
     const asked: unknown[] = [];
     await opened(ledger, refusing("connection.provider_unavailable", asked));
     const shown = inputs();
     const said = document.body.textContent.includes(
-      "Grasp sends the key only to this server. Enter your company's own Ledger server."
+      "Grasp sends the key to this server. Enter your company's own Ledger server."
     );
     await type(field("Server address"), " erp.acme.test ");
     const hostOnly = button("Connect Ledger")?.disabled;
@@ -770,6 +770,38 @@ describe("connecting an app at an address of the company's own", () => {
         },
       ],
     });
+  });
+
+  it("says to enter each address as its field says when one of several under vendors' names isn't one Grasp can use, never a whole server's example", async () => {
+    const [twice] = integrationsOf(
+      [
+        {
+          ...entry("native", "books", "Books"),
+          auth: "key" as const,
+          hosts: [
+            { template: "{company}.books.test", under: "books.test" },
+            { template: "{company}.files.test", under: "files.test" },
+          ],
+        },
+      ],
+      []
+    );
+    if (twice === undefined) {
+      throw new Error("No integration");
+    }
+    await opened(twice, refusing("connection.host_invalid", []));
+    const addresses = document.querySelectorAll('input[type="text"]');
+    await type(addresses.item(0), "acme.books.test");
+    await type(addresses.item(1), "acme.other.test");
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await press(button("Connect Books"));
+    const text = document.body.textContent;
+    expect({
+      each: text.includes(
+        "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
+      ),
+      wholeServer: text.includes("erp.example.com"),
+    }).toStrictEqual({ each: true, wholeServer: false });
   });
 });
 

@@ -267,7 +267,10 @@ describe("a host set per connection", () => {
   it("is refused when it isn't a DNS name for the connector's template, as a host to put right, before anything is sent (CH4)", async () => {
     const admin = someone("admin");
     const ends: Record<string, string> = {};
+    // Labels of a DNS name's longest, past the 253 characters a name has.
+    const tooLong = `${`${"a".repeat(63)}.`.repeat(4)}acme.test`;
     for (const host of [
+      tooLong,
       "10.0.0.1",
       "erp.acme.test:8443",
       "user@erp.acme.test",
@@ -291,6 +294,7 @@ describe("a host set per connection", () => {
       ends[name] = await outcome(connectErp(admin, hosts));
     }
     expect(ends).toStrictEqual({
+      [tooLong]: "connection.host_invalid",
       "10.0.0.1": "connection.host_invalid",
       "erp.acme.test:8443": "connection.host_invalid",
       "user@erp.acme.test": "connection.host_invalid",

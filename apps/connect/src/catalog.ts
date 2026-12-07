@@ -22,7 +22,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { listedRecord, listedRecords } from "./bundled-connectors.ts";
+import {
+  listedRecord,
+  listedRecords,
+  signsInTyped,
+} from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
 import { connectorFor } from "./connector-lookup.ts";
@@ -110,7 +114,7 @@ const signInOf = (
   "suite" | "auth" | "signInHost" | "login" | "hosts" | "sharedOnly"
 > => {
   const { signIn } = record;
-  if (signIn.kind === "login" || signIn.kind === "api_key") {
+  if (signsInTyped(signIn)) {
     const hosts = record.hosts.flatMap((template) => {
       const parsed = hostTemplateOf(template);
       return parsed === undefined ? [] : [{ template, under: parsed.suffix }];
