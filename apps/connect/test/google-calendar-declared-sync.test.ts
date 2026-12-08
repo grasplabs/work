@@ -4,16 +4,19 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
+import { declaredSyncOf } from "../src/declared-events.ts";
 import { McpError } from "../src/mcp.ts";
 import { rightsFor } from "../src/provider-rights.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
@@ -39,7 +42,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // on by default, whose `calendar.events` and
 // `calendar.calendarlist.readonly` are what Calendar takes for each of the
 // three reads (google-scopes.ts); and, as a company may have it, read own
-// and read company alone, the sync's read action's class.
+// alone, the sync's read action's class.
 
 const providers = fakeProviders();
 
@@ -122,12 +125,6 @@ const deletedForGood = (reason = "deleted"): Response =>
     { status: 410 }
   );
 
-/** A calendar shared with the person by a colleague: not their own. */
-const colleague = "colleague@acme.test";
-
-/** A calendar whose entry Google answers as primary, under another ID. */
-const elsewhere = "elsewhere@acme.test";
-
 /**
  * Calendar's 410 for a sync token it no longer takes, as its guide shows
  * it, its reason as given.
@@ -198,20 +195,16 @@ const { sent } = fakeInternet((request, url) => {
     url.pathname
   )?.groups?.id;
   if (entry !== undefined) {
-    const id = decodeURIComponent(entry);
-    if (isOwn(id)) {
-      return Response.json(
-        calendar.notPrimary
-          ? { id: calendar.owner }
-          : { id: calendar.owner, primary: true }
-      );
+    // The person's own entry for their primary calendar, by Google's
+    // keyword: its ID, as Google writes it.
+    if (decodeURIComponent(entry) !== "primary") {
+      return Response.json({ error: { code: 404 } }, { status: 404 });
     }
-    if (id === elsewhere) {
-      return Response.json({ id: "someone-else@acme.test", primary: true });
-    }
-    return id === colleague
-      ? Response.json({ id: colleague })
-      : Response.json({ error: { code: 404 } }, { status: 404 });
+    return Response.json(
+      calendar.notPrimary
+        ? { id: calendar.owner }
+        : { id: calendar.owner, primary: true }
+    );
   }
   const read =
     /^\/calendar\/v3\/calendars\/(?<id>[^/]+)\/events(?:\/(?<item>[^/]+))?$/u.exec(
@@ -256,7 +249,7 @@ const publish = (pages: Record<string, CalendarPage>): void => {
  * on (the defaults, else) and Google granting their rights: its ID and
  * their address.
  */
-const connected = async (classes?: ("read-own" | "read-company")[]) => {
+const connected = async (classes?: CompanyToolClass[]) => {
   const person = someone();
   calendar.pages = {};
   calendar.events = new Map();
@@ -278,8 +271,11 @@ const connected = async (classes?: ("read-own" | "read-company")[]) => {
     },
     classes === undefined ? {} : { classes }
   );
-  return { connectionId, address: person.email };
+  return { connectionId, address: person.email, userId: person.userId };
 };
+
+/** Whose calendar a checkpoint was read for: Google's ID, in lower case. */
+const owner = (): string => calendar.owner.toLowerCase();
 
 /** A page of the native sync, as core reads it today. */
 const nativePage = async (connectionId: string, cursor: string | null) =>
@@ -293,11 +289,10 @@ const nativePage = async (connectionId: string, cursor: string | null) =>
 /**
  * What the declared sync on `connectionId` answers a poll in `mode` from
  * `checkpoint`, unchecked: through a fresh isolate and the egress, as
- * connect polls it, held to the calendar `place`.
+ * connect polls it, on the whole connection.
  */
 const poll = async (
   connectionId: string,
-  place: string,
   mode: "listing" | "changes",
   checkpoint: string | null
 ) => {
@@ -324,13 +319,13 @@ const poll = async (
     connection,
     connector,
     { action, declared },
-    place,
+    null,
     2 * 1024 * 1024,
     10_000
   );
   return await server.send(eventsPollMethod, {
     name: "calendar",
-    arguments: { calendarId: place },
+    arguments: {},
     cursor: checkpoint,
     _meta: { [syncModeMetaKey]: mode },
   });
@@ -339,23 +334,21 @@ const poll = async (
 /** One page of the declared sync, as connect takes it. */
 const declaredPage = async (
   connectionId: string,
-  place: string,
   mode: "listing" | "changes",
   checkpoint: string | null
 ) =>
   syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
-    await poll(connectionId, place, mode, checkpoint)
+    await poll(connectionId, mode, checkpoint)
   );
 
 /** How a poll of the declared sync was refused: its JSON-RPC code and data. */
 const refusalOf = async (
   connectionId: string,
-  place: string,
   mode: "listing" | "changes",
   checkpoint: string | null
 ) => {
   try {
-    await poll(connectionId, place, mode, checkpoint);
+    await poll(connectionId, mode, checkpoint);
   } catch (error) {
     if (error instanceof McpError) {
       return error.refusal;
@@ -393,15 +386,15 @@ const brainSourcesOn = async (connectionId: string): Promise<string[]> => {
 };
 
 /**
- * Has the declared sync's source for `place` listened for, as core's
- * listener makes it, and its index hold `ids`, as a page of them core
+ * Has the declared sync's source listened for, as core's listener makes
+ * it (no place: ""), and its index hold `ids`, as a page of them core
  * took would: only what the index holds has its content read.
  */
 const held = async (
   connectionId: string,
-  place: string,
   ids: readonly string[]
 ): Promise<void> => {
+  const place = "";
   const now = new Date();
   await drizzle(env.DB)
     .insert(eventSources)
@@ -454,15 +447,11 @@ const held = async (
 };
 
 /** The content of `ids` the declared sync reads for core, by ID. */
-const contentOf = async (
-  connectionId: string,
-  place: string,
-  ids: readonly string[]
-) =>
+const contentOf = async (connectionId: string, ids: readonly string[]) =>
   await exports.default.readSyncContent({
     connectionId,
     type: declaredType,
-    place,
+    place: "",
     ids: [...ids],
   });
 
@@ -493,7 +482,6 @@ const nativeWords = (items: readonly SyncItem[]) => {
  */
 const compared = async (
   connectionId: string,
-  address: string,
   native: readonly SyncItem[],
   declared: readonly {
     records: Record<string, unknown>[];
@@ -505,8 +493,8 @@ const compared = async (
     record === "gone" ? [] : [record]
   );
   const ids = kept.map(({ id }) => String(id));
-  await held(connectionId, address, ids);
-  const read = await contentOf(connectionId, address, ids);
+  await held(connectionId, ids);
+  const read = await contentOf(connectionId, ids);
   return {
     native: {
       records: kept,
@@ -605,16 +593,10 @@ describe("the person's own calendar, declared as the native sync is", () => {
     });
     const native1 = await nativePage(connectionId, null);
     const native2 = await nativePage(connectionId, native1.cursor);
-    const first = await declaredPage(connectionId, address, "listing", null);
-    const last = await declaredPage(
-      connectionId,
-      address,
-      "listing",
-      first.cursor
-    );
+    const first = await declaredPage(connectionId, "listing", null);
+    const last = await declaredPage(connectionId, "listing", first.cursor);
     const both = await compared(
       connectionId,
-      address,
       [...native1.items, ...native2.items],
       [first, last]
     );
@@ -643,13 +625,13 @@ describe("the person's own calendar, declared as the native sync is", () => {
   });
 
   it("then follows the changes as the native sync does: an event changed, one cancelled, one changed and cancelled in the same page", async () => {
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     const lunch = { ...standup, id: "lunch", summary: "Lunch" };
     publish({
       "/": { items: [review, standup, lunch], nextSyncToken: "sync-1" },
     });
     const nativeListed = await nativePage(connectionId, null);
-    const listed = await declaredPage(connectionId, address, "listing", null);
+    const listed = await declaredPage(connectionId, "listing", null);
     publish({
       "sync-1/": {
         items: [
@@ -668,15 +650,8 @@ describe("the person's own calendar, declared as the native sync is", () => {
       "sync-2/": { items: [], nextSyncToken: "sync-2" },
     });
     const nativeChanges = await nativePage(connectionId, nativeListed.cursor);
-    const changes = await declaredPage(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
-    const both = await compared(connectionId, address, nativeChanges.items, [
-      changes,
-    ]);
+    const changes = await declaredPage(connectionId, "changes", listed.cursor);
+    const both = await compared(connectionId, nativeChanges.items, [changes]);
     expect(both.declared).toStrictEqual(both.native);
     expect({
       records: both.declared.records.map(({ id, version, title }) => ({
@@ -695,19 +670,14 @@ describe("the person's own calendar, declared as the native sync is", () => {
       ],
       gone: ["standup", "lunch"],
     });
-    const quiet = await declaredPage(
-      connectionId,
-      address,
-      "changes",
-      changes.cursor
-    );
+    const quiet = await declaredPage(connectionId, "changes", changes.cursor);
     expect(quiet).toMatchObject({ records: [], deleted: [], hasMore: false });
   });
 
   it("reads the changes over Google's pages before it goes on from their sync token", async () => {
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     publish({ "/": { items: [], nextSyncToken: "sync-1" } });
-    const listed = await declaredPage(connectionId, address, "listing", null);
+    const listed = await declaredPage(connectionId, "listing", null);
     publish({
       "sync-1/": { items: [review], nextPageToken: "c2" },
       "sync-1/c2": {
@@ -716,24 +686,9 @@ describe("the person's own calendar, declared as the native sync is", () => {
       },
       "sync-2/": { items: [standup], nextSyncToken: "sync-3" },
     });
-    const first = await declaredPage(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
-    const second = await declaredPage(
-      connectionId,
-      address,
-      "changes",
-      first.cursor
-    );
-    const third = await declaredPage(
-      connectionId,
-      address,
-      "changes",
-      second.cursor
-    );
+    const first = await declaredPage(connectionId, "changes", listed.cursor);
+    const second = await declaredPage(connectionId, "changes", first.cursor);
+    const third = await declaredPage(connectionId, "changes", second.cursor);
     expect(
       [first, second, third].map(({ records, deleted, hasMore }) => ({
         ids: records.map(({ id }) => id),
@@ -758,47 +713,65 @@ describe("the person's own calendar, declared as the native sync is", () => {
   });
 
   it("starts over when Calendar no longer takes its sync token, or it can't read its checkpoint, fails a listing's first page on the same answer, and fails any other way", async () => {
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     // A listing's first page sends no token, so none was lost: it fails,
     // to be read again from there, never a listing started over and over.
     calendar.answer = () => tokenGone();
-    const first = await refusalOf(connectionId, address, "listing", null);
-    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
-    const listed = await declaredPage(connectionId, address, "listing", null);
-    const expired = JSON.stringify({ changes: { sync: "sync-0" } });
+    const first = await refusalOf(connectionId, "listing", null);
+    // Pages a checkpoint without its owner would go on to, were it read.
+    publish({
+      "/": { items: [review], nextSyncToken: "sync-1" },
+      "/p": { items: [review], nextSyncToken: "sync-1" },
+      "sync-1/": { items: [review], nextSyncToken: "sync-2" },
+    });
+    const listed = await declaredPage(connectionId, "listing", null);
+    const expired = JSON.stringify({
+      changes: { owner: owner(), sync: "sync-0" },
+    });
     // Google's reason in another case: the same reason.
     calendar.answer = () => tokenGone("FullSyncRequired");
-    const cased = await refusalOf(connectionId, address, "changes", expired);
+    const cased = await refusalOf(connectionId, "changes", expired);
     expect({
       first,
       cased,
-      expired: await refusalOf(connectionId, address, "changes", expired),
-      unread: await refusalOf(connectionId, address, "changes", "sync-1"),
+      expired: await refusalOf(connectionId, "changes", expired),
+      unread: await refusalOf(connectionId, "changes", "sync-1"),
       mixed: await refusalOf(
         connectionId,
-        address,
         "changes",
-        JSON.stringify({ listing: { page: "p" }, changes: { sync: "s" } })
+        JSON.stringify({
+          listing: { owner: owner(), page: "p" },
+          changes: { owner: owner(), sync: "s" },
+        })
       ),
       // An empty token: never sent.
       empty: await refusalOf(
         connectionId,
-        address,
         "changes",
-        JSON.stringify({ changes: { sync: "" } })
+        JSON.stringify({ changes: { owner: owner(), sync: "" } })
       ),
       // A checkpoint of the other mode: whoever asked asked wrong.
-      otherMode: await refusalOf(
-        connectionId,
-        address,
-        "listing",
-        listed.cursor
-      ),
+      otherMode: await refusalOf(connectionId, "listing", listed.cursor),
       listingInChanges: await refusalOf(
         connectionId,
-        address,
         "changes",
-        JSON.stringify({ listing: { page: "p2" } })
+        JSON.stringify({ listing: { owner: owner(), page: "p2" } })
+      ),
+      // Whose calendar it was read for, unsaid or empty: read for no one.
+      ownerlessChanges: await refusalOf(
+        connectionId,
+        "changes",
+        JSON.stringify({ changes: { sync: "sync-1" } })
+      ),
+      ownerlessListing: await refusalOf(
+        connectionId,
+        "listing",
+        JSON.stringify({ listing: { page: "p" } })
+      ),
+      emptyOwner: await refusalOf(
+        connectionId,
+        "changes",
+        JSON.stringify({ changes: { owner: "", sync: "sync-1" } })
       ),
     }).toStrictEqual({
       first: { code: -32_603, data: { code: "gone" } },
@@ -809,20 +782,20 @@ describe("the person's own calendar, declared as the native sync is", () => {
       empty: { code: -32_603, data: { code: "restart" } },
       otherMode: { code: -32_603, data: undefined },
       listingInChanges: { code: -32_603, data: undefined },
+      ownerlessChanges: { code: -32_603, data: { code: "restart" } },
+      ownerlessListing: { code: -32_603, data: { code: "restart" } },
+      emptyOwner: { code: -32_603, data: { code: "restart" } },
     });
   });
 });
 
 describe("the grant the declared calendar sync needs", () => {
-  it("lists and reads content on a grant of read own and read company alone", async () => {
-    const { connectionId, address } = await connected([
-      "read-own",
-      "read-company",
-    ]);
+  it("lists and reads content on a grant of read own alone, the class of its read action", async () => {
+    const { connectionId } = await connected(["read-own"]);
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
-    const listed = await declaredPage(connectionId, address, "listing", null);
-    await held(connectionId, address, ["review"]);
-    const read = await contentOf(connectionId, address, ["review"]);
+    const listed = await declaredPage(connectionId, "listing", null);
+    await held(connectionId, ["review"]);
+    const read = await contentOf(connectionId, ["review"]);
     expect({
       ids: listed.records.map(({ id }) => id),
       contents: read.contents.map(({ id, content }) => ({
@@ -836,26 +809,25 @@ describe("the grant the declared calendar sync needs", () => {
   });
 
   it("fails a page and a content read whose calendar Google refuses the grant for, never starting over", async () => {
-    // Read own alone holds none of Calendar's scopes: Google answers 403.
-    const { connectionId, address } = await connected(["read-own"]);
+    // Reach others alone holds none of Calendar's scopes: Google answers 403.
+    const { connectionId } = await connected(["reach-others"]);
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
     const before = sent.length;
-    const page = await refusalOf(connectionId, address, "listing", null);
+    const page = await refusalOf(connectionId, "listing", null);
     const changes = await refusalOf(
       connectionId,
-      address,
       "changes",
-      JSON.stringify({ changes: { sync: "sync-1" } })
+      JSON.stringify({ changes: { owner: owner(), sync: "sync-1" } })
     );
-    await held(connectionId, address, ["review"]);
-    const content = await contentOf(connectionId, address, ["review"]).catch(
+    await held(connectionId, ["review"]);
+    const content = await contentOf(connectionId, ["review"]).catch(
       (error: unknown) => syncErrors.codeOf(error)
     );
     expect({
       page,
       changes,
       content,
-      // The calendar's entry alone, each time: no event asked for.
+      // The calendar's entry for each page, refused: no event listed.
       read: sent
         .slice(before)
         .filter(({ host }) => host === apisHost)
@@ -864,49 +836,38 @@ describe("the grant the declared calendar sync needs", () => {
       page: { code: -32_024, data: { code: "access_denied" } },
       changes: { code: -32_024, data: { code: "access_denied" } },
       content: "sync.provider_failed",
-      read: Array.from(
-        { length: 3 },
-        () =>
-          `/calendar/v3/users/me/calendarList/${encodeURIComponent(address)}`
-      ),
+      read: [
+        "/calendar/v3/users/me/calendarList/primary",
+        "/calendar/v3/users/me/calendarList/primary",
+        "/calendar/v3/calendars/primary/events/review",
+      ],
     });
   });
 });
 
 describe("what the declared calendar sync refuses", () => {
-  it("starts the Brain's source only where core takes the sync, and only at the account's own address", async () => {
-    const { connectionId, address } = await connected();
+  it("starts the Brain's source on the whole connection only once core takes the sync, its pages the person's own", async () => {
+    const { connectionId, userId } = await connected();
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
     await brainSync(connectionId, []);
     const untaken = await brainSourcesOn(connectionId);
     await brainSync(connectionId, [declaredType]);
+    const pages = await exports.default.takeBrainPages();
     expect({
       untaken,
       taken: await brainSourcesOn(connectionId),
-    }).toStrictEqual({ untaken: [], taken: [address] });
+      owners: pages
+        .map(({ event }) =>
+          z
+            .looseObject({ connection: z.string(), owner: z.string() })
+            .parse(JSON.parse(event))
+        )
+        .filter(({ connection }) => connection === connectionId)
+        .map(({ owner: of }) => of),
+    }).toStrictEqual({ untaken: [], taken: [""], owners: [userId] });
   });
 
-  it("stops the Brain's source once the address it reads is no longer the connection's own, and starts none at no address", async () => {
-    const { connectionId, address } = await connected();
-    const other = "other@acme.test";
-    const addressed = async (email: string | null) => {
-      await drizzle(env.DB)
-        .update(connections)
-        .set({ accountEmail: email })
-        .where(eq(connections.id, connectionId));
-      await brainSync(connectionId, [declaredType]);
-      return await brainSourcesOn(connectionId);
-    };
-    await brainSync(connectionId, [declaredType]);
-    const own = await brainSourcesOn(connectionId);
-    expect({
-      own,
-      moved: await addressed(other),
-      none: await addressed(null),
-      empty: await addressed(""),
-    }).toStrictEqual({ own: [address], moved: [other], none: [], empty: [] });
-  });
-
-  it("starts no Brain source of the calendar on a shared connection, though its account's address is set", async () => {
+  it("starts no Brain source of the calendar on a shared connection", async () => {
     const admin = someone("admin");
     const connectionId = await connectAccount(
       providers,
@@ -919,7 +880,7 @@ describe("what the declared calendar sync refuses", () => {
   });
 
   it("refuses a call naming more syncs than core may, and ignores a sync the release doesn't declare", async () => {
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     let refused: unknown;
     try {
       await brainSync(
@@ -936,48 +897,79 @@ describe("what the declared calendar sync refuses", () => {
     expect({
       refused: connectErrors.codeOf(refused),
       started: await brainSourcesOn(connectionId),
-    }).toStrictEqual({ refused: "connect.invalid", started: [address] });
+    }).toStrictEqual({ refused: "connect.invalid", started: [""] });
   });
 
-  it("reads nothing of a calendar that stopped being the person's primary one, neither its changes nor an event's content", async () => {
-    const { connectionId, address } = await connected();
+  it("reads no changes when Google's entry for the primary calendar doesn't say it is primary", async () => {
+    const { connectionId } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
-    const listed = await declaredPage(connectionId, address, "listing", null);
-    await held(connectionId, address, ["review"]);
+    const listed = await declaredPage(connectionId, "listing", null);
+    await held(connectionId, ["review"]);
     publish({ "sync-1/": { items: [review], nextSyncToken: "sync-2" } });
     calendar.notPrimary = true;
     const before = sent.length;
-    const changes = await refusalOf(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
-    const content = await contentOf(connectionId, address, ["review"]).catch(
-      (error: unknown) => syncErrors.codeOf(error)
-    );
+    const changes = await refusalOf(connectionId, "changes", listed.cursor);
     expect({
       changes,
-      content,
       events: sent.slice(before).filter(({ path }) => path.includes("/events")),
     }).toStrictEqual({
       changes: { code: -32_603, data: { code: "failed" } },
-      content: "sync.provider_failed",
       events: [],
     });
   });
 
-  it("starts the listing over when Calendar no longer takes the page token of its next page", async () => {
-    const { connectionId, address } = await connected();
+  it("fails a page whose primary calendar Google gives no ID, reading none of its events", async () => {
+    const { connectionId } = await connected();
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    calendar.owner = "";
+    const before = sent.length;
+    const page = await refusalOf(connectionId, "listing", null);
+    expect({
+      page,
+      events: sent.slice(before).filter(({ path }) => path.includes("/events")),
+    }).toStrictEqual({
+      page: { code: -32_603, data: { code: "failed" } },
+      events: [],
+    });
+  });
+
+  it("lists again when the person's primary calendar is another than the one its checkpoint was read for", async () => {
+    const readersAfresh = async (id: string) => {
+      const page = await declaredPage(id, "listing", null);
+      return page.records.map(({ readers }) => readers);
+    };
+    const { connectionId } = await connected();
     publish({ "/": { items: [review], nextPageToken: "l2" } });
-    const first = await declaredPage(connectionId, address, "listing", null);
+    const first = await declaredPage(connectionId, "listing", null);
+    publish({
+      "/": { items: [review], nextPageToken: "l2" },
+      "/l2": { items: [standup], nextSyncToken: "sync-1" },
+      "sync-1/": { items: [review], nextSyncToken: "sync-2" },
+    });
+    const second = await declaredPage(connectionId, "listing", first.cursor);
+    // The person's address changed: Google names their primary calendar
+    // by another ID.
+    calendar.owner = "renamed@acme.test";
+    const before = sent.length;
+    expect({
+      listing: await refusalOf(connectionId, "listing", first.cursor),
+      changes: await refusalOf(connectionId, "changes", second.cursor),
+      events: sent.slice(before).filter(({ path }) => path.includes("/events")),
+      again: await readersAfresh(connectionId),
+    }).toStrictEqual({
+      listing: { code: -32_603, data: { code: "restart" } },
+      changes: { code: -32_603, data: { code: "restart" } },
+      events: [],
+      again: [[{ kind: "account", id: "renamed@acme.test" }]],
+    });
+  });
+
+  it("starts the listing over when Calendar no longer takes the page token of its next page", async () => {
+    const { connectionId } = await connected();
+    publish({ "/": { items: [review], nextPageToken: "l2" } });
+    const first = await declaredPage(connectionId, "listing", null);
     calendar.answer = () => tokenGone();
-    const second = await refusalOf(
-      connectionId,
-      address,
-      "listing",
-      first.cursor
-    );
+    const second = await refusalOf(connectionId, "listing", first.cursor);
     const asked = sent.findLast(({ path }) => path.includes("/events?"));
     const query = new URL(`https://${apisHost}${asked?.path ?? ""}`)
       .searchParams;
@@ -987,7 +979,7 @@ describe("what the declared calendar sync refuses", () => {
       pageToken: query.get("pageToken"),
       syncToken: query.get("syncToken"),
     }).toStrictEqual({
-      first: JSON.stringify({ listing: { page: "l2" } }),
+      first: JSON.stringify({ listing: { owner: owner(), page: "l2" } }),
       second: { code: -32_603, data: { code: "restart" } },
       pageToken: "l2",
       syncToken: null,
@@ -995,17 +987,17 @@ describe("what the declared calendar sync refuses", () => {
   });
 
   it("fails a listing's last page that gives no sync token to go on from", async () => {
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     publish({ "/": { items: [review] } });
     await expect(
-      refusalOf(connectionId, address, "listing", null)
+      refusalOf(connectionId, "listing", null)
     ).resolves.toStrictEqual({ code: -32_603, data: { code: "failed" } });
   });
 
   it("fails a page on a 410 that doesn't say its sync token is gone, on another status that does, and on a rate limit, and reads it again from the same checkpoint", async () => {
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     publish({ "/": { items: [], nextSyncToken: "sync-1" } });
-    const listed = await declaredPage(connectionId, address, "listing", null);
+    const listed = await declaredPage(connectionId, "listing", null);
     publish({ "sync-1/": { items: [review], nextSyncToken: "sync-2" } });
     calendar.answer = () =>
       Response.json(
@@ -1018,12 +1010,7 @@ describe("what the declared calendar sync refuses", () => {
         },
         { status: 410 }
       );
-    const gone = await refusalOf(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
+    const gone = await refusalOf(connectionId, "changes", listed.cursor);
     // Only a 410 says the token is gone, whatever reason it names.
     calendar.answer = () =>
       Response.json(
@@ -1036,12 +1023,7 @@ describe("what the declared calendar sync refuses", () => {
         },
         { status: 400 }
       );
-    const otherStatus = await refusalOf(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
+    const otherStatus = await refusalOf(connectionId, "changes", listed.cursor);
     calendar.answer = () =>
       Response.json(
         {
@@ -1053,18 +1035,8 @@ describe("what the declared calendar sync refuses", () => {
         },
         { status: 403 }
       );
-    const limited = await refusalOf(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
-    const after = await declaredPage(
-      connectionId,
-      address,
-      "changes",
-      listed.cursor
-    );
+    const limited = await refusalOf(connectionId, "changes", listed.cursor);
+    const after = await declaredPage(connectionId, "changes", listed.cursor);
     expect({
       gone,
       otherStatus,
@@ -1078,55 +1050,50 @@ describe("what the declared calendar sync refuses", () => {
     });
   });
 
-  it("reads no event of a calendar that isn't the person's own primary one, by its own ID, nor of a place no path takes", async () => {
+  it("reads the whole connection, the person's own primary calendar by Google's keyword, taking no place", async () => {
+    const sync = declaredSyncOf(declaredType);
     const { connectionId } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
     const before = sent.length;
-    const refusal = { code: -32_603, data: { code: "failed" } };
-    const places = [
-      "batch",
-      "a/b@acme.test",
-      "a?b@acme.test",
-      "a#b@acme.test",
-      "..",
-      "",
-      "a\u0001b@acme.test",
-    ];
+    const listed = await declaredPage(connectionId, "listing", null);
     expect({
-      // Shared with them: not primary.
-      colleague: await refusalOf(connectionId, colleague, "listing", null),
-      // Google's alias: primary, but named by no ID of its own.
-      alias: await refusalOf(connectionId, "primary", "listing", null),
-      // Primary, Google says, of another ID than the place's.
-      elsewhere: await refusalOf(connectionId, elsewhere, "listing", null),
-      unpathed: await Promise.all(
-        places.map(
-          async (place) => await refusalOf(connectionId, place, "listing", null)
-        )
+      // What the Brain's lane starts a whole-connection sync on: no
+      // places, and a read action that takes none.
+      places: sync?.declared.places,
+      record: sync?.declared.record,
+      resource: sync?.action.resource,
+      reach: sync?.action.reach,
+      routes: sync?.action.routes.map(
+        ({ method, path }) => `${method} ${path}`
       ),
-      // Only the entries of the three places that are addresses.
+      own: sync?.declared.routes?.map(
+        ({ method, path }) => `${method} ${path}`
+      ),
+      ids: listed.records.map(({ id }) => id),
       read: sent
         .slice(before)
         .filter(({ host }) => host === apisHost)
-        .map(({ path }) => path),
+        .map(({ path }) => path.split("?")[0]),
     }).toStrictEqual({
-      colleague: refusal,
-      alias: { code: -32_603, data: { code: "invalid" } },
-      elsewhere: refusal,
-      // Refused as the sync's arguments, before its read.
-      unpathed: places.map(() => ({ code: -32_602, data: undefined })),
-      read: [colleague, elsewhere].map(
-        (place) =>
-          `/calendar/v3/users/me/calendarList/${encodeURIComponent(place)}?fields=id%2Cprimary`
-      ),
+      places: undefined,
+      record: "brainItem",
+      resource: null,
+      reach: "own",
+      routes: ["GET /calendar/v3/calendars/primary/events"],
+      own: ["GET /calendar/v3/users/me/calendarList/primary"],
+      ids: ["review"],
+      read: [
+        "/calendar/v3/users/me/calendarList/primary",
+        "/calendar/v3/calendars/primary/events",
+      ],
     });
   });
 
-  it("reads an event's content by its ID once the place is the person's own primary calendar, none for one cancelled, gone, deleted for good, or with an ID no path takes", async () => {
+  it("reads an event's content by its ID from the person's own primary calendar, none for one cancelled, gone, deleted for good, or with an ID no path takes", async () => {
     // IDs no path takes: Google's event IDs never hold them, and a batch
     // endpoint's name.
     const unpathed = ["batch", "a/b", "a?b", "a#b", "..", "a\u0001b"];
-    const { connectionId, address } = await connected();
+    const { connectionId } = await connected();
     publish({
       "/": {
         items: [
@@ -1153,9 +1120,9 @@ describe("what the declared calendar sync refuses", () => {
       "removed",
       "removed-cased",
     ];
-    await held(connectionId, address, ids);
+    await held(connectionId, ids);
     const before = sent.length;
-    const read = await contentOf(connectionId, address, ids);
+    const read = await contentOf(connectionId, ids);
     expect({
       contents: read.contents.map(({ id, content }) => ({
         id,
@@ -1171,40 +1138,21 @@ describe("what the declared calendar sync refuses", () => {
         { id: "removed", content: null },
         { id: "removed-cased", content: null },
       ],
-      // The calendar's entry first; none of the IDs no path takes sent.
-      sent: [
-        `${apisHost}/calendar/v3/users/me/calendarList/${encodeURIComponent(address)}?fields=id%2Cprimary`,
-        ...["review", "standup", "gone-since", "removed", "removed-cased"].map(
-          (id) =>
-            `${apisHost}/calendar/v3/calendars/${encodeURIComponent(address)}/events/${id}?${new URLSearchParams({ fields: eventFields }).toString()}`
-        ),
-      ],
+      // By Google's keyword; none of the IDs no path takes sent.
+      sent: ["review", "standup", "gone-since", "removed", "removed-cased"].map(
+        (id) =>
+          `${apisHost}/calendar/v3/calendars/primary/events/${id}?${new URLSearchParams({ fields: eventFields }).toString()}`
+      ),
     });
   });
 
   it("fails a content read on an event refused other than as gone, whatever reason it names", async () => {
-    const { connectionId, address } = await connected();
-    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
-    calendar.refusedAsDeleted.add("review");
-    await held(connectionId, address, ["review"]);
-    await expect(
-      contentOf(connectionId, address, ["review"])
-    ).rejects.toMatchObject({ code: "sync.provider_failed" });
-  });
-
-  it("reads no event's content of a calendar that isn't the person's own primary one", async () => {
     const { connectionId } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
-    await held(connectionId, colleague, ["review"]);
-    // Connect reads the Brain's calendar only at the account's own
-    // address (brain-places.ts), so it never asks Google.
-    await expect(
-      contentOf(connectionId, colleague, ["review"])
-    ).rejects.toMatchObject({ code: "sync.not_found" });
-    expect(
-      sent
-        .filter(({ path }) => path.includes("/events"))
-        .map(({ path }) => path)
-    ).toStrictEqual([]);
+    calendar.refusedAsDeleted.add("review");
+    await held(connectionId, ["review"]);
+    await expect(contentOf(connectionId, ["review"])).rejects.toMatchObject({
+      code: "sync.provider_failed",
+    });
   });
 });
