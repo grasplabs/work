@@ -257,8 +257,8 @@ const styles = stylex.create({
   statusMark: {
     display: "inline-flex",
     color: { default: colors.mutedForeground, [FORCED]: "CanvasText" },
+    [iconVars.size]: size.iconSm,
   },
-  statusIcon: { width: size.iconSm, height: size.iconSm },
   // The unread dot: small and round, in the primary ink, two of the Working mark's pixels across,
   // so it stands as large as that mark's light.
   unreadDot: {
@@ -983,15 +983,15 @@ const MenuEntries = ({
   );
 };
 
-/** Whether the row draws its name itself (a second line, a rename, the ink its dots hold), not as bare words. */
+/**
+ * Whether the row draws its name itself (a second line, a rename, the ink its dots hold, a status
+ * its own tooltip tells), not as bare words.
+ */
 const ownName = (row: AppShellNavRow) =>
   row.detail !== undefined ||
   row.onRename !== undefined ||
-  (row.actions?.length ?? 0) > 0;
-
-/** Whether a row has its own tooltip (`RowTip`): it draws its name itself, or has a status. */
-const hasTip = (row: AppShellNavRow): boolean =>
-  ownName(row) || row.status !== undefined;
+  (row.actions?.length ?? 0) > 0 ||
+  row.status !== undefined;
 
 /**
  * Whether a row's unread dot shows: unread, and neither working nor with a status, whose marks
@@ -1015,7 +1015,7 @@ const endMarkOf = (
       slot: "sidebar-row-status",
       mark: (
         <span {...stylex.props(styles.statusMark)}>
-          <Icon icon={row.status.icon} style={styles.statusIcon} />
+          <Icon icon={row.status.icon} />
         </span>
       ),
       said: row.status.label,
@@ -1064,9 +1064,9 @@ const EndMark = ({
 
 /**
  * A row's own words and what stands with them: its icon, its name, a second line, its end, its
- * Working mark, unread dot or status, and what a screen reader hears of them. A list, not an element of its
- * own, so a name given as bare words reaches SidebarMenuButton as such: it cuts it with an
- * ellipsis and shows it whole in a tooltip while it is cut. A name the row draws itself is marked
+ * status, Working mark or unread dot, and what a screen reader hears of them. A list, not an
+ * element of its own, so a name given as bare words reaches SidebarMenuButton as such: it cuts it
+ * with an ellipsis and shows it whole in a tooltip while it is cut. A name the row draws itself is marked
  * `data-row-name`, so the rename field stands where it does and the row's own tooltip reads whether
  * it is cut. Renaming, the name and what stands at the end are hidden in their places under the
  * field.
@@ -1147,8 +1147,8 @@ const RowTrigger = ({
 } & Record<string, unknown>) => draw(trigger);
 
 /**
- * The row's tooltip, for a row that draws its name itself or has a status: at the row's end, on a
- * pointer's rest or on focus, never on a phone. Its whole name while it is cut, and its status.
+ * The row's tooltip, for a row that draws its name itself: at the row's end, on a pointer's rest or
+ * on focus, never on a phone. Its whole name while it is cut, and its status.
  */
 const RowTip = ({
   label,
@@ -1404,7 +1404,7 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
       {hasActions && (row.rows?.length ?? 0) === 0 ? (
         <span aria-hidden="true" {...stylex.props(styles.held)} />
       ) : null}
-      {hasTip(row) ? (
+      {ownName(row) ? (
         <RowTip draw={button} label={row.label} status={row.status?.label} />
       ) : (
         button({})

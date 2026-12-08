@@ -2,7 +2,8 @@
   {
     "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
     "reason": "A row's status (AppShellRowStatus: an icon and its name), the caller's own still mark at the row's end where the Working mark and the unread dot stand, taking their place while given; its name said to a screen reader and shown in the row's tooltip, which opens for a row with a status as it does for a name that is cut.",
-    "since": "2026-12-08"
+    "since": "2026-12-08",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/133"
   },
   {
     "path": "src/components/button-group.tsx",
