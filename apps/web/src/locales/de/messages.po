@@ -12767,8 +12767,8 @@ msgid "Nothing needs you right now."
 msgstr "Im Moment braucht nichts Ihre Aufmerksamkeit."
 
 #: src/workflows/workflow-status.tsx
-msgid "Nothing new starts until you resume it: a start is refused while it is paused. Runs already going carry on to their end."
-msgstr "Nichts Neues startet, bis du ihn fortsetzt: Solange er pausiert ist, wird jeder Start abgelehnt. Laufende Läufe gehen bis zu ihrem Ende weiter."
+msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on."
+msgstr "Solange er pausiert ist, startet nichts Neues. Geplante Zeitpunkte in dieser Zeit werden übersprungen, und eingehende E-Mails und Ereignisse verfallen und starten auch später nicht. Wenn Sie ihn fortsetzen, kommen sie nicht zurück. Bereits laufende Läufe gehen weiter."
 
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
@@ -13891,10 +13891,6 @@ msgstr "Einen Agenten pausiert oder fortgesetzt"
 #: src/activity/audit-words.ts
 msgid "Paused or resumed an agent's schedule"
 msgstr "Den Zeitplan eines Agenten pausiert oder fortgesetzt"
-
-#: src/workflows/workflow-status.tsx
-msgid "Pauses in {left} s"
-msgstr "Pausiert in {left} s"
 
 #: src/agents/agent-templates.ts
 msgid "Payment pal"
@@ -20816,11 +20812,6 @@ msgstr "Rückgängig"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "shows the opportunity just hidden again"
-msgid "Undo"
-msgstr "Rückgängig"
-
-#: src/workflows/workflow-status.tsx
-msgctxt "take a pause back before it happens"
 msgid "Undo"
 msgstr "Rückgängig"
 

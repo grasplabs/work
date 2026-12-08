@@ -306,7 +306,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       `app:${app}`
     );
     await runInDurableObject(followedBefore, (_instance, state) => {
-      state.storage.kv.put("told", { seq: 80, revision: 57 });
+      state.storage.kv.put("told", { seq: 80, revision: 57, build: null });
     });
     const heard: number[] = [];
     await builder.api.drafts.watch(subject, revisionsInto(heard));

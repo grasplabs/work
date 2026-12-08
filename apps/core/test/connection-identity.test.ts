@@ -75,7 +75,7 @@ const followingBuilds = async (
   const preview = appPreview(env, app);
   const tell = async (revision: number): Promise<void> => {
     await runInDurableObject(preview, (_instance, state) => {
-      new DraftFollowers(state).tell(revision, built(revision));
+      new DraftFollowers(state, () => {}).tell(revision, built(revision));
     });
   };
   await person.api.drafts.watch(
@@ -428,7 +428,7 @@ describe("an open connection, as an admin changes who its person is", () => {
     await runInDurableObject(
       appPreview(env, appIdSchema.parse(app)),
       (_instance, state) => {
-        new DraftFollowers(state).tell(99);
+        new DraftFollowers(state, () => {}).tell(99);
       }
     );
     await runInDurableObject(

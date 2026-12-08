@@ -5,13 +5,14 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { draftErrors } from "@grasp-os/shared/drafts";
-import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
+import type { DraftBuild, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
+import { z } from "zod";
 
 import migrations from "./db/draft-store/migrations/migrations.js";
 import {
@@ -64,6 +65,14 @@ import { ObjectOutbox } from "./object-outbox.ts";
 //   (`checkpointsPerPage`).
 // - Disclosure. Only core's code calls the store, having checked the
 //   caller builds the subject; its audit events name no content.
+//
+// It keeps, besides, the last build of the subject by a chat's agent
+// (`build`): which chat's turn builds it, and whether that turn is over.
+// Opened by the turn Build it started (`startBuild`) or by a turn whose
+// agent writes the draft (`write`), and ended by that chat alone, once
+// that turn is over or the chat is gone (`endBuild`). The subject's page
+// reads from it whether the subject is being set up, as its pages follow
+// it (draft-followers.ts), never from the chat beside it.
 
 /**
  * What core read live of the subject for this call, in the batch that
@@ -131,6 +140,32 @@ export interface DraftChange {
   definition?: string | null;
 }
 
+/** Where the last build by a chat's agent is kept, in the object's key-value storage. */
+const buildKey = "draft.build";
+
+/**
+ * The last build of the subject by a chat's agent: the chat, its turn
+ * that builds it, and whether that turn is over (`ended`).
+ */
+const buildSchema = z.strictObject({
+  chat: z.strictObject({ workspaceId: z.string(), chatId: z.string() }),
+  turn: z.string(),
+  ended: z.boolean(),
+});
+type Build = z.infer<typeof buildSchema>;
+
+/** Where the last build of the subject whose draft `storage` holds stands, as its pages see it; none before the first. */
+export const draftBuild = (
+  storage: DurableObjectStorage
+): DraftBuild | undefined => {
+  const build = buildSchema.safeParse(storage.kv.get(buildKey)).data;
+  return build === undefined ? undefined : { ended: build.ended };
+};
+
+/** Whether `one` and `other` name the same chat. */
+const sameChat = (one: Build["chat"], other: ChatRef): boolean =>
+  one.workspaceId === other.workspaceId && one.chatId === other.chatId;
+
 /** The draft as its builders see it: which paths it changes, not how. */
 export interface DraftMeta {
   base: number | null;
@@ -142,6 +177,8 @@ export interface DraftMeta {
   definitionChanged: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
+  /** The last build of it by a chat's agent; none before the first. */
+  build?: DraftBuild;
 }
 
 /**
@@ -761,6 +798,56 @@ export class DraftStore {
   }
 
   /**
+   * Turn `turn` of chat `chat` builds the subject from now: Build it made
+   * it, and asked that turn to build it. Whether that changed the build
+   * its pages see; nothing once the subject was erased.
+   */
+  startBuild(chat: ChatRef, turn: string): boolean {
+    return this.#ctx.storage.transactionSync(() => {
+      if (this.#ctx.storage.kv.get(erasedKey) === true) {
+        return false;
+      }
+      const before = JSON.stringify(draftBuild(this.#ctx.storage));
+      this.#opened(chat, turn);
+      return JSON.stringify(draftBuild(this.#ctx.storage)) !== before;
+    });
+  }
+
+  /**
+   * Chat `chat`'s turn `turn` is over, or the chat is gone (`turn` null):
+   * the build it opened ends. A build another chat or a later turn opened
+   * since stays as it is. Whether that changed the build its pages see.
+   */
+  endBuild(chat: ChatRef, turn: string | null): boolean {
+    return this.#ctx.storage.transactionSync(() => {
+      const build = buildSchema.safeParse(
+        this.#ctx.storage.kv.get(buildKey)
+      ).data;
+      if (
+        this.#ctx.storage.kv.get(erasedKey) === true ||
+        build === undefined ||
+        build.ended ||
+        !sameChat(build.chat, chat) ||
+        (turn !== null && build.turn !== turn)
+      ) {
+        return false;
+      }
+      this.#ctx.storage.kv.put(buildKey, { ...build, ended: true });
+      return true;
+    });
+  }
+
+  /** Turn `turn` of `chat` builds the subject from now. Within a transaction. */
+  #opened(chat: ChatRef, turn: string): void {
+    const build: Build = {
+      chat: { workspaceId: chat.workspaceId, chatId: chat.chatId },
+      turn,
+      ended: false,
+    };
+    this.#ctx.storage.kv.put(buildKey, build);
+  }
+
+  /**
    * What is live changed (a publish that just landed): the
    * draft follows it now (`#follow`), rather than at its next call.
    */
@@ -876,6 +963,7 @@ export class DraftStore {
       for (const table of [draft, checkpoints, chats, blobs, base, baseFiles]) {
         this.#db.delete(table).run();
       }
+      this.#ctx.storage.kv.delete(buildKey);
       this.#ctx.storage.kv.put(erasedKey, true);
     });
     // Its audit outbox stays until the log has it.
@@ -998,7 +1086,14 @@ export class DraftStore {
       definitionChanged: (head?.definition ?? null) !== null,
       updatedAt: row.updatedAt?.toISOString() ?? null,
       updatedBy: row.updatedBy,
+      ...this.#build(),
     };
+  }
+
+  /** The last build by a chat's agent, as `DraftMeta` has it. */
+  #build(): Pick<DraftMeta, "build"> {
+    const build = draftBuild(this.#ctx.storage);
+    return build === undefined ? {} : { build };
   }
 
   /**
@@ -1063,6 +1158,10 @@ export class DraftStore {
     this.#counted(amends);
     if (by.chat !== null) {
       this.#workedOn(by.chat.workspaceId, by.chat.chatId, number);
+      // A turn's agent wrote it: that turn builds it from now.
+      if (by.chat.turnId !== null) {
+        this.#opened(by.chat, by.chat.turnId);
+      }
     }
     const row = {
       base: over,

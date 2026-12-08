@@ -106,6 +106,7 @@ export const summaryOf = (subject: Subject, meta: DraftMeta): Draft => ({
   revision: meta.revision,
   updatedAt: meta.updatedAt,
   updatedBy: meta.updatedBy,
+  ...(meta.build === undefined ? {} : { build: meta.build }),
 });
 
 /** The draft of `drafted` as its builders see it. */

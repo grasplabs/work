@@ -1,10 +1,11 @@
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import type { SubjectKind } from "@grasp-os/shared/subject";
 
 import { wakeFor } from "./alarms.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { DraftFollowers } from "./draft-followers.ts";
-import { DraftStore } from "./draft-store.ts";
+import { DraftStore, draftBuild } from "./draft-store.ts";
 import type {
   DraftChange,
   DraftFile,
@@ -42,7 +43,9 @@ export interface DraftObjectKind {
 export abstract class SubjectDraftObject extends CoreObject {
   readonly #kind: DraftObjectKind;
   #draft: DraftStore | undefined;
-  readonly #followers = new DraftFollowers(this.ctx);
+  readonly #followers = new DraftFollowers(this.ctx, () =>
+    draftBuild(this.ctx.storage)
+  );
 
   constructor(ctx: DurableObjectState, env: Env, kind: DraftObjectKind) {
     super(ctx, env);
@@ -151,6 +154,22 @@ export abstract class SubjectDraftObject extends CoreObject {
 
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
+  }
+
+  /** Chat `chat`'s turn `turn` builds the subject (draft-store.ts `startBuild`): its pages hear so. */
+  startBuild(chat: ChatRef, turn: string): void {
+    const store = this.#store();
+    if (store.startBuild(chat, turn)) {
+      this.#followers.tellBuild(store.stored().revision);
+    }
+  }
+
+  /** Chat `chat`'s turn `turn` is over, or the chat is gone (draft-store.ts `endBuild`): its pages hear so. */
+  endBuild(chat: ChatRef, turn: string | null): void {
+    const store = this.#store();
+    if (store.endBuild(chat, turn)) {
+      this.#followers.tellBuild(store.stored().revision);
+    }
   }
 
   /**

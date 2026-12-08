@@ -12767,8 +12767,8 @@ msgid "Nothing needs you right now."
 msgstr "Er is nu niets wat jou nodig heeft."
 
 #: src/workflows/workflow-status.tsx
-msgid "Nothing new starts until you resume it: a start is refused while it is paused. Runs already going carry on to their end."
-msgstr "Er start niets nieuws tot je hem hervat: zolang hij gepauzeerd is, wordt elke start geweigerd. Runs die al lopen gaan door tot het einde."
+msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on."
+msgstr "Zolang hij gepauzeerd is, start er niets nieuws. Geplande tijden die voorbijgaan worden overgeslagen, en e-mails en gebeurtenissen die binnenkomen vervallen en starten ook later niet. Als je hem hervat, komen ze niet terug. Runs die al lopen, gaan gewoon door."
 
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
@@ -13891,10 +13891,6 @@ msgstr "Een agent gepauzeerd of hervat"
 #: src/activity/audit-words.ts
 msgid "Paused or resumed an agent's schedule"
 msgstr "Het schema van een agent gepauzeerd of hervat"
-
-#: src/workflows/workflow-status.tsx
-msgid "Pauses in {left} s"
-msgstr "Pauzeert over {left} s"
 
 #: src/agents/agent-templates.ts
 msgid "Payment pal"
@@ -20816,11 +20812,6 @@ msgstr "Ongedaan maken"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "shows the opportunity just hidden again"
-msgid "Undo"
-msgstr "Ongedaan maken"
-
-#: src/workflows/workflow-status.tsx
-msgctxt "take a pause back before it happens"
 msgid "Undo"
 msgstr "Ongedaan maken"
 

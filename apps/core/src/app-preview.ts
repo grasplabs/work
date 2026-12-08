@@ -9,7 +9,7 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
+import type { AppId, ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
@@ -45,7 +45,12 @@ import {
   keptRelease,
 } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
-import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
+import {
+  DraftStore,
+  draftBuild,
+  draftErased,
+  isDraftErasure,
+} from "./draft-store.ts";
 import type {
   DraftChange,
   DraftFile,
@@ -326,7 +331,9 @@ export class AppPreview extends CoreObject {
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
-  readonly #followers = new DraftFollowers(this.ctx);
+  readonly #followers = new DraftFollowers(this.ctx, () =>
+    draftBuild(this.ctx.storage)
+  );
   /** Ends a pass's pause before building again (`#buildsAgain`): a write landed. */
   #landed: (() => void) | undefined;
   /**
@@ -507,6 +514,22 @@ export class AppPreview extends CoreObject {
 
   async chats(live: Live, workspaceId: string): Promise<string[]> {
     return await this.#store().chats(live, workspaceId);
+  }
+
+  /** Chat `chat`'s turn `turn` builds the App (draft-store.ts `startBuild`): its pages hear so. */
+  startBuild(chat: ChatRef, turn: string): void {
+    const store = this.#store();
+    if (store.startBuild(chat, turn)) {
+      this.#followers.tellBuild(store.stored().revision);
+    }
+  }
+
+  /** Chat `chat`'s turn `turn` is over, or the chat is gone (draft-store.ts `endBuild`): its pages hear so. */
+  endBuild(chat: ChatRef, turn: string | null): void {
+    const store = this.#store();
+    if (store.endBuild(chat, turn)) {
+      this.#followers.tellBuild(store.stored().revision);
+    }
   }
 
   /**

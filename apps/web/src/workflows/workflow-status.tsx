@@ -1,13 +1,13 @@
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -17,14 +17,12 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { useGrace } from "../use-grace.ts";
+import { useHeldDialog } from "./held-dialog.ts";
 import type { TriggerBlock } from "./overview.ts";
 import { triggerBlockText } from "./trigger-block.ts";
 
@@ -36,17 +34,11 @@ import { triggerBlockText } from "./trigger-block.ts";
 // Run, for its builders, Pause while a version is live, or Resume while
 // paused (`workflowResources.pause`, `resume`).
 //
-// Pausing stops real work, so it asks first and says what it stops: core
-// refuses new starts while it is paused, and runs already going carry on.
-// After the yes it waits `graceSeconds` with Undo; only then is core
-// asked. The wait is the workflow page's (`usePausing`), not General's:
-// it goes on while another view or section shows, and Undo is there again
-// in General. Leaving the workflow in those seconds pauses it at once, as
-// the yes was given (`useGrace`, the rule an answer in Today follows too),
-// and the page then open is read again, so it shows it paused.
-
-/** How long a pause can be taken back before core is asked, in seconds. */
-const graceSeconds = 5;
+// Pausing stops real work, and loses some for good, so it asks first and
+// says so: core refuses new starts while it is paused, skips the scheduled
+// times that pass and drops the emails and events that come in, none of
+// which resuming brings back; runs already going carry on. The yes pauses
+// it at once.
 
 const styles = stylex.create({
   row: {
@@ -57,7 +49,6 @@ const styles = stylex.create({
     rowGap: space["1"],
   },
   whole: { whiteSpace: "nowrap" },
-  countdown: { display: "flex", alignItems: "center", gap: space["3"] },
 });
 
 /** Where the workflow stands, as its page says it. */
@@ -124,184 +115,69 @@ export const WorkflowStatus = ({
   );
 };
 
-/** "Pauses in 4 s", with Undo beside it, while a pause may be taken back. */
-const PauseCountdown = ({
-  left,
-  onUndo,
-}: {
-  left: number;
-  onUndo: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <span aria-live="polite" {...stylex.props(styles.countdown)}>
-      <Badge dot variant="warning">
-        {t`Pauses in ${left} s`}
-      </Badge>
-      <Button onClick={onUndo} size="sm" variant="outline">
-        {t({ message: "Undo", context: "take a pause back before it happens" })}
-      </Button>
-    </span>
-  );
-};
-
-/** Asks before pausing, and says what a pause stops and what it doesn't. */
-const PauseQuestion = ({
-  name,
-  open,
-  onOpenChange,
-  onPause,
-}: {
-  name: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onPause: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t`Pause ${name}?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t`Nothing new starts until you resume it: a start is refused while it is paused. Runs already going carry on to their end.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t`Keep it running`}</AlertDialogCancel>
-          <AlertDialogAction onClick={onPause}>{t`Pause it`}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
-
-/** Pause and Resume of a workflow, as its page holds them (`usePausing`). */
-export interface Pausing {
-  /** The pause waiting to be taken back, with its seconds left; null when none. */
-  held: { left: number } | null;
-  busy: boolean;
-  /** Why the last change failed, if it did. */
-  failure: string | undefined;
-  /** Pauses it once the seconds are over, unless taken back. */
-  pause: () => void;
-  undo: () => void;
-  resume: () => void;
-}
-
 /**
- * Pause and Resume of workflow `workflow`, named `name`, held by its page
- * so the seconds a pause can be taken back in run on whatever the page
- * shows; `onChange` takes the workflow as core answered a change made
- * here. Leaving the workflow first pauses it at once, and the page then
- * open is read again.
+ * Pause, or Resume while paused, for its builders: nothing before a
+ * version is live, as nothing runs to pause. Pause asks first, and says
+ * what a pause loses for good; once the person says yes, core pauses it
+ * at once, the question open until it did, and open with why when it
+ * didn't, to try again or keep it running. `onChange` takes the workflow
+ * as core answered a change made here.
  */
-export const usePausing = ({
+export const PauseControl = ({
   workflow,
   name,
+  live,
+  paused,
   onChange,
 }: {
   workflow: string;
   name: string;
-  onChange: (changed: WorkflowResource) => void;
-}): Pausing => {
-  const { t } = useLingui();
-  const core = useCore();
-  const router = useRouter();
-  const { busy, failure, run } = useCoreAction();
-
-  const change = async (write: "pause" | "resume"): Promise<void> => {
-    const changed = await run(
-      async (session) => await session.workflowResources[write](workflow)
-    );
-    if (changed !== undefined) {
-      onChange(changed);
-      // Said once it is so: the button that was pressed goes.
-      announce(
-        write === "pause" ? t`${name} is paused.` : t`${name} is running again.`
-      );
-    }
-  };
-
-  // The pause is real: core is asked once the yes stands; once the
-  // workflow's page is gone, with nobody left on it to tell, and the page
-  // open then is read again, so what it shows of the workflow is so.
-  const { held, hold, undo } = useGrace<true>({
-    seconds: graceSeconds,
-    go: () => {
-      void change("pause");
-    },
-    goOnLeave: () => {
-      void (async () => {
-        try {
-          await core.withSession(
-            async (session) => await session.workflowResources.pause(workflow)
-          );
-        } catch {
-          // Nobody is left on the page to tell.
-          return;
-        }
-        await router.invalidate();
-      })();
-    },
-  });
-
-  return {
-    held: held === null ? null : { left: held.left },
-    busy,
-    failure,
-    pause: () => {
-      hold(true);
-    },
-    undo,
-    resume: () => {
-      void change("resume");
-    },
-  };
-};
-
-/**
- * Pause, or Resume while paused, for its builders, as `pausing` holds
- * them: nothing before a version is live, as nothing runs to pause.
- */
-export const PauseControl = ({
-  name,
-  live,
-  paused,
-  pausing,
-}: {
-  name: string;
   /** Its live version; null before the first. */
   live: number | null;
   paused: boolean;
-  pausing: Pausing;
+  onChange: (changed: WorkflowResource) => void;
 }) => {
   const { t } = useLingui();
-  const [asking, setAsking] = useState(false);
-  const { held, busy, failure } = pausing;
+  const pausing = useCoreAction();
+  const resuming = useCoreAction();
+  const dialog = useHeldDialog();
 
-  if (held !== null) {
-    return (
-      <PauseCountdown
-        left={held.left}
-        onUndo={() => {
-          pausing.undo();
-        }}
-      />
+  const changed = (to: WorkflowResource): void => {
+    onChange(to);
+    // Said once it is so: the button that was pressed goes.
+    announce(to.paused ? t`${name} is paused.` : t`${name} is running again.`);
+  };
+  const pause = async (): Promise<void> => {
+    await dialog.hold(async () => {
+      const done = await pausing.run(
+        async (session) => await session.workflowResources.pause(workflow)
+      );
+      if (done === undefined) {
+        // The question stays open, with core's reason in it.
+        throw new Error("It wasn't paused.");
+      }
+      changed(done);
+    });
+  };
+  const resume = async (): Promise<void> => {
+    const done = await resuming.run(
+      async (session) => await session.workflowResources.resume(workflow)
     );
-  }
+    if (done !== undefined) {
+      changed(done);
+    }
+  };
+
   if (live === null && !paused) {
     return null;
   }
   return (
     <span {...stylex.props(styles.row)}>
-      <ErrorText>{failure}</ErrorText>
+      <ErrorText>{resuming.failure}</ErrorText>
       {paused ? (
         <Button
-          disabled={busy}
-          onClick={() => {
-            pausing.resume();
-          }}
+          disabled={resuming.busy}
+          onClick={resume}
           size="sm"
           variant="ghost"
         >
@@ -309,27 +185,28 @@ export const PauseControl = ({
           {t`Resume`}
         </Button>
       ) : (
-        <Button
-          disabled={busy}
-          onClick={() => {
-            setAsking(true);
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          <Icon icon={PauseIcon} />
-          {t`Pause`}
-        </Button>
+        <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
+          <AlertDialogTrigger asChild>
+            <Button size="sm" variant="ghost">
+              <Icon icon={PauseIcon} />
+              {t`Pause`}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t`Pause ${name}?`}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t`Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on.`}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ErrorText>{pausing.failure}</ErrorText>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t`Keep it running`}</AlertDialogCancel>
+              <Button onClick={pause}>{t`Pause it`}</Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
-      <PauseQuestion
-        name={name}
-        onOpenChange={setAsking}
-        onPause={() => {
-          setAsking(false);
-          pausing.pause();
-        }}
-        open={asking}
-      />
     </span>
   );
 };

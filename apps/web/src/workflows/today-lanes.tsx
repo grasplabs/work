@@ -60,8 +60,7 @@ import type { Lane, LaneDay, LaneRun } from "./lanes.ts";
 // the reader, the card says on whom and since when, with Reject or
 // Approve, the decision's own confirmation, then five seconds to undo
 // before the answer is given; leaving in those seconds gives it at once
-// (`useGrace`), as pausing a workflow does. Narrower than 42rem, the
-// lanes are a list.
+// (`useGrace`). Narrower than 42rem, the lanes are a list.
 
 /**
  * How tall a lane is, in pixels: its line runs through the middle. The

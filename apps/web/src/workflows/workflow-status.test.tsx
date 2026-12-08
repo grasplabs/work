@@ -17,19 +17,18 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { PauseControl, usePausing } from "./workflow-status.tsx";
+import { PauseControl } from "./workflow-status.tsx";
 
 // Pausing a workflow from General in its Settings, against core's
-// workflowResources faked as core answers them: the seconds Undo takes it
-// back in belong to the workflow's page, so they go on while its builder
-// opens another section, and Undo is there again back in General; leaving
-// the workflow in those seconds pauses it at once, and the list of
-// workflows, read again, shows it paused.
+// workflowResources faked as core answers them: Pause asks first, saying
+// what a pause loses for good, with the safe answer focused; the yes
+// pauses it at once and the page shows it paused; Keep it running changes
+// nothing; and a pause core refuses says why in the question, which stays
+// open with its answers to give again, nothing paused.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
-let router: AnyRouter | undefined;
 
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -46,11 +45,19 @@ let stored: WorkflowResource;
 /** How often core was asked to pause it. */
 let pauses = 0;
 
+/** Why core refuses the next pause, if it does. */
+let refusal: string | undefined;
+
 const workflowResources = {
   get: async (): Promise<WorkflowResource> => await Promise.resolve(stored),
   pause: async (): Promise<WorkflowResource> => {
     await Promise.resolve();
     pauses += 1;
+    if (refusal !== undefined) {
+      const why = refusal;
+      refusal = undefined;
+      throw new Error(why);
+    }
     stored = { ...stored, paused: true };
     return stored;
   },
@@ -72,64 +79,57 @@ const core = {
 const isWorkflow = (value: unknown): value is WorkflowResource =>
   typeof value === "object" && value !== null && "paused" in value;
 
-/** The workflow as the page open read it last. */
-const useRead = (): WorkflowResource | undefined => {
+/** General of the workflow's Settings: how it stands, and Pause or Resume. */
+const General = () => {
   const loaded: unknown = useRouterState<AnyRouter>({
     select: ({ matches }) => matches.at(-1)?.loaderData,
   });
-  return isWorkflow(loaded) ? loaded : undefined;
-};
-
-/** The list of workflows: each as core reads it. */
-const WorkflowList = () => (
-  <p>{useRead()?.paused === true ? "Invoices: paused" : "Invoices: running"}</p>
-);
-
-/** The workflow's page: General shows Pause, another section doesn't; the pause held by the page, as its route holds it. */
-const WorkflowPage = () => {
-  const searchStr = useRouterState<AnyRouter, string>({
-    select: ({ location }) => location.searchStr,
-  });
-  const loaded = useRead() ?? stored;
+  const read = isWorkflow(loaded) ? loaded : stored;
   const [changed, setChanged] = useState<WorkflowResource>();
-  const pausing = usePausing({
-    workflow: loaded.id,
-    name: "Invoices",
-    onChange: setChanged,
-  });
-  const { paused } = changed ?? loaded;
-  return new URLSearchParams(searchStr).get("section") === "general" ? (
-    <PauseControl live={1} name="Invoices" paused={paused} pausing={pausing} />
-  ) : (
-    <p>Triggers</p>
+  const { paused } = changed ?? read;
+  return (
+    <>
+      <p>{paused ? "Status: paused" : "Status: running"}</p>
+      <PauseControl
+        live={1}
+        name="Invoices"
+        onChange={setChanged}
+        paused={paused}
+        workflow={read.id}
+      />
+    </>
   );
 };
 
 const opened = async (): Promise<void> => {
+  stored = {
+    id: "wf-invoices",
+    namespace: "acme",
+    name: "invoices",
+    title: "Invoices",
+    owner: "ada",
+    currentVersion: 1,
+    role: "builder",
+    process: null,
+    paused: false,
+    createdAt: "2026-12-01T09:00:00.000Z",
+  };
+  pauses = 0;
+  refusal = undefined;
   const rootRoute = createRootRoute({ component: Outlet });
-  const list = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/workflows",
-    loader: async () => await workflowResources.get(),
-    component: WorkflowList,
-  });
   const page = createRoute({
     getParentRoute: () => rootRoute,
     path: "/workflows/$workflow",
-    validateSearch: (search: Record<string, unknown>) => ({
-      section: typeof search.section === "string" ? search.section : undefined,
-    }),
     loader: async () => await workflowResources.get(),
-    component: WorkflowPage,
+    component: General,
   });
   const opening = createRouter({
-    routeTree: rootRoute.addChildren([list, page]),
+    routeTree: rootRoute.addChildren([page]),
     history: createMemoryHistory({
       initialEntries: ["/workflows/wf-invoices?section=general"],
     }),
     context: { core },
   });
-  router = opening;
   await act(async () => {
     const host = document.createElement("div");
     document.body.append(host);
@@ -157,26 +157,35 @@ const press = async (name: string): Promise<void> => {
   await settled();
 };
 
-/** Pause, and the yes in its question. */
-const pauseIt = async (): Promise<void> => {
-  await press("Pause");
-  await press("Pause it");
+/** The question Pause asks, while it is open: its words, what it says went wrong, and its answers. */
+const question = () => {
+  const dialog = document.querySelector('[role="alertdialog"]');
+  if (dialog === null) {
+    return null;
+  }
+  const answer = (name: string) => {
+    const found = [...dialog.querySelectorAll("button")].find(
+      (each) => each.textContent.trim() === name
+    );
+    if (found === undefined) {
+      return "none";
+    }
+    return found.disabled ? "off" : "on";
+  };
+  return {
+    says: dialog.querySelector("p")?.textContent ?? "",
+    alert: dialog.querySelector('[role="alert"]')?.textContent ?? "",
+    focused: document.activeElement?.textContent?.trim() ?? "",
+    keep: answer("Keep it running"),
+    pause: answer("Pause it"),
+  };
 };
 
-const section = async (name: "general" | "triggers"): Promise<void> => {
-  await act(async () => {
-    await router?.navigate({
-      to: "/workflows/$workflow",
-      params: { workflow: "wf-invoices" },
-      search: { section: name },
-    });
-  });
-  await settled();
-};
-
-/** The countdown's words, if it shows. */
-const countdown = (): string | undefined =>
-  /Pauses in \d+ s/u.exec(document.body.textContent)?.[0];
+/** What the page says of the workflow, and which of Pause and Resume it offers. */
+const page = () => ({
+  status: document.querySelector("p")?.textContent ?? "",
+  offers: button("Resume") === undefined ? "Pause" : "Resume",
+});
 
 describe("pausing a workflow from its settings", () => {
   afterEach(() => {
@@ -184,71 +193,63 @@ describe("pausing a workflow from its settings", () => {
       root?.unmount();
     });
     root = undefined;
-    router = undefined;
     document.body.replaceChildren();
   });
 
-  it("keeps the seconds to take it back while another section shows, and Undo takes it back in General", async () => {
-    stored = {
-      id: "wf-invoices",
-      namespace: "acme",
-      name: "invoices",
-      title: "Invoices",
-      owner: "ada",
-      currentVersion: 1,
-      role: "builder",
-      process: null,
-      paused: false,
-      createdAt: "2026-12-01T09:00:00.000Z",
-    };
-    pauses = 0;
+  it("asks first, saying what a pause loses for good, and the yes pauses it at once", async () => {
     await opened();
-    await pauseIt();
-    const counting = countdown();
-    await section("triggers");
-    const away = { pauses, triggers: document.body.textContent };
-    await section("general");
-    const back = countdown();
-    await press("Undo");
+    await press("Pause");
+    const asked = question();
+    await press("Pause it");
 
-    expect({
-      counting,
-      away,
-      back,
-      afterUndo: { pauses, pause: button("Pause") !== undefined },
-    }).toStrictEqual({
-      counting: "Pauses in 5 s",
-      away: { pauses: 0, triggers: "Triggers" },
-      back: "Pauses in 5 s",
-      afterUndo: { pauses: 0, pause: true },
+    expect({ asked, pauses, after: question(), page: page() }).toStrictEqual({
+      asked: {
+        says: "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on.",
+        alert: "",
+        focused: "Keep it running",
+        keep: "on",
+        pause: "on",
+      },
+      pauses: 1,
+      after: null,
+      page: { status: "Status: paused", offers: "Resume" },
     });
   });
 
-  it("pauses it at once when its builder leaves the workflow in those seconds, and the list shows it paused", async () => {
-    stored = {
-      id: "wf-invoices",
-      namespace: "acme",
-      name: "invoices",
-      title: "Invoices",
-      owner: "ada",
-      currentVersion: 1,
-      role: "builder",
-      process: null,
-      paused: false,
-      createdAt: "2026-12-01T09:00:00.000Z",
-    };
-    pauses = 0;
+  it("changes nothing when its builder keeps it running", async () => {
     await opened();
-    await pauseIt();
-    await section("triggers");
-    await act(async () => {
-      await router?.navigate({ to: "/workflows" });
-    });
-    await settled();
+    await press("Pause");
+    await press("Keep it running");
 
-    expect({ pauses, list: document.body.textContent }).toStrictEqual({
-      pauses: 1,
-      list: "Invoices: paused",
+    expect({ pauses, after: question(), page: page() }).toStrictEqual({
+      pauses: 0,
+      after: null,
+      page: { status: "Status: running", offers: "Pause" },
+    });
+  });
+
+  it("says why in the question when core refuses the pause, its answers there to give again, and pauses nothing", async () => {
+    await opened();
+    refusal = "Grasp couldn't reach the workflow. Try again.";
+    await press("Pause");
+    await press("Pause it");
+    const asked = question();
+
+    expect({
+      asked:
+        asked === null
+          ? null
+          : { alert: asked.alert, keep: asked.keep, pause: asked.pause },
+      page: page(),
+      paused: stored.paused,
+    }).toStrictEqual({
+      asked: {
+        alert: "Grasp couldn't reach the workflow. Try again.",
+        keep: "on",
+        pause: "on",
+      },
+      page: { status: "Status: running", offers: "Pause" },
+      paused: false,
     });
   });
 });

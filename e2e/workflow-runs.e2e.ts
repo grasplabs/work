@@ -248,9 +248,8 @@ test("a builder sees every declared branch of the checked definition, a test run
   ).toHaveAttribute("data-state", "none");
   await page.goBack();
 
-  // Paused from its General settings once the person says so and the
-  // moment to take it back has passed: it says so, in the page's bar and in
-  // General's Status, and Resume runs it again.
+  // Paused from its General settings once the person says so: it says so,
+  // in the page's bar and in General's Status, and Resume runs it again.
   await open(page, "General");
   await page
     .getByRole("button", { name: "Pause", exact: true })

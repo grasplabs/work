@@ -239,11 +239,11 @@ export const followBuilds = async (
   person: Pick<Person, "api">,
   app: string
 ): Promise<{
-  told: Required<DraftTold>[];
+  told: Required<Omit<DraftTold, "build">>[];
   at: (revision: number) => Promise<PreviewBuilt>;
   release: () => Promise<void>;
 }> => {
-  const told: Required<DraftTold>[] = [];
+  const told: Required<Omit<DraftTold, "build">>[] = [];
   const following = await person.api.drafts.watch(
     { kind: "app", id: app },
     ({ revision, preview }: DraftTold) => {

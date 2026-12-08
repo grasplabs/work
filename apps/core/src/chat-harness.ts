@@ -192,6 +192,13 @@ export interface ChatHost {
    */
   show: (now: Partial<TurnShown>) => void;
   /**
+   * Turn `turnId` is over, as pi shows it: told once by each sync that
+   * finds it over and not told so since the harness opened, so a turn
+   * that ended while its object restarted is told as it opens again.
+   * Telling it again does nothing new.
+   */
+  turnOver: (turnId: string) => void;
+  /**
    * The turn's code step `step` now waits on its person's decision on the
    * calls it held (held-steps.ts): told once a step, after what it said
    * before it waits is kept.
@@ -1507,6 +1514,8 @@ export class ChatHarness {
     parked?: string | null;
     /** Whether the last turn ended cut off (`cutOffIn`). */
     cutOff?: boolean;
+    /** The turn it was last told is over (`ChatHost.turnOver`). */
+    over?: string;
     /**
      * How that step stood when the chat's pages were last told
      * (`ChatHost.heldChanged`): none as the object opens, as a page
@@ -3576,11 +3585,7 @@ export class ChatHarness {
       turn.ended &&
       requestOf(turn)?.turnId === turnId
     );
-    // Its person's list is told by the chat's object (`ChatHost.show`).
-    if (running !== this.#told.running) {
-      this.#host.show({ running });
-      this.#told.running = running;
-    }
+    this.#showRunning(turnId, running);
     await this.#showCutOff(running);
     for (const key of owed) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
@@ -3588,6 +3593,22 @@ export class ChatHarness {
     }
     // After what is new, so what it said before it waits is shown first.
     this.#showParked();
+  }
+
+  /**
+   * Tells the chat's object whether turn `turnId` runs, once that changed
+   * (its person's list is told by the chat's object, `ChatHost.show`), and
+   * that it is over, once since the harness opened (`ChatHost.turnOver`).
+   */
+  #showRunning(turnId: string, running: boolean): void {
+    if (running !== this.#told.running) {
+      this.#host.show({ running });
+      this.#told.running = running;
+    }
+    if (!running && this.#told.over !== turnId) {
+      this.#host.turnOver(turnId);
+      this.#told.over = turnId;
+    }
   }
 
   /**

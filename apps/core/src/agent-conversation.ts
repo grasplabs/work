@@ -26,6 +26,7 @@ import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
+import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -103,6 +104,7 @@ import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import { DeliveryMarks } from "./delivery-marks.ts";
+import { buildsEnded, buildsStarted } from "./draft-builds.ts";
 import { workspace } from "./durable-objects.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import {
@@ -230,6 +232,45 @@ const deletingKey = "deleting";
  * (`DeliveryMarks`): the outbox's events and the turn records it keeps.
  */
 const auditDestination = "audit";
+
+/**
+ * The turn under way, or the last, as it got under way, with what Build
+ * it asked it to build (`built`): so what it builds ends once it is over,
+ * or given up (`#turnOver`).
+ */
+const turnBuildsKey = "turnBuilds";
+const turnBuildsSchema = z.strictObject({
+  turn: z.string(),
+  built: z.array(chatSubjectSchema),
+});
+
+/**
+ * The builds whose end the drafts' objects are owed (draft-builds.ts): by
+ * the turn that is over, or none for the chat gone, as the object
+ * delivers them (`DeliveryMarks`), at least once.
+ */
+const buildsEndingKey = "buildsEnding";
+const buildsEndingSchema = z.array(
+  z.strictObject({ turn: z.string(), subjects: z.array(chatSubjectSchema) })
+);
+const buildsDestination = "builds";
+
+/** What Build it made, which it asked the turn to build (`Question.built`). */
+const builtOf = (built: Question["built"]): ChatSubject[] => [
+  ...(built?.app === undefined
+    ? []
+    : [{ kind: "app", id: built.app.id } as const]),
+  ...(built?.workflow === undefined
+    ? []
+    : [{ kind: "workflow", id: built.workflow.id } as const]),
+];
+
+/** The last turn whose builds were owed their end as it was over (`#turnOver`). */
+const turnOverKey = "turnOver";
+
+/** The first pause before the builds' end is told again, doubling, and the longest. */
+const buildsRetryMs = 1000;
+const buildsRetryMostMs = 5 * 60 * 1000;
 
 /** Where each turn record waits to be written, by its turn's ID (`keepTurnRecord`). */
 const turnRecordPrefix = "turnRecord:";
@@ -572,6 +613,9 @@ export class AgentConversation {
       },
       heldChanged: () => {
         this.#bump("held");
+      },
+      turnOver: (turnId) => {
+        this.#turnOver(turnId);
       },
       said: (said) => {
         this.#surface.said?.(said);
@@ -1973,6 +2017,121 @@ export class AgentConversation {
   }
 
   /**
+   * Turn `turn` gets under way, Build it having asked it to build
+   * `built`: kept, so what it builds ends once it is over (`#turnOver`),
+   * and each of `built` told this turn builds it, before pi has the
+   * question, so the page Build it lands on finds it being set up. One
+   * not told is set up from the agent's first write of it instead.
+   */
+  async #building(turn: string, built: readonly ChatSubject[]): Promise<void> {
+    this.#ctx.storage.kv.put(turnBuildsKey, { turn, built });
+    if (built.length === 0) {
+      return;
+    }
+    try {
+      await buildsStarted(this.#env, this.ref(), turn, built);
+    } catch (error) {
+      log.warn("chat.build_unstarted", errorFields(error));
+    }
+  }
+
+  /**
+   * Build it asked turn `turn`, under way, to build `built` too (a
+   * question queued into it): kept with what it builds, and told, as
+   * `#building` does.
+   */
+  async #buildingToo(
+    turn: string,
+    built: readonly ChatSubject[]
+  ): Promise<void> {
+    const kept = turnBuildsSchema.safeParse(
+      this.#ctx.storage.kv.get(turnBuildsKey)
+    ).data;
+    await this.#building(turn, [
+      ...(kept?.turn === turn ? kept.built : []),
+      ...built,
+    ]);
+  }
+
+  /**
+   * Turn `turn` is over (pi shows it so, `ChatHost.turnOver`), or given
+   * up (`#giveUp`): the builds it opened end, of the Apps and workflows
+   * its agent set out to write (chat-work.ts) and those Build it asked it
+   * to build, owed until each draft's object took it (`#endBuilds`). Owed
+   * once a turn, though pi tells it again as it opens.
+   */
+  #turnOver(turn: string): void {
+    const { kv } = this.#ctx.storage;
+    if (this.erased() || kv.get(turnOverKey) === turn) {
+      return;
+    }
+    const kept = turnBuildsSchema.safeParse(kv.get(turnBuildsKey)).data;
+    const subjects = [
+      ...this.#worked.ofTurn(turn),
+      ...(kept?.turn === turn ? kept.built : []),
+    ].filter(
+      (subject, at, all) =>
+        all.findIndex(
+          (other) => other.kind === subject.kind && other.id === subject.id
+        ) === at
+    );
+    kv.put(turnOverKey, turn);
+    if (subjects.length === 0) {
+      return;
+    }
+    kv.put(buildsEndingKey, [...this.#buildsOwed(), { turn, subjects }]);
+    this.marks.due(buildsDestination, Date.now());
+    this.#ctx.waitUntil(this.#endBuilds());
+  }
+
+  /** The builds whose end is owed (`buildsEndingKey`). */
+  #buildsOwed(): z.infer<typeof buildsEndingSchema> {
+    return (
+      buildsEndingSchema.safeParse(this.#ctx.storage.kv.get(buildsEndingKey))
+        .data ?? []
+    );
+  }
+
+  /**
+   * Tells each draft's object the builds whose end it is owed: those it
+   * took are owed no more; while any is left, the alarm tells it again,
+   * later each time.
+   */
+  async #endBuilds(): Promise<void> {
+    // As it was before this delivery: one beside it that fails keeps its
+    // own mark (`DeliveryMarks.done`).
+    const seen = this.marks.of(buildsDestination);
+    const owed = this.#buildsOwed();
+    const told = await Promise.allSettled(
+      owed.map(async ({ turn, subjects }) => {
+        await buildsEnded(this.#env, this.ref(), turn, subjects);
+      })
+    );
+    if (this.erased()) {
+      return;
+    }
+    const took = new Set(
+      owed
+        .filter((_, at) => told[at]?.status === "fulfilled")
+        .map((each) => JSON.stringify(each))
+    );
+    // Only what was taken goes: what came to be owed meanwhile stays.
+    const left = this.#buildsOwed().filter(
+      (each) => !took.has(JSON.stringify(each))
+    );
+    if (left.length === 0) {
+      this.#ctx.storage.kv.delete(buildsEndingKey);
+      this.marks.done(buildsDestination, seen);
+      return;
+    }
+    this.#ctx.storage.kv.put(buildsEndingKey, left);
+    this.marks.failed(buildsDestination, ({ tries }) =>
+      doublingMs(buildsRetryMs, tries, buildsRetryMostMs)
+    );
+    await this.armChores();
+  }
+
+  /**
    * Delivers the outbox's events and writes the turn records it keeps,
    * now, in the background; while any are left (the log or core's
    * database out of reach), the alarm tries again, later each time.
@@ -2739,6 +2898,10 @@ export class AgentConversation {
     }
     await mayTakeTurn(this.#env, chat.personId);
     const carried = await this.#admitted(chat.personId, files);
+    // Build it into the turn under way: that turn builds what it made.
+    if (built !== undefined) {
+      await this.#buildingToo(live.id, builtOf(built));
+    }
     return await this.queueQuestion(live.id, {
       id,
       ...(key === undefined ? {} : { key }),
@@ -3003,25 +3166,40 @@ export class AgentConversation {
       live.underWay.resolve(true);
       await this.#surface.tellList?.();
       await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
-      const end = await this.run(
-        {
-          turnId: live.id,
-          sentAt,
-          scope,
-          question: turnQuestion(
-            { ...parsed.data, model: asked },
-            files,
-            listed.make,
-            key
-          ),
-          ...(continues ? { continues: {} } : {}),
-          shared,
-          audience,
-          personal,
-          context,
-        },
-        started
-      );
+      await this.#building(live.id, builtOf(parsed.data.built));
+      // Once pi has it, pi tells when it is over (`ChatHost.turnOver`).
+      let taken = false;
+      let end: SessionTurnEnd;
+      try {
+        end = await this.run(
+          {
+            turnId: live.id,
+            sentAt,
+            scope,
+            question: turnQuestion(
+              { ...parsed.data, model: asked },
+              files,
+              listed.make,
+              key
+            ),
+            ...(continues ? { continues: {} } : {}),
+            shared,
+            audience,
+            personal,
+            context,
+          },
+          () => {
+            taken = true;
+            started?.();
+          }
+        );
+      } catch (error) {
+        // Never pi's: over here, as nothing of pi's will say it is.
+        if (!taken) {
+          this.#turnOver(live.id);
+        }
+        throw error;
+      }
       if (end.outcome !== "waiting" && end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }
@@ -3170,6 +3348,14 @@ export class AgentConversation {
     }
     // Its turns' records once more: what they spent outlives the chat.
     await this.#writeTurnRecords();
+    // Whatever its agent builds ends with it: refused while a draft's
+    // object can't be told, for its deletion to try again.
+    await buildsEnded(
+      this.#env,
+      this.ref(),
+      null,
+      this.#worked.list().map(({ kind, id }) => ({ kind, id }))
+    );
     await this.#surface.erasing();
     await this.#ctx.storage.deleteAlarm();
     await this.#ctx.storage.deleteAll();
@@ -3256,6 +3442,9 @@ export class AgentConversation {
     if (this.marks.dueNow(auditDestination) !== undefined) {
       await this.#drainAudit();
     }
+    if (this.marks.dueNow(buildsDestination) !== undefined) {
+      await this.#endBuilds();
+    }
     await this.#surface.chores();
     const lapse = this.#held.nextLapse();
     if (lapse !== undefined && lapse <= Date.now()) {
@@ -3314,6 +3503,13 @@ export class AgentConversation {
       // Kept first: the next open settles the turn as the Workspace shows it.
       this.#ctx.storage.kv.put(lostKey, true);
       this.#ctx.storage.kv.put(runningKey, false);
+      // What it builds ends with it, as with a turn pi says is over.
+      const lost = turnBuildsSchema.safeParse(
+        this.#ctx.storage.kv.get(turnBuildsKey)
+      ).data;
+      if (lost !== undefined) {
+        this.#turnOver(lost.turn);
+      }
       Object.assign(this.shown, {
         running: false,
         stopped: {

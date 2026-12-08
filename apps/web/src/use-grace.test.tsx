@@ -13,10 +13,9 @@ import {
 
 import { useGrace } from "./use-grace.ts";
 
-// A confirmed change that waits a few seconds with Undo, as pausing a
-// workflow and answering in Today do: what could go wrong is a confirmed
-// change lost because the page went in those seconds, sent twice, or
-// sent after Undo. Each way it can go (its last second, Undo, a reload
+// A confirmed change that waits a few seconds with Undo, as answering in
+// Today does: what could go wrong is a confirmed change lost because the
+// page went in those seconds, sent twice, or sent after Undo. Each way it can go (its last second, Undo, a reload
 // asked about, a page hidden, the card gone) takes it once, at once, as
 // it happens, never waiting for the page to draw it: Undo pressed as its
 // last second runs out wins, a reload the person stays on sends it once,

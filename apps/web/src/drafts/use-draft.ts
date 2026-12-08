@@ -21,7 +21,9 @@ import { useCore } from "../use-core.ts";
 // can't make the page read again and again. A page that hosts an App's
 // preview frame (`builds`) is told each build of its preview too, handed
 // on as it comes (`built`), which the frame takes without asking core
-// for it; any other is told revisions alone.
+// for it; any other is told revisions alone. A telling of where a chat's
+// agent building it stands (`DraftTold.build`) other than the read has
+// reads it again, so the page sees a build open and end as it happens.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -71,6 +73,8 @@ interface DraftReader {
   read: () => void;
   /** The watch told of a write at `revision`: read, unless it is read already. */
   told: (revision: number) => void;
+  /** The watch told where a build stands: read, unless the read has it so. */
+  toldBuild: (build: DraftTold["build"]) => void;
   stop: () => void;
 }
 
@@ -95,6 +99,8 @@ const draftReader = (
   let again = false;
   /** The revision read last; how many tellings came; a told one past it. */
   let have = -1;
+  /** Where the build stood in the read last, as JSON. */
+  let haveBuild: string | undefined;
   let tellings = 0;
   let ahead: number | undefined;
   const read = (): void => {
@@ -117,6 +123,7 @@ const draftReader = (
       // A read that fails leaves the one before: the next telling reads again.
       if (found.state === "ready") {
         have = found.data.revision;
+        haveBuild = JSON.stringify(found.data.build ?? null);
         onRead(found.data);
         if (ahead !== undefined && (ahead <= have || toldBefore === tellings)) {
           ahead = undefined;
@@ -146,6 +153,11 @@ const draftReader = (
         onAhead(revision);
       }
       read();
+    },
+    toldBuild: (build) => {
+      if (JSON.stringify(build ?? null) !== haveBuild) {
+        read();
+      }
     },
     stop: () => {
       stopped = true;
@@ -178,7 +190,7 @@ export interface DraftHeard {
 interface Built {
   kind: string;
   id: string;
-  told: Required<DraftTold>;
+  told: Required<Omit<DraftTold, "build">>;
 }
 
 /**
@@ -222,8 +234,9 @@ export const useDraft = (
       core,
       { kind, id },
       builds,
-      ({ revision, preview }) => {
+      ({ revision, preview, build }) => {
         reading.told(revision);
+        reading.toldBuild(build);
         if (preview !== undefined) {
           setBuilt({ kind, id, told: { revision, preview } });
         }

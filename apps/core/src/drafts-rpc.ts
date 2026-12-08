@@ -266,7 +266,8 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
 
   /**
    * Follows the draft for one page: `onTold` hears its revision after
-   * each write, whoever made it, and, with `builds`, each build of an
+   * each write, whoever made it, where a chat's agent building it stands
+   * as that changes, and, with `builds`, each build of an
    * App's preview (draft-followers.ts), over a socket to the draft's
    * object that hibernates with it (upstream.ts). Only while the person
    * builds the subject, checked as they are now before each push reaches
@@ -301,10 +302,13 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
             { headers: { Upgrade: "websocket" } }
           ),
         parse: (frame) => draftToldSchema.parse(frame),
-        shown: async ({ revision, preview }) =>
-          preview === undefined || !builds
-            ? { revision }
-            : { revision, ...(await this.#previewOf(found, preview)) },
+        shown: async ({ revision, preview, build }) => ({
+          revision,
+          ...(build === null ? {} : { build }),
+          ...(preview === undefined || !builds
+            ? {}
+            : await this.#previewOf(found, preview)),
+        }),
         taken: ({ seq }) => {
           after = seq;
         },

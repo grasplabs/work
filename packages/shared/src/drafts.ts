@@ -13,6 +13,17 @@ import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 // the subject's next version (core's publish.ts); a version is rolled
 // back to the same way. A workflow's draft is one file, `workflow.json`.
 
+/**
+ * A chat's agent building the subject (`Draft.build`), as its draft's
+ * object keeps it: open from the turn that Build it started, or that
+ * wrote the draft, until that turn is over, the chat gave it up or the
+ * chat was deleted (`ended`). Kept for the subject's page to say it is
+ * being set up, or that its set-up didn't finish.
+ */
+export interface DraftBuild {
+  ended: boolean;
+}
+
 /** A subject's draft as it is now (`DraftsApi.get`). */
 export interface Draft {
   subject: Subject;
@@ -34,6 +45,8 @@ export interface Draft {
   updatedAt: string | null;
   /** Who wrote it last, themselves or through their chat's agent; null before its first write. */
   updatedBy: string | null;
+  /** The last build of it by a chat's agent (`DraftBuild`); none before the first. */
+  build?: DraftBuild;
 }
 
 /**
@@ -179,11 +192,13 @@ export interface LiveVersion {
  * What a page that follows a draft is told (`DraftsApi.watch`): the
  * draft's revision, and, of an App's, what its preview built of that
  * revision once it did (`preview`), so an open preview takes it without
- * asking.
+ * asking; and where a chat's agent building it stands (`build`), told as
+ * it opens and as it ends.
  */
 export interface DraftTold {
   revision: number;
   preview?: PreviewBuilt;
+  build?: DraftBuild;
 }
 
 /**

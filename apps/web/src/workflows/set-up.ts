@@ -1,31 +1,20 @@
+import type { Draft } from "@grasp-os/shared/drafts";
 import type {
   WorkflowDraft,
   WorkflowResource,
 } from "@grasp-os/shared/workflow-resources";
-import { useState } from "react";
 
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { WorkflowView } from "./page-search.ts";
 
-// Where a new workflow Build it made stands, for its builders, on its
-// page: being set up while Grasp's agent draws its first draft in the chat
-// docked beside its canvas, until a draft passes; not set up once the
-// agent's turn ended without one. The chat docks on the canvas alone, so
-// only what it says while it is docked and current counts: a chat that
-// merely isn't shown (Runs and tests, or Settings, open) says nothing, and
-// the canvas finds the set-up where it last stood. Runs and tests and
+// Where a new workflow stands for its builders, on its page: being set up
+// while a chat's agent builds it, not set up once that build ended without
+// a draft that passes, as its draft's object keeps the build (core's
+// draft-store.ts `build`) and tells its page as it changes (`useDraft`).
+// Never from the chat docked beside it: another chat there, the chat
+// deleted, or a page opened again tells the same. Runs and tests and
 // Settings show as they always do, so a workflow whose set-up failed can
 // still be renamed or deleted in General.
-
-/** What Grasp's chat about the workflow says, as the page has it (`useChatAbout`). */
-export interface SetUpChat {
-  /** Whether it is the workflow's, docked here, and its view is current. */
-  heard: boolean;
-  /** Whether its agent is at work on it, or checking it. */
-  busy: boolean;
-  /** Whether its agent answered after the Build it that made the workflow. */
-  built: boolean;
-}
 
 /**
  * The revision a test on recent items runs: the draft's, while it passes
@@ -37,55 +26,26 @@ export const testableOf = (draft: WorkflowDraft | undefined): number | null =>
     : null;
 
 /**
- * Where the set-up stands as the chat, heard, says: being set up while its
- * agent works; failed once its turn ended (`worked`: seen at work here).
+ * What the page of `resource` shows of its set-up on `view`: on its
+ * canvas, ready once it has a version or a draft that passes (`latest`);
+ * setting up while a chat's agent builds it (`draft.build`); failed once
+ * that build ended without one; ready otherwise, a draft not read yet too.
+ * Any other view shows itself (`ready`).
  */
-const heardSays = (chat: SetUpChat, worked: boolean): SetUp => {
-  if (chat.busy) {
-    return "setting-up";
-  }
-  return chat.built || worked ? "failed" : "ready";
-};
-
-/**
- * What the page shows of where the workflow's set-up stands on `view`:
- * on its canvas, setting up while the agent works on its first draft,
- * failed once its turn ended without one (seen ending here, or answered
- * after the Build it that made it, so a reload lands there too); on any
- * other view the view itself (`ready`). Any other workflow, one with a
- * version or a draft that passed, is ready, and stays so while the page
- * is open.
- */
-export const useSetUp = (
+export const setUpOf = (
   resource: WorkflowResource,
   latest: WorkflowDraft | undefined,
-  chat: SetUpChat,
+  draft: Draft | undefined,
   view: WorkflowView | undefined
 ): SetUp => {
-  // The workflow whose agent was seen at work on this page.
-  const [worked, setWorked] = useState<string>();
-  // The workflow whose draft was seen passing on this page.
-  const [passed, setPassed] = useState<string>();
-  // Where it stood when its chat was last heard.
-  const [stood, setStood] = useState<{ workflow: string; setUp: SetUp }>();
-  if (chat.heard && chat.busy && worked !== resource.id) {
-    setWorked(resource.id);
-  }
-  if (testableOf(latest) !== null && passed !== resource.id) {
-    setPassed(resource.id);
-  }
   if (
+    view !== undefined ||
     resource.role !== "builder" ||
     resource.currentVersion !== null ||
-    passed === resource.id ||
-    testableOf(latest) !== null
+    testableOf(latest) !== null ||
+    draft?.build === undefined
   ) {
     return "ready";
   }
-  const kept = stood?.workflow === resource.id ? stood.setUp : "ready";
-  const now = chat.heard ? heardSays(chat, worked === resource.id) : kept;
-  if (chat.heard && (stood?.workflow !== resource.id || stood.setUp !== now)) {
-    setStood({ workflow: resource.id, setUp: now });
-  }
-  return view === undefined ? now : "ready";
+  return draft.build.ended ? "failed" : "setting-up";
 };

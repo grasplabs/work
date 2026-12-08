@@ -63,7 +63,7 @@ import { workflowSearchOf } from "../workflows/page-search.ts";
 import type { WorkflowView } from "../workflows/page-search.ts";
 import { readWorkflowNames, workflowVersions } from "../workflows/reads.ts";
 import { RunsToggle, WorkflowRunsPanel } from "../workflows/runs-panel.tsx";
-import { testableOf, useSetUp } from "../workflows/set-up.ts";
+import { setUpOf, testableOf } from "../workflows/set-up.ts";
 import type { WorkflowSettingsSection } from "../workflows/settings-sections.ts";
 import { StartIndependentRun } from "../workflows/start-run.tsx";
 import type { RunFace } from "../workflows/start-run.tsx";
@@ -72,11 +72,7 @@ import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
 import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
-import {
-  PauseControl,
-  usePausing,
-  WorkflowStatus,
-} from "../workflows/workflow-status.tsx";
+import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 
 // One independent workflow (platform specification 13). It opens on its
 // canvas (`workflow-flow.tsx`), for anyone: for its builders its draft,
@@ -504,20 +500,13 @@ const WorkflowResourceView = ({
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
   // Grasp's chat about it, docked beside its canvas for its builders, draws it.
-  const chat = useChatAbout(
-    view === undefined ? built : undefined,
-    label,
-    resource.currentVersion === null
-  );
+  const chat = useChatAbout(view === undefined ? built : undefined, label);
   const { draft: shared, reread } = useDraft(built, chat.worked);
   const latest = useWorkflowDraft(resource.id, draft, shared?.revision);
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
   const { paused, pauses, onChange } = usePaused(resource);
-  // Held by the page, so a pause's seconds to take it back run on while
-  // another view or section shows (workflow-status.tsx).
-  const pausing = usePausing({ workflow: resource.id, name: label, onChange });
   // Its runs and what waits, as they go (live-runs.ts).
   const going = useLiveRuns(resource.id, read.runs, read.decisions);
   useEffect(() => {
@@ -550,7 +539,7 @@ const WorkflowResourceView = ({
     });
   };
   // Set up on its canvas alone: Runs and tests and Settings show as ever.
-  const setUp = useSetUp(resource, latest, chat, view);
+  const setUp = setUpOf(resource, latest, shared, view);
   if (setUp !== "ready") {
     return (
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
@@ -669,8 +658,9 @@ const WorkflowResourceView = ({
               <PauseControl
                 live={live}
                 name={label}
+                onChange={onChange}
                 paused={paused}
-                pausing={pausing}
+                workflow={resource.id}
               />
             ) : null,
           }}

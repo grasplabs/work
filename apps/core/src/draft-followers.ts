@@ -19,7 +19,9 @@ import {
 // pages follow it. Every change the draft lands is told to each
 // (`tell`), so every open page of the subject takes it at once, whoever
 // made it; so is each build an App's preview settled of it (app-preview.ts
-// `#tellBuilt`), so an open preview takes it without asking. Core checks
+// `#tellBuilt`), so an open preview takes it without asking, and each
+// change of where a chat's agent building it stands (draft-store.ts
+// `build`), which every telling carries as it is then. Core checks
 // the caller builds the subject before it follows, and again before each
 // push reaches the page (drafts-rpc.ts).
 //
@@ -65,17 +67,22 @@ const previewToldSchema = z.union([
 export type PreviewTold = z.infer<typeof previewToldSchema>;
 
 /**
- * A telling: its number, the revision it told, and, of an App's draft,
- * what its preview settled of it. What a follower's socket is sent, and
- * the latest one kept.
+ * A telling: its number, the revision it told, of an App's draft what its
+ * preview settled of it, and where a chat's agent building it stands
+ * (null before the first build). What a follower's socket is sent, and
+ * the latest one kept: one kept in an earlier shape reads as none.
  */
 export const draftToldSchema = z.object({
   seq: z.int(),
   revision: z.int(),
   preview: previewToldSchema.optional(),
+  build: z.strictObject({ ended: z.boolean() }).nullable(),
 });
 
 type DraftTold = z.infer<typeof draftToldSchema>;
+
+/** Where a chat's agent building the subject stands, as a telling carries it. */
+type ToldBuild = NonNullable<DraftTold["build"]>;
 
 /** Where the latest telling is kept, in the object's storage. */
 const toldKey = "told";
@@ -83,9 +90,12 @@ const toldKey = "told";
 /** The followers of the draft object `ctx` holds. */
 export class DraftFollowers {
   readonly #ctx: DurableObjectState;
+  /** Where a chat's agent building the subject stands now (draft-store.ts `draftBuild`). */
+  readonly #build: () => ToldBuild | undefined;
 
-  constructor(ctx: DurableObjectState) {
+  constructor(ctx: DurableObjectState, build: () => ToldBuild | undefined) {
     this.#ctx = ctx;
+    this.#build = build;
   }
 
   /** The latest telling, if there was one. */
@@ -102,7 +112,11 @@ export class DraftFollowers {
    */
   tell(revision: number, preview?: PreviewTold): void {
     const latest = this.#told();
-    const said = { revision, ...(preview === undefined ? {} : { preview }) };
+    const said = {
+      revision,
+      ...(preview === undefined ? {} : { preview }),
+      build: this.#build() ?? null,
+    };
     if (latest !== undefined) {
       const { seq: _seq, ...before } = latest;
       if (canonicalJson(before) === canonicalJson(said)) {
@@ -114,6 +128,19 @@ export class DraftFollowers {
     for (const { socket } of watchersOf(this.#ctx, personWatcherSchema)) {
       sendFrame(socket, told);
     }
+  }
+
+  /**
+   * Where a chat's agent building the subject stands changed, the draft
+   * at `revision`: told as the latest telling was, with the build as it
+   * stands now (the preview it told kept while it is of that revision).
+   */
+  tellBuild(revision: number): void {
+    const latest = this.#told();
+    this.tell(
+      revision,
+      latest?.revision === revision ? latest.preview : undefined
+    );
   }
 
   /**

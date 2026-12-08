@@ -43,7 +43,7 @@ const tell = async (
   revision: number
 ): Promise<void> => {
   await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
-    new DraftFollowers(state).tell(revision);
+    new DraftFollowers(state, () => {}).tell(revision);
   });
 };
 
