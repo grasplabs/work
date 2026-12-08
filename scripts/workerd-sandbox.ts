@@ -1282,12 +1282,16 @@ class SandboxPool {
     // Its package files in its process's folder, all or none: one let go
     // of since core stored it leaves the call unstarted.
     const packages = parsedAs(callNaming, body)?.worker.packages ?? [];
-    if (
-      !(await this.#linked(
+    let linked = false;
+    try {
+      linked = this.#linked(
         host,
         packages.map(({ sha256 }) => sha256)
-      ))
-    ) {
+      );
+    } catch {
+      // Not linked: as a file not stored, the call never starts.
+    }
+    if (!linked) {
       this.#busy -= 1;
       this.#release(host);
       send(response, 503, refusal("The call's package files aren't stored."));
@@ -2372,36 +2376,34 @@ class SandboxPool {
     this.#released.dispatchEvent(new Event("released"));
   }
 
-  /** Ends session `callId` as its caller gave up on it; false if none runs. */
   /**
    * Links package files `wanted` into the folder of session `callId`'s
    * process, before core sends a call naming them in it: 200, 404 for no
    * such session, 409 for a file the store lacks.
    */
-  async link(callId: string, wanted: readonly string[]): Promise<number> {
+  link(callId: string, wanted: readonly string[]): number {
     const host = this.#running.get(callId)?.host;
     if (host === undefined || host.gone) {
       return 404;
     }
-    return (await this.#linked(host, wanted)) ? 200 : 409;
+    return this.#linked(host, wanted) ? 200 : 409;
   }
 
-  /** Links `wanted` into `host`'s folder, all or none: whether the store held them all. */
-  async #linked(
-    host: HostProcess,
-    wanted: readonly string[]
-  ): Promise<boolean> {
+  /**
+   * Links `wanted` into `host`'s folder, all or none, in one step with
+   * the check that it isn't gone, so its files are let go of as it goes:
+   * whether the store held them all. Throws, nothing linked, should a
+   * link fail.
+   */
+  #linked(host: HostProcess, wanted: readonly string[]): boolean {
+    if (host.gone) {
+      return false;
+    }
     const fresh = [...new Set(wanted)].filter(
       (sha256) => !host.files.has(sha256)
     );
-    const lacking = await this.store.linkInto(host.folder, fresh);
-    if (lacking.length > 0) {
+    if (this.store.linkInto(host.folder, fresh).length > 0) {
       return false;
-    }
-    if (host.gone) {
-      // Gone meanwhile: its folder went, and nothing uses them there.
-      this.store.letGo(fresh);
-      return true;
     }
     for (const sha256 of fresh) {
       host.files.add(sha256);
@@ -2409,6 +2411,7 @@ class SandboxPool {
     return true;
   }
 
+  /** Ends session `callId` as its caller gave up on it; false if none runs. */
   cancel(callId: string): boolean {
     const running = this.#running.get(callId);
     running?.cancel();
@@ -2941,7 +2944,7 @@ const answerStore = async (
     if (wanted === undefined) {
       send(response, 400, refusal("The list of files isn't one."));
     } else {
-      send(response, await pool.link(linkTo, wanted), "{}");
+      send(response, pool.link(linkTo, wanted), "{}");
     }
     return true;
   }

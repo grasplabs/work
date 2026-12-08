@@ -13,17 +13,20 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { IncomingMessage, request as httpRequest } from "node:http";
+import type { ClientRequest } from "node:http";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { maxFileBytes, storeBytes } from "./sandbox-store.ts";
+import { maxFileBytes, sha256Pattern, storeBytes } from "./sandbox-store.ts";
 import {
   callIdHeader,
   cpuHeader,
@@ -210,6 +213,138 @@ describe("App package files on the on-prem sandbox", () => {
       whileLive: { missing: [oldest.sha256] },
       afterwards: { missing: [kept.sha256] },
     });
+  }, 60_000);
+
+  /** A PUT of `file` begun as core begins one, its body sent by the test. */
+  const putting = (file: {
+    sha256: string;
+    bytes: Buffer;
+  }): { body: ClientRequest; status: Promise<number> } => {
+    const body = httpRequest({
+      socketPath: supervisor.socket,
+      path: `/files/${file.sha256}`,
+      method: "PUT",
+      headers: { "content-length": String(file.bytes.byteLength) },
+    });
+    const status = once(body, "response").then(([response]) => {
+      if (!(response instanceof IncomingMessage)) {
+        throw new TypeError("The supervisor answered nothing");
+      }
+      response.resume();
+      return response.statusCode ?? 0;
+    });
+    return { body, status };
+  };
+
+  /** What the store says it holds, against what is on its disk. */
+  const held = (): { counted: number; onDisk: number; parts: number } => {
+    const folder = path.join(supervisor.dir, "files");
+    const names = readdirSync(folder);
+    return {
+      counted: supervisor.stats().store.bytes,
+      onDisk: names
+        .filter((name) => sha256Pattern.test(name))
+        .reduce((sum, name) => sum + statSync(path.join(folder, name)).size, 0),
+      parts: names.filter((name) => name.endsWith(".part")).length,
+    };
+  };
+
+  it("keeps one copy of a file core sends twice at once, its bytes counted once", async () => {
+    const file = fileOf(201);
+    const half = file.bytes.byteLength / 2;
+    const twice = [putting(file), putting(file)];
+    for (const { body } of twice) {
+      body.write(file.bytes.subarray(0, half));
+    }
+    for (const { body } of twice) {
+      body.end(file.bytes.subarray(half));
+    }
+    const [first, second] = twice;
+    const statuses = await Promise.all([first?.status, second?.status]);
+
+    expect({ statuses, held: held() }).toStrictEqual({
+      statuses: [200, 200],
+      held: { counted: held().onDisk, onDisk: held().onDisk, parts: 0 },
+    });
+  }, 60_000);
+
+  it("never holds more than its bound while files come in at once, and keeps a file sent again once it was let go of", async () => {
+    // Full: every file it held before is the oldest, and goes first.
+    const filling = Array.from({ length: storeBytes / maxFileBytes }, (_, at) =>
+      fileOf(100 + at)
+    );
+    for (const file of filling) {
+      // oxlint-disable-next-line no-await-in-loop -- one file after another, as core stores them
+      await stored(file);
+    }
+    const coming = [fileOf(150), fileOf(151)].map((file) => putting(file));
+    const half = maxFileBytes / 2;
+    for (const [at, { body }] of coming.entries()) {
+      body.write(fileOf(150 + at).bytes.subarray(0, half));
+    }
+    for (const [at, { body }] of coming.entries()) {
+      body.end(fileOf(150 + at).bytes.subarray(half));
+    }
+    const [one, other] = coming;
+    const statuses = await Promise.all([one?.status, other?.status]);
+    const atOnce = held();
+    // The two oldest went for them; the oldest is sent again at once.
+    const [oldest] = filling;
+    if (oldest === undefined) {
+      throw new TypeError("No file to store");
+    }
+    const goneBefore = await lacking([oldest]);
+    const again = await stored(oldest);
+    const afterwards = await lacking([oldest]);
+
+    expect({
+      statuses,
+      withinBound: atOnce.counted <= storeBytes,
+      atOnce,
+      goneBefore,
+      again,
+      afterwards,
+      held: held(),
+    }).toStrictEqual({
+      statuses: [200, 200],
+      withinBound: true,
+      atOnce: { counted: atOnce.onDisk, onDisk: atOnce.onDisk, parts: 0 },
+      goneBefore: { missing: [oldest.sha256] },
+      again: 200,
+      afterwards: { missing: [] },
+      held: { counted: held().onDisk, onDisk: held().onDisk, parts: 0 },
+    });
+  }, 120_000);
+
+  it("lets go of a session's files once it ends, however its links came: twice at once, and after it ended", async () => {
+    const id = crypto.randomUUID();
+    const socket = await opened(id);
+    const file = fileOf(202);
+    await stored(file);
+    const linkIt = async (): Promise<number> => {
+      const answer = await asked(
+        "POST",
+        `/link/${id}`,
+        JSON.stringify([file.sha256])
+      );
+      return answer.status;
+    };
+    const atOnce = await Promise.all([linkIt(), linkIt()]);
+    await asked("POST", `/end/${id}`);
+    socket.destroy();
+    await expect
+      .poll(() => supervisor.stats().store.inUse, {
+        timeout: 10_000,
+        interval: 50,
+      })
+      .toBe(0);
+    const afterEnd = await linkIt();
+
+    expect({
+      atOnce,
+      afterEnd,
+      inUse: supervisor.stats().store.inUse,
+    }).toStrictEqual({ atOnce: [200, 200], afterEnd: 404, inUse: 0 });
   }, 60_000);
 
   it("clears as it starts what a supervisor that crashed left behind, its package files with it", async () => {

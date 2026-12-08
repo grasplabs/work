@@ -17,8 +17,8 @@
  * organisation; V8 is the boundary between them, as on Cloudflare.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { chmod, link, mkdir, rename, rm } from "node:fs/promises";
+import { createWriteStream, linkSync, renameSync, rmSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
@@ -72,6 +72,9 @@ export class PackageStore {
   readonly #files = new Map<string, number>();
   /** How many live processes have each file linked. */
   readonly #users = new Map<string, number>();
+  /** Each file being written, by SHA-256: how its write went, once it has. */
+  readonly #writing = new Map<string, Promise<Stored>>();
+  /** The bytes of the files kept and of those being written, which never pass `storeBytes`. */
   #bytes = 0;
   #received = 0;
 
@@ -84,7 +87,7 @@ export class PackageStore {
     await mkdir(this.#dir, { mode: 0o700 });
   }
 
-  /** What it holds: files and their bytes, how many live processes use, and how many it took in since it started. */
+  /** What it holds: files and their bytes (those being written counted), how many live processes use, and how many it took in since it started. */
   get stats(): {
     files: number;
     bytes: number;
@@ -115,11 +118,20 @@ export class PackageStore {
 
   /**
    * Stores `body` as file `sha256` of `size` bytes, once its bytes are
-   * all there and hash to it; nothing of it is kept otherwise. Room is
-   * made first, the oldest unused files let go of; with none to let go
-   * of, it isn't stored.
+   * all there and hash to it; nothing of it is kept otherwise. A write of
+   * the same file already under way is waited for. Room is made, and its
+   * bytes counted, before a byte is written, the oldest unused files let
+   * go of; with none to let go of, it isn't stored.
    */
   async put(sha256: string, size: number, body: Readable): Promise<Stored> {
+    for (
+      let under = this.#writing.get(sha256);
+      under !== undefined;
+      under = this.#writing.get(sha256)
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- one write of a file at a time
+      await under;
+    }
     const kept = this.#files.get(sha256);
     if (kept !== undefined) {
       body.resume();
@@ -130,54 +142,77 @@ export class PackageStore {
       body.resume();
       return "full";
     }
+    this.#bytes += size;
+    const written = this.#written(sha256, size, body);
+    this.#writing.set(sha256, written);
+    try {
+      return await written;
+    } finally {
+      this.#writing.delete(sha256);
+    }
+  }
+
+  /**
+   * Writes `body` to a part file of its own, then, in one step with
+   * nothing between, renames it to `sha256` and keeps it; its counted
+   * bytes are given back and the part file removed should anything fail.
+   */
+  async #written(
+    sha256: string,
+    size: number,
+    body: Readable
+  ): Promise<Stored> {
     const part = path.join(this.#dir, `${sha256}.${randomUUID()}.part`);
     const counted = hashing(size);
+    let outcome: Stored = "changed";
     try {
       await pipeline(
         body,
         counted.pass,
-        createWriteStream(part, { mode: 0o600 })
+        createWriteStream(part, { flags: "wx", mode: 0o400 })
       );
+      if (counted.bytes() === size && counted.digest() === sha256) {
+        outcome = "full";
+        renameSync(part, this.#pathOf(sha256));
+        this.#files.set(sha256, size);
+        this.#received += 1;
+        return "stored";
+      }
     } catch {
-      await rm(part, { force: true });
-      return "changed";
+      // Cut short, past its size, or not renamed: not kept.
     }
-    if (counted.bytes() !== size || counted.digest() !== sha256) {
-      await rm(part, { force: true });
-      return "changed";
-    }
-    // Another write of it finished meanwhile, or others took the room.
-    if (this.#files.has(sha256) || !this.#roomFor(size)) {
-      await rm(part, { force: true });
-      return this.#files.has(sha256) ? "stored" : "full";
-    }
-    await chmod(part, 0o400);
-    await rename(part, this.#pathOf(sha256));
-    this.#files.set(sha256, size);
-    this.#bytes += size;
-    this.#received += 1;
-    return "stored";
+    this.#bytes -= size;
+    rmSync(part, { force: true });
+    return outcome;
   }
 
   /**
    * Links files `wanted`, none linked there yet, into `folder` as
    * `<sha256>`, each counted as in use until {@link letGo}: all of them,
-   * or none when any is missing, which it answers.
+   * or none when any is missing, which it answers. One step: a link that
+   * fails takes back those made before it, and throws.
    */
-  async linkInto(folder: string, wanted: readonly string[]): Promise<string[]> {
+  linkInto(folder: string, wanted: readonly string[]): string[] {
     const unique = [...new Set(wanted)];
     const lacking = unique.filter((sha256) => !this.#files.has(sha256));
     if (lacking.length > 0) {
       return lacking;
     }
-    // In use from now: none is let go of while they are linked.
+    const made: string[] = [];
+    try {
+      for (const sha256 of unique) {
+        linkSync(this.#pathOf(sha256), path.join(folder, sha256));
+        made.push(sha256);
+      }
+    } catch (error) {
+      for (const sha256 of made) {
+        rmSync(path.join(folder, sha256), { force: true });
+      }
+      throw error;
+    }
     for (const sha256 of unique) {
       this.#users.set(sha256, (this.#users.get(sha256) ?? 0) + 1);
       this.#touch(sha256, this.#files.get(sha256) ?? 0);
-    }
-    for (const sha256 of unique) {
-      // oxlint-disable-next-line no-await-in-loop -- a few links, one after another
-      await link(this.#pathOf(sha256), path.join(folder, sha256));
     }
     return [];
   }
@@ -204,16 +239,16 @@ export class PackageStore {
     this.#files.set(sha256, size);
   }
 
-  /** Lets go of the oldest unused files until `size` more bytes fit: whether they do. */
+  /** Lets go of the oldest unused files until `size` more bytes fit, each removed from the disk before it is forgotten: whether they do. */
   #roomFor(size: number): boolean {
     for (const [sha256, bytes] of this.#files) {
       if (this.#bytes + size <= storeBytes) {
         break;
       }
       if (!this.#users.has(sha256)) {
+        rmSync(this.#pathOf(sha256), { force: true });
         this.#files.delete(sha256);
         this.#bytes -= bytes;
-        void rm(this.#pathOf(sha256), { force: true });
       }
     }
     return this.#bytes + size <= storeBytes;
