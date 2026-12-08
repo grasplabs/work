@@ -1,9 +1,6 @@
 import type { Json } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { appFunctionPath } from "@grasp-os/shared/pages";
 import { guestRole } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -11,13 +8,22 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { PagesRpc } from "../src/pages-rpc.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { eventsFed, triggerFed } from "./outside-fed.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import {
+  addressOf,
+  closedWith,
+  enteredFrame,
+  frameSocket,
+  frameWatch,
+  fromOwnFrame,
+  heldFrame,
+  reported,
+} from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import {
   auditedDuring,
   firstVersion,
@@ -25,7 +31,6 @@ import {
   openRpc,
   outcome,
   refusalCode,
-  routed,
   signedInApi,
   signedInWithRole,
   unique,
@@ -340,35 +345,53 @@ const answeredSchema = z.object({
   ]),
 });
 
-/** The leases core gave each person's page of each App, by both. */
-const leases = new Map<string, string>();
+/** Each person's frame of each App, by both. */
+const openFrames = new Map<string, AppFrame>();
 
 /**
- * The lease core gives `who`'s page of `app` as they open it, kept once
- * given, as a page keeps it; or the code opening it was refused with.
+ * `who`'s frame of `app`, opened and entered as their page does and kept
+ * once entered, as a tab keeps it; or the code opening it was refused
+ * with.
  */
-const leaseOf = async (
+const frameOf = async (
   who: Person,
   app: string
-): Promise<{ lease: string; refused?: undefined } | { refused: string }> => {
-  const kept = leases.get(`${who.userId} ${app}`);
+): Promise<AppFrame | string> => {
+  const kept = openFrames.get(`${who.userId} ${app}`);
   if (kept !== undefined) {
-    return { lease: kept };
+    return kept;
   }
   const opening = who.api.pages.open(app);
   const opened = await outcome(opening);
   if (opened !== "ok") {
-    return { refused: opened };
+    return opened;
   }
-  const { lease } = await opening;
-  leases.set(`${who.userId} ${app}`, lease);
-  return { lease };
+  const frame = await enteredFrame(await opening);
+  openFrames.set(`${who.userId} ${app}`, frame);
+  return frame;
 };
 
+/** `who`'s frame of `app`, which their page opened. */
+const openedFrame = async (who: Person, app: string): Promise<AppFrame> => {
+  const frame = await frameOf(who, app);
+  if (typeof frame === "string") {
+    throw new TypeError(`The page was refused: ${frame}`);
+  }
+  return frame;
+};
+
+/** The name of each code core closes a frame's socket with. */
+const closedNames = new Map<number, string>(
+  Object.entries(frameSocketClosed).map(([name, code]) => [code, name])
+);
+
+/** Each frame's socket to its App, opened at its first call, as its page keeps one. */
+const sockets = new Map<AppFrame, ReturnType<typeof frameSocket>>();
+
 /**
- * Calls `path` of `app` with `args` as `who`'s page does, through the one
- * page-call path, under the lease core gave their page as they opened it:
- * the function's result, or the code core refused the call with.
+ * Calls `path` of `app` with `args` as `who`'s page does, over its
+ * frame's socket to the App: the function's result, or the code core
+ * refused the call with, or closed the socket with (`frameSocketClosed`).
  */
 const call = async (
   { app, release }: Desk,
@@ -376,20 +399,27 @@ const call = async (
   path: string,
   args: Json = {}
 ): Promise<unknown> => {
-  const lease = await leaseOf(who, app);
-  if (lease.refused !== undefined) {
-    return lease.refused;
+  const frame = await frameOf(who, app);
+  if (typeof frame === "string") {
+    return frame;
   }
+  const socket = sockets.get(frame) ?? frameSocket(frame);
+  sockets.set(frame, socket);
+  const { api, closed } = await socket;
   let answer: unknown;
   try {
-    answer = await who.api.pages.frame(app, lease.lease).call(
+    answer = await api.call(
       JSON.stringify({
         reference: { name: path, kind: release.app.functions[path]?.kind },
         args,
       })
     );
   } catch (error) {
-    return refusalCode(error);
+    const code = refusalCode(error);
+    // A refusal core answered, or the socket it closed.
+    return typeof error === "object" && error !== null && "code" in error
+      ? code
+      : closedNames.get(await closed);
   }
   const { result } = answeredSchema.parse(answer);
   if (!result.ok) {
@@ -454,6 +484,8 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const other = await desk(builder);
     const guest = await signedInGuest();
     await share(builder, shared.app, guest);
+    const frame = await openedFrame(guest, shared.app);
+    const elsewhere = { ...frame, address: await addressOf(other.app) };
 
     const me = await guest.api.whoami();
     const followed = await firstVersion(
@@ -467,22 +499,14 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
         text: "hello",
       }),
       otherOpen: await outcome(guest.api.pages.open(other.app)),
-      // A problem in its page, to its error log; another App's refused.
-      report: await outcome(
-        guest.api.pages.report(
-          shared.app,
-          { version: shared.release.manifest.resourceVersion, path: "/" },
-          { kind: "error", message: "Broken" }
-        )
-      ),
-      otherReport: await outcome(
-        guest.api.pages.report(
-          other.app,
-          { version: other.release.manifest.resourceVersion, path: "/" },
-          { kind: "error", message: "Broken" }
-        )
-      ),
-      otherFrame: await outcome(guest.api.pages.frame(other.app, "lease")),
+      // A problem in its page, to its error log. Its frame's cookie and
+      // mark reach no other App's address.
+      report: await reported(frame, { kind: "error", message: "Broken" }),
+      otherReport: await reported(elsewhere, {
+        kind: "error",
+        message: "Broken",
+      }),
+      otherSocket: closedNames.get(await closedWith(elsewhere)),
       otherVersion: await outcome(
         firstVersion(
           async (onVersion) =>
@@ -505,8 +529,8 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       call: "ok",
       otherOpen: "app.not_found",
       report: "ok",
-      otherReport: "app.not_found",
-      otherFrame: "app.not_found",
+      otherReport: "auth.unauthenticated",
+      otherSocket: "sessionEnded",
       otherVersion: "app.not_found",
       version: shared.release.manifest.resourceVersion,
       apps: "auth.unauthenticated",
@@ -786,27 +810,22 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const guest = await signedInGuest();
     await share(builder, app, member);
     await share(builder, app, guest);
-    const lease = await leaseOf(guest, app);
-    if (lease.refused !== undefined) {
-      throw new Error(lease.refused);
-    }
     const pushes: string[] = [];
     const first = Promise.withResolvers<null>();
-    const subscription = await guest.api.pages
-      .frame(app, lease.lease)
-      .watchQuery(
-        JSON.stringify({
-          reference: {
-            name: "desk.shared",
-            kind: release.app.functions["desk.shared"]?.kind,
-          },
-          args: {},
-        }),
-        (push) => {
-          pushes.push(JSON.stringify(push.result));
-          first.resolve(null);
-        }
-      );
+    const subscription = await frameWatch(
+      await openedFrame(guest, app),
+      JSON.stringify({
+        reference: {
+          name: "desk.shared",
+          kind: release.app.functions["desk.shared"]?.kind,
+        },
+        args: {},
+      }),
+      (push) => {
+        pushes.push(JSON.stringify(push.result));
+        first.resolve(null);
+      }
+    );
     await first.promise;
 
     // Within the second a look at access was kept for: the App gains a
@@ -838,28 +857,22 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const { builder, app, release } = shared;
     const guest = await signedInGuest();
     await share(builder, app, guest);
-    const lease = await leaseOf(guest, app);
-    if (lease.refused !== undefined) {
-      throw new Error(lease.refused);
-    }
-    const response = await routed(`${appFunctionPath}/${app}/stream`, {
-      method: "POST",
-      headers: {
-        origin: clientOrigin,
-        "content-type": "application/json",
-        cookie: guest.session,
-        [pagePersonHeader]: guest.userId,
-        [pageLeaseHeader]: lease.lease,
-      },
-      body: JSON.stringify({
-        reference: {
-          name: "desk.ticks",
-          kind: release.app.functions["desk.ticks"]?.kind,
-        },
-        args: {},
-        idempotencyKey: `ticks-${unique()}`,
-      }),
-    });
+    const response = await fromOwnFrame(
+      await openedFrame(guest, app),
+      `${appFunctionPath}/stream`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          reference: {
+            name: "desk.ticks",
+            kind: release.app.functions["desk.ticks"]?.kind,
+          },
+          args: {},
+          idempotencyKey: `ticks-${unique()}`,
+        }),
+      }
+    );
     const reader = response.body
       ?.pipeThrough(new TextDecoderStream())
       .getReader();
@@ -1004,21 +1017,17 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const admin = await signedInApi(idp, "admin");
     const guest = await signedInGuest();
     await share(builder, app, guest);
-    const lease = await leaseOf(guest, app);
-    if (lease.refused !== undefined) {
-      throw new Error(`The guest's page was refused: ${lease.refused}`);
-    }
-    // Their page's frame as core holds it on their connection, whose last
-    // reading of their session is from before they were removed: within
-    // the connection's recheck, before anything tells it.
+    // Their frame's connection as core holds it, whose last reading of
+    // their session is from before they were removed: within the
+    // connection's recheck, before anything tells it.
     const who = await guest.api.whoami();
     const check = async (): Promise<Identity> => await Promise.resolve(who);
-    const frame = await new PagesRpc(
-      env,
+    const frame = heldFrame(
+      await openedFrame(guest, app),
+      app,
       check,
-      () => check,
-      "no-session"
-    ).frame(app, lease.lease);
+      guest.userId
+    );
     const notes = JSON.stringify({
       reference: {
         name: "desk.notes",
@@ -1051,12 +1060,15 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const told = await followed.next();
     const unshared = await call(shared, guest, "desk.notes");
     const before = await call(shared, removed, "desk.notes");
+    const frame = await openedFrame(removed, app);
+    const socket = await sockets.get(frame);
     await admin.api.members.remove(removed.userId);
-    // Their next request: a page's connection made with their cookie.
-    const { core } = await openRpc(removed.session);
-    const after = await outcome(
-      core.authenticate().pages.frame(app, "").call("{}")
-    );
+    // Their frame's socket closes as their session ends, and the next one
+    // it opens with its cookie is closed at once.
+    const after = {
+      open: closedNames.get(await (socket?.closed ?? Promise.resolve(0))),
+      next: closedNames.get(await closedWith(frame)),
+    };
     await followed.release();
 
     expect({
@@ -1070,7 +1082,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       told: "app.not_found",
       unshared: "app.not_found",
       before: [],
-      after: "auth.unauthenticated",
+      after: { open: "sessionEnded", next: "sessionEnded" },
     });
   });
 });

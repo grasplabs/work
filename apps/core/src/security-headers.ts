@@ -1,5 +1,4 @@
 import type { AiProviderId } from "@grasp-os/shared/ai-providers";
-import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appPicturesPrefix } from "@grasp-os/shared/apps";
 import {
   brainExportsPath,
@@ -163,7 +162,7 @@ export const isDocsPath = (pathname: string): boolean =>
  * connections and resources an admin granted the App
  * (page-delivery.ts). What this policy adds is that the code which runs
  * is the build core opened, and that nothing it writes leaves the frame
- * but through its App (a declared link opens as app-link-route.ts says).
+ * but through its App (a declared link opens as page-links.ts says).
  */
 export const pageFramePolicy = ({
   inline = [],
@@ -222,9 +221,7 @@ export const catalogLogoPolicy = `${policy({
  * version's picture's bytes are sent.
  */
 const isFileContentPath = (pathname: string): boolean =>
-  ((pathname.startsWith(`${appFilesPath}/`) ||
-    pathname.startsWith(`${runFilesPath}/`)) &&
-    pathname.endsWith("/content")) ||
+  (pathname.startsWith(`${runFilesPath}/`) && pathname.endsWith("/content")) ||
   pathname === brainExportsPath ||
   pathname === brainOwnExportPath ||
   pathname.startsWith(organizationLogoPrefix) ||
@@ -253,6 +250,16 @@ export interface ServedAt {
  */
 export const inertAppPolicy =
   "sandbox; default-src 'none'; frame-ancestors 'none'";
+
+/**
+ * What a save link's attachment at an App's address is held to
+ * (app-hosts.ts): `inertAppPolicy`, but framed by Grasp's own address
+ * (`host`) alone, as the frame it is saved from is: WebKit saves no
+ * download a frame's navigation brings whose policy refuses the frame's
+ * ancestors.
+ */
+export const savedFilePolicy = (host: string): string =>
+  `sandbox; default-src 'none'; frame-ancestors ${host}`;
 
 /**
  * Sets the security headers on a response core sends for `url`, as
@@ -284,9 +291,9 @@ export const setSecurityHeaders = (
   } else if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
   } else if (isFileContentPath(url.pathname)) {
-    // An App file's, a run file's or a Brain export's bytes
-    // (app-file-route.ts, workflows/run-file-downloads.ts,
-    // brain-next-exports.ts), always an attachment, or the
+    // A run file's or a Brain export's bytes
+    // (workflows/run-file-downloads.ts, brain-next-exports.ts), always an
+    // attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
     // (chat-file-route.ts) or an App version's (app-pictures.ts), an
     // image only: should a

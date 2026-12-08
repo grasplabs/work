@@ -8,22 +8,16 @@ import type {
 import type { App } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
-import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
+import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import {
   pageErrors,
-  pageHrefSchema,
   pageLanguageOf,
-  pageProblemSchema,
   previewStartSchema,
 } from "@grasp-os/shared/pages";
-import type {
-  PageFrameOpen,
-  PageProblem,
-  PreviewStart,
-} from "@grasp-os/shared/pages";
+import type { PageFrameOpen, PreviewStart } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -50,7 +44,6 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
-import { leaseFor } from "./page-delivery.ts";
 import { previewBuild, stagedPreview } from "./preview-build.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -60,14 +53,15 @@ import type { SessionCheck } from "./session-check.ts";
 // of its draft (app-preview.ts), which every builder shares, on one store
 // of test data. Only a builder of the App previews it, checked at every
 // call, and an archived App has none. The preview's frames call the draft
-// on the path every page calls on, under the lease the bundle carries
-// (page-calls.ts, draft-runs.ts); each open frame takes the builds of the
-// draft's writes as `drafts.watch` pushes them (drafts-rpc.ts).
+// at the draft's own address, where every page calls its App
+// (app-frame-rpc.ts, page-calls.ts, draft-runs.ts); each open frame takes
+// the builds of the draft's writes as `drafts.watch` pushes them
+// (drafts-rpc.ts).
 //
 // Opening the draft as it is now builds nothing here: the App's preview
 // object built each change as it came, and keeps the last build that
 // built (app-preview.ts `opened`). What this adds is each viewer's own:
-// their frame's code and lease.
+// their frame's code at the draft's address.
 
 /** The queries a picture's page read: a page's handful, by their names. */
 const namesSchema = z.array(z.string().min(1).max(256)).max(32);
@@ -92,8 +86,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   /**
    * Where `by`'s frame of App `app`'s draft opens the build staged as
    * `artifact` (its frame's, `previewFrame`), taking the draft's updates
-   * or not (app-hosts.ts `openFrame`): the draft's own address, or its
-   * card picture's (`kind`).
+   * and calling the draft as it is then, or neither (app-hosts.ts
+   * `openFrame`): the draft's own address, or its card picture's (`kind`).
    */
   async #frameOpen(
     by: Identity,
@@ -107,7 +101,14 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     return await openFrame(
       this.#env,
       { userId: by.userId, sessionId: this.#sessionId },
-      { app, kind, frame: artifact, artifact, updates }
+      {
+        app,
+        kind,
+        frame: artifact,
+        artifact,
+        updates,
+        ...(updates ? { run: { kind: "draft", artifact } } : {}),
+      }
     );
   }
 
@@ -189,7 +190,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * once, the last build that built while a newer change builds or
    * doesn't; waiting only while none is kept. With `checkpoint`, of that
    * checkpoint of the draft, read-only: built as it is asked, at
-   * `readOnlyRevision`, with no lease, so it calls nothing. With
+   * `readOnlyRevision`, with no build its calls run on, so it calls
+   * nothing. With
    * `version` instead, of that version of the App, read-only the same
    * way.
    */
@@ -223,12 +225,11 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
 
   /**
    * The bundle of `by`'s preview of App `id`'s draft as it is now: the
-   * build its object answers (`#opened`), framed with a token that takes
-   * the draft's updates and a lease for `by` on the draft. Its updates
-   * follow the draft's revisions from the one it shows, and its calls the
-   * draft as it is then, on the path every page calls on (page-calls.ts):
-   * the lease names them and the App's draft, and nothing of the App's
-   * release. Said to be a `fallback`, which the frame shows as a problem
+   * build its object answers (`#opened`), framed with a code that takes
+   * the draft's updates and calls the draft. Its updates follow the
+   * draft's revisions from the one it shows, and its calls the draft as
+   * it is then, at the draft's own address (page-calls.ts), nothing of
+   * the App's release. Said to be a `fallback`, which the frame shows as a problem
    * being fixed, when it shows the last build in place of the draft's
    * newest change, which doesn't build ("fixing").
    */
@@ -252,10 +253,6 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       artifact,
       frame: await this.#frameOpen(by, id, { artifact, updates: true }),
       refresh,
-      lease: await leaseFor(this.#env, by.userId, id, {
-        kind: "draft",
-        artifact,
-      }),
       ...(state === "fixing" ? { fallback: true } : {}),
       ...(state === "behind" ? { behind: true } : {}),
       ...(waited ? { cold: true } : {}),
@@ -372,8 +369,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * The bundle of a read-only preview of App `id` (`#readOnlyDraft`):
    * one person's click, never asked for again by a write, built as it is
    * asked, through the build cache. Opened read-only, it names no
-   * revision a draft is at (`readOnlyRevision`), and gets no lease and no
-   * updates: nothing it calls runs, even when it is the draft as it is
+   * revision a draft is at (`readOnlyRevision`), and gets no build its
+   * calls run on and no updates: nothing it calls runs, even when it is the draft as it is
    * now, and it is staged apart from the draft's writes.
    */
   async #openReadOnly(
@@ -421,29 +418,6 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         // Whether its open waited for a build, as none was kept.
         opened: cold === true ? "waited" : "at once",
       });
-    });
-  }
-
-  /**
-   * Keeps what a page of the draft's preview reported, for the next check
-   * of the draft by any builder's agent: text its code wrote, held to
-   * size (`pageProblemSchema`).
-   */
-  async report(
-    app: string,
-    at: PreviewAt,
-    path: string,
-    problem: PageProblem
-  ): Promise<void> {
-    await withPerson(this.#check, async (by) => {
-      const { id } = await appFor(this.#env, by, app, "builder");
-      const shownOn = pageErrors.parse("page.invalid", pageHrefSchema, path);
-      const reported = pageErrors.parse(
-        "page.invalid",
-        pageProblemSchema,
-        problem
-      );
-      await this.#previewOf(id).report(at, shownOn, reported);
     });
   }
 }

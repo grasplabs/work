@@ -618,9 +618,9 @@ describe("another App's store", { timeout: 120_000 }, () => {
 // here: a reference forged to name something else, or to carry a version
 // or contract; a call of an internal function; arguments the function
 // doesn't take; a page still open after a publish, calling a function the
-// new version changed or dropped; a lease kept from an older version, which
-// never makes core run that version's code (page-delivery.test.ts
-// replays one through the page's route). Calls between Apps stay pinned by
+// new version changed or dropped; a build's mark kept from an older
+// version, which never makes core run that version's code
+// (page-delivery.test.ts replays one over a frame's socket). Calls between Apps stay pinned by
 // their reviewed binding (app-function-calls.test.ts).
 describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
   it.each([
