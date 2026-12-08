@@ -60,12 +60,7 @@ import type {
   Reader,
   SnapshotCallback,
 } from "./query-subscriptions.ts";
-import {
-  hostedRelease,
-  noStore,
-  testRunEnded,
-  testRunStarted,
-} from "./release-runner.ts";
+import { hostedRelease, noStore } from "./release-runner.ts";
 import type { IsolateKind } from "./release-runner.ts";
 import {
   capability,
@@ -1637,8 +1632,6 @@ class FixtureHost extends TestTarget {
   /** Closes every session still open, such as a test's that ran past its deadline. */
   async closeAll(): Promise<void> {
     this.#closed = true;
-    // Its run's isolates are done with: what their starts failed with goes.
-    testRunEnded(this.#context.isolate);
     await Promise.all(
       [...this.#sessions].map(async (s) => {
         await s.close();
@@ -1676,7 +1669,6 @@ export const fixtureHostFor = (
   } = {}
 ): FixtureHost => {
   const isolate: IsolateKind = `tests:${crypto.randomUUID()}`;
-  testRunStarted(isolate);
   return new FixtureHost({
     env,
     release,

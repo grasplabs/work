@@ -13,6 +13,7 @@ import {
 } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline } from "@grasp-os/shared/deadline";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
@@ -25,7 +26,11 @@ import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import { lookAgainMs, packageLoadsAtOnce, slotMs } from "../src/load-slots.ts";
 import { transformBatch } from "../src/migration-run.ts";
-import { coldReadFailuresMax, releaseRunner } from "../src/release-runner.ts";
+import {
+  coldReadHintsMax,
+  releaseRunner,
+  standInHopsMax,
+} from "../src/release-runner.ts";
 import {
   loadPackages,
   packageLoadSlots,
@@ -380,7 +385,7 @@ describe("an App's server package files as its isolate starts", () => {
     const read = readerOf([small]);
     const app = appOf(`app-healthy-${crypto.randomUUID()}`, [small.file], read);
     const before = said(await called(app, "jobs.echo"));
-    await othersFail(coldReadFailuresMax + 1);
+    await othersFail(coldReadHintsMax + 1);
     const after = said(await called(app, "jobs.echo"));
 
     expect({ before, after, reads: read.reads() }).toStrictEqual({
@@ -390,7 +395,7 @@ describe("an App's server package files as its isolate starts", () => {
     });
   });
 
-  it("starts afresh in its own next call an App whose failed start was let go of as other Apps' starts failed: that call runs, and the one after it is warm", async () => {
+  it("runs, reading nothing again, an App's next call once this core isolate let go of where its failed start went, other Apps' starts failing meanwhile: the call hops past the failed start to the isolate that ran", async () => {
     const small = await packageOf("export const heals = 1;\n");
     let reads = 0;
     const app = appOf(
@@ -406,7 +411,7 @@ describe("an App's server package files as its isolate starts", () => {
     );
     const failed = said(await called(app, "jobs.echo"));
     const recovered = said(await called(app, "jobs.echo"));
-    await othersFail(coldReadFailuresMax + 1);
+    await othersFail(coldReadHintsMax + 1);
     const healed = said(await called(app, "jobs.echo"));
     const warm = said(await called(app, "jobs.echo"));
 
@@ -415,11 +420,11 @@ describe("an App's server package files as its isolate starts", () => {
       recovered: { n: 1 },
       healed: { n: 1 },
       warm: { n: 1 },
-      reads: 3,
+      reads: 2,
     });
   });
 
-  it("keeps an App's failed start while a call waits on its next one, however many other Apps' starts fail meanwhile: that call is told the App can't run right now, the next one runs", async () => {
+  it("tells a call whose start of an App fails that the App can't run right now, however many other Apps' starts fail while it waits: the next one runs", async () => {
     const small = await packageOf("export const waits = 1;\n");
     const { promise: reading, resolve: readStarted } =
       Promise.withResolvers<null>();
@@ -443,7 +448,7 @@ describe("an App's server package files as its isolate starts", () => {
     const first = said(await called(app, "jobs.echo"));
     const waiting = called(app, "jobs.echo");
     await reading;
-    await othersFail(coldReadFailuresMax + 1);
+    await othersFail(coldReadHintsMax + 1);
     fail(new Error("Storage timed out again."));
     const waited = said(await waiting);
     const next = said(await called(app, "jobs.echo"));
@@ -470,6 +475,63 @@ describe("an App's server package files as its isolate starts", () => {
     expect({ answers, reads: read.reads() }).toStrictEqual({
       answers: [false, false, false],
       reads: 1,
+    });
+  });
+
+  it("never reads again the package files of an App whose own code throws, as it loads, the words core's failed start once used", async () => {
+    const small = await packageOf("export const four = 4;\n");
+    const read = readerOf([small]);
+    const app = appOf(
+      `app-says-unread-${crypto.randomUUID()}`,
+      [small.file],
+      read,
+      `throw new Error("The isolate's package files couldn't be read as it started.");
+export default {};`
+    );
+    const calls = [
+      await called(app, "jobs.echo"),
+      await called(app, "jobs.echo"),
+      await called(app, "jobs.echo"),
+      await called(app, "jobs.echo"),
+    ];
+    const answers = calls.map(({ ok }) => ok);
+
+    expect({ answers, reads: read.reads() }).toStrictEqual({
+      answers: [false, false, false, false],
+      reads: 1,
+    });
+  });
+
+  it("tells a call that meets more failed starts of an App than it hops past that the App can't run right now, reading nothing: the next call goes on from there and runs", async () => {
+    const small = await packageOf("export const five = 5;\n");
+    const failing = standInHopsMax + 1;
+    let reads = 0;
+    const app = appOf(
+      `app-hops-${crypto.randomUUID()}`,
+      [small.file],
+      async () => {
+        reads += 1;
+        if (reads <= failing) {
+          throw new Error("Storage timed out.");
+        }
+        return await Promise.resolve(small.bytes);
+      }
+    );
+    for (let at = 0; at < failing; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one failed start after another
+      await called(app, "jobs.echo");
+    }
+    // Where its next start goes, let go of here: as in another core isolate.
+    await othersFail(coldReadHintsMax + 1);
+    const limited = said(await called(app, "jobs.echo"));
+    const readsAtLimit = reads;
+    const next = said(await called(app, "jobs.echo"));
+
+    expect({ limited, readsAtLimit, next, reads }).toStrictEqual({
+      limited: "This App can't run right now. Try again in a few minutes.",
+      readsAtLimit: failing,
+      next: { n: 1 },
+      reads: failing + 1,
     });
   });
 
@@ -713,7 +775,7 @@ describe("an App's server package files as its isolate starts", () => {
         }
         return `${before} ${Object.keys(modules).join(",")} ${again}`;
       } catch (error) {
-        return error instanceof Error ? error.message.slice(0, 6) : "failed";
+        return error instanceof Error ? error.message : "failed";
       } finally {
         room.clear();
       }
@@ -731,7 +793,9 @@ describe("an App's server package files as its isolate starts", () => {
       outcomes: [
         `2 app.js ${functionErrors.create("function.sandbox_busy").message}`,
         "unread",
-        expect.any(String),
+        versionErrors.create("version.artifact_corrupt", {
+          path: small.file.name,
+        }).message,
       ],
       held: 0,
     });

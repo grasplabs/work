@@ -45,7 +45,7 @@ import {
 } from "./sandbox-session.ts";
 import type { NestedRun, SessionCall } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
-import { sessionHost } from "./sandboxed.ts";
+import { SandboxUnavailableError, sessionHost } from "./sandboxed.ts";
 import {
   loadPackages,
   packageFilesFailure,
@@ -718,144 +718,75 @@ const busyAnswerMs = 1000;
  */
 const coldStartWaitMs = packageRoomWaitMs;
 
-/** The most live and preview isolates whose cold read failed this core isolate remembers. */
-export const coldReadFailuresMax = 256;
+/**
+ * The most stand-ins (`standIn`) one call hops past, generation after
+ * generation, before it is told the App can't run right now: a stand-in
+ * stays only while the Loader keeps it, so a few minutes on, the Loader
+ * having let go of the idle ones, a call starts the isolate afresh.
+ */
+export const standInHopsMax = 8;
 
-/** The most test runs whose isolates' cold reads this core isolate remembers, and isolates of one run. */
-const testRunsMax = 64;
-const testRunFailuresMax = 64;
+/** The most isolates whose next generation this core isolate remembers. */
+export const coldReadHintsMax = 256;
 
 /**
- * Why the Loader's start of an isolate failed, as core's own read or
- * check of its packages' files failed: what the start throws, so a later
- * call that meets the start the Loader kept tells it from the isolate
- * lost under it.
+ * Where each isolate (by name and content hash, `isolateOf`) whose start
+ * couldn't read its packages' files is asked for next, by this core
+ * isolate: the generation after the last stand-in it met, and, where that
+ * stand-in's start was this core isolate's own, what it failed with. A
+ * hint, never needed: a call without one asks for generation 0 and hops
+ * past each stand-in it meets. Bounded, the oldest first.
  */
-const coldReadMessage =
-  "The isolate's package files couldn't be read as it started.";
+const coldReadHints = new Map<
+  string,
+  { readonly next: number; readonly failed?: { readonly failure: unknown } }
+>();
 
-/** That the start of an isolate couldn't read its packages' files: the generation to ask for next, and why. */
-interface ColdReadFailure {
-  readonly generation: number;
-  readonly failure: unknown;
-}
-
-/**
- * The live and preview isolates (by name and content hash, `isolateOf`)
- * whose package files couldn't be read or checked as the Loader started
- * them: the Loader keeps that failure under the isolate's name for every
- * later call, so the next call asks for it under a generation never asked
- * for before (`lastGeneration`), and the failure every call that waited on
- * that start fails with. Only core's own read or check moves it on: the
- * App's code failing as it loads never does, so such an isolate is never
- * started again under new names. An isolate that never failed is always
- * asked for by its own name. Bounded, the oldest going first, never one a
- * call is waiting on (`waitingOn`); one let go heals in its own next call
- * (`inLoader`).
- */
-const coldReadFailures = new Map<string, ColdReadFailure>();
-
-/**
- * The last generation this core isolate gave an isolate whose start
- * failed: each is new, so none is one the Loader may still keep a
- * failure under, whoever's it was.
- */
-let lastGeneration = 0;
-
-/** How many calls wait on each isolate's start (by name and content hash): its failure is never let go of meanwhile. */
-const waitingOn = new Map<string, number>();
-
-/**
- * Each test run's isolates' (`tests:<run>`), by run, from its start
- * (`testRunStarted`) to its end (`testRunEnded`): never among the live and
- * preview ones, and a failure after its end is kept nowhere.
- */
-const testRuns = new Map<string, Map<string, ColdReadFailure>>();
-
-/** Lets go of the oldest of `records` past `most`, never one a call is waiting on. */
-const boundedTo = (
-  records: Map<string, unknown>,
-  most: number,
-  waited: (key: string) => boolean = () => false
-): void => {
-  for (const key of records.keys()) {
-    if (records.size <= most) {
-      return;
-    }
-    if (!waited(key)) {
-      records.delete(key);
-    }
-  }
-};
-
-/** That test run `kind` started: its isolates' failures are kept until it ends. */
-export const testRunStarted = (kind: IsolateKind): void => {
-  testRuns.set(kind, new Map());
-  boundedTo(testRuns, testRunsMax);
-};
-
-/** That test run `kind` ended: what its isolates' starts failed with goes. */
-export const testRunEnded = (kind: IsolateKind): void => {
-  testRuns.delete(kind);
-};
-
-/** Where the failures of `kind`'s isolates are kept: none for a test run that isn't running. */
-const failuresOf = (
-  kind: IsolateKind
-): Map<string, ColdReadFailure> | undefined =>
-  kind.startsWith("tests:") ? testRuns.get(kind) : coldReadFailures;
-
-/** The generation isolate `loaded`, run for `kind`, is asked for under now, and why the one before failed. */
-const coldReadOf = (
-  kind: IsolateKind,
-  loaded: string
-): ColdReadFailure | undefined => failuresOf(kind)?.get(loaded);
-
-/** The generation isolate `loaded`, run for `kind`, is asked for under now: its own name (0) unless its start failed. */
-const generationOf = (kind: IsolateKind, loaded: string): number =>
-  coldReadOf(kind, loaded)?.generation ?? 0;
-
-/**
- * That the start of isolate `loaded`, run for `kind`, at `generation`
- * couldn't read its packages' files: `failure`, and a new generation for
- * the next call; nothing where a later start already failed.
- */
-const coldReadFailed = (
-  kind: IsolateKind,
+/** That isolate `loaded`'s next call asks for it under `hint`'s generation, or a later one asked for already. */
+const hinted = (
   loaded: string,
-  generation: number,
-  failure: unknown
+  hint: { readonly next: number; readonly failed?: { failure: unknown } }
 ): void => {
-  const failures = failuresOf(kind);
-  if (failures === undefined || generationOf(kind, loaded) > generation) {
+  if ((coldReadHints.get(loaded)?.next ?? 0) > hint.next) {
     return;
   }
-  lastGeneration += 1;
-  failures.delete(loaded);
-  failures.set(loaded, { generation: lastGeneration, failure });
-  boundedTo(
-    failures,
-    kind.startsWith("tests:") ? testRunFailuresMax : coldReadFailuresMax,
-    (key) => waitingOn.has(key)
-  );
+  coldReadHints.delete(loaded);
+  coldReadHints.set(loaded, hint);
+  for (const key of coldReadHints.keys()) {
+    if (coldReadHints.size <= coldReadHintsMax) {
+      return;
+    }
+    coldReadHints.delete(key);
+  }
 };
 
-/** Runs `call` as a call waiting on isolate `loaded`'s start: what it failed with is kept meanwhile. */
-const waitingFor = async <T>(
-  loaded: string,
-  call: () => Promise<T>
-): Promise<T> => {
-  waitingOn.set(loaded, (waitingOn.get(loaded) ?? 0) + 1);
-  try {
-    return await call();
-  } finally {
-    const left = (waitingOn.get(loaded) ?? 1) - 1;
-    if (left === 0) {
-      waitingOn.delete(loaded);
-    } else {
-      waitingOn.set(loaded, left);
-    }
+/**
+ * The code the Loader keeps in place of an isolate whose start couldn't
+ * read its packages' files, at `generation`: its `Run` answers only that.
+ * Kept as a start that fails would be, under the same name, but as an
+ * answer no App code makes (the run module's are all `{ ok, ... }`), so a
+ * call that meets it knows it from the App's own failure.
+ */
+const standIn = (generation: number) => ({
+  mainModule: runModule,
+  modules: {
+    [runModule]: `import { WorkerEntrypoint } from "cloudflare:workers";
+export class Run extends WorkerEntrypoint {
+  run() {
+    return { unloaded: ${generation} };
   }
+}
+`,
+  },
+});
+
+/** The generation a stand-in's answer says its start was, or undefined for any other answer. */
+const unloadedOf = (answer: unknown): number | undefined => {
+  const generation: unknown =
+    typeof answer === "object" && answer !== null && !("ok" in answer)
+      ? Reflect.get(answer, "unloaded")
+      : undefined;
+  return typeof generation === "number" ? generation : undefined;
 };
 
 /** What a call hands its isolate. */
@@ -871,9 +802,10 @@ interface IsolateCall {
  * and `kind`, its packages' texts read and handed over only inside the
  * Loader's start of it (`loadPackages`, a slot looked for until
  * `coldStartWaitMs`: every call waiting on that start shares it, so no
- * caller's own signal ends it). A start whose read failed fails every
- * call that waited on it as core's failure, and the next call starts it
- * afresh (`coldReadFailures`).
+ * caller's own signal ends it). A start whose read failed keeps a
+ * stand-in (`standIn`): every call of this core isolate that waited on it
+ * fails as core's failure, and the next call asks for the next generation
+ * (`coldReadHints`), or hops there past the stand-in.
  */
 const inLoader = async (
   env: Pick<Env, "LOADER" | "CLIENT_ID" | "RUNTIME_PROFILE">,
@@ -899,23 +831,21 @@ const inLoader = async (
   const { name, contentHash } = await isolateOf(env, owner, kind, release);
   const loaded = `${name}\u0000${contentHash}`;
   /**
-   * The call in the isolate as it is asked for under `generation`: its
-   * start, should the Loader not keep one, reads its packages' files
-   * (`startedHere`). `healing`: whether a start the Loader kept failing,
-   * its failure let go of here, may still be asked for afresh, once.
+   * The call in the isolate as it is asked for under `generation`, past
+   * `hops` stand-ins already: its start, should the Loader not keep one,
+   * reads its packages' files; one that can't keeps a stand-in instead.
    */
   const attempt = async (
     generation: number,
-    healing: boolean
+    hops: number
   ): Promise<unknown> => {
-    let startedHere = false;
+    let failed: { failure: unknown } | undefined;
     const entrypoint = quietLoader(env.LOADER)
       .kept(
         name,
         generation === 0 ? contentHash : `${contentHash}:${generation}`,
         functionSandbox,
         async () => {
-          startedHere = true;
           const coldStart = deadline(coldStartWaitMs);
           let load: PackageLoad | undefined;
           try {
@@ -932,8 +862,9 @@ const inLoader = async (
               modules: { ...load.modulesWith(modules) },
             };
           } catch (error) {
-            coldReadFailed(kind, loaded, generation, error);
-            throw new Error(coldReadMessage, { cause: error });
+            failed = { failure: error };
+            hinted(loaded, { next: generation + 1, failed });
+            return standIn(generation);
           } finally {
             load?.handOver();
             coldStart.clear();
@@ -941,41 +872,42 @@ const inLoader = async (
         }
       )
       .getEntrypoint<RunEntrypoint>("Run");
+    let answer: unknown;
     try {
-      return await entrypoint.run(path, args, isolateChannel, start ?? null);
+      answer = await entrypoint.run(path, args, isolateChannel, start ?? null);
     } catch (error) {
-      const failed = coldReadOf(kind, loaded);
-      if (failed !== undefined && failed.generation > generation) {
-        // Its start couldn't read its packages' files: core's failure,
-        // the App's code never ran.
-        throw packageFilesFailure(failed.failure);
-      }
-      if (
-        !startedHere &&
-        error instanceof Error &&
-        error.message.includes(coldReadMessage)
-      ) {
-        // A start the Loader kept failing, whose failure was let go of
-        // here: none of the App's code ran, so it is asked for afresh,
-        // once, under a generation of its own.
-        coldReadFailed(kind, loaded, generation, error);
-        const next = generationOf(kind, loaded);
-        if (!healing || next === generation) {
-          throw packageFilesFailure(error);
-        }
-        return await attempt(next, false);
-      }
       // `Run` answers everything as data: a throw is the runtime ending
       // its isolate (a neighbour's memory or CPU, an eviction), which the
       // host runs once more where it may.
       throw new IsolateLostError(error);
     }
+    const unloaded = unloadedOf(answer);
+    if (unloaded === undefined) {
+      return answer;
+    }
+    // A stand-in: none of the App's code ran. Its start failing here, or
+    // a start this call waited on that failed here, is core's failure;
+    // any other, kept from before, is hopped past to the next generation,
+    // which every call that meets it asks for, so the Loader starts it
+    // once for them all.
+    const known = coldReadHints.get(loaded);
+    const own =
+      failed ?? (known?.next === unloaded + 1 ? known.failed : undefined);
+    if (own !== undefined) {
+      throw packageFilesFailure(own.failure);
+    }
+    const next = Math.max(unloaded + 1, known?.next ?? 0);
+    hinted(loaded, { next });
+    if (hops >= standInHopsMax) {
+      throw new SandboxUnavailableError(
+        "The App's isolate couldn't be started again in time.",
+        { status: 503, started: false }
+      );
+    }
+    return await attempt(next, hops + 1);
   };
   return await Promise.race([
-    waitingFor(
-      loaded,
-      async () => await attempt(generationOf(kind, loaded), true)
-    ),
+    attempt(coldReadHints.get(loaded)?.next ?? 0, 0),
     // Given up on: settled at once, its call left to the runtime, as
     // nothing of core's is held for it.
     ...(signal === undefined ? [] : [whenAborted(signal)]),
