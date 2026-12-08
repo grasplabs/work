@@ -28,6 +28,7 @@ import {
   outsideReadOf,
 } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted
@@ -37,6 +38,12 @@ import type { OutsideTextNote } from "./outside-text.ts";
 // shows them; and what the chat and each run read from, which the chat's
 // provenance and its withheld runs rest on (chat-session.ts
 // `#withheldRuns`).
+
+/**
+ * The run of the answer of write `id` once decided (`keepHeldAnswer`):
+ * the same however often it is kept, never a code run's (a UUID).
+ */
+const decidedRunOf = (id: string): string => `decided:${id}`;
 
 /**
  * Most ended runs an object remembers, code runs and tool calls alike
@@ -54,9 +61,10 @@ export const codeRunRecordsKept = 1000;
 
 /**
  * A code run as the object keeps its lease: open, with the API calls it
- * has made and when it opened (a revocation after that ends it), or
- * closed, by its end or a revocation, and whether a call after that was
- * logged yet.
+ * has made and when it opened (a revocation after that ends it); or
+ * closed, by its end or a revocation, with whether a call after that was
+ * logged yet. One that held a write for its person stays open, but its
+ * record refuses every call of it after (`#waits`).
  */
 export type CodeRunLease =
   | { calls: number; openedAt: number }
@@ -67,12 +75,6 @@ export interface CodeRunOpening {
   toolCallId: string;
   sourceHash: string;
   sourceChars: number;
-  /**
-   * The run whose step this one carries on (the calls a step held, run
-   * once decided): it rests on what that one read, whose sources it
-   * starts with.
-   */
-  continues?: string;
 }
 
 /**
@@ -138,19 +140,6 @@ const mailedSchema = z.array(z.string());
  */
 const outsideReadKey = "outside-read";
 
-/**
- * Where the chat keeps the calls its latest code run had held for its
- * person, by the run: kept as each is held (`keepHeld`), for the run's
- * step to wait on once its code ends (`held`). A chat runs one step at a
- * time, so its latest run's alone.
- */
-const heldRunKey = "held-run";
-
-const heldRunSchema = z.object({
-  runId: z.string(),
-  ids: z.array(z.uuid()),
-});
-
 /** The code runs of the chat whose object holds `db`. */
 export class ChatCodeRuns {
   readonly #db: DrizzleSqliteDODatabase;
@@ -158,6 +147,9 @@ export class ChatCodeRuns {
 
   /** The chat whose object it is, as the object's name gives it. */
   readonly #chat: () => ChatRef;
+
+  /** The write the chat waits on (pending-write.ts). */
+  readonly #write: PendingWrite;
 
   /**
    * Leases by run ID (`CodeRunLease`). Closed runs are kept, oldest first,
@@ -176,11 +168,13 @@ export class ChatCodeRuns {
   constructor(
     db: DrizzleSqliteDODatabase,
     storage: DurableObjectStorage,
-    chat: () => ChatRef
+    chat: () => ChatRef,
+    write: PendingWrite
   ) {
     this.#db = db;
     this.#storage = storage;
     this.#chat = chat;
+    this.#write = write;
   }
 
   /**
@@ -203,20 +197,15 @@ export class ChatCodeRuns {
    */
   open(
     turnId: string,
-    { continues, ...opening }: CodeRunOpening,
+    opening: CodeRunOpening,
     runtime: ReturnType<typeof codeRuntime>
   ): string {
+    const again = this.#reopened(opening.toolCallId);
+    if (again !== undefined) {
+      return again;
+    }
     const id = crypto.randomUUID();
     this.#storage.transactionSync(() => {
-      // A run that carries on another's step rests on what that one read.
-      const carried =
-        continues === undefined
-          ? undefined
-          : this.#db
-              .select({ outsideText: codeRuns.outsideText })
-              .from(codeRuns)
-              .where(eq(codeRuns.id, continues))
-              .get();
       this.#db
         .insert(codeRuns)
         .values({
@@ -227,20 +216,8 @@ export class ChatCodeRuns {
           ...runtime,
           status: "running",
           startedAt: new Date(),
-          ...(carried?.outsideText === undefined
-            ? {}
-            : { outsideText: carried.outsideText }),
         })
         .run();
-      if (continues !== undefined) {
-        this.#db
-          .insert(runSources)
-          .select(
-            sql`SELECT ${id}, ${runSources.sourceId}, ${runSources.withheldAt} FROM ${runSources} WHERE ${runSources.runId} = ${continues}`
-          )
-          .onConflictDoNothing()
-          .run();
-      }
       // The chat keeps the records of its latest runs only.
       this.#db
         .delete(codeRuns)
@@ -253,32 +230,146 @@ export class ChatCodeRuns {
     return id;
   }
 
-  /** The calls run `runId` had held for its person, as held (`keepHeld`). */
-  held(runId: string): string[] {
-    const kept = heldRunSchema.safeParse(this.#storage.kv.get(heldRunKey));
-    return kept.success && kept.data.runId === runId ? kept.data.ids : [];
+  /**
+   * The run of tool call `toolCallId` taken up again where a restart cut
+   * it off, as pi resumes its script: as it was, from when it first opened
+   * (so a revocation since then closes it, as it would have), open with
+   * the calls it made counted; one that held a write still refuses every
+   * call after it, as its record says (`#waits`). Undefined when the call
+   * has no such run.
+   */
+  #reopened(toolCallId: string): string | undefined {
+    const cut = this.#db
+      .select({ id: codeRuns.id, startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(
+        and(
+          eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)),
+          eq(codeRuns.status, "interrupted")
+        )
+      )
+      .orderBy(desc(codeRuns.startedAt))
+      .get();
+    if (cut === undefined) {
+      return undefined;
+    }
+    this.#db
+      .update(codeRuns)
+      .set({ status: "running", endedAt: null })
+      .where(eq(codeRuns.id, cut.id))
+      .run();
+    const calls = this.#db
+      .select({ count: sql<number>`count(*)` })
+      .from(toolEvents)
+      .where(eq(toolEvents.callId, toolCallId))
+      .get();
+    this.#leases.set(cut.id, {
+      calls: calls?.count ?? 0,
+      openedAt: cut.startedAt.getTime(),
+    });
+    return cut.id;
   }
 
   /**
-   * Keeps the call `id`, which connect held for the chat's person, with
-   * run `runId` that made it, for the run's step to wait on: only while
-   * that run is open, else why not, and the call must not hand its
-   * pending reference on.
+   * The run of tool call `toolCallId`, whatever its record says of it, if
+   * it has one: the step's run, which its result is described from, and
+   * whose lease its calls answer to (refused once it closed). One a restart
+   * cut off is taken up again, as pi resumes its script (`#reopened`).
+   */
+  of(toolCallId: string): string | undefined {
+    const run = this.#db
+      .select({ id: codeRuns.id, status: codeRuns.status })
+      .from(codeRuns)
+      .where(eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)))
+      .orderBy(desc(codeRuns.startedAt))
+      .get();
+    return run?.status === "interrupted" ? this.#reopened(toolCallId) : run?.id;
+  }
+
+  /** The write the chat waits on that run `runId`'s step held, if any. */
+  held(runId: string): string | undefined {
+    const held = this.#write.get();
+    return held !== undefined && held.step === this.codeRunOf(runId).callId
+      ? held.id
+      : undefined;
+  }
+
+  /**
+   * Whether run `runId` held a write for its person, as its record says
+   * (`keepHeld`): nothing it does after that runs, as it acts on what
+   * hasn't happened yet (agent.ts `codeSection`), whatever became of the
+   * write since, and however often a restart took it up again.
+   */
+  #waits(runId: string): boolean {
+    const run = this.#db
+      .select({ heldWrite: codeRuns.heldWrite })
+      .from(codeRuns)
+      .where(eq(codeRuns.id, runId))
+      .get();
+    return run?.heldWrite === true;
+  }
+
+  /**
+   * Has the chat wait on the call `id`, which connect held for the chat's
+   * person, made by run `runId`: only while that run is open, and while
+   * the chat waits on no other, else why not, and the call must not hand
+   * its pending reference on. One write waits per chat, so per turn and
+   * per run too: another, even one under way as the first came to wait,
+   * is refused, so what waits never depends on which call came first;
+   * so is one that comes back after the first was decided, as the run
+   * held a write all the same (`#waits`). Only the same call again, as pi
+   * takes it up after a restart, waits as it did. That the run held it is
+   * kept with its record, for good, in the same transaction as the wait
+   * (`#waits`).
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
-    const { call } = this.admit(runId);
-    if (call !== "open") {
-      return call;
+    const lease = this.#leases.get(runId);
+    if (lease === undefined || "closed" in lease) {
+      return lease?.closed ?? "ended";
     }
-    const ids = this.held(runId);
-    if (!ids.includes(id)) {
-      this.#storage.kv.put(heldRunKey, {
-        runId,
-        ids: [...ids, z.uuid().parse(id)],
-      });
+    const { turnId, callId } = this.codeRunOf(runId);
+    if (turnId === null || callId === null) {
+      return "ended";
+    }
+    const held = { id: z.uuid().parse(id), turnId, step: callId, runId };
+    const waits = this.#storage.transactionSync(() => {
+      const again = this.#write.get()?.id === held.id;
+      if ((this.#waits(runId) && !again) || !this.#write.hold(held)) {
+        return false;
+      }
+      if (!again) {
+        this.#db
+          .update(codeRuns)
+          .set({ heldWrite: true })
+          .where(eq(codeRuns.id, runId))
+          .run();
+      }
+      return true;
+    });
+    if (!waits) {
+      return "waits";
     }
     this.heldNow(id);
-    return call;
+    return "open";
+  }
+
+  /**
+   * Whether a run of the chat is open: one whose call connect held may
+   * still come to wait (`keepHeld`).
+   */
+  anyOpen(): boolean {
+    return [...this.#leases.values()].some((lease) => !("closed" in lease));
+  }
+
+  /**
+   * When run `runId` opened, while a revocation since then still ends it:
+   * while it is open. Undefined once it closed.
+   */
+  openedAt(runId: string): number | undefined {
+    const lease = this.#leases.get(runId);
+    return lease === undefined || "closed" in lease
+      ? undefined
+      : lease.openedAt;
   }
 
   /**
@@ -293,6 +384,9 @@ export class ChatCodeRuns {
     }
     if ("closed" in lease) {
       return { call: lease.closed };
+    }
+    if (this.#waits(runId)) {
+      return { call: "waits" };
     }
     return { call: "open", openedAt: lease.openedAt };
   }
@@ -320,6 +414,9 @@ export class ChatCodeRuns {
       this.#leases.set(runId, { ...lease, reported: true });
       return { call: lease.closed, first: true };
     }
+    if (this.#waits(runId)) {
+      return { call: "waits", first: false };
+    }
     if (lease.calls >= codeLimits.subRequests) {
       // Counted once past the most, so only the first refusal says so.
       this.#leases.set(runId, { ...lease, calls: codeLimits.subRequests + 1 });
@@ -332,7 +429,9 @@ export class ChatCodeRuns {
   /**
    * Closes run `runId` as it ended (`status`), unless a revocation closed
    * it first: that is how it ended, whatever its code did after. Records
-   * it, and returns how it ended.
+   * it, and returns how it ended. A run closed before keeps the end its
+   * record holds, however often it is closed again (as its step is taken
+   * up again after a restart): `status` only for a run with no record.
    */
   close(runId: string, status: CodeRunStatus): CodeRunStatus {
     const lease = this.#leases.get(runId);
@@ -340,25 +439,47 @@ export class ChatCodeRuns {
       lease !== undefined && "closed" in lease && lease.closed === "revoked"
         ? "revoked"
         : status;
-    if (lease === undefined || !("closed" in lease)) {
+    if (lease !== undefined && !("closed" in lease)) {
       this.#closeLease(runId, "ended");
     }
-    this.#db
+    const closed = this.#db
       .update(codeRuns)
       .set({ status: ended, endedAt: new Date() })
       .where(and(eq(codeRuns.id, runId), eq(codeRuns.status, "running")))
-      .run();
-    return ended;
+      .returning({ id: codeRuns.id })
+      .get();
+    const recorded =
+      closed === undefined
+        ? this.#db
+            .select({ status: codeRuns.status })
+            .from(codeRuns)
+            .where(eq(codeRuns.id, runId))
+            .get()?.status
+        : undefined;
+    return recorded === undefined || recorded === "running" ? ended : recorded;
   }
 
   /**
-   * Closes open run `runId` because a permission of its agent was revoked
-   * after it opened: none of its calls or writes is admitted from then
-   * on. `false` when it was closed already.
+   * When run `runId` opened, as its record keeps it (ms): what a
+   * revocation since then is read from as it ends, open or not, whatever
+   * this object's life. Undefined for a run with no record.
+   */
+  startedAt(runId: string): number | undefined {
+    return this.#db
+      .select({ startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(eq(codeRuns.id, runId))
+      .get()
+      ?.startedAt.getTime();
+  }
+
+  /**
+   * Closes run `runId`, open, because a permission of its agent was
+   * revoked after it opened: none of its calls or writes is admitted from
+   * then on. `false` when it was closed already.
    */
   revoke(runId: string): boolean {
-    const lease = this.#leases.get(runId);
-    if (lease === undefined || "closed" in lease) {
+    if (this.openedAt(runId) === undefined) {
       return false;
     }
     this.#closeLease(runId, "revoked");
@@ -429,29 +550,101 @@ export class ChatCodeRuns {
         if (run === undefined) {
           return null;
         }
-        if (run.turnId !== null) {
-          this.#gathering(run.turnId).calls.push(parsed.data);
-        }
-        const row = {
-          callId: run.callId,
-          event: JSON.stringify(parsed.data),
-          createdAt: new Date(),
-        };
-        const { id } = this.#db
-          .insert(toolEvents)
-          .values(row)
-          .returning({ id: toolEvents.id })
-          .get();
-        // The chat keeps its latest calls only.
-        this.#db
-          .delete(toolEvents)
-          .where(
-            sql`${toolEvents.id} NOT IN (SELECT ${toolEvents.id} FROM ${toolEvents} ORDER BY ${toolEvents.id} DESC LIMIT ${chatToolEventsKept})`
-          )
-          .run();
-        return toolEventOf({ id, ...row }) ?? null;
+        return this.#keepToolEvent(run.callId, run.turnId, parsed.data) ?? null;
       }) ?? undefined
     );
+  }
+
+  /**
+   * Keeps `call` under the code step `callId` of turn `turnId`, for that
+   * turn too, in the caller's transaction: the event kept.
+   */
+  #keepToolEvent(
+    callId: string,
+    turnId: string | null,
+    call: ToolCall
+  ): ChatToolEvent | undefined {
+    if (turnId !== null) {
+      this.#gathering(turnId).calls.push(call);
+    }
+    const row = {
+      callId,
+      event: JSON.stringify(call),
+      createdAt: new Date(),
+    };
+    const { id } = this.#db
+      .insert(toolEvents)
+      .values(row)
+      .returning({ id: toolEvents.id })
+      .get();
+    // The chat keeps its latest calls only.
+    this.#db
+      .delete(toolEvents)
+      .where(
+        sql`${toolEvents.id} NOT IN (SELECT ${toolEvents.id} FROM ${toolEvents} ORDER BY ${toolEvents.id} DESC LIMIT ${chatToolEventsKept})`
+      )
+      .run();
+    return toolEventOf({ id, ...row });
+  }
+
+  /**
+   * Keeps what the held call of write `held` answered once its holder
+   * carried it out, as a direct call's answer is kept, under a run of its
+   * own (`decidedRunOf`), as no run has more than one entry in the chat's
+   * context: its source with the chat, for good; and as what that run
+   * rests on, all the run that held it read (`held.runId`, closed by then,
+   * its reads never pruned) and what the answer read (`answered.read`), so
+   * the answer is withheld once anything either read is; and the call, as
+   * the chat shows it, once under its step, however often it is kept. That
+   * run, which the answer's note names (chat-agent.ts `runPart`), and what
+   * it hands on as read from outside.
+   */
+  keepHeldAnswer(
+    held: PendingWriteRow,
+    answered: { connectionId: string; action: string; read: string }
+  ): { runId: string; readFrom: OutsideRead[]; event?: ChatToolEvent } {
+    const runId = decidedRunOf(held.id);
+    return this.#storage.transactionSync(() => {
+      this.#keepSources(sourcesSchema.parse([answered.connectionId]));
+      this.#db
+        .insert(runSources)
+        .select(
+          sql`SELECT ${runId}, ${runSources.sourceId}, NULL FROM ${runSources} WHERE ${runSources.runId} = ${held.runId}`
+        )
+        .onConflictDoNothing()
+        .run();
+      this.recordRunReads(runId, [answered.read]);
+      const shown = this.#db
+        .select({ id: toolEvents.id })
+        .from(toolEvents)
+        .where(
+          and(
+            eq(toolEvents.callId, held.step),
+            sql`json_extract(${toolEvents.event}, '$.summary.held') = ${held.id}`
+          )
+        )
+        .get();
+      // Its turn is over: nothing gathers it for that turn.
+      const event =
+        shown === undefined
+          ? this.#keepToolEvent(held.step, null, {
+              method: "connections.call",
+              target: null,
+              summary: {
+                connectionId: answered.connectionId,
+                action: answered.action,
+                held: held.id,
+              },
+              outcome: "ok",
+              reason: null,
+            })
+          : undefined;
+      return {
+        runId,
+        readFrom: [...this.#readsOf(runId), ...this.#toldOf(held.runId)],
+        ...(event === undefined ? {} : { event }),
+      };
+    });
   }
 
   /** The calls of the chat's code it keeps, oldest first. */
@@ -721,20 +914,29 @@ export class ChatCodeRuns {
    * whose own words it was told.
    */
   readFrom(runId: string): OutsideRead[] {
-    const read = this.#db
+    return [...this.#readsOf(runId), ...this.#toldOf(runId)];
+  }
+
+  /** What run `runId` recorded as read from outside (`recordRunReads`). */
+  #readsOf(runId: string): OutsideRead[] {
+    return this.#db
       .select({ sourceId: runSources.sourceId })
       .from(runSources)
       .where(eq(runSources.runId, runId))
       .orderBy(runSources.sourceId)
       .all()
       .flatMap(({ sourceId }) => outsideReadOf(sourceId) ?? []);
-    const told =
+  }
+
+  /** The connections whose own words run `runId` was told (`noteOutsideText`). */
+  #toldOf(runId: string): OutsideTextNote[] {
+    return (
       this.#db
         .select({ outsideText: codeRuns.outsideText })
         .from(codeRuns)
         .where(eq(codeRuns.id, runId))
-        .get()?.outsideText ?? [];
-    return [...read, ...told];
+        .get()?.outsideText ?? []
+    );
   }
 
   /**

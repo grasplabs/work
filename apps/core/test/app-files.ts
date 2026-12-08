@@ -1,6 +1,6 @@
 import type { FilesReference, Id } from "@grasp-os/runtime/app";
-import { fileChannel, GraspClient } from "@grasp-os/runtime/host";
-import type { FileChannel, FileTransport } from "@grasp-os/runtime/host";
+import { GraspClient } from "@grasp-os/runtime/host";
+import type { FileTransport } from "@grasp-os/runtime/host";
 import { GraspError } from "@grasp-os/runtime/page";
 import {
   appFilesPath,
@@ -9,12 +9,13 @@ import {
 } from "@grasp-os/shared/app-file-limits";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
-import { pagePersonHeader } from "@grasp-os/shared/page-limits";
-import { pageLeaseHeader } from "@grasp-os/shared/pages";
+import { pageBuildHeader } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
+import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
+import type { FileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { StoreHost } from "../src/store-host.ts";
@@ -25,8 +26,14 @@ import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import {
+  enteredFrame,
+  fromOwnFrame,
+  frameSocket,
+  pathOf,
+} from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // The App the files tests (app-files-*.test.ts) upload to, read and
 // download from: its source, its functions as its session client calls
@@ -270,63 +277,102 @@ export const permissions = {
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 /**
- * `person`'s open page of `app`: its lease, the person it names, and the
- * page's channel. A request the test sends itself names them too, unless
- * it names someone.
+ * `person`'s open page of `app`: its frame at the App's address, the
+ * frame's socket to its App, its file channel, and its saves as Grasp's
+ * page asks core for them (`save`). A request the test sends itself is
+ * the frame's own (`fromOwnFrame`), unless its headers say otherwise;
+ * answered by core as `coreEnv` has it.
  */
 export const pageOf = async (person: Person, app: string) => {
-  const { lease } = await person.api.pages.open(app);
-  const fetch = async (path: string, init: RequestInit, coreEnv?: Env) => {
-    const headers = new Headers(init.headers);
-    headers.set("origin", clientOrigin);
-    headers.set("cookie", person.session);
-    if (!headers.has(pagePersonHeader)) {
-      headers.set(pagePersonHeader, person.userId);
-    }
-    return await routed(path, { ...init, headers }, coreEnv);
-  };
-  const named = async () => await Promise.resolve(person.userId);
+  const bundle = await person.api.pages.open(app);
+  const own = await enteredFrame(bundle);
+  const fetch = async (
+    path: string,
+    init: RequestInit,
+    coreEnv?: Env
+  ): Promise<Response> => await fromOwnFrame(own, path, init, {}, coreEnv);
+  const { api } = await frameSocket(own);
   return {
-    lease,
+    own,
     person: person.userId,
-    named,
     fetch,
-    // The frame's way to its App on the page's connection, its calls' path.
-    frame: person.api.pages.frame(app, lease),
-    channel: fileChannel({ app, lease, person: named, fetch }),
+    // The frame's socket to its App, its calls' path.
+    frame: api,
+    channel: fileChannel(fetch),
+    save: async (resource: string, file: string): Promise<string> =>
+      await person.api.pages.saveFile(
+        app,
+        { artifact: bundle.artifact, version: bundle.version },
+        resource,
+        file
+      ),
   };
 };
+
+/**
+ * `address`, where Grasp's page saves a file from (`PagesApi.saveFile`),
+ * followed as the page's hidden frame follows it, by `frame`'s browser:
+ * a frame's navigation from Grasp's own address, with the cookie the
+ * browser keeps for the App's address and no build's mark; `headers` may
+ * say otherwise (null: none). Answered by core as `coreEnv` has it.
+ */
+export const savedFrom = async (
+  frame: AppFrame,
+  address: string,
+  headers: Record<string, string | null> = {},
+  coreEnv?: Env
+): Promise<Response> =>
+  await fromOwnFrame(
+    frame,
+    pathOf(address),
+    {},
+    {
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "iframe",
+      origin: null,
+      [pageBuildHeader]: null,
+      ...headers,
+    },
+    coreEnv
+  );
+
+/** File `file` of `resource`'s bytes, as Grasp's page saves them for `page`. */
+export const contentOf = async (
+  page: Pick<Page, "own" | "save">,
+  resource: string,
+  file: string
+): Promise<Response> =>
+  await savedFrom(page.own, await page.save(resource, file));
 
 /** What the browser downloaded: each file's bytes, by ID. */
 type Downloads = Map<string, Uint8Array>;
 
 /**
- * The page's file transport over `channel`, as the frame's file port
- * reaches it (apps/web's page-files.ts): a download read to its end,
- * as the browser's own download would.
+ * The frame's file transport over `channel`, its own to its App's
+ * address: a download read to its end, as the browser's own download
+ * would.
  */
-const pageFiles = (
-  channel: FileChannel,
-  downloads: Downloads
-): FileTransport => ({
-  upload: channel.upload,
+const pageFiles = (page: Page, downloads: Downloads): FileTransport => ({
+  upload: page.channel.upload,
   read: async (resource, file, signal) => {
-    const description = await channel.describe(resource, file, signal);
-    const content = await channel.preview(resource, file, signal);
+    const description = await page.channel.describe(resource, file, signal);
+    const content = await page.channel.preview(resource, file, signal);
     return { description, preview: await content.blob() };
   },
-  download: async (resource, file, signal) => {
-    const response = await channel.content(resource, file, signal);
+  download: async (resource, file) => {
+    const response = await contentOf(page, resource, file);
     downloads.set(file, await response.bytes());
   },
-  delete: channel.delete,
+  delete: page.channel.delete,
 });
 
 type Page = Awaited<ReturnType<typeof pageOf>>;
 
 /**
  * The session client of `page`, as the frame's runtime mounts it, over
- * the page's relay of its calls and files; and what it downloaded.
+ * the frame's own socket and file channel to its App; and what it
+ * downloaded.
  */
 const clientOf = (page: Page) => {
   const downloads: Downloads = new Map();
@@ -334,7 +380,7 @@ const clientOf = (page: Page) => {
     call: async (request) => await page.frame.call(request),
     // These tests read and change; none follows a query.
     watch: async () => await Promise.reject(new Error("No follows here")),
-    files: pageFiles(page.channel, downloads),
+    files: pageFiles(page, downloads),
   });
   return { client, downloads };
 };
@@ -539,17 +585,16 @@ export const answerOf = async (response: Response): Promise<unknown> => {
 };
 
 /**
- * Raw requests of `page`'s file channel for `app`'s `files`, as
+ * Raw requests of `page`'s file channel for its App's `files`, as
  * a page that doesn't follow the protocol would send them.
  */
-export const rawChannel = (page: Page, app: string) => {
-  const base = `${appFilesPath}/${app}/files/uploads`;
-  const leased = { [pageLeaseHeader]: page.lease };
+export const rawChannel = (page: Page) => {
+  const base = `${appFilesPath}/files/uploads`;
   return {
     begin: async (body: unknown) =>
       await page.fetch(base, {
         method: "POST",
-        headers: { ...leased, "content-type": "application/json" },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       }),
     put: async (
@@ -564,7 +609,6 @@ export const rawChannel = (page: Page, app: string) => {
         {
           method: "PUT",
           headers: {
-            ...leased,
             "content-type": "application/octet-stream",
             [fileChunkHashHeader]: hash,
           },
@@ -572,14 +616,9 @@ export const rawChannel = (page: Page, app: string) => {
         },
         coreEnv
       ),
-    status: async (file: string) =>
-      await page.fetch(`${base}/${file}`, { headers: leased }),
+    status: async (file: string) => await page.fetch(`${base}/${file}`, {}),
     finish: async (file: string, coreEnv?: Env) =>
-      await page.fetch(
-        `${base}/${file}/finish`,
-        { method: "POST", headers: leased },
-        coreEnv
-      ),
+      await page.fetch(`${base}/${file}/finish`, { method: "POST" }, coreEnv),
   };
 };
 
@@ -754,35 +793,29 @@ const lastStepOf = (path: string, init: RequestInit) => {
 };
 
 /**
- * `page`'s file channel for `app`, over a network that delivers an
+ * `page`'s file channel, over a network that delivers an
  * upload's finish and its cancellation in the order `first` says: the
  * other waits until `first` was answered (or, should `first` never be
  * sent, a few seconds).
  */
 export const orderedChannel = (
   page: Page,
-  app: string,
   first: "finish" | "cancel"
 ): FileChannel => {
   const { promise: answered, resolve } = Promise.withResolvers<null>();
   const fallback = setTimeout(() => {
     resolve(null);
   }, 5000);
-  return fileChannel({
-    app,
-    lease: page.lease,
-    person: page.named,
-    fetch: async (path, init) => {
-      const which = lastStepOf(path, init);
-      if (which !== "other" && which !== first) {
-        await answered;
-      }
-      const response = await page.fetch(path, init);
-      if (which === first) {
-        clearTimeout(fallback);
-        resolve(null);
-      }
-      return response;
-    },
+  return fileChannel(async (path, init) => {
+    const which = lastStepOf(path, init);
+    if (which !== "other" && which !== first) {
+      await answered;
+    }
+    const response = await page.fetch(path, init);
+    if (which === first) {
+      clearTimeout(fallback);
+      resolve(null);
+    }
+    return response;
   });
 };

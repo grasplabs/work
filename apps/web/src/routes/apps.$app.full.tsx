@@ -1,3 +1,4 @@
+import { Toaster } from "@grasp-os/ui/components/toast";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -9,7 +10,9 @@ import { PageFrame } from "../pages/page-frame.tsx";
 // on the App's page (pages/app-address.ts), all under this one
 // (apps.$app.full.$.tsx draws nothing of its own, so moving between them
 // keeps the frame). Keyed by App, so moving to another starts afresh: the
-// chrome never shows the name of the App the page just left.
+// chrome never shows the name of the App the page just left. Outside the
+// shell, so with a Toaster of its own: the page tells the person of a save
+// core refused (page-saves.ts) in a toast.
 
 const page = stylex.create({
   // The frame fills the window: the App's page scrolls inside it.
@@ -29,6 +32,7 @@ const FullPage = () => {
         onMoved={address.handleMoved}
         ownPath={address.own}
       />
+      <Toaster />
     </main>
   );
 };

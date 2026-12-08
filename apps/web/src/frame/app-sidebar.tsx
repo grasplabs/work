@@ -20,7 +20,6 @@ import {
   UserSparklesIcon,
 } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { radius } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -42,6 +41,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
 import type { InboxItem } from "../inbox/items.ts";
 import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
+import { outlineStyles } from "../outline/outline.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { GraspMark } from "./grasp-mark.ts";
@@ -72,15 +72,6 @@ const workflowsWaitingLabel = (waiting: number): string =>
   });
 
 /** The sidebar's two views, chosen with the switch under its head. */
-const styles = stylex.create({
-  home: {
-    display: "flex",
-    borderRadius: radius.sm,
-    cornerShape: radius.shape,
-    color: "inherit",
-  },
-});
-
 type SidebarView = "home" | "inbox";
 
 const isView = (value: string): value is SidebarView =>
@@ -224,7 +215,7 @@ const HomeMark = ({ onClick }: { onClick: () => void }) => (
   <UnmarkedLink
     onClick={onClick}
     to="/"
-    {...stylex.props(styles.home, focusRing)}
+    {...stylex.props(outlineStyles.homeMark, focusRing)}
   >
     <Icon icon={GraspMark} label="Grasp" />
   </UnmarkedLink>

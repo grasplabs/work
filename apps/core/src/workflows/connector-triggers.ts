@@ -635,20 +635,9 @@ export const startConnectorTriggers = async (
   return { runs: outcomes.filter((outcome) => outcome === "started").length };
 };
 
-/**
- * Where connect listens for connector triggers: each active grant of a
- * live, enabled connector trigger to hear its connection, for its event
- * type and part and the read action it keeps for its event, acting for
- * the person it binds. A grant the trigger can't use (another part, or an
- * action its event doesn't carry) listens nowhere. Each listener once, in
- * a stable order, at most `limit`: many triggers listening at one place
- * take one of them, never the places of others.
- */
-export const triggerListeners = async (
-  env: Env,
-  limit: number
-): Promise<EventListener[]> => {
-  const rows = await drizzle(env.DB)
+/** `triggerListeners`' rows, each once, in no order. */
+const triggerListenerRows = (env: Env) =>
+  drizzle(env.DB)
     .selectDistinct({
       type: triggerResources.eventType,
       connection: triggerResources.connectionId,
@@ -681,6 +670,22 @@ export const triggerListeners = async (
         sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = ${triggerResources.eventAction})`
       )
     )
+    .$dynamic();
+
+/**
+ * Where connect listens for connector triggers: each active grant of a
+ * live, enabled connector trigger to hear its connection, for its event
+ * type and part and the read action it keeps for its event, acting for
+ * the person it binds. A grant the trigger can't use (another part, or an
+ * action its event doesn't carry) listens nowhere. Each listener once, in
+ * a stable order, at most `limit`: many triggers listening at one place
+ * take one of them, never the places of others.
+ */
+export const triggerListeners = async (
+  env: Env,
+  limit: number
+): Promise<EventListener[]> => {
+  const rows = await triggerListenerRows(env)
     .orderBy(
       asc(triggerResources.connectionId),
       asc(triggerResources.eventType),
@@ -693,6 +698,14 @@ export const triggerListeners = async (
     const listener = eventListenerSchema.safeParse(row);
     return listener.success ? [listener.data] : [];
   });
+};
+
+/** How many listeners `triggerListeners` has, each once. */
+export const triggerListenerCount = async (env: Env): Promise<number> => {
+  const [row] = await drizzle(env.DB)
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(triggerListenerRows(env).as("listeners"));
+  return row?.count ?? 0;
 };
 
 /**

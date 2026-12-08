@@ -2,6 +2,7 @@ import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { z } from "zod";
 
 import { CoreTimeoutError, deadline, timeoutMs } from "../core.ts";
+import { onItsWay } from "../newer-build.ts";
 
 // A person's own export of what only they may read (GRA-1839), over core's
 // route (core's brain-next-exports.ts): `GET` where it is, `POST` to start
@@ -64,10 +65,15 @@ const sent = async (
   init: RequestInit,
   signal: AbortSignal
 ): Promise<Response> => {
+  // On its way until it is answered: no navigation loads the page anew
+  // meanwhile (newer-build.ts).
+  const arrived = onItsWay();
   try {
     return await fetch(ownExportPath, { ...init, signal });
   } catch {
     throw new CoreTimeoutError(timeoutMs);
+  } finally {
+    arrived();
   }
 };
 

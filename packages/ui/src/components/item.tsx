@@ -24,9 +24,10 @@
 //
 // In an ItemGroup each Item is a list item; an ItemSeparator between two draws the page's hairline,
 // and `separated` draws it between every two.
-// An ItemGrid lays Items out as tiles. Before its data, `loading` keeps the row's boxes: a part
-// given empty waits as a quiet placeholder of its own size. In a narrow row the actions drop under
-// the words, on the row's end edge, by the row's own width.
+// An ItemGrid lays Items out as tiles, each at least the width its `tileSize` gives. Before its
+// data, `loading` keeps the row's boxes: a part given empty waits as a quiet placeholder of its own
+// size. In a narrow row the actions drop under the words, on the row's end edge, by the row's own
+// width.
 //
 // In a side panel's card (a SidePanelSection's) an `xs` row takes the panel's rhythm: 44px, the
 // panel's smaller words, its bare icon in the accent, its ItemDetail at the row's end, and the
@@ -48,7 +49,9 @@ import {
 } from "react";
 import type { MouseEventHandler, ReactElement, ReactNode } from "react";
 
-import { ChevronRightIcon, Icon } from "../lib/icons";
+import { useI18n } from "../lib/i18n";
+import { CheckIcon, ChevronRightIcon, Icon } from "../lib/icons";
+import { visuallyHidden } from "../lib/styles";
 import {
   colors,
   duration,
@@ -73,6 +76,9 @@ import { Skeleton } from "./skeleton";
 export type ItemVariant = "default" | "outline" | "muted";
 /** The room round it: `default` for a list someone reads, `sm` dense, `xs` among setting rows. */
 export type ItemSize = "xs" | "sm" | "default";
+
+/** Where the thing an Item stands for is: `complete`, a choice taken or a thing done. */
+export type ItemStatus = "complete";
 
 /** Every prop an Item takes. */
 export interface ItemProps {
@@ -101,12 +107,26 @@ export interface ItemProps {
    */
   active?: boolean;
   /**
-   * A choice taken, or a thing done: its edge in the success colour with a soft glow round it.
-   * Say what it means in its words too (a visually hidden "noted" in the title): the glow is
-   * not read out.
-   * @default false
+   * Where the thing it stands for is, in Stepper's words: `complete` for a choice taken or a thing
+   * done. Its edge turns the success colour with a soft glow inside it, and its title is followed
+   * for a screen reader by its own word (`statusText`) or else the I18nProvider's
+   * (`item.states.complete`, "done"), which a toggle button that is on (`aria-pressed`) leaves out,
+   * as its state says it already. Put an ItemStatusMark in it for a mark that does not rest on
+   * colour.
    */
-  done?: boolean;
+  status?: ItemStatus;
+  /**
+   * The row's own word for its `status`, said after the title in place of the I18nProvider's one
+   * ("connected", "requested"), in lower case as it follows a comma. Said on a toggle button that
+   * is on too ("Box, requested", pressed), since it says more than the pressed state does. Never
+   * shown, and not said without a `status`.
+   */
+  statusText?: string;
+  /**
+   * For a row that is a button (`onClick`) and turns something on and off: whether it is on, said
+   * as a toggle button's state.
+   */
+  "aria-pressed"?: boolean;
   /** Where the whole row leads: it is one link, with a chevron at its end. */
   href?: string;
   /**
@@ -184,11 +204,26 @@ export interface ItemGridProps {
   /** The id of a heading that names it, in place of `aria-label`. */
   "aria-labelledby"?: string;
   /**
-   * So many tiles in a row from a small window up, whatever their room ("3": seven places stand
-   * three, three and one); on a phone, as many as fit. Left out, as many as fit at every width.
+   * At most so many tiles a row: so many wherever the grid's own width holds them at the tile's
+   * least width (`tileSize`), fewer where it doesn't ("3": seven places stand three, three
+   * and one). By the grid's width, not the window's, so in a narrow panel the tiles are never
+   * crushed. Left out, as many as fit.
    */
   columns?: 2 | 3 | 4;
+  /**
+   * The tile's least width: `default` (`item-grid-tile`, 15rem) for tiles that hold a line about
+   * them; `sm` (`item-grid-tile-sm`, 12rem) for short tiles in a narrow column, so three stand a
+   * row in a 40rem one.
+   * @default "default"
+   */
+  tileSize?: "sm" | "default";
   /** Layout only: margins, alignment and width. */
+  style?: LayoutStyle;
+}
+
+/** Every prop an ItemStatusMark takes. */
+export interface ItemStatusMarkProps {
+  /** Layout only: margins and alignment. */
   style?: LayoutStyle;
 }
 
@@ -265,7 +300,11 @@ const styles = stylex.create({
   focusBand: {
     outline: {
       default: "none",
-      ":has([data-row-press]:focus-visible)": `${sizes.ringWidth} solid ${colors.ring}`,
+      // In forced colours the system's highlight, as the kit's other rings, apart from the edge.
+      ":has([data-row-press]:focus-visible)": {
+        default: `${sizes.ringWidth} solid ${colors.ring}`,
+        [FORCED]: `${sizes.ringWidth} solid Highlight`,
+      },
     },
     outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
   },
@@ -285,8 +324,6 @@ const styles = stylex.create({
     fontFamily: font.sans,
     textAlign: "start",
     textDecoration: "none",
-    // In forced colours fills and shadows are dropped, so an outline draws an outlined item.
-    outlineOffset: -1,
   },
   default: { gap: space["4"], padding: space["4"] },
   sm: {
@@ -338,38 +375,60 @@ const styles = stylex.create({
   outline: {
     backgroundColor: colors.card,
     boxShadow: sizes.borderStrong,
-    outline: { default: "none", [FORCED]: "1px solid CanvasText" },
+  },
+  // A row with an edge of its own (outlined, the open one, a complete one): in forced colours,
+  // where fills and shadows are dropped, a hairline drawn inside it. Never its outline, which is
+  // the keyboard's ring.
+  edge: {
+    position: { default: null, [FORCED]: "relative" },
+    "::after": {
+      content: { default: "none", [FORCED]: '""' },
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      cornerShape: "inherit",
+      borderWidth: sizes.hairline,
+      borderStyle: "solid",
+      borderColor: "CanvasText",
+      pointerEvents: "none",
+    },
   },
   muted: { backgroundColor: colors.muted },
-  // The open one of a list: the selected fill (a border in forced colours, where fills drop).
+  // The open one of a list: the selected fill (its edge in forced colours, where fills drop).
   active: {
     backgroundColor: colors.accentActive,
-    outlineStyle: { default: "none", [FORCED]: "solid" },
-    outlineWidth: { default: null, [FORCED]: sizes.hairline },
   },
-  // A choice taken: the success edge, and its glow round it; a thicker edge in forced colours.
-  done: {
-    borderColor: colors.success,
-    boxShadow: `0 0 0 ${sizes.hairline} ${colors.success}, 0 0 ${space["4"]} ${colors.successGlow}`,
-    outlineStyle: { default: "none", [FORCED]: "solid" },
-    outlineWidth: { default: null, [FORCED]: sizes.ringWidth },
+  // Complete: the success edge and a soft glow, both inside the row, so neither reaches past it
+  // onto a neighbour or under a part that clips.
+  complete: {
+    boxShadow: `inset 0 0 0 ${sizes.hairline} ${colors.success}, inset 0 0 ${space["3"]} ${colors.successGlow}`,
+  },
+  // The check of a complete row, in the success colour; the text colour in forced colours.
+  statusMark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    pointerEvents: "none",
+    color: { default: colors.success, [FORCED]: "CanvasText" },
   },
   // A row that holds a stretched press: the press's target covers it.
   stretched: { position: "relative" },
   // Out of use: dimmed as a disabled Button is, with no light under a pointer.
   disabled: { opacity: sizes.opacityDisabled, cursor: "not-allowed" },
-  // A row that answers a pointer lights under it, as a ghost button does.
+  // A row that answers a pointer lights under it, as a ghost button does. Its edge (a box shadow)
+  // stays on top of the fill.
   link: {
     cursor: "pointer",
     transitionProperty: "background-color, background-image",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
+  // The press is written under the hover's media query too, as Button's: a hover inside a media
+  // query outranks a bare :active, and the pressed fill never showed under a mouse.
   linkPlain: {
     backgroundColor: {
       default: "transparent",
       ":hover": { default: null, [HOVER]: colors.accent },
-      ":active": colors.accentActive,
+      ":active": { default: colors.accentActive, [HOVER]: colors.accentActive },
     },
   },
   // A surface keeps its own solid fill under a pointer; the hover and press tints, some of them
@@ -382,7 +441,10 @@ const styles = stylex.create({
         default: null,
         [HOVER]: `linear-gradient(${colors.controlHover}, ${colors.controlHover})`,
       },
-      ":active": `linear-gradient(${colors.controlActive}, ${colors.controlActive})`,
+      ":active": {
+        default: `linear-gradient(${colors.controlActive}, ${colors.controlActive})`,
+        [HOVER]: `linear-gradient(${colors.controlActive}, ${colors.controlActive})`,
+      },
     },
   },
   linkMuted: {
@@ -393,7 +455,10 @@ const styles = stylex.create({
         default: null,
         [HOVER]: `linear-gradient(${colors.accent}, ${colors.accent})`,
       },
-      ":active": `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
+      ":active": {
+        default: `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
+        [HOVER]: `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
+      },
     },
   },
   // A row whose actions, header or footer may wrap: on lines of their own, a gap between them.
@@ -401,9 +466,6 @@ const styles = stylex.create({
   // The words take the room, but never under 10rem: past that the actions wrap under them.
   content: {
     display: "grid",
-    // One column that may be narrower than its longest line: a line that is cut with an ellipsis
-    // (a `nowrap` description) is cut at the row's edge, where an `auto` column grew to hold it.
-    gridTemplateColumns: "minmax(0, 1fr)",
     flexGrow: 1,
     flexBasis: "10rem",
     minWidth: 0,
@@ -725,36 +787,31 @@ const styles = stylex.create({
     },
   },
   grid: {
+    [itemVars.tile]: sizes.itemGridTile,
     display: "grid",
     // As many as fit, never under the tile's least width, and one whole column on a narrow page.
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${sizes.itemGridTile}), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${itemVars.tile}), 1fr))`,
     gap: space["3"],
     width: "100%",
     margin: 0,
     padding: 0,
     listStyle: "none",
   },
+  gridTileSm: { [itemVars.tile]: sizes.itemGridTileSm },
 });
 
-// A fixed number of tiles a row from a small window up; on a phone the grid's own, as many as fit.
+// At most so many tiles a row, by the grid's own width: a column is never narrower than the grid's
+// width shared out among them (less the gaps between them), so no more fit, nor than the tile's
+// least width, so where that is wider fewer stand, as the grid's own `auto-fill` lays them out.
 const gridColumns = stylex.create({
   2: {
-    gridTemplateColumns: {
-      default: `repeat(auto-fill, minmax(min(100%, ${sizes.itemGridTile}), 1fr))`,
-      [media.sm]: "repeat(2, minmax(0, 1fr))",
-    },
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${itemVars.tile}, calc((100% - ${space["3"]} * 1) / 2)), 100%), 1fr))`,
   },
   3: {
-    gridTemplateColumns: {
-      default: `repeat(auto-fill, minmax(min(100%, ${sizes.itemGridTile}), 1fr))`,
-      [media.sm]: "repeat(3, minmax(0, 1fr))",
-    },
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${itemVars.tile}, calc((100% - ${space["3"]} * 2) / 3)), 100%), 1fr))`,
   },
   4: {
-    gridTemplateColumns: {
-      default: `repeat(auto-fill, minmax(min(100%, ${sizes.itemGridTile}), 1fr))`,
-      [media.sm]: "repeat(4, minmax(0, 1fr))",
-    },
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(max(${itemVars.tile}, calc((100% - ${space["3"]} * 3) / 4)), 100%), 1fr))`,
   },
 });
 
@@ -790,12 +847,18 @@ const roomOf = {
 const RowSize = createContext<ItemSize>("default");
 // Whether the row waits for its data: an empty part then draws its placeholder.
 const RowLoading = createContext(false);
+// Where the thing the row stands for is, for its ItemStatusMark.
+const RowStatus = createContext<ItemStatus | undefined>(undefined);
+// Its status in words, said after its title, or nothing.
+const RowStatusWords = createContext<string | undefined>(undefined);
 // In a link or a button row: the press its title carries, stretched over the row, and the id its
 // description takes, so the press is named by the title and described by the description.
 interface Press {
   id: string;
   href?: string;
   onClick?: MouseEventHandler<HTMLElement>;
+  /** A toggle button's state, for a row that is a button. */
+  pressed?: boolean;
   element?: ReactElement<{ children?: ReactNode }>;
   active: boolean;
   disabled: boolean;
@@ -913,7 +976,7 @@ const TitleWords = ({ children }: { children: ReactNode }): ReactNode => {
   if (press === undefined) {
     return children;
   }
-  const { id, href, onClick, element, active, disabled } = press;
+  const { id, href, onClick, pressed, element, active, disabled } = press;
   const own = {
     "data-row-press": "",
     "aria-describedby": `${id}-description`,
@@ -954,6 +1017,7 @@ const TitleWords = ({ children }: { children: ReactNode }): ReactNode => {
     <button
       type="button"
       aria-current={active ? "true" : undefined}
+      aria-pressed={pressed}
       {...(disabled ? outOfUse : { onClick })}
       {...own}
     >
@@ -989,6 +1053,8 @@ const nameFirst = (children: ReactNode): ReactNode => {
 /** Its name, in a few words ("Spring launch"). */
 export const ItemTitle = ({ children, style }: ItemTitleProps) => {
   const dense = use(RowSize) === "xs";
+  const said = use(RowStatusWords);
+  const words = dense ? nameFirst(children) : children;
   return (
     <span
       data-slot="item-title"
@@ -999,7 +1065,13 @@ export const ItemTitle = ({ children, style }: ItemTitleProps) => {
           <Skeleton />
         </span>
       ) : (
-        <TitleWords>{dense ? nameFirst(children) : children}</TitleWords>
+        <TitleWords>
+          {words}
+          {/* Its status in words, after its name, as Stepper says a step's: the edge is not read. */}
+          {said !== undefined && (
+            <span {...stylex.props(visuallyHidden)}>, {said}</span>
+          )}
+        </TitleWords>
       )}
     </span>
   );
@@ -1101,7 +1173,7 @@ const lookOf = (
     variant = "default",
     size = "default",
     active = false,
-    done = false,
+    status,
     disabled = false,
     wraps,
     style,
@@ -1113,21 +1185,44 @@ const lookOf = (
     styles.item,
     roomOf[size],
     looks[variant],
+    (variant === "outline" || active || status !== undefined) && styles.edge,
     pressed && [styles.stretched, styles.focusBand],
     pressed && !disabled && [styles.link, linkLooks[variant]],
     pressed && disabled && styles.disabled,
     wraps && styles.wraps,
     active && styles.active,
-    done && styles.done,
+    status === "complete" && styles.complete,
     style
   );
 
-/** The parts, with the row's size and whether it waits. */
-const Parts = ({ parts, size = "default", loading = false }: RowShape) => (
-  <RowSize value={size}>
-    <RowLoading value={loading}>{parts}</RowLoading>
-  </RowSize>
-);
+/** The parts, with the row's size, whether it waits, and its status. */
+const Parts = ({
+  parts,
+  size = "default",
+  loading = false,
+  status,
+  statusText,
+  toggles,
+}: RowShape & {
+  /** Whether the row's pressed state says its status: a toggle button that is on. */
+  toggles: boolean;
+}) => {
+  const { states } = useI18n().item;
+  // The row's own word is said always; the provider's only where no pressed state says it.
+  const generic = toggles || status === undefined ? undefined : states[status];
+  // Words of only spaces are none: they would leave a bare comma after the title.
+  const own = statusText?.trim() ?? "";
+  const said = status === undefined || own === "" ? generic : own;
+  return (
+    <RowSize value={size}>
+      <RowLoading value={loading}>
+        <RowStatus value={status}>
+          <RowStatusWords value={said}>{parts}</RowStatusWords>
+        </RowStatus>
+      </RowLoading>
+    </RowSize>
+  );
+};
 
 /** A link, a button or the caller's element: its title is the press, stretched over the row. */
 const PressRow = ({
@@ -1138,16 +1233,23 @@ const PressRow = ({
   const {
     href,
     onClick,
+    "aria-pressed": pressed,
     active = false,
     disabled = false,
     showChevron = true,
     loading = false,
+    status,
   } = shape;
   const linked = href !== undefined && href !== "";
+  // Only a row drawn as a button is a toggle: a link's or a router's element takes no aria-pressed.
+  const toggles = pressed !== undefined && !linked && element === undefined;
+  // Its pressed state says the status only while it is on: a toggle that is off still says it.
+  const saysStatus = toggles && pressed;
   const press: Press = {
     id,
     href: linked ? href : undefined,
     onClick,
+    pressed: toggles ? pressed : undefined,
     element,
     active,
     disabled,
@@ -1155,12 +1257,13 @@ const PressRow = ({
   return (
     <div
       data-slot="item"
+      data-status={status}
       aria-busy={loading || undefined}
       {...lookOf(shape, true)}
     >
       {/* oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled */}
       <TitlePress value={press}>
-        <Parts {...shape} />
+        <Parts {...shape} toggles={saysStatus} />
       </TitlePress>
       {(linked || element !== undefined) && showChevron && <Chevron />}
     </div>
@@ -1179,7 +1282,7 @@ const Row = ({ children, asChild = false, ...props }: ItemProps) => {
     parts,
     wraps: holds(parts, [ItemActions, ItemHeader, ItemFooter]),
   };
-  const { href, onClick, active = false, loading = false } = shape;
+  const { href, onClick, active = false, loading = false, status } = shape;
   if (
     element !== undefined ||
     (href !== undefined && href !== "") ||
@@ -1190,11 +1293,12 @@ const Row = ({ children, asChild = false, ...props }: ItemProps) => {
   return (
     <div
       data-slot="item"
+      data-status={status}
       aria-current={active ? "true" : undefined}
       aria-busy={loading || undefined}
       {...lookOf(shape, false)}
     >
-      <Parts {...shape} />
+      <Parts {...shape} toggles={false} />
     </div>
   );
 };
@@ -1213,6 +1317,24 @@ export const Item = (props: ItemProps) => {
     </li>
   );
 };
+
+/**
+ * The mark of a row whose `status` is `complete`: a check in the success colour, so the row says it
+ * by more than its edge's colour. Put it straight in the Item, after ItemContent, never in
+ * ItemActions (which stand above a pressable row's press, and would stand empty while the row is not
+ * complete). It draws nothing while the row is not complete, takes no press (a press on it is the
+ * row's), and is hidden from a screen reader, which hears the status after the title.
+ */
+export const ItemStatusMark = ({ style }: ItemStatusMarkProps) =>
+  use(RowStatus) === "complete" ? (
+    <span
+      aria-hidden="true"
+      data-slot="item-status-mark"
+      {...stylex.props(styles.statusMark, style)}
+    >
+      <Icon icon={CheckIcon} />
+    </span>
+  ) : null;
 
 /** The page's hairline between two Items. */
 export const ItemSeparator = ({ style }: ItemSeparatorProps) =>
@@ -1275,6 +1397,7 @@ export const ItemGrid = ({
   "aria-label": label,
   "aria-labelledby": labelledBy,
   columns,
+  tileSize = "default",
   style,
 }: ItemGridProps) => (
   <InList value>
@@ -1286,6 +1409,7 @@ export const ItemGrid = ({
       data-slot="item-grid"
       {...stylex.props(
         styles.grid,
+        tileSize === "sm" && styles.gridTileSm,
         columns !== undefined && gridColumns[columns],
         style
       )}

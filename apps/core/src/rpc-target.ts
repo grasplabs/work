@@ -1,3 +1,4 @@
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import { rpcArgumentDepth } from "@grasp-os/shared/pages";
 import type { RpcAccountingLimits } from "@grasp-os/shared/rpc-accounting";
 import { heldPool, rpcCopyNodeBounds } from "@grasp-os/shared/rpc-accounting";
@@ -46,6 +47,18 @@ export const coreRpcAccounting: RpcAccountingLimits = {
 export const signedOutRpcAccounting: RpcAccountingLimits = {
   ...coreRpcAccounting,
   maxSessionBytes: 1024 * 1024,
+};
+
+/**
+ * What an App frame's connection (app-frame-rpc.ts) may spend: what the
+ * frame's port to its page may (`pageLimits.rpc`, `pageLimits.rpcHeldBytes`),
+ * since a frame's calls are the same calls, now on its own socket. Nothing
+ * a frame sends is an upload or a document of Grasp's own.
+ */
+export const frameRpcAccounting: RpcAccountingLimits = {
+  ...rpcCopyNodeBounds,
+  maxMessageBytes: pageLimits.rpc.maxMessageSize,
+  maxSessionBytes: pageLimits.rpcHeldBytes,
 };
 
 /**

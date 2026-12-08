@@ -1,3 +1,4 @@
+import type { CatalogSource } from "./connect.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 import type { RunAiProviderWait } from "./workflows.ts";
 // A workflow's diagram (platform specification 13.10 and 22.7): drawn
@@ -12,6 +13,17 @@ export type DiagramNext =
   | { kind: "exit" }
   | { kind: "end" }
   | { kind: "task"; task: string };
+
+/**
+ * The app a `call` step acts in, as far as the person reading the diagram
+ * may know it: a connection's catalog entry (its source and ID, never the
+ * connection, its account or who approved it), once an admin approved
+ * the connection that serves the step, while that connection is there;
+ * or an App's title, for someone who may open that App.
+ */
+export type DiagramApp =
+  | { kind: "connection"; source: CatalogSource; id: string }
+  | { kind: "app"; title: string };
 
 /** One task, as declared, with the scopes it holds. */
 export interface DiagramTask {
@@ -31,6 +43,8 @@ export interface DiagramTask {
   detail: string | null;
   /** Whether an `if` decides at run time whether it runs. */
   guarded: boolean;
+  /** The app a `call` step acts in, where it is known ({@link DiagramApp}); null otherwise. */
+  app: DiagramApp | null;
   next: DiagramNext;
   scopes: DiagramScope[];
 }

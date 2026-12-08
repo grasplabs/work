@@ -36,8 +36,8 @@ const { openedApp, colleagueOf } = appsOf(mockIdp());
 
 describe("an App's files", { timeout: 120_000 }, () => {
   it("sets the alarm for a chunk write's cleanup once it admits one", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -68,8 +68,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("never records a write the alarm removed for taking too long to settle, and takes the chunk sent again", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -124,8 +124,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers a chunk whose write took too long to settle as one to send again, its upload still open", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -165,8 +165,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("records nothing of a chunk written after its store was deleted, so its writer removes it", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(

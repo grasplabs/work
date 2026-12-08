@@ -1,3 +1,4 @@
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import {
@@ -20,6 +21,7 @@ import {
   heldCallRequestSchema,
   heldInSchema,
   heldRequestSchema,
+  unwaitedRequestSchema,
   refuseConfirmationSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -27,6 +29,7 @@ import type {
   ConnectCall,
   ConnectionPerson,
   HeldCall,
+  HeldOutcome,
   PendingAction,
   PendingReference,
 } from "@grasp-os/shared/connect";
@@ -60,7 +63,7 @@ import type { Column, SQL, Table } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { recordEvents, recordEventsIf } from "./audit.ts";
+import { recordEventWith, recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
@@ -75,8 +78,10 @@ import {
   pendingActions,
 } from "./db/schema.ts";
 import type { DecidedCall } from "./decisions.ts";
-import { erasureBegan } from "./erased-people.ts";
+import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { heldDeletions } from "./held-deletions.ts";
+import { isUnknown } from "./idempotency.ts";
+import type { Kept } from "./idempotency.ts";
 
 // Side effects that wait for their person (threat model R7). A side
 // effect a person is there for (`interactive`: from chat, or from a person
@@ -101,16 +106,20 @@ import { heldDeletions } from "./held-deletions.ts";
 //
 // A held action is taken once: confirming and declining each delete its
 // row, in one batch with their audit event, only while it is there, so of
-// two decisions made at once exactly one wins (CN7). Confirming runs the
-// call only after that, so a crash in between drops the action rather
-// than running it twice; the call's idempotency key still guards against
-// running it twice as ever. Unlike the reference design, a held action is
-// bound to the one person it acts for (CN8).
+// two decisions made at once exactly one wins (CN7). Unlike the reference
+// design, a held action is bound to the one person it acts for (CN8).
 //
-// A repeat of the call in the moment between a confirmation taking the
-// row and its call claiming the idempotency key finds neither, and is
-// held again. Confirming that one only answers with the first call's
-// stored answer (or its unknown outcome): the key runs it once.
+// Confirming takes the row and claims the call's idempotency key as being
+// sent in that same batch (`takeToSend`), so connect never knows of a held
+// action nowhere: a read finds it waiting, being sent, or ended, by its key
+// (`heldCall`, call.ts `heldOutcome`), and a repeat of the call finds the
+// claim. The call runs only after that, so a crash in between leaves its
+// claim, which past its timeout reads as of unknown outcome, never as
+// not sent. A confirmed call refused before it went out (a tool blocked
+// since, a connection paused) records why under a key connect made for a
+// chat (`keyMadeFor`), its key spent so: the chat reads it ended unsent.
+// Under a caller's own key it frees the key, as any call refused before
+// sending does, so the same call made again is decided afresh.
 //
 // A held write that attaches files (GRA-887) keeps their digests only,
 // as the rest of its input: name, type, size and SHA-256 of each, which is
@@ -219,31 +228,43 @@ export const heldFilesOf = async (
   return entries.success ? entries.data : "unreadable";
 };
 
+/** How a native connector's tool describes its calls, as its manifest says. */
+type ToolDescribe = NonNullable<
+  ConnectorManifest["actions"][string]["describe"]
+>;
+
 /**
- * The held call as its tool describes it: only a native connector's tool
- * does, in the manifest `manifests` finds (connector-lookup.ts
+ * How the tool `action` describes its calls: only a native connector's
+ * tool does, in the manifest `manifests` finds (connector-lookup.ts
  * `manifestFor`): the release's, ours and reviewed, or a client's
  * connector's live version, its builder's words, which an admin approved.
- * The values are the stored input's own, so the person reads what will
- * run; whatever a Composio server says of its tools is never shown as a
- * description.
+ * Whatever a Composio server says of its tools never is.
+ */
+const describedBy = async (
+  manifests: Manifests,
+  action: string,
+  connection: ShownConnection
+): Promise<ToolDescribe | undefined> => {
+  if (connection?.serverKind !== "native") {
+    return undefined;
+  }
+  const manifest = await manifests(connection.server);
+  return manifest?.provider === connection.provider &&
+    Object.hasOwn(manifest.actions, action)
+    ? manifest.actions[action]?.describe
+    : undefined;
+};
+
+/**
+ * The held call as its tool describes it (`describedBy`). The values are
+ * the stored input's own, so the person reads what will run.
  */
 export const descriptionOf = async (
   manifests: Manifests,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
 ): Promise<ActionDescription | undefined> => {
-  if (connection?.serverKind !== "native") {
-    return undefined;
-  }
-  const manifest = await manifests(connection.server);
-  if (
-    manifest?.provider !== connection.provider ||
-    !Object.hasOwn(manifest.actions, call.action)
-  ) {
-    return undefined;
-  }
-  const describe = manifest.actions[call.action]?.describe;
+  const describe = await describedBy(manifests, call.action, connection);
   if (describe === undefined) {
     return undefined;
   }
@@ -566,6 +587,17 @@ const madeKey = (context: HeldContext, id: string): string =>
   context.type === "chat" ? `${context.chatId}:${id}` : id;
 
 /**
+ * Whether held action `row` is a chat's under the key connect made for it
+ * (`madeKey`), by which its chat reads how it ended (`heldCall`).
+ */
+export const keyMadeFor = (row: Row): boolean => {
+  const context = decidedCallOf(row).origin?.context;
+  return (
+    context?.type === "chat" && row.idempotencyKey === madeKey(context, row.id)
+  );
+};
+
+/**
  * Holds a side effect for the person `claims` act for: the reference to
  * it, the one already held for this call if there is one. The same call
  * repeated with the same key finds the same held action; with another
@@ -871,28 +903,27 @@ export const take = async (
 };
 
 /**
- * Declines the held action `id` of `person`'s that nothing of core's
- * waits on any more, as the person declines one (`decide`): whether this
- * declined it. Core's `declineHeld` asks it for a step that was stopped,
- * a hold core couldn't keep, and a press on a chat's card for a call no
- * step holds (asked before an update: core refuses that press itself,
- * `agent.held_asked_before_update`, and asks this with the ID the press
- * named, approve or decline). One gone already was decided, with its
- * event (its person pressed its card, its day ended, its connection was
- * disconnected, an earlier try of this declined it): this records nothing
- * of it. Another person's is refused and recorded under `person`, as
- * `heldFor` refuses it. Core tells nobody what this answered, so a press
- * learns nothing of whether an ID is held.
+ * Declines the held action `id` of the person `userId` names that nothing
+ * of core's waits on any more: whether this declined it. Core asks it
+ * (`declineInConnect`, `declineHeld`) as the turn that held it ended, for
+ * any reason, for a hold core couldn't keep, and for one no turn waits on.
+ * Core's own decline, its event naming the system, so it needs nothing of
+ * the person but their ID: one who left is declined for all the same. One
+ * gone already was decided, with its event (its person pressed its card,
+ * its day ended, its connection was disconnected, an earlier try of this
+ * declined it): this records nothing of it. Another person's is refused,
+ * and recorded as refused. Core tells nobody what this answered, so a
+ * press learns nothing of whether an ID is held.
  */
 export const declineUnwaited = async (
   env: Env,
   request: unknown
 ): Promise<boolean> => {
-  const parsed = heldRequestSchema.safeParse(request);
+  const parsed = unwaitedRequestSchema.safeParse(request);
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  const { person, id } = parsed.data;
+  const { userId, id } = parsed.data;
   const row = await drizzle(env.DB)
     .select()
     .from(pendingActions)
@@ -901,34 +932,58 @@ export const declineUnwaited = async (
   if (row === undefined) {
     return false;
   }
-  if (row.onBehalfOf !== person.userId) {
-    await auditRefusedDecision(
-      env,
-      person,
-      "decline",
-      id,
-      "connect.pending_not_found",
-      row
-    );
+  const core = { type: "system" as const };
+  const target = { type: "connection", id: row.connectionId };
+  if (row.onBehalfOf !== userId) {
+    try {
+      await recordEvents(env, [
+        {
+          actor: core,
+          action: "connection.action.decline_refused",
+          target,
+          detail: {
+            ...detailOf(row),
+            pendingActionId: id,
+            reason: "connect.pending_not_found",
+          },
+        },
+      ]);
+    } catch (error) {
+      log.error("audit.record_failed", errorFields(error));
+    }
     throw connectErrors.create("connect.pending_not_found");
   }
-  return await decide(env, person, row, "decline");
+  return await deleteWith(
+    env,
+    row,
+    {
+      actor: core,
+      action: "connection.action.declined",
+      target,
+      detail: detailOf(row),
+    },
+    "declined"
+  );
 };
 
 /** Whether the held action `row` has ended unconfirmed by `now`. */
-export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
-  row.endsAt !== null && row.endsAt.getTime() <= now;
+export const hasEnded = (
+  row: Pick<HeldAction, "endsAt">,
+  now = Date.now()
+): boolean => row.endsAt !== null && row.endsAt.getTime() <= now;
 
 /**
  * Refuses (`connect.pending_expired`) confirming the held action `row`,
  * whose day ended: it is declined as expired there and then, by its
- * person's press, with its event, and its refused confirmation recorded.
- * It runs nothing, whatever else the press carries.
+ * person's press (on chat platform `via`, if not Grasp's own app), with
+ * its event, and its refused confirmation recorded. It runs nothing,
+ * whatever else the press carries.
  */
 export const refuseEnded = async (
   env: Env,
   person: ConnectionPerson,
-  row: HeldAction
+  row: HeldAction,
+  via?: ChatPlatform
 ): Promise<void> => {
   if (!hasEnded(row)) {
     return;
@@ -937,10 +992,13 @@ export const refuseEnded = async (
   await deleteWith(
     env,
     row,
-    decisionEvent(person, "connection.action.expired", row.connectionId, {
-      ...detailOf(row),
-      reason: "expired",
-    }),
+    decisionEvent(
+      person,
+      "connection.action.expired",
+      row.connectionId,
+      { ...detailOf(row), reason: "expired" },
+      via
+    ),
     "expired"
   );
   await auditRefusedDecision(
@@ -949,20 +1007,135 @@ export const refuseEnded = async (
     "confirm",
     row.id,
     "connect.pending_expired",
-    row
+    row,
+    via
   );
   throw connectErrors.create("connect.pending_expired");
 };
 
 /**
- * Declines every held action whose day ended by `at`, each as
- * `connection.action.expired` by core itself: nobody can confirm them,
- * so nothing keeps their inputs. Run by connect's clock every minute.
+ * Takes the held action `row` its person confirmed and claims its key as
+ * being sent, with its event, in one batch, only while it is there, its
+ * day not over (and its connection's owner isn't being erased): its row
+ * goes and its key's claim comes in the same transaction (idempotency.ts
+ * `claim`, as `kept` keeps it), so no read ever finds it nowhere. The
+ * claim's time, which its call then holds (`adopt`); undefined when its
+ * key had a call before that this one answers as a repeat. Refused as not
+ * found, and recorded, when a concurrent decision took it first; as
+ * expired (`refuseEnded`) when its day ended meanwhile.
  */
-export const expireHeldActions = async (env: Env, at: Date): Promise<void> => {
+export const takeToSend = async (
+  env: Env,
+  person: ConnectionPerson,
+  row: HeldAction,
+  kept: Kept,
+  via?: ChatPlatform
+): Promise<Date | undefined> => {
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  const still = sql`${and(
+    eq(pendingActions.id, row.id),
+    or(isNull(pendingActions.endsAt), gt(pendingActions.endsAt, new Date(now))),
+    sql`NOT ${ownerErased(row.connectionId)}`
+  )}`;
+  const claim = db
+    .insert(idempotentCalls)
+    .select(
+      db
+        .select({
+          subjectType: pendingActions.subjectType,
+          subjectId: pendingActions.subjectId,
+          onBehalfOf: pendingActions.onBehalfOf,
+          connectionId: pendingActions.connectionId,
+          action: pendingActions.action,
+          idempotencyKey: pendingActions.idempotencyKey,
+          inputHash: pendingActions.inputHash,
+          state: sql<"running">`'running'`.as("state"),
+          output: sql<null>`NULL`.as("output"),
+          provenance: sql<null>`NULL`.as("provenance"),
+          createdAt: sql<Date>`${now}`.as("created_at"),
+          claimedAt: sql<Date>`${now}`.as("claimed_at"),
+          // Never recovered: a call its person confirmed is held anew.
+          connectorVersion: sql<null>`NULL`.as("connector_version"),
+          resource: pendingActions.resource,
+          input: sql<string | null>`${kept.input}`.as("input"),
+          origin: sql<string>`${kept.origin}`.as("origin"),
+          listId: sql<string>`${crypto.randomUUID()}`.as("list_id"),
+        })
+        .from(pendingActions)
+        .where(still)
+    )
+    // Freed by its person for one more send of this input: taken again, as
+    // `claim` takes it. Any other call under its key answers this one.
+    .onConflictDoUpdate({
+      target: [
+        idempotentCalls.subjectType,
+        idempotentCalls.subjectId,
+        idempotentCalls.onBehalfOf,
+        idempotentCalls.connectionId,
+        idempotentCalls.action,
+        idempotentCalls.idempotencyKey,
+      ],
+      set: {
+        state: "running",
+        createdAt: new Date(now),
+        claimedAt: sql`max(${now}, ${idempotentCalls.claimedAt} + 1)`,
+        connectorVersion: null,
+        input: sql`excluded.input`,
+        origin: sql`excluded.origin`,
+      },
+      setWhere: sql`${idempotentCalls.state} = 'freed' AND ${idempotentCalls.inputHash} = excluded.input_hash`,
+    })
+    .returning({ claimedAt: idempotentCalls.claimedAt });
+  const {
+    recorded,
+    written: [claimed],
+  } = await recordEventWith(
+    env,
+    [claim, db.delete(pendingActions).where(still)],
+    decisionEvent(
+      person,
+      "connection.action.confirmed",
+      row.connectionId,
+      detailOf(row),
+      via
+    ),
+    { from: pendingActions, where: still, read: "before" }
+  );
+  if (!recorded) {
+    await refuseEnded(env, person, row, via);
+    await auditRefusedDecision(
+      env,
+      person,
+      "confirm",
+      row.id,
+      "connect.pending_not_found",
+      row,
+      via
+    );
+    throw connectErrors.create("connect.pending_not_found");
+  }
+  const [mine] = z
+    .array(z.object({ claimedAt: z.coerce.date() }))
+    .parse(claimed);
+  return mine?.claimedAt;
+};
+
+/**
+ * Declines every held action whose day ended by `at` (only held action
+ * `id`, given one), each as `connection.action.expired` by core itself:
+ * nobody can confirm them, so nothing keeps their inputs. Run by
+ * connect's clock every minute, and by a chat reading one (`heldCall`).
+ */
+export const expireHeldActions = async (
+  env: Env,
+  at: Date,
+  id?: string
+): Promise<void> => {
+  const ended = lte(pendingActions.endsAt, at);
   await dropPendingActions(
     env,
-    lte(pendingActions.endsAt, at),
+    id === undefined ? ended : sql`${and(eq(pendingActions.id, id), ended)}`,
     "expired",
     null,
     "connection.action.expired"
@@ -1041,15 +1214,102 @@ export const pendingActionFor = async (
 };
 
 /**
+ * What a held action spent as declined (`deletion`, call.ts `carryOut`),
+ * with why (`spentAs`), became: declined by its person, ended with its
+ * day, or dropped unsent for any other reason (`failed`, with it).
+ */
+export const declinedAs = (
+  why: string | null
+):
+  | { state: "declined" }
+  | { state: "expired" }
+  | { state: "failed"; reason: string; output: null } => {
+  if (why === null || why === "declined") {
+    return { state: "declined" };
+  }
+  return why === "expired"
+    ? { state: "expired" }
+    : { state: "failed", reason: why, output: null };
+};
+
+/**
+ * How a held action whose key's row is `row` stands, by that row alone
+ * (`HeldOutcome`'s state): being sent while its claim holds; of unknown
+ * outcome once it was spent, or its claim outlived its timeout; declined,
+ * expired, or dropped unsent with why (`failed`), as it was spent
+ * without going out (`deletion`, call.ts `carryOut`).
+ */
+export const heldStateOf = (
+  row: Pick<
+    typeof idempotentCalls.$inferSelect,
+    "state" | "output" | "claimedAt" | "createdAt"
+  >,
+  now: number
+): HeldOutcome["state"] => {
+  if (row.state === "running") {
+    return isUnknown(row, now) ? "unknown" : "sending";
+  }
+  if (row.state === "declined") {
+    return declinedAs(row.output).state;
+  }
+  if (row.state === "freed") {
+    return "resolved";
+  }
+  return row.state;
+};
+
+/**
+ * What a held call's card names it by, whatever became of it: its
+ * connection's name, and its tool's own title where its tool describes
+ * itself (`describedBy`).
+ */
+const shownCallOf = async (
+  env: Env,
+  action: string,
+  connection: ShownConnection
+): Promise<Pick<HeldCall, "connectionName" | "title">> => {
+  const [connectionName, describe] = await Promise.all([
+    nameOf(env, connection),
+    describedBy(manifestsFor(env), action, connection),
+  ]);
+  return {
+    connectionName,
+    ...(describe === undefined ? {} : { title: describe.title }),
+  };
+};
+
+/**
+ * Why a held call whose key's row is `row` failed, by that row alone, as
+ * reading its outcome says (call.ts `heldOutcome`): it ran and failed
+ * (`connect.action_failed`), or was dropped unsent, with why (`declinedAs`).
+ */
+const failedReasonOf = (
+  row: Pick<typeof idempotentCalls.$inferSelect, "state" | "output">
+): string | undefined => {
+  if (row.state === "failed") {
+    return "connect.action_failed";
+  }
+  if (row.state === "declined") {
+    const declined = declinedAs(row.output);
+    return declined.state === "failed" ? declined.reason : undefined;
+  }
+  return undefined;
+};
+
+/**
  * Which call a held action of a chat was (`ConnectApi.heldCall`), for the
- * chat whose agent asked for it. A chat's code has only the ID its held
- * call was answered with, so that finds it: while it waits, the held
- * action itself; once decided, the stored call under the key connect made
- * for it, which carries the chat (`madeKey`). Anything else is not found:
- * another chat's, agent's or person's, one held under its caller's own
- * key, and one taken by a confirmation whose call hasn't claimed its key
- * yet, which a moment later is found. It says nothing of how the call
- * ended: that is read with a capability for the call (`heldOutcome`).
+ * chat whose agent asked for it, and how it stands. A chat's code has only
+ * the ID its held call was answered with, so that finds it: while it
+ * waits, the held action itself; once taken, the stored call under the key
+ * connect made for it, which carries the chat (`madeKey`), and which a
+ * confirmation claims in the very write that takes it (`takeToSend`), so
+ * one of the two is always found. Anything else is not found: another
+ * chat's, agent's or person's, and one held under its caller's own key.
+ * How it stands says nothing the call read: what it answered is read
+ * with a capability for the call (`heldOutcome`). One that waits names
+ * when its day ends, if it does (`endsAt`): the chat that waits on it
+ * wakes then; past that, this expires it (`expireHeldActions`) and reads
+ * its stored call, so only a Confirm that took it first reads as sent.
  */
 export const heldCall = async (
   env: Env,
@@ -1067,8 +1327,11 @@ export const heldCall = async (
       connectionId: pendingActions.connectionId,
       resource: pendingActions.resource,
       action: pendingActions.action,
+      endsAt: pendingActions.endsAt,
+      connection: shownConnection,
     })
     .from(pendingActions)
+    .leftJoin(connections, eq(connections.id, pendingActions.connectionId))
     .where(
       and(
         eq(pendingActions.id, id),
@@ -1079,28 +1342,59 @@ export const heldCall = async (
       )
     )
     .get();
-  const found =
-    waiting ??
-    (await db
-      .select({
-        connectionId: idempotentCalls.connectionId,
-        resource: idempotentCalls.resource,
-        action: idempotentCalls.action,
-      })
-      .from(idempotentCalls)
-      .where(
-        and(
-          eq(idempotentCalls.idempotencyKey, idempotencyKey),
-          eq(idempotentCalls.subjectType, "agent"),
-          eq(idempotentCalls.subjectId, agentId),
-          eq(idempotentCalls.onBehalfOf, onBehalfOf)
-        )
+  if (waiting !== undefined) {
+    const { connection, endsAt, ...call } = waiting;
+    const now = Date.now();
+    if (!hasEnded(waiting, now)) {
+      return {
+        ...call,
+        ...(await shownCallOf(env, call.action, connection)),
+        idempotencyKey,
+        state: "waiting",
+        ...(endsAt === null ? {} : { endsAt: endsAt.getTime() }),
+      };
+    }
+    // Past its day's end it can't be confirmed any more: expired here, as
+    // connect's clock expires it, unless a Confirm took it first, still in
+    // its day. Its stored call says which (spent as expired, or sent).
+    await expireHeldActions(env, new Date(now), id);
+  }
+  const taken = await db
+    .select({
+      connectionId: idempotentCalls.connectionId,
+      resource: idempotentCalls.resource,
+      action: idempotentCalls.action,
+      state: idempotentCalls.state,
+      output: idempotentCalls.output,
+      claimedAt: idempotentCalls.claimedAt,
+      createdAt: idempotentCalls.createdAt,
+      connection: shownConnection,
+    })
+    .from(idempotentCalls)
+    .leftJoin(connections, eq(connections.id, idempotentCalls.connectionId))
+    .where(
+      and(
+        eq(idempotentCalls.idempotencyKey, idempotencyKey),
+        eq(idempotentCalls.subjectType, "agent"),
+        eq(idempotentCalls.subjectId, agentId),
+        eq(idempotentCalls.onBehalfOf, onBehalfOf)
       )
-      .get());
-  if (found === undefined) {
+    )
+    .get();
+  if (taken === undefined) {
     throw connectErrors.create("connect.pending_not_found");
   }
-  return { ...found, idempotencyKey };
+  const state = heldStateOf(taken, Date.now());
+  const reason = failedReasonOf(taken);
+  return {
+    connectionId: taken.connectionId,
+    resource: taken.resource,
+    action: taken.action,
+    ...(await shownCallOf(env, taken.action, taken.connection)),
+    idempotencyKey,
+    state,
+    ...(state === "failed" && reason !== undefined ? { reason } : {}),
+  };
 };
 
 /**

@@ -27,6 +27,11 @@ interface Holding {
    * would wait too, the connection's heartbeat with it.
    */
   pushes?: boolean;
+  /**
+   * The connection whose calls it holds: the page's own to core unless
+   * this names another, such as an App frame's to its App.
+   */
+  on?: string | RegExp;
 }
 
 /**
@@ -137,13 +142,13 @@ export const requestIn = (
 export const callGate = async (
   page: Page,
   call: string,
-  { pushes = false }: Holding = {}
+  { pushes = false, on = "**/rpc" }: Holding = {}
 ) => {
   let holding = false;
   let stalled = 0;
   let made = 0;
   const connections: Connection[] = [];
-  await page.routeWebSocket("**/rpc", (socket) => {
+  await page.routeWebSocket(on, (socket) => {
     const server = socket.connectToServer();
     const connection: Connection = {
       page: socket,

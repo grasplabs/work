@@ -19,3 +19,10 @@ export const ownerErased = (connectionId: string): SQL =>
       WHERE ${connections.id} = ${connectionId}
         AND ${connections.scope} = 'personal')`
   );
+
+/**
+ * That the connection of the row at hand (`connections`, in the statement
+ * that reads it) is personal and its owner is being erased, as SQL.
+ */
+export const connectionOwnerErased = (): SQL =>
+  sql`(${connections.scope} = 'personal' AND ${erasureBegan(sql`${connections.ownerUserId}`)})`;

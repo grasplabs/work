@@ -9,6 +9,7 @@ import { isLocale } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
 import { openLiveLine } from "../interview/live-line.ts";
 import type { LiveLine, LiveLineOptions } from "../interview/live-line.ts";
+import { onItsWay } from "../newer-build.ts";
 import { openDictationMic } from "./dictation-mic.ts";
 import type { DictationMic } from "./dictation-mic.ts";
 
@@ -452,6 +453,11 @@ export const useDictation = (
     },
     []
   );
+  // What it hears is in this page alone until it is written down: no
+  // navigation loads the page anew meanwhile (newer-build.ts), so going to
+  // another page keeps it, as below.
+  const barUp = listening || settling;
+  useEffect(() => (barUp ? onItsWay() : undefined), [barUp]);
   // Another page: it goes, keeping what was heard.
   const page = useRef(pathname);
   useEffect(() => {
@@ -480,7 +486,6 @@ export const useDictation = (
   // As the bar goes (Done written down, Cancel, Escape), the focus it took
   // comes back to the microphone, as Damsko does from the keys, not to
   // the page.
-  const barUp = listening || settling;
   useEffect(() => {
     if (!barUp) {
       return nothing;

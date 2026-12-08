@@ -215,8 +215,9 @@ export class ChannelConversation extends ConversationObject {
 
   /**
    * How this object's turns ended, by their question's key, until their
-   * answers are posted: what their code did, and a line other than that
-   * something went wrong. In memory: a restart loses only these.
+   * answers are posted: what their code did, all of it, and the last one's
+   * line other than that something went wrong. In memory: a restart loses
+   * only these; what was posted is kept in the message's request.
    */
   readonly #ends = new Map<string, { calls: ToolCall[]; line?: RefusedLine }>();
 
@@ -414,8 +415,12 @@ export class ChannelConversation extends ConversationObject {
       // Its error is the gateway's sentence, which names the code it failed with.
       line = lineForFailure(modelFailureOf(end.end.error));
     }
+    // Every turn that answers the message adds what it did, until its
+    // answers are posted: a turn after one whose answer is still to go
+    // never takes that one's calls from its request (`heardRequest`).
+    const before = this.#ends.get(key)?.calls ?? [];
     this.#ends.set(key, {
-      calls: "stopped" in end ? [] : end.end.calls,
+      calls: "stopped" in end ? before : [...before, ...end.end.calls],
       ...(line === undefined || line === "failed" ? {} : { line }),
     });
     this.#stopTyping();
@@ -496,13 +501,17 @@ export class ChannelConversation extends ConversationObject {
       // turn that started meanwhile is never taken as ended.
       const upTo = this.conversation.shownUpTo();
       let more = false;
-      if (state !== "running" && this.conversation.live === undefined) {
+      if (state !== "running") {
+        const from = this.#posted().after;
         await this.#postSaid(state === "settled", upTo, where, thread);
-        // Short of all that was said (the rest of a long answer cut short,
-        // or a failed question's line): what follows is due next.
+        // Moved on, short of all that was said (the rest of a long answer
+        // cut short, or a failed question's line): what follows is due
+        // next. One stopped before a question of a turn that goes on waits
+        // for that turn's end.
+        const posted = this.#posted().after;
         more =
-          (this.#posted().after ?? 0) <
-          (await this.conversation.transcript.lastId());
+          posted !== from &&
+          (posted ?? 0) < (await this.conversation.transcript.lastId());
         // Cards that can't go now hold back nothing that follows the
         // answer: tried again after it.
         let held: { error: unknown } | undefined;
@@ -604,7 +613,9 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Posts the cards of the writes the turn holds (the turn of its latest
    * code run, which holds them) that no card of it showed yet, each marked
-   * shown once the platform took it. A write still waiting from before is
+   * shown once the platform took it. Of one it never will take, the
+   * writes to an App are declined, and the turn that waits on the change
+   * it shows stops. A write still waiting from before is
    * on the next turn's card again (`heldCards`), so it is never left
    * without one. A card warns of mail its writes were held after
    * (`ChatCodeRuns.mailed`), whichever turn's card it is.
@@ -623,7 +634,7 @@ export class ChannelConversation extends ConversationObject {
     const { locale, request } = askedBy(asking?.key ?? null);
     // Read before what waits: only these can be known decided after it.
     const mailed = runs.mailed();
-    const { cards, waiting } = await heldCards(
+    const { cards, waiting, apps } = await heldCards(
       this.ownEnv,
       {
         chat: this.conversation.ref(),
@@ -637,19 +648,71 @@ export class ChannelConversation extends ConversationObject {
       this.#heldShown(turn.turnId)
     );
     for (const { card, writes } of cards) {
+      // Read as the card goes, nothing awaited between: whether it shows
+      // the change a turn waits on now, whose end then says the line.
+      const now = this.conversation.write.get();
+      const parked = now !== undefined && writes.includes(now.id);
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      await this.#sent(thread, card, locale, true);
-      // Refused too: the same card would be refused again.
+      if (!(await this.#sent(thread, card, locale, !parked))) {
+        // Never taken, the same card refused again, and decided nowhere
+        // else: its writes to an App declined; a change its turn still
+        // waits on stops that turn, whose end declines it and says
+        // something went wrong (`#giveUp`).
+        // oxlint-disable-next-line no-await-in-loop -- once a card refused
+        await this.#declineUnshown(
+          where,
+          writes.filter((id) => apps.includes(id))
+        );
+        const waits = this.conversation.write.get();
+        if (waits !== undefined && writes.includes(waits.id)) {
+          // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
+          await this.conversation.abort(waits.turnId);
+          return;
+        }
+      }
       this.#write(() => {
-        const shown = this.#heldShown(turn.turnId).filter((id) =>
+        // The turn as it is marked: its latest code run's.
+        const marked = runs.latestTurn()?.turnId ?? turn.turnId;
+        const shown = this.#heldShown(marked).filter((id) =>
           waiting.includes(id)
         );
         this.ctx.storage.kv.put(heldShownKey, {
-          turn: turn.turnId,
+          turn: marked,
           ids: [...shown, ...writes],
         });
         runs.forgetMailed(mailed.filter((id) => !waiting.includes(id)));
       });
+    }
+  }
+
+  /**
+   * Declines the writes to an App `ids` of `where`'s person that no card
+   * can show, as a Cancel would (held-app-calls.ts `declineHeldAppCall`),
+   * each best effort.
+   */
+  async #declineUnshown(where: Row, ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
+        const row = await this.conversation.decideHeldAppCall(
+          { userId: where.userId, staff: false },
+          where.platform,
+          id,
+          { confirm: false },
+          Date.now()
+        );
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await this.conversation.heldAppCallDecided(
+          where.userId,
+          row,
+          "declined"
+        );
+      } catch (error) {
+        log.warn("channel.decline_failed", {
+          channelConversation: this.ctx.id.name,
+          ...errorFields(error),
+        });
+      }
     }
   }
 
@@ -770,9 +833,12 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Gives delivery up after its window (`#later`): the line that something
    * went wrong, best effort, should anything said not be posted,
-   * everything said so far marked posted, every memory saved whose notice
-   * wasn't posted retired, and what waits on a card left to the Inbox in
-   * Grasp.
+   * everything said so far marked posted, and every memory saved whose
+   * notice wasn't posted retired. A change the turn waits on that no card
+   * showed can be decided nowhere else (a chat app's isn't in the Inbox):
+   * the turn stops, as its person's Stop would, and its end declines it
+   * (`ChatHarness.#settle`) and says something went wrong. One its end
+   * couldn't decline is declined by the next check of it.
    */
   async #giveUp(): Promise<void> {
     log.error("channel.delivery_given_up", {
@@ -782,7 +848,10 @@ export class ChannelConversation extends ConversationObject {
     const seen = this.conversation.marks.of(postsDestination);
     const where = await this.#place();
     const unposted = await this.#unposted();
-    if (this.#posted().part !== undefined || unposted.said) {
+    const held = this.conversation.write.get();
+    if (held !== undefined && !this.#heldShown(held.turnId).includes(held.id)) {
+      await this.conversation.abort(held.turnId);
+    } else if (this.#posted().part !== undefined || unposted.said) {
       await this.#failedLine(unposted.locale);
     }
     await retireUnseen(
@@ -850,8 +919,10 @@ export class ChannelConversation extends ConversationObject {
     refusal: "agent.conversation_answering" | "agent.busy",
     also?: () => void
   ): Promise<void> {
+    // A run parked on its person's decision works on nothing: it stops,
+    // and what it waits on is declined (`#forgetOnce`, `deleteOutside`).
     const mark = (works: boolean, unseen: readonly string[]) => {
-      if (works || this.conversation.live !== undefined) {
+      if (works) {
         throw agentErrors.create(refusal);
       }
       this.ctx.storage.transactionSync(() => {
@@ -874,7 +945,9 @@ export class ChannelConversation extends ConversationObject {
           return false;
         }
         mark(
-          harness.activeTurn() !== undefined && !harness.waitsOnPerson(),
+          (harness.activeTurn() !== undefined ||
+            this.conversation.live !== undefined) &&
+            !harness.waitsOnPerson(),
           saved.map(({ memory }) => memory.memory)
         );
         return true;

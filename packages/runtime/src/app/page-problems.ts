@@ -5,10 +5,10 @@ import type { ReactNode } from "react";
 
 import { GraspError } from "./client-error.ts";
 import { calledByApp } from "./console-origin.ts";
-import { bridge } from "./page-bridge.ts";
 
-// What goes wrong in the pages: reported to the page for the App's error
-// log, and shown in place of what failed to render.
+// What goes wrong in the pages: reported to the App for its error log (a
+// draft's preview's, for the next check of the draft), and shown in place
+// of what failed to render.
 
 /** What a report says of a problem: its message and stack, and its error's code. */
 type Described = Pick<PageProblem, "message" | "stack" | "code">;
@@ -35,10 +35,9 @@ const read = (value: unknown): Described => {
 };
 
 /**
- * An error's message and stack, cut to what a report keeps. The page
- * takes no message over its port beyond a size and ends the session over
- * one that is; a stack names each module by its whole address, which in
- * this frame is the module's code, so it is far longer than what is kept.
+ * An error's message and stack, cut to what a report keeps: a stack names
+ * each module by its whole address, which in this frame is the module's
+ * code, so it is far longer than what is kept.
  */
 export const describe = (value: unknown): Described => {
   const { message, stack, code } = read(value);
@@ -49,20 +48,25 @@ export const describe = (value: unknown): Described => {
   };
 };
 
-const send = async (problem: PageProblem): Promise<void> => {
+/** Where the frame's problems go, once its runtime runs (`reportTo`). */
+let reporter: ((problem: PageProblem) => void) | undefined;
+
+/** Sends the frame's problems to `send` from now on (page-runtime.ts). */
+export const reportTo = (send: (problem: PageProblem) => void): void => {
+  reporter = send;
+};
+
+/** Reports `problem`, never failing the page, or reporting itself. */
+export const report = (problem: PageProblem): void => {
   try {
-    await bridge().report(problem);
+    reporter?.(problem);
   } catch {
     // Reporting must never fail the page, or report itself.
   }
 };
 
-export const report = (problem: PageProblem): void => {
-  void send(problem);
-};
-
 /**
- * Sends `value`, what went wrong, to the page as a problem of `kind`, as
+ * Reports `value`, what went wrong, as a problem of `kind`, as
  * the runtime's own reports are: for a preview's runtime, whose updates
  * fail outside what the runtime sees (preview-runtime.ts).
  */
@@ -74,8 +78,8 @@ export const reportProblem = (
 };
 
 /**
- * Sends the pages' uncaught errors and `console.error` calls to the
- * page: `entry` is the address of the route tree's module, beside which
+ * Reports the pages' uncaught errors and `console.error` calls:
+ * `entry` is the address of the route tree's module, beside which
  * every App module of the frame is (core's page-frame.ts).
  */
 export const reportProblems = (entry: string): void => {

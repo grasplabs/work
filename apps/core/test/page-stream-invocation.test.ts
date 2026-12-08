@@ -13,6 +13,7 @@ import { z } from "zod";
 import { invokeAppAction } from "../src/app-functions.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { mockSessionIdp } from "./page-client.ts";
+import { enteredFrame } from "./page-frames.ts";
 import {
   apiOf,
   clientFor,
@@ -274,10 +275,12 @@ describe("an action's invocation object", { timeout: 120_000 }, () => {
       { app: appIdSchema.parse(opened.app), version: 1 },
       "Leaks data"
     );
-    // A page opened on version 2, with its own lease: the same contract,
+    // A page opened on version 2, with its own frame: the same contract,
     // the same invocation, made under 1.
-    const { lease } = await opened.builderApi.api.pages.open(opened.app);
-    const later = clientFor(opened, { ...opened.builder, lease });
+    const later = clientFor(
+      opened,
+      await enteredFrame(await opened.builderApi.api.pages.open(opened.app))
+    );
     await expect(
       failureOf(later.client.stream(apiOf(second).draft, input, keyed))
     ).resolves.toMatchObject({ code: "version.revoked" });

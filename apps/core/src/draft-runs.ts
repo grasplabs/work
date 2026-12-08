@@ -68,9 +68,9 @@ import {
 // An App's preview of its one shared draft (GRA-1665): the draft, sealed
 // as the version it would become, run by the function host as a version
 // is (function-host.ts), and reached through pages' one call path
-// (page-calls.ts for calls and actions, pages-rpc.ts for live queries)
-// under a lease core signed for the builder, naming the App's draft
-// (page-delivery.ts). Every builder of the App previews the same draft,
+// (page-calls.ts for calls and actions, app-frame-rpc.ts for live
+// queries) at the draft's own address, by a frame whose build core marked
+// as the draft's (app-hosts.ts, page-delivery.ts). Every builder of the App previews the same draft,
 // each as themselves, on one store of test data they share (the App's
 // preview, app-preview.ts, names it).
 // A draft is code nobody reviewed, written by an agent from what it was
@@ -89,8 +89,8 @@ import {
 //   (`permission.unavailable`); a page's workflow commands and watches, and
 //   a workflow reference's queries, are refused before anything runs. Its
 //   code runs in the release runner's isolates, with no network and no env.
-// - Someone who doesn't build the App: the lease is signed for one
-//   person and the App, and they must build the App, read again before
+// - Someone who doesn't build the App: the draft's address takes only
+//   its own cookie, for one person, who must build the App, read again before
 //   the call starts and before every protected step (`builderGate`). Each
 //   call runs as its caller, with their roles: the test data is all the
 //   builders share.
@@ -658,7 +658,7 @@ export interface DraftCallOptions {
     readSet: Record<string, number>
   ) => void;
   /**
-   * The chat's agent's own call (`env.buildCall`): told what the draft's
+   * The chat's agent's own call (`tools.buildCall`): told what the draft's
    * code threw, as data, and nothing is kept for its next check, since it
    * hears how the call went itself.
    */

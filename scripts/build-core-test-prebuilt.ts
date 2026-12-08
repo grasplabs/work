@@ -1,5 +1,5 @@
-// Builds what core's tests run (the App compiler, the extractor and the
-// connect bundle) and keeps it under its inputs' key
+// Builds what core's tests run (the App compiler, the extractor, pi's code
+// mode sandbox and the connect bundle) and keeps it under its inputs' key
 // (apps/core/test/prebuilt.ts), or under the key given. The one way they
 // are built: CI's test-caches job runs this on main for the test shards to
 // restore, and core's global setup runs it when it has no build of its key
@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 
+import buildCodemodeSandbox from "../apps/core/build-codemode-sandbox.ts";
 import { catalogOf } from "../apps/core/build-connector-catalog.ts";
 import buildExtractor from "../apps/core/build-extractor.ts";
 import {
@@ -51,8 +52,8 @@ await keepPrebuilt(key, async (dir) => {
   const catalog = path.join(dir, "connector-catalog.ts");
   writeFileSync(catalog, connectorCatalogSource(catalogOf(manifests)));
   // The assets core's tests serve: a stand-in frontend and uploads, and
-  // the App compiler and the extractor beside them, as core's deploy puts
-  // them next to the frontend.
+  // the App compiler, the extractor and the code mode sandbox beside them,
+  // as core's deploy puts them next to the frontend.
   cpSync(path.join(core, "test/fixtures/assets"), files.assets, {
     recursive: true,
   });
@@ -70,6 +71,7 @@ await keepPrebuilt(key, async (dir) => {
       { output: "inherit" }
     ),
     buildExtractor(files.assets),
+    buildCodemodeSandbox(files.assets),
     bundleConnect(files.connectBundle, connectors),
   ]);
   rmSync(connectors);

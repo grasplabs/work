@@ -1,29 +1,23 @@
 import type { StartConnection } from "@grasp-os/shared/connect";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { relayedClientOf, relayState } from "@grasp-os/shared/oauth-relay";
-import type { RelayKind } from "@grasp-os/shared/oauth-relay";
 
 /**
- * `authorizationUrl`, an IdP's URL a `kind` flow sends the browser to,
- * with its `state` put through the relay in relay mode
+ * `authorizationUrl`, a provider's URL a connection of the deployment at
+ * `origin` sends the browser to, with its `state` put through the relay
  * (@grasp-os/shared/oauth-relay): this deployment's label, when, and the
- * MAC from its router secret in front, and for a sign-in the provider,
- * whose callback the relay sends the browser back to. As it is without
- * relay mode. Throws when it can't be relayed: without the router secret
- * (which behind the router a core always has), or without a state. Such
- * a flow could never come back, so it never starts.
+ * MAC from its router secret in front. Throws when it can't be relayed:
+ * without the router secret (which behind the router a core always has),
+ * or without a state. Such a flow could never come back, so it never
+ * starts.
  */
-export const relayedAuthorizationUrl = async (
+const relayedAuthorizationUrl = async (
   env: Pick<Env, "ROUTER_SECRET">,
-  config: SignInConfig,
-  authorizationUrl: string,
-  flow: { kind: RelayKind; provider?: string }
+  origin: string,
+  callbackOrigin: string,
+  authorizationUrl: string
 ): Promise<string> => {
-  const { callbackOrigin } = config;
-  if (callbackOrigin === undefined) {
-    return authorizationUrl;
-  }
-  const client = relayedClientOf(config.origin, callbackOrigin);
+  const client = relayedClientOf(origin, callbackOrigin);
   const url = new URL(authorizationUrl);
   const state = url.searchParams.get("state");
   const secret = env.ROUTER_SECRET;
@@ -32,7 +26,11 @@ export const relayedAuthorizationUrl = async (
   }
   url.searchParams.set(
     "state",
-    await relayState(secret, { ...flow, label: client.label, state })
+    await relayState(secret, {
+      kind: "connections",
+      label: client.label,
+      state,
+    })
   );
   return url.href;
 };
@@ -57,12 +55,10 @@ export const startOAuthConnection = async (
     origin: config.origin,
     ...(callbackOrigin === undefined ? {} : { callbackOrigin }),
   });
-  if (!relayed) {
+  if (!relayed || callbackOrigin === undefined) {
     return { url };
   }
   return {
-    url: await relayedAuthorizationUrl(env, config, url, {
-      kind: "connections",
-    }),
+    url: await relayedAuthorizationUrl(env, config.origin, callbackOrigin, url),
   };
 };
