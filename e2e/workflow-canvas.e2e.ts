@@ -5,9 +5,10 @@ import type { Page } from "@playwright/test";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 
-// A workflow's Steps on its canvas, as its people read them: its builder
-// sees the draft, with a change not yet live; someone it is shared with to
-// use sees the live version, never the draft, a button away in its bar. A
+// A workflow's steps on its canvas, where its page opens, as its people
+// read them: its builder sees the draft, with a change not yet live;
+// someone it is shared with to use sees the live version, never the
+// draft, with their runs beside it. A
 // step's recovery steps stand in their own list, "When it fails", inside
 // the step that tries. And the steps are read from the keyboard alone:
 // one tab stop, the arrow keys to the next step down, Enter to open it in
@@ -100,7 +101,7 @@ test("a builder sees the draft and someone who uses it the live version, recover
 
   // Its builder: the draft, thanks included.
   const page = await pageOf(builder);
-  await page.goto(`/workflows/${workflow}?view=flow`);
+  await page.goto(`/workflows/${workflow}`);
   const built = canvasOf(page);
   await expect(built.step("Say thanks")).toBeVisible(pageRead);
   const tries = built.diagram.getByRole("listitem", {
@@ -114,15 +115,16 @@ test("a builder sees the draft and someone who uses it the live version, recover
   ).toBeAttached();
   await expect(built.step("Tell finance")).toBeVisible();
 
-  // Someone who uses it: Steps, from its bar, draws what is live.
+  // Someone who uses it: the page opens on what is live, their runs beside it.
   const other = await pageOf(reader);
   await other.goto(`/workflows/${workflow}`);
-  await other
-    .getByRole("link", { name: "Steps", exact: true })
-    .filter({ visible: true })
-    .click(pageRead);
   const used = canvasOf(other);
   await expect(used.step("File it")).toBeVisible(pageRead);
+  await expect(
+    other
+      .getByRole("complementary", { name: "Runs" })
+      .getByText("You haven't run it yet. Only your own runs show here.")
+  ).toBeVisible();
   await expect(
     used.diagram.getByRole("listitem", { name: "Say thanks" })
   ).toHaveCount(0);

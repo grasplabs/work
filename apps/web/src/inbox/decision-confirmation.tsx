@@ -18,7 +18,7 @@ import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { font } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
@@ -199,9 +199,16 @@ export const DecisionConfirmDialog = ({
   source,
   onConfirm,
   onCancel,
+  afterConfirm,
 }: {
   pending: PendingConfirmation | undefined;
   source: AnswerSource;
+  /**
+   * Where focus goes as Confirm closes it, if not back to what opened it
+   * (the kit's): a card whose answer buttons wait on the answer, and which
+   * goes with it, keeps it on its own heading.
+   */
+  afterConfirm?: () => HTMLElement | undefined;
   /** Called with the question confirmed: only that one is answered. */
   onConfirm: (pending: PendingConfirmation) => void;
   /** Called with the question cancelled. */
@@ -210,7 +217,10 @@ export const DecisionConfirmDialog = ({
   const { t } = useLingui();
   const cancelId = useId();
   const [ready, setReady] = useState<PendingConfirmation>();
+  // Whether the question open now was confirmed: Cancel and Escape aren't.
+  const confirmed = useRef(false);
   useEffect(() => {
+    confirmed.current = false;
     const timer = setTimeout(() => {
       setReady(pending);
     }, confirmDelayMs);
@@ -255,6 +265,7 @@ export const DecisionConfirmDialog = ({
       open={pending !== undefined}
     >
       <DialogContent
+        finalFocus={() => (confirmed.current ? afterConfirm?.() : undefined)}
         initialFocus={`#${CSS.escape(cancelId)}`}
         showCloseButton={false}
       >
@@ -288,6 +299,7 @@ export const DecisionConfirmDialog = ({
             disabled={ready !== pending}
             onClick={() => {
               if (pending !== undefined) {
+                confirmed.current = true;
                 onConfirm(pending);
               }
             }}

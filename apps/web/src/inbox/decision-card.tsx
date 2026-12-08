@@ -16,7 +16,7 @@ import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -100,12 +100,33 @@ const outcomeOf = (decision: DecisionView): string => {
  * The decision, as the prototype's card: what is asked, where it comes
  * from, until when, and the answers core offers, or how it ended.
  */
+/** The heading of card `card`, able to take focus from code, never a Tab stop. */
+const headingOf = (card: HTMLElement | null): HTMLElement | undefined => {
+  const heading = card?.querySelector<HTMLElement>('[data-slot="card-title"]');
+  if (heading === null || heading === undefined) {
+    return undefined;
+  }
+  heading.tabIndex = -1;
+  return heading;
+};
+
 export const DecisionCard = ({
   decision,
   held = false,
+  level = 2,
+  keepsFocus = false,
   onAnswered,
 }: {
   decision: DecisionView;
+  /**
+   * Whether focus stays on the card as Confirm closes, on its heading,
+   * while its answer is on its way: where the place around it moves focus
+   * on itself once the card goes (workflows/runs-panel.tsx). Else it goes
+   * back where the kit sends it.
+   */
+  keepsFocus?: boolean;
+  /** Its heading's level in the page's outline: under a panel's section, 4. */
+  level?: 2 | 3 | 4;
   /** Its answers wait a moment: it opened in place of one just answered. */
   held?: boolean;
   /** Called once an answer is recorded, with how it ended: the Inbox lets the item go. */
@@ -125,6 +146,7 @@ export const DecisionCard = ({
   };
   const [comment, setComment] = useState("");
   const [pending, setPending] = useState<PendingConfirmation>();
+  const card = useRef<HTMLElement>(null);
   const { busy, failure, run } = useCoreAction();
   const open = current.status === "open";
   const [commenting, setCommenting] = useState(false);
@@ -219,6 +241,7 @@ export const DecisionCard = ({
   return (
     <>
       <DecisionConfirmDialog
+        {...(keepsFocus ? { afterConfirm: () => headingOf(card.current) } : {})}
         onCancel={() => {
           setPending(undefined);
         }}
@@ -230,9 +253,9 @@ export const DecisionCard = ({
       />
       <div {...stylex.props(styles.card)}>
         <Card asChild>
-          <section>
+          <section ref={card}>
             <CardHeader>
-              <CardTitle level={2}>{current.description}</CardTitle>
+              <CardTitle level={level}>{current.description}</CardTitle>
             </CardHeader>
             <CardContent>
               <div {...stylex.props(styles.stack)}>
