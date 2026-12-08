@@ -223,6 +223,14 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** What the page says once `ms` passed on the faked clock. */
+const saidAfter = async (ms: number): Promise<string> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  return document.body.textContent;
+};
+
 /** What the banner says for `identity`, core listing `listing`, as the frame's loader read it. */
 const bannerFor = async (
   listing: AiProvidersListing,
@@ -310,6 +318,57 @@ describe("the AI key banner", () => {
       firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
       reads: 1,
     });
+  });
+
+  it("reads once, and shows what it read, when the frame's read is older than a minute as it mounts, though React runs its effects twice in development", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let now = listingWith({
+      ...refused,
+      failingClass: null,
+      failingSince: null,
+    });
+    const { core, reads } = coreListing(() => now);
+    await providersRead(core);
+    // More than a minute later, the key is refused.
+    vi.setSystemTime(Date.now() + minute + 1);
+    now = listingWith(refused);
+
+    const { host } = await mounted(core, "admin", { strict: true });
+    await settled();
+
+    expect({ said: host.textContent, reads: reads() }).toStrictEqual({
+      said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+      reads: 2,
+    });
+  });
+
+  it("keeps showing a refused key through a minute's read that fails", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let answering = true;
+    const { core, reads } = coreListing(() => {
+      if (!answering) {
+        throw new Error("Core couldn't say just now.");
+      }
+      return listingWith(refused);
+    });
+    await act(async () => {
+      await mounted(core, "admin");
+    });
+    const shown = await saidAfter(0);
+    answering = false;
+    const failedRead = await saidAfter(minute);
+
+    expect({ reads: reads(), kept: failedRead === shown }).toStrictEqual({
+      reads: 2,
+      kept: true,
+    });
+    expect(shown).toContain("OpenAI is refusing your key");
   });
 
   it("reads at once for someone made an admin while the frame shows, without waiting for the minute", async () => {

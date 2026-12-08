@@ -406,6 +406,32 @@ describe("the shell", () => {
     tab.core.end("signed-out");
   });
 
+  it("keeps offering the chat's models through a read again that fails, as it shows what it read last", async () => {
+    let reads = 0;
+    let reachable = true;
+    const tab = await opened({
+      models: () => {
+        reads += 1;
+        if (!reachable) {
+          throw new Error("Core couldn't say just now.");
+        }
+        return { models: [], efforts: {} };
+      },
+    });
+    const entered = frameSays().models;
+    reachable = false;
+
+    // A change on the page: the frame reads again.
+    await tab.invalidate();
+
+    expect({ entered, reads, after: frameSays().models }).toStrictEqual({
+      entered: "provider",
+      reads: 2,
+      after: "provider",
+    });
+    tab.core.end("signed-out");
+  });
+
   it("shows a key the banner saw fixed as fixed when the shell is entered again, never failing again", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     let fixed = false;

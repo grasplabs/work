@@ -12,6 +12,9 @@ import { useCore } from "../use-core.ts";
 // its own (chat/chat-list.ts). Whatever reads it writes it, and every part
 // that shows it sees it at once: a loader before the frame first shows
 // (frame/frame-entered.ts), a part's own rules after that, a rename.
+// Stale while it fails: a read that fails after one that loaded leaves
+// what loaded shown, beside the failure, until a read loads again; only a
+// read that never loaded shows as failed.
 
 /** A read of something the frame shows; the same function every time. */
 type Read<T> = (core: CoreConnection) => Promise<T>;
@@ -20,7 +23,10 @@ type Read<T> = (core: CoreConnection) => Promise<T>;
 interface Kept {
   /** Whether it answered since it was last forgotten. */
   answered: boolean;
+  /** What is shown: the last answer that loaded, else the last answer. */
   value: unknown;
+  /** Whether the last answer didn't load (shown or not). */
+  failed: boolean;
   /** When the read that answered was begun. */
   at: number;
   /** Reads begun, and what was written: only the newest one's answer is kept. */
@@ -45,6 +51,7 @@ const keptOf = <T>(core: CoreConnection, read: Read<T>): Kept => {
     one = {
       answered: false,
       value: undefined,
+      failed: false,
       at: Number.NEGATIVE_INFINITY,
       begun: 0,
       listeners,
@@ -61,8 +68,14 @@ const keptOf = <T>(core: CoreConnection, read: Read<T>): Kept => {
 };
 
 const show = (one: Kept, answered: boolean, value?: unknown): void => {
+  const failed = answered && hasNotLoaded(value);
+  // What loaded stays shown through a failure after it.
+  const loaded = one.answered && !hasNotLoaded(one.value);
+  if (!(failed && loaded)) {
+    one.value = value;
+  }
   one.answered = answered;
-  one.value = value;
+  one.failed = failed;
   for (const listener of one.listeners) {
     listener();
   }
@@ -105,9 +118,9 @@ export const readNow = async <T>(
 };
 
 /**
- * Reads with `read` on `core` unless what it keeps loaded less than `ms`
+ * Reads with `read` on `core` unless its last answer loaded less than `ms`
  * ago, joining a read under way: what a loader awaits, and a part as it
- * mounts. A read that didn't load is read again.
+ * mounts. A read whose last answer didn't load is read again.
  */
 export const readUnlessFresh = async <T>(
   core: CoreConnection,
@@ -115,8 +128,7 @@ export const readUnlessFresh = async <T>(
   ms = frameReadMs
 ): Promise<void> => {
   const one = keptOf(core, read);
-  const fresh =
-    one.answered && !hasNotLoaded(one.value) && Date.now() - one.at < ms;
+  const fresh = one.answered && !one.failed && Date.now() - one.at < ms;
   if (!fresh) {
     await (one.reading ?? readNow(core, read));
   }
