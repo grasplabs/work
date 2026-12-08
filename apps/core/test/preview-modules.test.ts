@@ -537,6 +537,107 @@ describe(
       }).toStrictEqual({ status: 200, text });
     });
 
+    it("serves no package's file under what core kept for an App module, nor an App module under what it kept for a package's file", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(61)}eef`;
+      const page = `import { greeting } from "./${address}.js";\nexport default greeting;\n`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: { "app~desk": page },
+        addresses: { "app~desk": "9".repeat(64) },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      await stageFrame(env, artifact, code, { app });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const moduleAt = frame.page.entry;
+      const packageAt = new URL(`${address}.js`, moduleAt).href;
+      const [module, file] = await Promise.all(
+        [moduleAt, packageAt].map(
+          async (at) => await env.FILES.get(moduleKeyOf(at))
+        )
+      );
+      const { sha256: _recorded, ...asModule } = file?.customMetadata ?? {};
+      // Whoever can write the bucket keeps each one's bytes and what core
+      // stored beside it, but as the other kind: the App module as a
+      // package's file, its bytes recorded by their SHA-256 as storage does,
+      // and the package's file as an App module.
+      const moduleBytes = new Uint8Array((await module?.arrayBuffer()) ?? []);
+      const moduleSha256 = await sha256HexOfBytes(moduleBytes);
+      await env.FILES.put(moduleKeyOf(moduleAt), moduleBytes, {
+        sha256: moduleSha256,
+        customMetadata: {
+          ...module?.customMetadata,
+          sha256: moduleSha256,
+        },
+      });
+      await env.FILES.put(moduleKeyOf(packageAt), (await file?.text()) ?? "", {
+        customMetadata: asModule,
+      });
+      const served = await Promise.all(
+        [moduleAt, packageAt].map(async (at) => {
+          const response = await fromFrame(at, frame.cookie);
+          await response.body?.cancel();
+          return response.status;
+        })
+      );
+      expect({
+        before: [frame.modules["app~desk"], frame.packages[packageAt]],
+        served,
+      }).toStrictEqual({ before: [page, text], served: [404, 404] });
+    });
+
+    it("refuses to stage a build where a package's file has an App module's address, and serves nothing under it", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      // The page's own module, at the address of the package's file.
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(60)}eeef`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: { "app~desk": "export default 1;\n" },
+        addresses: { "app~desk": address },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      const staging = await stageFrame(env, artifact, code, { app })
+        .then(() => "staged")
+        .catch(() => "refused");
+      const listed = await env.FILES.list({
+        prefix: `page-modules/${artifact}/`,
+      });
+      const opened = await loadFrame(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      expect({
+        staging,
+        manifest: await env.FILES.head(frameKey(artifact)),
+        kept: listed.objects.map(({ key }) => key),
+        opened,
+      }).toStrictEqual({
+        staging: "refused",
+        manifest: null,
+        kept: [],
+        opened: null,
+      });
+    });
+
     it("opens a page's frame or a preview's for Grasp staff as for an admin, each ask on record", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);

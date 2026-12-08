@@ -319,6 +319,16 @@ const encoder = new TextEncoder();
 const hashPattern = /^[0-9a-f]{64}$/u;
 
 /**
+ * Whether one of `packages`' addresses is also one of the App's modules'
+ * (`app`, by flat name): both are kept, served and named in the import map
+ * at `/<scope>/<address>.js`, so one would stand in for the other.
+ */
+const sharesAnAddress = (
+  app: Record<string, string>,
+  packages: Record<string, unknown>
+): boolean => Object.values(app).some((hash) => Object.hasOwn(packages, hash));
+
+/**
  * What core keeps of a build for its frame: its App modules by name, as
  * the addresses they are kept under in `scope`, and the kit's files it
  * loads (`FrameCode.kit`).
@@ -350,10 +360,11 @@ const frameManifestSchema = z
     preview: z.boolean(),
   })
   .refine(
-    ({ entry, kit, lazyKit, app, integrity }) =>
+    ({ entry, kit, lazyKit, app, integrity, packages }) =>
       Object.hasOwn(app, entry) &&
       Object.values(app).every((hash) => Object.hasOwn(integrity, hash)) &&
-      lazyKit.every((file) => Object.values(kit).includes(file))
+      lazyKit.every((file) => Object.values(kit).includes(file)) &&
+      !sharesAnAddress(app, packages)
   );
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
@@ -366,6 +377,13 @@ const manifestPurpose = "grasp-os page frame manifest";
 
 /** What the staged modules' MAC key is for, as `manifestPurpose`. */
 const modulePurpose = "grasp-os page module";
+
+/**
+ * What the staged package files' MAC key is for, as `manifestPurpose`:
+ * a package file's MAC covers what a module's does (`packageSubject`), so
+ * under one key a MAC made for either would pass for the other.
+ */
+const packagePurpose = "grasp-os page package file";
 
 /** Core's MAC under `purpose` over `subject` (canonical JSON), base64url. */
 const stagedMac = async (
@@ -453,7 +471,8 @@ const packageIntegrity = (sha256: string): string =>
  * What a staged package file's MAC covers: as a module's
  * (`moduleSubject`), its bytes by the SHA-256 its manifest gives them,
  * so it is made without reading them; storage holds them to it as they
- * are put (packages/files.ts `copyPackageFile`).
+ * are put (packages/files.ts `copyPackageFile`). Under a key of its own
+ * (`packagePurpose`), never a module's.
  */
 const packageSubject = (
   { app, draft }: ModuleOwner,
@@ -729,7 +748,7 @@ const stagePackageFiles = async (
           const key = moduleKey(scope, address);
           const mac = await stagedMac(
             env,
-            modulePurpose,
+            packagePurpose,
             packageSubject(owner, scope, address, sha256)
           );
           const kept = await env.FILES.head(key);
@@ -1113,6 +1132,14 @@ const stageAll = async (
     packageSource?: PackageSource;
   }
 ): Promise<void> => {
+  if (sharesAnAddress(code.addresses, code.packages)) {
+    // Never one in another's place, in its scope or its import map: a
+    // build no compile makes, so core's own fault, and nothing staged.
+    log.error("page_frame.address_shared", { artifact });
+    throw new Error(
+      "A build's package file has the address of one of its App's modules."
+    );
+  }
   const held = scope !== artifact;
   // A preview's build is the draft's, served on its address alone.
   const app = appModules(code, { app: owner, draft: preview }, scope);
@@ -1538,7 +1565,7 @@ export const pageModuleResponse = async (
       !recordedAs(module, sha256) ||
       !(await isStagedMac(
         env,
-        modulePurpose,
+        packagePurpose,
         packageSubject(owner, scope, hash, sha256),
         module.customMetadata.mac
       ))
