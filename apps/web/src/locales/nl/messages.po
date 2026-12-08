@@ -2298,9 +2298,7 @@ msgid "Activity"
 msgstr "Activiteit"
 
 #: src/brain/activity-page.tsx
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the brain's log"
 msgid "Activity"
 msgstr "Activiteit"
@@ -2704,6 +2702,8 @@ msgstr "Agent voor {person}"
 msgid "Agent not found"
 msgstr "Agent niet gevonden"
 
+#: src/agents/agent-overview.tsx
+#: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -4014,7 +4014,6 @@ msgid "Bound to"
 msgstr "Gekoppeld aan"
 
 #: src/apps/resource-bindings.tsx
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
@@ -9449,7 +9448,6 @@ msgid "In your own words, as you would tell a colleague."
 msgstr "In je eigen woorden, zoals je het een collega zou vertellen."
 
 #: src/frame/app-sidebar.tsx
-#: src/inbox/inbox-page.tsx
 #: src/inbox/inbox-pending.tsx
 msgid "Inbox"
 msgstr "Inbox"
@@ -13549,10 +13547,8 @@ msgstr "Operator"
 msgid "Opinions and feedback:"
 msgstr "Meningen en feedback:"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Kansen"
@@ -16370,7 +16366,6 @@ msgstr "{name} wordt opgezet…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
 msgid "Settings"
@@ -17192,10 +17187,8 @@ msgstr "Bron"
 msgid "Sources"
 msgstr "Bronnen"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Bronnen"
