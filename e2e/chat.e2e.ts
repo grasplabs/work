@@ -252,7 +252,10 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   await expect(
     chat.getByText(reviewEvent.location.displayName, { exact: true })
   ).toBeVisible();
-  await expect(chat.getByText("Waiting for your OK")).toBeVisible();
+  // Its step says it waits for them.
+  await expect(
+    chat.getByText("Waiting for you", { exact: true })
+  ).toBeVisible();
   const event = "Put an event in your calendar";
   await expect(chat).not.toContainText(`"mailbox": "${account}"`);
   await chat.getByRole("button", { name: `Details: ${event}` }).click();
