@@ -784,7 +784,10 @@ export interface AppShellNavRow extends AppShellNavSubRow {
   count?: number;
   /** What a screen reader hears of the count ("3 waiting"). @default the number */
   countText?: string;
-  /** Something works there now: the Working mark at the row's end, said as the I18nProvider's `appShell.working`. */
+  /**
+   * Something works there now: the Working mark at the row's end, said as the I18nProvider's
+   * `appShell.working`. A `status` takes its place while it is given.
+   */
   working?: boolean;
   /**
    * Something there not seen yet: a small dot at the row's end, where the Working mark stands;
@@ -1168,9 +1171,10 @@ interface TipShown {
 /**
  * The row's tooltip: at the row's end, on a pointer's rest or on focus, never on a phone. Its whole
  * name while it is cut, and its status while it has one; it opens only with one of the two to say.
- * What it says is measured as it opens. Should the row's name or status change while it is open, it
- * closes, and the next rest or focus measures afresh: nothing it said goes stale, and nothing opens
- * it again by itself.
+ * What it says is measured as it opens. Should the row's name or status change while it is open, or
+ * the sidebar turn into a phone's sheet, it closes, and the next rest or focus measures afresh:
+ * nothing it said goes stale, and nothing opens it again by itself. A row never opened holds none:
+ * the tooltip is left to itself until its first opening, so a long list's rows stay asleep.
  */
 const RowTip = ({
   label,
@@ -1183,22 +1187,20 @@ const RowTip = ({
 }) => {
   const { isMobile } = useSidebar();
   const node = useRef<HTMLElement | null>(null);
-  const [tip, setTip] = useState<TipShown>({
-    open: false,
-    label,
-    status,
-    nameCut: false,
-  });
-  if (tip.open && (tip.label !== label || tip.status !== status)) {
+  const [tip, setTip] = useState<TipShown>();
+  if (
+    tip?.open === true &&
+    (tip.label !== label || tip.status !== status || isMobile)
+  ) {
     setTip({ ...tip, open: false });
   }
   return (
     <Tooltip
       disabled={isMobile}
-      open={tip.open}
+      open={tip?.open}
       onOpenChange={(open, details) => {
         if (!open) {
-          setTip((now) => ({ ...now, open: false }));
+          setTip((now) => (now === undefined ? now : { ...now, open: false }));
           return;
         }
         const nameCut = isCut(node.current);
@@ -1217,11 +1219,13 @@ const RowTip = ({
       >
         <RowTrigger draw={draw} />
       </TooltipTrigger>
-      <TooltipContent side="end">
-        {tip.nameCut ? tip.label : null}
-        {tip.nameCut && tip.status !== undefined ? <br /> : null}
-        {tip.status}
-      </TooltipContent>
+      {tip === undefined ? null : (
+        <TooltipContent side="end">
+          {tip.nameCut ? tip.label : null}
+          {tip.nameCut && tip.status !== undefined ? <br /> : null}
+          {tip.status}
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 };
@@ -1342,6 +1346,12 @@ const RowButton = ({
     <SidebarMenuButton
       {...own}
       onClick={(event) => {
+        // The tooltip's own first, as the link's merged props call it: a press closes it, and keeps
+        // one not yet open from opening.
+        const tipClick: unknown = trigger.onClick;
+        if (typeof tipClick === "function") {
+          Reflect.apply(tipClick, undefined, [event]);
+        }
         row.onClick?.(event);
         // In the sheet a row that acts closes it, as a link followed does.
         if (isMobile) {
@@ -1588,7 +1598,8 @@ const Group = ({ group }: { group: AppShellNavGroup }) =>
 
 /**
  * The sidebar's rows as data, in their groups: each row a link or a button with its icon, and at
- * its end a count, short words, the Working mark or an unread dot; a second line under its name;
+ * its end a count, short words, a status the caller gives, the Working mark or an unread dot; a
+ * second line under its name;
  * its menu behind three dots and on a right-click; renamed in place. A group has a small label, its
  * count, folds away (kept under the shell's `storageKey`), and may end in a quiet way to all of
  * them.
