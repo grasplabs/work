@@ -275,7 +275,7 @@ const recordLengthMax = maxEventDataBytes + 1;
 const idLengthMax = 6 * syncItemLimits.idLength + 3;
 
 /**
- * The most parts a page is written as (`partsOf`): 46 at these limits. A
+ * The most parts a page is written as (`partsOf`): 47 at these limits. A
  * part is closed only when the next record or ID wouldn't fit, so each but
  * the last holds more than the cap less its base and the largest item, of
  * a page's `maxPollEvents` records and as many IDs at most. Events.ts
