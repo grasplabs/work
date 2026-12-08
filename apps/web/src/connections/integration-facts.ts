@@ -38,7 +38,7 @@ export const useWhyNoConnect = () => {
       return t`It isn't offered any more, so no one can connect it again.`;
     }
     return (integration.source === "composio" ||
-      integration.login !== undefined) &&
+      integration.sharedOnly === true) &&
       integration.connections.length === 0
       ? t`An admin connects this for everyone.`
       : undefined;
