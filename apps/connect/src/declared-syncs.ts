@@ -22,12 +22,12 @@ import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   maxEventDataBytes,
-  maxEventIdLength,
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
 import { and, eq, ne, not, sql } from "drizzle-orm";
@@ -242,8 +242,9 @@ const utf8Length = (text: string): number =>
 /**
  * The most bytes of a part's JSON around its records and IDs: the widest
  * sequence, part numbers no wider than a page's records and IDs, as each
- * part holds one at least, and a page of the Brain's widest stream and
- * whether more follow (`brainPagePartSchema`). All ASCII.
+ * part holds one at least, and a page of the Brain's widest stream,
+ * whether more follow, whether it ends a complete listing and its source,
+ * a UUID (`brainPagePartSchema`). All ASCII.
  */
 const partBaseLength = utf8Length(
   JSON.stringify({
@@ -254,6 +255,8 @@ const partBaseLength = utf8Length(
     deleted: [],
     stream: "deletions",
     more: false,
+    complete: false,
+    source: "00000000-0000-0000-0000-000000000000",
   } satisfies BrainPagePart)
 );
 
@@ -264,15 +267,15 @@ const partBaseLength = utf8Length(
 const recordLengthMax = maxEventDataBytes + 1;
 
 /**
- * The most bytes a deleted ID takes in a part: at most `maxEventIdLength`
- * UTF-16 units, each at worst six bytes of JSON (a control character's
- * `\u` and four digits; any other unit takes three at most), its quotes
- * and its comma.
+ * The most bytes a deleted ID takes in a part: at most
+ * `syncItemLimits.idLength` UTF-16 units, each at worst six bytes of JSON
+ * (a control character's `\u` and four digits; any other unit takes three
+ * at most), its quotes and its comma.
  */
-const idLengthMax = 6 * maxEventIdLength + 3;
+const idLengthMax = 6 * syncItemLimits.idLength + 3;
 
 /**
- * The most parts a page is written as (`partsOf`): 40 at these limits. A
+ * The most parts a page is written as (`partsOf`): 47 at these limits. A
  * part is closed only when the next record or ID wouldn't fit, so each but
  * the last holds more than the cap less its base and the largest item, of
  * a page's `maxPollEvents` records and as many IDs at most. Events.ts
@@ -296,13 +299,37 @@ const idOf = (record: Record<string, Json>): string => {
   return id;
 };
 
+/**
+ * The record `record` of `sync` is part of, as a Brain item names it
+ * (`partOf`: an attachment's message), for the index to take it with that
+ * one; null for one that names none or itself, which core takes as
+ * none, and for any record of a sync that carries no Brain items, whose
+ * fields mean what its connector says.
+ */
+const partOfRecord = (
+  sync: DeclaredEvent,
+  record: Record<string, Json>
+): string | null => {
+  const { partOf } = record;
+  return sync.declared.record === "brainItem" &&
+    typeof partOf === "string" &&
+    partOf !== "" &&
+    partOf !== idOf(record)
+    ? partOf
+    : null;
+};
+
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
   /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
   stream: IndexStream | "deletions";
   /** The page's `records.changed` events: none when nothing changed. */
   events: ReadEvent[];
-  /** The IDs of the records it changed and deleted, for the audit log. */
+  /**
+   * The IDs of the records it changed and deleted, for the audit log,
+   * which names one longer than an event's ID by its hash (events.ts
+   * `eventIdOf`).
+   */
   provenance: string[];
   changed: number;
   deleted: number;
@@ -531,25 +558,37 @@ export const relistReadAt = async (
 /**
  * What each part of a page of the Brain's says of the page beside its
  * records (`brainPagePartSchema`): the stream it was read from, a relist
- * told as the listing it is, and whether that stream has more pages.
+ * told as the listing it is, whether that stream has more pages, whether
+ * it ends a listing that saw every record of its place, and some, and the
+ * source that read it.
  */
-type BrainTold = Pick<BrainPagePart, "stream" | "more">;
+type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
 
 /**
  * What a page of `source`, read from `stream` with `hasMore` after it,
- * tells core beside its records: for a source of the Brain's, its stream
- * and whether more follow (`BrainTold`); nothing for a workflow's, whose
- * triggers get its records alone (`recordsChangedSchema`).
+ * tells core beside its records: for a source of the Brain's, its stream,
+ * whether more follow, whether it ends a listing that saw every record of
+ * its place, and some (`complete`: as its index deletes what that listing
+ * didn't see, sync-index.ts `endsComplete`, core may take out what it
+ * didn't name), and the source itself (`BrainTold`), so core knows a
+ * source started again, its index erased, from the one it applied pages
+ * of; nothing for a workflow's, whose triggers get its records alone
+ * (`recordsChangedSchema`).
  */
 const toldOf = (
-  source: Pick<EventSource, "consumer">,
+  source: Pick<EventSource, "consumer" | "id">,
   stream: IndexStream | "deletions",
-  hasMore: boolean
+  { hasMore, complete }: { hasMore: boolean; complete: boolean }
 ): BrainTold | undefined => {
   if (source.consumer !== "brain") {
     return undefined;
   }
-  return { stream: stream === "relist" ? "listing" : stream, more: hasMore };
+  return {
+    stream: stream === "relist" ? "listing" : stream,
+    more: hasMore,
+    complete,
+    source: source.id,
+  };
 };
 
 /**
@@ -744,7 +783,7 @@ const deletionsRead = async (
       page.pageId,
       page.sequence,
       { records: [], deleted: page.deleted },
-      toldOf(source, "deletions", page.hasMore)
+      toldOf(source, "deletions", { hasMore: page.hasMore, complete: false })
     ),
     provenance: page.deleted,
     changed: 0,
@@ -889,6 +928,7 @@ export const readSyncPage = async (
     page.records.map(async (record) => ({
       id: idOf(record),
       hash: await recordHash(record),
+      partOf: partOfRecord(sync, record),
     }))
   );
   const staged = await index.stage({
@@ -913,7 +953,10 @@ export const readSyncPage = async (
   const records = page.records.filter((record) => changed.has(idOf(record)));
   const gone = new Set(staged.deleted);
   const deleted = page.deleted.filter((id) => gone.has(id));
-  const brain = toldOf(source, began.stream, page.hasMore);
+  const brain = toldOf(source, began.stream, {
+    hasMore: page.hasMore,
+    complete: staged.complete === true,
+  });
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's
   // too, a listing to core. Never an empty page of changes.

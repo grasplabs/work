@@ -196,7 +196,7 @@ export const platformLimits = {
   /** Characters of one execution's source. */
   codeModeSourceCharacters: 200_000,
   /** One execution's CPU time. */
-  codeModeCpuMs: 10 * second,
+  codeModeCpuMs: 5 * second,
   /** One execution's wall time. */
   codeModeWallMs: 30 * second,
   /** Host calls of one execution. */

@@ -439,14 +439,20 @@ export const lineCard = (line: string): PostableCard => ({
   ),
 });
 
-/** Where a held write is: waiting for the press, or as the press ran it. */
+/**
+ * Where a held write is: waiting for the press, or as the press ran it;
+ * `skipped`, declined unrun as an earlier write on the card failed;
+ * `notRun`, declined unrun for what the card's foot says (cancelled,
+ * expired, changed since), which says nothing of it on its own.
+ */
 export type WriteState =
   | "held"
   | "running"
   | "done"
   | "failed"
   | "unknown"
-  | "skipped";
+  | "skipped"
+  | "notRun";
 
 /** A held write, as the person sees it before it runs. */
 export interface HeldWriteView {
@@ -461,13 +467,14 @@ export interface HeldWriteView {
    * connect's.
    */
   chatId?: string;
-  /**
-   * When it lapses unconfirmed, in ms: a connection's at the end of the
-   * day it was asked on, a write to an App a day after it was held.
-   */
-  endsAt?: number;
   /** What it does, in the person's words. */
   title: string;
+  /**
+   * Where it acts, by the name the person knows it by: its connection's,
+   * or its App's. None when that has no name (a removed App), to say only
+   * of a change whose outcome isn't known where to check it.
+   */
+  where?: string;
   /** Its exact values, as its connector describes them. */
   values: readonly { label: string; value: string }[];
   state: WriteState;
@@ -480,15 +487,16 @@ export interface HeldWriteView {
 export type ReadCheck = { read: "mail" } | { read: "record"; where: string };
 
 /**
- * A press that a connection's pause refused before connect took a write:
- * that write and every one after it on the card (`waiting`) still wait, to
- * confirm again in `minutes`, the pause's time left, on a new card, or,
- * where none could be posted (`newCard` false), by asking again.
+ * A press refused at a write before anything of it was taken, as a
+ * connection's pause refused it: that write and every one after it on the
+ * card (`waiting`) still wait, to confirm again in `minutes`, the pause's
+ * time left, on a new card, or, where none could be posted (`newCard`
+ * false), by asking again.
  */
 export interface Paused {
   waiting: number;
-  minutes: number;
   newCard: boolean;
+  minutes: number;
 }
 
 /** How a press ended, by the line said once at the foot of the card. */
@@ -538,9 +546,7 @@ export const cancelAction = "held-writes.cancel";
  * What a press on the card's buttons carries: exactly the writes it
  * showed, a write to an App with the chat it is held in, and what it warned
  * of (`check`: mail, the only warning a read gives until GRA-719), for a
- * card posted again for some of them (press.ts), and when the first of its
- * writes lapses (`endsAt`, in ms), after which the card is said to have
- * expired. It comes from the card itself, and runs only the presser's own
+ * card posted again for some of them (press.ts). It comes from the card itself, and runs only the presser's own
  * writes, so a press that drops or changes either changes only what they
  * are told.
  */
@@ -556,7 +562,6 @@ const pressSchema = z.strictObject({
     .min(1)
     .max(maxWritesOnCard),
   check: z.strictObject({ read: z.literal("mail") }).optional(),
-  endsAt: z.int().nonnegative().optional(),
 });
 export type Press = z.infer<typeof pressSchema>;
 
@@ -583,7 +588,7 @@ const stateLines = {
   failed: "stepFailed",
   unknown: "stepUnknown",
   skipped: "stepSkipped",
-} as const satisfies Record<Exclude<WriteState, "held">, LineName>;
+} as const satisfies Record<Exclude<WriteState, "held" | "notRun">, LineName>;
 
 /**
  * Whether a field of `label` and `value` shows whole on `platform`: on
@@ -607,31 +612,55 @@ const checkLine = (check: ReadCheck, locale: ChannelLocale, room: Room) =>
 
 /**
  * What a press on a card of `writes` carries (`Press`): each write's id
- * and hash, a write to an App's with its chat, what the card warns of, and
- * when the first of them lapses.
+ * and hash, a write to an App's with its chat, and what the card warns of.
  */
 const pressOfWrites = (
   writes: readonly HeldWriteView[],
   check?: Press["check"]
-): string => {
-  const ends = writes.flatMap(({ endsAt }) =>
-    endsAt === undefined ? [] : [endsAt]
-  );
-  return JSON.stringify({
+): string =>
+  JSON.stringify({
     writes: writes.map(({ id, inputHash, chatId }) =>
       chatId === undefined ? { id, inputHash } : { id, inputHash, chatId }
     ),
     ...(check === undefined ? {} : { check }),
-    ...(ends.length === 0 ? {} : { endsAt: Math.min(...ends) }),
   });
-};
 
-/** The line at the foot of a card whose press ended as `outcome`. */
-const outcomeLine = (outcome: PressOutcome, locale: ChannelLocale): string => {
-  if (typeof outcome === "string") {
-    return say(outcome, locale);
+/** The lines that say a press stopped at a change that didn't work. */
+const stoppedLines: ReadonlySet<PressLine> = new Set([
+  "stopped",
+  "stoppedRefused",
+  "stoppedUnavailable",
+  "stoppedConnection",
+  "stoppedNotAllowed",
+  "stoppedUnsupported",
+  "stoppedApp",
+]);
+
+/**
+ * The line at the foot of a card of `writes` whose press ended as
+ * `outcome`: one that stopped at a change says nothing after it was
+ * changed only when a change came after it; one of unknown outcome says
+ * where to check it, by the name its card knows that by.
+ */
+const outcomeLine = (
+  outcome: PressOutcome,
+  locale: ChannelLocale,
+  writes: readonly HeldWriteView[]
+): string => {
+  if (outcome === "unknownOutcome") {
+    const where = writes.find(({ state }) => state === "unknown")?.where;
+    return where === undefined
+      ? say(outcome, locale)
+      : say("unknownOutcomeIn", locale, { where });
   }
-  const { waiting, minutes, newCard } = outcome;
+  if (typeof outcome === "string") {
+    // The change it stopped at: the first not made.
+    const at = writes.findIndex(({ state }) => state !== "done");
+    return stoppedLines.has(outcome) && at !== -1 && at < writes.length - 1
+      ? `${say(outcome, locale)} ${say("nothingAfter", locale)}`
+      : say(outcome, locale);
+  }
+  const { waiting, newCard, minutes } = outcome;
   if (!newCard) {
     return waiting === 1
       ? say("pausedOneAskAgain", locale)
@@ -776,7 +805,10 @@ export const heldWritesCard = ({
               ))}
             </Fields>
           )}
-          {write.state === "held" ? null : (
+          {/* One change's line would say again what the foot says. */}
+          {write.state === "held" ||
+          write.state === "notRun" ||
+          (writes.length === 1 && outcome !== undefined) ? null : (
             <CardText style="muted">
               {say(stateLines[write.state], locale)}
             </CardText>
@@ -785,7 +817,7 @@ export const heldWritesCard = ({
       ))}
       {why === null ? null : <CardText>{say(why, locale)}</CardText>}
       {outcome === undefined ? null : (
-        <CardText style="bold">{outcomeLine(outcome, locale)}</CardText>
+        <CardText style="bold">{outcomeLine(outcome, locale, writes)}</CardText>
       )}
       {cancellable ? (
         <Actions>

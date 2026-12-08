@@ -26,8 +26,8 @@ import type { LinksReference } from "./file-link-references.ts";
 //   shell's.
 
 /**
- * What the client needs of the platform to open links: the page, through
- * the frame's link port (link-port.ts), or a host's own. It rejects with a
+ * What the client needs of the platform to open links: the page, over
+ * the frame's bridge (page-bridge.ts `openLink`), or a host's own. It rejects with a
  * coded refusal (`{ code, message }`); one without a code is a lost answer.
  */
 export interface LinkTransport {
@@ -87,7 +87,9 @@ export class ClientLinks {
   /**
    * Asks the host to open `url` through `resource`. Resolves once the host
    * accepted the open, not once the page loads; rejects with the host's
-   * refusal (`link.not_allowed`, `link.declined`, ...).
+   * refusal (`link.not_allowed`, `link.declined`, ...). Call it in a
+   * click's handler: asked any other time (a press's handler, later),
+   * the host asks the person first.
    */
   async open(
     resource: LinksReference,

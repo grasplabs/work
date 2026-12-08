@@ -27,11 +27,11 @@ import type { ChannelSignal } from "./signals.ts";
 import { slackAdapter } from "./slack.ts";
 import {
   answerDecides,
-  heardFrom,
   heardRequest,
   keepCardsOf,
   settleRequest,
 } from "./stephen-requests.ts";
+import type { Heard } from "./stephen-requests.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
@@ -69,6 +69,8 @@ export type RefusedLine =
   | "chatFull"
   | "accessStopped"
   | "removed"
+  | "heldUnheard"
+  | "changeWaiting"
   | "failed";
 
 /**
@@ -109,6 +111,12 @@ const agentLines: Partial<
   "agent.busy": "busy",
   "agent.chat_full": "chatFull",
   "agent.history_revoked": "accessStopped",
+  // One whose change couldn't be declined, connect out of reach.
+  "agent.held_not_cancelled": "failed",
+  // The run that held a change went on before it heard the decision.
+  "agent.held_unheard": "heldUnheard",
+  // A new message while a change waits on its card, no run going on.
+  "agent.change_waiting": "changeWaiting",
 };
 
 /** The line for an error a turn was refused or failed with. */
@@ -153,6 +161,8 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   chatFull: "failed",
   accessStopped: "failed",
   removed: "stopped",
+  heldUnheard: "failed",
+  changeWaiting: "stopped",
   failed: "failed",
 };
 
@@ -171,10 +181,52 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     declined: "failed",
     chatFull: "failed",
     accessStopped: "failed",
+    heldUnheard: "failed",
     failed: "failed",
+    // Their own card waits on them: nothing about Stephen.
+    changeWaiting: null,
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
   };
+
+/**
+ * Answers the member's message `messageId`, in `locale`, that the
+ * conversation didn't take or refused with `error`: its line, its request
+ * settled as the line says, and the count it stands for. The one path for
+ * a message not taken.
+ */
+const notTaken = async (
+  env: Env,
+  thread: { post: (line: string) => Promise<unknown> },
+  {
+    platform,
+    messageId,
+    locale,
+    error,
+  }: {
+    platform: ChatChannel;
+    messageId: string;
+    locale: ChannelLocale;
+    error: unknown;
+  }
+): Promise<void> => {
+  const line = lineFor(error);
+  // A message refused while their change waits is the expected way: info.
+  (line === "changeWaiting" ? log.info : log.warn)("channel.not_handed", {
+    platform,
+    line,
+    ...errorFields(error),
+  });
+  const signal = signalOfLine[line];
+  if (signal !== null) {
+    await countSignal(env, platform, signal);
+  }
+  await settleRequest(env, `${platform}:${messageId}`, {
+    ended: endOfLine[line],
+    sorted: null,
+  });
+  await thread.post(say(line, locale));
+};
 
 /**
  * The cards of the writes of `chat`'s turn begun at `since` that still
@@ -182,8 +234,8 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
  * they run, nothing changing until the person presses Confirm, each kept
  * with the request `requestId`, so a press on it is that request's; the
  * card to confirm warns of mail one of its writes was held after
- * (`mailed`, by their IDs). Each card with the writes it shows, and every
- * write that still waits.
+ * (`mailed`, by their IDs). Each card with the writes it shows, every
+ * write that still waits, and which of those are writes to an App.
  */
 export const heldCards = async (
   env: Env,
@@ -207,16 +259,21 @@ export const heldCards = async (
 ): Promise<{
   cards: { card: PostableCard; writes: string[] }[];
   waiting: string[];
+  apps: string[];
 }> => {
   const held = await turnHeldWrites(
     env,
     { chat, userId, platform, locale },
-    since
+    since,
+    shown
   );
   const writes = held.filter(({ id }) => !shown.includes(id));
   const waiting = held.map(({ id }) => id);
+  const apps = held.flatMap(({ id, chatId }) =>
+    chatId === undefined ? [] : [id]
+  );
   if (writes.length === 0) {
-    return { cards: [], waiting };
+    return { cards: [], waiting, apps };
   }
   await keepCardsOf(
     env,
@@ -234,7 +291,7 @@ export const heldCards = async (
       ? { check: { read: "mail" } as const }
       : {}),
   });
-  return { cards, waiting };
+  return { cards, waiting, apps };
 };
 
 /** What a refused post's error says, as the Chat SDK's adapters throw it. */
@@ -493,13 +550,21 @@ export const afterAnswers = async (
   } else if (reached && first !== undefined) {
     await countAnswered(env, platform, Date.now() - first.askedAt);
   }
+  // What the turns did is added to each request once: a request answered
+  // twice here (as its run waited on a change it held, and once that same
+  // run heard it decided) is still settled for each answer, as the
+  // strongest of them.
+  const heard = new Map<string, Heard>();
   for (const { request, question, text, line } of answers) {
     if (request === null) {
       continue;
     }
     const ended = line === undefined ? "answered" : endOfLine[line];
-    // oxlint-disable-next-line no-await-in-loop -- few, in order
-    await heardRequest(env, request, { calls });
+    const record =
+      heard.get(request) ??
+      // oxlint-disable-next-line no-await-in-loop -- few, in order
+      (await heardRequest(env, request, { calls }));
+    heard.set(request, record);
     const sorted =
       line !== undefined || text === ""
         ? null
@@ -509,10 +574,10 @@ export const afterAnswers = async (
             platform,
             message: question,
             answer: text,
-            judge: answerDecides(ended, heardFrom(calls)),
+            judge: answerDecides(ended, record),
           });
     // oxlint-disable-next-line no-await-in-loop -- few, in order
-    await settleRequest(env, request, { ended, calls, sorted });
+    await settleRequest(env, request, { ended, sorted });
   }
 };
 
@@ -562,18 +627,7 @@ export const answerInChat =
       }
     }
     const refused = async (error: unknown, messageId: string) => {
-      const line = lineFor(error);
-      log.warn("channel.not_handed", { platform, line, ...errorFields(error) });
-      const signal = signalOfLine[line];
-      if (signal !== null) {
-        await countSignal(env, platform, signal);
-      }
-      await settleRequest(env, `${platform}:${messageId}`, {
-        ended: endOfLine[line],
-        calls: [],
-        sorted: null,
-      });
-      await thread.post(say(line, locale));
+      await notTaken(env, thread, { platform, messageId, locale, error });
     };
     let into: ReturnType<typeof channelConversation>;
     try {

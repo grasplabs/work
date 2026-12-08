@@ -9,7 +9,6 @@ import { draftTools } from "./drafts.ts";
 import { fileTools } from "./files.ts";
 import { graphBase, graphErrors, graphHost } from "./graph.ts";
 import { libraryItems } from "./library-items.ts";
-import { librarySync } from "./library-sync.ts";
 import { listTools } from "./lists.ts";
 import { mailReplyTools } from "./mail-replies.ts";
 import { mailSortingTools } from "./mail-sorting.ts";
@@ -41,12 +40,12 @@ import { workbookTools } from "./workbook.ts";
  * (calendar-sync.ts), on `Calendars.ReadWrite`, which covers calendarView
  * delta (`Calendars.Read`). The same OneDrive as the Brain's items
  * (onedrive-items.ts), carried by `me.drive.items.content.download` on
- * `Files.Read`, until GRA-2311 deletes the native sync. On a shared connection it syncs the SharePoint
- * document libraries an admin picked (library-sync.ts), on
+ * `Files.Read`, until the cutover deletes the native sync. On a shared
+ * connection it reads the SharePoint document libraries an admin picked
+ * as the Brain's items (library-items.ts), carried by
+ * `drives.items.content.download`, on
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
- * `Files.ReadWrite.All` for a library's drive, delta and content; the
- * same libraries as the Brain's items (library-items.ts), carried by
- * `drives.items.content.download`, until GRA-2311 deletes the first.
+ * `Files.ReadWrite.All` for a library's drive, delta and content.
  */
 export default withNativeSyncs(
   defineConnector({
@@ -86,11 +85,10 @@ export default withNativeSyncs(
       // The person's own OneDrive on the declared sync, beside its native
       // sync of the same name until GRA-2311's cutover (onedrive-items.ts).
       drive: onedriveItems,
-      // The picked SharePoint libraries as the Brain's items, beside
-      // library-sync.ts until GRA-2311 deletes that and renames this
-      // `libraries` (library-items.ts).
-      "libraries-declared": libraryItems,
+      // The picked SharePoint libraries as the Brain's items, under the
+      // name the admins' picks are kept by (library-items.ts).
+      libraries: libraryItems,
     },
   }),
-  [onedriveSync, mailSync, calendarSync, librarySync]
+  [onedriveSync, mailSync, calendarSync]
 );

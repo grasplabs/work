@@ -5,6 +5,7 @@ import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 
 import { memberOf } from "../connections.ts";
 import { ownChat, waitingAppCalls } from "../held-app-calls.ts";
@@ -45,13 +46,13 @@ export const viewOf = (
   locale: ChannelLocale
 ): HeldWriteView => {
   const { description, input: exact } = held;
-  const ends =
-    held.endsAt === undefined ? {} : { endsAt: Date.parse(held.endsAt) };
+  const where =
+    held.connectionName === null ? {} : { where: held.connectionName };
   if (description?.complete === true) {
     return {
       id: held.id,
       inputHash: held.inputHash,
-      ...ends,
+      ...where,
       title: description.title,
       values: description.fields.map(({ label, value }) => ({
         label,
@@ -76,7 +77,7 @@ export const viewOf = (
   return {
     id: held.id,
     inputHash: held.inputHash,
-    ...ends,
+    ...where,
     title:
       held.visits === undefined
         ? (description?.title ?? held.action)
@@ -102,7 +103,7 @@ export const appViewOf = (
   id: call.id,
   inputHash: call.requestHash,
   chatId,
-  endsAt: Date.parse(call.expiresAt),
+  ...(call.appName === null ? {} : { where: call.appName }),
   title: say("heldAppWrite", locale, {
     function: call.function,
     app: call.appName ?? call.appId,
@@ -149,7 +150,10 @@ export const heldAppCallsIn = async (
  * without one; a hold on two cards is decided once, by its id and hash,
  * and the card pressed after says it changed. None for someone no longer a
  * member, whose writes connect drops, and whose App writes could no longer
- * run.
+ * run. A connection's write is checked against what its turn read first
+ * (`ConversationObject.heldChecked`): left out once declined, and refused
+ * while that can't be checked. One a card of the turn showed already
+ * (`shown`) is listed as connect holds it, unchecked.
  */
 export const turnHeldWrites = async (
   env: Env,
@@ -164,7 +168,8 @@ export const turnHeldWrites = async (
     platform: ChatChannel;
     locale: ChannelLocale;
   },
-  since: number
+  since: number,
+  shown: readonly string[]
 ): Promise<HeldWriteView[]> => {
   const member = await memberOf(env, userId);
   if (member === null) {
@@ -174,17 +179,39 @@ export const turnHeldWrites = async (
     member.person,
     "chat_app"
   );
-  const writes = waiting
-    .filter(
-      ({ context, requestedAt }) =>
-        context.type === "chat" &&
-        sameChat(context, chat) &&
-        Date.parse(requestedAt) >= since
-    )
-    .map((held) => ({
-      at: Date.parse(held.requestedAt),
-      view: viewOf(held, locale),
-    }));
+  const own = ownChat(env, userId, chat.chatId, platform);
+  const checked = await Promise.all(
+    waiting
+      .filter(
+        ({ context, requestedAt }) =>
+          context.type === "chat" &&
+          sameChat(context, chat) &&
+          Date.parse(requestedAt) >= since
+      )
+      .map(async (held) => {
+        // Shown only once its turn waits on it: left out while its turn
+        // still runs, as the turn's park delivers again, and once the chat
+        // declined it; while that can't be checked, the cards wait for the
+        // delivery's next try, as when connect can't list it.
+        try {
+          if (!shown.includes(held.id)) {
+            await own.heldChecked(userId, held.id);
+          }
+        } catch (error) {
+          if (
+            permissionErrors.codeOf(error) !== "permission.denied" &&
+            agentErrors.codeOf(error) !== "agent.busy"
+          ) {
+            throw error;
+          }
+          return [];
+        }
+        return [
+          { at: Date.parse(held.requestedAt), view: viewOf(held, locale) },
+        ];
+      })
+  );
+  const writes = checked.flat();
   let calls: HeldAppCall[] = [];
   try {
     calls = await heldAppCallsIn(env, userId, chat.chatId, platform);
@@ -222,6 +249,7 @@ export const inertView = (
   return {
     ...view,
     title: inert(view.title),
+    ...(view.where === undefined ? {} : { where: inert(view.where) }),
     values: view.values.map(({ label, value }) => ({
       label: inert(label),
       value: inert(value),

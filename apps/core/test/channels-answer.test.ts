@@ -8,7 +8,7 @@ import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
 import { DeliveryMarks } from "../src/delivery-marks.ts";
-import { keptAnswersOf, pausedReply, readApiStep, says } from "./agent-chat.ts";
+import { codeStep, keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -246,7 +246,10 @@ describe("a turn that can't answer", setUpTime, () => {
   it("ends in Stephen's line, never the words it said before it failed", async () => {
     const { teams } = await member(
       idp,
-      { ...readApiStep("chat"), text: "Let me look that up for you." },
+      {
+        ...codeStep("return (await tools.chatInfo()).now;"),
+        text: "Let me look that up for you.",
+      },
       { status: 500, errorType: "api_error" }
     );
 
@@ -705,7 +708,10 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     const second = `Second answer ${unique()}.`;
     const person = await member(
       idp,
-      { ...readApiStep("chat"), text: "Let me look that up for you." },
+      {
+        ...codeStep("return (await tools.chatInfo()).now;"),
+        text: "Let me look that up for you.",
+      },
       { status: 500, errorType: "api_error" },
       says(second)
     );

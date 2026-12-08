@@ -20,9 +20,9 @@
 //   </Dialog>
 //
 // The page behind is inert and does not scroll while it is open, Tab stays inside, Escape and a
-// press on the shade close it, and focus goes back to what opened it: UI SDK's Dialog, and
-// hooks/use-return-focus for one opened by `open` with no trigger. An agent opens it by its
-// trigger's name and presses its buttons by theirs.
+// press on the shade close it, and focus goes back to what opened it: UI SDK's Dialog, for one
+// opened by `open` with no trigger too. An agent opens it by its trigger's name and presses its
+// buttons by theirs.
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
@@ -42,7 +42,6 @@ import type {
 import { mergeProps } from "@ui-sdk/react/primitive";
 import type { ComponentProps, ReactNode } from "react";
 
-import { useReturnFocus } from "../hooks/use-return-focus";
 import { useI18n } from "../lib/i18n";
 import { Icon, XIcon } from "../lib/icons";
 import {
@@ -88,8 +87,11 @@ export interface DialogProps extends Omit<
   /** The trigger and the content. */
   children: ReactNode;
   /**
-   * Open now. Pass it with `onOpenChange` to open and close the dialog yourself. It may be mounted
-   * only while open: focus still goes back to what opened it.
+   * Open now. Pass it with `onOpenChange` to open and close the dialog yourself, and keep the
+   * content drawn under it, so focus goes back to what opened it, or to its neighbour when the
+   * answer takes that away. Content drawn only while open falls to the page when the answer
+   * replaces the opener's container (an emptied list's empty state): name the place with
+   * `finalFocus` on DialogContent there.
    */
   open?: boolean;
   /**
@@ -114,11 +116,9 @@ export interface DialogProps extends Omit<
 }
 
 /** The root: holds the trigger and the content, and renders nothing of its own. */
-export const Dialog = ({ children, ...rest }: DialogProps) => {
-  // Opened by `open` with no trigger: focus goes back to what had it (hooks/use-return-focus).
-  useReturnFocus(rest.open);
-  return <DialogPrimitive {...rest}>{children}</DialogPrimitive>;
-};
+export const Dialog = ({ children, ...rest }: DialogProps) => (
+  <DialogPrimitive {...rest}>{children}</DialogPrimitive>
+);
 
 /** What a plain wrapper part takes: `asChild`, its children and a layout. */
 interface WrapperProps {

@@ -90,14 +90,12 @@ const chatUsing = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => {
-        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+      `const tried = async (action, input) => { try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           invoice: await tried("mail.search", { query: "invoice" }),
           salary: await tried("mail.search", { query: "salary" }),
           send: await tried("mail.send", { to: "ben@acme.test", subject: "Status" }),
-        };
-      };`
+        };`
     ),
     says("Done.")
   );

@@ -24,6 +24,7 @@ import {
   withSecrets,
   until,
 } from "./page-client.ts";
+import { enteredFrame, frameWatch } from "./page-frames.ts";
 import {
   appLookup,
   awayAfterTheChange,
@@ -63,11 +64,9 @@ mockSessionIdp();
 describe("live queries when access is revoked", { timeout: 180_000 }, () => {
   it("refuses as a failure to try again, not a lost role, when the role can't be read for a moment", async () => {
     const opened = await openedApp();
-    const { lease, member } = await memberOf(opened);
+    const { frame, member } = await memberOf(opened);
     const flaky = flakyDb(sharedWithQueries);
-    const { core } = await openRpc(member.session, { coreEnv: flaky.env });
-    const tab = core.authenticate().pages;
-    const follower = await followedList(opened, tab, lease);
+    const follower = await followedList(opened, frame, flaky.env);
 
     flaky.fail();
     await appHost(env, opened.app).accessRevoked([member.userId]);
@@ -81,24 +80,25 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
   it("reads one App's query once, though another App's access is looked at again while it is read", async () => {
     const opened = await openedApp();
     const other = await openedApp();
-    const { lease, member } = await memberOf(opened);
+    const { frame, member } = await memberOf(opened);
     await other.builder.api.apps.members.add(other.app, {
       type: "person",
       id: member.userId,
       role: "user",
     });
-    const { lease: otherLease } = await member.api.pages.open(other.app);
-    await followedList(other, member.api.pages, otherLease);
+    const otherFrame = await enteredFrame(
+      await member.api.pages.open(other.app)
+    );
+    await followedList(other, otherFrame);
     const pageSize = 7;
     const reads = await holdPageReads(opened, pageSize);
     try {
       const follower = pageFollower();
-      await member.api.pages
-        .frame(opened.app, lease)
-        .watchQuery(
-          requestOf(apiOf(opened.release).list, { pagination: { pageSize } }),
-          follower.callback
-        );
+      await frameWatch(
+        frame,
+        requestOf(apiOf(opened.release).list, { pagination: { pageSize } }),
+        follower.callback
+      );
       await eventually(() => {
         expect(reads.count()).toBe(1);
       });
@@ -128,9 +128,9 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const opened = await openedApp();
     const admin = await personApi("admin");
     const demoted = await personApi("admin");
-    const { lease } = await demoted.api.pages.open(opened.app);
-    const { core } = await openRpc(demoted.session);
-    const tab = core.authenticate().pages;
+    const demotedFrame = await enteredFrame(
+      await demoted.api.pages.open(opened.app)
+    );
     // The pause before core opens the socket again (upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
@@ -143,12 +143,11 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const undo = await lettingGoEarly(opened);
     try {
       const follower = pageFollower();
-      await tab
-        .frame(opened.app, lease)
-        .watchQuery(
-          requestOf(apiOf(opened.release).list, { pagination: {} }),
-          follower.callback
-        );
+      await frameWatch(
+        demotedFrame,
+        requestOf(apiOf(opened.release).list, { pagination: {} }),
+        follower.callback
+      );
       await scheduler.wait(500);
       const beforeDemotion = follower.received.length;
       // While the socket is down: no host tells the connection of this.
@@ -173,22 +172,16 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
   it("lets go of an App's queries once its host stays away past the wait, while another App on the same connection keeps updating", async () => {
     const opened = await openedApp();
     const other = await openedApp();
-    const { them, lease, member, client } = await memberOf(opened);
+    const { them, frame, member, client } = await memberOf(opened);
     await other.builder.api.apps.members.add(other.app, {
       ...them,
       role: "user",
     });
-    const { lease: otherLease } = await member.api.pages.open(other.app);
-    // The member's own client of the other App: each sees their own notes.
-    const { client: otherClient } = clientFor(
-      {
-        ...other,
-        lease: otherLease,
-        cookie: member.session,
-        userId: member.userId,
-      },
-      member.api.pages
+    const otherFrame = await enteredFrame(
+      await member.api.pages.open(other.app)
     );
+    // The member's own client of the other App: each sees their own notes.
+    const { client: otherClient } = clientFor(otherFrame);
     // As many queries of the App that will be away as the connection reads
     // at once: were their waits to hold a read each, nothing else would
     // be read.
@@ -199,7 +192,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const elsewhere = pageFollower();
     await Promise.all(
       away.map(async (follower, index) => {
-        await member.api.pages.frame(opened.app, lease).watchQuery(
+        await frameWatch(
+          frame,
           requestOf(apiOf(opened.release).list, {
             pagination: { pageSize: index + 1 },
           }),
@@ -207,12 +201,11 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
         );
       })
     );
-    await member.api.pages
-      .frame(other.app, otherLease)
-      .watchQuery(
-        requestOf(apiOf(other.release).list, { pagination: {} }),
-        elsewhere.callback
-      );
+    await frameWatch(
+      otherFrame,
+      requestOf(apiOf(other.release).list, { pagination: {} }),
+      elsewhere.callback
+    );
     await vi.waitFor(() => {
       expect(
         [...away, elsewhere].every(({ received }) => received.length === 1)
@@ -264,8 +257,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       reopenJitter.draw = draw;
     });
     const opened = await openedApp();
-    const { lease, member } = await memberOf(opened);
-    const follower = await followedList(opened, member.api.pages, lease);
+    const { frame, member } = await memberOf(opened);
+    const follower = await followedList(opened, frame);
     const host = appHost(env, opened.app);
     /** Another socket of the member's to the host, as another tab's. */
     const fill = async (): Promise<void> => {
@@ -307,8 +300,10 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const opened = await openedApp();
     const admin = await personApi("admin");
     const demoted = await personApi("admin");
-    const { lease } = await demoted.api.pages.open(opened.app);
-    const follower = await followedList(opened, demoted.api.pages, lease);
+    const demotedFrame = await enteredFrame(
+      await demoted.api.pages.open(opened.app)
+    );
+    const follower = await followedList(opened, demotedFrame);
     const host = await hostAway(opened, true);
     try {
       await admin.api.members.setRole(demoted.userId, "user");
@@ -322,11 +317,9 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
 
   it("refuses as a failure to try again, not a lost role, when the App can't be looked up for a moment", async () => {
     const opened = await openedApp();
-    const { lease, member } = await memberOf(opened);
+    const { frame, member } = await memberOf(opened);
     const flaky = flakyDb(appLookup);
-    const { core } = await openRpc(member.session, { coreEnv: flaky.env });
-    const tab = core.authenticate().pages;
-    const follower = await followedList(opened, tab, lease);
+    const follower = await followedList(opened, frame, flaky.env);
 
     flaky.fail();
     await appHost(env, opened.app).accessRevoked([member.userId]);
@@ -339,8 +332,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
 
   it("tells an App's host later, from the clock, when it can't be reached when access drops", async () => {
     const opened = await openedApp();
-    const { them, lease, member } = await memberOf(opened);
-    const follower = await followedList(opened, member.api.pages, lease);
+    const { them, frame } = await memberOf(opened);
+    const follower = await followedList(opened, frame);
     // The builder's own connection, whose word to the App's host that
     // access dropped never arrives.
     const { core } = await openRpc(opened.cookie, {
@@ -385,8 +378,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
 
   it("clears the page from the clock when the database goes away right after an unsharing commits", async () => {
     const opened = await openedApp();
-    const { them, lease, member } = await memberOf(opened);
-    const follower = await followedList(opened, member.api.pages, lease);
+    const { them, frame } = await memberOf(opened);
+    const follower = await followedList(opened, frame);
     // The builder's own connection: nothing after the unsharing's batch
     // reaches the database, and the App's host can't be told.
     const { core } = await openRpc(opened.cookie, {
@@ -417,8 +410,10 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       id: team,
       role: "user",
     });
-    const { lease } = await member.api.pages.open(opened.app);
-    const follower = await followedList(opened, member.api.pages, lease);
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
+    const follower = await followedList(opened, memberFrame);
     // The admin's own connection: nothing after the removal's batch, which
     // takes their teams away too, reaches the database, and the App's host
     // can't be told.
@@ -431,15 +426,17 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       },
     });
 
+    const pushes = follower.received.length;
     await outcome(core.authenticate().members.remove(member.userId));
     await scheduler.wait(1500);
     const before = follower.state.released;
     await runMinuteTasks();
 
     expect(before).toBeFalsy();
-    await expect(whenLetGo(follower)).resolves.toStrictEqual({
+    await expect(whenSignedOut(follower, pushes)).resolves.toStrictEqual({
       last: "auth.unauthenticated",
       released: true,
+      dataAfter: 0,
     });
   });
 
@@ -447,8 +444,10 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const opened = await openedApp();
     const admin = await personApi("admin");
     const removed = await personApi("admin");
-    const { lease } = await removed.api.pages.open(opened.app);
-    const follower = await followedList(opened, removed.api.pages, lease);
+    const removedFrame = await enteredFrame(
+      await removed.api.pages.open(opened.app)
+    );
+    const follower = await followedList(opened, removedFrame);
     // A user as the removal reads them first; an admin again by its batch.
     await env.DB.prepare("update members set role = 'user' where user_id = ?")
       .bind(removed.userId)
@@ -460,9 +459,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const before = follower.received.length;
     await core.authenticate().members.remove(removed.userId);
 
-    await expect(
-      whenSignedOut(follower, removed.closed, before)
-    ).resolves.toStrictEqual({
+    await expect(whenSignedOut(follower, before)).resolves.toStrictEqual({
       last: "auth.unauthenticated",
       released: true,
       dataAfter: 0,
@@ -475,8 +472,10 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const demoted = await personApi("admin");
     // Before it in ID order: it is on the third page.
     await manyApps(admin.userId, 450, [demoted.userId], "!");
-    const { lease } = await demoted.api.pages.open(opened.app);
-    const follower = await followedList(opened, demoted.api.pages, lease);
+    const demotedFrame = await enteredFrame(
+      await demoted.api.pages.open(opened.app)
+    );
+    const follower = await followedList(opened, demotedFrame);
     // The admin's own connection, whose word reaches only the opened App's
     // host and takes no time for the others: what is told at once is
     // what the change's own budget expands, however fast hosts wake.
@@ -498,8 +497,10 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const opened = await openedApp();
     const admin = await personApi("admin");
     const removed = await personApi("admin");
-    const { lease } = await removed.api.pages.open(opened.app);
-    const follower = await followedList(opened, removed.api.pages, lease);
+    const removedFrame = await enteredFrame(
+      await removed.api.pages.open(opened.app)
+    );
+    const follower = await followedList(opened, removedFrame);
     const { core } = await openRpc(admin.session, {
       coreEnv: {
         ...env,
@@ -509,6 +510,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       },
     });
 
+    const pushes = follower.received.length;
     await outcome(core.authenticate().members.remove(removed.userId));
     await scheduler.wait(1500);
     const before = follower.state.released;
@@ -521,9 +523,10 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     });
 
     expect(before).toBeFalsy();
-    await expect(whenLetGo(follower)).resolves.toStrictEqual({
+    await expect(whenSignedOut(follower, pushes)).resolves.toStrictEqual({
       last: "auth.unauthenticated",
       released: true,
+      dataAfter: 0,
     });
   });
 
@@ -537,7 +540,9 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       opened.release,
       "notes.secrets"
     );
-    await clientFor(opened).client.mutation(tell, { text: "Builders only" });
+    await clientFor(opened.frame).client.mutation(tell, {
+      text: "Builders only",
+    });
     const admin = await personApi("admin");
     const member = await personApi("builder");
     await opened.builder.api.apps.members.add(opened.app, {
@@ -545,11 +550,11 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       id: member.userId,
       role: "builder",
     });
-    const { lease } = await member.api.pages.open(opened.app);
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
     const follower = pageFollower();
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(secrets, {}), follower.callback);
+    await frameWatch(memberFrame, requestOf(secrets, {}), follower.callback);
     const showsSecret = () =>
       JSON.stringify(follower.received.at(-1)?.result).includes(
         "Builders only"
@@ -619,18 +624,20 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       opened.release,
       "notes.secrets"
     );
-    await clientFor(opened).client.mutation(tell, { text: "Builders only" });
+    await clientFor(opened.frame).client.mutation(tell, {
+      text: "Builders only",
+    });
     const member = await personApi("builder");
     const them = { type: "person", id: member.userId } as const;
     await opened.builder.api.apps.members.add(opened.app, {
       ...them,
       role: "builder",
     });
-    const { lease } = await member.api.pages.open(opened.app);
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
     const follower = pageFollower();
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(secrets, {}), follower.callback);
+    await frameWatch(memberFrame, requestOf(secrets, {}), follower.callback);
     const showsSecret = () =>
       JSON.stringify(follower.received.at(-1)?.result).includes(
         "Builders only"
@@ -659,18 +666,19 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       opened.release,
       "notes.secrets"
     );
-    await clientFor(opened).client.mutation(tell, { text: "Builders only" });
+    await clientFor(opened.frame).client.mutation(tell, {
+      text: "Builders only",
+    });
     const member = await personApi("builder");
     const them = { type: "person", id: member.userId } as const;
     await opened.builder.api.apps.members.add(opened.app, {
       ...them,
       role: "builder",
     });
-    const { lease } = await member.api.pages.open(opened.app);
-    const { client } = clientFor(
-      { ...opened, lease, cookie: member.session, userId: member.userId },
-      member.api.pages
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
     );
+    const { client } = clientFor(memberFrame);
     const kept = reading(client, secrets, {});
     await eventually(() => {
       expect(JSON.stringify(kept.now().value)).toContain("Builders only");
@@ -712,18 +720,19 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       opened.release,
       "notes.secrets"
     );
-    await clientFor(opened).client.mutation(tell, { text: "Builders only" });
+    await clientFor(opened.frame).client.mutation(tell, {
+      text: "Builders only",
+    });
     const member = await personApi("builder");
     const them = { type: "person", id: member.userId } as const;
     await opened.builder.api.apps.members.add(opened.app, {
       ...them,
       role: "builder",
     });
-    const { lease } = await member.api.pages.open(opened.app);
-    const { client } = clientFor(
-      { ...opened, lease, cookie: member.session, userId: member.userId },
-      member.api.pages
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
     );
+    const { client } = clientFor(memberFrame);
     const followed = reading(client, secrets, {});
     // Read once, then no longer shown: the client keeps it for a while.
     const kept = reading(client, apiOf(opened.release).list, {

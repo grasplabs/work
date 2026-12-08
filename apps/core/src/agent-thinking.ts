@@ -119,6 +119,8 @@ export const showThinking = (readBrain: () => Promise<ThinkingBrain>) => {
   let brain: Promise<ThinkingBrain> | undefined;
   return defineTool({
     name: showThinkingName,
+    // The model's own: a script never calls it.
+    callers: ["model"],
     outputLimits: resultLimits,
     description: [
       "Shows your thinking in the company brain while you answer, a step at a time, for one of two questions:",

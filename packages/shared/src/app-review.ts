@@ -1,9 +1,9 @@
 import type { AppDataPage, AppDataTable } from "./app-data.ts";
 import type { FileDiff, ReviewChange, TableRowRules } from "./apps.ts";
-import type { PreviewAt, PreviewBundle } from "./chat.ts";
+import type { PreviewBundle } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
 import type { AppId } from "./ids.ts";
-import type { PageFrameOpen, PageProblem, PreviewStart } from "./pages.ts";
+import type { PageFrameOpen, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 
 // What is App-only about an App's draft (core's app-preview-rpc.ts and
@@ -105,7 +105,7 @@ export interface TestDataEmptied {
   tables: string[];
 }
 
-/** An App's published version's own build, read-only and with no lease, for its card picture. */
+/** An App's published version's own build, read-only and calling nothing, for its card picture. */
 export interface PreviewCapture {
   app: AppId;
   version: number;
@@ -120,12 +120,14 @@ export interface PreviewCapture {
  */
 export interface AppPreviewApi {
   /**
-   * The draft's pages, built, to preview: its frame's calls and live
-   * queries carry the bundle's lease on the path every page calls on
-   * (`PreviewBundle.lease`). A draft that changes nothing previews the
-   * App's latest version, at the draft's revision, so its next write
-   * comes into the frame; one whose changes leave no page that builds
-   * opens on that version too (`PreviewBundle.fallback`). With
+   * The draft's pages, built, to preview: its frame's calls, live
+   * queries and problems go to the draft's own address, where they run on
+   * the draft as it is then, as the builder, on the preview's test data,
+   * shared by everyone who builds the App, with no resources. A draft
+   * that changes nothing previews the App's latest version, at the
+   * draft's revision, so its next write comes into the frame; one whose
+   * changes leave no page that builds opens on that version too
+   * (`PreviewBundle.fallback`). With
    * `checkpoint`, of that checkpoint of the draft, read-only: at
    * `readOnlyRevision`, so its calls are all refused; with `version` (and
    * no checkpoint), of that published version, read-only the same way.
@@ -135,18 +137,6 @@ export interface AppPreviewApi {
     checkpoint?: number,
     version?: number
   ) => Promise<PreviewBundle>;
-  /**
-   * Keeps `problem`, one the preview of the draft at `at` ran into at the
-   * route `path`, for the next check of the draft by any builder's
-   * agent. A report of a revision the draft moved past, or of a
-   * version of the App, is dropped.
-   */
-  report: (
-    app: string,
-    at: PreviewAt,
-    path: string,
-    problem: PageProblem
-  ) => Promise<void>;
   /**
    * The build for the App's card picture, counted as one of the version's
    * three tries: only for an editor, while the current version is

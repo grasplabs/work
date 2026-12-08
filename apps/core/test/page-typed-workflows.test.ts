@@ -39,10 +39,10 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
 // page-workflows.ts; the threat model is on GRA-626): its starts and
-// controls as calls of the workflow reference's mutations, relayed over
-// the page's connection to core, and its run and whether it may start one as the
+// controls as calls of the workflow reference's mutations, sent over
+// the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the
-// frame's own capability (`pages.frame`), each answer and push checked by
+// frame's own socket to its App, each answer and push checked by
 // the descriptors the SDK generates.
 
 mockIdpWith(idp);
@@ -56,8 +56,8 @@ describe(
     it("starts a run once per key, follows it to its end with its result, and tells the person they may start one", async () => {
       const fixture = await boundApp();
       const { builder, app, reference } = fixture;
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const stopBinding = channel.followBinding(() => {
         // Read below.
       });
@@ -68,8 +68,8 @@ describe(
       // The same start sent twice under one key, as a lost answer's resend:
       // one run.
       const start = startCommand(reference, { who: "Ada" });
-      const first = outcomeOf(await called(builder, app, lease, start));
-      const again = outcomeOf(await called(builder, app, lease, start));
+      const first = outcomeOf(await called(frame, start));
+      const again = outcomeOf(await called(frame, start));
       const handle = z
         .object({
           runId: z.string(),
@@ -116,8 +116,8 @@ describe(
 
     it("publishes what a run waits on with its status: its task's sleep while it runs, nothing once it has ended", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -200,8 +200,8 @@ describe(
         sharing: { admin, builder, workflow },
         declares: approvalDeclared,
       });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -280,8 +280,8 @@ describe(
         sharing: { admin, builder, workflow },
         declares: approvalDeclared,
       });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -322,8 +322,8 @@ describe(
       const { builder, app, reference } = await boundApp({
         definition: twoSleepsOf,
       });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const shown: { revision: number; keys: string[] }[] = [];
       const stopRun = channel.followRun(handle.runId, () => {
@@ -353,8 +353,8 @@ describe(
 
     it("cancels a run with a receipt answered again under its key", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -365,8 +365,8 @@ describe(
       const running = channel.peekRun(handle.runId).value?.control;
       // The cancel, then sent again under its key, as its resend.
       const cancel = controlCommand(reference, "cancel", handle.runId, keyOf());
-      const receipt = outcomeOf(await called(builder, app, lease, cancel));
-      const resent = outcomeOf(await called(builder, app, lease, cancel));
+      const receipt = outcomeOf(await called(frame, cancel));
+      const resent = outcomeOf(await called(frame, cancel));
       await vi.waitFor(() => {
         expect(channel.peekRun(handle.runId).value?.status).toBe("cancelled");
       }, settles);
@@ -398,8 +398,8 @@ describe(
 
     it("pauses and resumes a run, each receipt answered again under its key and audited under the App's page for the person", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -415,23 +415,19 @@ describe(
       let resumed: unknown;
       let resumedAgain: unknown;
       const events = await auditedDuring(async () => {
-        await called(builder, app, lease, pauseCommand);
+        await called(frame, pauseCommand);
         await vi.waitFor(() => {
           expect(channel.peekRun(handle.runId).value?.status).toBe("paused");
         }, settles);
         paused = channel.peekRun(handle.runId);
         // Sent again under its key, as a lost answer's resend: the same.
-        pauseAgain = outcomeOf(await called(builder, app, lease, pauseCommand));
-        resumed = outcomeOf(
-          await called(builder, app, lease, commandOf("resume"))
-        );
+        pauseAgain = outcomeOf(await called(frame, pauseCommand));
+        resumed = outcomeOf(await called(frame, commandOf("resume")));
         await vi.waitFor(() => {
           expect(channel.peekRun(handle.runId).value?.status).toBe("running");
         }, settles);
         // A resume of a run already running: applied as it is written.
-        resumedAgain = outcomeOf(
-          await called(builder, app, lease, commandOf("resume"))
-        );
+        resumedAgain = outcomeOf(await called(frame, commandOf("resume")));
       });
       const running = channel.peekRun(handle.runId);
       stopRun();
@@ -513,8 +509,8 @@ describe(
 
     it("keeps a stalled pause applying until a snapshot settles it, refuses a resume meanwhile, and lets a cancel supersede it", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -525,9 +521,7 @@ describe(
       const asked = async (command: "pause" | "resume" | "cancel") =>
         outcomeOf(
           await called(
-            builder,
-            app,
-            lease,
+            frame,
             controlCommand(reference, command, handle.runId, keyOf())
           )
         );
@@ -615,8 +609,8 @@ describe(
 
     it("joins a pause still applying when asked again under another key, applying the one receipt", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -627,9 +621,7 @@ describe(
       const asked = async (command: "pause" | "resume" | "cancel") =>
         outcomeOf(
           await called(
-            builder,
-            app,
-            lease,
+            frame,
             controlCommand(reference, command, handle.runId, keyOf())
           )
         );
@@ -679,8 +671,8 @@ describe(
 
     it("answers a retry of a pause that joined another that pause's receipt, never undoing a resume admitted since", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -694,9 +686,7 @@ describe(
       const asked = async (command: "pause" | "resume", key: string) =>
         outcomeOf(
           await called(
-            builder,
-            app,
-            lease,
+            frame,
             controlCommand(reference, command, handle.runId, key)
           )
         );
@@ -757,8 +747,8 @@ describe(
 
     it("supersedes a stalled pause a newer control overtook, never sending it", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -807,8 +797,8 @@ describe(
 
     it("lets a cancel that lost its write to a pause admitted at once win all the same", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -894,8 +884,8 @@ describe(
 
     it("never applies a resume at once over a pause that reached the engine while the resume was being decided", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -1001,8 +991,8 @@ describe(
 
     it("writes one receipt and one audit event for two overlapping requests under one key of a pause the run is already past", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -1072,8 +1062,8 @@ describe(
 
     it("applies a stalled pause at the next repair, the run's snapshot moving on from applying to paused", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
@@ -1125,8 +1115,8 @@ describe(
 
     it("refuses a cancel of a run that completed", async () => {
       const { builder, app, reference } = await boundApp();
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stopRun = channel.followRun(handle.runId, () => {
         // Read below.
