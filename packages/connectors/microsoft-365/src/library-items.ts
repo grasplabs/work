@@ -33,15 +33,11 @@ import { drive, nextOf, positionOf } from "./graph.ts";
 // library (`/drives/{drive}`, which connect's egress binds to it). It
 // reads nothing under `/me`.
 //
-// It replaces library-sync.ts, and keeps what that sync says of each
-// item exactly (its ID, the eTag as its version, its title, when it
-// changed, who changed it, no readers), so the cutover neither adds the
-// Brain's items again nor leaves old ones behind. Until that cutover
-// (GRA-2311, which deletes library-sync.ts) it is named
-// `libraries-declared`, as no declared sync that lists places may share a
-// native sync's name; GRA-2311 renames it to `libraries`, the name the
-// admins' picks are kept by. The listing of places below is a copy of
-// library-sync.ts's, whose deletion in GRA-2311 leaves this one alone.
+// It replaced the native sync of the same libraries (GRA-2311), and says
+// what that sync said of each item exactly (its ID, the eTag as its
+// version, its title, when it changed, who changed it, no readers), so
+// the Brain kept every item it held under the same key. It is named
+// `libraries`, the name the admins' picks are kept by.
 //
 // What a place is: a drive whose `driveType` is `documentLibrary`, which
 // Graph gives SharePoint's document libraries alone ("OneDrive personal
@@ -314,8 +310,8 @@ const keyOf = ({ id, eTag }: Entry): string => `${id} ${eTag ?? ""}`;
  * another drive's. An entry naming no drive is the library's own: it comes
  * from the library's own delta feed, Graph's itemReference says `driveId`
  * is "only returned if the item is located in a drive", and the delta page
- * says nothing of it being left out; library-sync.ts reads it so, and a
- * reading that dropped such entries would erase items the cutover keeps.
+ * says nothing of it being left out; the native sync it replaced read it
+ * so, and a reading that dropped such entries would erase items it kept.
  * Content, which could hand over another drive's bytes, fails closed on
  * it instead (`contentOf`).
  */
@@ -500,7 +496,7 @@ export const libraryContent = async (
     requests: requestsPerRead,
   });
 
-/** A place the engine takes, as library-sync.ts's choices were (`syncPlaceSchema`). */
+/** A place the engine takes (`syncPlaceSchema`). */
 const placePattern = /^[^/\\?#%;:\p{Cc}]+$/u;
 
 const isPlace = (id: string): boolean => {

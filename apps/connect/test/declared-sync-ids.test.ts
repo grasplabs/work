@@ -293,6 +293,7 @@ const brainSync = async (id: string): Promise<void> => {
   await exports.default.syncBrainSources({
     connections: [id],
     syncs: declaredSyncTypes(),
+    dropped: [],
   });
 };
 

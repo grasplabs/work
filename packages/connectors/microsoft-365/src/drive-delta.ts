@@ -21,8 +21,8 @@ export const requestsPerRead = 50;
 
 /**
  * The largest file whose content is read: what a tool reads
- * (`maxReadBytes`), as library-sync.ts read, so no file has content after
- * the cutover that it hadn't before.
+ * (`maxReadBytes`), as the native sync of libraries it replaced read,
+ * so no file has content that it hadn't before.
  */
 const maxFileBytes = 4 * 1024 * 1024;
 
