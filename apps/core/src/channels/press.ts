@@ -459,7 +459,13 @@ export const endedCard = (
     state: ends[at]?.state ?? write.state,
   }));
   const first = ends.find((end) => end?.state !== "done");
-  return { ...shows, writes, outcome: first?.line ?? "allDone" };
+  // Its writes and how they ended alone: nothing of what it asked before.
+  return {
+    locale: shows.locale,
+    platform: shows.platform,
+    writes,
+    outcome: first?.line ?? "allDone",
+  };
 };
 
 /**

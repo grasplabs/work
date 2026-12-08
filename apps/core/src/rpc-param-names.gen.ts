@@ -172,6 +172,7 @@ export const rpcParamNames: ParamNames = {
     "send": ["chatId","question"],
     "sendNow": ["chatId"],
     "summary": ["chatId"],
+    "takeHandedBack": ["chatId"],
     "unarchive": ["chatId"],
     "watch": ["chatId","after","onUpdate"],
     "watchList": ["onUpdate"],

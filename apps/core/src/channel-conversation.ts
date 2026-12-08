@@ -732,8 +732,9 @@ export class ChannelConversation extends ConversationObject {
         );
         const waits = this.conversation.write.get();
         if (waits !== undefined && writes.includes(waits.id)) {
+          // Not its person's Stop: what it drops is said gone (`dropped`).
           // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
-          await this.conversation.abort(waits.turnId);
+          await this.conversation.abort(waits.turnId, false);
           return;
         }
       }
@@ -1014,9 +1015,14 @@ export class ChannelConversation extends ConversationObject {
     const seen = this.conversation.marks.of(postsDestination);
     const where = await this.#place();
     const unposted = await this.#unposted();
+    // What a stop dropped is said no more after the turn's delivery is
+    // given up: never after a later answer. A stop below says its own.
+    this.#write(() => {
+      this.ctx.storage.kv.delete(droppedLineKey);
+    });
     const held = this.conversation.write.get();
     if (held !== undefined && !this.#heldShown(held.turnId).includes(held.id)) {
-      await this.conversation.abort(held.turnId);
+      await this.conversation.abort(held.turnId, false);
     } else if (this.#posted().part !== undefined || unposted.said) {
       await this.#failedLine(unposted.locale);
     }

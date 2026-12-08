@@ -21,6 +21,7 @@ import {
   queueIn,
   says,
   transcript,
+  transcriptIn,
 } from "./agent-chat.ts";
 import { withMembershipReads } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
@@ -84,10 +85,10 @@ const follow = async (person: Person, chatId: string) => {
         .flatMap((message) => (message.role === "user" ? [message.key] : [])),
     }),
     running: () => last()?.running ?? false,
-    /** How its last turn ended short, and what a stop handed back. */
+    /** How its last turn ended short, and whether the chat keeps what a stop handed back. */
     ended: () => ({
       stopped: last()?.stopped ?? null,
-      handedBack: last()?.handedBack?.dropped ?? [],
+      handedBack: last()?.handedBack === true,
     }),
     /** The answer being written, as far as it got. */
     writing: () => partial?.text,
@@ -389,7 +390,7 @@ describe("a question sent while the agent answers", slow, () => {
     });
   });
 
-  it("is dropped unanswered when the person stops the answer", async () => {
+  it("comes back to the person's own Stop of the answer being asked for, and nowhere else", async () => {
     const ann = await signedInApi(idp, "user");
     const provider = await fakeProvider({ hang: true }, says("Never."));
     const chat = await startedChat(ann, "Stopped");
@@ -406,22 +407,95 @@ describe("a question sent while the agent answers", slow, () => {
       expect(tab.queued()).toStrictEqual(["Second?"]);
     });
 
-    await expect(ann.api.chats.cancel(chat.id)).resolves.toBeTruthy();
+    // The model's request is still on its way as the person stops: the
+    // turn's own wrap-up, finding the queue as the run stops, ends it too.
+    const stopped = await ann.api.chats.cancel(chat.id);
     await settled(tab);
     // Nothing is asked after the stop.
     await scheduler.wait(500);
     const [record] = await turnRecordsOf(chat.id, 1);
     expect({
+      stopped,
+      handedBack: tab.ended().handedBack,
+      taken: await ann.api.chats.takeHandedBack(chat.id),
       shown: tab.shown().map(({ role }) => role),
       queued: tab.queued(),
       requests: provider.requests.length,
       record: { outcome: record?.outcome, queued: record?.queued },
     }).toStrictEqual({
+      stopped: { dropped: ["Second?"] },
+      handedBack: false,
+      taken: [],
       shown: ["user", "assistant"],
       queued: [],
       requests: 1,
       record: { outcome: "cancelled", queued: 0 },
     });
+  });
+
+  it("is handed back, and never asked in the next question's turn, when the turn it was queued into is given up as lost", async () => {
+    const ann = await signedInApi(idp, "user");
+    const cut = pausedReply(says("Never."), 2);
+    const provider = await fakeProvider(cut.reply, says("Here is the next."));
+    const chat = await startedChat(ann, "Lost");
+    const id = personalWorkspaceId(ann.userId);
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+    try {
+      await ann.api.chats.send(chat.id, { text: "Tell me all.", model });
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(1);
+        },
+        { timeout: 10_000 }
+      );
+      await ann.api.chats.send(chat.id, { text: "Just the gist.", model });
+      await restart(workspace(env, id));
+      await restart(session());
+      // Given up on as the object woke (agent-conversation.ts `#giveUp`):
+      // its next open settles the turn as lost.
+      await runInDurableObject(session(), (_instance, state) => {
+        state.storage.kv.put("lost", true);
+      });
+      await runDurableObjectAlarm(session());
+      const tab = await follow(ann, chat.id);
+      await vi.waitFor(
+        () => {
+          expect(tab.ended().handedBack).toBeTruthy();
+          expect(tab.running()).toBeFalsy();
+        },
+        { timeout: 20_000 }
+      );
+      const taken = await ann.api.chats.takeHandedBack(chat.id);
+      await ann.api.chats.send(chat.id, { text: "What next?", model });
+      await vi.waitFor(
+        () => {
+          expect(tab.shown().at(-1)?.text).toBe("Here is the next.");
+        },
+        { timeout: 20_000 }
+      );
+      const said = await transcriptIn(session());
+      expect({
+        taken,
+        asked: asked(tab),
+        kept: said.some(
+          (message) =>
+            message.role === "user" &&
+            JSON.stringify(message.content).includes("Just the gist.")
+        ),
+        requests: provider.requests.length,
+      }).toStrictEqual({
+        taken: ["Just the gist."],
+        asked: ["Tell me all.", "What next?"],
+        kept: false,
+        requests: 2,
+      });
+    } finally {
+      cut.release();
+    }
   });
 
   it("is taken at once on Send now, the answer being written stopped where it was", async () => {
@@ -724,23 +798,34 @@ describe("a question sent while the agent answers", slow, () => {
       const tab = await follow(ann, chat.id);
       await vi.waitFor(
         () => {
-          expect(tab.ended().handedBack).toHaveLength(1);
+          expect(tab.ended().handedBack).toBeTruthy();
           expect(tab.running()).toBeFalsy();
         },
         { timeout: 20_000 }
       );
+      const ended = tab.ended();
+      // Two boxes on the chat take at once: one gets it.
+      const taken = await Promise.all([
+        ann.api.chats.takeHandedBack(chat.id),
+        ann.api.chats.takeHandedBack(chat.id),
+      ]);
+      await vi.waitFor(() => {
+        expect(tab.ended().handedBack).toBeFalsy();
+      });
 
       expect({
-        ended: tab.ended(),
+        ended,
+        taken: taken.toSorted((a, b) => a.length - b.length),
+        // Taken: a reload finds nothing more.
+        again: await ann.api.chats.takeHandedBack(chat.id),
         queued: tab.queued(),
         requests: provider.requests.length,
       }).toStrictEqual({
-        // No reason in words to show, and what was sent meanwhile comes
-        // back all the same.
-        ended: {
-          stopped: null,
-          handedBack: ["Just the gist."],
-        },
+        // No reason in words to show, and what was sent meanwhile is kept
+        // for the box all the same.
+        ended: { stopped: null, handedBack: true },
+        taken: [[], ["Just the gist."]],
+        again: [],
         queued: [],
         requests: 1,
       });

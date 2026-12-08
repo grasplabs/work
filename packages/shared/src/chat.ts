@@ -1239,19 +1239,6 @@ export interface ChatStop {
 }
 
 /**
- * The questions queued while a turn worked that a stop not its person's
- * dropped, unanswered (the turn's guard, a source taken away, one that ran
- * too long, an unplanned failure, a restart): their words, oldest first,
- * for the page to hand back, as `cancel` hands back what the person's own
- * Stop dropped. `id` tells one hand-back from the next, so the page takes
- * each once.
- */
-export interface ChatHandedBack {
-  id: string;
-  dropped: string[];
-}
-
-/**
  * What of a chat waits for its person, by kind. A new kind is one more
  * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
  * page (waiting-for-you.tsx).
@@ -1386,11 +1373,12 @@ export interface ChatUpdate {
    */
   stopped: ChatStop | null;
   /**
-   * What the last stop not the person's dropped of what was queued
-   * (`ChatHandedBack`): until the next question starts, and not over a
-   * restart. Left out when there is none.
+   * The chat keeps questions queued while a turn worked that a stop not
+   * the person's dropped (the turn's guard, a source taken away, one that
+   * ran too long, an unplanned failure, a restart), for a box to take
+   * (`takeHandedBack`). Left out when it keeps none.
    */
-  handedBack?: ChatHandedBack;
+  handedBack?: true;
   /**
    * Whether the chat's last turn ended short of an answer, failed or cut
    * off, and not by its person's stop: `continueTurn` picks it up from
@@ -1801,6 +1789,13 @@ export interface ChatsApi {
    * hand back. Not one the agent took just before the stop.
    */
   cancel: (chatId: string) => Promise<ChatStopped | false>;
+  /**
+   * Takes the questions a stop not the person's dropped that the chat
+   * keeps (`ChatUpdate.handedBack`): their words, oldest first, for the
+   * box that takes them, and kept no more. Another box, a reload or a
+   * second call gets none.
+   */
+  takeHandedBack: (chatId: string) => Promise<string[]>;
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is

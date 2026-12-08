@@ -2036,7 +2036,7 @@ const endShown = (edited: string | undefined, line: string) => ({
 });
 
 describe("a message sent in Teams while the agent works", setUpTime, () => {
-  it("is said to have gone unanswered, and that sending it again is answered, once the turn's own stop dropped it", async () => {
+  it("is said to have gone unanswered, and that sending it again is answered, in one line for all the turn's own stop dropped", async () => {
     const never = Promise.withResolvers<boolean>();
     const provider = await fakeProvider({
       ...says("Never."),
@@ -2056,9 +2056,12 @@ describe("a message sent in Teams while the agent works", setUpTime, () => {
     const object = await conversationObject(person);
     const restore = await setObjectEnv(object, { CHAT_TURN_IDLE_MS: "1" });
     try {
-      // Queued into the turn, which never ends its step to take it.
+      // Queued into the turn, which never ends its step to take them.
       await handOver(
         messageFrom(person.teams, { text: "Add the auditors' notes too." })
+      );
+      await handOver(
+        messageFrom(person.teams, { text: "And last year's minutes." })
       );
       await vi.waitFor(
         async () => {
@@ -2067,11 +2070,11 @@ describe("a message sent in Teams while the agent works", setUpTime, () => {
               object,
               (instance) => conversationIn(instance).shown.queued.length
             )
-          ).resolves.toBe(1);
+          ).resolves.toBe(2);
         },
         { timeout: 20_000, interval: 50 }
       );
-      // The heartbeat's alarm finds the turn overdue: its stop drops it.
+      // The heartbeat's alarm finds the turn overdue: its stop drops them.
       await runDurableObjectAlarm(object);
       await vi.waitFor(
         async () => {
@@ -2081,6 +2084,9 @@ describe("a message sent in Teams while the agent works", setUpTime, () => {
         },
         { timeout: 20_000, interval: 50 }
       );
+      // Its next wake delivers whatever is still due: nothing more.
+      await runDurableObjectAlarm(object);
+      await scheduler.wait(200);
       await expect(
         timesSaid(conversation, say("droppedUnanswered", "en"))
       ).resolves.toBe(1);

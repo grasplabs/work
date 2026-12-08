@@ -793,7 +793,10 @@ export const heldWritesCard = ({
           ? say("heldOne", locale)
           : say("heldMany", locale, { count: writes.length })}
       </CardText>
-      {warning === null ? null : <CardText style="bold">{warning}</CardText>}
+      {/* Once it ended, what it read warns of nothing left to decide. */}
+      {warning === null || ended ? null : (
+        <CardText style="bold">{warning}</CardText>
+      )}
       {steps.map(({ write, number, title, values }) => (
         <Section key={write.id}>
           <CardText style="bold">{`${number}. ${title}`}</CardText>

@@ -963,12 +963,14 @@ describe("a chat whose change waits, sent a message", setUpTime, () => {
       pushed: rows.slice(from),
       listed: listed.find(({ id }) => id === chat.chat.id)?.waiting,
     }).toStrictEqual({ pushed: [waits], listed: true });
+    // Settled: the change declined, the turn ends and answers the message.
+    await declined(person, chat);
   });
 });
 
 describe("a chat whose change waits, its turn given up", setUpTime, () => {
   it("is pushed as neither waiting nor working once its own object gave the turn up", async () => {
-    const { person, chat } = await setUp([], sendStep);
+    const { person, chat } = await setUp([], sendStep, says("Not sent."));
     const rows: { running: boolean; waiting: boolean }[] = [];
     await person.api.chats.watchList((update) => {
       const row = update.chats.find(({ id }) => id === chat.chat.id);
@@ -992,6 +994,8 @@ describe("a chat whose change waits, its turn given up", setUpTime, () => {
     expect({
       waiting: listed.find(({ id }) => id === chat.chat.id)?.waiting,
     }).toStrictEqual({ waiting: false });
+    // Settled: the change declined, the parked turn ends.
+    await declined(person, chat);
   });
 });
 

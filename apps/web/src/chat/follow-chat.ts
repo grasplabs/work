@@ -6,7 +6,6 @@ import type {
   ChatPartial,
   ChatProvenance,
   ChatQueued,
-  ChatHandedBack,
   ChatStop,
   ChatToolEvent,
   ChatUpdate,
@@ -42,8 +41,8 @@ export interface ChatView {
   provenance: ChatProvenance;
   /** Why the last question stopped short; `null` once another starts. */
   stopped: ChatStop | null;
-  /** What the last stop not the person's dropped of what was queued, to put back in the box once. */
-  handedBack: ChatHandedBack | null;
+  /** Whether the chat keeps questions a stop dropped for a box to take (`chats.takeHandedBack`). */
+  handedBack: boolean;
   /** Whether the last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   /**
@@ -98,7 +97,7 @@ export const emptyView: ChatView = {
   queued: [],
   provenance: { sources: [] },
   stopped: null,
-  handedBack: null,
+  handedBack: false,
   cutOff: false,
   worked: [],
   checking: false,
@@ -155,7 +154,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     // Sent first, then only when it changes.
     provenance: update.provenance ?? view.provenance,
     stopped: update.stopped,
-    handedBack: update.handedBack ?? null,
+    handedBack: update.handedBack === true,
     cutOff: update.cutOff,
     worked: sameOr(view.worked, update.worked),
     waits: sameOr(view.waits, update.waits),

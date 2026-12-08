@@ -331,17 +331,14 @@ export const useAsk = (
   // Whether the box that sent it is still on the page: once it goes, this
   // one takes back what failed (`takesBack`).
   const senderHere = useSenderHere(here);
-  const { messages, queued, running, handedBack } =
+  const { messages, queued, running, handedBack, stale } =
     useFollowedChat(chatId).view;
   // What a stop dropped of what was queued behind the answer comes back
   // into the box, the oldest first and before what is typed there, as
-  // Codex hands queued messages back on an interrupt: never what the box
-  // holds already.
+  // Codex hands queued messages back on an interrupt.
   const handBack = (dropped: readonly string[]): void => {
     changeDraft((now) => {
-      const back = dropped.filter(
-        (each) => each.trim() !== "" && !now.text.includes(each)
-      );
+      const back = dropped.filter((each) => each.trim() !== "");
       return back.length === 0
         ? now
         : {
@@ -353,15 +350,30 @@ export const useAsk = (
     });
   };
   // A stop not the person's (the chat's guard, a source taken away, an
-  // unplanned failure) hands back what it dropped as their Stop does: each
-  // hand-back once, however often the chat is sent again.
-  const handBackTaken = useRef<string | null>(null);
+  // unplanned failure, a restart) leaves what it dropped with the chat:
+  // this box takes it, and core gives it to the first box that asks, so
+  // another tab, a reload or a view kept from before gets none. Asked once
+  // each time the chat comes to say it keeps some, until it says it keeps
+  // none.
+  const takenFor = useRef<string | undefined>(undefined);
+  const takeBack = async (id: string): Promise<void> => {
+    const back = await run(
+      async (session) => await session.chats.takeHandedBack(id)
+    );
+    if (back !== undefined && boxOf.current === id) {
+      handBack(back);
+    }
+  };
   useEffect(() => {
-    if (handedBack === null || handedBack.id === handBackTaken.current) {
+    if (!handedBack || stale === true) {
+      takenFor.current = undefined;
       return;
     }
-    handBackTaken.current = handedBack.id;
-    handBack(handedBack.dropped);
+    if (chatId === undefined || takenFor.current === chatId) {
+      return;
+    }
+    takenFor.current = chatId;
+    void takeBack(chatId);
   });
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which

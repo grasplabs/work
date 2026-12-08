@@ -289,7 +289,6 @@ const lines = {
     fr: "Une modification attend que vous la confirmiez sur la carte ci-dessus. Prenez d’abord une décision à son sujet, puis renvoyez votre message.",
     es: "Hay un cambio esperando a que lo confirmes en la tarjeta de arriba. Decide primero y luego vuelve a enviar tu mensaje.",
   },
-  /** Any other turn that failed. */
   /**
    * What its person sent while a turn worked, which that turn's stop (not
    * theirs) dropped unanswered: why, and that sending it again is answered.
@@ -301,6 +300,7 @@ const lines = {
     fr: "Ce que vous avez envoyé pendant que je travaillais n’a pas reçu de réponse, car mon travail s’est arrêté. Renvoyez-le et j’y répondrai.",
     es: "Lo que enviaste mientras trabajaba no se ha respondido, porque mi trabajo se detuvo. Envíalo de nuevo y lo responderé.",
   },
+  /** Any other turn that failed. */
   failed: {
     en: "I couldn't answer just now. Try again in a moment.",
     nl: "Ik kon nu niet antwoorden. Probeer het zo opnieuw.",

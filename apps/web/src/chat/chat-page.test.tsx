@@ -5,7 +5,6 @@ import type {
   ChatHeldStep,
   ChatQuestion,
   ChatSummary,
-  ChatHandedBack,
   ChatListUpdate,
   ChatMessage,
   ChatStop,
@@ -132,7 +131,9 @@ const opened = async (
    * How each attaching of a file goes, in turn, before they all go
    * through: a failure throws after core took it, its answer lost.
    */
-  attaches: (Error | undefined)[] = []
+  attaches: (Error | undefined)[] = [],
+  /** What the chat keeps handed back: the first take gets it all. */
+  keptBack: string[] = []
 ) => {
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
@@ -169,6 +170,10 @@ const opened = async (
       asked.push(`send ${chatId} ${question.text}`);
       named.push(question.files ?? []);
       await taking();
+    },
+    takeHandedBack: async (chatId: string) => {
+      asked.push(`take ${chatId}`);
+      return await Promise.resolve(keptBack.splice(0));
     },
     cancel: async (chatId: string) => {
       asked.push(`cancel ${chatId}`);
@@ -242,8 +247,8 @@ const opened = async (
 const box = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[role="textbox"]');
 
-/** A chat whose answer an unplanned failure cut off, with no reason, handing back `handedBack`. */
-const cutWith = (handedBack: ChatHandedBack): ChatUpdate => ({
+/** A chat whose answer an unplanned failure cut off, with no reason, keeping what it handed back or not. */
+const cutWith = (handedBack: boolean): ChatUpdate => ({
   messages: [
     {
       id: 1,
@@ -264,7 +269,7 @@ const cutWith = (handedBack: ChatHandedBack): ChatUpdate => ({
   partial: null,
   running: false,
   stopped: null,
-  handedBack,
+  ...(handedBack ? { handedBack: true as const } : {}),
   cutOff: true,
   worked: [],
   waits: { at: 1, waiting: [], more: {}, refused: [] },
@@ -1085,45 +1090,53 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("puts back in the box, once, before what is typed, the questions a stop not the person's dropped, also when the answer only reads cut off", async () => {
+  it("puts into the box, before what is typed and all of it, what the chat keeps handed back, as it takes it: once taken, it stays gone", async () => {
+    const keptBack = ["ok"];
     let update: ((next: ChatUpdate) => void) | undefined;
-    await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        onUpdate(cutWith(false));
+        return await Promise.withResolvers<never>().promise;
+      },
+      undefined,
+      [],
+      keptBack
+    );
+    await settled();
+    await typed("Read the book");
+    // A stop not the person's left a question with the chat.
+    await act(async () => {
+      update?.(cutWith(true));
       await Promise.resolve();
-      update = onUpdate;
-      onUpdate(cutWith({ id: "back-1", dropped: ["Can Cleo have a copy?"] }));
-      return await Promise.withResolvers<never>().promise;
     });
     await settled();
-    const handedBack = box()?.textContent;
-    await typed(" Thanks.");
-    await settled();
-    const typedAfter = box()?.textContent;
-    // The person empties the box; the chat is sent again, the same
-    // hand-back with it: nothing comes back.
+    const taken = box()?.textContent;
+    // Core says it keeps none once taken. The person empties the box; the
+    // chat then says it keeps some again, as one another tab took first
+    // does: nothing comes back.
+    await act(async () => {
+      update?.(cutWith(false));
+      await Promise.resolve();
+    });
     await emptied();
     await act(async () => {
-      update?.(cutWith({ id: "back-1", dropped: ["Can Cleo have a copy?"] }));
-      await Promise.resolve();
-    });
-    await settled();
-    const sentAgain = box()?.textContent;
-    // A later stop's hand-back comes in all the same.
-    await act(async () => {
-      update?.(cutWith({ id: "back-2", dropped: ["And Ben?"] }));
+      update?.(cutWith(true));
       await Promise.resolve();
     });
     await settled();
 
     expect({
-      handedBack,
-      typedAfter,
-      sentAgain,
-      later: box()?.textContent,
+      taken,
+      again: box()?.textContent,
+      takes: asked.filter((each) => each.startsWith("take")).length,
     }).toStrictEqual({
-      handedBack: "Can Cleo have a copy?",
-      typedAfter: "Can Cleo have a copy? Thanks.",
-      sentAgain: "",
-      later: "And Ben?",
+      taken: "ok\n\nRead the book",
+      again: "",
+      takes: 2,
     });
   });
 

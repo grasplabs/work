@@ -472,7 +472,10 @@ export class AgentConversation {
    * (chat-updates.ts `ChatState`); whether a turn runs from before that
    * too (`runningKey`).
    */
-  readonly shown: Omit<ChatState, "worked" | "provenance" | "waits">;
+  readonly shown: Omit<
+    ChatState,
+    "worked" | "provenance" | "waits" | "handedBack"
+  >;
 
   #opened: Promise<ChatHarness> | undefined;
 
@@ -556,7 +559,6 @@ export class AgentConversation {
       queued: [],
       waiting: null,
       stopped: null,
-      handedBack: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
@@ -2643,9 +2645,8 @@ export class AgentConversation {
       throw agentErrors.create("agent.chat_not_found");
     }
     // The next question starts: why the last one stopped is shown no more,
-    // nor what it handed back, nor the step whose decision the last one read.
+    // nor the step whose decision the last one read.
     this.shown.stopped = null;
-    this.shown.handedBack = null;
     const decided = this.#decided();
     if (decided !== undefined && decided.turnId !== request.turnId) {
       this.#ctx.storage.kv.delete(decidedKey);
@@ -3402,10 +3403,12 @@ export class AgentConversation {
 
   /**
    * Stops the turn under way, if there is one, or turn `turnId` as it
-   * starts: the words of the questions queued into it that it dropped.
+   * starts. Its person's own Stop (`own`) gets back the words of the
+   * questions queued into it that it dropped; any other stop hands them to
+   * the chat's surface (`ConversationSurface.dropped`) and gets none.
    */
-  async abort(turnId?: string): Promise<string[]> {
-    return await this.work(async (harness) => await harness.abort(turnId));
+  async abort(turnId?: string, own = true): Promise<string[]> {
+    return await this.work(async (harness) => await harness.abort(turnId, own));
   }
 
   /**

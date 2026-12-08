@@ -109,6 +109,18 @@ const turnToldKey = "turnTold";
  */
 const titledKey = "titled";
 
+/**
+ * The words of the questions a stop not the person's dropped, oldest
+ * first, kept for a box to take (`takeHandedBack`). Kept with the chat, as
+ * pi keeps its queue: a restart keeps what a stop after it hands back.
+ */
+const handedBackKey = "handedBack";
+
+/** Most questions kept handed back: the oldest go past it. */
+const handedBackMost = 20;
+
+const handedBackSchema = z.array(z.string());
+
 /** The first pause before the list is told again, doubling, and the longest. */
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
@@ -221,13 +233,19 @@ export class ChatSession extends ConversationObject {
       this.#tellList();
       this.#watchChanged();
     },
-    // Back to the page, which puts them into its box once, as it does
-    // what its person's Stop dropped (`cancel`).
+    // Kept with the chat for a box to take, as its person's own Stop hands
+    // back what it dropped (`cancel`): added to what is kept, never in its
+    // place.
     dropped: (questions) => {
-      this.conversation.shown.handedBack = {
-        id: crypto.randomUUID(),
-        dropped: questions.map(({ text }) => text),
-      };
+      if (this.conversation.erased()) {
+        return;
+      }
+      this.ctx.storage.kv.put(
+        handedBackKey,
+        [...this.#handedBack(), ...questions.map(({ text }) => text)].slice(
+          -handedBackMost
+        )
+      );
       this.#watchChanged();
     },
     // A settled turn, a step that waits and what a turn said are shown
@@ -1080,6 +1098,29 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
+   * Takes what the chat keeps handed back (`handedBackKey`) for
+   * `personId`'s box: the words, oldest first, kept no more. The first box
+   * to take them gets them; any after, none.
+   */
+  async takeHandedBack(personId: string): Promise<string[]> {
+    await this.conversation.ownChat(personId);
+    const taken = this.#handedBack();
+    if (taken.length > 0) {
+      this.ctx.storage.kv.delete(handedBackKey);
+      this.#watchChanged();
+    }
+    return taken;
+  }
+
+  /** What the chat keeps handed back (`handedBackKey`), oldest first. */
+  #handedBack(): string[] {
+    return (
+      handedBackSchema.safeParse(this.ctx.storage.kv.get(handedBackKey)).data ??
+      []
+    );
+  }
+
+  /**
    * Has `personId`'s own chat's running turn take the questions queued
    * into it now (`ChatHarness.sendNow`), stopping the answer being
    * written; nothing when no turn runs, or none is queued.
@@ -1315,6 +1356,7 @@ export class ChatSession extends ConversationObject {
   #watchState(waits: ChatWaits | undefined, fresh = false): ChatState {
     return {
       ...this.conversation.shown,
+      handedBack: this.#handedBack().length > 0,
       worked: this.conversation.workedNow(fresh),
       provenance: this.conversation.provenance(fresh),
       waits,
