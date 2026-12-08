@@ -896,9 +896,10 @@ describe("the classes a company turned on", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const google = googleConsent(person);
 
-    // Started before Read company was turned on, which asks Drive's reading.
+    // Started while Change own was off; turned on before it came back.
+    await admin.api.connections.setToolClass("change-own", { who: "nobody" });
     const started = await google.consent();
-    await admin.api.connections.setToolClass("read-company", {
+    await admin.api.connections.setToolClass("change-own", {
       who: "everyone",
     });
     const refused = await google.comeBack(started);
@@ -921,13 +922,15 @@ describe("the classes a company turned on", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const google = googleConsent(person);
+    // Started while Change own was off.
+    await admin.api.connections.setToolClass("change-own", { who: "nobody" });
     const started = await google.consent();
     // Held after connect checked its grant, before it stores the connection.
     await providersAt(googleHoldUrl, { hold: true });
     const finishing = google.comeBack(started);
     try {
       await heldAtGoogle();
-      await admin.api.connections.setToolClass("read-company", {
+      await admin.api.connections.setToolClass("change-own", {
         who: "everyone",
       });
     } finally {
