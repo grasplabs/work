@@ -29,10 +29,9 @@ import { hasNotLoaded } from "./load-from-core.tsx";
 // - A page arrives softly: each change of page is a view transition
 //   (`defaultViewTransition`), the browser's own cross-fade, on the
 //   motion styles.css gives it. The sidebar and the frame stand alike on
-//   both sides, so only the page is seen to change. The first page, which
-//   replaces the empty frame index.html drew, is of type `arrive`: what
-//   the frame had not drawn (the sidebar's rows, the page) fades in on
-//   it. A change of search or hash alone is no change of page and starts
+//   both sides, so only the page is seen to change. The first page
+//   replaces the empty frame index.html drew: what that frame had not
+//   drawn (the sidebar's rows, the page) fades in on it. A change of search or hash alone is no change of page and starts
 //   none; under reduced motion none starts at all. A browser without view
 //   transitions, or without their types (Safari before 18.2), just shows
 //   the page: the router starts one there whatever `types` says.
@@ -40,15 +39,10 @@ const pageTransition: Exclude<
   NavigateOptions<AnyRouter>["viewTransition"],
   boolean | undefined
 > = {
-  types: ({ fromLocation, pathChanged }) => {
-    if (
-      !pathChanged ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return false;
-    }
-    return fromLocation === undefined ? ["arrive"] : [];
-  },
+  types: ({ pathChanged }) =>
+    pathChanged && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? []
+      : false,
 };
 
 /** The router's options for going from page to page, in this browser. */

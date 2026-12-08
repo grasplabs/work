@@ -5,6 +5,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { keepRead, readUnlessFresh, useKept } from "./frame-read.ts";
+import type { FrameRead } from "./frame-read.ts";
 
 // The organization's name, under the person's at the sidebar's foot
 // (frame/person-menu.tsx), kept with what else the frame shows
@@ -14,14 +15,18 @@ import { keepRead, readUnlessFresh, useKept } from "./frame-read.ts";
 // (`organizationRenamed`), so the sidebar never shows a name the page
 // itself just replaced. "Grasp" when it has none or core couldn't say.
 
-const readOrganization = async (
-  core: CoreConnection
-): Promise<Loaded<Organization>> =>
-  await loadFromCore(core, async (session) => await session.organization.get());
+const organizationKept: FrameRead<Loaded<Organization>> = {
+  name: "organization",
+  read: async (core) =>
+    await loadFromCore(
+      core,
+      async (session) => await session.organization.get()
+    ),
+};
 
 /** Reads the organization unless its name is known. */
 export const organizationRead = async (core: CoreConnection): Promise<void> => {
-  await readUnlessFresh(core, readOrganization, Number.POSITIVE_INFINITY);
+  await readUnlessFresh(core, organizationKept, Number.POSITIVE_INFINITY);
 };
 
 /**
@@ -32,12 +37,12 @@ export const organizationRenamed = (
   core: CoreConnection,
   organization: Organization
 ): void => {
-  keepRead(core, readOrganization, { state: "ready", data: organization });
+  keepRead(core, organizationKept, { state: "ready", data: organization });
 };
 
 /** The organization's name as words: "Grasp" when it has none, or none was read. */
 export const useOrganizationName = (core: CoreConnection): string => {
-  const organization = useKept(core, readOrganization);
+  const organization = useKept(core, organizationKept);
   useEffect(() => {
     void organizationRead(core);
   }, [core]);

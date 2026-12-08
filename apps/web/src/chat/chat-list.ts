@@ -9,13 +9,14 @@ import { useSyncExternalStore } from "react";
 import type { CoreConnection } from "../core-connection.ts";
 import { deadline, unlessAborted } from "../core.ts";
 import { failureText } from "../error-words.ts";
+import { tellEach } from "../listeners.ts";
 import { useCore } from "../use-core.ts";
 import { follow } from "./follow-chat.ts";
 
 // The person's list of chats as core pushes it (`chats.watchList`): one
 // watch per tab, whoever shows it (the sidebar's recent chats, the chats
-// window), started with the first to show it and stopped a moment after
-// the last. Core sends the list's first page first, then each chat whose
+// window), started with the frame's first read or the first to show it,
+// and kept while the person is signed in (`watch`). Core sends the list's first page first, then each chat whose
 // row changed (made, renamed, asked in, answered, read, here or on another
 // device), however far down it is, and those that left the list. Older
 // chats come a page at a time as the person scrolls (`more`), after the
@@ -203,12 +204,10 @@ const isAnswered = (followed: Watch): boolean =>
 
 const changed = (now: Watch, list: ChatList): void => {
   now.list = list;
-  for (const listener of now.listeners) {
-    listener();
-  }
   if (isAnswered(now)) {
     now.answered.resolve(true);
   }
+  tellEach(now.listeners);
 };
 
 const letGoIfUnseen = (followed: Watch): void => {

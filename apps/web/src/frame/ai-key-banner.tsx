@@ -24,6 +24,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useTabShown } from "../use-tab-shown.ts";
 import { readNow, readUnlessFresh, useKept } from "./frame-read.ts";
+import type { FrameRead } from "./frame-read.ts";
 
 // What the organization's admins see over every page while one of its
 // AI providers fails its calls, worded by what was seen, by HTTP class
@@ -143,14 +144,18 @@ const FailingLine = ({ failing }: { failing: FailingProvider }) => {
   );
 };
 
-const readProviders = async (
-  core: CoreConnection
-): Promise<Loaded<AiProvidersListing>> =>
-  await loadFromCore(core, async (session) => await session.aiProviders.list());
+const providers: FrameRead<Loaded<AiProvidersListing>> = {
+  name: "ai-providers",
+  read: async (core) =>
+    await loadFromCore(
+      core,
+      async (session) => await session.aiProviders.list()
+    ),
+};
 
 /** Reads the organization's providers unless they were read in the last minute. */
 export const providersRead = async (core: CoreConnection): Promise<void> => {
-  await readUnlessFresh(core, readProviders, refreshMs);
+  await readUnlessFresh(core, providers, refreshMs);
 };
 
 /**
@@ -168,7 +173,7 @@ export const AiKeyBanner = ({
   core: CoreConnection;
   identity: Identity;
 }) => {
-  const listing = useKept(core, readProviders);
+  const listing = useKept(core, providers);
   const failing =
     listing?.state === "ready" ? failingProviders(listing.data) : [];
   const shown = isAdmin(identity.role);
@@ -182,7 +187,7 @@ export const AiKeyBanner = ({
     }
     void providersRead(core);
     const timer = setInterval(() => {
-      void readNow(core, readProviders);
+      void readNow(core, providers);
     }, refreshMs);
     return () => {
       clearInterval(timer);

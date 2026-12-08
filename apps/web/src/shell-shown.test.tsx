@@ -44,6 +44,9 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
+/** The tab's connection, ended as its test ends, which lets go of what it followed. */
+let connection: CoreConnection | undefined;
+
 const minute = 60_000;
 
 /** Lets every pending promise and render settle. */
@@ -217,6 +220,7 @@ const opened = async (said: Partial<Said> = {}) => {
     ...said,
   };
   const core = frameCore(answers);
+  connection = core;
   const top = createRootRoute({ component: Outlet });
   const { loader } = shellRoute.options;
   let readAhead = 0;
@@ -286,7 +290,6 @@ const opened = async (said: Partial<Said> = {}) => {
   });
   await settled();
   return {
-    core,
     readAhead: () => readAhead,
     remount: async (): Promise<void> => {
       act(() => {
@@ -325,6 +328,8 @@ const frameSays = () => ({
 
 describe("the shell", () => {
   afterEach(() => {
+    connection?.end("signed-out");
+    connection = undefined;
     act(() => {
       root?.unmount();
     });
@@ -340,7 +345,6 @@ describe("the shell", () => {
     await tab.remount();
 
     expect(shown()).toStrictEqual({ page: true, frame: true });
-    tab.core.end("signed-out");
   });
 
   it("shows the frame and the page on the click of its link read ahead from a page outside it", async () => {
@@ -370,7 +374,6 @@ describe("the shell", () => {
       page: true,
       frame: true,
     });
-    tab.core.end("signed-out");
   });
 
   it("shows the frame and the page when entered again after it was read again and left", async () => {
@@ -381,7 +384,6 @@ describe("the shell", () => {
     await tab.go("/");
 
     expect(shown()).toStrictEqual({ page: true, frame: true });
-    tab.core.end("signed-out");
   });
 
   it("offers the chat's models on the next page once core answers, where it couldn't read them as the shell was entered", async () => {
@@ -403,7 +405,6 @@ describe("the shell", () => {
       entered: "read",
       next: "provider",
     });
-    tab.core.end("signed-out");
   });
 
   it("keeps offering the chat's models through a read again that fails, as it shows what it read last", async () => {
@@ -429,7 +430,6 @@ describe("the shell", () => {
       reads: 2,
       after: "provider",
     });
-    tab.core.end("signed-out");
   });
 
   it("shows a key the banner saw fixed as fixed when the shell is entered again, never failing again", async () => {
@@ -470,7 +470,6 @@ describe("the shell", () => {
         back: { page: true, frame: true },
       }
     );
-    tab.core.end("signed-out");
   });
 
   it("asks the organization's name again on the next read of the shell, where core couldn't say it as the shell was entered", async () => {
@@ -492,6 +491,5 @@ describe("the shell", () => {
       entered: "Grasp",
       again: "Acme",
     });
-    tab.core.end("signed-out");
   });
 });

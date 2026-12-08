@@ -133,10 +133,7 @@ const showTab = (
   }
 };
 
-/**
- * Core listing what `listing` says at the time, each read counted; one
- * of `held` waits until let through.
- */
+/** Core listing what `listing` says at the time, each read counted. */
 const coreListing = (listing: () => AiProvidersListing) => {
   let reads = 0;
   const core = tabOn({

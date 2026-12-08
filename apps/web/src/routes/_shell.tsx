@@ -5,7 +5,7 @@ import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
 import {
   GlobalChatProvider,
-  readModels,
+  offeredModels,
   useGlobalChat,
 } from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
@@ -118,7 +118,7 @@ export const Route = createFileRoute("/_shell")({
   loader: async ({ context: { core, identity } }) => {
     await Promise.all([
       frameReadsIn(core, identity),
-      readUnlessFresh(core, readModels),
+      readUnlessFresh(core, offeredModels),
     ]);
   },
   component: Shell,

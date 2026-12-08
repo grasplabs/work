@@ -10,8 +10,8 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
+import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
@@ -27,6 +27,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useAnsweredAfterBuild } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
+import type { ChatNames } from "./chat-details.ts";
 import { closeChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
@@ -88,10 +89,17 @@ const useMatches = (query: string): boolean =>
 // docked beside them.
 
 /** The models a question may name, as core lists them, with their efforts. */
-export const readModels = async (
-  core: CoreConnection
-): Promise<Loaded<OfferedModels>> =>
-  await loadFromCore(core, async (session) => await session.chats.offered());
+export const offeredModels: FrameRead<Loaded<OfferedModels>> = {
+  name: "offered-models",
+  read: async (core) =>
+    await loadFromCore(core, async (session) => await session.chats.offered()),
+};
+
+/** The chat's names, as core says them. */
+const chatNames: FrameRead<Loaded<ChatNames>> = {
+  name: "chat-names",
+  read: readChatNames,
+};
 
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
 export type ModelsUnavailable =
@@ -179,7 +187,7 @@ const useGlobalChatValue = () => {
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
   // and on a chat's own page too, where the dock has no place.
-  const { value: models, readAgain } = useFrameRead(readModels);
+  const { value: models, readAgain } = useFrameRead(offeredModels);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
@@ -237,7 +245,7 @@ const useGlobalChatValue = () => {
     roomBeside,
     barHere: presence.bar,
   });
-  const { value: names } = useFrameRead(readChatNames);
+  const { value: names } = useFrameRead(chatNames);
   return {
     chatId,
     view,

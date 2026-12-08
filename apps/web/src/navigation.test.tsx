@@ -618,7 +618,7 @@ describe("a page arriving", () => {
     });
     await settled();
     expect(document.body.textContent).toBe("Chat");
-    expect(started).toStrictEqual([["arrive"], [], []]);
+    expect(started).toStrictEqual([[], [], []]);
 
     reduced = true;
     await act(async () => {
