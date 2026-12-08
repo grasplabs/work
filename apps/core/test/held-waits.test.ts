@@ -9,6 +9,7 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -864,6 +865,78 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
   });
 });
 
+describe("a chat whose change waits, sent a message", setUpTime, () => {
+  it("stays pushed as waiting for its person while the message is handed to it and after, never as working", async () => {
+    const { person, chat } = await setUp(
+      [],
+      sendStep,
+      says("Sent."),
+      says("Ann is on it.")
+    );
+    const rows: { running: boolean; waiting: boolean }[] = [];
+    await person.api.chats.watchList((update) => {
+      const row = update.chats.find(({ id }) => id === chat.chat.id);
+      if (row === undefined) {
+        return;
+      }
+      const last = rows.at(-1);
+      if (last?.running !== row.running || last.waiting !== row.waiting) {
+        rows.push({ running: row.running, waiting: row.waiting });
+      }
+    });
+    const waits = { running: false, waiting: true };
+    await chat.ask("Send Ben the mail.");
+    await vi.waitFor(() => {
+      expect(rows.at(-1)).toStrictEqual(waits);
+    });
+    const from = rows.length - 1;
+
+    await chat.stub.send(chat.chat.id, chat.personId, {
+      text: "Copy Ann in too.",
+      model,
+    });
+    // Each push the message brought, once the last of them came.
+    const listed = await person.api.chats.list();
+    await vi.waitFor(() => {
+      expect(rows.at(-1)).toStrictEqual(waits);
+    });
+
+    expect({
+      pushed: rows.slice(from),
+      listed: listed.find(({ id }) => id === chat.chat.id)?.waiting,
+    }).toStrictEqual({ pushed: [waits], listed: true });
+  });
+});
+
+describe("a chat whose change waits, its turn given up", setUpTime, () => {
+  it("is pushed as neither waiting nor working once its own object gave the turn up", async () => {
+    const { person, chat } = await setUp([], sendStep);
+    const rows: { running: boolean; waiting: boolean }[] = [];
+    await person.api.chats.watchList((update) => {
+      const row = update.chats.find(({ id }) => id === chat.chat.id);
+      if (row !== undefined) {
+        rows.push({ running: row.running, waiting: row.waiting });
+      }
+    });
+    await chat.ask("Send Ben the mail.");
+    await vi.waitFor(() => {
+      expect(rows.at(-1)).toStrictEqual({ running: false, waiting: true });
+    });
+
+    // What the chat's own object tells as it gives a turn up
+    // (chat-session.ts `turnLost`), as it couldn't open the chat for a while.
+    await chat.stub.turnLost(chatIdSchema.parse(chat.chat.id));
+
+    await vi.waitFor(() => {
+      expect(rows.at(-1)).toStrictEqual({ running: false, waiting: false });
+    });
+    const listed = await person.api.chats.list();
+    expect({
+      waiting: listed.find(({ id }) => id === chat.chat.id)?.waiting,
+    }).toStrictEqual({ waiting: false });
+  });
+});
+
 describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
   it("reads as waiting for its person, not working, for the whole wait: its watchdog lets it wait, and its record leaves the wait out", async () => {
     const { chat } = await setUp([], sendStep, says("Sent."));
@@ -1490,7 +1563,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
-  it("stops its turn once pi ended the task that waits on it, cut off as it asked connect: no request goes while it waits, the turn's end declines the change and withdraws what was sent meanwhile, still queued for after the decision, as a stop does, nothing sent", async () => {
+  it("stops its turn once pi ended the task that waits on it, cut off as it asked connect: no request goes while it waits, the turn's end declines the change and hands back what was sent meanwhile, still queued for after the decision, as a stop does, nothing sent", async () => {
     const question = "Can Cleo have a copy?";
     const { person, mail, chat } = await setUp([], sendStep);
     // Connect's read of the change, held until the test lets it go.
@@ -1554,6 +1627,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           .toArray()
           .map(({ outcome }) => outcome),
         stopped: end.stopped,
+        dropped: end.dropped,
         code: hosted.records().at(-1)?.code,
         waits: waitsOn(hosted),
         requests: chat.provider.requests.length,
@@ -1584,6 +1658,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       queued: true,
       task: ["faulted"],
       stopped: "held_unheard",
+      // What was sent meanwhile, handed back with the stop, as Stop does.
+      dropped: [question],
       code: "held_unheard",
       // Declined as the turn ended: the chat waits on nothing.
       waits: null,

@@ -1236,6 +1236,12 @@ export interface ChatStop {
   code: string;
   message: string;
   details?: { requestId: string };
+  /**
+   * The words of the questions queued while it worked that the stop
+   * dropped, oldest first, for the page to hand back, as `cancel` does:
+   * only with a turn's stop that wasn't its person's.
+   */
+  dropped?: string[];
 }
 
 /**

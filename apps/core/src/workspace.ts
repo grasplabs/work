@@ -839,16 +839,42 @@ export class Workspace extends CoreObject {
    * with the chat taken (`#taking`) until it settles.
    */
   async #whileTaken<T>(chatId: ChatId, handing: () => Promise<T>): Promise<T> {
+    // Its row reads what is in flight too (`#summaryOf`): told when that
+    // changes it, as it starts and as it ends.
+    const shown = this.#rowShown(chatId);
     this.#taking.set(chatId, (this.#taking.get(chatId) ?? 0) + 1);
+    this.#rowChanged(chatId, shown);
     try {
       return await handing();
     } finally {
       const left = (this.#taking.get(chatId) ?? 1) - 1;
+      const before = this.#rowShown(chatId);
       if (left === 0) {
         this.#taking.delete(chatId);
       } else {
         this.#taking.set(chatId, left);
       }
+      this.#rowChanged(chatId, before);
+    }
+  }
+
+  /** Chat `chatId`'s row as its person's list shows it now, if it has one. */
+  #rowShown(chatId: ChatId): string | undefined {
+    const chat = this.#db
+      .select()
+      .from(chats)
+      .where(eq(chats.id, chatId))
+      .get();
+    return chat === undefined
+      ? undefined
+      : JSON.stringify(this.#summaryOf(chat));
+  }
+
+  /** Tells chat `chatId`'s followers of its row, when it shows other than `shown`. */
+  #rowChanged(chatId: ChatId, shown: string | undefined): void {
+    const now = this.#rowShown(chatId);
+    if (now !== undefined && now !== shown) {
+      this.#listChanged(chatId);
     }
   }
 
@@ -1079,7 +1105,8 @@ export class Workspace extends CoreObject {
    * Whether the chat shows its turn running: a question this object is
    * handing to the chat's own object (`#taking`), or a turn that object
    * last told runs (`chatChanged`), from under way to its end there. What
-   * the list shows, and what a deletion waits for.
+   * a deletion waits for; the list reads the same, less a question handed
+   * to a chat that waits (`#summaryOf`).
    */
   #isRunning(chatId: ChatId): boolean {
     return (
@@ -1097,12 +1124,17 @@ export class Workspace extends CoreObject {
   /**
    * The chat's `ChatSession` gave its turn up, as it couldn't open the
    * chat for a while (chat-session.ts `#giveUp`): its list shows it no
-   * longer running; the chat shows why, with a Try again.
+   * longer running, nor waiting on its person; the chat shows why, with a
+   * Try again.
    */
   turnLost(chatId: ChatId): void {
-    const key = `${runningKeyPrefix}${chatId}`;
-    if (this.ctx.storage.kv.get(key) !== undefined) {
+    const kept = [runningKeyPrefix, waitingKeyPrefix]
+      .map((prefix) => `${prefix}${chatId}`)
+      .filter((key) => this.ctx.storage.kv.get(key) !== undefined);
+    for (const key of kept) {
       this.ctx.storage.kv.delete(key);
+    }
+    if (kept.length > 0) {
       this.#listChanged(chatId);
     }
   }
@@ -1616,12 +1648,19 @@ export class Workspace extends CoreObject {
     return titled.length > 0 || ran || waited;
   }
 
-  /** A chat as its person's list shows it. */
+  /**
+   * A chat as its person's list shows it: what its own object last told
+   * of its turn, and what this object is handing it (`#taking`). A
+   * question handed to a chat that waits on its person starts nothing
+   * there (it waits as a follow-up), so the chat still shows waiting.
+   */
   #summaryOf(chat: Pick<Chat, keyof typeof summaryColumns>): ChatSummary {
-    const running = this.#isRunning(chat.id);
-    const waiting =
-      !running &&
+    const waits =
       this.ctx.storage.kv.get(`${waitingKeyPrefix}${chat.id}`) !== undefined;
+    const told =
+      this.ctx.storage.kv.get(`${runningKeyPrefix}${chat.id}`) !== undefined;
+    const running = told || (!waits && this.#taking.has(chat.id));
+    const waiting = !running && waits;
     return {
       id: chat.id,
       title: chat.title,

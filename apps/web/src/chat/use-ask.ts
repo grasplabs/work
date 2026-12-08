@@ -5,7 +5,7 @@ import {
   chatFileTypeOf,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
-import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
+import type { ChatMake, ChatStart, ChatStop } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
@@ -331,7 +331,45 @@ export const useAsk = (
   // Whether the box that sent it is still on the page: once it goes, this
   // one takes back what failed (`takesBack`).
   const senderHere = useSenderHere(here);
-  const { messages, queued, running } = useFollowedChat(chatId).view;
+  const {
+    messages,
+    queued,
+    running,
+    stopped: stop,
+  } = useFollowedChat(chatId).view;
+  // What a stop dropped of what was queued behind the answer comes back
+  // into the box, the oldest first and before what is typed there, as
+  // Codex hands queued messages back on an interrupt: never what the box
+  // holds already.
+  const handBack = (dropped: readonly string[]): void => {
+    changeDraft((now) => {
+      const back = dropped.filter(
+        (each) => each.trim() !== "" && !now.text.includes(each)
+      );
+      return back.length === 0
+        ? now
+        : {
+            ...now,
+            text: [...back, now.text]
+              .filter((each) => each.trim() !== "")
+              .join("\n\n"),
+          };
+    });
+  };
+  // A stop not the person's (the chat's guard, a source taken away) hands
+  // back what it dropped as their Stop does, once.
+  const handedBack = useRef<ChatStop | null>(null);
+  useEffect(() => {
+    if (
+      stop === null ||
+      stop === handedBack.current ||
+      (stop.dropped ?? []).length === 0
+    ) {
+      return;
+    }
+    handedBack.current = stop;
+    handBack(stop.dropped ?? []);
+  });
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which
   // says why: the box that sent it, or, once that one is gone (Chat's
@@ -619,26 +657,14 @@ export const useAsk = (
     );
   };
   // A stop drops what was queued behind the answer (core's `cancel` says
-  // which): it comes back into the box, the oldest first and before what
-  // is typed there, as Codex hands queued messages back on an interrupt,
-  // to send again or let go. Only while the box is still that chat's.
-  const stop = async (id: string): Promise<void> => {
+  // which): it comes back into the box (`handBack`), to send again or let
+  // go. Only while the box is still that chat's.
+  const stopTurn = async (id: string): Promise<void> => {
     const ended = await run(async (session) => await session.chats.cancel(id));
-    if (
-      ended === undefined ||
-      ended === false ||
-      ended.dropped.length === 0 ||
-      boxOf.current !== id
-    ) {
+    if (ended === undefined || ended === false || boxOf.current !== id) {
       return;
     }
-    const { dropped } = ended;
-    changeDraft((now) => ({
-      ...now,
-      text: [...dropped, now.text]
-        .filter((each) => each.trim() !== "")
-        .join("\n\n"),
-    }));
+    handBack(ended.dropped);
   };
   /** Has the agent take the questions queued behind its answer at once. */
   const sendNow = async (id: string): Promise<void> => {
@@ -709,7 +735,7 @@ export const useAsk = (
         ? {}
         : {
             onStop: () => {
-              void stop(chatId);
+              void stopTurn(chatId);
             },
           }),
     },

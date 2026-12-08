@@ -290,6 +290,17 @@ const lines = {
     es: "Hay un cambio esperando a que lo confirmes en la tarjeta de arriba. Decide primero y luego vuelve a enviar tu mensaje.",
   },
   /** Any other turn that failed. */
+  /**
+   * What its person sent while a turn worked, which that turn's stop (not
+   * theirs) dropped unanswered: why, and that sending it again is answered.
+   */
+  droppedUnanswered: {
+    en: "What you sent while I worked wasn't answered, because my work stopped. Send it again and I'll answer it.",
+    nl: "Wat je stuurde terwijl ik bezig was, is niet beantwoord, omdat mijn werk stopte. Stuur het opnieuw, dan beantwoord ik het.",
+    de: "Was Sie gesendet haben, während ich gearbeitet habe, wurde nicht beantwortet, weil meine Arbeit angehalten wurde. Senden Sie es noch einmal, dann antworte ich darauf.",
+    fr: "Ce que vous avez envoyé pendant que je travaillais n’a pas reçu de réponse, car mon travail s’est arrêté. Renvoyez-le et j’y répondrai.",
+    es: "Lo que enviaste mientras trabajaba no se ha respondido, porque mi trabajo se detuvo. Envíalo de nuevo y lo responderé.",
+  },
   failed: {
     en: "I couldn't answer just now. Try again in a moment.",
     nl: "Ik kon nu niet antwoorden. Probeer het zo opnieuw.",

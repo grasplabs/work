@@ -16,7 +16,13 @@ import {
 import { viewOf } from "../src/channels/held.ts";
 import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
-import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
+import {
+  codeStep,
+  conversationIn,
+  says,
+  setObjectEnv,
+  toolStep,
+} from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
@@ -2029,6 +2035,62 @@ const endShown = (edited: string | undefined, line: string) => ({
   ),
 });
 
+describe("a message sent in Teams while the agent works", setUpTime, () => {
+  it("is said to have gone unanswered, and that sending it again is answered, once the turn's own stop dropped it", async () => {
+    const never = Promise.withResolvers<boolean>();
+    const provider = await fakeProvider({
+      ...says("Never."),
+      pause: { at: 0, until: never.promise },
+    });
+    const person = await memberAnsweredBy(idp, provider);
+    const { conversation } = person.teams;
+    await handOver(
+      messageFrom(person.teams, { text: "Draft the board pack." })
+    );
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const object = await conversationObject(person);
+    const restore = await setObjectEnv(object, { CHAT_TURN_IDLE_MS: "1" });
+    try {
+      // Queued into the turn, which never ends its step to take it.
+      await handOver(
+        messageFrom(person.teams, { text: "Add the auditors' notes too." })
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              (instance) => conversationIn(instance).shown.queued.length
+            )
+          ).resolves.toBe(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // The heartbeat's alarm finds the turn overdue: its stop drops it.
+      await runDurableObjectAlarm(object);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            postedWith(conversation, say("droppedUnanswered", "en"))
+          ).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await expect(
+        timesSaid(conversation, say("droppedUnanswered", "en"))
+      ).resolves.toBe(1);
+    } finally {
+      never.resolve(true);
+      await restore();
+    }
+  });
+});
+
 describe(
   "a Teams card of a change that ended other than by a press on it",
   setUpTime,
@@ -2078,6 +2140,60 @@ describe(
         });
       }
     );
+
+    it("shows how it ended when its change is declined in Grasp while its card is still on its way to Teams", async () => {
+      const answered = `Not sent. ${unique()}`;
+      const { person } = await mailing((send) => [
+        saying("It waits for you.", send(ben)),
+        says(answered),
+      ]);
+      const { conversation } = person.teams;
+      const teams = await holdsBack(conversation, ben.to);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await vi.waitFor(
+        async () => {
+          const { held: back } = await reached(conversation);
+          expect(back).toStrictEqual([ben.to]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // Declined in the Inbox as Teams holds its card: the change ends
+      // before the card is there.
+      const [write] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(write?.id ?? "");
+      const object = await conversationObject(person);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await teams.letGo();
+      const card = await lastCard(conversation);
+      await answeredIn(conversation, answered);
+      await vi.waitFor(
+        async () => {
+          await expect(editsOf(conversation, card)).resolves.toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const edits = await editsOf(conversation, card);
+
+      expect({
+        shown: endShown(edits[0], say("cancelled", "en")),
+        edits: edits.length,
+      }).toStrictEqual({
+        shown: { line: true, write: true, buttons: [] },
+        edits: 1,
+      });
+    });
 
     it("shows how it ended once Teams takes the edit it refused for a while", async () => {
       const answered = `Not sent. ${unique()}`;

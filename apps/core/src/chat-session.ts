@@ -57,7 +57,12 @@ import type {
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
-import { proposedTitle, stopReason, turnStopReason } from "./chat-turn.ts";
+import {
+  droppedBy,
+  proposedTitle,
+  stopReason,
+  turnStopReason,
+} from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
@@ -1024,7 +1029,12 @@ export class ChatSession extends ConversationObject {
   #turnEnded(chatId: ChatId): TurnEnded {
     return (turnId, end) => {
       if ("stopped" in end && this.conversation.lastTurn === turnId) {
-        this.conversation.shown.stopped = turnStopReason(chatId, end.stopped);
+        // With what it dropped of what was queued, for the page to hand
+        // back, as its person's Stop does (`cancel`).
+        const stop = turnStopReason(chatId, end.stopped);
+        const dropped = droppedBy(end.stopped);
+        this.conversation.shown.stopped =
+          stop === null || dropped.length === 0 ? stop : { ...stop, dropped };
         this.#watchChanged();
       }
     };

@@ -1038,6 +1038,27 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("puts back in the box, once, before what is typed, the question a stop not the person's dropped", async () => {
+    await opened(
+      "chat-a",
+      undefined,
+      endedAs({ end: "failed", text: "" }, true, {
+        code: "agent.held_unheard",
+        message: "Core's English.",
+        dropped: ["Can Cleo have a copy?"],
+      })
+    );
+    await settled();
+    const handedBack = box()?.textContent;
+    await typed(" Thanks.");
+    await settled();
+
+    expect({ handedBack, box: box()?.textContent }).toStrictEqual({
+      handedBack: "Can Cleo have a copy?",
+      box: "Can Cleo have a copy? Thanks.",
+    });
+  });
+
   it("offers Stop while the answer waits on the person's decision on a change, in an empty box and beside Send once something is typed: pressed, the answer ends and the change reads declined", async () => {
     const id = crypto.randomUUID();
     // The answer's run waits on the change its step holds: not working,

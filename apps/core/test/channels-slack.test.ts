@@ -1840,6 +1840,67 @@ describe("a linked person's held write in Slack, decided in Grasp", () => {
       sent: 0,
     });
   });
+
+  it("shows a card too long to confirm there as done, with no word that it can only be cancelled, once confirmed in Grasp", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const binding = bindingOf("MAIL");
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND"],
+      binding,
+    });
+    const { slackUser, api } = await linkedPerson();
+    const answered = `Sent. ${unique()}`;
+    // A value that fits the card but not one of Slack's fields: no Confirm.
+    await fakeProvider(
+      codeStep(
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "y".repeat(2500) })} }); return "held";`
+      ),
+      says(answered)
+    );
+    const message = messageFrom(slackUser);
+    message.event.text = "Mail ben@acme.test the agenda.";
+    await post(message, { caught: false });
+    const { channel } = message.event;
+    const posted = await slackSawIn(channel);
+    const card = posted.find(
+      ({ method, fields }) =>
+        method === "chat.postMessage" &&
+        JSON.stringify(fields).includes(say("cardTooLong", "en"))
+    );
+    const [held] = await heldFor({ api }, "chat_app");
+    if (card?.ts === undefined || held === undefined) {
+      throw new Error("Expected a card of the held write");
+    }
+
+    await api.pendingActions.confirm(held.id, held.inputHash);
+    const edits = await vi.waitFor(
+      async () => {
+        const all = await slackSawIn(channel);
+        expect(JSON.stringify(all)).toContain(answered);
+        const found = all.filter(
+          ({ method, fields }) =>
+            method === "chat.update" && fields.ts === card.ts
+        );
+        expect(found).toHaveLength(1);
+        return found;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const [edited] = edits.map(({ fields }) => slackCardOf(fields));
+
+    expect({
+      done: edited?.texts.some((text) => text.includes(say("allDone", "en"))),
+      tooLong: edited?.texts.some((text) =>
+        text.includes(say("cardTooLong", "en"))
+      ),
+      buttons: edited?.confirm,
+    }).toStrictEqual({ done: true, tooLong: false, buttons: undefined });
+  });
 });
 
 describe("a linked person's held write in Slack, on a paused connection", () => {

@@ -778,8 +778,10 @@ export const heldWritesCard = ({
   // Why a card to cancel can't be confirmed, said truly: written after the
   // card to confirm (and, for a connection's write, which only the turn
   // that held it lists, that it won't come back), or too long to show.
-  let why: LineName | null = whole ? null : "cardTooLong";
-  if (cancelOnly === "later" && whole) {
+  // Never once it ended, which shows its writes and how they ended alone.
+  const ended = outcome !== undefined;
+  let why: LineName | null = whole || ended ? null : "cardTooLong";
+  if (cancelOnly === "later" && whole && !ended) {
     why = writes.some(({ chatId }) => chatId === undefined)
       ? "heldLaterConnections"
       : "heldLater";

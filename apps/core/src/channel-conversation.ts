@@ -47,7 +47,7 @@ import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
-import { answersAlone } from "./chat-turn.ts";
+import { answersAlone, droppedBy } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
@@ -104,6 +104,8 @@ const postedKey = "posted";
 const heldShownKey = "heldShown";
 const heldCardsKey = "heldCards";
 const heldEndedKey = "heldEnded";
+/** The language of the line owed for what a stop dropped unanswered (`#droppedLine`). */
+const droppedLineKey = "droppedLine";
 const forgetKey = "forget";
 
 /** The thread as the object posts to it (`DeliveryMarks`). */
@@ -278,16 +280,17 @@ export class ChannelConversation extends ConversationObject {
       this.#deliver();
     },
     heldEnded: (id) => {
-      // Its card, if one shows it, is edited to how it ended.
-      if (
-        this.conversation.erased() ||
-        !this.#heldCards().some(({ shows }) =>
-          shows.writes.some((write) => write.id === id)
-        )
-      ) {
+      // Its card, if one shows it, is edited to how it ended: kept whether
+      // or not one is kept yet, as a card on its way to the platform as
+      // the change ends is kept only once the platform took it; the pass
+      // that edits forgets it either way (`#editEnded`).
+      if (this.conversation.erased()) {
         return;
       }
-      this.ctx.storage.kv.put(heldEndedKey, [...this.#heldEnded(), id]);
+      const ended = this.#heldEnded();
+      if (!ended.includes(id)) {
+        this.ctx.storage.kv.put(heldEndedKey, [...ended, id]);
+      }
       this.#deliver();
     },
     factsOf: async (ref) => {
@@ -463,6 +466,15 @@ export class ChannelConversation extends ConversationObject {
     // Every turn that answers the message adds what it did, until its
     // answers are posted: a turn after one whose answer is still to go
     // never takes that one's calls from its request (`heardRequest`).
+    // What its person sent meanwhile that its stop dropped goes
+    // unanswered: they are told so once (`#droppedLine`).
+    if (
+      "stopped" in end &&
+      droppedBy(end.stopped).length > 0 &&
+      !this.conversation.erased()
+    ) {
+      this.ctx.storage.kv.put(droppedLineKey, askedBy(key).locale);
+    }
     const before = this.#ends.get(key)?.calls ?? [];
     this.#ends.set(key, {
       calls: "stopped" in end ? before : [...before, ...end.end.calls],
@@ -567,6 +579,7 @@ export class ChannelConversation extends ConversationObject {
           held = { error };
         }
         await this.#afterAnswers(where, thread);
+        await this.#droppedLine(thread);
         if (held !== undefined) {
           throw held.error;
         }
@@ -1011,7 +1024,15 @@ export class ChannelConversation extends ConversationObject {
     );
     this.#write(() => {
       this.ctx.storage.kv.put(postedKey, { after: unposted.through });
-      // Its cards stay as they were: no edit is tried again.
+      // Its cards of writes that ended stay as they were: no edit is tried
+      // again, and they are kept no more.
+      const ended = this.#heldEnded();
+      this.ctx.storage.kv.put(
+        heldCardsKey,
+        this.#heldCards().filter(
+          ({ shows }) => !shows.writes.some(({ id }) => ended.includes(id))
+        )
+      );
       this.ctx.storage.kv.delete(heldEndedKey);
       this.conversation.marks.done(postsDestination, seen);
     });
@@ -1047,6 +1068,27 @@ export class ChannelConversation extends ConversationObject {
       after = part.through;
     } while ((after ?? 0) < last);
     return { said, saved, through: after, locale, upTo };
+  }
+
+  /**
+   * Posts the line owed for what its person sent while a turn worked that
+   * the turn's stop dropped unanswered, once, best effort.
+   */
+  async #droppedLine(thread: ChannelPoster): Promise<void> {
+    const locale = channelLocales.find(
+      (each) => each === this.ctx.storage.kv.get(droppedLineKey)
+    );
+    if (locale === undefined) {
+      return;
+    }
+    this.#write(() => {
+      this.ctx.storage.kv.delete(droppedLineKey);
+    });
+    try {
+      await thread.post(say("droppedUnanswered", locale));
+    } catch (error) {
+      log.warn("channel.dropped_line_refused", errorFields(error));
+    }
   }
 
   /** Posts Stephen's line that something went wrong, best effort. */
@@ -1251,6 +1293,30 @@ export class ChannelConversation extends ConversationObject {
       packagesDecidedNote[decision],
       crypto.randomUUID()
     );
+  }
+
+  /**
+   * Keeps card `messageId`, which shows `shows`, a card of a connection's
+   * writes posted outside a delivery (press.ts `offerAgain`), as one
+   * delivery posts (`heldCards`), so it is edited to how its writes ended
+   * as any is; checked at once, should they have ended on its way.
+   */
+  cardShown(messageId: string, shows: HeldWritesCard): void {
+    if (this.conversation.erased() || messageId === "") {
+      return;
+    }
+    this.#write(() => {
+      this.ctx.storage.kv.put(heldCardsKey, [
+        ...this.#heldCards(),
+        { messageId, shows },
+      ]);
+      const ended = this.#heldEnded();
+      this.ctx.storage.kv.put(heldEndedKey, [
+        ...ended,
+        ...shows.writes.map(({ id }) => id).filter((id) => !ended.includes(id)),
+      ]);
+    });
+    this.#deliver();
   }
 
   // Stephen's rules for its agent's code (agent-connections.ts), which a

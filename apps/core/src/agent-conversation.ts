@@ -3296,7 +3296,7 @@ export class AgentConversation {
         started
       );
       if (end.stopped !== undefined) {
-        throw turnStopError(end.stopped);
+        throw turnStopError(end.stopped, end.dropped);
       }
       return { end };
     } finally {

@@ -15,6 +15,7 @@ import { heldCallOf } from "../agent-connections.ts";
 import { chatAgentId } from "../agent-scope.ts";
 import { channelThreadFound } from "../channel-threads.ts";
 import { memberOf } from "../connections.ts";
+import { channelConversation } from "../durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "../held-app-calls.ts";
 import {
   askChatAfter,
@@ -607,7 +608,10 @@ const declineEach = async (
  * pressed card, on a new card with a press of its own, warning of what the
  * pressed one did (`check`, which its press carries): whether it could be
  * posted. Where it couldn't, no card can confirm them, so they are
- * declined: asking again holds them once, never twice.
+ * declined: asking again holds them once, never twice. A card of a
+ * connection's writes alone is kept by its conversation (`here`) as one it
+ * posted, so it shows how they ended once they do (channel-conversation.ts
+ * `cardShown`); one of writes to an App stays as a press leaves it.
  */
 const offerAgain = async (
   env: Env,
@@ -616,28 +620,41 @@ const offerAgain = async (
     platform,
     locale,
     event,
+    here,
   }: {
     identity: Identity;
     platform: string;
     locale: ChannelLocale;
     event: ActionEvent;
+    here: ChatRef;
   },
   waiting: readonly StillHeld[],
   check: Press["check"]
 ): Promise<boolean> => {
+  const shows: HeldWritesCard = {
+    locale,
+    platform,
+    writes: waiting.map(({ view }) => view),
+    ...(check === undefined ? {} : { check }),
+  };
+  let posted: { id: string } | undefined;
   try {
-    await event.adapter.postMessage(
+    posted = await event.adapter.postMessage(
       event.threadId,
-      heldWritesCard({
-        locale,
-        platform,
-        writes: waiting.map(({ view }) => view),
-        ...(check === undefined ? {} : { check }),
-      })
+      heldWritesCard(shows)
     );
-    return true;
   } catch (error) {
     log.warn("channel.card_post_failed", errorFields(error));
+  }
+  if (posted !== undefined) {
+    if (waiting.every((write) => "held" in write)) {
+      try {
+        await channelConversation(env, here).cardShown(posted.id, shows);
+      } catch (error) {
+        log.warn("channel.card_unkept", errorFields(error));
+      }
+    }
+    return true;
   }
   for (const write of waiting) {
     try {
@@ -670,7 +687,8 @@ const theirsToRun = async (
     confirm,
   }: { press: Press; locale: ChannelLocale; confirm: boolean }
 ): Promise<
-  { identity: Identity; held: StillHeld[]; pressed: string } | undefined
+  | { identity: Identity; held: StillHeld[]; pressed: string; here: ChatRef }
+  | undefined
 > => {
   // The conversation it was pressed in, whose writes alone it decides, and
   // its card marked by that conversation's thread.
@@ -729,7 +747,7 @@ const theirsToRun = async (
     await sayThere(event, "alreadyAnswered", locale);
     return undefined;
   }
-  return { identity, held, pressed };
+  return { identity, held, pressed, here };
 };
 
 /**
@@ -771,7 +789,7 @@ export const pressCard = async (
   if (pressed === undefined) {
     return;
   }
-  const { identity, held, pressed: key } = pressed;
+  const { identity, held, pressed: key, here } = pressed;
   // As the card showed them, what the model wrote inert (held.ts).
   const writes: HeldWriteView[] = held.map(({ view }) => view);
   const shown = (outcome?: PressOutcome) => ({
@@ -843,7 +861,7 @@ export const pressCard = async (
         // oxlint-disable-next-line no-await-in-loop -- once, then out
         const newCard = await offerAgain(
           env,
-          { identity, platform, locale, event },
+          { identity, platform, locale, event, here },
           waiting,
           press.check
         );
