@@ -91,7 +91,7 @@ const namesFrom = async (session: {
   };
   // SAFETY: a stand-in for the parts of core's API the read uses.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const read = await readChatNames(core as never, new AbortController().signal);
+  const read = await readChatNames(core as never);
   return read.state === "ready"
     ? Object.fromEntries(
         [...read.data.sourceNames].map(([id, { name }]) => [id, name])

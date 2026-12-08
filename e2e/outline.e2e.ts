@@ -6,8 +6,9 @@ import { peopleIn } from "./people.ts";
 
 // The app's frame, empty, from the first paint (index.html's #outline,
 // drawn by the build from Damsko's own parts: apps/web/src/outline/): its
-// sidebar and card stand exactly where the app's own stand once it has
-// drawn them, open or folded as the person left the sidebar, and on a
+// sidebar, with the head that is everyone's (Grasp's mark, the search and
+// the fold), and its card stand exactly where the app's own stand once it
+// has drawn them, open or folded as the person left the sidebar, and on a
 // phone the card alone, looking as the app's do. So it hands over to the
 // app with nothing moving, whatever Damsko's frame becomes. Then it is
 // gone; a page drawn outside the frame never shows it.
@@ -54,11 +55,16 @@ const frameIn = async (page: Page, scope: "#outline" | "#root") =>
         data: { variant, collapsible, side, state },
         backgroundColor: style.backgroundColor,
         borderRadius: style.borderRadius,
+        color: style.color,
         line: getComputedStyle(element, "::after").boxShadow,
       };
     };
+    const head = '[data-slot="app-shell-head"]';
     return {
       sidebar: part('aside[data-slot="sidebar"]'),
+      mark: part(`${head} > span`),
+      search: part(`${head} [data-slot="sidebar-menu-button"]`),
+      fold: part(`${head} [data-slot="sidebar-trigger"]`),
       card: part('[data-slot="sidebar-inset"]'),
     };
   }, scope);
@@ -106,6 +112,9 @@ for (const { name, viewport, folded } of [
       expect(outline.sidebar?.data.state).toBe(
         folded ? "collapsed" : "expanded"
       );
+    }
+    if (name === "open") {
+      expect(outline.mark).not.toBeNull();
     }
   });
 }
