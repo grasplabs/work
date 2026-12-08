@@ -49,7 +49,9 @@ const SendAsList = v.object({
  * Asked by class (connect's provider-rights.ts):
  * - Always: the sign-in, and the groups the account is in, which core
  *   counts the person in a copied reader list's group by.
- * - Read own: reading their mailbox.
+ * - Read own: reading their mailbox, and their own primary calendar
+ *   (`calendar.events.readonly`, and the calendar list that says whose it
+ *   is), which the Brain's calendar sync reads.
  * - Change own: labelling and drafting mail (`gmail.modify`), putting an
  *   event in their own calendar (`calendar.events`, and the calendar list
  *   that says which is theirs) and drafts in their own Drive (`drive.file`:
@@ -141,16 +143,24 @@ const googleAuth = auth.oauth2({
       googleScope("cloud-identity.groups.readonly"),
     ],
     classes: {
-      "read-own": [googleScope("gmail.readonly")],
+      // The Brain's calendar sync reads the person's own primary calendar
+      // and their entry for it (calendarList.get), as its read action
+      // (`calendar.calendars.primary.events.list`) is read own.
+      "read-own": [
+        googleScope("gmail.readonly"),
+        googleScope("calendar.events.readonly"),
+        googleScope("calendar.calendarlist.readonly"),
+      ],
       "change-own": [
         googleScope("gmail.modify"),
         googleScope("calendar.events"),
         googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.file"),
       ],
-      // The calendar sync of the Brain reads the person's entry for their
-      // calendar (calendarList.get) beside its events: read company runs
-      // it, so it holds what that read takes.
+      // `calendar.calendarlist.readonly` came here while the calendar
+      // sync ran under read company; no read company tool reads the
+      // calendar list now, and whether the scope leaves the class is a
+      // decision of its own.
       "read-company": [
         googleScope("calendar.events.readonly"),
         googleScope("calendar.calendarlist.readonly"),

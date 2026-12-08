@@ -6,8 +6,8 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { calendarArg } from "./calendar.ts";
-import { apisHost, checkAddressed } from "./google.ts";
+import { primaryEvents } from "./calendar.ts";
+import { apisHost } from "./google.ts";
 
 // A person's own calendar as the Brain's items (GRA-2311), on the declared
 // sync: every event in it, then what changed and what was cancelled, each
@@ -17,13 +17,18 @@ import { apisHost, checkAddressed } from "./google.ts";
 // copy of its event text below (`textOf`). Until then connect's tests hold both to
 // the same items and text (google-calendar-declared-sync.test.ts).
 //
-// Which calendar: the place, the calendar's ID, is the person's address,
-// as their listener names it. Every page first reads that calendar's
-// entry in the person's own calendar list and goes no further unless
-// Google says it is their primary one: a calendar shared with them by a
-// colleague or a group is its owner's to sync. Its one reader is its
-// owner, as that entry names them: attendees aren't readers, as core
-// keeps the events in the owner's own store.
+// Which calendar: the signed-in person's primary one, which Google names
+// by its `primary` keyword ("the primary calendar of the currently logged
+// in user", events.list's and events.get's reference), on routes that
+// name it literally: the sync takes no place and can reach no one else's
+// calendar, so connect runs it on the person's own connection whole, as
+// Microsoft's. Its one reader is its owner, the primary calendar's ID in
+// lower case, which every page reads from the person's calendar list
+// (`calendarList/primary`), as the native sync does: attendees aren't
+// readers, as core keeps the events in the owner's own store. A
+// checkpoint carries the owner it was read for, and a page that finds
+// the primary calendar under another ID (an address changed) lists again
+// rather than go on with another calendar's sync token.
 //
 // How it reads (Calendar's "Synchronize resources efficiently",
 // https://developers.google.com/workspace/calendar/api/guides/sync): a
@@ -34,19 +39,16 @@ import { apisHost, checkAddressed } from "./google.ts";
 // takes is a restart (`isTokenGone`). A repeating event is one item, its
 // rule in its text; an exception to it is an item of its own.
 
-const events = `${apisHost}/calendar/v3/calendars/{calendarId}/events`;
-const event = `${events}/{item}`;
+const event = `${primaryEvents}/{item}`;
 
 /**
- * The person's own entry for the calendar: whose it is, and whether it is
- * their primary one. calendarList.get needs only
- * `calendar.calendarlist.readonly`, which read company holds beside
- * `calendar.events.readonly`, the read action's class (change own holds
- * it too), so a company with read company on reads its people's own
- * calendars without change own.
+ * The person's own entry for their primary calendar: its ID, the owner.
+ * calendarList.get takes `primary` and needs only
+ * `calendar.calendarlist.readonly`, which read own holds beside
+ * `calendar.events.readonly`, the read action's.
  * https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get
  */
-const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
+const primaryEntry = `${apisHost}/calendar/v3/users/me/calendarList/primary`;
 
 /**
  * Events asked of Google per page: at most what a sync's page answers, so
@@ -67,11 +69,10 @@ const listedFields =
   "items(id,status,etag,updated,summary),nextPageToken,nextSyncToken";
 
 /**
- * Events whose content one call reads: one request each, after the
- * calendar's own entry, within the isolate's 50 requests a call. The
- * rest are the Brain's to ask for again.
+ * Events whose content one call reads: one request each, within the
+ * isolate's 50 requests a call. The rest are the Brain's to ask for again.
  */
-const contentIds = 49;
+const contentIds = 50;
 
 /**
  * What an event's read asks of it: the fields `EventSchema` reads.
@@ -143,14 +144,18 @@ const EventsPage = v.object({
 });
 
 /**
- * Where a read goes on from: the listing's next page, or the sync token
- * its changes go on from and, while they go over pages, their next page.
- * Each is one mode's whole checkpoint; an empty or mixed one is neither.
+ * Where a read goes on from, and whose primary calendar it reads (its
+ * owner): the listing's next page, or the sync token its changes go on
+ * from and, while they go over pages, their next page. Each is one
+ * mode's whole checkpoint; an empty or mixed one is neither.
  */
 const PositionSchema = v.union(
-  v.object({ listing: v.object({ page: v.string().min(1) }) }),
+  v.object({
+    listing: v.object({ owner: v.string().min(1), page: v.string().min(1) }),
+  }),
   v.object({
     changes: v.object({
+      owner: v.string().min(1),
       sync: v.string().min(1),
       page: v.string().min(1).optional(),
     }),
@@ -238,19 +243,16 @@ const textOf = (each: CalendarEvent): string =>
   ].join("\n");
 
 /**
- * The owner of `calendarId`, as its readers name them: its ID, in lower
- * case, once Google says it is the person's own primary calendar.
+ * The owner of the person's primary calendar, as its readers name them:
+ * its ID, in lower case, once Google says the entry is their primary one.
  */
-const ownerOf = async (api: Api, calendarId: string): Promise<string> => {
-  // An address, as a calendar tool takes one, never Google's alias.
-  checkAddressed("calendarId", calendarId);
-  const entry = await api.get(calendarEntry, {
-    path: { calendarId },
+const ownerOf = async (api: Api): Promise<string> => {
+  const entry = await api.get(primaryEntry, {
     query: { fields: "id,primary" },
     returns: CalendarEntry,
   });
   const owner = entry.id.toLowerCase();
-  if (entry.primary !== true || owner !== calendarId.toLowerCase()) {
+  if (entry.primary !== true || owner === "") {
     throw new ToolError("This sync reads the person's own calendar only", {
       code: "failed",
     });
@@ -276,18 +278,26 @@ const itemOf = (owner: string, each: Listed) => {
 
 /**
  * One page of the listing (no sync token) or of the changes since `sync`,
- * from Google's page `page`, and where the next read goes on from.
+ * from Google's page `page`, for the owner `read` was read for (none on
+ * a listing's first page), and where the next read goes on from.
  */
 const eventsPage = async (
   api: Api,
-  calendarId: string,
-  { sync: since, page }: { sync: string | null; page: string | null }
+  {
+    owner: readFor,
+    sync: since,
+    page,
+  }: { owner: string | null; sync: string | null; page: string | null }
 ): Promise<SyncPage<typeof brainItem>> => {
-  const owner = await ownerOf(api, calendarId);
+  const owner = await ownerOf(api);
+  if (readFor !== null && readFor !== owner) {
+    throw new ToolError("The person's primary calendar is another now", {
+      code: "restart",
+    });
+  }
   let read: Infer<typeof EventsPage>;
   try {
-    read = await api.get(events, {
-      path: { calendarId },
+    read = await api.get(primaryEvents, {
       query: {
         maxResults: calendarPageSize,
         fields: listedFields,
@@ -324,8 +334,8 @@ const eventsPage = async (
       deleted,
       checkpoint: JSON.stringify(
         since === null
-          ? { listing: { page: next } }
-          : { changes: { sync: since, page: next } }
+          ? { listing: { owner, page: next } }
+          : { changes: { owner, sync: since, page: next } }
       ),
       hasMore: true,
     };
@@ -345,7 +355,7 @@ const eventsPage = async (
   return {
     records,
     deleted,
-    checkpoint: JSON.stringify({ changes: { sync: token } }),
+    checkpoint: JSON.stringify({ changes: { owner, sync: token } }),
     hasMore: false,
   };
 };
@@ -370,17 +380,13 @@ const isPathSegment = (id: string): boolean => {
  * endpoint, which the egress refuses; refused, it would fail the whole
  * read, every time it is asked for.
  */
-const contentOf = async (
-  api: Api,
-  calendarId: string,
-  id: string
-): Promise<BrainContent> => {
+const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
   if (!isPathSegment(id)) {
     return { id, content: null };
   }
   try {
     const read = await api.get(event, {
-      path: { calendarId, item: id },
+      path: { item: id },
       query: { fields: eventFields },
       returns: EventSchema,
     });
@@ -421,13 +427,13 @@ const bytesOf = (content: BrainContent["content"]): number =>
 /**
  * The content of `ids`, one event at a time, in order, until `deadline`
  * (ms since the epoch) or the read's `room` in bytes, while it can hold
- * an answer at all: an event takes one request. One that doesn't fit what is left ends the read, unless it is
+ * an answer at all: an event takes one request. One that doesn't fit what
+ * is left ends the read, unless it is
  * the first, which alone takes more than a read answers and so has none.
  * The IDs left out are the Brain's to ask for again.
  */
 const contentsOf = async (
   api: Api,
-  calendarId: string,
   ids: readonly string[],
   { deadline, room, first }: { deadline: number; room: number; first: boolean }
 ): Promise<BrainContent[]> => {
@@ -435,14 +441,14 @@ const contentsOf = async (
   if (id === undefined || Date.now() >= deadline || room < leastAnswerBytes) {
     return [];
   }
-  const read = await contentOf(api, calendarId, id);
+  const read = await contentOf(api, id);
   const size = bytesOf(read.content);
   if (size > room) {
     return first ? [{ id, content: null }] : [];
   }
   return [
     read,
-    ...(await contentsOf(api, calendarId, rest, {
+    ...(await contentsOf(api, rest, {
       deadline,
       room: room - size,
       first: false,
@@ -451,23 +457,23 @@ const contentsOf = async (
 };
 
 /**
- * The person's own calendar: every event, its changes and cancellations,
- * read through `calendar.calendars.events.list`, held to the calendar.
+ * The person's own primary calendar: every event, its changes and
+ * cancellations, read through `calendar.calendars.primary.events.list`.
  */
 export const calendarItems = sync({
   description: "The events of a person's own calendar, for the Brain",
-  action: "calendar.calendars.events.list",
-  place: calendarArg,
-  routes: [`GET ${calendarEntry}`],
+  action: "calendar.calendars.primary.events.list",
+  routes: [`GET ${primaryEntry}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args: { place } }, api) => {
+  read: async ({ checkpoint, mode }, api) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
       // A checkpoint of changes, read as a listing's: the caller asked wrong.
       if (position !== null && !("listing" in position)) {
         throw new Error("Not a listing's checkpoint");
       }
-      return await eventsPage(api, place, {
+      return await eventsPage(api, {
+        owner: position?.listing.owner ?? null,
         sync: null,
         page: position?.listing.page ?? null,
       });
@@ -475,22 +481,21 @@ export const calendarItems = sync({
     if (position === null || !("changes" in position)) {
       throw new Error("Not a checkpoint of changes");
     }
-    return await eventsPage(api, place, {
+    return await eventsPage(api, {
+      owner: position.changes.owner,
       sync: position.changes.sync,
       page: position.changes.page ?? null,
     });
   },
   content: {
     routes: [`GET ${event}`],
-    // The calendar is still the person's own primary one, as each page
-    // checks, before any event of it is read.
-    read: async ({ ids, args: { place }, deadline }, api) => {
-      await ownerOf(api, place);
-      return await contentsOf(api, place, ids.slice(0, contentIds), {
+    // By `primary`, as the pages read: the person's own calendar, and no
+    // one else's, without a request of its own to say so.
+    read: async ({ ids, deadline }, api) =>
+      await contentsOf(api, ids.slice(0, contentIds), {
         deadline,
         room: maxReadBytes,
         first: true,
-      });
-    },
+      }),
   },
 });
