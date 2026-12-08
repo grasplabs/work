@@ -192,11 +192,13 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
 
 /**
  * What a chat's own object tells its person's list of its turn
- * (`Workspace.chatChanged`): whether one runs, and a title for its first
+ * (`Workspace.chatChanged`): whether one runs, whether it waits on its
+ * person's decision on a change instead, and a title for its first
  * question with the seed it replaces.
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
+  waiting: z.boolean().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),

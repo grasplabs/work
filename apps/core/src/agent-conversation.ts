@@ -605,6 +605,8 @@ export class AgentConversation {
       },
       heldChanged: () => {
         this.#bump("held");
+        // Whether it waits on its person is what its list shows too.
+        void this.#surface.tellList?.();
       },
       said: (said) => {
         this.#surface.said?.(said);
