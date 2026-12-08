@@ -23,10 +23,13 @@ const historyDays = 30;
 
 /**
  * How many runs start at once. Each start waits for its run to end, or to
- * wait for its decision, before the next one starts, so runs still going
- * pile up no further than this, under the most core admits of one
- * workflow for one person (`maxLiveRunsPerPrincipal`, 20), however slowly
- * the local engine runs them.
+ * wait for its decision, before the next one starts, so running runs pile
+ * up no further than this, however slowly the local engine runs them. A
+ * run waiting for its decision still counts as live for core's limit of
+ * one workflow's live runs for one person (`maxLiveRunsPerPrincipal`, 20)
+ * until its decision is answered, below, after every start: the limit
+ * holds only because no seeded workflow has more runs waiting for a
+ * decision than that.
  */
 const startsAtOnce = 6;
 
@@ -198,8 +201,11 @@ const settled = async (db: DatabaseSync, runs: readonly Started[]) => {
       return;
     }
     if (Date.now() > deadline) {
+      const [first] = pending;
       throw new Error(
-        `${pending.length} runs neither ended nor waited for a decision in time, ${pending[0]?.id} among them`
+        pending.length === 1
+          ? `1 run, ${first?.id}, neither ended nor waited for a decision in time`
+          : `${pending.length} runs neither ended nor waited for a decision in time, ${first?.id} among them`
       );
     }
     // oxlint-disable-next-line no-await-in-loop -- polling core's record
