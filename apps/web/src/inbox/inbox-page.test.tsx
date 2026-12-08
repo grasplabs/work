@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { DecisionView } from "@grasp-os/shared/decisions";
@@ -407,6 +406,15 @@ const settle = async () => {
   });
 };
 
+/** Moves the test's clock on `ms`, letting what it set off settle. */
+const passed = async (ms: number): Promise<void> => {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+    await Promise.resolve();
+  });
+  await settle();
+};
+
 const key = async (name: string) => {
   await act(async () => {
     document.body.dispatchEvent(
@@ -797,6 +805,8 @@ describe("the inbox", () => {
   });
 
   it("grants a request, and the one after it opens with its answers held back a moment, so a second press can't answer it", async () => {
+    // The pause, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const page = await shown({ requests: twoRequests() });
     await press("Grant it");
     const arrived = {
@@ -808,9 +818,7 @@ describe("the inbox", () => {
       pause: panelText().includes("You can answer this in a moment"),
     };
     // Longer than the pause the arriving item's answers hold for.
-    await act(async () => {
-      await sleep(1100);
-    });
+    await passed(1100);
 
     expect({
       answered: page.answered,
@@ -965,6 +973,8 @@ describe("the inbox", () => {
   });
 
   it("asks a trigger's start as a workflow approval by the workflow's name, Allow its yes, the one after it held back a moment, and declines one still asked", async () => {
+    // The pause, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const page = await shown({
       requests: [
         startRequestOf("1", "Invoice intake"),
@@ -990,9 +1000,7 @@ describe("the inbox", () => {
         ),
       pause: panelText().includes("You can answer this in a moment"),
     };
-    await act(async () => {
-      await sleep(1100);
-    });
+    await passed(1100);
     await press("Decline");
 
     expect({ before, arrived, answered: page.answered }).toStrictEqual({
@@ -1211,6 +1219,8 @@ describe("the inbox", () => {
   });
 
   it("keeps a request whose grant core refused while it still waits, and opens the one after it once a second grant is through", async () => {
+    // How long the button says it failed, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const page = await shown({
       requests: twoRequests(),
       answers: refusedOnce,
@@ -1222,9 +1232,7 @@ describe("the inbox", () => {
       answers: answersOn(),
     };
     // Past the time the button says it failed.
-    await act(async () => {
-      await sleep(1700);
-    });
+    await passed(1700);
     await press("Grant it");
 
     expect({
