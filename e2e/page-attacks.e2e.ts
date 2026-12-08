@@ -1755,6 +1755,33 @@ test("Enter held on Save saves once, however often the browser repeats its click
   });
 });
 
+test("Space held on Save saves once, as it is let go", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // A click in the App takes the focus to its frame, its act unspent.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
+  await appPage.getByRole("button", { name: "Save", exact: true }).focus();
+
+  // Pressed, then repeating as a held key does, then let go: a button
+  // clicks on Space's release.
+  for (let press = 0; press < 6; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key event after another, as a held key sends them
+    await page.keyboard.down(" ");
+  }
+  await page.keyboard.up(" ");
+
+  expect({
+    log: await saveLog(appPage),
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    log: ["saved"],
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
 test("a click left unspent buys nothing once the person presses anything else: Escape, a modifier, a shortcut, the right button, a key that types", async ({
   pageOf,
 }) => {

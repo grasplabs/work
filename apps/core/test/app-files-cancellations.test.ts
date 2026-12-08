@@ -1,7 +1,7 @@
-import { fileChannel } from "@grasp-os/runtime/page";
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
 import { purgeGraceMs } from "../src/file-host.ts";
 import {
   appsOf,

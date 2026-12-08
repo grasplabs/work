@@ -1,6 +1,6 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import type { PreviewAt } from "@grasp-os/shared/chat";
-import { withinTime } from "@grasp-os/shared/deadline";
+import { deadline, whenAborted, withinTime } from "@grasp-os/shared/deadline";
 import { isPlainObject } from "@grasp-os/shared/json";
 import {
   appFunctionPath,
@@ -74,6 +74,11 @@ export interface FrameLink {
    * body is a stream, which is sent once.
    */
   readonly fetch: CoreFetch;
+  /**
+   * Starts renewing the cookie if the session it named ended, for what
+   * the page does with it: a save, whose hidden frame presents it.
+   */
+  readonly renewIfEnded: () => void;
   /** Reports a problem of the page at `path`, a draft's preview's at `at`. */
   readonly report: (problem: PageProblem, path: string, at?: PreviewAt) => void;
 }
@@ -102,14 +107,17 @@ export const frameLink = (
   /**
    * A new cookie for the person signed in on the page now: a key the
    * page asks core for, posted to the address's renewal (core's
-   * app-hosts.ts `renewResponse`).
+   * app-hosts.ts `renewResponse`); none once `signal` gave up on it, so
+   * an older key never takes the place of a newer cookie.
    */
-  const renewOnce = async (): Promise<void> => {
+  const renewOnce = async (signal: AbortSignal): Promise<void> => {
     const key = await page().renew();
+    signal.throwIfAborted();
     const answer = await fetch(pageRenewPath, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ key }),
+      signal,
     });
     if (!answer.ok) {
       throw lostError();
@@ -124,13 +132,13 @@ export const frameLink = (
    * afresh.
    */
   const renewal = async (): Promise<void> => {
+    const limit = deadline(fileLimits.chunkSendMs);
     try {
-      await withinTime(renewOnce, fileLimits.chunkSendMs);
+      await Promise.race([renewOnce(limit.signal), whenAborted(limit.signal)]);
     } catch (error) {
-      throw error instanceof DOMException && error.name === "TimeoutError"
-        ? lostError()
-        : error;
+      throw limit.stopped() === "timeout" ? lostError() : error;
     } finally {
+      limit.clear();
       renewing = undefined;
     }
   };
@@ -169,6 +177,11 @@ export const frameLink = (
   let current: Promise<Live> | undefined;
   /** Whether the session the cookie named ended: renewed before the next connection. */
   let ended = false;
+  /** Renews the cookie of a session that ended: `ended` holds until it did. */
+  const renewEnded = async (): Promise<void> => {
+    await renew();
+    ended = false;
+  };
   /** Core's refusal for good, once it closed a socket with one. */
   let refused: Error | undefined;
   /** Each connection's refusal, once core closed its socket for one. */
@@ -180,18 +193,22 @@ export const frameLink = (
   let generation = 0;
 
   /**
-   * The socket to the App: renewing first once the session ended.
-   * `forget` lets the next call connect again: once it closed, or failed
-   * to open.
+   * The socket to the App, connection `mine`: renewing first once the
+   * session ended. `forget` lets the next call connect again: once it
+   * closed, or failed to open. Superseded while it renewed (`again`, a
+   * newer connection, a refusal for good), it opens none: its calls are
+   * lost, and sent again on the current one.
    */
-  const connect = async (forget: () => void): Promise<Live> => {
+  const connect = async (mine: number, forget: () => void): Promise<Live> => {
     try {
       if (ended) {
-        await renew();
-        ended = false;
+        await renewEnded();
       }
     } catch {
       forget();
+      throw lostError();
+    }
+    if (generation !== mine || refused !== undefined) {
       throw lostError();
     }
     // Its mark offered beside core's own subprotocol, which alone core
@@ -235,7 +252,7 @@ export const frameLink = (
     if (current === undefined) {
       generation += 1;
       const mine = generation;
-      current = connect(() => {
+      current = connect(mine, () => {
         if (generation === mine) {
           current = undefined;
         }
@@ -245,6 +262,8 @@ export const frameLink = (
   };
 
   const again = (): void => {
+    // A connection still renewing opens no socket now (`connect`).
+    generation += 1;
     current = undefined;
     for (const socket of sockets) {
       socket.close();
@@ -280,6 +299,11 @@ export const frameLink = (
     },
     again,
     fetch: ownFetch,
+    renewIfEnded: () => {
+      if (ended) {
+        void quietly(renewEnded);
+      }
+    },
     report: (problem, path, at) => {
       void quietly(async () => {
         await ownFetch(pageProblemsPath, {
@@ -655,7 +679,11 @@ export const frameTransport = (
     files: filesInWords(
       page,
       channelFiles(fileChannel(link.fetch), async (resource, file) => {
-        await page().save(resource, file);
+        const saving = page().save(resource, file);
+        // The page's hidden frame presents the frame's cookie: renewed now
+        // if its session ended, so the person's next try saves.
+        link.renewIfEnded();
+        await saving;
       })
     ),
     links: {

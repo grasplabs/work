@@ -1390,14 +1390,14 @@ export const pageModuleResponse = async (
 // the primary button, which a mouse, a tap, Enter or Space on a control
 // and assistive technology all make; nothing else is. At most one a
 // task: a label's click and the click it passes on to its control are
-// one, the second dropped until the next press or a message of this
-// script's own channel says the task is over (a task, not a microtask,
-// which runs between the two). None for a key's repeat: a held Enter
-// clicks in the task of each repeating `keydown`, which takes that task's
-// click as a click does. Every trusted `pointerdown` and `keydown`, of
-// any button or key, posts `false`, which drops an act not yet spent: an
-// old act never outlives new input, and a click's own press goes before
-// it.
+// one, the second dropped until the next press, a key's release (a held
+// Space clicks in its `keyup`'s task) or a message of this script's own
+// channel says the task is over (a task, not a microtask, which runs
+// between the two). None for a key's repeat: a held Enter clicks in the
+// task of each repeating `keydown`, which takes that task's click as a
+// click does. Every trusted `pointerdown` and `keydown`, of any button or
+// key, posts `false`, which drops an act not yet spent: an old act never
+// outlives new input, and a click's own press goes before it.
 // What the frame sends once its own activation has ended (which this
 // script reads with the getter taken at start, in the frame's own order)
 // goes after `false` too: a save or a link asked long after its click
@@ -2186,8 +2186,9 @@ const reportActs = (port) => {
   // This task's click is taken: by a click already (a label's click and
   // the click it passes on to its control are one act), or by a key's
   // repeat (a held Enter clicks in its repeat's task). Cleared by the
-  // next press, another task's, or a message of this script's own
-  // channel, a task later (a browser may run input before that message).
+  // next press or key's release, another task's (a held Space clicks as
+  // it is let go), or a message of this script's own channel, a task
+  // later (a browser may run input before that message).
   let taken = false;
   const { port1: taskEnd, port2: taskEnded } = new Channel();
   apply(listen, taskEnded, ["message", () => {
@@ -2208,6 +2209,11 @@ const reportActs = (port) => {
       endTask();
     }
   };
+  const released = (event) => {
+    if (event.isTrusted === true) {
+      taken = false;
+    }
+  };
   const clicks = (event) => {
     if (event.isTrusted !== true || taken || apply(buttonOf, event, []) !== 0) {
       return;
@@ -2217,6 +2223,7 @@ const reportActs = (port) => {
   };
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", pressed, true]);
+  apply(listen, window, ["keyup", released, true]);
   apply(listen, window, ["click", clicks, true]);
 };
 // The port the page's code gets for the bridge on \`port\`, the page's:

@@ -1244,7 +1244,7 @@ const frameRequestResponse = async (
 };
 
 /** How long the address a file is saved from holds: Grasp's page follows it at once. */
-export const saveMs = 30_000;
+const saveMs = 30_000;
 
 /** A file of an App's files resource, as its address names it. */
 interface NamedFile {

@@ -5,7 +5,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { saveMs } from "../src/app-hosts.ts";
 import { signInConfig } from "../src/auth/config.ts";
 import type { DataStore } from "../src/data-store.ts";
 import {
@@ -135,7 +134,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
       const asTab = await savedFrom(page.own, address, {
         "sec-fetch-dest": "document",
       });
-      vi.setSystemTime(now + saveMs + 1);
+      // Past the time the address itself says it holds until.
+      vi.setSystemTime(Number(new URL(address).searchParams.get("until")) + 1);
       const pastItsTime = await savedFrom(page.own, address);
       const statuses = Object.fromEntries(
         await Promise.all(

@@ -115,19 +115,31 @@ describe("a person's acts in a page's frame", () => {
     }
   );
 
-  it("count no act once Grasp's page goes out of sight, and stay through its coming back", async () => {
+  it("count no act once Grasp's page goes out of sight, none that arrives while it is, even once it is back, and none spent while it is", async () => {
     const { acts, page, act, close } = framed();
+    const seen = (hidden: boolean): void => {
+      page.document.hidden = hidden;
+      page.dispatchEvent(new Event("visibilitychange"));
+    };
     await act();
-    page.document.hidden = true;
-    page.dispatchEvent(new Event("visibilitychange"));
+    seen(true);
     const away = [acts.entry(), acts.gesture()];
+    // The frame's click reaches the page after it went out of sight.
     await act();
-    page.document.hidden = false;
-    page.dispatchEvent(new Event("visibilitychange"));
+    seen(false);
+    const arrivedAway = [acts.entry(), acts.gesture()];
+    await act();
+    // Out of sight, before the page hears so.
+    page.document.hidden = true;
+    const spentAway = [acts.entry(), acts.gesture()];
+    seen(false);
+    await act();
     const back = [acts.entry(), acts.gesture()];
     close();
-    expect({ away, back }).toStrictEqual({
+    expect({ away, arrivedAway, spentAway, back }).toStrictEqual({
       away: [false, false],
+      arrivedAway: [false, false],
+      spentAway: [false, false],
       back: [true, true],
     });
   });

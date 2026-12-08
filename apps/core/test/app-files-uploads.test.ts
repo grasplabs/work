@@ -1,9 +1,9 @@
-import { fileChannel } from "@grasp-os/runtime/page";
 import { appFilesPath, fileLimits } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
   contentOf,

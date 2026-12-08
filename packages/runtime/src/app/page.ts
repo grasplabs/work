@@ -17,9 +17,6 @@ export type {
   Theme,
 } from "./page-bridge.ts";
 export { reportProblem } from "./page-problems.ts";
-// The frame's side of core's file channel, at its App's own address.
-export { fileChannel } from "./file-channel.ts";
-export type { FileChannel } from "./file-channel.ts";
 export { routeBy, runPage } from "./page-runtime.ts";
 export type { PageHooks, PageStart } from "./page-runtime.ts";
 export { GraspClient } from "./client-core.ts";

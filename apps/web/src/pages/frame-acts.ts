@@ -21,7 +21,8 @@
 // by another way and may come later. Acts are counted by order, never by
 // time: the latest act stays unspent until it is spent, or dropped by
 // input that reaches Grasp's own page after it, by the page going out of
-// sight (another tab, the window minimised), or by the frame's `false`.
+// sight (another tab, the window minimised), or by the frame's `false`;
+// one that arrives while the page is out of sight is never kept.
 // It is spent once for a new entry of the page's history (`entry`; a move
 // without one takes the place of the entry the page is at) and once for a
 // save or a link (`gesture`), each on its own.
@@ -70,8 +71,10 @@ export const frameActs = (port: MessagePort, page: PageWindow): FrameActs => {
       return;
     }
     event.stopImmediatePropagation();
-    entry = event.data;
-    gesture = event.data;
+    // An act that arrives while the page is out of sight isn't kept.
+    const kept = event.data && !page.document.hidden;
+    entry = kept;
+    gesture = kept;
   };
   const dropped = (): void => {
     entry = false;
@@ -89,13 +92,14 @@ export const frameActs = (port: MessagePort, page: PageWindow): FrameActs => {
   }
   page.addEventListener("visibilitychange", hidden, { capture: true });
   return {
+    // None is spent while the page is out of sight.
     entry: () => {
-      const unspent = entry;
+      const unspent = entry && !page.document.hidden;
       entry = false;
       return unspent;
     },
     gesture: () => {
-      const unspent = gesture;
+      const unspent = gesture && !page.document.hidden;
       gesture = false;
       return unspent;
     },

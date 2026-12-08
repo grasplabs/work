@@ -74,9 +74,13 @@ const mark = "artifact.1.mac";
  * The browser's socket and requests, and the page's renewal key, as
  * `frameLink` meets them, core closing each socket as `codes` says, one
  * code for each socket opened in turn: what was opened, offering what,
- * each key the page handed, and each renewal posted with it.
+ * each key the page handed (`key`, at once unless given), each renewal
+ * posted with it, and each save the page was asked for.
  */
-const closingSockets = (codes: readonly number[]) => {
+const closingSockets = (
+  codes: readonly number[],
+  key?: () => Promise<string>
+) => {
   const asked: string[] = [];
   const offered: string[][] = [];
   core.codes = codes;
@@ -88,7 +92,10 @@ const closingSockets = (codes: readonly number[]) => {
     return await Promise.resolve(Response.json({}));
   });
   let keys = 0;
-  const bridge: Pick<PageBridge, "words" | "keepAlive" | "letGo" | "renew"> = {
+  const bridge: Pick<
+    PageBridge,
+    "words" | "keepAlive" | "letGo" | "renew" | "save"
+  > = {
     words: async (_code, message) => await Promise.resolve(message),
     keepAlive: () => {
       // Nothing to keep: no call here waits on a socket that stays open.
@@ -99,14 +106,20 @@ const closingSockets = (codes: readonly number[]) => {
     renew: async () => {
       keys += 1;
       asked.push("key");
-      return await Promise.resolve(`key-${keys}`);
+      return await (key?.() ?? Promise.resolve(`key-${keys}`));
+    },
+    save: async () => {
+      asked.push("save");
+      await Promise.resolve();
     },
   };
-  // SAFETY: the link asks the page for these four methods alone.
+  // SAFETY: the link asks the page for these five methods alone.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const page = (): RpcStub<PageBridge> => bridge as RpcStub<PageBridge>;
+  const link = frameLink(mark, page);
   return {
-    transport: frameTransport(frameLink(mark, page), page),
+    link,
+    transport: frameTransport(link, page),
     asked,
     offered,
   };
@@ -121,10 +134,11 @@ const closingSockets = (codes: readonly number[]) => {
  */
 const endedSession = () => {
   let renewed = false;
-  const sent = { files: 0 };
+  const sent = { files: 0, renewals: 0 };
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     init.signal?.throwIfAborted();
     if (path === pageRenewPath) {
+      sent.renewals += 1;
       renewed = true;
       return await Promise.resolve(Response.json({}));
     }
@@ -284,7 +298,7 @@ describe("a frame's own link to its App", () => {
 
   it("fails the requests waiting on a renewal the page never answers as lost, in a request's time, and renews afresh for the next", async () => {
     vi.useFakeTimers();
-    const { link, keys } = endedSession();
+    const { link, keys, sent } = endedSession();
     const first = outcome(link.fetch("/file", {}));
     const second = outcome(link.fetch("/file", {}));
 
@@ -296,7 +310,8 @@ describe("a frame's own link to its App", () => {
     await vi.advanceTimersByTimeAsync(0);
     keys[1]?.resolve("key-2");
     await vi.advanceTimersByTimeAsync(0);
-    // The page's first key, late, changes nothing now.
+    // The page's first key, late, is never posted: it would take the
+    // place of the newer cookie.
     keys[0]?.resolve("key-1");
     await vi.advanceTimersByTimeAsync(0);
 
@@ -305,11 +320,67 @@ describe("a frame's own link to its App", () => {
       lapsed,
       next: next.current,
       renewals: keys.length,
+      posted: sent.renewals,
     }).toStrictEqual({
       before: { first: "waiting", second: "waiting" },
       lapsed: { first: "lost", second: "lost" },
       next: "200",
       renewals: 2,
+      posted: 1,
     });
+  });
+
+  it("opens no socket for a connection superseded while it renewed, and connects afresh for the next call", async () => {
+    const key = Promise.withResolvers<string>();
+    const { link, transport, asked } = closingSockets(
+      [frameSocketClosed.sessionEnded],
+      async () => await key.promise
+    );
+    // The session ends: the next call renews before it connects.
+    await failure(transport.call("{}"));
+    const superseded = failure(transport.call("{}"));
+    await vi.waitFor(() => {
+      expect(asked).toContain("key");
+    });
+
+    link.again();
+    key.resolve("key-1");
+    const call = await superseded;
+    const superseding = [...asked];
+    await failure(transport.call("{}"));
+
+    expect({
+      call,
+      superseding,
+      after: asked.slice(superseding.length),
+    }).toStrictEqual({
+      call: "lost",
+      superseding: [
+        "socket",
+        "key",
+        `${pageRenewPath} ${JSON.stringify({ key: "key-1" })}`,
+      ],
+      after: ["socket"],
+    });
+  });
+
+  it("starts renewing the cookie as a save is asked once its session ended, so the next save presents a live one", async () => {
+    const { transport, asked } = closingSockets([
+      frameSocketClosed.sessionEnded,
+    ]);
+    // The session ends, and no call follows.
+    await failure(transport.call("{}"));
+
+    await transport.files?.download("files", "file-1");
+    await vi.waitFor(() => {
+      expect(asked).toHaveLength(4);
+    });
+
+    expect(asked).toStrictEqual([
+      "socket",
+      "save",
+      "key",
+      `${pageRenewPath} ${JSON.stringify({ key: "key-1" })}`,
+    ]);
   });
 });
