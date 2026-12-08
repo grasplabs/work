@@ -24,11 +24,8 @@ import type { DeclaredEvent } from "./declared-events.ts";
 //   reads every minute, unattended.
 // - A connection's account is read only by its own person, as the native
 //   syncs read (sync.ts `mayRead`): a sync of no places reads a personal
-//   connection alone, the whole of it where its read action takes no
-//   place, and where it takes one, only the account's own address
-//   (`account_email`), the one place of it that is its person's (Google's
-//   primary calendar, whose connector checks it is that on every read).
-//   A shared connection's account is one person's mailbox or drive, never
+//   connection alone, the whole of it, and only where its read action
+//   takes no place, as the SDK has it (`builtSync`). A shared connection's account is one person's mailbox or drive, never
 //   the company's: on it only a sync of picked places reads, at a place
 //   an admin has picked for it there, and a personal connection never
 //   reads one.
@@ -81,18 +78,10 @@ const mayReadSync = (
   }
   const kind = sync.declared.places?.kind;
   if (kind === undefined) {
-    // The account's own address is for Google's declared calendar alone,
-    // whose read takes the person's address as its place. Once that sync
-    // takes no place, this case goes, with the address candidate in
-    // events.ts `brainCandidatesOf`, as a hard cut.
-    return sql`(${at.type} = ${type} AND ${reportedOn(
-      at,
-      sync,
-      "personal",
-      sync.action.resource === null
-        ? sql`${at.resource} = ''`
-        : sql`${reporting.accountEmail} <> '' AND ${reporting.accountEmail} = ${at.resource}`
-    )})`;
+    return sync.action.resource === null
+      ? sql`(${at.type} = ${type} AND ${at.resource} = ''
+          AND ${reportedOn(at, sync, "personal")})`
+      : undefined;
   }
   if (kind === "picked") {
     return sql`(${at.type} = ${type} AND ${reportedOn(at, sync, "shared")}

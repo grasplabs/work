@@ -2,6 +2,13 @@
 // hosts, the hosts its credential goes to), and how connect fills a host
 // that differs per connection.
 
+import { isPlatformHost } from "@grasp-os/shared/names";
+import {
+  carriesAddress,
+  isMetadataHost,
+  isPrivateHost,
+} from "@grasp-os/shared/private-hosts";
+
 /**
  * A provider host, as the egress handler compares it: a lowercase DNS name
  * with at least two labels and a top-level label that starts with a letter,
@@ -42,28 +49,62 @@ export const hostTemplateOf = (
     : undefined;
 };
 
-/** Names that never reach a host of a vendor's (RFC 6761). */
-const specialNames = /\.(?:invalid|localhost)$/u;
+/**
+ * A host as someone types it: ASCII letters, digits, hyphens and dots
+ * alone, never a scheme, a slash, a port, userinfo, a `%` escape,
+ * whitespace, or a character outside ASCII, which a URL parser would
+ * quietly repair, drop or turn into punycode (an internationalized name
+ * is typed in its `xn--` form). Checked as typed, before any parser sees
+ * it.
+ */
+const typedHostPattern = /^[A-Za-z0-9.-]{1,253}$/u;
 
 /**
- * The host `value` names, a host or an HTTPS origin, as a URL parser
- * reads it (in lower case); none for anything else: a port, userinfo, a
- * path, a query, or a special-use name. A filled host still has to fit
- * its template.
+ * The host typed as `value`, in lower case; none for anything that isn't
+ * a bare host as typed (`typedHostPattern`). It still has to fit its
+ * template (`fitsTemplate`).
  */
-export const hostOf = (value: string): string | undefined => {
-  const url = URL.parse(value.includes("://") ? value : `https://${value}`);
-  return url?.protocol === "https:" &&
-    url.username === "" &&
-    url.password === "" &&
-    url.port === "" &&
-    url.pathname === "/" &&
-    url.search === "" &&
-    url.hash === "" &&
-    !specialNames.test(url.hostname)
-    ? url.hostname
-    : undefined;
+export const typedHostOf = (value: string): string | undefined =>
+  typedHostPattern.test(value) ? value.toLowerCase() : undefined;
+
+/** A host or an HTTPS origin, as a vendor's token response names one, its host bare. */
+const originPattern = /^(?:https:\/\/)?(?<host>[A-Za-z0-9.-]{1,253})$/iu;
+
+/**
+ * The host a token response names the company's own by (`hostsFrom`): a
+ * bare host, or `https://` and one (no port, path or userinfo), in lower
+ * case; none for anything else. It still has to fit its template.
+ */
+export const originHostOf = (value: string): string | undefined => {
+  const host = originPattern.exec(value)?.groups?.host;
+  return host === undefined ? undefined : typedHostOf(host);
 };
+
+/** Names that never reach a host of a vendor's (RFC 6761). */
+const specialNames = /(?:^|\.)(?:invalid|localhost)$/u;
+
+/**
+ * Whether `host`, a DNS name filled into a template, may be a vendor's
+ * server: not a special-use name, a private network's or the machine's
+ * own (`.local`, `.internal`, `localhost`), a cloud metadata service's,
+ * a name that carries an address for a wildcard DNS service to answer
+ * with (`10.0.0.1.nip.io`), nor a name in the platform's zones
+ * (`isPlatformHost`: its cores, admin, relay, Apps and inbound mail). The
+ * account's storage endpoint (`*.r2.cloudflarestorage.com`) is not one:
+ * it answers only requests signed with the account's own keys, which no
+ * connection carries. The one rule a typed host meets when it is given
+ * and every request meets again in the egress, so what is stored can't
+ * lead anywhere this refuses. Names aren't resolved here: a public name
+ * that leads to a private address is stopped by the network a request
+ * goes out on.
+ */
+const reachableHost = (host: string): boolean =>
+  hostPattern.test(host) &&
+  !specialNames.test(host) &&
+  !isPrivateHost(host) &&
+  !isMetadataHost(host) &&
+  !carriesAddress(host) &&
+  !isPlatformHost(host);
 
 /**
  * The host a connector's code sends a declared host's requests to: a
@@ -83,13 +124,13 @@ export const requestHost = (declared: string): string => {
 };
 
 /**
- * Whether `host` is one template `declared` stands for: a DNS name, one
- * label in front of the template's fixed name, or any host for a whole
- * host's template.
+ * Whether `host` is one template `declared` stands for: a DNS name a
+ * vendor's server may have (`reachableHost`), one label in front of the
+ * template's fixed name, or any such host for a whole host's template.
  */
 export const fitsTemplate = (declared: string, host: string): boolean => {
   const template = hostTemplateOf(declared);
-  if (template === undefined || !hostPattern.test(host)) {
+  if (template === undefined || !reachableHost(host)) {
     return false;
   }
   return (

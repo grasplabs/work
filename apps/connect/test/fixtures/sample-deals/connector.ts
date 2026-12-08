@@ -12,7 +12,8 @@
  * the pipeline out of its path, and a sync of Brain items whose content
  * connect holds to the items asked for; and a sync that reads on from its
  * change feed's token and starts over when the app answers that the token
- * is gone.
+ * is gone; and a pipeline's files, read through the app's feed of them,
+ * by IDs as long as Microsoft Graph's.
  */
 import {
   auth,
@@ -306,6 +307,16 @@ const probed = async (
   return { records, checkpoint: "probed", hasMore: false };
 };
 
+/**
+ * A pipeline's file, as the app answers it and its sync reads it, by the
+ * long IDs the app gives them, as Microsoft Graph's run.
+ */
+const FileRecord = v.object({
+  id: v.string(),
+  title: v.string(),
+  version: v.string(),
+});
+
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
@@ -576,6 +587,40 @@ export default defineConnector({
         mode === "listing"
           ? { records: [], checkpoint: "first", hasMore: false }
           : await feedAfter(api, place, checkpoint),
+    }),
+    // A pipeline's files, read through the app's feed of them, by its long
+    // IDs: how long a record's ID may be (test/declared-sync-ids.test.ts).
+    "pipeline.files": sync({
+      description: "A pipeline's files",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/files"],
+      record: FileRecord,
+      // In a listing every file there is; in changes those changed since
+      // the checkpoint and the IDs deleted since; with where the app then
+      // stands.
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        const { items, deleted, at } = await api.get(
+          "/pipelines/{pipeline}/files",
+          {
+            path: { pipeline: place },
+            query: {
+              since: mode === "changes" ? (checkpoint ?? undefined) : undefined,
+            },
+            returns: v.object({
+              items: v.array(FileRecord),
+              deleted: v.array(v.string()),
+              at: v.string(),
+            }),
+          }
+        );
+        return {
+          records: items,
+          ...(mode === "changes" ? { deleted } : {}),
+          checkpoint: at,
+          hasMore: false,
+        };
+      },
     }),
     // A pipeline's notes, as the Brain's items, and their attachments,
     // `<note>/<attachment>`, each `partOf` its note: listed as the app

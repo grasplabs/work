@@ -1,3 +1,4 @@
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import {
   afterEach,
   beforeEach,
@@ -693,12 +694,17 @@ describe("a Brain item's content", () => {
       (_, index) => `doc-${index}`
     );
     const refused = await Promise.all(
-      [[], tooMany, ["a", "a"], ["a", ""], "a", ["x".repeat(513)]].map(
-        async (ids) => {
-          const { error } = await contentOf(store, ids);
-          return error?.code;
-        }
-      )
+      [
+        [],
+        tooMany,
+        ["a", "a"],
+        ["a", ""],
+        "a",
+        ["x".repeat(syncItemLimits.idLength + 1)],
+      ].map(async (ids) => {
+        const { error } = await contentOf(store, ids);
+        return error?.code;
+      })
     );
     expect(refused).toStrictEqual(Array.from({ length: 6 }, () => -32_602));
     expect(asked).toStrictEqual([]);

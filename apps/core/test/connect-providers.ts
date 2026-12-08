@@ -32,8 +32,13 @@ import {
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
+import { sampleHostControlUrl, sampleHostFake } from "./sample-host-fake.ts";
 import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
+import {
+  sharePointControlUrl,
+  sharePointLibrariesFake,
+} from "./sharepoint-libraries-fake.ts";
 import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
 
@@ -637,8 +642,10 @@ const stephenGraph = (${stephenGraphFake.toString()})();
 const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
 const sampleSync = (${sampleSyncFake.toString()})();
+const sharePointLibraries = (${sharePointLibrariesFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
 const sampleLogin = (${sampleLoginFake.toString()})();
+const sampleHost = (${sampleHostFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -944,6 +951,13 @@ const handler = {
       Object.assign(documents, await request.json());
       return new Response(null, { status: 204 });
     }
+    if (url.origin + url.pathname === ${JSON.stringify(sharePointControlUrl)}) {
+      return await sharePointLibraries.control(request);
+    }
+    const fromSharePoint = sharePointLibraries.answer(request, url);
+    if (fromSharePoint !== undefined) {
+      return fromSharePoint;
+    }
     if (url.hostname === "graph.microsoft.com" && request.method === "GET" && url.pathname.startsWith("/v1.0/users/") && url.pathname.split("/").length === 4 && url.searchParams.has("$expand")) {
       const id = url.pathname.split("/").pop().toLowerCase();
       const found = directory.users.find((user) => user.id.toLowerCase() === id);
@@ -1200,6 +1214,13 @@ const handler = {
     const fromSampleLogin = await sampleLogin.answer(request, url);
     if (fromSampleLogin !== undefined) {
       return fromSampleLogin;
+    }
+    if (url.href === ${JSON.stringify(sampleHostControlUrl)}) {
+      return sampleHost.control();
+    }
+    const fromSampleHost = sampleHost.answer(request, url);
+    if (fromSampleHost !== undefined) {
+      return fromSampleHost;
     }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);

@@ -208,6 +208,11 @@ describe("the Google Workspace connector's scoping", () => {
             (name === "gmail.users.me.messages.list" &&
               resource === null &&
               path.startsWith("/gmail/v1/users/me/")) ||
+            // The person's own primary calendar, by Google's keyword: a
+            // literal path, which reaches no one else's.
+            (name === "calendar.calendars.primary.events.list" &&
+              resource === null &&
+              path === "/calendar/v3/calendars/primary/events") ||
             (resource === "userId" &&
               path.startsWith("/gmail/v1/users/{userId}/")) ||
             (resource === "calendarId" &&
@@ -231,6 +236,7 @@ describe("the Google Workspace connector's scoping", () => {
         ...Object.keys(driveInputs),
         "upload.drive.files.create",
         "gmail.users.me.messages.list",
+        "calendar.calendars.primary.events.list",
       ].toSorted()
     );
     expect(manifest.hosts).toStrictEqual([
@@ -1336,6 +1342,43 @@ describe("the Google Workspace connector's Calendar tools", () => {
         })
       )
     ).resolves.toMatchObject({ error: { code: "invalid" } });
+  });
+
+  it("list the person's own primary calendar by Google's keyword, taking no calendar", async () => {
+    const connection = await connected();
+    const range = {
+      timeMin: "2026-09-28T00:00:00Z",
+      timeMax: "2026-10-05T00:00:00Z",
+      maxResults: 1,
+    };
+    await expect(
+      outputOf(
+        call(connection, "calendar.calendars.primary.events.list", range)
+      )
+    ).resolves.toMatchObject({ items: [{ status: "confirmed" }] });
+    // A calendar named anyway isn't an argument it takes.
+    await expect(
+      toolError(
+        call(connection, "calendar.calendars.primary.events.list", {
+          ...range,
+          calendarId: teamCalendar,
+        })
+      )
+    ).resolves.toBe("Invalid input: value.unknown_key at calendarId");
+    expect(requests()).toMatchObject([
+      {
+        host: "www.googleapis.com",
+        path: "/calendar/v3/calendars/primary/events",
+        query: {
+          timeMin: range.timeMin,
+          timeMax: range.timeMax,
+          singleEvents: "true",
+          orderBy: "startTime",
+          timeZone: "UTC",
+          maxResults: "1",
+        },
+      },
+    ]);
   });
 
   it("get an event with its description and attendees, and an all-day one", async () => {
@@ -2480,6 +2523,8 @@ const readAndSendGrant = [
   googleScope("userinfo.email"),
   googleScope("userinfo.profile"),
   googleScope("gmail.readonly"),
+  googleScope("calendar.events.readonly"),
+  googleScope("calendar.calendarlist.readonly"),
   googleScope("gmail.send"),
 ].join(" ");
 

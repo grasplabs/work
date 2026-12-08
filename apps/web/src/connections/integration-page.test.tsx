@@ -1392,6 +1392,43 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says a signed-out connection at an address of the company's own waits to be connected again, as it can't be signed in to again here", async () => {
+    await shown(
+      "/connectors/native:books",
+      [
+        linearConnection({
+          status: "needs_reauth",
+          source: "native",
+          provider: "books",
+          name: "Books",
+        }),
+      ],
+      person({ role: "user" }),
+      async () =>
+        await Promise.resolve({
+          entries: [
+            entry,
+            microsoft,
+            {
+              ...linear,
+              source: "native",
+              id: "books",
+              name: "Books",
+              auth: "key",
+              hosts: [
+                { template: "{company}.books.example", under: "books.example" },
+              ],
+            },
+          ],
+          composio: "listed",
+        })
+    );
+
+    expect(notes()).toStrictEqual([
+      "Once ada@example.com is connected again, choose what Grasp may do with it.",
+    ]);
+  });
+
   it("picks which of a person's connections the card shows in its head, never a shared one for a member", async () => {
     await shown(
       `/connectors/connector:${linear.id}`,

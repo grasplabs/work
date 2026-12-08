@@ -26,6 +26,7 @@
     "GET sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}": "sheets.spreadsheets.get",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.list",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",
+    "GET www.googleapis.com/calendar/v3/calendars/primary/events": null,
     "GET www.googleapis.com/drive/v3/files": "drive.files.list",
     "GET www.googleapis.com/drive/v3/files/{fileId}": "drive.files.get",
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/drafts": "gmail.users.drafts.create",

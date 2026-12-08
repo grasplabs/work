@@ -401,6 +401,12 @@ export type OAuth2Declaration = {
    * pinned.
    */
   tenant?: TenantKind;
+  /**
+   * Tenants of that kind that are no organization's, in lower case, such
+   * as the vendor's tenant of personal accounts: no flow pinned to one,
+   * and no token a flow for any organization gets for one, connects.
+   */
+  refusedTenants?: readonly string[];
   rights?: RightsDeclaration;
   /** A prefix the token answer may put on a scope (a URL ending in `/`). */
   scopePrefix?: string;
@@ -517,6 +523,7 @@ export const auth = Object.freeze({
     scopes,
     params,
     renewalRequires,
+    refusedTenants,
     scopeAliases,
     hosts,
     addresses,
@@ -535,6 +542,9 @@ export const auth = Object.freeze({
       ...(renewalRequires === undefined
         ? {}
         : { renewalRequires: [...renewalRequires] }),
+      ...(refusedTenants === undefined
+        ? {}
+        : { refusedTenants: [...refusedTenants] }),
       ...(scopeAliases === undefined
         ? {}
         : {

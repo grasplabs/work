@@ -946,6 +946,7 @@ describe("a sync of Brain items' content", () => {
     await exports.default.syncBrainSources({
       connections: [],
       syncs: declaredSyncTypes(),
+      dropped: [],
     });
     expect({
       ...refused,
