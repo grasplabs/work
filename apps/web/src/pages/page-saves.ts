@@ -117,21 +117,26 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
     tell();
   };
   /**
-   * Refused at `at`, which core answered at `answered`: the frame renews
-   * its cookie within the address's time left, and `at` is followed once
-   * more; with no renewal in that time, the person is told.
+   * Refused at `at`, which core answered at `answered` (`performance.now`,
+   * which no clock change moves): the frame renews its cookie within the
+   * address's time left, and `at` is followed once more; with no time
+   * left, or no renewal in it, the person is told.
    */
   const renewing =
     (at: string, answered: number, renew: () => Promise<void>) =>
     (frame: HTMLIFrameElement): void => {
       remove(frame);
+      const left = fileLimits.saveAddressMs - (performance.now() - answered);
+      if (closing.signal.aborted) {
+        return;
+      }
+      if (left <= 0) {
+        tell();
+        return;
+      }
       void (async () => {
         try {
-          await withinTime(
-            renew,
-            fileLimits.saveAddressMs - (Date.now() - answered),
-            closing.signal
-          );
+          await withinTime(renew, left, closing.signal);
         } catch {
           tell();
           return;
@@ -150,7 +155,7 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
       if (closing.signal.aborted) {
         return;
       }
-      frames.push(savingFrame(at, renewing(at, Date.now(), renew)));
+      frames.push(savingFrame(at, renewing(at, performance.now(), renew)));
     },
     close: () => {
       closing.abort();

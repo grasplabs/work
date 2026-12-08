@@ -252,6 +252,58 @@ describe("a running App's saves, as the page makes them", () => {
     }
   });
 
+  it("asks no renewal, follows nothing and tells the person, once core's refusal comes at the address's time or after", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const told = vi.spyOn(toast, "error").mockReturnValue("told");
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const asked = { renewed: 0 };
+    try {
+      await saves.save("attachments", file, async () => {
+        asked.renewed += 1;
+        await Promise.resolve();
+      });
+      await vi.advanceTimersByTimeAsync(fileLimits.saveAddressMs);
+      refuse();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect({
+        asked,
+        frames: hiddenFrames(),
+        told: told.mock.calls.length,
+      }).toStrictEqual({ asked: { renewed: 0 }, frames: [], told: 1 });
+    } finally {
+      saves.close();
+      told.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits on a renewal for a refusal part-way through the address's time only for the time left", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const told = vi.spyOn(toast, "error").mockReturnValue("told");
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const { renew } = renewalOf();
+    const part = fileLimits.saveAddressMs / 3;
+    try {
+      await saves.save("attachments", file, renew);
+      await vi.advanceTimersByTimeAsync(part);
+      refuse();
+      await vi.advanceTimersByTimeAsync(fileLimits.saveAddressMs - part - 1);
+      const before = told.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect({
+        before,
+        atTheEnd: told.mock.calls.length,
+        frames: hiddenFrames(),
+      }).toStrictEqual({ before: 0, atTheEnd: 1, frames: [] });
+    } finally {
+      saves.close();
+      told.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("follows nothing more and tells nobody once the App's frame is gone while it renews", async () => {
     vi.useFakeTimers();
     const told = vi.spyOn(toast, "error").mockReturnValue("told");

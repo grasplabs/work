@@ -855,6 +855,38 @@ describe("the page's bridge to a page", () => {
     });
   });
 
+  it("holds no renewal of a frame whose page saves nothing", async () => {
+    const frame = framed();
+    const { save: _saves, ...withoutSaves } = frame.target;
+    const { port1, port2 } = new MessageChannel();
+    const close = openBridge(port1, withoutSaves, () => {
+      // A broken bridge is another test's.
+    });
+    const preview: RpcStub<PageBridge> = new RpcSession<PageBridge>(
+      portTransport(port2)
+    ).getRemoteMain();
+    const inFrame = { released: 0 };
+    await preview.renewal(
+      Object.assign(
+        async () => {
+          await Promise.resolve();
+        },
+        {
+          [Symbol.dispose]: () => {
+            inFrame.released += 1;
+          },
+        }
+      )
+    );
+
+    // Let go of as the call ends, with the frame still there.
+    await vi.waitFor(() => {
+      expect(inFrame.released).toBe(1);
+    });
+    close();
+    frame.close();
+  });
+
   it("refuses a save in a frame whose page saves nothing, and hands a renewal's key the target makes, never one the frame names", async () => {
     const frame = framed();
     const { save: _saves, ...withoutSaves } = frame.target;

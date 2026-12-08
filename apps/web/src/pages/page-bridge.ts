@@ -320,10 +320,15 @@ class Bridge extends FrameRpcTarget implements PageBridge {
 
   /**
    * Once per frame: what renews its cookie, held until the frame goes,
-   * for every save core refuses at its address.
+   * for every save core refuses at its address. A frame whose page saves
+   * nothing (a preview's, a picture's) has none held.
    */
   renewal(renew: unknown): void {
-    if (this.#renewal !== undefined || !isRenewCallback(renew)) {
+    if (
+      this.#renewal !== undefined ||
+      this.#target.save === undefined ||
+      !isRenewCallback(renew)
+    ) {
       return;
     }
     const toFrame = renew.dup();
