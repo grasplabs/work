@@ -299,9 +299,15 @@ const waiting = (ranOut = true) =>
 const admin = { role: "admin", name: "Ada Admin" } as const;
 const member = { role: "user", name: "Max Member" } as const;
 
-/** A stopped source's item for `reason`: what it says, and where it leads. */
-const stoppedFor = (
-  reason: "failed" | "service_off" | "org_blocked" | "source_failed"
+/** The item of a source of `event`, its part `deals`, stopped for `reason`. */
+const stoppedItem = (
+  reason:
+    | "failed"
+    | "service_off"
+    | "org_blocked"
+    | "source_failed"
+    | "rate_limited",
+  event = "m365.mail.received"
 ) => {
   const all = waiting();
   const { data } = all.notifications;
@@ -309,8 +315,8 @@ const stoppedFor = (
     id: "deaf-2",
     type: "events_stopped",
     connection: "connection-1",
-    event: "m365.mail.received",
-    resource: null,
+    event,
+    resource: "deals",
     reason,
     at: "2026-10-12T10:00:00.000Z",
     read: false,
@@ -322,9 +328,20 @@ const stoppedFor = (
       data: { ...data, page: { ...data.page, notifications: [stopped] } },
     },
   } satisfies Waiting;
-  const item = inboxItems(one, member, readAt).find(
+  return inboxItems(one, member, readAt).find(
     ({ id }) => id === "stoppedEvents:deaf-2"
   );
+};
+
+/** A source of `event` stopped: its title, and what its part is called. */
+const named = (event: string) => {
+  const item = stoppedItem("failed", event);
+  return [item?.title, item?.facts[0]?.label];
+};
+
+/** A stopped source's item for `reason`: what it says, and where it leads. */
+const stoppedFor = (reason: Parameters<typeof stoppedItem>[0]) => {
+  const item = stoppedItem(reason);
   return { body: item?.body, about: item?.about };
 };
 
@@ -419,12 +436,28 @@ describe(inboxItems, () => {
     });
   });
 
+  it("names what a stopped source's triggers heard by its event: mail, a drive's files, or any connector's changes", () => {
+    expect({
+      mail: named("m365.mail.received"),
+      files: named("google.file.created"),
+      changes: named("pipedrive/deals"),
+    }).toStrictEqual({
+      mail: ["Your triggers stopped hearing new mail at Acme mail", "Mailbox"],
+      files: ["Your triggers stopped hearing new files at Acme mail", "Drive"],
+      changes: [
+        "Your triggers stopped hearing new changes at Acme mail",
+        "Place",
+      ],
+    });
+  });
+
   it("tells what to do of a stopped source for why it stopped, leading to the connection only where something there can help", () => {
     expect({
       failed: stoppedFor("failed"),
       serviceOff: stoppedFor("service_off"),
       orgBlocked: stoppedFor("org_blocked"),
       sourceFailed: stoppedFor("source_failed"),
+      rateLimited: stoppedFor("rate_limited"),
     }).toStrictEqual({
       failed: {
         body: [
@@ -449,7 +482,15 @@ describe(inboxItems, () => {
       },
       sourceFailed: {
         body: [
-          "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support.",
+          "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support.",
+        ],
+        about: undefined,
+      },
+      // Only the vendor lifts its limit: Grasp waits, and nothing on the
+      // connection helps.
+      rateLimited: {
+        body: [
+          "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it.",
         ],
         about: undefined,
       },

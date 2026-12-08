@@ -22,10 +22,10 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   not,
   notExists,
@@ -944,7 +944,7 @@ const reconcile = async (
           .select(
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
-              0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL
+              0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL, NULL
               WHERE NOT ${ownerErased(source.connectionId)}
                 AND ${stillPickedSql(source.pick)}
                 AND NOT EXISTS (
@@ -1136,18 +1136,20 @@ const failuresKept = (
 
 /**
  * What a kept read sets of its source's stretch of failing: its failures
- * (`failuresKept`) and told mark (`toldKept`), but none of either for a
- * page of the daily relist. A relist is read only while the source has
- * no failures (declared-syncs.ts `syncPositionOf`), and its pages say
- * nothing of whether the source's changes read on: a relist touches none
- * of the source's failure state, so it never ends or hides a stretch.
+ * (`failuresKept`) and told mark (`toldKept`), and the end of any rate
+ * limit it was held by (`limited_since`, `waitedOutLimit`): the vendor
+ * answered. None of these for a page of the daily relist. A relist is
+ * read only while the source has no failures (declared-syncs.ts
+ * `syncPositionOf`), and its pages say nothing of whether the source's
+ * changes read on: a relist touches none of the source's failure state,
+ * so it never ends or hides a stretch.
  */
 const stretchKept = (
   sync: Pick<KeptPage, "stream"> | undefined
-): { failures?: number | SQL; failingToldAt?: null } =>
+): { failures?: number | SQL; failingToldAt?: null; limitedSince?: null } =>
   sync?.stream === "relist"
     ? {}
-    : { failures: failuresKept(sync), ...toldKept(sync) };
+    : { failures: failuresKept(sync), ...toldKept(sync), limitedSince: null };
 
 /**
  * When a read's source is due next, as keeping it sets: at once with more
@@ -1611,6 +1613,16 @@ const failRead = async (
  * long as it asked, a minute if it didn't say, but a day at least for
  * one read only daily, with no failure counted, while the read holds its
  * lease (`leased`). Whether it was rate limited.
+ *
+ * As a rate limit counts no failure, a source the vendor limits on every
+ * read would never reach `syncFailedLimit`, however long it lasts: the
+ * source keeps when it was first limited (`limited_since`) until a read
+ * of it is kept (`stretchKept`) or its connection is signed in to again
+ * (`signedInSources`), and a limit more than a day after that tells its
+ * people as a failing source's stretch is told (`failSyncRead`): once,
+ * in the same transaction that sets `failing_told_at`, only while it is
+ * unset (marked `rateLimited`, which core's connector-source-notices.ts
+ * reads). The source still waits as long as the vendor asks.
  */
 const waitedOutLimit = async (
   env: Env,
@@ -1632,15 +1644,52 @@ const waitedOutLimit = async (
   const now = Date.now();
   // One read only daily (`syncFailedLimit`) waits its day at least.
   const least = source.failures >= syncFailedLimit ? dailyWaitMs : 0;
-  await drizzle(env.DB)
+  const tells =
+    source.limitedSince !== null &&
+    now - source.limitedSince.getTime() > dailyWaitMs &&
+    source.failingToldAt === null;
+  const update = drizzle(env.DB)
     .update(eventSources)
     .set({
       pollAt: new Date(
         now + Math.max(sourceError.retryAfterMs ?? pollIntervalMs, least)
       ),
+      limitedSince: sql`coalesce(${eventSources.limitedSince}, ${now})`,
+      ...(tells
+        ? {
+            failingToldAt: sql`coalesce(${eventSources.failingToldAt}, ${now})`,
+          }
+        : {}),
       updatedAt: new Date(now),
     })
     .where(leased);
+  if (!tells) {
+    await update;
+    return true;
+  }
+  // Recorded only for a stretch limited for over a day and not told yet,
+  // read before the update: one told already keeps the time it was told.
+  await recordEventWith(
+    env,
+    [update],
+    sourceEntry("connection.events.failed", source, {
+      ...failedDetail(sourceError, source.failures),
+      ...({ rateLimited: true } satisfies Pick<
+        SourceEventDetail,
+        "rateLimited"
+      >),
+    }),
+    {
+      from: eventSources,
+      where:
+        and(
+          leased,
+          isNull(eventSources.failingToldAt),
+          lt(eventSources.limitedSince, new Date(now - dailyWaitMs))
+        ) ?? sql`0`,
+      read: "before",
+    }
+  );
   return true;
 };
 
@@ -1699,7 +1748,8 @@ const failRelistRead = async (
  * other source's but in four ways. A vendor's rate limit (`throttled`) waits
  * as long as it asked, a minute if it didn't say, and counts no failure:
  * the vendor asked every caller to call less, which says nothing of the
- * source. Each `failedLimit`th failure in a row of a stretch (the 10th,
+ * source; a limit that has held it for over a day tells, once
+ * (`waitedOutLimit`). Each `failedLimit`th failure in a row of a stretch (the 10th,
  * 20th, and so on) gives up the listing the read began at (`began`,
  * unknown when the read failed before it knew, or when it was a restart,
  * which gave its listing up itself): the next listing starts from the
@@ -1823,10 +1873,14 @@ const failSyncRead = async (
  * keeps the new sign-in, under its condition `signedIn`, whose
  * `connection.reconnected` event records it. Their `poll_at` moves, so a
  * read still out with the old sign-in no longer holds its lease
- * (`failSyncRead`) and counts nothing against the new one. Sync sources
- * that weren't failing are left as they are, their reads under way too,
- * and every other source as any sign-in leaves it: its reads are held by
- * their cursor (`failRead`), not a lease a sign-in could take back.
+ * (`failSyncRead`) and counts nothing against the new one. A sync source
+ * the vendor rate limits, failing in no other way, only starts its
+ * stretch of limits over (`limited_since`, `waitedOutLimit`): it still
+ * waits as long as the vendor asked, its read under way too. Sync sources
+ * that weren't failing or limited are left as they are, their reads
+ * under way too, and every other source as any sign-in leaves it: its
+ * reads are held by their cursor (`failRead`), not a lease a sign-in
+ * could take back.
  */
 export const signedInSources = (
   db: DrizzleD1Database,
@@ -1834,22 +1888,24 @@ export const signedInSources = (
   signedIn: SQL
 ) => {
   const now = new Date();
+  const failing = sql`(${eventSources.failures} > 0 OR ${eventSources.failingToldAt} IS NOT NULL)`;
   return db
     .update(eventSources)
     .set({
       // Due now, but never the very time it had: a read whose lease ends
       // now would still hold it.
-      pollAt: sql`CASE WHEN ${eventSources.pollAt} = ${now.getTime()} THEN ${now.getTime() - 1} ELSE ${now.getTime()} END`,
+      pollAt: sql`CASE WHEN NOT (${failing}) THEN ${eventSources.pollAt} WHEN ${eventSources.pollAt} = ${now.getTime()} THEN ${now.getTime() - 1} ELSE ${now.getTime()} END`,
       failures: 0,
       failingToldAt: null,
-      quiet: 0,
+      limitedSince: null,
+      quiet: sql`CASE WHEN ${failing} THEN 0 ELSE ${eventSources.quiet} END`,
       updatedAt: now,
     })
     .where(
       and(
         eq(eventSources.connectionId, connectionId),
         isSyncSql(),
-        or(gt(eventSources.failures, 0), isNotNull(eventSources.failingToldAt)),
+        or(failing, isNotNull(eventSources.limitedSince)),
         sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${signedIn})`
       )
     );

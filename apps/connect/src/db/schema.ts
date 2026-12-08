@@ -1076,7 +1076,12 @@ export const callChanges = sqliteTable(
  * `refused`: at `failedLimit` failures in a row, or for a sync's source at
  * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
  * for a sync's source, a page of its changes kept (src/events.ts
- * `toldKept`), or the connection signed in to again.
+ * `toldKept`), or the connection signed in to again; or, for a sync's
+ * source, when its vendor's rate limit had held it for over a day.
+ * `limited_since` is when a sync's source was first rate limited since a
+ * read of it was last kept, or the connection signed in to again
+ * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
+ * this is what says how long the vendor has had it wait.
  * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
@@ -1106,6 +1111,7 @@ export const eventSources = sqliteTable(
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
     failingToldAt: timestamp("failing_told_at"),
+    limitedSince: timestamp("limited_since"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(
