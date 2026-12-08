@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { fileSaves } from "./page-saves.ts";
 
 // A running App's saves, as the page makes them (page-saves.ts): only
-// for the person's click, from the address core answered, through one
+// for the person's click, from the address core answered, each through a
 // hidden frame of the page's own that lives as long as the App's frame.
 // Whether the browser then saves is e2e/page-attacks.e2e.ts's, in three
 // engines.
@@ -56,7 +56,7 @@ describe("a running App's saves, as the page makes them", () => {
     });
   });
 
-  it("follows core's address in one hidden frame of its own that may download and nothing else, and removes it with the App's frame", async () => {
+  it("follows each of core's addresses in a hidden frame of its own that may download and nothing else, and removes them with the App's frame", async () => {
     const clicks = [true, true];
     const saves = fileSaves({
       take: () => clicks.shift() ?? false,
@@ -70,7 +70,12 @@ describe("a running App's saves, as the page makes them", () => {
     saves.close();
 
     expect({ saving, after: hiddenFrames() }).toStrictEqual({
+      // Two saves in a row: the second cancels no download of the first.
       saving: [
+        {
+          sandbox: "allow-downloads",
+          src: `https://app.example/attachments/${file}`,
+        },
         {
           sandbox: "allow-downloads",
           src: `https://app.example/photos/${file}`,

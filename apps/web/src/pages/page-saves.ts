@@ -12,12 +12,11 @@ import { inWords } from "../error-words.ts";
 // own follows: the browser saves core's attachment, under core's name.
 // No byte of the file passes through the page.
 //
-// One hidden frame for each App frame, gone with it (`close`): removing
-// it before the answer's headers arrive would cancel the download, and an
-// attachment fires no `load` to remove it on. A second save navigates
-// the same hidden frame: one whose answer hadn't begun by then is not
-// saved. The gesture's rule lets a second save start only 5 s after the
-// first (`frameGesture`).
+// One hidden frame for each save, all gone with the App's frame
+// (`close`): removing one before the answer's headers arrive would cancel
+// the download, an attachment fires no `load` to remove it on, and a
+// second save in the same frame would cancel a first whose answer hadn't
+// begun. One for each of the person's clicks, as `take` allows no more.
 
 /** What a running App's frame's saves take: the person's click, and core's address. */
 export interface SaveSource {
@@ -35,7 +34,7 @@ export interface FileSaves {
    * the person's words, without a click or with core's refusal.
    */
   readonly save: (resource: string, file: string) => Promise<void>;
-  /** Removes the hidden frame: nothing more is saved. */
+  /** Removes the hidden frames: nothing more is saved. */
   readonly close: () => void;
 }
 
@@ -53,7 +52,7 @@ const savingFrame = (): HTMLIFrameElement => {
 
 /** The saves of one running App's frame (see the header). */
 export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
-  let frame: HTMLIFrameElement | undefined;
+  const frames: HTMLIFrameElement[] = [];
   let closed = false;
   return {
     save: async (resource, file) => {
@@ -64,13 +63,15 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
       if (closed) {
         return;
       }
-      frame ??= savingFrame();
+      const frame = savingFrame();
+      frames.push(frame);
       frame.src = at;
     },
     close: () => {
       closed = true;
-      frame?.remove();
-      frame = undefined;
+      for (const frame of frames.splice(0)) {
+        frame.remove();
+      }
     },
   };
 };
