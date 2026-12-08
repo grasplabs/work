@@ -18,6 +18,7 @@ import {
   defineDoc,
   defineDocFamily,
   Harness,
+  InboxDoc,
   LiveDoc,
   ROOT_CONVERSATION_ID,
   ToolResultEntry,
@@ -2991,9 +2992,11 @@ export class ChatHarness {
    * sent. Waits while the turn is still on its way to pi. False when the
    * turn takes no more (it ended, or settles now): its Workspace asks it
    * as a turn of its own. While the run waits on its person's decision on
-   * a change its code held (held-steps.ts `heldWaits`), pi keeps it queued:
-   * the run answers it after it read how the person decided, the chat
-   * asking connect after it first.
+   * a change its code held (held-steps.ts `heldWaits`), it is a follow-up
+   * instead, as is every question sent after one: pi places it once the
+   * run has answered, so the run answers the decision first, then each
+   * follow-up in turn, in the order sent; the chat asks connect after the
+   * change first.
    */
   async queueQuestion(
     turnId: string,
@@ -3017,20 +3020,36 @@ export class ChatHarness {
       return false;
     }
     const input = questionInput(question);
-    const queued = this.#conversation.submit(
-      {
-        ...input,
-        // Shown as a question like any other; its answer's capture owes
-        // the one before it (`#showNew`).
-        entry: { ...input.entry, data: { ...input.entry.data, queued: true } },
-        requestId,
-        whenBusy: "steer",
-        // Kept through Send now's stop, which then places it (`sendNow`);
-        // every other stop withdraws it (`#halt`).
-        onAbort: "keep",
-      },
-      context
-    );
+    // Joined at once, as the turn's stop waits for what is on its way.
+    const queued = (async () => {
+      const inbox = await this.#harness.snapshot(
+        InboxDoc,
+        this.#conversation.id,
+        context
+      );
+      const whenBusy: "followUp" | "steer" =
+        this.#write.get() !== undefined ||
+        inbox?.items.some(({ mode }) => mode === "followUp") === true
+          ? "followUp"
+          : "steer";
+      await this.#conversation.submit(
+        {
+          ...input,
+          // Shown as a question like any other; its answer's capture owes
+          // the one before it (`#showNew`).
+          entry: {
+            ...input.entry,
+            data: { ...input.entry.data, queued: true },
+          },
+          requestId,
+          whenBusy,
+          // Kept through Send now's stop, which then places it (`sendNow`);
+          // every other stop withdraws it (`#halt`).
+          onAbort: "keep",
+        },
+        context
+      );
+    })();
     this.#join(queued);
     await queued;
     // Its person writes while the run waits on them: the chat asks connect
@@ -3047,7 +3066,9 @@ export class ChatHarness {
    * once its current step ends, as Claude Code's Send now does: the run
    * stops as a stop stops it (the answer being written kept as it is),
    * pi keeps the queued questions through it (`onAbort: "keep"`), and a
-   * continue places them, in order, and answers them in the same turn. A
+   * continue places them, in order, and answers them in the same turn: a
+   * follow-up (`queueQuestion`) as the continue starts, each next one once
+   * the run answered the one before. A
    * restart between the two leaves them held, and the turn places them as
    * it goes on (`#placeHeld`). Nothing while a change its code held waits
    * for the person (pending-write.ts): its stop would stop the run that
