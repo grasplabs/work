@@ -116,19 +116,48 @@ type SetUp = Awaited<ReturnType<typeof setUp>>;
 
 /** What the chat's person's page is shown of it as it follows it, kept as it changes. */
 const followed = async (person: SetUp["person"], chatId: string) => {
+  // Who waits for a push that makes `test` true (`until`).
+  const waiting = new Set<{ test: () => boolean; told: () => void }>();
   const shown: {
     queued: string[];
     running: boolean;
     stopped: ChatStop | null;
     cutOff: boolean;
     updates: number;
-  } = { queued: [], running: false, stopped: null, cutOff: false, updates: 0 };
+    /** Once what the page was pushed makes `test` true: now, or at the push that does. */
+    until: (test: () => boolean) => Promise<void>;
+  } = {
+    queued: [],
+    running: false,
+    stopped: null,
+    cutOff: false,
+    updates: 0,
+    until: async (test) => {
+      if (test()) {
+        return;
+      }
+      const pushed = Promise.withResolvers<null>();
+      waiting.add({
+        test,
+        told: () => {
+          pushed.resolve(null);
+        },
+      });
+      await pushed.promise;
+    },
+  };
   await person.api.chats.watch(chatId, null, (update) => {
     shown.updates += 1;
     shown.queued = (update.queued ?? []).map(({ text }) => text);
     shown.running = update.running;
     shown.stopped = update.stopped;
     shown.cutOff = update.cutOff;
+    for (const waiter of waiting) {
+      if (waiter.test()) {
+        waiting.delete(waiter);
+        waiter.told();
+      }
+    }
   });
   return shown;
 };
@@ -551,9 +580,7 @@ describe(
         // Both sent while the run waits: queued by pi, answered by nothing yet.
         await person.api.chats.send(chat.chat.id, { text: first, model });
         await person.api.chats.send(chat.chat.id, { text: second, model });
-        await vi.waitFor(() => {
-          expect(shown.queued).toStrictEqual([first, second]);
-        });
+        await shown.until(() => shown.queued.includes(second));
         const during = {
           requests: chat.provider.requests.length,
           running: shown.running,
@@ -638,9 +665,7 @@ describe(
       const shown = await followed(person, chat.chat.id);
       await chat.ask("Send Ben the mail.");
       await person.api.chats.send(chat.chat.id, { text: question, model });
-      await vi.waitFor(() => {
-        expect(shown.queued).toStrictEqual([question]);
-      });
+      await shown.until(() => shown.queued.includes(question));
       await chatObjectOf(chat.stub, chat.chat.id).sendNow(chat.personId);
       const held = await waitingOne(person, chat.chat.id);
       const listed = await inboxHeld(person);
@@ -695,41 +720,29 @@ describe(
         const shown = await followed(person, chat.chat.id);
         await chat.ask("Send Ben the mail.");
         await person.api.chats.send(chat.chat.id, { text: first, model });
-        await vi.waitFor(() => {
-          expect(shown.queued).toStrictEqual([first]);
-        });
+        await shown.until(() => shown.queued.includes(first));
         const held = await waitingOne(person, chat.chat.id);
         await person.api.chats.decide(chat.chat.id, [
           { id: held.id, decision: "approve", inputHash: held.inputHash },
         ]);
-        await vi.waitFor(
-          () => {
-            expect(chat.provider.requests).toHaveLength(2);
-          },
-          { timeout: 20_000 }
-        );
+        // The decision's answer is being written, held where it is.
+        await decided.reached;
         await person.api.chats.send(chat.chat.id, { text: second, model });
-        await vi.waitFor(() => {
-          expect(shown.queued).toStrictEqual([first, second]);
-        });
+        await shown.until(() => shown.queued.includes(second));
         decided.release();
-        await vi.waitFor(
-          async () => {
-            expect(
-              saidFrom(await transcript(chat.stub, chat.chat.id), first)
-            ).toHaveLength(4);
-          },
-          { timeout: 20_000, interval: 50 }
-        );
+        // Settled: every message answered, the turn ended.
+        await decidedTurnEnded(chat);
 
-        expect(
-          saidFrom(await transcript(chat.stub, chat.chat.id), first)
-        ).toStrictEqual([
-          { role: "user", text: first },
-          { role: "assistant", text: "Cleo wasn't copied." },
-          { role: "user", text: second },
-          { role: "assistant", text: "Dan wasn't either." },
-        ]);
+        expect({
+          said: saidFrom(await transcript(chat.stub, chat.chat.id), first),
+        }).toStrictEqual({
+          said: [
+            { role: "user", text: first },
+            { role: "assistant", text: "Cleo wasn't copied." },
+            { role: "user", text: second },
+            { role: "assistant", text: "Dan wasn't either." },
+          ],
+        });
       } finally {
         decided.release();
       }
@@ -858,68 +871,112 @@ const declinedForGood = {
 const timesIn = (body: string, part: string): number =>
   body.split(JSON.stringify(part).slice(1, -1)).length - 1;
 
-describe("a chat whose change waits, in its person's list", setUpTime, () => {
-  it("is pushed as waiting for its person, neither working nor unread, while the change waits, and as unread once the approved change went on and it answered", async () => {
-    const { person, chat } = await setUp([], sendStep, says("Sent."));
-    // The chat's row as each push of the list leaves it, each change once.
-    const rows: { running: boolean; waiting: boolean; unread: boolean }[] = [];
-    await person.api.chats.watchList((update) => {
-      const row = update.chats.find(({ id }) => id === chat.chat.id);
-      if (row === undefined) {
+/** How a chat's row in its person's list stands. */
+interface ListedRow {
+  running: boolean;
+  waiting: boolean;
+  unread: boolean;
+}
+
+/**
+ * `chat`'s row in its person's list as each push of the list leaves it,
+ * each change once, and a wait for the push that makes `test` true of it
+ * (`until`), driven by the pushes alone.
+ */
+const listFollowed = async (person: SetUp["person"], chat: SetUp["chat"]) => {
+  const rows: ListedRow[] = [];
+  const waiting = new Set<{
+    test: (row: ListedRow) => boolean;
+    told: () => void;
+  }>();
+  await person.api.chats.watchList((update) => {
+    const row = update.chats.find(({ id }) => id === chat.chat.id);
+    if (row === undefined) {
+      return;
+    }
+    const { running, waiting: waits, unread } = row;
+    const last = rows.at(-1);
+    if (
+      last?.running !== running ||
+      last.waiting !== waits ||
+      last.unread !== unread
+    ) {
+      rows.push({ running, waiting: waits, unread });
+    }
+    for (const waiter of waiting) {
+      if (waiter.test({ running, waiting: waits, unread })) {
+        waiting.delete(waiter);
+        waiter.told();
+      }
+    }
+  });
+  return {
+    rows,
+    /** Once the row's last push makes `test` true: now, or at the push that does. */
+    until: async (test: (row: ListedRow) => boolean): Promise<void> => {
+      const last = rows.at(-1);
+      if (last !== undefined && test(last)) {
         return;
       }
-      const { running, waiting, unread } = row;
-      const last = rows.at(-1);
-      if (
-        last?.running !== running ||
-        last.waiting !== waiting ||
-        last.unread !== unread
-      ) {
-        rows.push({ running, waiting, unread });
-      }
-    });
-
-    const asked = await chat.ask("Send Ben the mail.");
-    await vi.waitFor(() => {
-      expect(rows.at(-1)).toStrictEqual({
-        running: false,
-        waiting: true,
-        unread: false,
+      const pushed = Promise.withResolvers<null>();
+      waiting.add({
+        test,
+        told: () => {
+          pushed.resolve(null);
+        },
       });
-    });
-    const held = await waitingOne(person, chat.chat.id);
-    await person.api.chats.decide(chat.chat.id, [
-      { id: held.id, decision: "approve", inputHash: held.inputHash },
-    ]);
-    const answer = await decidedTurnEnded(chat);
-    await vi.waitFor(() => {
-      expect(rows.at(-1)).toStrictEqual({
-        running: false,
-        waiting: false,
-        unread: true,
-      });
-    });
+      await pushed.promise;
+    },
+  };
+};
 
-    expect({
-      asked: asked.outcome,
-      answer,
-      // Never both: a chat that waits on its person works on nothing.
-      both: rows.filter(({ running, waiting }) => running && waiting),
-      // Once it waited, it waited until the approved change went on.
-      after: rows
-        .slice(rows.findIndex(({ waiting }) => waiting))
-        .map(({ running, waiting }) => {
-          if (waiting) {
-            return "waiting";
-          }
-          return running ? "working" : "answered";
-        }),
-    }).toStrictEqual({
-      asked: "waiting",
-      answer: "Sent.",
-      both: [],
-      after: ["waiting", "working", "answered"],
-    });
+describe("a chat whose change waits, in its person's list", setUpTime, () => {
+  it("is pushed as waiting for its person, neither working nor unread, while the change waits; as working, straight from waiting, while the approved change's answer is written; and as unread once it answered", async () => {
+    // The decision's answer, held as it is written.
+    const sent = pausedReply(says("Sent."), 0);
+    const { person, chat } = await setUp([], sendStep, sent.reply);
+    try {
+      const list = await listFollowed(person, chat);
+
+      const asked = await chat.ask("Send Ben the mail.");
+      await list.until(({ waiting }) => waiting);
+      const held = await waitingOne(person, chat.chat.id);
+      await person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+      await sent.reached;
+      await list.until(({ running }) => running);
+      const writing = list.rows.at(-1);
+      sent.release();
+      const answer = await decidedTurnEnded(chat);
+      await list.until(({ unread }) => unread);
+
+      expect({
+        asked: asked.outcome,
+        writing,
+        answer,
+        // Never both: a chat that waits on its person works on nothing.
+        both: list.rows.filter(({ running, waiting }) => running && waiting),
+        // Once it waited, it waited until the approved change went on, and
+        // worked from then until it answered: nothing between.
+        after: list.rows
+          .slice(list.rows.findIndex(({ waiting }) => waiting))
+          .map(({ running, waiting }) => {
+            if (waiting) {
+              return "waiting";
+            }
+            return running ? "working" : "answered";
+          }),
+      }).toStrictEqual({
+        asked: "waiting",
+        writing: { running: true, waiting: false, unread: false },
+        answer: "Sent.",
+        both: [],
+        after: ["waiting", "working", "answered"],
+      });
+    } finally {
+      sent.release();
+    }
   });
 });
 
@@ -931,36 +988,21 @@ describe("a chat whose change waits, sent a message", setUpTime, () => {
       says("Sent."),
       says("Ann is on it.")
     );
-    const rows: { running: boolean; waiting: boolean }[] = [];
-    await person.api.chats.watchList((update) => {
-      const row = update.chats.find(({ id }) => id === chat.chat.id);
-      if (row === undefined) {
-        return;
-      }
-      const last = rows.at(-1);
-      if (last?.running !== row.running || last.waiting !== row.waiting) {
-        rows.push({ running: row.running, waiting: row.waiting });
-      }
-    });
-    const waits = { running: false, waiting: true };
+    const list = await listFollowed(person, chat);
+    const shown = await followed(person, chat.chat.id);
+    const waits = { running: false, waiting: true, unread: false };
     await chat.ask("Send Ben the mail.");
-    await vi.waitFor(() => {
-      expect(rows.at(-1)).toStrictEqual(waits);
-    });
-    const from = rows.length - 1;
+    await list.until(({ waiting }) => waiting);
+    const from = list.rows.length - 1;
 
-    await chat.stub.send(chat.chat.id, chat.personId, {
-      text: "Copy Ann in too.",
-      model,
-    });
-    // Each push the message brought, once the last of them came.
+    const message = "Copy Ann in too.";
+    await chat.stub.send(chat.chat.id, chat.personId, { text: message, model });
+    // Handed to the turn that waits: its page is pushed it queued.
+    await shown.until(() => shown.queued.includes(message));
     const listed = await person.api.chats.list();
-    await vi.waitFor(() => {
-      expect(rows.at(-1)).toStrictEqual(waits);
-    });
 
     expect({
-      pushed: rows.slice(from),
+      pushed: list.rows.slice(from),
       listed: listed.find(({ id }) => id === chat.chat.id)?.waiting,
     }).toStrictEqual({ pushed: [waits], listed: true });
     // Settled: the change declined, the turn ends and answers the message.
@@ -971,25 +1013,15 @@ describe("a chat whose change waits, sent a message", setUpTime, () => {
 describe("a chat whose change waits, its turn given up", setUpTime, () => {
   it("is pushed as neither waiting nor working once its own object gave the turn up", async () => {
     const { person, chat } = await setUp([], sendStep, says("Not sent."));
-    const rows: { running: boolean; waiting: boolean }[] = [];
-    await person.api.chats.watchList((update) => {
-      const row = update.chats.find(({ id }) => id === chat.chat.id);
-      if (row !== undefined) {
-        rows.push({ running: row.running, waiting: row.waiting });
-      }
-    });
+    const list = await listFollowed(person, chat);
     await chat.ask("Send Ben the mail.");
-    await vi.waitFor(() => {
-      expect(rows.at(-1)).toStrictEqual({ running: false, waiting: true });
-    });
+    await list.until(({ waiting }) => waiting);
 
     // What the chat's own object tells as it gives a turn up
     // (chat-session.ts `turnLost`), as it couldn't open the chat for a while.
     await chat.stub.turnLost(chatIdSchema.parse(chat.chat.id));
 
-    await vi.waitFor(() => {
-      expect(rows.at(-1)).toStrictEqual({ running: false, waiting: false });
-    });
+    await list.until(({ running, waiting }) => !running && !waiting);
     const listed = await person.api.chats.list();
     expect({
       waiting: listed.find(({ id }) => id === chat.chat.id)?.waiting,
@@ -1435,10 +1467,10 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       const told = hosted.harness().heldDecided(held.id, "confirmed");
       gate.open = true;
       await told;
-      const dropped = await stopping;
+      await stopping;
       await hosted.settled();
       return {
-        dropped,
+        dropped: hosted.dropped(),
         waits: waitsOn(hosted),
         step: hosted.harness().heldStep(),
         notes: hosted.decidedNotes(),
@@ -1837,7 +1869,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       waiting: await heldFor(person, "grasp"),
       sent: await sentCalls(mail),
     }).toStrictEqual({
-      stopped: { dropped: [] },
+      stopped: true,
       approved: "ok",
       next: "It went out.",
       heard: [{ id: held.id, action: "mail.send", output: anAnswer }],
@@ -3254,42 +3286,46 @@ describe("a held change whose turn ended", setUpTime, () => {
 
   it("is declined as its watchdog stops the turn overdue after connect held it, before its run parked on it", async () => {
     const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
-    const gate = { reached: false, open: false };
+    // The commit that parks the run on the change, held until the
+    // watchdog has stopped the turn.
+    const reached = Promise.withResolvers<null>();
+    const open = Promise.withResolvers<null>();
+    let opened = false;
+    const handed: Promise<unknown>[] = [];
     const stopped = await hostedOn(
       chat,
       {
         // Its watchdog stops any turn that committed nothing for 1 ms.
         env: { CHAT_TURN_IDLE_MS: "1" },
         committing: async (batches) => {
-          if (gate.open || !writesTheWait(batches)) {
+          if (opened || !writesTheWait(batches)) {
             return;
           }
-          gate.reached = true;
-          while (!gate.open) {
-            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
-            await scheduler.wait(10);
-          }
+          reached.resolve(null);
+          await open.promise;
+        },
+        handed: (work) => {
+          handed.push(work);
         },
       },
       async (hosted) => {
         const running = hosted
           .harness()
           .run(await hosted.request("Send Ben the mail."));
-        await vi.waitFor(
-          () => {
-            expect(gate.reached).toBeTruthy();
-          },
-          { timeout: 20_000, interval: 10 }
-        );
+        await reached.promise;
         const kept = waitsOn(hosted);
         const { person: decider } = await deciderOf(chat.personId);
         const action = await env.CONNECT.pendingAction({
           person: decider,
           id: kept ?? "",
         });
-        // The object's alarm, as its heartbeat checks the turn.
+        // The object's alarm, as its heartbeat checks the turn: its check,
+        // the last of what it hands its host (`ChatHarness.resume`), has
+        // stopped the turn as overdue before the commit goes on.
         hosted.harness().resume();
-        gate.open = true;
+        await handed.at(-1);
+        opened = true;
+        open.resolve(null);
         const end = await running;
         await hosted.settled();
         return {

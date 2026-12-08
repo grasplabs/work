@@ -2074,6 +2074,9 @@ describe("a message sent in Teams while the agent works", setUpTime, () => {
         },
         { timeout: 20_000, interval: 50 }
       );
+      // A millisecond on from its last progress, past its 1 ms limit: the
+      // clock a test's objects read moves only across a wait.
+      await scheduler.wait(1);
       // The heartbeat's alarm finds the turn overdue: its stop drops them.
       await runDurableObjectAlarm(object);
       await vi.waitFor(
@@ -2084,9 +2087,10 @@ describe("a message sent in Teams while the agent works", setUpTime, () => {
         },
         { timeout: 20_000, interval: 50 }
       );
-      // Its next wake delivers whatever is still due: nothing more.
+      // Its next wake delivers whatever is still due: nothing more, once
+      // its delivery is done.
       await runDurableObjectAlarm(object);
-      await scheduler.wait(200);
+      await deliverySettled(object);
       await expect(
         timesSaid(conversation, say("droppedUnanswered", "en"))
       ).resolves.toBe(1);

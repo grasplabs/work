@@ -15,6 +15,7 @@ import { ChatCodeRuns } from "../src/chat-code-runs.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  chatObjectOf,
   chatOf,
   model,
   pausedReply,
@@ -25,6 +26,7 @@ import {
 } from "./agent-chat.ts";
 import { withMembershipReads } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
+import { withHostedHarness } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -60,12 +62,34 @@ const follow = async (person: Person, chatId: string) => {
   const updates: ChatUpdate[] = [];
   // Put together as the page does.
   let partial: ChatPartial | null = null;
+  // Who waits for an update that makes `test` true (`until`).
+  const waiting = new Set<{ test: () => boolean; told: () => void }>();
   await person.api.chats.watch(chatId, null, (update) => {
     updates.push(update);
     partial = applyPartial(partial, update.partial);
+    for (const waiter of waiting) {
+      if (waiter.test()) {
+        waiting.delete(waiter);
+        waiter.told();
+      }
+    }
   });
   const last = () => updates.at(-1);
   return {
+    /** Once what the tab was pushed makes `test` true: now, or at the push that does. */
+    until: async (test: () => boolean): Promise<void> => {
+      if (test()) {
+        return;
+      }
+      const pushed = Promise.withResolvers<null>();
+      waiting.add({
+        test,
+        told: () => {
+          pushed.resolve(null);
+        },
+      });
+      await pushed.promise;
+    },
     /** What the person reads: each question and answer, by role and text. */
     shown: () =>
       updates
@@ -390,48 +414,124 @@ describe("a question sent while the agent answers", slow, () => {
     });
   });
 
-  it("comes back to the person's own Stop of the answer being asked for, and nowhere else", async () => {
-    const ann = await signedInApi(idp, "user");
-    const provider = await fakeProvider({ hang: true }, says("Never."));
-    const chat = await startedChat(ann, "Stopped");
-    const tab = await follow(ann, chat.id);
-    await ann.api.chats.send(chat.id, { text: "First?", model });
-    await vi.waitFor(
-      () => {
-        expect(provider.requests).toHaveLength(1);
-      },
-      { timeout: 10_000 }
-    );
-    await ann.api.chats.send(chat.id, { text: "Second?", model });
-    await vi.waitFor(() => {
-      expect(tab.queued()).toStrictEqual(["Second?"]);
-    });
+  it.each([
+    ["the person's own Stop", 1],
+    ["two boxes on the chat pressing Stop at once", 2],
+  ])(
+    "comes back from %s of the answer being asked for once, kept by the chat for the one box that takes it",
+    async (_, presses) => {
+      const ann = await signedInApi(idp, "user");
+      const provider = await fakeProvider({ hang: true }, says("Never."));
+      const chat = await startedChat(ann, "Stopped");
+      const tab = await follow(ann, chat.id);
+      await ann.api.chats.send(chat.id, { text: "First?", model });
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(1);
+        },
+        { timeout: 10_000 }
+      );
+      await ann.api.chats.send(chat.id, { text: "Second?", model });
+      await tab.until(() => tab.queued().includes("Second?"));
 
-    // The model's request is still on its way as the person stops: the
-    // turn's own wrap-up, finding the queue as the run stops, ends it too.
-    const stopped = await ann.api.chats.cancel(chat.id);
-    await settled(tab);
-    // Nothing is asked after the stop.
-    await scheduler.wait(500);
-    const [record] = await turnRecordsOf(chat.id, 1);
-    expect({
-      stopped,
-      handedBack: tab.ended().handedBack,
-      taken: await ann.api.chats.takeHandedBack(chat.id),
-      shown: tab.shown().map(({ role }) => role),
-      queued: tab.queued(),
-      requests: provider.requests.length,
-      record: { outcome: record?.outcome, queued: record?.queued },
-    }).toStrictEqual({
-      stopped: { dropped: ["Second?"] },
-      handedBack: false,
-      taken: [],
-      shown: ["user", "assistant"],
-      queued: [],
-      requests: 1,
-      record: { outcome: "cancelled", queued: 0 },
-    });
-  });
+      // The model's request is still on its way as the person stops: the
+      // turn's own wrap-up, finding the queue as the run stops, ends it too.
+      const stopped = await Promise.all(
+        Array.from({ length: presses }, async () => {
+          await ann.api.chats.cancel(chat.id);
+        })
+      );
+      // The push that follows the stop says the chat keeps it.
+      await tab.until(() => tab.ended().handedBack);
+      await settled(tab);
+      // Nothing is asked after the stop.
+      await scheduler.wait(500);
+      const [record] = await turnRecordsOf(chat.id, 1);
+      const taken = await Promise.all([
+        ann.api.chats.takeHandedBack(chat.id),
+        ann.api.chats.takeHandedBack(chat.id),
+      ]);
+      expect({
+        stopped: stopped.length,
+        taken: taken.toSorted((a, b) => a.length - b.length),
+        // Taken: a reload finds nothing more.
+        again: await ann.api.chats.takeHandedBack(chat.id),
+        shown: tab.shown().map(({ role }) => role),
+        queued: tab.queued(),
+        requests: provider.requests.length,
+        record: { outcome: record?.outcome, queued: record?.queued },
+      }).toStrictEqual({
+        stopped: presses,
+        taken: [[], ["Second?"]],
+        again: [],
+        shown: ["user", "assistant"],
+        queued: [],
+        requests: 1,
+        record: { outcome: "cancelled", queued: 0 },
+      });
+    }
+  );
+
+  it.each([
+    ["before", "stop"],
+    ["after", "sendNow"],
+  ] as const)(
+    "comes back once from the person's Stop pressed as Send now %s it goes, never asked",
+    async (_, first) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const chat = await chatOf(userId, { hang: true }, says("Never."));
+      const question = "Just the gist.";
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        {},
+        async (hosted) => {
+          const turn = await hosted.request("Tell me all.");
+          const running = hosted.harness().run(turn);
+          await vi.waitFor(
+            () => {
+              expect(chat.provider.requests).toHaveLength(1);
+            },
+            { timeout: 10_000 }
+          );
+          await hosted.harness().queueQuestion(turn.turnId, {
+            id: crypto.randomUUID(),
+            text: question,
+            files: [],
+          });
+          // Both pressed before either is answered, in the order named.
+          const stop = async () => {
+            await hosted.harness().abort(turn.turnId);
+          };
+          const sendNow = async () => {
+            await hosted.harness().sendNow(turn.turnId);
+          };
+          await (first === "stop"
+            ? Promise.all([stop(), sendNow()])
+            : Promise.all([sendNow(), stop()]));
+          const end = await running;
+          await hosted.settled();
+          return { outcome: end.outcome, dropped: hosted.dropped() };
+        }
+      );
+      const said = await transcriptIn(chatObjectOf(chat.stub, chat.chat.id));
+
+      expect({
+        ...seen,
+        asked: said.some(
+          (message) =>
+            message.role === "user" &&
+            JSON.stringify(message.content).includes(question)
+        ),
+        requests: chat.provider.requests.length,
+      }).toStrictEqual({
+        outcome: "cancelled",
+        dropped: [question],
+        asked: false,
+        requests: 1,
+      });
+    }
+  );
 
   it("is handed back, and never asked in the next question's turn, when the turn it was queued into is given up as lost", async () => {
     const ann = await signedInApi(idp, "user");
@@ -715,14 +815,10 @@ describe("a question sent while the agent answers", slow, () => {
       // and nothing here holds the turn any more.
       await restart(workspace(env, id));
       const tab = await follow(ann, chat.id);
-      await vi.waitFor(() => {
-        expect(tab.running()).toBeTruthy();
-      });
+      await tab.until(() => tab.running());
 
       await ann.api.chats.send(chat.id, { text: "Germany?", model });
-      await vi.waitFor(() => {
-        expect(tab.queued()).toStrictEqual(["Germany?"]);
-      });
+      await tab.until(() => tab.queued().includes("Germany?"));
       first.release();
       await settled(tab);
       const [record] = await turnRecordsOf(chat.id, 1);

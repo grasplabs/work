@@ -60,6 +60,8 @@ export interface HostGates {
   env?: Partial<Env>;
   /** Before a turn's guard is read as it sets up (`ChatOwn.turnGuard`). */
   turnGuard?: () => Promise<void>;
+  /** As the Harness hands its host work to keep up (`ChatHost.waitUntil`). */
+  handed?: (work: Promise<unknown>) => void;
 }
 
 /** Whether `batches` hold a submission under a request ID starting `prefix`. */
@@ -114,7 +116,7 @@ export interface HostedHarness {
   parked: () => string[];
   /** The records of the turns it settled (`ChatHost.keepTurnRecord`), in order. */
   records: () => ChatTurn[];
-  /** The words of each question a stop not its person's handed back (`ChatHost.dropped`), in order. */
+  /** The words of each question a stop handed back (`ChatHost.dropped`), in order. */
   dropped: () => string[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
@@ -193,6 +195,7 @@ export const withHostedHarness = async <T>(
       },
       waitUntil: (started) => {
         work.push(started);
+        gates.handed?.(started);
       },
       keepTurnRecord: (record) => {
         records.push(record);

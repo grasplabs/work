@@ -127,9 +127,21 @@ export const says = (text: string): Answer => ({
  */
 export const pausedReply = (answer: Answer, at: number) => {
   const release = Promise.withResolvers<boolean>();
-  const reply: Answer = { ...answer, pause: { at, until: release.promise } };
+  const reached = Promise.withResolvers<null>();
+  const reply: Answer = {
+    ...answer,
+    pause: {
+      at,
+      until: release.promise,
+      reached: () => {
+        reached.resolve(null);
+      },
+    },
+  };
   return {
     reply,
+    /** Settles once its request is answered up to the pause, and held there. */
+    reached: reached.promise,
     release: () => {
       release.resolve(true);
     },

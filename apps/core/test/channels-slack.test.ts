@@ -2008,6 +2008,8 @@ describe("a linked person's held write in Slack, on a paused connection", () => 
     }
 
     await api.pendingActions.decline(held.id);
+    // Until the card is edited, and the turn that held it posted its answer:
+    // settled, nothing of it left running or still to deliver.
     const edits = await vi.waitFor(
       async () => {
         const sent = await slackSawIn(channel);
@@ -2016,6 +2018,13 @@ describe("a linked person's held write in Slack, on a paused connection", () => 
             method === "chat.update" && fields.ts === again.ts
         );
         expect(found).toHaveLength(1);
+        expect(
+          sent.some(
+            ({ method, fields }) =>
+              method === "chat.postMessage" &&
+              fields.text === "It waits for you to confirm it."
+          )
+        ).toBeTruthy();
         return found;
       },
       { timeout: 20_000, interval: 50 }

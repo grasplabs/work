@@ -16,6 +16,7 @@ import { failureText } from "../error-words.ts";
 import { onItsWay } from "../newer-build.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
+import { useCore } from "../use-core.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import {
@@ -27,7 +28,13 @@ import {
 } from "./chat-starts.ts";
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
-import { emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
+import {
+  draftFor,
+  emptyDraft,
+  keepDraft,
+  moveNewDraft,
+  useDraft,
+} from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
@@ -301,11 +308,6 @@ export const useAsk = (
   // The chat what is typed belongs to, and the chat a question asked here
   // made: the box is that one's still once it opens.
   const [draftOf, setDraftOf] = useState(chatId);
-  // The chat the box is now, for what comes back after an await.
-  const boxOf = useRef(chatId);
-  useEffect(() => {
-    boxOf.current = chatId;
-  }, [chatId]);
   const [made, setMade] = useState<string>();
   // Which box the draft is in: another once the box shows another chat's
   // draft, the same when a question made the chat it shows from its own.
@@ -331,37 +333,46 @@ export const useAsk = (
   // Whether the box that sent it is still on the page: once it goes, this
   // one takes back what failed (`takesBack`).
   const senderHere = useSenderHere(here);
-  const { messages, queued, running, handedBack, stale } =
-    useFollowedChat(chatId).view;
+  const { view } = useFollowedChat(chatId);
+  const { messages, queued, running, handedBack, stale } = view;
   // What a stop dropped of what was queued behind the answer comes back
-  // into the box, the oldest first and before what is typed there, as
-  // Codex hands queued messages back on an interrupt.
-  const handBack = (dropped: readonly string[]): void => {
-    changeDraft((now) => {
-      const back = dropped.filter((each) => each.trim() !== "");
-      return back.length === 0
-        ? now
-        : {
-            ...now,
-            text: [...back, now.text]
-              .filter((each) => each.trim() !== "")
-              .join("\n\n"),
-          };
+  // into chat `id`'s draft, the oldest first and before what is typed
+  // there, as Codex hands queued messages back on an interrupt: that
+  // chat's, whichever the box shows by now.
+  const handBack = (id: string, dropped: readonly string[]): void => {
+    const back = dropped.filter((each) => each.trim() !== "");
+    if (back.length === 0) {
+      return;
+    }
+    const now = draftFor(identity.userId, id, draftScope);
+    keepDraft(identity.userId, id, draftScope, {
+      ...now,
+      text: [...back, now.text]
+        .filter((each) => each.trim() !== "")
+        .join("\n\n"),
     });
   };
-  // A stop not the person's (the chat's guard, a source taken away, an
-  // unplanned failure, a restart) leaves what it dropped with the chat:
-  // this box takes it, and core gives it to the first box that asks, so
-  // another tab, a reload or a view kept from before gets none. Asked once
-  // each time the chat comes to say it keeps some, until it says it keeps
-  // none.
+  // Every stop, its person's own included, leaves what it dropped with the
+  // chat: this box takes it, and core gives it to the first box that asks,
+  // so another tab, a reload or a view kept from before gets none. Asked
+  // once each time the chat comes to say it keeps some, until it says it
+  // keeps none; asked again on the chat's next word, or the next
+  // connection, after a take that failed. Straight to core, not as the
+  // box's own action: it says nothing on the box and holds nothing up.
+  const core = useCore();
   const takenFor = useRef<string | undefined>(undefined);
-  const takeBack = async (id: string): Promise<void> => {
-    const back = await run(
-      async (session) => await session.chats.takeHandedBack(id)
-    );
-    if (back !== undefined && boxOf.current === id) {
-      handBack(back);
+  const failedOn = useRef<typeof view | undefined>(undefined);
+  const takeBack = async (id: string, on: typeof view): Promise<void> => {
+    try {
+      handBack(
+        id,
+        await core.withSession(
+          async (session) => await session.chats.takeHandedBack(id)
+        )
+      );
+    } catch {
+      takenFor.current = undefined;
+      failedOn.current = on;
     }
   };
   useEffect(() => {
@@ -369,11 +380,15 @@ export const useAsk = (
       takenFor.current = undefined;
       return;
     }
-    if (chatId === undefined || takenFor.current === chatId) {
+    if (
+      chatId === undefined ||
+      takenFor.current === chatId ||
+      failedOn.current === view
+    ) {
       return;
     }
     takenFor.current = chatId;
-    void takeBack(chatId);
+    void takeBack(chatId, view);
   });
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which
@@ -661,15 +676,10 @@ export const useAsk = (
       arrived
     );
   };
-  // A stop drops what was queued behind the answer (core's `cancel` says
-  // which): it comes back into the box (`handBack`), to send again or let
-  // go. Only while the box is still that chat's.
+  // A stop drops what was queued behind the answer: the chat keeps it, and
+  // it comes back into the box as any stop's does (`takeBack`).
   const stopTurn = async (id: string): Promise<void> => {
-    const ended = await run(async (session) => await session.chats.cancel(id));
-    if (ended === undefined || ended === false || boxOf.current !== id) {
-      return;
-    }
-    handBack(ended.dropped);
+    await run(async (session) => await session.chats.cancel(id));
   };
   /** Has the agent take the questions queued behind its answer at once. */
   const sendNow = async (id: string): Promise<void> => {

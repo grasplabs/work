@@ -25,7 +25,6 @@ import type {
   ChatHeldAnswer,
   ChatHeldDecided,
   ChatHeldDecision,
-  ChatStopped,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
@@ -1076,7 +1075,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     );
   }
 
-  async cancel(chatId: string): Promise<ChatStopped | false> {
+  async cancel(chatId: string): Promise<boolean> {
     return await withPerson(
       this.#check,
       async ({ userId }) =>

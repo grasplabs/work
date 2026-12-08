@@ -1195,12 +1195,6 @@ export interface ChatToolEvent {
 /** Most calls a chat keeps the events of: its latest. */
 export const chatToolEventsKept = 200;
 
-/** A stop of the agent's work (`ChatsApi.cancel`). */
-export interface ChatStopped {
-  /** The words of the questions queued meanwhile that it dropped, oldest first. */
-  dropped: string[];
-}
-
 /**
  * A question the person sent while the agent worked, waiting for it: the
  * agent takes it once its current step ends, in the order sent, and it is
@@ -1373,9 +1367,9 @@ export interface ChatUpdate {
    */
   stopped: ChatStop | null;
   /**
-   * The chat keeps questions queued while a turn worked that a stop not
-   * the person's dropped (the turn's guard, a source taken away, one that
-   * ran too long, an unplanned failure, a restart), for a box to take
+   * The chat keeps questions queued while a turn worked that a stop
+   * dropped (its person's own, the turn's guard, a source taken away, one
+   * that ran too long, an unplanned failure, a restart), for a box to take
    * (`takeHandedBack`). Left out when it keeps none.
    */
   handedBack?: true;
@@ -1785,15 +1779,16 @@ export interface ChatsApi {
   /**
    * Stops the agent's work on the chat; `false` when there was none. The
    * questions queued meanwhile (`ChatUpdate.queued`) are dropped,
-   * unanswered: their words, oldest first, in `dropped`, for the page to
-   * hand back. Not one the agent took just before the stop.
+   * unanswered, and kept by the chat for a box to take
+   * (`takeHandedBack`), as any stop's are. Not one the agent took just
+   * before the stop.
    */
-  cancel: (chatId: string) => Promise<ChatStopped | false>;
+  cancel: (chatId: string) => Promise<boolean>;
   /**
-   * Takes the questions a stop not the person's dropped that the chat
-   * keeps (`ChatUpdate.handedBack`): their words, oldest first, for the
-   * box that takes them, and kept no more. Another box, a reload or a
-   * second call gets none.
+   * Takes the questions a stop dropped that the chat keeps
+   * (`ChatUpdate.handedBack`): their words, oldest first, for the box
+   * that takes them, and kept no more. Another box, a reload or a second
+   * call gets none; an answer the connection loses loses them.
    */
   takeHandedBack: (chatId: string) => Promise<string[]>;
   /**

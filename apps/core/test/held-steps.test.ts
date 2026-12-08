@@ -976,7 +976,7 @@ describe("a step that held calls", setUpTime, () => {
       waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
-      stopped: { dropped: [] },
+      stopped: true,
       asked: 0,
       sent: { calls: 0, sent: [] },
       waiting: [],
@@ -1176,6 +1176,8 @@ describe("a step that held calls", setUpTime, () => {
       model,
     });
     const stopped = await person.api.chats.cancel(chat.chat.id);
+    // What they wrote, kept by the chat for their box to take.
+    const handedBack = await person.api.chats.takeHandedBack(chat.chat.id);
     await mail.release();
     const confirmed = await confirming;
     // The next question: its turn reads how the send went first.
@@ -1188,6 +1190,7 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       outcome: asked.outcome,
       stopped,
+      handedBack,
       confirmed,
       written: written.answer,
       readFirst: asking[0]?.includes("<decided"),
@@ -1198,7 +1201,8 @@ describe("a step that held calls", setUpTime, () => {
       asked: asking.length,
     }).toStrictEqual({
       outcome: "waiting",
-      stopped: { dropped: ["Actually, wait."] },
+      stopped: true,
+      handedBack: ["Actually, wait."],
       confirmed: "ok",
       written: "It went out.",
       readFirst: true,

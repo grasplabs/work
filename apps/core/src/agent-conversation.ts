@@ -353,8 +353,9 @@ export interface ConversationSurface {
    */
   heldEnded?: (id: string) => void;
   /**
-   * A stop not its person's dropped `questions`, queued into its turn,
-   * unanswered (`ChatHost.dropped`): they go back to whoever sent them.
+   * A stop dropped `questions`, queued into its turn, unanswered
+   * (`ChatHost.dropped`): they go back to whoever sent them. Never while
+   * the conversation is erased, or being erased.
    */
   dropped?: (questions: DroppedQuestion[]) => void;
   /**
@@ -614,17 +615,24 @@ export class AgentConversation {
       parked: (step) => {
         this.#surface.parked?.(step);
       },
-      heard: (held) => {
+      heard: (held, goesOn) => {
         this.heard(held);
         this.#surface.heldEnded?.(held.id);
-        // It waits on its person no more: its list is told, also when no
-        // run goes on to tell it.
-        void this.#surface.tellList?.();
+        // It waits on its person no more: its list is told, unless the run
+        // that waited goes on, which told it as it showed working again
+        // (`show`): from waiting straight to working.
+        if (!goesOn) {
+          void this.#surface.tellList?.();
+        }
       },
       heldChanged: () => {
         this.#bump("held");
       },
       dropped: (questions) => {
+        // An erase's stop hands nothing back: the chat goes with them.
+        if (this.erasing || this.erased()) {
+          return;
+        }
         this.#surface.dropped?.(questions);
       },
       said: (said) => {
@@ -3403,12 +3411,13 @@ export class AgentConversation {
 
   /**
    * Stops the turn under way, if there is one, or turn `turnId` as it
-   * starts. Its person's own Stop (`own`) gets back the words of the
-   * questions queued into it that it dropped; any other stop hands them to
-   * the chat's surface (`ConversationSurface.dropped`) and gets none.
+   * starts. The questions queued into it that it dropped go to the chat's
+   * surface (`ConversationSurface.dropped`), whoever stopped it.
    */
-  async abort(turnId?: string, own = true): Promise<string[]> {
-    return await this.work(async (harness) => await harness.abort(turnId, own));
+  async abort(turnId?: string): Promise<void> {
+    await this.work(async (harness) => {
+      await harness.abort(turnId);
+    });
   }
 
   /**

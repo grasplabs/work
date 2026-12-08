@@ -297,9 +297,6 @@ export class ChannelConversation extends ConversationObject {
     // unanswered: they are told so once, in the language they sent it in
     // (`#droppedLine`).
     dropped: (questions) => {
-      if (this.conversation.erased()) {
-        return;
-      }
       this.ctx.storage.kv.put(
         droppedLineKey,
         askedBy(questions[0]?.key ?? null).locale
@@ -564,6 +561,9 @@ export class ChannelConversation extends ConversationObject {
       const upTo = this.conversation.shownUpTo();
       let more = false;
       if (state !== "running") {
+        // First: the line owed for what a stop dropped comes before a newer
+        // turn's answer that goes out in the same pass.
+        await this.#droppedLine(thread);
         const from = this.#posted().after;
         await this.#postSaid(state === "settled", upTo, where, thread);
         // Moved on, short of all that was said (the rest of a long answer
@@ -583,7 +583,6 @@ export class ChannelConversation extends ConversationObject {
           held = { error };
         }
         await this.#afterAnswers(where, thread);
-        await this.#droppedLine(thread);
         if (held !== undefined) {
           throw held.error;
         }
@@ -734,7 +733,7 @@ export class ChannelConversation extends ConversationObject {
         if (waits !== undefined && writes.includes(waits.id)) {
           // Not its person's Stop: what it drops is said gone (`dropped`).
           // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
-          await this.conversation.abort(waits.turnId, false);
+          await this.conversation.abort(waits.turnId);
           return;
         }
       }
@@ -1022,7 +1021,7 @@ export class ChannelConversation extends ConversationObject {
     });
     const held = this.conversation.write.get();
     if (held !== undefined && !this.#heldShown(held.turnId).includes(held.id)) {
-      await this.conversation.abort(held.turnId, false);
+      await this.conversation.abort(held.turnId);
     } else if (this.#posted().part !== undefined || unposted.said) {
       await this.#failedLine(unposted.locale);
     }

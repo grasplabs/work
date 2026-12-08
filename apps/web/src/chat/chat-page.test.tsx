@@ -30,6 +30,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { failureText } from "../error-words.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
@@ -133,7 +134,10 @@ const opened = async (
    */
   attaches: (Error | undefined)[] = [],
   /** What the chat keeps handed back: the first take gets it all. */
-  keptBack: string[] = []
+  keptBack: string[] = [],
+  /** How core answers a take of what the chat keeps handed back. */
+  take: (chatId: string) => Promise<string[]> = async () =>
+    await Promise.resolve(keptBack.splice(0))
 ) => {
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
@@ -173,11 +177,11 @@ const opened = async (
     },
     takeHandedBack: async (chatId: string) => {
       asked.push(`take ${chatId}`);
-      return await Promise.resolve(keptBack.splice(0));
+      return await take(chatId);
     },
     cancel: async (chatId: string) => {
       asked.push(`cancel ${chatId}`);
-      return await Promise.resolve({ dropped: ["Germany?"] });
+      return await Promise.resolve(true);
     },
     sendNow: async (chatId: string) => {
       asked.push(`sendNow ${chatId}`);
@@ -1076,17 +1080,133 @@ describe("a chat's own page", () => {
     }
   );
 
-  it("puts the questions Stop dropped back in an empty box", async () => {
-    const { asked } = await opened("chat-a", undefined, answeringWithQueued);
+  it("puts the questions Stop dropped back in an empty box, taken as the chat says it keeps them", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (chatId, after, onUpdate) => {
+        update = onUpdate;
+        return await answeringWithQueued(chatId, after, onUpdate);
+      },
+      undefined,
+      [],
+      ["Germany?"]
+    );
     await settled();
     act(() => {
       buttonLabelled("Stop")?.click();
     });
     await settled();
+    // The stop's push: the answer ended, the chat keeps what it dropped.
+    await act(async () => {
+      update?.({ ...answering([]), running: false, handedBack: true });
+      await Promise.resolve();
+    });
+    await settled();
 
     expect({ asked, box: box()?.textContent }).toStrictEqual({
-      asked: ["cancel chat-a"],
+      asked: ["cancel chat-a", "take chat-a"],
       box: "Germany?",
+    });
+  });
+
+  it("puts what it took into the draft of the chat that kept it, once taken, though its person went to another chat meanwhile", async () => {
+    const answered = Promise.withResolvers<string[]>();
+    let taken = answered.promise;
+    const { asked, router } = await opened(
+      "chat-a",
+      undefined,
+      async (chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        onUpdate(cutWith(chatId === "chat-a"));
+        return await Promise.withResolvers<never>().promise;
+      },
+      undefined,
+      [],
+      [],
+      async () => {
+        // Taken once: a take after it gets none, as core answers.
+        const now = taken;
+        taken = Promise.resolve([]);
+        return await now;
+      }
+    );
+    await settled();
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "chat-b" },
+      });
+    });
+    await settled();
+    await act(async () => {
+      answered.resolve(["ok"]);
+      await Promise.resolve();
+    });
+    await settled();
+    const onB = box()?.textContent;
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "chat-a" },
+      });
+    });
+    await settled();
+
+    expect({
+      onB,
+      onA: box()?.textContent,
+      // Chat B keeps nothing: it took nothing.
+      takenFrom: [...new Set(asked.filter((each) => each.startsWith("take")))],
+    }).toStrictEqual({ onB: "", onA: "ok", takenFrom: ["take chat-a"] });
+  });
+
+  it("takes what the chat keeps handed back again on the chat's next word after a take that failed, saying nothing in the box", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const failure = internalErrors.create("internal.unexpected");
+    const answers: (() => Promise<string[]>)[] = [
+      async () => {
+        await Promise.resolve();
+        throw failure;
+      },
+      async () => await Promise.resolve(["ok"]),
+    ];
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        onUpdate(cutWith(true));
+        return await Promise.withResolvers<never>().promise;
+      },
+      undefined,
+      [],
+      [],
+      async () =>
+        await (answers.shift() ?? (async () => await Promise.resolve([])))()
+    );
+    await settled();
+    const failed = {
+      box: box()?.textContent,
+      said: document.body.textContent.includes(failureText(failure)),
+    };
+    // The chat says again that it keeps some.
+    await act(async () => {
+      update?.(cutWith(true));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      failed,
+      box: box()?.textContent,
+      takes: asked.filter((each) => each.startsWith("take")).length,
+    }).toStrictEqual({
+      failed: { box: "", said: false },
+      box: "ok",
+      takes: 2,
     });
   });
 

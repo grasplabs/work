@@ -9,7 +9,6 @@ import type {
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
-  ChatStopped,
   ChatToolEvent,
   ChatUpdate,
   ChatWaiting,
@@ -110,9 +109,10 @@ const turnToldKey = "turnTold";
 const titledKey = "titled";
 
 /**
- * The words of the questions a stop not the person's dropped, oldest
- * first, kept for a box to take (`takeHandedBack`). Kept with the chat, as
- * pi keeps its queue: a restart keeps what a stop after it hands back.
+ * The words of the questions a stop dropped, whoever stopped the turn,
+ * oldest first, kept for a box to take (`takeHandedBack`). Kept with the
+ * chat, as pi keeps its queue: a restart keeps what a stop after it hands
+ * back.
  */
 const handedBackKey = "handedBack";
 
@@ -233,13 +233,9 @@ export class ChatSession extends ConversationObject {
       this.#tellList();
       this.#watchChanged();
     },
-    // Kept with the chat for a box to take, as its person's own Stop hands
-    // back what it dropped (`cancel`): added to what is kept, never in its
-    // place.
+    // Kept with the chat for a box to take: added to what is kept, never in
+    // its place.
     dropped: (questions) => {
-      if (this.conversation.erased()) {
-        return;
-      }
       this.ctx.storage.kv.put(
         handedBackKey,
         [...this.#handedBack(), ...questions.map(({ text }) => text)].slice(
@@ -1081,18 +1077,20 @@ export class ChatSession extends ConversationObject {
    * request or code run in flight ends, and the turn answers `cancelled`;
    * the questions queued into it are dropped (pi withdraws them), as Codex
    * hands queued messages back on an interrupt rather than send them. The
-   * page puts them back in its box. Answered once pi has the stop, kept
-   * (`abort`): a stop that can't reach it fails, for its person to try
-   * again.
+   * chat keeps them for a box to take (`takeHandedBack`), as it does what
+   * any stop drops. Answered once pi has the stop, kept (`abort`): true;
+   * false with no turn to stop. A stop that can't reach it fails, for its
+   * person to try again.
    */
-  async cancel(personId: string): Promise<ChatStopped | false> {
+  async cancel(personId: string): Promise<boolean> {
     await this.conversation.ownChat(personId);
     // pi's turn; or the question being prepared, whose stop is kept for it
     // as it is claimed.
     const turnId =
       (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
     if (turnId !== undefined) {
-      return { dropped: await this.abort(turnId) };
+      await this.abort(turnId);
+      return true;
     }
     return false;
   }
@@ -1100,7 +1098,9 @@ export class ChatSession extends ConversationObject {
   /**
    * Takes what the chat keeps handed back (`handedBackKey`) for
    * `personId`'s box: the words, oldest first, kept no more. The first box
-   * to take them gets them; any after, none.
+   * to take them gets them; any after, none. Taken as it answers: an answer
+   * the connection loses loses them, at most once, by choice, as a take
+   * that could be repeated would put them in two boxes.
    */
   async takeHandedBack(personId: string): Promise<string[]> {
     await this.conversation.ownChat(personId);
@@ -1707,7 +1707,7 @@ export class ChatSession extends ConversationObject {
   }
 
   async abort(...args: Parameters<AgentConversation["abort"]>) {
-    return await this.conversation.abort(...args);
+    await this.conversation.abort(...args);
   }
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {

@@ -224,15 +224,17 @@ export interface ChatHost {
   /**
    * The chat's agent read what became of write `held` (`#heard`), or
    * won't, its run stopped with it declined: its step still shows as
-   * connect decided it, until its person's next question.
+   * connect decided it, until its person's next question. `goesOn` when
+   * the run that waited on it goes on: shown working again first
+   * (`show`), so what reads the chat goes from waiting to working with
+   * nothing between.
    */
-  heard: (held: PendingWriteRow) => void;
+  heard: (held: PendingWriteRow, goesOn: boolean) => void;
   /**
-   * A stop that answers nobody with them (the turn's guard, a restart that
-   * carried a stop on) dropped `questions`, queued into its turn, oldest
-   * first: they go back to whoever sent them, as a person's own Stop hands
-   * back what it dropped (`ChatHarness.abort`). Told once, whatever the
-   * reason and whoever waits on the turn.
+   * A stop dropped `questions`, queued into its turn, oldest first: they go
+   * back to whoever sent them. Every stop's, its person's own included: told
+   * once, whatever the reason and whoever waits on the turn, the one way
+   * they leave the chat's turn (`#endQueue`).
    */
   dropped: (questions: DroppedQuestion[]) => void;
   /** What the chat keeps of its own beside pi (`ChatOwn`). */
@@ -1045,10 +1047,6 @@ const keyIn = (data: InboxQuestion["data"]): string | undefined => {
   return typeof key === "string" ? key : undefined;
 };
 
-/** The words of `dropped`, in order. */
-const wordsOf = (dropped: readonly DroppedQuestion[]): string[] =>
-  dropped.map(({ text }) => text);
-
 /** A queued question as the chat shows it: its person's own words. */
 const queuedOf = ({ id, content }: InboxQuestion): ChatQueued => ({
   id: String(id),
@@ -1673,11 +1671,8 @@ export class ChatHarness {
   readonly #joining = new Set<Promise<unknown>>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
-  /**
-   * The end of the queue under way (`#endQueue`), while it is: whether a
-   * person's own Stop waits on it, which takes what it dropped back.
-   */
-  #ending: { dropped: Promise<DroppedQuestion[]>; own: boolean } | undefined;
+  /** The end of the queue under way (`#endQueue`), while it is. */
+  #ending: Promise<void> | undefined;
   /** What this object saw of the turn under way, for its record. */
   #pace: Pace | undefined;
   /** A turn done whose sync failed: recorded once a sync goes through. */
@@ -2897,7 +2892,7 @@ export class ChatHarness {
       this.#stopped = "lost";
       // Its run stopped, and what was queued into it handed back: nothing
       // of it waits in pi for a later turn to take.
-      await this.#endQueue(false);
+      await this.#endQueue();
       this.#active = request.turnId;
       await this.#settle(request.turnId, {
         outcome: "failed",
@@ -2924,7 +2919,7 @@ export class ChatHarness {
       this.#close(request.turnId);
       // Its person's Stop was cut off with the restart, before it could
       // hand back what it dropped: handed back now.
-      await this.#endQueue(false);
+      await this.#endQueue();
       await this.#keepStop(request.turnId, await this.#newest());
       await this.#settle(
         request.turnId,
@@ -2944,11 +2939,11 @@ export class ChatHarness {
       // withholds nothing for good until it is (`#withholdNow`).
       if (await this.#withholds(withheld)) {
         this.#stopped = "history_revoked";
-        await this.#endQueue(false);
+        await this.#endQueue();
       }
     } catch (error) {
       this.#stopped = stopOf(error);
-      await this.#endQueue(false);
+      await this.#endQueue();
     }
   }
 
@@ -3136,7 +3131,7 @@ export class ChatHarness {
     }
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
     if (stopped?.turnId === turnId || this.#stopped !== undefined) {
-      await this.#endQueue(false);
+      await this.#endQueue();
       return;
     }
     try {
@@ -3154,47 +3149,45 @@ export class ChatHarness {
    * what was queued into it. pi's run stops, and every question pi holds
    * queued is withdrawn, unanswered (pi keeps them through a stop,
    * `onAbort: "keep"`, for Send now alone). One at a time: a call while
-   * one is under way waits for it and withdraws nothing more. Where their
-   * words go is decided here alone: to the person's own Stop (`own`) that
-   * asked for it or waits on it, which gets them back; else to the chat's
-   * object, all of them in one call (`ChatHost.dropped`).
+   * one is under way waits for it and withdraws nothing more. Their words
+   * go one way, whoever stopped the turn: to the chat's object, all of
+   * them in one call (`ChatHost.dropped`), before any caller goes on. Those
+   * withdrawn before a later withdrawal failed go too, and the failure
+   * after them.
    */
-  async #endQueue(own: boolean): Promise<DroppedQuestion[]> {
-    let ending = this.#ending;
-    if (ending === undefined) {
-      const dropped = (async () => {
-        await this.#conversation.abort(context);
-        return await this.#withdraw();
-      })();
-      const started = { dropped, own };
-      ending = started;
-      this.#ending = started;
-      void (async () => {
-        let words: DroppedQuestion[] = [];
+  async #endQueue(): Promise<void> {
+    if (this.#ending === undefined) {
+      const ending = (async () => {
+        const dropped: DroppedQuestion[] = [];
         try {
-          words = await dropped;
+          await this.#conversation.abort(context);
+          await this.#withdraw(dropped);
+        } finally {
+          if (dropped.length > 0) {
+            this.#host.dropped(dropped);
+          }
+        }
+      })();
+      this.#ending = ending;
+      void (async () => {
+        try {
+          await ending;
         } catch {
           // Its callers hear how it failed.
-        }
-        // Told in the same step as it ends: no Stop joins it after.
-        this.#ending = undefined;
-        if (!started.own && words.length > 0) {
-          this.#host.dropped(words);
+        } finally {
+          this.#ending = undefined;
         }
       })();
-    } else if (own) {
-      ending.own = true;
     }
-    const words = await ending.dropped;
-    return own ? words : [];
+    await this.#ending;
   }
 
   /**
    * Withdraws every question pi holds queued: settled unanswered, never
-   * asked. Those it withdrew, oldest first: not one pi placed meanwhile.
+   * asked. Each it withdrew goes into `dropped` as it is, oldest first:
+   * not one pi placed meanwhile.
    */
-  async #withdraw(): Promise<DroppedQuestion[]> {
-    const dropped: DroppedQuestion[] = [];
+  async #withdraw(dropped: DroppedQuestion[]): Promise<void> {
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       const queued = await this.#harness.submission(question.id, context);
@@ -3207,7 +3200,6 @@ export class ChatHarness {
         });
       }
     }
-    return dropped;
   }
 
   /** Makes `work` one the turn waits for before it settles (`#joining`). */
@@ -3520,7 +3512,17 @@ export class ChatHarness {
     // Cleared first: what the host is told reads the chat waiting no more.
     this.#write.clear(id);
     if (held?.id === id) {
-      this.#host.heard(held);
+      // The run that waited on it goes on: working again from now, told
+      // before the host hears the chat waits no more.
+      const goesOn =
+        this.#running &&
+        this.#active === held.turnId &&
+        this.#stopped === undefined;
+      if (goesOn && this.#told.running !== true) {
+        this.#host.show({ running: true });
+        this.#told.running = true;
+      }
+      this.#host.heard(held, goesOn);
     }
     this.#showParked();
     // A turn cut off while it waited can be continued now (`cutOff`).
@@ -3659,14 +3661,13 @@ export class ChatHarness {
    * sent again, never stops the question after it: a run parked on its
    * person's decision too, the task that waits aborted with it
    * (held-steps.ts `heldWaits`). Its end declines the write it held
-   * (`#settle`). The words of the questions queued into it that the stop
-   * dropped, oldest first, for its person's own Stop (`own`); for a stop
-   * that isn't theirs, none: the chat's object is told them instead
-   * (`ChatHost.dropped`).
+   * (`#settle`). The questions queued into it that the stop dropped go
+   * to the chat's object (`ChatHost.dropped`), as every stop's do.
    */
-  async abort(turnId?: string, own = true): Promise<string[]> {
+  async abort(turnId?: string): Promise<void> {
     if (turnId === undefined) {
-      return wordsOf(await this.#endQueue(own));
+      await this.#endQueue();
+      return;
     }
     await this.#conversation.commit(async (tx) => {
       // Only the chat's turn, under way or the last its record holds: a
@@ -3685,11 +3686,11 @@ export class ChatHarness {
     // questions, and those on their way are in pi before the stop drops
     // them with what it holds queued.
     if (this.#active !== turnId) {
-      return [];
+      return;
     }
     this.#close(turnId);
     await Promise.allSettled(this.#joining);
-    return wordsOf(await this.#endQueue(own));
+    await this.#endQueue();
   }
 
   async close(): Promise<void> {
@@ -3746,7 +3747,7 @@ export class ChatHarness {
       (async () => {
         await Promise.allSettled(this.#joining);
         if (this.#active === turnId) {
-          await this.#endQueue(false);
+          await this.#endQueue();
         }
       })()
     );
