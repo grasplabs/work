@@ -23,7 +23,6 @@ const bundleOf = (app: string, point?: number): PreviewBundle => ({
   name: "Notes",
   artifact: `artifact-${point ?? "now"}`,
   frame: { address: "https://app.example", code: "code", key: "key" },
-  lease: "lease",
   revision: point ?? 3,
 });
 

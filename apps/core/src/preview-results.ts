@@ -10,7 +10,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
-// the viewer's own frame code and lease (app-preview-rpc.ts). A release
+// the viewer's own frame code (app-preview-rpc.ts). A release
 // builds nothing again (core deploys many times a day): a build of another
 // compiler or kit opens as it is, and the draft's next change builds with
 // this one; only a build nobody kept (none yet, or one whose frame went) is
@@ -36,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 6;
+export const previewResultFormat = 7;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";

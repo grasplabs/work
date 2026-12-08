@@ -5,7 +5,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { browserApi } from "../src/rpc.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -35,8 +34,9 @@ import {
   countingTransport,
   until,
 } from "./page-client.ts";
+import { enteredFrame, frameApi, frameWatch } from "./page-frames.ts";
 import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
-import { countingSessionReads, openRpc, outcome } from "./sign-in.ts";
+import { outcome } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
@@ -52,7 +52,7 @@ describe("live queries", { timeout: 120_000 }, () => {
   it("follows a query once for every reader, and shows a change saved in another tab without asking", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const counted = countingTransport(pageTransport(opened, opened.pages));
+    const counted = countingTransport(pageTransport(opened.frame));
     const client = new GraspClient(counted.transport);
     const args = { pagination: { pageSize: 10 } };
     const first = reading(client, api.list, args);
@@ -65,10 +65,8 @@ describe("live queries", { timeout: 120_000 }, () => {
     first.stop();
     const again = reading(client, api.list, args);
 
-    // Another tab of the same session: its own connection to core.
-    const { core } = await openRpc(opened.cookie);
-    const otherPages = core.authenticate().pages;
-    const other = clientFor(opened, otherPages).client;
+    // Another tab of the same session: its own socket to the App.
+    const other = clientFor(opened.frame).client;
     await other.mutation(api.create, { title: "From the other tab" });
 
     await eventually(() => {
@@ -92,12 +90,11 @@ describe("live queries", { timeout: 120_000 }, () => {
       ...them,
       role: "user",
     });
-    const { lease } = await member.api.pages.open(opened.app);
-    const owner = clientFor(opened).client;
-    const theirs = clientFor(
-      { ...opened, lease, cookie: member.session, userId: member.userId },
-      member.api.pages
-    ).client;
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
+    const owner = clientFor(opened.frame).client;
+    const theirs = clientFor(memberFrame).client;
     const args = { pagination: { pageSize: 10 } };
     const ownerList = reading(owner, api.list, args);
     const memberList = reading(theirs, api.list, args);
@@ -119,7 +116,7 @@ describe("live queries", { timeout: 120_000 }, () => {
   it("shows a query no one followed through a change this page saved afresh, never as it was before", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const id = await client.mutation(api.create, { title: "First" });
     const note = reading(client, api.get, { id });
     await eventually(() => {
@@ -148,7 +145,7 @@ describe("live queries", { timeout: 120_000 }, () => {
   it("never lets a late answer of a read replace a newer push, followed or no longer", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const counted = countingTransport(pageTransport(opened, opened.pages));
+    const counted = countingTransport(pageTransport(opened.frame));
     const client = new GraspClient(counted.transport);
     const id = await client.mutation(api.create, { title: "First" });
     const note = reading(client, api.get, { id });
@@ -159,7 +156,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     // A read whose answer is held back while the note moves on.
     const open = counted.hold();
     const late = client.query(api.get, { id });
-    const other = clientFor(opened).client;
+    const other = clientFor(opened.frame).client;
     await other.mutation(api.update, {
       id,
       title: "Second",
@@ -187,11 +184,10 @@ describe("live queries", { timeout: 120_000 }, () => {
       ...them,
       role: "user",
     });
-    const { lease } = await member.api.pages.open(opened.app);
-    const theirs = clientFor(
-      { ...opened, lease, cookie: member.session, userId: member.userId },
-      member.api.pages
-    ).client;
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
+    const theirs = clientFor(memberFrame).client;
     await theirs.mutation(api.create, { title: "Mine" });
     const list = reading(theirs, api.list, { pagination: {} });
     await eventually(() => {
@@ -199,7 +195,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     });
 
     await opened.builder.api.apps.members.remove(opened.app, them);
-    const owner = clientFor(opened).client;
+    const owner = clientFor(opened.frame).client;
     // Any commit to what the query read has it read again, as them.
     await pastAccessRecheck(async () => {
       await vi.waitFor(
@@ -226,16 +222,13 @@ describe("live queries", { timeout: 120_000 }, () => {
       id: member.userId,
       role: "user",
     });
-    const { lease } = await member.api.pages.open(opened.app);
-    const theirs = reading(
-      clientFor(
-        { ...opened, lease, cookie: member.session, userId: member.userId },
-        member.api.pages
-      ).client,
-      api.list,
-      { pagination: {} }
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
     );
-    const builders = reading(clientFor(opened).client, api.list, {
+    const theirs = reading(clientFor(memberFrame).client, api.list, {
+      pagination: {},
+    });
+    const builders = reading(clientFor(opened.frame).client, api.list, {
       pagination: {},
     });
     await eventually(() => {
@@ -281,7 +274,7 @@ describe("live queries", { timeout: 120_000 }, () => {
             .getWebSockets()
             .filter((socket) => socket.readyState === WebSocket.OPEN).length
       );
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const list = reading(client, api.list, { pagination: {} });
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual([]);
@@ -301,13 +294,13 @@ describe("live queries", { timeout: 120_000 }, () => {
   it("follows again after the store restarts, and shows a change saved just before", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const list = reading(client, api.list, { pagination: {} });
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual([]);
     });
 
-    const other = clientFor(opened).client;
+    const other = clientFor(opened.frame).client;
     await other.mutation(api.create, { title: "Before the restart" });
     // Restarted, as a deploy restarts it, right after the commit: what
     // it held of the page's watch is gone with it.
@@ -333,7 +326,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const pageSize = 6;
-    const list = reading(clientFor(opened).client, api.list, {
+    const list = reading(clientFor(opened.frame).client, api.list, {
       pagination: { pageSize },
     });
     await eventually(() => {
@@ -341,7 +334,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     });
     const reads = await holdPageReads(opened, pageSize);
     try {
-      await clientFor(opened).client.mutation(api.create, {
+      await clientFor(opened.frame).client.mutation(api.create, {
         title: "Read through the restart",
       });
       // The read the write started, under way in the store.
@@ -388,7 +381,8 @@ describe("live queries", { timeout: 120_000 }, () => {
         await taken.promise;
       }
     };
-    await opened.pages.frame(opened.app, opened.lease).watchQuery(
+    await frameWatch(
+      opened.frame,
       requestOf(api.list, { pagination: { pageSize: 50 } }),
       // Core waits for what a page's callback answers: that is the point.
       callback
@@ -397,7 +391,7 @@ describe("live queries", { timeout: 120_000 }, () => {
       expect(received).toHaveLength(1);
     });
 
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const saves = 8;
     for (let note = 1; note <= saves; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one save after the other
@@ -421,13 +415,13 @@ describe("live queries", { timeout: 120_000 }, () => {
 
   it("holds a page to its live queries at once", async () => {
     const opened = await openedApp();
+    // The frame's one socket, as its runtime holds it.
+    const frame = await frameApi(opened.frame);
     const follow = async (n: number) =>
       await outcome(
-        opened.pages
-          .frame(opened.app, opened.lease)
-          .watchQuery(JSON.stringify({ n }), () => {
-            // Each is refused as a call it can't read, and stays followed.
-          })
+        frame.watchQuery(JSON.stringify({ n }), () => {
+          // Each is refused as a call it can't read, and stays followed.
+        })
       );
     const answers: string[] = [];
     // Following counts as a request: twenty a moment, as a page would.
@@ -456,7 +450,7 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
   it("checks access again before a result that waited goes out, with no write to set it off", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { them, lease, member } = await memberOf(opened);
+    const { them, frame } = await memberOf(opened);
     const received: Push[] = [];
     const first = Promise.withResolvers<null>();
     // The page holds its first push back while a newer result waits.
@@ -468,13 +462,13 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
         await first.promise;
       }
     };
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(api.list, { pagination: {} }), callback);
+    await frameWatch(frame, requestOf(api.list, { pagination: {} }), callback);
     await eventually(() => {
       expect(received).toHaveLength(1);
     });
-    await clientFor(opened).client.mutation(api.create, { title: "Theirs" });
+    await clientFor(opened.frame).client.mutation(api.create, {
+      title: "Theirs",
+    });
     // Room for the read that commit causes: its result waits behind the first.
     await scheduler.wait(1500);
 
@@ -494,7 +488,7 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
   it("shows a change saved while the store slept, without following again", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const counted = countingTransport(pageTransport(opened, opened.pages));
+    const counted = countingTransport(pageTransport(opened.frame));
     const client = new GraspClient(counted.transport);
     const list = reading(client, api.list, { pagination: {} });
     await eventually(() => {
@@ -504,7 +498,7 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
     // Hibernated, as an idle store is: its memory gone, the page's socket
     // kept.
     await evictDurableObject(storeObjectOf(opened));
-    await clientFor(opened).client.mutation(api.create, {
+    await clientFor(opened.frame).client.mutation(api.create, {
       title: "While it slept",
     });
 
@@ -524,7 +518,7 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
     });
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const list = reading(client, api.list, { pagination: {} });
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual([]);
@@ -534,13 +528,15 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
     // so the change saved meanwhile is told to no socket, and only the
     // one opened again, from what the query read, can find it.
     await evictDurableObject(storeObjectOf(opened), { webSockets: "close" });
-    await clientFor(opened).client.mutation(api.create, {
+    await clientFor(opened.frame).client.mutation(api.create, {
       title: "During the reset",
     });
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual(["During the reset"]);
     });
-    await clientFor(opened).client.mutation(api.create, { title: "Live" });
+    await clientFor(opened.frame).client.mutation(api.create, {
+      title: "Live",
+    });
 
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual(["Live", "During the reset"]);
@@ -550,17 +546,16 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
   it("keeps every one of many queries on one page live through a write", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    // One page's queries, each its own socket to the store: following
-    // counts as a request, fifteen a moment.
+    // One page's queries over its one socket, each its own socket to the
+    // store: following counts as a request, fifteen a moment.
+    const frame = await frameApi(opened.frame);
     const followers = Array.from({ length: 15 }, () => pageFollower());
     await Promise.all(
       followers.map(async (follower, index) => {
-        await opened.pages
-          .frame(opened.app, opened.lease)
-          .watchQuery(
-            requestOf(api.list, { pagination: { pageSize: index + 1 } }),
-            follower.callback
-          );
+        await frame.watchQuery(
+          requestOf(api.list, { pagination: { pageSize: index + 1 } }),
+          follower.callback
+        );
       })
     );
     await eventually(() => {
@@ -569,7 +564,9 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
       ).toStrictEqual(followers.map(() => []));
     });
 
-    await clientFor(opened).client.mutation(api.create, { title: "For all" });
+    await clientFor(opened.frame).client.mutation(api.create, {
+      title: "For all",
+    });
 
     await eventually(() => {
       expect(
@@ -583,12 +580,14 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
     const other = await openedApp();
     const api = apiOf(opened.release);
     const otherApi = apiOf(other.release);
-    const { them, lease, member } = await memberOf(opened);
+    const { them, frame, member } = await memberOf(opened);
     await other.builder.api.apps.members.add(other.app, {
       ...them,
       role: "user",
     });
-    const { lease: otherLease } = await member.api.pages.open(other.app);
+    const otherFrame = await enteredFrame(
+      await member.api.pages.open(other.app)
+    );
     const refusals: Push[] = [];
     // A page that never takes the last result of what it follows.
     // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- core waits for what a page's callback answers
@@ -601,16 +600,15 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
     };
     for (let size = 1; size <= 4; size += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
-      await member.api.pages
-        .frame(opened.app, lease)
-        .watchQuery(
-          requestOf(api.list, { pagination: { pageSize: size } }),
-          holding
-        );
+      await frameWatch(
+        frame,
+        requestOf(api.list, { pagination: { pageSize: size } }),
+        holding
+      );
     }
     await scheduler.wait(1000);
     await opened.builder.api.apps.members.remove(opened.app, them);
-    const owner = clientFor(opened).client;
+    const owner = clientFor(opened.frame).client;
     await pastAccessRecheck(async () => {
       await vi.waitFor(
         async () => {
@@ -622,12 +620,11 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
     });
 
     const elsewhere = pageFollower();
-    await member.api.pages
-      .frame(other.app, otherLease)
-      .watchQuery(
-        requestOf(otherApi.list, { pagination: {} }),
-        elsewhere.callback
-      );
+    await frameWatch(
+      otherFrame,
+      requestOf(otherApi.list, { pagination: {} }),
+      elsewhere.callback
+    );
     await eventually(() => {
       expect(titlesOf(elsewhere.received[0])).toStrictEqual([]);
     });
@@ -636,7 +633,7 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
   it("reads afresh for a page that fell behind, rather than keep its result while it catches up", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     // Two notes near a body's bound: a list of them near an answer's.
     for (const title of ["One", "Two"]) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
@@ -656,14 +653,14 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
       return callback;
     };
     const followers = [followerOf(0), followerOf(1)];
+    // Both on the frame's one socket, as its runtime follows them.
+    const frame = await frameApi(opened.frame);
     for (const [index, callback] of followers.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
-      await opened.pages
-        .frame(opened.app, opened.lease)
-        .watchQuery(
-          requestOf(api.list, { pagination: { pageSize: 10 + index } }),
-          callback
-        );
+      await frame.watchQuery(
+        requestOf(api.list, { pagination: { pageSize: 10 + index } }),
+        callback
+      );
     }
     await eventually(() => {
       expect(pushes.map((list) => list.length)).toStrictEqual([1, 1]);
@@ -694,7 +691,9 @@ describe("live queries and a person's roles", { timeout: 180_000 }, () => {
       ...them,
       role: "builder",
     });
-    const { lease } = await member.api.pages.open(opened.app);
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
     const secrets = referenceTo<Record<never, never>, unknown, "query">(
       opened.release,
       "notes.secrets"
@@ -713,14 +712,14 @@ describe("live queries and a person's roles", { timeout: 180_000 }, () => {
         await first.promise;
       }
     };
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(secrets, {}), callback);
+    await frameWatch(memberFrame, requestOf(secrets, {}), callback);
     await eventually(() => {
       expect(received).toHaveLength(1);
     });
     // A builders' record, read for them while they are one: it waits.
-    await clientFor(opened).client.mutation(tell, { text: "Builders only" });
+    await clientFor(opened.frame).client.mutation(tell, {
+      text: "Builders only",
+    });
     await scheduler.wait(1500);
 
     await opened.builder.api.apps.members.add(opened.app, {
@@ -762,7 +761,7 @@ export const glance = query({
 `,
     });
     const opened = await openedApp(glanceFiles);
-    const { member, lease, client } = await memberOf(opened);
+    const { frame, client } = await memberOf(opened);
     const glance = referenceTo<Record<never, never>, number, "query">(
       opened.release,
       "notes.glance"
@@ -795,9 +794,7 @@ export const glance = query({
        BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`
     ).run();
     try {
-      await member.api.pages
-        .frame(opened.app, lease)
-        .watchQuery(requestOf(glance, {}), follower.callback);
+      await frameWatch(frame, requestOf(glance, {}), follower.callback);
       await shows(0);
     } finally {
       await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
@@ -867,16 +864,14 @@ export const glance = query({
         }
       )
     );
-    const { member, lease, client } = await memberOf(opened);
+    const { member, frame, client } = await memberOf(opened);
     const glance = referenceTo<Record<never, never>, number, "query">(
       opened.release,
       "notes.glance"
     );
     const api = apiOf(opened.release);
     const follower = pageFollower();
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(glance, {}), follower.callback);
+    await frameWatch(frame, requestOf(glance, {}), follower.callback);
     const keptNow = async () => {
       const events = await allEvents();
       return events
@@ -958,16 +953,14 @@ export const glance = query({
 `,
       })
     );
-    const { member, lease, client } = await memberOf(opened);
+    const { member, frame, client } = await memberOf(opened);
     const glance = referenceTo<Record<never, never>, number, "query">(
       opened.release,
       "notes.glance"
     );
     const api = apiOf(opened.release);
     const follower = pageFollower();
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(glance, {}), follower.callback);
+    await frameWatch(frame, requestOf(glance, {}), follower.callback);
     // Each of their notes a write their query is read again for, its
     // secrets refused each time.
     for (const count of [1, 2, 3]) {
@@ -1054,7 +1047,9 @@ const teamSecrets = async () => {
       member.userId
     ),
   ]);
-  const { lease } = await member.api.pages.open(opened.app);
+  const memberFrame = await enteredFrame(
+    await member.api.pages.open(opened.app)
+  );
   const secrets = referenceTo<Record<never, never>, unknown, "query">(
     opened.release,
     "notes.secrets"
@@ -1063,7 +1058,7 @@ const teamSecrets = async () => {
     opened.release,
     "notes.tell"
   );
-  return { opened, member, sales, support, lease, secrets, tell };
+  return { opened, member, sales, support, memberFrame, secrets, tell };
 };
 
 /**
@@ -1102,14 +1097,12 @@ const nextRead = async (opened: Opened): Promise<() => Promise<void>> => {
 
 describe("live queries and a person's teams", { timeout: 180_000 }, () => {
   it("pushes nothing at all for a row the person's teams don't read, and once for one they do", async () => {
-    const { opened, member, sales, support, lease, secrets, tell } =
+    const { opened, sales, support, memberFrame, secrets, tell } =
       await teamSecrets();
     const received: Push[] = [];
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(secrets, {}), (push: unknown) => {
-        received.push(pushSchema.parse(push));
-      });
+    await frameWatch(memberFrame, requestOf(secrets, {}), (push: unknown) => {
+      received.push(pushSchema.parse(push));
+    });
     await eventually(() => {
       expect(received).toHaveLength(1);
     });
@@ -1118,7 +1111,7 @@ describe("live queries and a person's teams", { timeout: 180_000 }, () => {
     // once that read is over, is never gathered into the same read. A
     // push of the same result would tell the person the table was written.
     const readAgain = await nextRead(opened);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(tell, { text: "Support only", team: support });
     await readAgain();
     await client.mutation(tell, { text: "Sales news", team: sales });
@@ -1134,7 +1127,8 @@ describe("live queries and a person's teams", { timeout: 180_000 }, () => {
   });
 
   it("never pushes what was read under a team the person has left, even a result that waited", async () => {
-    const { opened, member, sales, lease, secrets, tell } = await teamSecrets();
+    const { opened, member, sales, memberFrame, secrets, tell } =
+      await teamSecrets();
     const received: Push[] = [];
     const first = Promise.withResolvers<null>();
     // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- core waits for what a page's callback answers
@@ -1149,7 +1143,7 @@ describe("live queries and a person's teams", { timeout: 180_000 }, () => {
     // holds nothing: the connection reads the query once for both, so
     // what this one is pushed, the held one's next push was read as.
     const seen: Push[] = [];
-    const watcher = member.api.pages.frame(opened.app, lease);
+    const watcher = await frameApi(memberFrame);
     await watcher.watchQuery(requestOf(secrets, {}), callback);
     await eventually(() => {
       expect(received).toHaveLength(1);
@@ -1159,7 +1153,7 @@ describe("live queries and a person's teams", { timeout: 180_000 }, () => {
     });
     // Sales' secret, read for the member while they are in Sales: the
     // held reader's push of it waits.
-    await clientFor(opened).client.mutation(tell, {
+    await clientFor(opened.frame).client.mutation(tell, {
       text: "Sales only",
       team: sales,
     });
@@ -1199,7 +1193,7 @@ describe(
       const api = apiOf(opened.release);
       // A core where no sandbox bounds App code: every read is refused as
       // unavailable, to try again, before it reads the store.
-      const { core } = await openRpc(opened.cookie, {
+      const frame = await frameApi(opened.frame, {
         coreEnv: {
           ...env,
           RUNTIME_PROFILE: "workerd",
@@ -1208,10 +1202,10 @@ describe(
         },
       });
       const follower = pageFollower();
-      await core
-        .authenticate()
-        .pages.frame(opened.app, opened.lease)
-        .watchQuery(requestOf(api.list, { pagination: {} }), follower.callback);
+      await frame.watchQuery(
+        requestOf(api.list, { pagination: {} }),
+        follower.callback
+      );
 
       await eventually(() => {
         expect(follower.state.released).toBeTruthy();
@@ -1226,7 +1220,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const pageSize = 7;
-    const list = reading(clientFor(opened).client, api.list, {
+    const list = reading(clientFor(opened.frame).client, api.list, {
       pagination: { pageSize },
     });
     await eventually(() => {
@@ -1237,7 +1231,9 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     // so a read that waited for one would never start.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      await clientFor(opened).client.mutation(api.create, { title: "At once" });
+      await clientFor(opened.frame).client.mutation(api.create, {
+        title: "At once",
+      });
       await until(() => reads.count() === 1);
       reads.release();
       await until(
@@ -1253,7 +1249,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const pageSize = 12;
-    const list = reading(clientFor(opened).client, api.list, {
+    const list = reading(clientFor(opened.frame).client, api.list, {
       pagination: { pageSize },
     });
     await eventually(() => {
@@ -1263,7 +1259,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     const storeId = storeIdSchema.parse(opened.release.store?.storeId);
     const reads = await holdPageReads(opened, pageSize);
     try {
-      const { client } = clientFor(opened);
+      const { client } = clientFor(opened.frame);
       const [first, ...rest] = Array.from(
         { length: 10 },
         (_, note) => `Note ${note}`
@@ -1314,7 +1310,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const pageSize = 5;
-    const list = reading(clientFor(opened).client, api.list, {
+    const list = reading(clientFor(opened.frame).client, api.list, {
       pagination: { pageSize },
     });
     await eventually(() => {
@@ -1322,7 +1318,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     });
     const reads = await holdPageReads(opened, pageSize, "answer");
     try {
-      const { client } = clientFor(opened);
+      const { client } = clientFor(opened.frame);
       // The write's read reads the store, its one read; its answer is
       // held there.
       await client.mutation(api.create, { title: "Seen" });
@@ -1348,7 +1344,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     const storeId = storeIdSchema.parse(opened.release.store?.storeId);
     const watching = await holdNextSocket(storeObjectOf(opened), storeId);
     try {
-      const counted = countingTransport(pageTransport(opened, opened.pages));
+      const counted = countingTransport(pageTransport(opened.frame));
       const list = reading(new GraspClient(counted.transport), api.list, {
         pagination: {},
       });
@@ -1359,7 +1355,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
       await eventually(() => {
         expect(shown(list.now())).toStrictEqual([]);
       });
-      await clientFor(opened).client.mutation(api.create, {
+      await clientFor(opened.frame).client.mutation(api.create, {
         title: "Before the watch",
       });
       watching.release();
@@ -1379,7 +1375,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     const storeId = storeIdSchema.parse(opened.release.store?.storeId);
     const watching = await holdNextSocket(storeObjectOf(opened), storeId);
     try {
-      const frame = opened.pages.frame(opened.app, opened.lease);
+      const frame = await frameApi(opened.frame);
       const request = requestOf(api.list, { pagination: {} });
       const first = pageFollower();
       const firstFollowed = await frame.watchQuery(request, first.callback);
@@ -1404,87 +1400,3 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     }
   });
 });
-
-describe(
-  "live queries on a connection that ended",
-  { timeout: 120_000 },
-  () => {
-    it("pushes a change to a query its ended connection still follows while the session holds, and ends the query once a reading finds the session revoked", async () => {
-      const opened = await openedApp();
-      const api = apiOf(opened.release);
-      const member = await personApi("builder");
-      await opened.builder.api.apps.members.add(opened.app, {
-        type: "person",
-        id: member.userId,
-        role: "builder",
-      });
-      // A connection built as rpc.ts builds one for a browser, over a socket
-      // the page closes, its readings of the session counted: more than
-      // these few readings could only be a gate passed again without end.
-      const reads = { sessions: 0 };
-      const { 0: page, 1: socket } = new WebSocketPair();
-      socket.accept();
-      page.accept();
-      const closed = Promise.withResolvers<true>();
-      socket.addEventListener("close", () => {
-        closed.resolve(true);
-      });
-      const connection = await browserApi(
-        { ...env, DB: countingSessionReads(env.DB, reads, 50) },
-        new Headers({ cookie: member.session }),
-        socket
-      );
-      const session = connection.authenticate();
-      const { lease } = await session.pages.open(opened.app);
-      const frame = await session.pages.frame(opened.app, lease);
-      onTestFinished(async () => {
-        await frame.close();
-      });
-      const follower = pageFollower();
-      await frame.watchQuery(
-        requestOf(api.list, { pagination: {} }),
-        follower.callback
-      );
-      await eventually(() => {
-        expect(follower.received).toHaveLength(1);
-      });
-      page.close(1000, "Gone");
-      await closed.promise;
-      // The list shows each person their own notes; a write to them,
-      // anyone's, has the query read again.
-      const own = await member.api.pages.open(opened.app);
-      const theirs = clientFor(
-        {
-          ...opened,
-          lease: own.lease,
-          cookie: member.session,
-          userId: member.userId,
-        },
-        member.api.pages
-      ).client;
-      const owner = clientFor(opened).client;
-
-      // Every reading of the session is made afresh once the connection
-      // ended; one that finds it as it was lets the push through.
-      await theirs.mutation(api.create, { title: "Kept" });
-      await eventually(() => {
-        expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Kept"]);
-      });
-      // Revoked after the end: the next push's reading finds it gone, and
-      // the query ends with the refusal, nothing of the write shown.
-      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
-        .bind(member.userId)
-        .run();
-      await owner.mutation(api.create, { title: "After the revocation" });
-      await eventually(() => {
-        expect(follower.state.released).toBeTruthy();
-      });
-
-      expect(follower.received.map((push) => titlesOf(push))).toStrictEqual([
-        [],
-        ["Kept"],
-        "auth.unauthenticated",
-      ]);
-    });
-  }
-);

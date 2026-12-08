@@ -1,10 +1,10 @@
-import { bridgeTransport } from "@grasp-os/runtime/page";
 import type { PageBridge } from "@grasp-os/runtime/page";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { pageLimits } from "@grasp-os/shared/page-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
 import { valueDepth } from "@grasp-os/shared/value-depth";
-import { RpcSession, RpcStub, RpcTarget } from "capnweb";
+import { RpcSession } from "capnweb";
+import type { RpcStub } from "capnweb";
 import {
   afterEach,
   beforeEach,
@@ -19,69 +19,58 @@ import type { FrameTarget } from "./page-bridge.ts";
 
 // The page's bridge, from the frame's end of a real `MessagePort`: a
 // page that sends more, bigger and deeper than it may, and a page that
-// stops it. Core is stood in for; what core itself refuses is tested
-// there (core's page-bridge.test.ts).
+// stops it. What the bridge passes on is stood in for; what core itself
+// refuses is tested there.
 
-/** Core's hold on a page's subscription, which says when it's let go. */
-class Subscription extends RpcTarget {
-  released = false;
-  /** Let go of by everything that held it: the page's end too. */
-  disposed = false;
-  /** Whether the page let go of it itself (`release`), not only its session. */
-  releasedByPage = false;
-
-  async release(): Promise<void> {
-    this.released = true;
-    this.releasedByPage = true;
-    await Promise.resolve();
-  }
-
-  [Symbol.dispose](): void {
-    this.released = true;
-    this.disposed = true;
-  }
-}
-
-/** What core answers a function call unless a test says otherwise. */
+/** What a card picture's read is answered with unless a test says otherwise. */
 const nullAnswer = { result: { ok: true, value: null } };
 
-/** What reached core, and what it handed out: `answer` to a function call. */
+/** What reached the page, and what it handed out: `answer` to a picture's read. */
 const coreStandIn = (answer: unknown = nullAnswer) => {
-  const functionCalls: string[] = [];
+  const samples: string[] = [];
   const decided: { decision: string; answer: unknown }[] = [];
   const reports: string[] = [];
+  const links: unknown[][] = [];
+  const saves: string[][] = [];
+  const saveRenewals: (() => Promise<void>)[] = [];
+  const renewals: string[] = [];
   const navigations: { href: string; push: boolean }[] = [];
   const followers: ((href: string) => void)[] = [];
   const guards: boolean[] = [];
-  const subscriptions: Subscription[] = [];
-  // The live queries' callbacks core keeps.
-  const kept: Disposable[] = [];
-  const streams: { subscription: Subscription; end: () => void }[] = [];
-  /** Holds each stream's opening until it resolves, when a test sets it. */
-  const opening: { gate: Promise<unknown> | undefined } = { gate: undefined };
+  const held: string[] = [];
+  const drops: (() => void)[] = [];
   const target: FrameTarget = {
-    callFunction: async (request) => {
-      functionCalls.push(request);
+    sample: async (request) => {
+      samples.push(request);
       return await Promise.resolve(answer);
     },
-    streamFunction: async (_what, request, _onFrame, onEnded) => {
-      functionCalls.push(request);
-      const subscription = new Subscription();
-      streams.push({ subscription, end: onEnded });
-      await opening.gate;
-      return subscription;
-    },
-    cancelStream: async (request) => {
-      functionCalls.push(request);
-      return await Promise.resolve({ cancelled: true });
-    },
-    report: async (problem) => {
-      reports.push(problem.message);
-      await Promise.resolve();
+    reported: (kind) => {
+      reports.push(kind);
+      return 1;
     },
     decide: async (_run, decision, given) => {
       decided.push({ decision, answer: given });
       return await Promise.resolve("decided");
+    },
+    openLink: async (resource, url) => {
+      links.push([resource, url]);
+      await Promise.resolve();
+    },
+    save: async (resource, file, renew) => {
+      saves.push([resource, file]);
+      saveRenewals.push(renew);
+      await Promise.resolve();
+    },
+    renew: async () => {
+      renewals.push("renewed");
+      return await Promise.resolve(`key-${renewals.length}`);
+    },
+    keepAlive: (onDropped) => {
+      held.push("held");
+      drops.push(onDropped);
+      return () => {
+        held.push("let go");
+      };
     },
     location: () => "/notes/n1",
     navigated: (href, push) => {
@@ -92,15 +81,6 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
     },
     leaveGuard: (guarded) => {
       guards.push(guarded);
-    },
-    watchQuery: async (_request, onSnapshot) => {
-      // Kept, as core keeps a live query's callback until it lets go.
-      if (onSnapshot instanceof RpcStub) {
-        kept.push(onSnapshot.dup());
-      }
-      const subscription = new Subscription();
-      subscriptions.push(subscription);
-      return await Promise.resolve(subscription);
     },
   };
   // A method of the target the bridge doesn't serve: what a frame would
@@ -114,15 +94,18 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
   });
   return {
     unservedCalls,
-    functionCalls,
+    samples,
     decided,
     guards,
+    held,
+    drops,
+    links,
+    saves,
+    saveRenewals,
+    renewals,
     navigations,
     followers,
-    opening,
     reports,
-    streams,
-    subscriptions,
     target,
   };
 };
@@ -232,15 +215,15 @@ const outcome = async (call: Promise<unknown>): Promise<unknown> => {
 };
 
 /**
- * A request of the frame's that core answers: a function call, as the
- * page client makes one. `answered` once core's answer reached the
- * frame, else what refused it.
+ * A request of the frame's that the page answers: a card picture's read,
+ * as its client makes one. `answered` once the answer reached the frame,
+ * else what refused it.
  */
 const poke = async (
-  frame: { page: { callFunction: (request: string) => Promise<unknown> } },
+  frame: { page: { sample: (request: string) => Promise<unknown> } },
   request = "{}"
 ): Promise<unknown> => {
-  const answer = await outcome(frame.page.callFunction(request));
+  const answer = await outcome(frame.page.sample(request));
   return JSON.stringify(answer) === JSON.stringify(nullAnswer)
     ? "answered"
     : answer;
@@ -261,21 +244,6 @@ const nested = (depth: number): unknown => {
   return value;
 };
 
-const noop = (): void => {
-  // Nothing to update.
-};
-
-/** Follows a query once more, as a page may over and over. */
-const follow = async (page: RpcStub<PageBridge>): Promise<string> => {
-  await page.watchQuery("{}", noop);
-  return "followed";
-};
-
-/** A frame callback that takes each frame in. */
-const ignoreFrame = async (): Promise<void> => {
-  await Promise.resolve();
-};
-
 describe("the page's bridge to a page", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
@@ -285,14 +253,14 @@ describe("the page's bridge to a page", () => {
     vi.useRealTimers();
   });
 
-  it("passes a function call's request on as the text the frame sent, and nothing else", async () => {
+  it("passes a card picture's read on as the text the frame sent, and nothing else", async () => {
     const frame = framed();
     const request = JSON.stringify({ reference: {}, args: { title: "é" } });
     const results = {
-      text: await outcome(frame.page.callFunction(request)),
-      object: await outcome(frame.page.callFunction(unchecked({ request }))),
+      text: await outcome(frame.page.sample(request)),
+      object: await outcome(frame.page.sample(unchecked({ request }))),
       tooLong: await outcome(
-        frame.page.callFunction("x".repeat(functionRequestMaxBytes + 1))
+        frame.page.sample("x".repeat(functionRequestMaxBytes + 1))
       ),
     };
     expect(results).toStrictEqual({
@@ -300,7 +268,7 @@ describe("the page's bridge to a page", () => {
       object: "page.invalid",
       tooLong: "page.invalid",
     });
-    expect(frame.functionCalls).toStrictEqual([request]);
+    expect(frame.samples).toStrictEqual([request]);
     frame.close();
   });
 
@@ -414,7 +382,7 @@ describe("the page's bridge to a page", () => {
           : await outcome(frame.page.decide(unchecked(index), "notes", null))
       )
     );
-    const reachedInFlood = frame.functionCalls.length;
+    const reachedInFlood = frame.samples.length;
     // 120 a minute: two more after a second.
     vi.setSystemTime(1_001_000);
     const later = await Promise.all(
@@ -440,19 +408,17 @@ describe("the page's bridge to a page", () => {
   it("passes on twenty reports of a flood, valid or not, and no more", async () => {
     const frame = framed();
     for (let count = 0; count < 5; count += 1) {
-      void frame.page.report(
-        unchecked({ kind: "alert", message: "not a kind" })
-      );
+      void outcome(frame.page.reported(unchecked("alert")));
     }
     for (let count = 0; count < 1000; count += 1) {
-      void frame.page.report({ kind: "error", message: `Problem ${count}` });
+      void outcome(frame.page.reported("error"));
     }
     // In order on the one port: once this is answered, so are the reports.
     await poke(frame);
     frame.close();
 
     expect(frame.reports).toStrictEqual(
-      Array.from({ length: 15 }, (_value, index) => `Problem ${index}`)
+      Array.from({ length: 15 }, () => "error")
     );
   });
 
@@ -479,7 +445,7 @@ describe("the page's bridge to a page", () => {
   it("hands the frame an answer as large as a public function's output", async () => {
     const value = "x".repeat(pageLimits.answerBytes - 2);
     const frame = framed({ result: { ok: true, value } });
-    const answered = await outcome(frame.page.callFunction("{}"));
+    const answered = await outcome(frame.page.sample("{}"));
     frame.close();
     expect({
       bytes: new TextEncoder().encode(JSON.stringify(value)).byteLength,
@@ -496,11 +462,9 @@ describe("the page's bridge to a page", () => {
 
   it("counts a message's length in code units, not signs", async () => {
     const frame = framed();
-    const fits = await outcome(frame.page.callFunction("x".repeat(200_000)));
+    const fits = await outcome(frame.page.sample("x".repeat(200_000)));
     // Half as many signs, each two code units: counted as units, not signs.
-    const tooLong = await outcome(
-      frame.page.callFunction("😀".repeat(140_000))
-    );
+    const tooLong = await outcome(frame.page.sample("😀".repeat(140_000)));
     const after = await poke(frame);
     frame.close();
 
@@ -508,11 +472,11 @@ describe("the page's bridge to a page", () => {
       fits,
       tooLong,
       after,
-      reached: frame.functionCalls.length,
+      reached: frame.samples.length,
       // The page is told, once, so it can say the page stopped.
       broken: frame.broken.times,
     }).toStrictEqual({
-      // Past what a function call takes, but a message the port takes.
+      // Past what a read takes, but a message the port takes.
       fits: "page.invalid",
       tooLong: "refused",
       after: "refused",
@@ -613,7 +577,7 @@ describe("the page's bridge to a page", () => {
     );
     // The session goes on.
     const after = await frame.pull(
-      frame.push(["pipeline", 0, ["callFunction"], ["{}"]])
+      frame.push(["pipeline", 0, ["sample"], ["{}"]])
     );
     frame.close();
 
@@ -624,12 +588,12 @@ describe("the page's bridge to a page", () => {
       reached: {
         unserved: frame.unservedCalls,
         decisions: frame.decided,
-        functions: frame.functionCalls,
+        samples: frame.samples,
       },
     }).toStrictEqual({
       called: false,
       after: { answered: nullAnswer },
-      reached: { unserved: [], decisions: [], functions: ["{}"] },
+      reached: { unserved: [], decisions: [], samples: ["{}"] },
     });
   });
 
@@ -733,114 +697,239 @@ describe("the page's bridge to a page", () => {
     }).toStrictEqual({ after: "refused", reached: [], broken: 1 });
   });
 
-  it("counts following a query as a request, however often a page does", async () => {
+  it("answers nothing more once closed", async () => {
     const frame = framed();
-    const followed: unknown[] = [];
-    for (let attempt = 0; attempt < 25; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one after another
-      followed.push(await outcome(follow(frame.page)));
-    }
-    frame.close();
-
-    expect({
-      followed: followed.filter((result) => result === "followed").length,
-      refused: followed.filter((result) => result === "page.rate_limited")
-        .length,
-      reachedCore: frame.subscriptions.length,
-    }).toStrictEqual({ followed: 20, refused: 5, reachedCore: 20 });
-  });
-
-  it("lets go of a live query's subscription, through the page to core, once the page's client releases it", async () => {
-    const frame = framed();
-    const transport = bridgeTransport(() => frame.page);
-    const followed = await transport.watch("{}", noop, noop);
-    followed.release();
-
-    await vi.waitFor(() => {
-      expect(frame.subscriptions).toMatchObject([
-        { released: true, disposed: true },
-      ]);
-    });
-  });
-
-  it("lets go of every stream the frame follows once closed", async () => {
-    const frame = framed();
-    const request = JSON.stringify({ reference: {}, args: {} });
-    await frame.page.streamFunction("stream", request, ignoreFrame);
-    await frame.page.streamFunction("stream", request, ignoreFrame);
-    await frame.page.streamFunction("stream", request, ignoreFrame);
-    frame.close();
-    await vi.waitFor(() => {
-      expect(
-        frame.streams.map(({ subscription }) => subscription.releasedByPage)
-      ).toStrictEqual([true, true, true]);
-    });
-  });
-
-  it("lets go of a stream still opening when the frame closes, as soon as it opens", async () => {
-    const frame = framed();
-    const gate = Promise.withResolvers<null>();
-    frame.opening.gate = gate.promise;
-    const request = JSON.stringify({ reference: {}, args: {} });
-    const pending = outcome(
-      frame.page.streamFunction("stream", request, ignoreFrame)
-    );
-    await vi.waitFor(() => {
-      expect(frame.streams).toHaveLength(1);
-    });
-    frame.close();
-    gate.resolve(null);
-    await pending;
-    await vi.waitFor(() => {
-      expect(frame.streams[0]?.subscription.releasedByPage).toBeTruthy();
-    });
-  });
-
-  it("lets go of a stream the frame followed as soon as it ends, not only once closed", async () => {
-    const frame = framed();
-    const request = JSON.stringify({ reference: {}, args: {} });
-    await frame.page.streamFunction("stream", request, ignoreFrame);
-    await frame.page.streamFunction("stream", request, ignoreFrame);
-    const [first, second] = frame.streams;
-    first?.end();
-    const whileOpen = frame.streams.map(
-      ({ subscription }) => subscription.released
-    );
-    frame.close();
-    await vi.waitFor(() => {
-      expect(second?.subscription.released).toBeTruthy();
-    });
-    // The one that ended was let go of then; the other only at the close.
-    expect(whileOpen).toStrictEqual([true, false]);
-  });
-
-  it("lets go of what the frame followed, and answers nothing more, once closed", async () => {
-    const frame = framed();
-    await frame.page.watchQuery("{}", noop);
-    await frame.page.watchQuery("[]", noop);
-    const before = frame.subscriptions.map(({ released }) => released);
     frame.close();
     // Twice does nothing more.
     frame.close();
     const after = await poke(frame);
 
-    await vi.waitFor(() => {
-      expect(frame.subscriptions.map(({ released }) => released)).toStrictEqual(
-        [true, true]
-      );
-    });
     expect({
-      before,
       after,
       reached: frame.decided,
       // Closed by the page itself: nothing broke.
       broken: frame.broken.times,
+    }).toStrictEqual({ after: "refused", reached: [], broken: 0 });
+  });
+
+  it("puts core's refusal in the page's words, and words nothing that isn't one", async () => {
+    const frame = framed();
+    const worded = {
+      known: await outcome(
+        frame.page.words("app_data.no_table", "No such table.")
+      ),
+      unknown: await outcome(
+        frame.page.words("notes.full", "The notebook is full.")
+      ),
+      tool: await outcome(
+        frame.page.words("connect.action_failed", "It failed.", "Quota hit.")
+      ),
+      notText: await outcome(
+        frame.page.words(unchecked(7), "The notebook is full.")
+      ),
+      tooLong: await outcome(
+        frame.page.words(
+          "notes.full",
+          "x".repeat(pageLimits.report.message + 1)
+        )
+      ),
+    };
+    frame.close();
+
+    expect({
+      ...worded,
+      tool:
+        typeof worded.tool === "string" && worded.tool.includes("Quota hit."),
     }).toStrictEqual({
-      before: [false, false],
-      after: "refused",
-      reached: [],
-      broken: 0,
+      known: "This table is no longer in the App. Reload the page.",
+      unknown: "The notebook is full.",
+      tool: true,
+      notText: "page.invalid",
+      tooLong: "page.invalid",
     });
+  });
+
+  it("passes a link to open on, each counted as a request", async () => {
+    const frame = framed();
+    const asked = await Promise.all(
+      Array.from(
+        { length: pageLimits.requests.burst + 4 },
+        async () =>
+          await outcome(frame.page.openLink("help", "https://help.example.com"))
+      )
+    );
+    frame.close();
+
+    expect({
+      opened: asked.filter((result) => result === undefined).length,
+      refused: asked.filter((result) => result === "page.rate_limited").length,
+      links: frame.links.length,
+    }).toStrictEqual({
+      opened: pageLimits.requests.burst,
+      refused: 4,
+      links: pageLimits.requests.burst,
+    });
+  });
+
+  it("passes a save on only for a files resource and a file ID as core names them, never a path or a query", async () => {
+    const frame = framed();
+    const file = "00000000-0000-4000-8000-000000000001";
+    const asked = await Promise.all(
+      [
+        ["attachments", file],
+        ["../uploads", file],
+        ["attachments", `${file}/../../_grasp/renew`],
+        ["attachments", `${file}?until=9999999999999`],
+        ["attachments?x=1", file],
+        ["attachments", "%2e%2e"],
+        [42, file],
+        ["attachments", { file }],
+      ].map(
+        async ([resource, named]) =>
+          await outcome(frame.page.save(unchecked(resource), unchecked(named)))
+      )
+    );
+    frame.close();
+
+    expect({ asked, saves: frame.saves }).toStrictEqual({
+      asked: [
+        undefined,
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+        "page.invalid",
+      ],
+      saves: [["attachments", file]],
+    });
+  });
+
+  it("takes the frame's renewal once, renews through it for each refused save, holds nothing per save, and lets go of it with the frame", async () => {
+    const frame = framed();
+    const file = "00000000-0000-4000-8000-000000000001";
+    const inFrame = { renewed: 0, released: 0, other: 0 };
+    const renewal = Object.assign(
+      async () => {
+        inFrame.renewed += 1;
+        await Promise.resolve();
+      },
+      {
+        [Symbol.dispose]: () => {
+          inFrame.released += 1;
+        },
+      }
+    );
+    // Before the frame hands one, a refused save has nothing to renew.
+    await frame.page.save("attachments", file);
+    const unhanded = await outcome(
+      frame.saveRenewals[0]?.() ?? Promise.resolve()
+    );
+    await frame.page.renewal(renewal);
+    // A second one is never taken.
+    await frame.page.renewal(async () => {
+      inFrame.other += 1;
+      await Promise.resolve();
+    });
+    await Promise.all(
+      [1, 2, 3].map(async () => {
+        await frame.page.save("attachments", file);
+      })
+    );
+    for (const renew of frame.saveRenewals.slice(1)) {
+      // oxlint-disable-next-line no-await-in-loop -- one renewal after another
+      await renew();
+    }
+    // Many saves later, the frame's one renewal is all the page holds.
+    const held = { ...inFrame };
+    frame.close();
+    await vi.waitFor(() => {
+      expect(inFrame.released).toBe(1);
+    });
+
+    expect({ unhanded, held, saves: frame.saves.length }).toStrictEqual({
+      unhanded: "refused",
+      held: { renewed: 3, released: 0, other: 0 },
+      saves: 4,
+    });
+  });
+
+  it("holds no renewal of a frame whose page saves nothing", async () => {
+    const frame = framed();
+    const { save: _saves, ...withoutSaves } = frame.target;
+    const { port1, port2 } = new MessageChannel();
+    const close = openBridge(port1, withoutSaves, () => {
+      // A broken bridge is another test's.
+    });
+    const preview: RpcStub<PageBridge> = new RpcSession<PageBridge>(
+      portTransport(port2)
+    ).getRemoteMain();
+    const inFrame = { released: 0 };
+    await preview.renewal(
+      Object.assign(
+        async () => {
+          await Promise.resolve();
+        },
+        {
+          [Symbol.dispose]: () => {
+            inFrame.released += 1;
+          },
+        }
+      )
+    );
+
+    // Let go of as the call ends, with the frame still there.
+    await vi.waitFor(() => {
+      expect(inFrame.released).toBe(1);
+    });
+    close();
+    frame.close();
+  });
+
+  it("refuses a save in a frame whose page saves nothing, and hands a renewal's key the target makes, never one the frame names", async () => {
+    const frame = framed();
+    const { save: _saves, ...withoutSaves } = frame.target;
+    const { port1, port2 } = new MessageChannel();
+    const close = openBridge(port1, withoutSaves, () => {
+      // A broken bridge is another test's.
+    });
+    const preview: RpcStub<PageBridge> = new RpcSession<PageBridge>(
+      portTransport(port2)
+    ).getRemoteMain();
+    const refused = await outcome(
+      preview.save("attachments", "00000000-0000-4000-8000-000000000001")
+    );
+    const key = await frame.page.renew();
+    close();
+    frame.close();
+
+    expect({ refused, key, renewals: frame.renewals }).toStrictEqual({
+      refused: "page.invalid",
+      key: "key-1",
+      renewals: ["renewed"],
+    });
+  });
+
+  it("holds the page's heartbeat while the frame's call waits, tells the frame once core no longer answers, and lets go with the frame", async () => {
+    const frame = framed();
+    const told = Promise.withResolvers<null>();
+    await frame.page.keepAlive(() => {
+      told.resolve(null);
+    });
+    // The page found core no longer answers.
+    for (const dropped of frame.drops) {
+      dropped();
+    }
+    await told.promise;
+    await frame.page.letGo();
+    // Held again, then the frame goes: the page lets go of it too.
+    await frame.page.keepAlive(() => {
+      // Not told again here.
+    });
+    frame.close();
+
+    expect(frame.held).toStrictEqual(["held", "let go", "held", "let go"]);
   });
 
   it("ends the session over references that would copy without end, and a fresh page still works", async () => {

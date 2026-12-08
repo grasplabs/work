@@ -19,6 +19,7 @@ import {
   workflowQuery,
 } from "./json-workflow-apps.ts";
 import type { Person, WorkflowReference } from "./json-workflow-apps.ts";
+import type { AppFrame } from "./page-frames.ts";
 
 // A JSON workflow run's snapshot, as the App's page that started it
 // follows it (page-workflows.ts `runSnapshot`): one read of one moment
@@ -63,14 +64,12 @@ type Snapshot = z.infer<typeof snapshotSchema> & { revision: number };
 const followedRun = async (
   person: Person,
   app: string,
-  lease: string,
+  frame: AppFrame,
   reference: WorkflowReference,
   runId: string
 ) => {
   const followed = await following(
-    person,
-    app,
-    lease,
+    frame,
     workflowQuery(reference, "run", { runId })
   );
   const shown = (): Snapshot[] =>
@@ -114,20 +113,13 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
     const { builder, app, workflow, reference } = await boundApp({
       hold: "1 hour",
     });
-    const lease = await pageOf(builder, app);
-    const { runId } = startedOf(
-      await called(builder, app, lease, startCommand(reference))
-    );
-    const run = await followedRun(builder, app, lease, reference, runId);
+    const frame = await pageOf(builder, app);
+    const { runId } = startedOf(await called(frame, startCommand(reference)));
+    const run = await followedRun(builder, app, frame, reference, runId);
     const asleep = await run.once(
       ({ status, waits }) => status === "running" && waits.length === 1
     );
-    await called(
-      builder,
-      app,
-      lease,
-      controlCommand(reference, "pause", runId)
-    );
+    await called(frame, controlCommand(reference, "pause", runId));
     // Paused once its pause has settled. The row says paused as the
     // engine's notification is projected; the pause is settled by
     // whichever of the page's request or that notification first reads
@@ -138,12 +130,7 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
       ({ status, control }) =>
         status === "paused" && control.pendingControl === null
     );
-    await called(
-      builder,
-      app,
-      lease,
-      controlCommand(reference, "cancel", runId)
-    );
+    await called(frame, controlCommand(reference, "cancel", runId));
     const ended = await run.once(({ status }) => status === "cancelled");
     await run.release();
 
@@ -205,11 +192,9 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
           status: { $expr: 'args.who.split("")[9999].toUpperCase()' },
         }),
     });
-    const lease = await pageOf(builder, app);
-    const { runId } = startedOf(
-      await called(builder, app, lease, startCommand(reference))
-    );
-    const within = await followedRun(builder, app, lease, reference, runId);
+    const frame = await pageOf(builder, app);
+    const { runId } = startedOf(await called(frame, startCommand(reference)));
+    const within = await followedRun(builder, app, frame, reference, runId);
     const failed = await within.once(({ status }) => status === "failed");
     await within.release();
     // The retention sweep, a day past the run's retention, removes its
@@ -220,7 +205,7 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
     )
       .bind(runId)
       .first<{ details_removed_at: number | null }>();
-    const past = await followedRun(builder, app, lease, reference, runId);
+    const past = await followedRun(builder, app, frame, reference, runId);
     const removed = await past.once(({ status }) => status === "failed");
     await past.release();
     const run = await runFor(builder, workflow, runId);
