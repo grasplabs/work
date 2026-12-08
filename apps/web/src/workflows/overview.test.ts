@@ -29,6 +29,10 @@ const workflow = (
     status: "completed",
     createdAt: "2026-10-08T09:00:00.000Z",
   },
+  role: "builder",
+  process: null,
+  paused: false,
+  triggers: [],
   waiting: 0,
   failed: 0,
   handled: 12,
@@ -38,17 +42,33 @@ const workflow = (
 /** Core's API, as far as the page reads it. */
 interface Core {
   overview: () => Promise<WorkflowSummary[]>;
-  resources?: () => Promise<
-    {
-      id: string;
-      process: string | null;
-      paused: boolean;
-      triggers?: ListedTrigger[] | null;
-    }[]
-  >;
 }
 
-/** The tab's connection to a core that answers as `core` says. */
+/**
+ * Core's API as the page reaches it, answering as `core` says, and what
+ * the page asked of it, by name: anything else it asks is refused.
+ */
+const sessionOf = (core: Core) => {
+  const asked: string[] = [];
+  const answers: Record<string, Record<string, unknown>> = {
+    workflows: { overview: core.overview },
+  };
+  const area = (name: string): object =>
+    new Proxy(answers[name] ?? {}, {
+      get: (methods, key) => {
+        asked.push(`${name}.${String(key)}`);
+        const method: unknown = Reflect.get(methods, key);
+        return (
+          method ??
+          (async () => await Promise.reject(new Error("Not read here.")))
+        );
+      },
+    });
+  const session = new Proxy({}, { get: (_session, key) => area(String(key)) });
+  return { session, asked };
+};
+
+/** The tab's connection to a core that answers as `session` says. */
 const connectionTo = (
   session: object
 ): Pick<CoreConnection, "withSession"> => ({
@@ -58,16 +78,21 @@ const connectionTo = (
     await read(session as never),
 });
 
+/** What the page asks of core, by name, reading its rows for `admin` or not. */
+const asksOf = async (admin: boolean) => {
+  const { session, asked } = sessionOf({
+    overview: async () =>
+      await Promise.resolve([
+        workflow("Archive", { paused: true }),
+        workflow("Intake", { triggers: null, role: "user" }),
+      ]),
+  });
+  const read = await readOverview(connectionTo(session), { admin });
+  return { state: read.state, asked };
+};
+
 const overviewOf = async (core: Core, admin = false) =>
-  await readOverview(
-    connectionTo({
-      workflows: { overview: core.overview },
-      workflowResources: {
-        list: core.resources ?? (async () => await Promise.resolve([])),
-      },
-    }),
-    { admin }
-  );
+  await readOverview(connectionTo(sessionOf(core).session), { admin });
 
 /** The rows read, as `name: phase`, in the page's order. */
 const phasesOf = async (core: Core, admin = false): Promise<string[]> => {
@@ -189,21 +214,30 @@ describe("the Workflows page's rows", () => {
     ]);
   });
 
+  it("come from one ask of core, its overview, for an admin as for anyone", async () => {
+    expect([await asksOf(false), await asksOf(true)]).toStrictEqual([
+      { state: "ready", asked: ["workflows.overview"] },
+      { state: "ready", asked: ["workflows.overview"] },
+    ]);
+  });
+
   it("carries what core says of each: the name people see, its owner, its process, whether it is paused (and so not running), and its runs this week once it ran", async () => {
     const read = await overviewOf({
       overview: async () =>
         await Promise.resolve([
-          workflow("intake", { title: "Intake" }),
+          workflow("intake", {
+            title: "Intake",
+            process: "o2c",
+            paused: true,
+            triggers: null,
+            role: "user",
+          }),
           workflow("Planned", {
             lastRun: null,
             handled: 0,
             version: null,
             owner: { userId: "owner", name: null },
           }),
-        ]),
-      resources: async () =>
-        await Promise.resolve([
-          { id: "id-intake", process: "o2c", paused: true },
         ]),
     });
 
@@ -215,7 +249,7 @@ describe("the Workflows page's rows", () => {
         paused: true,
         blocked: null,
         triggers: null,
-        role: null,
+        role: "user",
         process: "o2c",
         owner: "Ada Lovelace",
         runs: 12,
@@ -230,8 +264,8 @@ describe("the Workflows page's rows", () => {
         phase: "building",
         paused: false,
         blocked: null,
-        triggers: null,
-        role: null,
+        triggers: [],
+        role: "builder",
         process: null,
         owner: null,
         runs: null,
@@ -247,35 +281,22 @@ describe("the Workflows page's rows", () => {
     const core: Core = {
       overview: async () =>
         await Promise.resolve([
-          workflow("Archive"),
-          workflow("Intake"),
-          workflow("Ledger"),
-          workflow("Refunds"),
-        ]),
-      resources: async () =>
-        await Promise.resolve([
-          {
-            id: "id-Archive",
-            process: null,
-            paused: false,
+          workflow("Archive", {
             triggers: [
               enabled({
                 kind: "schedule",
                 nextAt: "2030-01-07T08:00:00.000Z",
               }),
             ],
-          },
-          {
-            id: "id-Intake",
-            process: null,
-            paused: false,
+          }),
+          workflow("Intake", {
             triggers: [
               enabled({ start: "revoked" }),
               enabled({ config: { name: "intake" }, start: "requested" }),
             ],
-          },
-          { id: "id-Ledger", process: null, paused: false, triggers: [] },
-          { id: "id-Refunds", process: null, paused: false, triggers: null },
+          }),
+          workflow("Ledger", { triggers: [] }),
+          workflow("Refunds", { triggers: null }),
         ]),
     };
 
@@ -342,17 +363,5 @@ describe("the Workflows page's rows", () => {
     });
 
     expect(rows).toStrictEqual([]);
-  });
-
-  it("still show when the workflows' records can't be read", async () => {
-    const rows = await phasesOf({
-      overview: async () => await Promise.resolve([workflow("Intake")]),
-      resources: async () => {
-        await Promise.resolve();
-        throw new Error("The workflows' records can't be read.");
-      },
-    });
-
-    expect(rows).toStrictEqual(["Intake: running"]);
   });
 });

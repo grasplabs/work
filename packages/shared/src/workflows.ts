@@ -2,6 +2,7 @@ import { Cron } from "croner";
 import { z } from "zod";
 
 import type { ProviderTrouble } from "./ai-providers.ts";
+import type { BusinessProcess } from "./business-processes.ts";
 import type { DecisionWithheld } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { isRetryableCode } from "./functions.ts";
@@ -16,7 +17,9 @@ import {
   maxPollEvents,
 } from "./poll-limits.ts";
 import type { RunFilterStatus } from "./run-filter.ts";
+import type { MemberRole } from "./subject-members.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
+import type { ListedTrigger } from "./workflow-triggers.ts";
 
 export { runFilterStatuses } from "./run-filter.ts";
 export type { RunFilterStatus } from "./run-filter.ts";
@@ -792,8 +795,9 @@ export interface LatestRun {
 
 /**
  * An independent workflow the person has a role in, as the Workflows page
- * lists it. Its counts are of the runs its page lists them: every run for
- * its builders, their own for its users.
+ * lists it, all the page shows of it in one read. Its counts are of the
+ * runs its page lists them: every run for its builders, their own for its
+ * users.
  */
 export interface WorkflowSummary {
   workflowId: WorkflowResourceId;
@@ -804,6 +808,18 @@ export interface WorkflowSummary {
   version: number | null;
   /** Who owns it: the person who created it. */
   owner: { userId: string; name: string | null };
+  /** The person's role in it. */
+  role: MemberRole;
+  /** The business process it serves, if a builder set one. */
+  process: BusinessProcess | null;
+  /** Whether a builder paused it: it starts no runs until resumed. */
+  paused: boolean;
+  /**
+   * Its enabled triggers, oldest first, where the person manages them (an
+   * admin, its builders); null for anyone else, who manages only their own
+   * (`ListedWorkflowResource.triggers`).
+   */
+  triggers: ListedTrigger[] | null;
   /**
    * Its latest run, of any version, `waiting` while it waits for a
    * decision; null before its first.

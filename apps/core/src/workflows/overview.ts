@@ -33,6 +33,7 @@ import {
   resourceDecisionPending,
   stillOpen,
 } from "../decisions/decisions.ts";
+import { enabledTriggersOf } from "../trigger-resources.ts";
 import { queuedRuns } from "./admission.ts";
 import type { RunRow } from "./resource-runs.ts";
 import {
@@ -242,9 +243,11 @@ const ownerNames = async (
 
 /**
  * Every independent workflow `by` has a role in, by name: each with its
- * owner, latest run, its runs waiting now, those failed lately and those
- * it handled this week (from the runs ended since): a fixed number of
- * queries, whatever the number of workflows.
+ * owner, their role in it, its process, whether it is paused, its enabled
+ * triggers where they manage them (`enabledTriggersOf`), latest run, its
+ * runs waiting now, those failed lately and those it handled this week
+ * (from the runs ended since): a fixed number of queries, whatever the
+ * number of workflows.
  */
 export const workflowOverview = async (
   env: Env,
@@ -258,16 +261,18 @@ export const workflowOverview = async (
   const now = new Date();
   const failedSince = new Date(now.getTime() - failedRunDays * dayMs);
   const handledSince = new Date(now.getTime() - handledRunDays * dayMs);
-  const [latest, waiting, failed, handled, owners] = await Promise.all([
-    latestRuns(db, by, workflows, now),
-    waitingBy(db, scope, now),
-    countedBy(db, scope, now, endedSince("failed", failedSince)),
-    countedBy(db, scope, now, endedSince("completed", handledSince)),
-    ownerNames(
-      db,
-      workflows.map(({ owner }) => owner)
-    ),
-  ]);
+  const [latest, waiting, failed, handled, owners, triggers] =
+    await Promise.all([
+      latestRuns(db, by, workflows, now),
+      waitingBy(db, scope, now),
+      countedBy(db, scope, now, endedSince("failed", failedSince)),
+      countedBy(db, scope, now, endedSince("completed", handledSince)),
+      ownerNames(
+        db,
+        workflows.map(({ owner }) => owner)
+      ),
+      enabledTriggersOf(env, workflows),
+    ]);
   const lastRuns = await latestByWorkflow(db, latest);
   return workflows.map((workflow) => ({
     workflowId: workflowResourceIdSchema.parse(workflow.id),
@@ -278,6 +283,10 @@ export const workflowOverview = async (
       userId: workflow.owner,
       name: owners.get(workflow.owner) ?? null,
     },
+    role: workflow.role,
+    process: workflow.process,
+    paused: workflow.paused,
+    triggers: triggers.get(workflow.id) ?? null,
     lastRun: lastRuns.get(workflow.id) ?? null,
     waiting: waiting.get(workflow.id) ?? 0,
     failed: failed.get(workflow.id) ?? 0,

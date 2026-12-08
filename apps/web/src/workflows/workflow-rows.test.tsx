@@ -30,7 +30,7 @@ const row = (name: string, change: Partial<OverviewRow>): OverviewRow => ({
   paused: false,
   blocked: null,
   triggers: null,
-  role: null,
+  role: "builder",
   process: null,
   owner: "Ada Lovelace",
   runs: 12,

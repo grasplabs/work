@@ -107,7 +107,7 @@ const day = 24 * 60 * minute;
 const buildTime = { timeout: 60_000 };
 
 describe("the Workflows page", buildTime, () => {
-  it("lists the independent workflows a person has a role in, each summed up from the runs its page lists them", async () => {
+  it("lists the independent workflows a person has a role in, each with their role in it, its process, whether it is paused and what starts it where they manage that, summed up from the runs its page lists them", async () => {
     const [owner, user, stranger] = await Promise.all([
       personApi("builder"),
       personApi("user"),
@@ -118,11 +118,15 @@ describe("the Workflows page", buildTime, () => {
       `intake-${unique()}`,
       "Invoice intake"
     );
-    await owner.api.workflowResources.members.add(workflow.id, {
-      type: "person",
-      id: user.userId,
-      role: "user",
-    });
+    await Promise.all([
+      owner.api.workflowResources.members.add(workflow.id, {
+        type: "person",
+        id: user.userId,
+        role: "user",
+      }),
+      owner.api.workflowResources.setProcess(workflow.id, "o2c"),
+      owner.api.workflowResources.pause(workflow.id),
+    ]);
     const now = Date.now();
     const runs = await Promise.all([
       seedResourceRun({
@@ -158,6 +162,8 @@ describe("the Workflows page", buildTime, () => {
       title: "Invoice intake",
       version: null,
       owner: owner.userId,
+      process: "o2c",
+      paused: true,
       waiting: 0,
       ...change,
     });
@@ -166,9 +172,11 @@ describe("the Workflows page", buildTime, () => {
       user: await independent(user),
       stranger: await independent(stranger),
     }).toStrictEqual({
-      // Its builder sees every run.
+      // Its builder sees every run, and what starts it: nothing yet.
       owner: [
         summary({
+          role: "builder",
+          triggers: [],
           lastRun: {
             id: ownersLatest,
             status: "running",
@@ -178,9 +186,11 @@ describe("the Workflows page", buildTime, () => {
           handled: 1,
         }),
       ],
-      // Its user, their own alone.
+      // Its user, their own runs alone, and none of its triggers.
       user: [
         summary({
+          role: "user",
+          triggers: null,
           lastRun: {
             id: usersLatest,
             status: "failed",
