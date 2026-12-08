@@ -17,21 +17,37 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { CoreConnection } from "../core-connection.ts";
-import { navigation } from "../navigation.ts";
+import {
+  keepNoFailedPreload,
+  navigation,
+  readAheadFor,
+} from "../navigation.ts";
+import { RouteError } from "../route-error.tsx";
 import { Route as appRoute } from "../routes/_shell.apps.$app.tsx";
 import { coreStandIn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
+import { AppWorkspace } from "./app-workspace.tsx";
 
 // Opening an App one builds, from a link, through the App's own route as
 // the app has it: the route reads the App and loads its workspace's code
 // before the page changes, so the page it changes to is the workspace,
 // never the page's loading view first. The change of address is what the
 // page's fade (navigation.ts) is taken of: a loading view drawn there is
-// what the fade lands on, and the workspace then pops in after it.
+// what the fade lands on, and the workspace then pops in after it. Code
+// that didn't come is never kept for the click, and the page says so with
+// Try again, which loads it anew.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -39,6 +55,9 @@ let root: Root | undefined;
 
 /** The tab's connection, ended as its test ends. */
 let connection: CoreConnection | undefined;
+
+/** Stops noting the states the page is drawn in, as a test ends. */
+let stopWatching: (() => void) | undefined;
 
 const builder: Identity = {
   userId: "user-1",
@@ -112,8 +131,31 @@ const session = (): unknown => {
   return at([]);
 };
 
-/** The App's address under a start page with a link to it, as the sidebar's. */
-const shown = async () => {
+/**
+ * The workspace's code, not coming `failing` times before it does: how
+ * often it was asked for, and when it first didn't come.
+ */
+const workspaceCode = (failing: number) => {
+  const code = { failing, asked: 0, failed: Promise.withResolvers<boolean>() };
+  const load = async (): Promise<typeof AppWorkspace> => {
+    code.asked += 1;
+    await Promise.resolve();
+    if (code.failing > 0) {
+      code.failing -= 1;
+      code.failed.resolve(true);
+      throw new Error("The workspace's code didn't come.");
+    }
+    return AppWorkspace;
+  };
+  return { code, load };
+};
+
+/**
+ * The App's address under a start page with a link to it, as the
+ * sidebar's, with the app's router settings; its workspace's code loaded
+ * by `appWorkspace` where given, else as the route loads it.
+ */
+const shown = async (appWorkspace?: () => Promise<typeof AppWorkspace>) => {
   connection = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -160,10 +202,16 @@ const shown = async () => {
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([start, app])]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
-    context: { core: connection },
+    context: {
+      core: connection,
+      ...(appWorkspace === undefined ? {} : { appWorkspace }),
+    },
     // As the app's router has them (app-routes.tsx).
     ...navigation(),
+    defaultErrorComponent: RouteError,
   });
+  readAheadFor(router, { staff: false });
+  keepNoFailedPreload(router);
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -176,18 +224,48 @@ const shown = async () => {
     await router.load();
   });
   await settled();
-  return host;
+  const link = host.querySelector("a");
+  if (link === null) {
+    throw new TypeError("No link to the App");
+  }
+  // Each state the page is drawn in from here on: its loading view, or
+  // else its heading.
+  const drawn: string[] = [];
+  const observer = new MutationObserver(() => {
+    const state =
+      host.querySelector('[data-slot="app-shell-page-skeleton"]') === null
+        ? (host.querySelector("h1")?.textContent ?? "nothing")
+        : "loading";
+    if (drawn.at(-1) !== state) {
+      drawn.push(state);
+    }
+  });
+  observer.observe(host, { childList: true, subtree: true });
+  stopWatching = () => {
+    observer.disconnect();
+  };
+  return { host, link, drawn };
 };
 
 describe("opening an App one builds", () => {
-  // The route's own code and the workspace's file, loaded before any
-  // test, never within a test's time, however busy the machine.
+  // The route's own code, loaded before any test, never within a test's
+  // time, however busy the machine; the workspace's file is this file's
+  // own import.
   beforeAll(async () => {
     await appRoute.options.component?.preload?.();
-    await import("./app-workspace.tsx");
   }, 60_000);
 
+  beforeEach(() => {
+    // Core, which takes a page's error reports.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => await Promise.resolve(new Response(null)))
+    );
+  });
+
   afterEach(() => {
+    stopWatching?.();
+    stopWatching = undefined;
     act(() => {
       root?.unmount();
     });
@@ -195,31 +273,72 @@ describe("opening an App one builds", () => {
     connection?.end("signed-out");
     connection = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("changes the page to the workspace itself, never to its loading view first", async () => {
-    const host = await shown();
-    // Each state the page is drawn in, from the click on.
-    const drawn: string[] = [];
-    const observer = new MutationObserver(() => {
-      const state =
-        host.querySelector('[data-slot="app-shell-page-skeleton"]') === null
-          ? (host.querySelector("h1")?.textContent ?? "nothing")
-          : "loading";
-      if (drawn.at(-1) !== state) {
-        drawn.push(state);
-      }
-    });
-    observer.observe(host, { childList: true, subtree: true });
-    const link = host.querySelector("a");
+    const { link, drawn } = await shown();
     act(() => {
-      link?.click();
+      link.click();
     });
     // Until the App's name shows, then whatever comes right after it.
     await untilShown("h1");
     await settled();
-    observer.disconnect();
 
     expect(drawn).toStrictEqual(["Invoices"]);
+  });
+
+  it("loads the workspace's code again on the click after it didn't come as the link was pointed at, and shows the workspace at once", async () => {
+    const { code, load } = workspaceCode(1);
+    const { link, drawn } = await shown(load);
+    act(() => {
+      link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    // The read ahead's code didn't come; what follows of it, settled.
+    await act(async () => {
+      await code.failed.promise;
+    });
+    await settled();
+    act(() => {
+      link.click();
+    });
+    await untilShown("h1");
+    await settled();
+
+    expect({ drawn, asked: code.asked }).toStrictEqual({
+      drawn: ["Invoices"],
+      asked: 2,
+    });
+  });
+
+  it("says the page didn't load when the workspace's code didn't come as it opened, and Try again loads it", async () => {
+    const { code, load } = workspaceCode(1);
+    const { host, link, drawn } = await shown(load);
+    act(() => {
+      link.click();
+    });
+    await untilShown("h1");
+    await settled();
+    const tryAgain = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent.includes("Try again")
+    );
+    // The router's clock from Try again until its loading view has stood
+    // its least time (navigation.ts): never a real wait.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    act(() => {
+      tryAgain?.click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    vi.useRealTimers();
+    await settled();
+
+    expect({ drawn, asked: code.asked }).toStrictEqual({
+      // The page's loading view while Try again reads it again.
+      drawn: ["This page didn't load", "loading", "Invoices"],
+      asked: 2,
+    });
   });
 });

@@ -23,7 +23,7 @@ import { CoreConnection } from "../core-connection.ts";
 import { navigation } from "../navigation.ts";
 import { Route as startRoute } from "../routes/_shell.index.tsx";
 import { coreStandIn } from "../test-core.ts";
-import { untilShown } from "../test-dom.ts";
+import { preloadThread } from "./chat-body.tsx";
 import { GlobalChatProvider } from "./global-chat.tsx";
 
 // Make something, opened from a link, through Chat's page's own route as
@@ -211,10 +211,23 @@ const drawnState = (host: HTMLElement): string => {
   return `${heading}${box}${ideas.length === 0 ? "" : ` + ${ideas.join(", ")}`}`;
 };
 
-/** Each state the page is drawn in from the click on Build new app, until `done`. */
+/** Time passing by `ms` on the router's clock, and all that follows it. */
+const pass = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+/**
+ * Each state the page is drawn in from the click on Build new app, through
+ * `meanwhile`, on the router's clock alone (never a real wait), until the
+ * page's least time on its skeleton has long passed (navigation.ts).
+ */
 const drawnFromClick = async (
   host: HTMLElement,
-  done: () => Promise<void>
+  meanwhile: () => Promise<void> = async () => {
+    // Nothing happens meanwhile.
+  }
 ): Promise<string[]> => {
   const drawn: string[] = [];
   const observer = new MutationObserver(() => {
@@ -228,20 +241,25 @@ const drawnFromClick = async (
     subtree: true,
     characterData: true,
   });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   act(() => {
     host.querySelector("a")?.click();
   });
-  await done();
+  await meanwhile();
+  await pass(1000);
+  vi.useRealTimers();
   await settled();
   observer.disconnect();
   return drawn;
 };
 
 describe("Make something, opened from a link", () => {
-  // The route's own code, loaded before any test, never within a test's
-  // time, however busy the machine.
+  // The route's own code, and the thread's, which Chat's page loads
+  // ahead as it shows: loaded before any test, as the app loads them,
+  // never within a test's time, however busy the machine.
   beforeAll(async () => {
     await startRoute.options.component?.preload?.();
+    await preloadThread();
   }, 60_000);
 
   afterEach(() => {
@@ -262,13 +280,12 @@ describe("Make something, opened from a link", () => {
     const host = await shown(async () => await read.promise);
 
     const drawn = await drawnFromClick(host, async () => {
-      // The ideas not read yet: the page stays as it was.
-      await settled();
+      // A tenth of a second without the ideas: the page stays as it was.
+      await pass(100);
       await act(async () => {
         read.resolve([blueprint]);
         await read.promise;
       });
-      await untilShown('[aria-label="Ideas to start from"]');
     });
 
     expect(drawn).toStrictEqual([
@@ -279,20 +296,14 @@ describe("Make something, opened from a link", () => {
   it("shows the page's skeleton when the ideas are slow to come, then the page with its ideas", async () => {
     const read = Promise.withResolvers<Blueprint[]>();
     const host = await shown(async () => await read.promise);
-    // The router's clock, from the click on: a quarter second passes
-    // without the ideas.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
     const drawn = await drawnFromClick(host, async () => {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(300);
-      });
-      vi.useRealTimers();
+      // More than a quarter second without the ideas.
+      await pass(300);
       await act(async () => {
         read.resolve([blueprint]);
         await read.promise;
       });
-      await untilShown('[aria-label="Ideas to start from"]');
     });
 
     expect(drawn).toStrictEqual([
@@ -307,9 +318,7 @@ describe("Make something, opened from a link", () => {
       throw new Error("Not allowed.");
     });
 
-    const drawn = await drawnFromClick(host, async () => {
-      await untilShown('[role="textbox"]');
-    });
+    const drawn = await drawnFromClick(host);
 
     expect({
       drawn,
