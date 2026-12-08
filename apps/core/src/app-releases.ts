@@ -93,10 +93,6 @@ import {
   migrationEvidence,
   requireMigrationsTarget,
 } from "./migration-run.ts";
-import {
-  releaseGraphsRevokedRead,
-  requireGraphsInForce,
-} from "./packages/approvals.ts";
 import { forgetManifests } from "./packages/build.ts";
 import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import type { SealedCode } from "./page-frame.ts";
@@ -107,6 +103,11 @@ import {
   versionPages,
 } from "./pages.ts";
 import type { BuildProfile, BuiltPage } from "./pages.ts";
+import {
+  releaseRevocationSql,
+  releaseStandingRead,
+  requireInForceIn,
+} from "./release-in-force.ts";
 import {
   artifactKey,
   generationsOf,
@@ -763,55 +764,8 @@ const storeBindingOf = (app: string, version: number | SQL): SQL =>
   );
 
 /**
- * Whether release `version` of `app` is revoked, as a statement to batch
- * with others (`requireNotRevokedIn` decides on it).
- */
-export const revokedRead = (
-  db: DrizzleD1Database,
-  app: string,
-  version: number
-) =>
-  db
-    .select({ revokedAt: sdkReleaseManifests.revokedAt })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .limit(1);
-
-/**
- * The row of a release `revokedRead` or `manifestReads` read, refused
- * with `version.not_sealed` for a version never sealed and
- * `version.revoked` once it is revoked: it runs no more, whatever else
- * holds (its bytes stay).
- */
-export const requireNotRevokedIn = <Row extends { revokedAt: Date | null }>([
-  row,
-]: readonly Row[]): Row => {
-  if (row === undefined) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  if (row.revokedAt !== null) {
-    throw versionErrors.create("version.revoked");
-  }
-  return row;
-};
-
-/** Refuses with `version.revoked` once release `version` of `app` is revoked. */
-export const requireNotRevoked = async (
-  env: Pick<Env, "DB">,
-  app: AppId,
-  version: number
-): Promise<void> => {
-  requireNotRevokedIn(await revokedRead(drizzle(env.DB), app, version));
-};
-
-/**
- * The sealed manifest of `app`'s `version`, the host's record of its
- * store binding and which of its package graphs are revoked, as
+ * The sealed manifest of `app`'s `version`, whether it is in force
+ * (`releaseRevocationSql`) and the host's record of its store binding, as
  * statements to batch with others (`manifestFrom` and `releaseFrom` read
  * them back). `version` may be SQL, as the App's current version is read
  * by the batch itself.
@@ -826,7 +780,7 @@ export const manifestReads = (
       .select({
         manifest: sdkReleaseManifests.manifest,
         hash: sdkReleaseManifests.manifestHash,
-        revokedAt: sdkReleaseManifests.revokedAt,
+        revocation: releaseRevocationSql(sql`${sdkReleaseManifests}`),
       })
       .from(sdkReleaseManifests)
       .where(
@@ -845,7 +799,6 @@ export const manifestReads = (
       .from(sdkResourceBindings)
       .where(storeBindingOf(app, version))
       .limit(1),
-    releaseGraphsRevokedRead(db, app, version),
   ] as const;
 
 /**
@@ -859,15 +812,16 @@ export const boundStoreSql = (app: string, version: number | SQL): SQL =>
 export type ManifestRows = readonly [
   readonly Awaited<ReturnType<typeof manifestReads>[0]>[number][],
   readonly Awaited<ReturnType<typeof manifestReads>[1]>[number][],
-  readonly Awaited<ReturnType<typeof manifestReads>[2]>[number][],
 ];
 
 /**
  * The sealed manifest of `app`'s `version` and its hash, from what
  * `manifestReads` read: its text checked against the hash and the host's
  * record of its store binding, its artifacts not read.
- * `version.not_sealed`, `version.revoked`, `version.format_unsupported`
- * or `version.manifest_corrupt` as `loadRelease` says.
+ * `version.not_sealed`, `version.format_unsupported` or
+ * `version.manifest_corrupt` as `loadRelease` says. Whether the release
+ * is in force is decided by what runs or serves it (`requireInForceIn`),
+ * not here: a view that lists what it holds ships none of it.
  */
 const manifestFrom = async (
   key: { app: AppId; version: number },
@@ -875,7 +829,10 @@ const manifestFrom = async (
   pinned?: string
 ): Promise<{ manifest: ReleaseManifest; hash: string }> => {
   const { app, version } = key;
-  const row = requireNotRevokedIn(rows);
+  const [row] = rows;
+  if (row === undefined) {
+    throw versionErrors.create("version.not_sealed");
+  }
   const hash = await sha256Hex(row.manifest);
   if (
     hash !== row.hash ||
@@ -952,6 +909,9 @@ export const releaseFrom = async (
   rows: ManifestRows,
   pinned?: string
 ): Promise<Release> => {
+  // Out of force (an admin's revocation, or one of its package graphs
+  // revoked as malware since), nothing of it loads.
+  requireInForceIn(rows[0]);
   const { manifest, hash } = await manifestFrom(key, rows, pinned);
   const warm = verified.get(hash);
   const kept =
@@ -982,20 +942,13 @@ export const releaseFrom = async (
         return loaded;
       }
     ));
-  // A release whose approved packages were revoked as malware since
-  // loads none of them: every call of it is refused until a version
-  // without them is published. Decided on what was read with its
-  // manifest, unless verifying it took this load long (`verifiedNow`):
-  // read again then, the same way.
-  const revokedGraphs =
-    warm === undefined
-      ? await releaseGraphsRevokedRead(
-          drizzle(env.DB),
-          key.app,
-          key.version
-        ).all()
-      : rows[2];
-  requireGraphsInForce(revokedGraphs);
+  // Verifying it took this load long (`verifiedNow`): whether it is in
+  // force is read again, the same way.
+  if (warm === undefined) {
+    requireInForceIn(
+      await releaseStandingRead(drizzle(env.DB), key.app, key.version)
+    );
+  }
   const release = {
     ...kept,
     manifestHash: hash,
@@ -1035,10 +988,10 @@ export const readBackRelease = async (
   version: number
 ): Promise<Release> => {
   const rows = await manifestRowsOf(env, app, version);
+  // As every load decides: out of force, nothing of it is read back, run
+  // or migrated.
+  requireInForceIn(rows[0]);
   const { manifest, hash } = await manifestFrom({ app, version }, rows);
-  // As every load decides: one of its package graphs revoked, nothing of
-  // it is read back, run or migrated.
-  requireGraphsInForce(rows[2]);
   const release = await verifiedRelease(
     await storedArtifacts(env, manifest),
     manifest,
@@ -1097,9 +1050,10 @@ export const sealedTests = async (
  * `version.artifact_corrupt` when their bytes are missing or changed.
  * Undefined when the release seals no pages; `version.format_unsupported`
  * for pages sealed in an older format (`olderPagesPattern`), and the
- * refusals of a release that can't load (`checkedManifest`), read now. A
- * page's open reads this every time, and the pages only when their frame
- * isn't staged (page-frame.ts `stageSealedFrame`).
+ * refusals of a release that can't load or is out of force
+ * (`requireInForceIn`), read now. A page's open reads this every time,
+ * and the pages only when their frame isn't staged (page-frame.ts
+ * `stageSealedFrame`).
  */
 export const sealedPages = async (
   env: Env,
@@ -1115,7 +1069,10 @@ export const sealedPages = async (
     }
   | undefined
 > => {
-  const { manifest } = await checkedManifest(env, app, version);
+  const rows = await manifestRowsOf(env, app, version);
+  // Out of force, none of its pages is opened or staged.
+  requireInForceIn(rows[0]);
+  const { manifest } = await manifestFrom({ app, version }, rows);
   if (manifest.artifacts.some(({ path }) => olderPagesPattern.test(path))) {
     throw versionErrors.create("version.format_unsupported");
   }
@@ -1281,7 +1238,8 @@ export const versionManifest = async (
  * A sealed release's App manifest alone: its release manifest checked
  * against its hash, and its contracts artifact read and checked against
  * the release's hash of it, its other artifacts not read. Refused as
- * `loadRelease` refuses the same faults; for reads that only list.
+ * `loadRelease` refuses the same faults, in force or not: for reads that
+ * only list, which ship none of its code.
  */
 const sealedAppManifest = async (
   env: Env,

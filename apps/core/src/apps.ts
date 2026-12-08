@@ -83,19 +83,20 @@ import {
   appVersions,
   apps,
   auditOutbox,
-  sdkReleaseManifests,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
-import {
-  releaseGraphsInForceSql,
-  releaseGraphsRevokedRead,
-  requireGraphsInForce,
-} from "./packages/approvals.ts";
 import { pathCollisions } from "./path-collisions.ts";
+import {
+  releaseInForceSql,
+  releaseRevocationSql,
+  releaseStandingRead,
+  requireInForce,
+  requireInForceIn,
+} from "./release-in-force.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 
@@ -1338,44 +1339,34 @@ export const diffFiles = (
 };
 
 /**
- * Holds while `version` of `app` has a sealed release that isn't revoked
- * (app-releases.ts, release-retention.ts), and whose bound store, if any,
+ * Holds while `version` of `app` has a sealed release in force
+ * (release-in-force.ts), and whose bound store, if any,
  * is neither deleted nor being deleted (data-stores.ts), as the statement
  * runs: a deletion marks the store closing first, in a statement of its
  * own that requires no current version to bind it, so of a deletion and
  * an activation of a version bound to the store, one wins.
  */
 const runnableReleaseSql = (app: AppId, version: number) =>
-  sql`EXISTS (SELECT 1 FROM sdk_release_manifests
-    WHERE app_id = ${app} AND version = ${version} AND revoked_at IS NULL)
-    AND ${releaseGraphsInForceSql(app, version)}
+  sql`${releaseInForceSql(app, version)}
     AND NOT EXISTS (SELECT 1 FROM sdk_resource_bindings AS bound
       WHERE bound.resource_id = ${app} AND bound.resource_version = ${version}
         AND bound.kind = 'store'
         AND NOT ${liveStoreSql(sql`bound.target_id`, Date.now())})`;
 
 /**
- * Refuses `version` of `app` once an admin revoked its release
- * (`version.revoked`): what it holds is never restored to be shared
- * again.
+ * Refuses `version` of `app` once its release is out of force
+ * (`requireInForceIn`: an admin revoked it, or a package graph of it was
+ * revoked as malware): what it holds is never restored to be shared
+ * again. A version never sealed has no release to be out of force.
  */
 export const requireUnrevoked = async (
   env: Env,
   app: AppId,
   version: number
 ): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({ revokedAt: sdkReleaseManifests.revokedAt })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get();
-  if ((row?.revokedAt ?? null) !== null) {
-    throw versionErrors.create("version.revoked");
+  const standing = await releaseStandingRead(drizzle(env.DB), app, version);
+  if (standing.length > 0) {
+    requireInForceIn(standing);
   }
 };
 
@@ -1395,7 +1386,7 @@ const contentUnrevokedSql = (app: AppId, version: number) =>
       ON manifest.app_id = revoked.app_id
       AND manifest.version = revoked.version
     WHERE this.app_id = ${app} AND this.version = ${version}
-      AND manifest.revoked_at IS NOT NULL)`;
+      AND ${releaseRevocationSql(sql.raw("manifest"))} = 'version')`;
 
 /**
  * Refuses `version` of `app` when it holds exactly what a version whose
@@ -1423,34 +1414,16 @@ export const requireContentUnrevoked = async (
 };
 
 /**
- * Refuses `version` of `app` unless it has a sealed release that isn't
- * revoked, on a store that isn't deleted: `version.not_sealed`,
- * `version.revoked` or `data.store_unavailable`.
+ * Refuses `version` of `app` unless it has a sealed release in force
+ * (`requireInForce`), on a store that isn't deleted:
+ * `data.store_unavailable`.
  */
 const requireRunnableRelease = async (
   env: Env,
   app: AppId,
   version: number
 ): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({ revokedAt: sdkReleaseManifests.revokedAt })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  if (row.revokedAt !== null) {
-    throw versionErrors.create("version.revoked");
-  }
-  requireGraphsInForce(
-    await releaseGraphsRevokedRead(drizzle(env.DB), app, version).all()
-  );
+  await requireInForce(env, app, version);
   const goneStore = await drizzle(env.DB)
     .select({ store: sdkResourceBindings.targetId })
     .from(sdkResourceBindings)

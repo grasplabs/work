@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
@@ -65,6 +66,7 @@ import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import { commitDefined } from "./apps.ts";
 import { countingRequests } from "./database-requests.ts";
 import { agentWriting } from "./draft-writers.ts";
+import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
   named,
@@ -80,8 +82,17 @@ import {
   withBuilderHeld,
 } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
+import {
+  appModulesOf,
+  enteredFrame,
+  frameCall,
+  frameWatch,
+  fromFrame,
+  loadFrame,
+} from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
-import { auditedDuring, outcome } from "./sign-in.ts";
+import { auditedDuring, outcome, refusalCode, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // An App's approved npm packages (app-packages-harness.ts tells what
@@ -108,6 +119,68 @@ const keysUnder = async (
     }
     ({ cursor } = listed);
   }
+};
+
+const idp = mockIdp();
+
+/** A call's result as a frame's runtime gets it, over its socket or pushed. */
+const frameResultSchema = z.object({
+  result: z.object({
+    ok: z.boolean(),
+    value: z.unknown().optional(),
+    error: z
+      .object({
+        code: z.string(),
+        // Why an outcome was withheld, of one that was.
+        details: z.object({ refusal: z.string() }).partial().optional(),
+      })
+      .optional(),
+  }),
+});
+
+/**
+ * What `answer` (`frameResultSchema`) says: the value, or the refusal's
+ * code, with why an outcome was withheld after it.
+ */
+const saidBy = (answer: unknown): unknown => {
+  const { result } = frameResultSchema.parse(answer);
+  const refusal = result.error?.details?.refusal;
+  return result.ok
+    ? result.value
+    : [result.error?.code, ...(refusal === undefined ? [] : [refusal])].join(
+        ": "
+      );
+};
+
+/** A call of `name` of the App's, as its page client writes it. */
+const callOf = (name: string, kind: "query" | "action", key?: string): string =>
+  JSON.stringify({
+    reference: { name, kind },
+    args: { n: 21 },
+    ...(key === undefined ? {} : { idempotencyKey: key }),
+  });
+
+/** What a frame's call answers, as its runtime gets it: the value, or the refusal's code, answered or thrown. */
+const frameAnswer = async (
+  frame: AppFrame,
+  call: { name: string; kind: "query" | "action"; key?: string }
+): Promise<unknown> => {
+  try {
+    return saidBy(
+      await frameCall(frame, callOf(call.name, call.kind, call.key))
+    );
+  } catch (error) {
+    return refusalCode(error);
+  }
+};
+
+/** What a request for `address`, of a frame's own with `cookie`, is answered: its status and words. */
+const served = async (
+  address: string,
+  cookie: string
+): Promise<{ status: number; text: string }> => {
+  const response = await fromFrame(address, cookie);
+  return { status: response.status, text: await response.text() };
 };
 
 /** Deletes `keys` from R2, at most the 1,000 one delete takes at a time. */
@@ -2424,9 +2497,11 @@ export const add = mutation({
     // batch) is sent.
     let revoked = 0;
     const { db } = countingRequests(async (statements) => {
+      // The gate's batch: whether the release is in force, first, then
+      // the roles.
       if (
-        statements[0]?.startsWith('select "revoked_at"') === true &&
-        statements.some((text) => text.includes('"dependency_requests"'))
+        statements.length > 1 &&
+        statements[0]?.includes("THEN 'dependency'") === true
       ) {
         revoked += 1;
         await reportToOsv(server, "1.0.0", "MAL-2026-50004");
@@ -2496,6 +2571,134 @@ export const add = mutation({
       refused: dependencyErrors.create("dependency.revoked").message,
       live: null,
       label: null,
+    });
+  });
+
+  it("stop a page opened on a version whose package was revoked as malware, a clean version published since: its calls, its files and its live reads refused in plain words, an action it ran under a key not handed over", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const builder = await signedInApi(idp, "builder");
+    const files = withFiles(appFiles(page, server), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { action, query } from "@server/_generated/server";
+import { double } from ${JSON.stringify(server)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => double(args.n),
+});
+
+export const kept = action({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => double(args.n),
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts", await builder.api.whoami());
+    const request = await approved(fixture, [page, server]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const framed = await builder.api.pages.open(fixture.app);
+    const loaded = await loadFrame(framed);
+    const frame: AppFrame = {
+      address: framed.frame.address,
+      cookie: loaded?.cookie ?? "",
+      build: loaded?.build,
+    };
+    const key = crypto.randomUUID();
+    const before = await frameAnswer(frame, {
+      name: "points.kept",
+      kind: "action",
+      key,
+    });
+    await reportToOsv(server, "1.0.0", "MAL-2026-50006");
+    await rescannedUntil(request.id, rescanDue());
+    // The live version bundles it: opened, it says why it can't run.
+    const opened = await outcome(builder.api.pages.open(fixture.app));
+    // A version with no package at all, made live since.
+    const { version: clean } = await commitDefined(
+      env,
+      fixture.owner,
+      fixture.app,
+      withFiles(files, {
+        "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { action, query } from "@server/_generated/server";
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => args.n * 2,
+});
+
+export const kept = action({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => args.n * 2,
+});
+`,
+        "src/routes/index.tsx": showing("const shown = 1;"),
+      })
+    );
+    await seal(fixture, clean);
+    await makeLive(env, fixture.owner, fixture.app, clean);
+    // Followed live: refused as it is asked, or in its first push.
+    const live: string[] = [];
+    const { promise: firstPush, resolve: pushed } =
+      Promise.withResolvers<null>();
+    try {
+      await frameWatch(frame, callOf("points.doubled", "query"), (push) => {
+        live.push(String(saidBy(push)));
+        pushed(null);
+      });
+      await firstPush;
+    } catch (error) {
+      live.push(refusalCode(error));
+    }
+    const [packageFile = ""] = Object.keys(loaded?.packages ?? {});
+    const [ownModule = ""] =
+      loaded === null
+        ? []
+        : appModulesOf(loaded).map((name) => loaded.addresses[name] ?? "");
+    // A page opened on the clean version, taking up the action sent
+    // under the same key on the one before.
+    const cleanFrame = await enteredFrame(
+      await builder.api.pages.open(fixture.app)
+    );
+    const plain = {
+      status: 403,
+      text: dependencyErrors.create("dependency.revoked").message,
+    };
+
+    expect({
+      before,
+      opened,
+      called: await frameAnswer(frame, {
+        name: "points.doubled",
+        kind: "query",
+      }),
+      live,
+      packageFile: await served(packageFile, frame.cookie),
+      ownModule: await served(ownModule, frame.cookie),
+      retaken: await frameAnswer(cleanFrame, {
+        name: "points.kept",
+        kind: "action",
+        key,
+      }),
+      cleanCalled: await frameAnswer(cleanFrame, {
+        name: "points.doubled",
+        kind: "query",
+      }),
+    }).toStrictEqual({
+      before: 42,
+      opened: "dependency.revoked",
+      called: "dependency.revoked",
+      live: ["dependency.revoked"],
+      packageFile: plain,
+      ownModule: plain,
+      // It ran, so whether it finished is withheld, and why.
+      retaken: "submission.outcome_unknown: dependency.revoked",
+      cleanCalled: 42,
     });
   });
 

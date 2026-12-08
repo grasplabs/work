@@ -2573,7 +2573,7 @@ export const dependencyRequests = sqliteTable(
       table.decidedAt
     ),
     // Whether a graph is in force: for anyone, as each App call's
-    // admission asks of its release's graphs (`releaseGraphsRevokedRead`),
+    // admission asks of its release's graphs (release-in-force.ts),
     // or for a subject, as a proposal asks. Led by the graph, so neither
     // reads the requests of every App.
     index("dependency_requests_graph_idx").on(

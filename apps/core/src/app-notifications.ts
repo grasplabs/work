@@ -37,7 +37,6 @@ import {
   unreadableTeamsBy,
 } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
-import { requireNotRevoked } from "./app-releases.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, mayAct, organizationId } from "./auth/auth.ts";
 import { appUserOf } from "./auth/identity.ts";
@@ -53,6 +52,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
+import { requireInForce } from "./release-in-force.ts";
 import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
 
@@ -537,7 +537,7 @@ export const dispatchAppNotifyIntent = async (
   try {
     requireLive(entry.signal);
     // The person it acts for, the release and an agent's permission, now.
-    await requireNotRevoked(env, intent.app, intent.appVersion);
+    await requireInForce(env, intent.app, intent.appVersion);
     // A member or a guest, as the call that staged it was let in.
     const person = await appUserOf(env, intent.principal);
     if (person === undefined) {

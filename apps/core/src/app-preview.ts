@@ -65,7 +65,7 @@ import {
 } from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
-import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
+import { latestApproval } from "./packages/approvals.ts";
 import {
   bundleHeld,
   checkedExplicitly,
@@ -92,6 +92,7 @@ import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
+import { bundlesRevoked } from "./release-in-force.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 

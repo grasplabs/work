@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { OutboxEnv } from "../audit-outbox.ts";
-import { dependencyRequests, sdkReleaseManifests } from "../db/core/schema.ts";
+import { dependencyRequests } from "../db/core/schema.ts";
 import type { MalwareFound } from "./malware.ts";
 
 // The requests and approvals as builds, loads and the clock read them,
@@ -315,87 +315,4 @@ export const latestApproval = async (
 ): Promise<string | undefined> => {
   const approved = await latest(env, subject, "approved");
   return approved?.graphHash;
-};
-
-/** The rows `releaseGraphsRevokedRead` reads from: each release's graphs. */
-const revokedGraphsFrom = sql`${sdkReleaseManifests}, json_each(${sdkReleaseManifests.packageGraphs}) AS graph`;
-
-/** The one test of a graph of `app`'s `version` no longer in force, over `revokedGraphsFrom`. */
-const revokedGraphOf = (app: string, version: number | SQL): SQL =>
-  sql`${sdkReleaseManifests.appId} = ${app} AND ${sdkReleaseManifests.version} = ${version} AND NOT EXISTS (SELECT 1 FROM ${dependencyRequests} WHERE ${dependencyRequests.graphHash} = graph.value AND ${inArray(dependencyRequests.status, [...inForce])})`;
-
-/**
- * The package graphs release `version` of `app` records (`package_graphs`,
- * its server's and its pages') that are no longer in force for anyone
- * (`inForce`): revoked as malware since (rescan.ts), as a statement for
- * the caller's batch. None while every one is in force: a release loads
- * only then, decided this one way wherever it is loaded or gated. One
- * sealed before graphs were recorded bundles none and records none.
- * `version` may be SQL, as an App's current version is read by the batch
- * itself.
- */
-export const releaseGraphsRevokedRead = (
-  db: DrizzleD1Database,
-  app: string,
-  version: number | SQL
-) =>
-  db
-    .select({ graphHash: sql<string>`graph.value` })
-    .from(revokedGraphsFrom)
-    .where(revokedGraphOf(app, version));
-
-/**
- * Refuses a release one of whose package graphs `releaseGraphsRevokedRead`
- * read as no longer in force (`dependency.revoked`): revoked as malware
- * since, so it loads none of them. Every path that loads, runs, migrates
- * or makes a release current decides on it: a load (app-releases.ts `releaseFrom`), a
- * read-back (`readBackRelease`), and making it current (apps.ts
- * `requireRunnableRelease`, and `releaseGraphsInForceSql` in the
- * statement).
- */
-export const requireGraphsInForce = (revoked: readonly unknown[]): void => {
-  if (revoked.length > 0) {
-    throw dependencyErrors.create("dependency.revoked");
-  }
-};
-
-/**
- * Holds while every package graph release `version` of `app` records is
- * in force, as the statement runs: `releaseGraphsRevokedRead`'s test, for
- * a statement that makes the release current, so a revocation never lands
- * between a check and the change.
- */
-export const releaseGraphsInForceSql = (
-  app: string,
-  version: number | SQL
-): SQL =>
-  sql`NOT EXISTS (SELECT 1 FROM ${revokedGraphsFrom} WHERE ${revokedGraphOf(app, version)})`;
-
-/**
- * Whether any of `graphs`, the approved package graphs a build of a draft
- * or a release's pages import (their builds' `packageGraph`),
- * is no longer in force for anyone (`inForce`), read now in one
- * statement. Nothing of such a build is served, loaded or handed to a
- * frame: checked at every use, never only when the revocation is told.
- */
-export const bundlesRevoked = async (
-  env: Env,
-  graphs: Iterable<string>
-): Promise<boolean> => {
-  const bundled = [...graphs];
-  if (bundled.length === 0) {
-    return false;
-  }
-  const inForceNow = await drizzle(env.DB)
-    .selectDistinct({ graphHash: dependencyRequests.graphHash })
-    .from(dependencyRequests)
-    .where(
-      and(
-        inArray(dependencyRequests.graphHash, bundled),
-        inArray(dependencyRequests.status, [...inForce])
-      )
-    )
-    .all();
-  const held = new Set(inForceNow.map(({ graphHash }) => graphHash));
-  return bundled.some((graph) => !held.has(graph));
 };

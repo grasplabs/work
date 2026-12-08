@@ -1871,6 +1871,7 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Une modification des données existantes de l’application n’a pas passé sa vérification : elle n’a donc pas été publiée. Demandez à Grasp dans le chat de la corriger."
 
 #: src/error-words.ts
+#: src/pages/frame-failure.tsx
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquet de code utilisé par cette application s’est révélé malveillant et est maintenant bloqué. Demandez à Grasp dans le chat de le remplacer."
 

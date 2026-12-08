@@ -6,6 +6,7 @@ import {
   unbrotli,
 } from "@grasp-os/compiler";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import {
   fromBase64Url,
   fromHex,
@@ -46,12 +47,12 @@ import type { Swept } from "./cleanup.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
-import { bundlesRevoked } from "./packages/approvals.ts";
 import {
   copyPackageFile,
   PackageFileGoneError,
   recordedAs,
 } from "./packages/files.ts";
+import { bundlesRevoked } from "./release-in-force.ts";
 import { jsonOf } from "./request-body.ts";
 import { inertAppPolicy, pageFramePolicy } from "./security-headers.ts";
 
@@ -439,14 +440,25 @@ const addressMark = (draft: boolean): string => (draft ? "draft" : "published");
 
 /**
  * What a staged module's MAC covers: whose, at which of its addresses (its
- * draft's, `draft`, or its published one), where it is kept, and its bytes.
+ * draft's, `draft`, or its published one), where it is kept, its bytes,
+ * and the approved package graph of the build that staged it (`graph`,
+ * none for a build of no packages): what a revocation of it stops as it
+ * is served (`pageModuleResponse`), read from the module alone.
  */
 const moduleSubject = async (
   { app, draft }: ModuleOwner,
   scope: string,
   hash: string,
-  bytes: Uint8Array
-): Promise<Json> => [app, draft, scope, hash, await sha256HexOfBytes(bytes)];
+  bytes: Uint8Array,
+  graph: string | undefined
+): Promise<Json> => [
+  app,
+  draft,
+  scope,
+  hash,
+  await sha256HexOfBytes(bytes),
+  graph ?? null,
+];
 
 /**
  * The most bytes of one staged module, or of a build's manifest: no more
@@ -472,14 +484,15 @@ const packageIntegrity = (sha256: string): string =>
  * (`moduleSubject`), its bytes by the SHA-256 its manifest gives them,
  * so it is made without reading them; storage holds them to it as they
  * are put (packages/files.ts `copyPackageFile`). Under a key of its own
- * (`packagePurpose`), never a module's.
+ * (`packagePurpose`), never a module's. Its graph, as a module's.
  */
 const packageSubject = (
   { app, draft }: ModuleOwner,
   scope: string,
   address: string,
-  sha256: string
-): Json => [app, draft, scope, address, sha256];
+  sha256: string,
+  graph: string | undefined
+): Json => [app, draft, scope, address, sha256, graph ?? null];
 
 /** A module's Subresource Integrity: the sha384 of the bytes served. */
 const moduleIntegrity = async (bytes: Uint8Array): Promise<string> =>
@@ -557,6 +570,8 @@ interface StagedModule extends ModuleOwner {
   scope: string;
   hash: string;
   bytes: Uint8Array;
+  /** The approved package graph of its build, if it has packages (`moduleSubject`). */
+  graph: string | undefined;
 }
 
 /**
@@ -576,7 +591,14 @@ const keep = async (
     held,
     now,
     owner,
-  }: { mac: string; held: boolean; now: Date; owner: ModuleOwner }
+    graph,
+  }: {
+    mac: string;
+    held: boolean;
+    now: Date;
+    owner: ModuleOwner;
+    graph: string | undefined;
+  }
 ): Promise<void> => {
   const kept = await env.FILES.head(key);
   if (
@@ -593,6 +615,7 @@ const keep = async (
       mac,
       app: owner.app,
       address: addressMark(owner.draft),
+      ...(graph === undefined ? {} : { graph }),
       ...(held ? { held: heldMark } : {}),
     },
   });
@@ -667,18 +690,19 @@ export const stageModules = async (
     throw oversizedBuild();
   }
   await allInOrder(
-    modules.map(async ({ app, draft, scope, hash, bytes }) => {
+    modules.map(async ({ app, draft, scope, hash, bytes, graph }) => {
       const owner = { app, draft };
       const mac = await stagedMac(
         env,
         modulePurpose,
-        await moduleSubject(owner, scope, hash, bytes)
+        await moduleSubject(owner, scope, hash, bytes, graph)
       );
       await keep(env, moduleKey(scope, hash), bytes, {
         mac,
         held,
         now,
         owner,
+        graph,
       });
     })
   );
@@ -686,7 +710,11 @@ export const stageModules = async (
 
 /** `owner`'s modules of `code`, kept under `scope` at their addresses. */
 export const appModules = (
-  { modules, addresses }: Pick<FrameCode, "modules" | "addresses">,
+  {
+    modules,
+    addresses,
+    packageGraph,
+  }: Pick<FrameCode, "modules" | "addresses" | "packageGraph">,
   owner: ModuleOwner,
   scope: string
 ): StagedModule[] =>
@@ -695,6 +723,7 @@ export const appModules = (
     scope,
     hash: addresses[name] ?? "",
     bytes: encoder.encode(code),
+    graph: packageGraph,
   }));
 
 /** How many package files one staging copies at once. */
@@ -733,7 +762,13 @@ const stagePackageFiles = async (
     now,
     held,
     source,
-  }: { now: Date; held: boolean; source: PackageSource | undefined }
+    graph,
+  }: {
+    now: Date;
+    held: boolean;
+    source: PackageSource | undefined;
+    graph: string | undefined;
+  }
 ): Promise<void> => {
   const files = Object.entries(packages);
   if (files.some(([, { size }]) => size > frameObjectMaxBytes)) {
@@ -749,7 +784,7 @@ const stagePackageFiles = async (
           const mac = await stagedMac(
             env,
             packagePurpose,
-            packageSubject(owner, scope, address, sha256)
+            packageSubject(owner, scope, address, sha256, graph)
           );
           const kept = await env.FILES.head(key);
           if (
@@ -774,6 +809,7 @@ const stagePackageFiles = async (
                 app: owner.app,
                 address: addressMark(owner.draft),
                 sha256,
+                ...(graph === undefined ? {} : { graph }),
                 ...(held ? { held: heldMark } : {}),
               },
             },
@@ -1154,6 +1190,7 @@ const stageAll = async (
         now,
         held,
         source: packageSource,
+        graph: code.packageGraph,
       }
     ),
   ]);
@@ -1391,8 +1428,8 @@ export const sweepPageFrames = async (env: Env, now: Date): Promise<Swept> => {
  * What core answers for a module it won't serve, or a frame it can't: no
  * cache keeps it, as the next open may repair it.
  */
-const refused = (status: 403 | 404): Response =>
-  new Response(status === 404 ? "Not found" : "Not allowed", {
+const refused = (status: 403 | 404, text?: string): Response =>
+  new Response(text ?? (status === 404 ? "Not found" : "Not allowed"), {
     status,
     headers: {
       // Inert, whoever sends a frame to it (security-headers.ts).
@@ -1401,6 +1438,17 @@ const refused = (status: 403 | 404): Response =>
       "cache-control": "no-store",
     },
   });
+
+/**
+ * A build's document or module refused as one of its packages was
+ * revoked as harmful since it was staged, in the words a person reads.
+ */
+const harmfulPackage = (): Response =>
+  refused(403, dependencyErrors.create("dependency.revoked").message);
+
+/** The package graph a build is of, as the list `bundlesRevoked` reads: none for a build of no packages. */
+const builtOn = (graph: string | undefined): string[] =>
+  graph === undefined ? [] : [graph];
 
 /**
  * Deletes the manifest at `key` when it lists the module `hash` (one of
@@ -1494,6 +1542,57 @@ const moduleHeaders = {
 };
 
 /**
+ * A package file staged at `key` (`stagePackageFiles`), `module` as
+ * storage answered it, served as it streams, never read here: refused at
+ * a visit's address, which no import map names, so the browser would
+ * check nothing. Core's MAC names its bytes by their SHA-256, and storage
+ * recorded the SHA-256 of the bytes it holds as they were put: the two
+ * agree, or it isn't what core staged, and it is deleted (`dropCorrupt`).
+ * The browser checks the bytes against the same SHA-256 as they come
+ * (`packageIntegrity`).
+ */
+const packageFileResponse = async (
+  env: Env,
+  owner: ModuleOwner,
+  module: R2ObjectBody,
+  {
+    scope,
+    hash,
+    key,
+    sha256,
+    graph,
+    visit,
+  }: {
+    scope: string;
+    hash: string;
+    key: string;
+    sha256: string;
+    graph: string | undefined;
+    visit: string | undefined;
+  }
+): Promise<Response> => {
+  if (visit !== undefined) {
+    await module.body.cancel();
+    return refused(404);
+  }
+  if (
+    !recordedAs(module, sha256) ||
+    !(await isStagedMac(
+      env,
+      packagePurpose,
+      packageSubject(owner, scope, hash, sha256, graph),
+      module.customMetadata?.mac
+    ))
+  ) {
+    await module.body.cancel();
+    log.error("page_frame.module_corrupt", { hash });
+    await dropCorrupt(env, owner, { scope, hash, key });
+    return refused(404);
+  }
+  return new Response(module.body, { headers: moduleHeaders });
+};
+
+/**
  * App `app`'s module at `url`, as its frame imports it on the App's own
  * address (app-hosts.ts), its draft's (`draft`) or its published one, or
  * null when the path isn't one: only bytes core's MAC says it kept there
@@ -1501,7 +1600,9 @@ const moduleHeaders = {
  * App's other address (a draft's on the published one), is a 404 and
  * stays as it is, so no App's frame can delete another's;
  * one of the App's own that isn't as core staged it is deleted
- * (`dropCorrupt`), and so is the manifest of one that is missing.
+ * (`dropCorrupt`), and so is the manifest of one that is missing. One of
+ * a build whose package graph (in its MAC, `moduleSubject`) was revoked
+ * since is refused, in the words a person reads (`harmfulPackage`).
  */
 export const pageModuleResponse = async (
   env: Env,
@@ -1548,41 +1649,29 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, owner, { scope, hash, key });
     return refused(404);
   }
-  const { sha256 } = module.customMetadata;
-  if (sha256 !== undefined && visit !== undefined) {
-    // A package's file at a visit's address, which no import map names:
-    // the browser would check nothing.
+  const { sha256, graph } = module.customMetadata;
+  // Of a build whose package graph was revoked since: refused, whatever
+  // else it is. A graph that isn't core's fails the MAC below.
+  if (await bundlesRevoked(env, builtOn(graph))) {
     await module.body.cancel();
-    return refused(404);
+    return harmfulPackage();
   }
   if (sha256 !== undefined) {
-    // A package file (`stagePackageFiles`): served as it streams, never
-    // read here. Core's MAC names its bytes by their SHA-256, and storage
-    // recorded the SHA-256 of the bytes it holds as they were put: the
-    // two agree, or it isn't what core staged. The browser checks the
-    // bytes against the same SHA-256 as they come (`packageIntegrity`).
-    if (
-      !recordedAs(module, sha256) ||
-      !(await isStagedMac(
-        env,
-        packagePurpose,
-        packageSubject(owner, scope, hash, sha256),
-        module.customMetadata.mac
-      ))
-    ) {
-      await module.body.cancel();
-      log.error("page_frame.module_corrupt", { hash });
-      await dropCorrupt(env, owner, { scope, hash, key });
-      return refused(404);
-    }
-    return new Response(module.body, { headers: moduleHeaders });
+    return await packageFileResponse(env, owner, module, {
+      scope,
+      hash,
+      key,
+      sha256,
+      graph,
+      visit,
+    });
   }
   const bytes = new Uint8Array(await module.arrayBuffer());
   if (
     !(await isStagedMac(
       env,
       modulePurpose,
-      await moduleSubject(owner, scope, hash, bytes),
+      await moduleSubject(owner, scope, hash, bytes, graph),
       module.customMetadata.mac
     ))
   ) {
@@ -2956,13 +3045,8 @@ export const pageFrameResponse = async (
   }
   // A build that bundles approved packages revoked as malware since runs
   // nothing, and isn't served.
-  if (
-    await bundlesRevoked(
-      env,
-      manifest.packageGraph === undefined ? [] : [manifest.packageGraph]
-    )
-  ) {
-    return refused(403);
+  if (await bundlesRevoked(env, builtOn(manifest.packageGraph))) {
+    return harmfulPackage();
   }
   const kit = kitOf(origin, manifest);
   const appDirectory = `${origin}${pageModulePath}/${manifest.scope}/`;

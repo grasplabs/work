@@ -66,13 +66,14 @@ export const pageNestedInterfaces: readonly string[] = [
 export const artifactSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
- * Whether code gets an App's data now: `open`; `revoked` once the release
- * it runs was revoked; `unreviewed` for code Grasp didn't serve (no mark
- * of a build core made) while the App's data isn't `ordinary`
+ * Whether code gets an App's data now: `open`; `revoked` once an admin
+ * revoked the release it runs; `blocked` once a code package that release
+ * uses was revoked as harmful; `unreviewed` for code Grasp didn't serve
+ * (no mark of a build core made) while the App's data isn't `ordinary`
  * (@grasp-os/shared/data-policy). Core decides it again on every call and
  * every push.
  */
-export type PageDelivery = "open" | "unreviewed" | "revoked";
+export type PageDelivery = "open" | "unreviewed" | "revoked" | "blocked";
 
 export {
   appFunctionPath,
