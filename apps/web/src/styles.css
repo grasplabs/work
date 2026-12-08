@@ -106,10 +106,11 @@
 
 /*
  * A page arrives softly (navigation.ts `defaultViewTransition`): the
- * browser's own cross-fade of the window, as quick as a control's words
- * swapping in place (Damsko's swap, on its drawer ease), opacity alone: no
- * part grows or glides into place, and the window takes no press or
- * scroll while it fades, so it is kept short. The window fades whole, no
+ * browser's own cross-fade of the window, as long as a panel or a dialog
+ * opening (Damsko's ui time), on the ease of what is already on screen
+ * changing (Damsko's ease-in-out), opacity alone: no part grows or glides
+ * into place, and the window takes no press or scroll while it fades, so
+ * it is kept short. The window fades whole, no
  * part of it named apart: what stands alike before and after (the frame,
  * the sidebar, the chat's bar) shows no change, what changes fades, and
  * whatever lies over the page (a dialog, the search, the onboarding's
@@ -123,8 +124,8 @@
  */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: var(--damsko-duration-swap);
-  animation-timing-function: var(--damsko-ease-drawer);
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease-in-out);
 }
 
 @media (prefers-reduced-motion: reduce) {

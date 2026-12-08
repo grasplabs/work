@@ -22,12 +22,12 @@ import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   maxEventDataBytes,
-  maxEventIdLength,
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
 import { and, eq, ne, not, sql } from "drizzle-orm";
@@ -267,15 +267,15 @@ const partBaseLength = utf8Length(
 const recordLengthMax = maxEventDataBytes + 1;
 
 /**
- * The most bytes a deleted ID takes in a part: at most `maxEventIdLength`
- * UTF-16 units, each at worst six bytes of JSON (a control character's
- * `\u` and four digits; any other unit takes three at most), its quotes
- * and its comma.
+ * The most bytes a deleted ID takes in a part: at most
+ * `syncItemLimits.idLength` UTF-16 units, each at worst six bytes of JSON
+ * (a control character's `\u` and four digits; any other unit takes three
+ * at most), its quotes and its comma.
  */
-const idLengthMax = 6 * maxEventIdLength + 3;
+const idLengthMax = 6 * syncItemLimits.idLength + 3;
 
 /**
- * The most parts a page is written as (`partsOf`): 40 at these limits. A
+ * The most parts a page is written as (`partsOf`): 46 at these limits. A
  * part is closed only when the next record or ID wouldn't fit, so each but
  * the last holds more than the cap less its base and the largest item, of
  * a page's `maxPollEvents` records and as many IDs at most. Events.ts
@@ -325,7 +325,11 @@ export interface SyncRead {
   stream: IndexStream | "deletions";
   /** The page's `records.changed` events: none when nothing changed. */
   events: ReadEvent[];
-  /** The IDs of the records it changed and deleted, for the audit log. */
+  /**
+   * The IDs of the records it changed and deleted, for the audit log,
+   * which names one longer than an event's ID by its hash (events.ts
+   * `eventIdOf`).
+   */
   provenance: string[];
   changed: number;
   deleted: number;

@@ -57,6 +57,13 @@ const Shell = () => {
   );
 };
 
+/**
+ * The builders' workspace, a file of its own, which an App's route loads
+ * for one who builds it (routes/_shell.apps.$app.tsx): handed down with
+ * who is signed in, so the route loads it one way, wherever it is drawn.
+ */
+const appWorkspace = async () => await import("../apps/app-workspace.tsx");
+
 export const Route = createFileRoute("/_shell")({
   // Before any page's loader, so each runs for someone signed in, with
   // their identity in its context.
@@ -106,7 +113,7 @@ export const Route = createFileRoute("/_shell")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: held, replace: true });
     }
-    return { identity };
+    return { identity, appWorkspace };
   },
   // What the frame shows of core's from its first paint, and the chat's
   // models, which say over the page whether anything can be asked: read
