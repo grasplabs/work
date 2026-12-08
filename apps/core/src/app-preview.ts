@@ -137,25 +137,27 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // its data model, a release, a test), through this object's
 // `packageModules` (packages/build.ts `bundleInObject`), so a build
 // outlives a call that ends first; a call whose build is found in the
-// build cache never wakes it. Their answers stream through here into
-// storage, a piece at a time (`#packageWork`). What the
-// package builder answers of them is never kept with the gate's verdict
-// (app-gate.ts `concluded`): a build is kept in the build cache under the
-// builder's version, and so is a refusal for good; and a refusal, for
-// good or for now, or no answer at all, is held here, in memory, under
-// the same key (graph, target, what is taken, the builder's version), so
-// the same ask answers the same, the builder asked nothing. A draft
-// refused on its packages is told so in their own words (save-builds.ts),
-// and its frames keep their last working build. An open, a reload, a page
-// that follows or resumes, a restored page, a write's own check and the
-// turn's check never ask the builder to build again. An explicit ask (the
+// build cache never wakes it. What this object keeps of them in memory
+// (`#packageWork`, packages/build.ts `PackageWork`) is the builds and
+// types under way, by key (graph, target, what is taken, the builder's
+// version), so the same ask at once is one ask of the builder; and the
+// builder's last "not now", held a minute for the whole App, whatever it
+// asks, its builds and its types apart, and asked again once when the
+// minute ends (`unlessHeld`). What the package builder answers is never
+// kept with the gate's verdict (app-gate.ts `concluded`): a build's files
+// and manifest are kept in the build cache under the builder's version,
+// and so is a refusal for good, answered from there. A draft refused on
+// its packages is told so in their own words (save-builds.ts), and its
+// frames keep their last working build. An open, a reload, a page that
+// follows or resumes, a restored page, a write's own check and the turn's
+// check never ask the builder to build again. An explicit ask (the
 // agent's check, `build.check`, or publishing: `checked`, asked) asks
-// again a refusal held a minute or more, once: a refusal for good is then
-// the cache's, one for now the retry; one held less is answered as it is.
-// A change asks once: of what the draft imports, of the App's approved
-// packages (which lets go of every refusal held), or a new builder
-// version (whose cache holds nothing yet). A restart of this object holds
-// nothing: its next build asks once, the cache's when it was final.
+// again every refusal for good kept before it (`checkedExplicitly`); a
+// "not now" is answered until its minute ends. A change asks once: of
+// what the draft imports, of the App's approved packages, or a new
+// builder version, each a key whose cache holds nothing yet. A restart of
+// this object holds nothing: its next build asks once, the cache's when
+// it was final.
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;

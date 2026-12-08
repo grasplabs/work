@@ -380,6 +380,24 @@ export const approvedFor = async (
   return request;
 };
 
+/**
+ * `packages` approved for `app` (`approvedFor`), the approval's own work
+ * on its preview in the background (packages/requests.ts) reaching
+ * nothing (`previewsNoBuildReaches`): the test runs it itself, awaited,
+ * so none of it lands while the test counts what it builds, or after.
+ */
+export const approvedQuietly = async (
+  ...args: Parameters<typeof approvedFor>
+): Promise<DependencyRequest> => {
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+  try {
+    return await approvedFor(...args);
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
+};
+
 /** The approved package graphs the build `frame` runs bundles, as its manifest names them. */
 export const graphsOf = (frame: LoadedFrame | null): string[] =>
   frame?.packageGraph === null || frame === null ? [] : [frame.packageGraph];

@@ -17,6 +17,7 @@ import { frameKey } from "../src/page-frame.ts";
 import {
   answer,
   approvedFor,
+  approvedQuietly,
   chartPackage,
   deskCharting,
   deskSaying,
@@ -67,24 +68,6 @@ import { signedInApi } from "./sign-in.ts";
 // it, and a build a limit stopped or a restart lost.
 
 mockIdpWith(idp);
-
-/**
- * `packages` approved for `app` (`approvedFor`), the approval's own work
- * on its preview in the background (packages/requests.ts) reaching
- * nothing (`previewsNoBuildReaches`): the test runs it itself, awaited,
- * so none of it lands while the test counts what the builder is asked.
- */
-const approvedQuietly = async (
-  ...args: Parameters<typeof approvedFor>
-): Promise<DependencyRequest> => {
-  const { APP_PREVIEWS: previews } = env;
-  env.APP_PREVIEWS = previewsNoBuildReaches(previews);
-  try {
-    return await approvedFor(...args);
-  } finally {
-    env.APP_PREVIEWS = previews;
-  }
-};
 
 /** The builds the package builder was asked for that build entry `entry`, past `from`. */
 const buildsOf = async (entry: string, from: number): Promise<number> => {
