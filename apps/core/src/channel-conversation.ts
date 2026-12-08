@@ -104,18 +104,6 @@ const postedKey = "posted";
 const heldShownKey = "heldShown";
 const heldCardsKey = "heldCards";
 const heldEndedKey = "heldEnded";
-/**
- * The line owed for what a stop dropped unanswered (`#droppedLine`): its
- * language, and the last message of the turn that stopped (`at`), once
- * that turn settled. It goes after that turn's own words and before any
- * newer turn's.
- */
-const droppedLineKey = "droppedLine";
-
-const droppedLineSchema = z.strictObject({
-  locale: z.enum(channelLocales),
-  at: z.int().nonnegative().optional(),
-});
 const forgetKey = "forget";
 
 /** The thread as the object posts to it (`DeliveryMarks`). */
@@ -195,7 +183,9 @@ const spreadOf = (seed: string): number => {
  * What `said` posts on `platform`, in the language its first answer's
  * question was asked in: its answers' words, on as many cards as they
  * take, a rating on a Teams answer whose turn ended, then `line`, then
- * the notice of each memory saved there, with Undo (each with its memory).
+ * the notice of each memory saved there, with Undo (each with its memory);
+ * last, after all its turn said, the line for what its person sent while
+ * it worked that its stop dropped unanswered (`dropped`).
  */
 const partsOf = (
   said: Said,
@@ -232,6 +222,7 @@ const partsOf = (
         part: rememberedCard({ locale, platform, saved: memory }),
         saved: memory,
       })),
+      ...(said.dropped ? [{ part: say("droppedUnanswered", locale) }] : []),
     ],
   };
 };
@@ -283,15 +274,6 @@ export class ChannelConversation extends ConversationObject {
     },
     settled: () => {
       this.#stopTyping();
-      // Where the turn that stopped ended, read as it settles: its own
-      // words go before the line owed for what it dropped.
-      const owed = this.#droppedOwed();
-      if (owed !== undefined && owed.at === undefined) {
-        this.ctx.storage.kv.put(droppedLineKey, {
-          ...owed,
-          at: this.conversation.shownUpTo(),
-        });
-      }
       this.#deliver();
     },
     parked: () => {
@@ -310,15 +292,6 @@ export class ChannelConversation extends ConversationObject {
       if (!ended.includes(id)) {
         this.ctx.storage.kv.put(heldEndedKey, [...ended, id]);
       }
-      this.#deliver();
-    },
-    // What its person sent while the turn worked that a stop dropped goes
-    // unanswered: they are told so once, in the language they sent it in
-    // (`#droppedLine`).
-    dropped: (questions) => {
-      this.ctx.storage.kv.put(droppedLineKey, {
-        locale: askedBy(questions[0]?.key ?? null).locale,
-      });
       this.#deliver();
     },
     factsOf: async (ref) => {
@@ -580,13 +553,6 @@ export class ChannelConversation extends ConversationObject {
       let more = false;
       if (state !== "running") {
         const from = this.#posted().after;
-        // The line owed for what a stop dropped goes after the stopped
-        // turn's own words, and before a newer turn's answer in this pass.
-        const owed = this.#droppedOwed();
-        if (owed?.at !== undefined && owed.at < upTo) {
-          await this.#postSaid(true, owed.at, where, thread);
-          await this.#droppedLine(thread);
-        }
         await this.#postSaid(state === "settled", upTo, where, thread);
         // Moved on, short of all that was said (the rest of a long answer
         // cut short, or a failed question's line): what follows is due
@@ -605,8 +571,6 @@ export class ChannelConversation extends ConversationObject {
           held = { error };
         }
         await this.#afterAnswers(where, thread);
-        // Owed for the turn that ended last: after all it said.
-        await this.#droppedLine(thread);
         if (held !== undefined) {
           throw held.error;
         }
@@ -1038,11 +1002,6 @@ export class ChannelConversation extends ConversationObject {
     const seen = this.conversation.marks.of(postsDestination);
     const where = await this.#place();
     const unposted = await this.#unposted();
-    // What a stop dropped is said no more after the turn's delivery is
-    // given up: never after a later answer. A stop below says its own.
-    this.#write(() => {
-      this.ctx.storage.kv.delete(droppedLineKey);
-    });
     const held = this.conversation.write.get();
     if (held !== undefined && !this.#heldShown(held.turnId).includes(held.id)) {
       await this.conversation.abort(held.turnId);
@@ -1101,31 +1060,6 @@ export class ChannelConversation extends ConversationObject {
       after = part.through;
     } while ((after ?? 0) < last);
     return { said, saved, through: after, locale, upTo };
-  }
-
-  /**
-   * Posts the line owed for what its person sent while a turn worked that
-   * the turn's stop dropped unanswered, once, best effort.
-   */
-  async #droppedLine(thread: ChannelPoster): Promise<void> {
-    const locale = this.#droppedOwed()?.locale;
-    if (locale === undefined) {
-      return;
-    }
-    this.#write(() => {
-      this.ctx.storage.kv.delete(droppedLineKey);
-    });
-    try {
-      await thread.post(say("droppedUnanswered", locale));
-    } catch (error) {
-      log.warn("channel.dropped_line_refused", errorFields(error));
-    }
-  }
-
-  /** The line owed for what a stop dropped (`droppedLineKey`), if one is. */
-  #droppedOwed(): z.infer<typeof droppedLineSchema> | undefined {
-    return droppedLineSchema.safeParse(this.ctx.storage.kv.get(droppedLineKey))
-      .data;
   }
 
   /** Posts Stephen's line that something went wrong, best effort. */

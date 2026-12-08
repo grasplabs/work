@@ -2065,7 +2065,14 @@ const stoppedWithTwoQueued = async (...replies: ProviderReply[]) => {
   await asking.promise;
   const object = await conversationObject(person);
   const restore = await setObjectEnv(object, { CHAT_TURN_IDLE_MS: "1" });
-  onTestFinished(restore);
+  let restored = false;
+  const putBack = async () => {
+    if (!restored) {
+      restored = true;
+      await restore();
+    }
+  };
+  onTestFinished(putBack);
   await handOver(
     messageFrom(person.teams, { text: "Add the auditors' notes too." })
   );
@@ -2087,6 +2094,8 @@ const stoppedWithTwoQueued = async (...replies: ProviderReply[]) => {
     person,
     provider,
     object,
+    /** Its env as it was: once, before the object restarts if it does. */
+    putBack,
     /** The heartbeat's alarm, a millisecond past its 1 ms limit: overdue. */
     stop: async () => {
       await scheduler.wait(1);
@@ -2167,6 +2176,135 @@ describe("the line for what a stop dropped in Teams", setUpTime, () => {
     await expect(
       postedInOrder(conversation, [stoppedSays, line, newer])
     ).resolves.toStrictEqual([stoppedSays, line, newer]);
+  });
+
+  it("comes after the line of a turn stopped while its step waited, after the words it said before", async () => {
+    const subject = `Invoice ${unique()}`;
+    const waits = `It waits for you. ${unique()}`;
+    const go = Promise.withResolvers<boolean>();
+    onTestFinished(() => {
+      go.resolve(true);
+    });
+    const asking = Promise.withResolvers<null>();
+    const { person } = await mailing((send) => [
+      {
+        ...saying(waits, send({ to: "ben@acme.test", subject })),
+        pause: {
+          at: 0,
+          until: go.promise,
+          reached: () => {
+            asking.resolve(null);
+          },
+        },
+      },
+    ]);
+    const { conversation } = person.teams;
+    // Teams refuses the card of the change for what it says: the turn
+    // waiting on it stops.
+    await failsOnce(conversation, subject, 400);
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await asking.promise;
+    const object = await conversationObject(person);
+    await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            (instance) => conversationIn(instance).shown.queued.length
+          )
+        ).resolves.toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    go.resolve(true);
+    await refusedIn(conversation, subject);
+    await saidIn(conversation, line);
+    await deliverySettled(object);
+
+    await expect(
+      postedInOrder(conversation, [waits, stoppedSays, line])
+    ).resolves.toStrictEqual([waits, stoppedSays, line]);
+  });
+
+  it("comes after what the turn that stopped said once its conversation restarted before either was posted", async () => {
+    const { person, object, putBack, stop } = await stoppedWithTwoQueued();
+    const { conversation } = person.teams;
+    const { ref } = await teamsConversationOf(
+      person.userId,
+      { kind: "direct" },
+      conversation
+    );
+    // Teams takes nothing the stop has its conversation post until the
+    // object restarts.
+    const teams = await teamsHeldTillRestart(ref);
+    // The alarm that stops it waits on Teams with what it posts.
+    const stopping = (async () => {
+      try {
+        await stop();
+      } catch {
+        // The restart fails the alarm it held.
+      }
+    })();
+    await vi.waitFor(
+      () => {
+        expect(teams.at.reached).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // Through the stub that ends with the restart.
+    await putBack();
+    const restarted = await teams.restart();
+    await stopping;
+    await retriedUntil(restarted, async () => {
+      await expect(postedWith(conversation, line)).resolves.toBeTruthy();
+    });
+    await deliverySettled(restarted);
+
+    expect({
+      order: await postedInOrder(conversation, [stoppedSays, line]),
+      lines: await timesSaid(conversation, line),
+      object: object !== restarted,
+    }).toStrictEqual({ order: [stoppedSays, line], lines: 1, object: true });
+  });
+
+  it("is never posted for a turn whose stop dropped nothing", async () => {
+    const never = Promise.withResolvers<boolean>();
+    onTestFinished(() => {
+      never.resolve(true);
+    });
+    const asking = Promise.withResolvers<null>();
+    const provider = await fakeProvider({
+      ...says("Never."),
+      pause: {
+        at: 0,
+        until: never.promise,
+        reached: () => {
+          asking.resolve(null);
+        },
+      },
+    });
+    const person = await memberAnsweredBy(idp, provider);
+    const { conversation } = person.teams;
+    await handOver(
+      messageFrom(person.teams, { text: "Draft the board pack." })
+    );
+    await asking.promise;
+    const object = await conversationObject(person);
+    const restore = await setObjectEnv(object, { CHAT_TURN_IDLE_MS: "1" });
+    onTestFinished(restore);
+    // A millisecond past its 1 ms limit, the heartbeat's alarm finds the
+    // turn overdue.
+    await scheduler.wait(1);
+    await runDurableObjectAlarm(object);
+    await saidIn(conversation, stoppedSays);
+    await deliverySettled(object);
+
+    await expect(
+      postedInOrder(conversation, [stoppedSays, line])
+    ).resolves.toStrictEqual([stoppedSays]);
   });
 });
 

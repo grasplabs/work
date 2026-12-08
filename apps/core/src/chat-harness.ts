@@ -1068,8 +1068,23 @@ const stoppedKind = "grasp.stopped";
  */
 const builtKind = "grasp.built";
 
+/**
+ * The entry of where a stop dropped questions queued into its turn
+ * unanswered (`#endQueue`): no message for the model, only how many, and
+ * when (`at`, ms). Written where the stop came, after the run's last
+ * words, so it keeps its place among the chat's messages; shown to
+ * nobody, said only by a channel's delivery (`ShownMessage.dropped`).
+ */
+const droppedKind = "grasp.dropped";
+
 /** When a stopped turn ended, as its entry keeps it (`stoppedKind`). */
 const stoppedDataSchema = z.object({ at: z.number() });
+
+/** What a stop dropped, as its entry keeps it (`droppedKind`). */
+const droppedDataSchema = z.object({
+  count: z.int().positive(),
+  at: z.number(),
+});
 
 /** A Build it whose turn couldn't start, as its entry keeps it (`builtKind`). */
 const builtDataSchema = z.object({
@@ -1148,6 +1163,23 @@ const shownOf = (entry: EntryRecord): ShownMessage[] => {
     const stopped = stoppedDataSchema.safeParse(entry.data);
     return stopped.success
       ? [{ entryId, message: cancelledMessage(stopped.data.at) }]
+      : [];
+  }
+  if (entry.kind === droppedKind) {
+    const dropped = droppedDataSchema.safeParse(entry.data);
+    return dropped.success
+      ? [
+          {
+            entryId,
+            // Never rendered (chat-messages.ts `chatMessageOf`).
+            message: {
+              role: "system",
+              content: "",
+              timestamp: dropped.data.at,
+            },
+            dropped: dropped.data.count,
+          },
+        ]
       : [];
   }
   if (entry.kind === builtKind) {
@@ -2449,6 +2481,9 @@ export class ChatHarness {
   ): Promise<{ settled: SettledSubmissionRecord; newest?: EntryRecord }> {
     await asked.wait(context);
     await this.#conversation.waitForIdle(context);
+    // And until a stop that ended it has ended its queue (`#endQueue`):
+    // what it dropped is in the transcript before the turn settles.
+    await this.#queueEnded();
     let newest = await this.#newest();
     // And until the questions queued into it are in pi (`#joining`), and
     // placed (`#placeHeld`).
@@ -2459,6 +2494,8 @@ export class ChatHarness {
       await this.#placeHeld(turnId);
       // oxlint-disable-next-line no-await-in-loop -- until pi is idle
       await this.#conversation.waitForIdle(context);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await this.#queueEnded();
       // oxlint-disable-next-line no-await-in-loop -- until pi is idle
       newest = await this.#newest();
     }
@@ -3173,7 +3210,9 @@ export class ChatHarness {
    * `onAbort: "keep"`, for Send now alone). One at a time: a call while
    * one is under way waits for it and withdraws nothing more. Their words
    * go one way, whoever stopped the turn: to the chat's object, all of
-   * them in one call (`ChatHost.dropped`), before any caller goes on. Those
+   * them in one call (`ChatHost.dropped`), before any caller goes on; and
+   * where the stop came, after the run's last words, an entry says how
+   * many (`droppedKind`), before the turn settles (`#ended`). Those
    * withdrawn before a later withdrawal failed go too, and the failure
    * after them.
    */
@@ -3187,6 +3226,17 @@ export class ChatHarness {
         } finally {
           if (dropped.length > 0) {
             this.#host.dropped(dropped);
+            const written = await this.#conversation.submit(
+              {
+                type: "write",
+                entry: {
+                  kind: droppedKind,
+                  data: { count: dropped.length, at: Date.now() },
+                },
+              },
+              context
+            );
+            await written.wait(context);
           }
         }
       })();
@@ -3739,15 +3789,37 @@ export class ChatHarness {
     this.#harness.subscribeClose(listener);
   }
 
-  /** The chat's newest entry, read on pi's line. */
+  /**
+   * The chat's newest entry, read on pi's line, past where a stop dropped
+   * questions (`droppedKind`).
+   */
   async #newest(): Promise<EntryRecord | undefined> {
-    const page = await this.#conversation.entries(
-      { order: "descending" },
-      1,
-      undefined,
-      context
-    );
-    return page.items[0];
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- newest first, rarely a second page
+      const page = await this.#conversation.entries(
+        { order: "descending" },
+        2,
+        cursor,
+        context
+      );
+      // What a stop dropped says nothing of how the run ended.
+      const newest = page.items.find(({ kind }) => kind !== droppedKind);
+      if (newest !== undefined) {
+        return newest;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return undefined;
+  }
+
+  /** Once the queue end under way, if one is, has ended (`#endQueue`). */
+  async #queueEnded(): Promise<void> {
+    try {
+      await this.#ending;
+    } catch {
+      // Its callers hear how it failed.
+    }
   }
 
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */

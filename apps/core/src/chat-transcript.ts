@@ -70,6 +70,13 @@ export interface ShownMessage {
   thinkingMs?: number;
   /** A question queued into its turn. */
   queued?: true;
+  /**
+   * How many questions queued into its turn the turn's stop dropped
+   * unanswered (chat-harness.ts `droppedKind`), where the stop came: a
+   * message nobody reads, which only a channel's delivery says
+   * (`ChatTranscript.answersAfter`).
+   */
+  dropped?: number;
 }
 
 /**
@@ -127,6 +134,81 @@ const stopsAt = (
   done || questions.at(-1)?.text !== ""
     ? upTo
     : (questions.at(-2)?.through ?? after);
+
+/**
+ * The messages one of pi's entries shows (`messages`), each by its ID:
+ * where a stop dropped questions (`ShownMessage.dropped`) only with
+ * `dropped`.
+ */
+const shownIn = (
+  messages: readonly ShownMessage[],
+  dropped: boolean
+): Shown[] =>
+  messages.flatMap((shown, part) =>
+    dropped || shown.dropped === undefined
+      ? [{ id: messageIdOf(shown.entryId, part), shown }]
+      : []
+  );
+
+/** What `ChatTranscript.answersAfter` reads of one question (`groupsOf`). */
+interface AnswerGroup {
+  question: Shown | undefined;
+  text: string;
+  rows: number;
+  through: number;
+  failed?: boolean;
+  dropped?: boolean;
+}
+
+/**
+ * `rows`, read after message `after`, a group each question, the first
+ * of words said before any question there to the question before it
+ * (`opening`): the last words said to it, how many messages, the last of
+ * them, whether its last response failed, and whether a stop dropped
+ * questions there (`ShownMessage.dropped`), which counts for none of its
+ * messages. The memories saved, each with its message.
+ */
+const groupsOf = (
+  rows: readonly Shown[],
+  opening: Shown | undefined,
+  after: number
+): {
+  groups: AnswerGroup[];
+  saved: { memory: ChatSavedMemory; id: number }[];
+} => {
+  const groups: AnswerGroup[] = [
+    { question: opening, text: "", rows: 0, through: after },
+  ];
+  const saved: { memory: ChatSavedMemory; id: number }[] = [];
+  for (const row of rows) {
+    const { message } = row.shown;
+    if (message.role === "user" && row.shown.dropped === undefined) {
+      groups.push({ question: row, text: "", rows: 1, through: row.id });
+      continue;
+    }
+    const group = groups.at(-1);
+    if (group === undefined) {
+      continue;
+    }
+    group.through = row.id;
+    if (row.shown.dropped !== undefined) {
+      group.dropped = true;
+      continue;
+    }
+    group.rows += 1;
+    if (message.role === "assistant") {
+      group.text = textOf(message).trim() || group.text;
+      group.failed =
+        message.stopReason === "error" || message.stopReason === "aborted";
+    } else if (message.role === "toolResult") {
+      const memory = savedOf(message);
+      if (memory !== undefined) {
+        saved.push({ memory, id: row.id });
+      }
+    }
+  }
+  return { groups, saved };
+};
 
 /**
  * When a message was said, in whole ms: a response once it ended, as pi
@@ -376,11 +458,16 @@ export class ChatTranscript {
   /**
    * Visits the messages the chat shows after message `after` and before
    * message `before` (each left out), in `order`, until `visit` answers
-   * false: pi's entries read a page at a time, never all at once.
+   * false: pi's entries read a page at a time, never all at once. Where a
+   * stop dropped questions (`ShownMessage.dropped`) only with `dropped`.
    */
   async #each(
     order: "ascending" | "descending",
-    { after, before }: { after?: number; before?: number },
+    {
+      after,
+      before,
+      dropped,
+    }: { after?: number; before?: number; dropped?: true },
     visit: (each: Shown) => boolean,
     /** How many entries a read takes: fewer for a read of one or two. */
     page = pageEntries
@@ -396,10 +483,7 @@ export class ChatTranscript {
       // oxlint-disable-next-line no-await-in-loop -- a page after the other
       const entries = await log.shown(range, page);
       for (const messages of entries) {
-        const parts = messages.map((shown, part) => ({
-          id: messageIdOf(shown.entryId, part),
-          shown,
-        }));
+        const parts = shownIn(messages, dropped === true);
         for (const each of order === "ascending" ? parts : parts.toReversed()) {
           if (
             (after === undefined || each.id > after) &&
@@ -594,7 +678,10 @@ export class ChatTranscript {
    * the turn ended with that question given no words, or ended failed or
    * cut off (its last response's `stopReason`), whose words then count for
    * none: a question so ended stops it there, `through` its last message,
-   * so its line goes before what was said after it. The memories saved
+   * so its line goes before what was said after it. A question its
+   * ended turn's stop dropped questions after (`ShownMessage.dropped`)
+   * stops it there the same way, `dropped`: the line for those goes after
+   * its words, and before what was said after it. The memories saved
    * there too, each with its message, and the last question's key and
    * when it was kept.
    */
@@ -605,6 +692,7 @@ export class ChatTranscript {
   ): Promise<{
     answers: TranscriptAnswer[];
     unanswered: boolean;
+    dropped: boolean;
     saved: { memory: ChatSavedMemory; id: number }[];
     through: number;
     asking: { key: string | null; at: number } | null;
@@ -617,49 +705,32 @@ export class ChatTranscript {
       opening = each;
       return false;
     });
-    const rows = await this.between(after, upTo + 1);
-    const groups: {
-      question: Shown | undefined;
-      text: string;
-      rows: number;
-      through: number;
-      failed?: boolean;
-    }[] = [{ question: opening, text: "", rows: 0, through: after }];
-    const saved: { memory: ChatSavedMemory; id: number }[] = [];
-    for (const row of rows) {
-      const { message } = row.shown;
-      if (message.role === "user") {
-        groups.push({ question: row, text: "", rows: 1, through: row.id });
-        continue;
+    const rows: Shown[] = [];
+    await this.#each(
+      "ascending",
+      { after, before: upTo + 1, dropped: true },
+      (each) => {
+        rows.push(each);
+        return true;
       }
-      const group = groups.at(-1);
-      if (group === undefined) {
-        continue;
-      }
-      group.rows += 1;
-      group.through = row.id;
-      if (message.role === "assistant") {
-        group.text = textOf(message).trim() || group.text;
-        group.failed =
-          message.stopReason === "error" || message.stopReason === "aborted";
-      } else if (message.role === "toolResult") {
-        const memory = savedOf(message);
-        if (memory !== undefined) {
-          saved.push({ memory, id: row.id });
-        }
-      }
-    }
-    // The first question whose turn failed ends what goes now: its line
-    // comes before anything said after it.
-    const failed = groups.find(
-      (group, at) => group.failed === true && (at < groups.length - 1 || ended)
     );
-    if (failed !== undefined) {
-      failed.text = "";
-      groups.splice(groups.indexOf(failed) + 1);
+    const { groups, saved } = groupsOf(rows, opening, after);
+    // The first question whose turn failed, or whose turn's stop dropped
+    // what was queued into it, ends what goes now: its lines come before
+    // anything said after it.
+    const cut = groups.find(
+      (group, at) =>
+        (group.failed === true || group.dropped === true) &&
+        (at < groups.length - 1 || ended)
+    );
+    if (cut !== undefined) {
+      if (cut.failed === true) {
+        cut.text = "";
+      }
+      groups.splice(groups.indexOf(cut) + 1);
     }
-    const done = ended || failed !== undefined;
-    const through = failed?.through ?? stopsAt(groups, after, upTo, done);
+    const done = ended || cut !== undefined;
+    const through = cut?.through ?? stopsAt(groups, after, upTo, done);
     const last = groups.length - 1;
     const trailing = groups[last];
     const answered = groups.flatMap((group, at): TranscriptAnswer[] => {
@@ -686,6 +757,7 @@ export class ChatTranscript {
         trailing !== undefined &&
         trailing.rows > 0 &&
         trailing.text === "",
+      dropped: cut?.dropped === true,
       saved: saved.filter(({ id }) => id <= through),
       through,
       asking:

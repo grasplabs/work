@@ -451,12 +451,18 @@ describe("a question sent while the agent answers", slow, () => {
         ann.api.chats.takeHandedBack(chat.id),
         ann.api.chats.takeHandedBack(chat.id),
       ]);
+      const { messages } = await ann.api.chats.history(
+        chat.id,
+        Number.MAX_SAFE_INTEGER
+      );
       expect({
         stopped: stopped.length,
         taken: taken.toSorted((a, b) => a.length - b.length),
         // Taken: a reload finds nothing more.
         again: await ann.api.chats.takeHandedBack(chat.id),
+        // Where the stop dropped it shows nothing, as it goes nor reloaded.
         shown: tab.shown().map(({ role }) => role),
+        reloaded: messages.map(({ role }) => role),
         queued: tab.queued(),
         requests: provider.requests.length,
         record: { outcome: record?.outcome, queued: record?.queued },
@@ -465,6 +471,8 @@ describe("a question sent while the agent answers", slow, () => {
         taken: [[], ["Second?"]],
         again: [],
         shown: ["user", "assistant"],
+        // The question, its recall step, and the stopped answer.
+        reloaded: ["user", "assistant", "result", "assistant"],
         queued: [],
         requests: 1,
         record: { outcome: "cancelled", queued: 0 },
