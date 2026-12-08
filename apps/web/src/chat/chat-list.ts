@@ -7,7 +7,7 @@ import type {
 import { useSyncExternalStore } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, timeoutMs, unlessAborted } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { follow } from "./follow-chat.ts";
@@ -179,6 +179,8 @@ interface Watch {
   started: number;
   /** What core pushed since the page being read was asked for. */
   since?: ChatListUpdate[];
+  /** A try to follow it failed: tried again behind it, its first page not waited for. */
+  failed: boolean;
 }
 
 /** The tab's one watch of the list, while anyone shows it. */
@@ -197,28 +199,36 @@ const start = (core: CoreConnection): Watch => {
     list: notLoaded,
     listeners: new Set(),
     started: 0,
+    failed: false,
     stop: () => {
       // Replaced below, once following starts.
     },
   };
   started.stop = follow(
     core,
-    async (session, ended) =>
-      await session.chats.watchList(
-        Object.assign(
-          (update: ChatListUpdate) => {
-            if (update.kind === "first") {
-              started.started += 1;
-              delete started.since;
-            } else {
-              started.since?.push(update);
-            }
-            changed(started, applyListUpdate(started.list, update));
-          },
-          // Core let go of it: followed again (follow-chat.ts `follow`).
-          { [Symbol.dispose]: ended }
-        )
-      ),
+    async (session, ended) => {
+      try {
+        return await session.chats.watchList(
+          Object.assign(
+            (update: ChatListUpdate) => {
+              if (update.kind === "first") {
+                started.started += 1;
+                delete started.since;
+              } else {
+                started.since?.push(update);
+              }
+              changed(started, applyListUpdate(started.list, update));
+            },
+            // Core let go of it: followed again (follow-chat.ts `follow`).
+            { [Symbol.dispose]: ended }
+          )
+        );
+      } catch (error) {
+        started.failed = true;
+        changed(started, started.list);
+        throw error;
+      }
+    },
     // Only once the person's session ended: anything else is tried
     // again, as nothing reads the list otherwise.
     (failure) => {
@@ -278,32 +288,6 @@ const followedOn = (core: CoreConnection): Watch => {
   return watch;
 };
 
-/**
- * Follows the person's list on `core` and waits for its first page, or
- * for following to stop: before the frame first shows (frame/
- * frame-entered.ts), so its recent chats are there from its first paint.
- * Not longer than a read of core may take: past that, the list shows as
- * it comes.
- */
-export const chatListFollowed = async (core: CoreConnection): Promise<void> => {
-  const followed = followedOn(core);
-  const { promise, resolve } = Promise.withResolvers<true>();
-  const listener = (): void => {
-    if (followed.list.loaded || followed.list.failure !== undefined) {
-      resolve(true);
-    }
-  };
-  listener();
-  followed.listeners.add(listener);
-  try {
-    await unlessAborted(promise, deadline());
-  } catch {
-    // Core didn't send it in time: the sidebar shows it once it does.
-  } finally {
-    followed.listeners.delete(listener);
-  }
-};
-
 /** One subscribe function per connection, so React keeps its subscription. */
 const subscribers = new WeakMap<
   CoreConnection,
@@ -320,19 +304,53 @@ const subscriberFor = (
       followed.listeners.add(listener);
       return () => {
         followed.listeners.delete(listener);
-        // Stopped a moment later, so whoever shows the list next (the
-        // window after the sidebar, React subscribing again) keeps it.
+        // Stopped once nobody showed it for as long as a read of core may
+        // take, so whoever shows it next keeps it: the window after the
+        // sidebar, React subscribing again, and the frame whose loader
+        // waited for its first page (`chatListFollowed`), which shows once
+        // the page's own reads are in too.
         setTimeout(() => {
           if (followed.listeners.size === 0 && watch === followed) {
             followed.stop();
             watch = undefined;
           }
-        }, 0);
+        }, timeoutMs);
       };
     };
     subscribers.set(core, subscriber);
   }
   return subscriber;
+};
+
+/** Whether whoever waits for the list's first page waits no more. */
+const answered = (followed: Watch): boolean =>
+  followed.list.loaded ||
+  followed.list.failure !== undefined ||
+  followed.failed;
+
+/**
+ * Follows the person's list on `core` and waits for its first page, or
+ * for a try to follow it to fail: before the frame first shows (frame/
+ * frame-entered.ts), so its recent chats are there from its first paint.
+ * At once while it is followed; not longer than a read of core may take:
+ * past that, or once a try failed, the list shows as it comes.
+ */
+export const chatListFollowed = async (core: CoreConnection): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<true>();
+  const unsubscribe = subscriberFor(core)(() => {
+    if (watch?.core === core && answered(watch)) {
+      resolve(true);
+    }
+  });
+  try {
+    if (!answered(followedOn(core))) {
+      await unlessAborted(promise, deadline());
+    }
+  } catch {
+    // Core didn't send it in time: the sidebar shows it once it does.
+  } finally {
+    unsubscribe();
+  }
 };
 
 /** The person's chats, as core pushes them. */

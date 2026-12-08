@@ -1,5 +1,5 @@
 import type { Organization } from "@grasp-os/shared/organization";
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -16,11 +16,8 @@ import type { CoreConnection } from "../core-connection.ts";
 const shownAs = (name: string): string | undefined =>
   name.trim() === "" ? undefined : name;
 
-/** The last rename this page saved, and how many it saved. */
-let renamed: { name: string | undefined; count: number } = {
-  name: undefined,
-  count: 0,
-};
+/** The last rename this page saved, if it saved one. */
+let renamed: { name: string | undefined } | undefined;
 
 const listeners = new Set<() => void>();
 
@@ -29,7 +26,7 @@ const listeners = new Set<() => void>();
  * Workspace settings call it once core saved a new name.
  */
 export const organizationRenamed = (name: string): void => {
-  renamed = { name: shownAs(name), count: renamed.count + 1 };
+  renamed = { name: shownAs(name) };
   for (const listener of listeners) {
     listener();
   }
@@ -62,14 +59,11 @@ export const organizationNameOf = async (
 };
 
 /**
- * The organization's name as words: as `read` before the frame showed
- * ({@link organizationNameOf}), or as renamed on this page since; "Grasp"
+ * The organization's name as words: as renamed on this page, or else as
+ * `read` before the frame showed ({@link organizationNameOf}); "Grasp"
  * when it has none.
  */
 export const useOrganizationName = (read: string | undefined): string => {
-  // A rename saved since it mounted is newer than what was read before.
-  // oxlint-disable-next-line react/hook-use-state -- the count as it mounted, never set
-  const [mountedAt] = useState(() => renamed.count);
   const now = useSyncExternalStore(subscribe, () => renamed);
-  return (now.count > mountedAt ? now.name : read) ?? "Grasp";
+  return (now === undefined ? read : now.name) ?? "Grasp";
 };

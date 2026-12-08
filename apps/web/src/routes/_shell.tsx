@@ -1,18 +1,13 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { useState } from "react";
 
 import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
-import {
-  GlobalChatProvider,
-  readModels,
-  useGlobalChat,
-} from "../chat/global-chat.tsx";
+import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
-import { readFrameEntered } from "../frame/frame-entered.ts";
+import { frameEntered } from "../frame/frame-entered.ts";
 import type { FrameEntered } from "../frame/frame-entered.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
@@ -47,22 +42,14 @@ const ShellFrame = ({ entered }: { entered: FrameEntered }) => {
 
 const Shell = () => {
   const { identity } = Route.useRouteContext();
-  const { entered } = Route.useLoaderData();
-  // As the shell was entered: a later load of its own (an `invalidate`)
-  // reads none of it, each part keeping itself current.
-  // oxlint-disable-next-line react/hook-use-state -- what it mounted with, never set
-  const [first] = useState(entered);
-  // Always there as it mounts: the shell shows once it was entered.
-  if (first === undefined) {
-    return null;
-  }
+  const entered = Route.useLoaderData();
   return (
     // The chats window, ⌘K away on every page (chat/chat-switcher.tsx).
     // Keyed by who is signed in: someone else signing in on the browser
     // finds nothing of theirs open.
     <ChatSwitcherProvider key={identity.userId}>
-      <GlobalChatProvider models={first.models}>
-        <ShellFrame entered={first.frame} />
+      <GlobalChatProvider models={{ value: entered.models, at: entered.at }}>
+        <ShellFrame entered={entered} />
       </GlobalChatProvider>
     </ChatSwitcherProvider>
   );
@@ -119,24 +106,11 @@ export const Route = createFileRoute("/_shell")({
     }
     return { identity };
   },
-  // What the frame shows of core's from its first paint (the sidebar's
-  // chats, the organization's name, the AI providers' banner, and the
-  // chat's models, whose lack the box says over the page): read with the
-  // page, beside its own loader, one round trip each, and waited for, so
-  // they come with the page in the one fade from the empty frame and none
-  // pops in after it (frame/frame-entered.ts). Only as the shell is
-  // entered: moving within it, preloading and `invalidate` (which runs
-  // this loader again whatever `shouldReload` says) read nothing, as each
-  // part keeps itself current.
-  loader: async ({ cause, context: { core, identity } }) => {
-    if (cause !== "enter") {
-      return { entered: undefined };
-    }
-    const [frame, models] = await Promise.all([
-      readFrameEntered(core, identity),
-      readModels(core),
-    ]);
-    return { entered: { frame, models } };
-  },
+  // What the frame shows of core's from its first paint, read with the
+  // page, beside its own loader, and waited for, so it comes with the page
+  // in the one fade from the empty frame and none pops in after it: read
+  // once, then the same on every load (frame/frame-entered.ts).
+  loader: async ({ context: { core, identity } }) =>
+    await frameEntered(core, identity),
   component: Shell,
 });

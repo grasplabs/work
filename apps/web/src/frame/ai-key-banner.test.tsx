@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -155,7 +155,7 @@ const bannerFor = async (
   const host = document.createElement("div");
   document.body.append(host);
   // As core read it before the frame showed.
-  const entered = await read(listing);
+  const entered = { providers: await read(listing), at: Date.now() };
   // In a router, as the shell has it: the banner's links are the app's.
   const rootRoute = createRootRoute({
     component: () => (
@@ -262,7 +262,7 @@ describe("the AI key banner", () => {
     expect(replaced).toStrictEqual({ said: "", links: [] });
   });
 
-  it("shows what was read before the frame showed from its first render, reading nothing of its own at once", async () => {
+  it("shows what was read before the frame showed from its first render, reading nothing of its own at once, as React runs its effects twice in development too", async () => {
     let reads = 0;
     const host = document.createElement("div");
     document.body.append(host);
@@ -272,7 +272,10 @@ describe("the AI key banner", () => {
       routeTree: createRootRoute({
         component: () => (
           <AiKeyBanner
-            entered={{ state: "ready", data: listingWith(refused) }}
+            entered={{
+              providers: { state: "ready", data: listingWith(refused) },
+              at: Date.now(),
+            }}
             identity={personWith("admin")}
             providers={async () => {
               reads += 1;
@@ -288,9 +291,11 @@ describe("the AI key banner", () => {
     act(() => {
       root = createRoot(host);
       root.render(
-        <I18nProvider i18n={i18n}>
-          <RouterProvider router={router} />
-        </I18nProvider>
+        <StrictMode>
+          <I18nProvider i18n={i18n}>
+            <RouterProvider router={router} />
+          </I18nProvider>
+        </StrictMode>
       );
     });
 
@@ -313,8 +318,8 @@ describe("the AI key banner", () => {
       routeTree: createRootRoute({
         component: () => (
           <AiKeyBanner
-            // Read by none before: it reads at once itself.
-            entered={undefined}
+            // Read a minute before: it reads at once itself.
+            entered={{ providers: undefined, at: Date.now() - minute }}
             identity={personWith("admin")}
             providers={async () => {
               reads += 1;

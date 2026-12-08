@@ -17,7 +17,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { CoreTimeoutError } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
-import { readFrameEntered } from "../frame/frame-entered.ts";
+import { frameEntered } from "../frame/frame-entered.ts";
 import type { FrameEntered } from "../frame/frame-entered.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { NotFound } from "../frame/page-states.tsx";
@@ -135,7 +135,7 @@ const loadDecision = async (
   // Beside the decision, what the frame shows from its first paint.
   const [found, entered] = await Promise.all([
     readDecision(core, decision),
-    readFrameEntered(core, identity),
+    frameEntered(core, identity),
   ]);
   return found.state === "offline" ? found : { ...found, identity, entered };
 };

@@ -115,10 +115,10 @@
  * the window fades from the empty frame index.html drew, which stands as
  * the app's does, so what fades in is what that frame had not drawn: the
  * sidebar's rows, its chats, the person and the page, all in the one fade,
- * as the shell waits for what it reads on entry (routes/_shell.tsx). From
- * page to page the sidebar's levels keep
- * their own motion (the row that marks the page, an area's level coming
- * in) and take no part: shown live, never faded.
+ * as the shell waits for what it reads on entry (frame/frame-entered.ts).
+ * From page to page the sidebar's levels keep their own motion (the row
+ * that marks the page, an area's level coming in) and take no part: shown
+ * live, never faded. Under reduced motion nothing fades.
  */
 [data-slot="sidebar-levels"] {
   view-transition-name: sidebar-levels;
@@ -144,4 +144,11 @@
 ::view-transition-new(*) {
   animation-duration: var(--damsko-duration-swap);
   animation-timing-function: var(--damsko-ease-drawer);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
 }

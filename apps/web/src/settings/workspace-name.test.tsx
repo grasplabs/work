@@ -202,14 +202,16 @@ describe("Settings › Workspace › Name", () => {
   it("keeps the old name in the sidebar when core refuses the rename, and says why in the dialog", async () => {
     const { organization } = fakeOrganization("Noordkade Finance", true);
     await shown(organization);
+    // The name it shows: as read, or as renamed earlier on this page.
+    const before = sidebar();
 
     await rename("Somebody else");
 
     expect({
-      sidebar: sidebar(),
+      kept: sidebar() === before,
       said: document.body.textContent.includes(
         "You don't have permission to do this."
       ),
-    }).toStrictEqual({ sidebar: "Noordkade Finance", said: true });
+    }).toStrictEqual({ kept: true, said: true });
   });
 });

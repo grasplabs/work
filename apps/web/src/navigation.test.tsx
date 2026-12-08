@@ -265,7 +265,7 @@ const shown = async ({
         readAheadFor(router, identity);
       },
     },
-    ...navigation,
+    ...navigation(),
   });
   keepNoFailedPreload(router);
   // The pages' code first, as the app asks for it at once (app-routes.tsx):
@@ -516,17 +516,22 @@ describe("going from page to page", () => {
 });
 
 /**
- * The browser's view transitions, as a browser that has them and their
- * types starts them: each one's types noted, its change made at once.
- * Reduced motion is on while `reduced()` says so.
+ * The browser's view transitions, as a browser that has them starts them:
+ * each one's types noted (none, started without), its change made at
+ * once. Reduced motion is on while `reduced()` says so. `types` false: a
+ * browser that has view transitions but not their types (Safari 18.0).
  */
 const browserTransitions = (
-  reduced: () => boolean
+  reduced: () => boolean,
+  types = true
 ): (readonly string[] | undefined)[] => {
   const started: (readonly string[] | undefined)[] = [];
+  // The router asks `window.CSS`, a new one on each read in happy-dom:
+  // the one this file sees, every time.
+  vi.spyOn(window, "CSS", "get").mockReturnValue(CSS);
   vi.spyOn(CSS, "supports").mockImplementation(
     (condition: string) =>
-      condition === "selector(:active-view-transition-type(a))"
+      types && condition === "selector(:active-view-transition-type(a))"
   );
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
@@ -539,9 +544,14 @@ const browserTransitions = (
   Reflect.set(
     document,
     "startViewTransition",
-    (options: { update: () => Promise<void>; types?: string[] }) => {
-      started.push(options.types);
-      const done = options.update();
+    (
+      options:
+        | { update: () => Promise<void>; types?: string[] }
+        | (() => Promise<void>)
+    ) => {
+      const update = typeof options === "function" ? options : options.update;
+      started.push(typeof options === "function" ? undefined : options.types);
+      const done = update();
       return { updateCallbackDone: done, ready: done, finished: done };
     }
   );
@@ -568,7 +578,7 @@ const twoPages = async () => {
       }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
-    ...navigation,
+    ...navigation(),
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -617,5 +627,22 @@ describe("a page arriving", () => {
     await settled();
     expect(document.body.textContent).toBe("Apps");
     expect(started).toHaveLength(3);
+  });
+
+  it("starts none in a browser that has view transitions but not their types, where none could leave out a change of search or reduced motion", async () => {
+    const started = browserTransitions(() => true, false);
+    const router = await twoPages();
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/apps", search: { tab: "shared" } });
+    });
+    await settled();
+
+    expect({ shown: document.body.textContent, started }).toStrictEqual({
+      shown: "Apps",
+      started: [],
+    });
   });
 });

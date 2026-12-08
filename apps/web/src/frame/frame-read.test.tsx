@@ -7,7 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -40,12 +40,21 @@ const settled = async (): Promise<void> => {
 /**
  * The frame at `/a`, with pages `/a` and `/b`, showing what it read: each
  * read answers its number, at once or, `held`, once let through; or first
- * what was read as the shell was entered (`entered`).
+ * what was read as the shell was entered (`entered`), `ago` ms before.
+ * `strict`: in React's development checks (`StrictMode`), which run each
+ * effect twice.
  */
 const opened = async ({
   held = false,
   entered,
-}: { held?: boolean; entered?: number } = {}) => {
+  ago = 0,
+  strict = false,
+}: {
+  held?: boolean;
+  entered?: number;
+  ago?: number;
+  strict?: boolean;
+} = {}) => {
   let reads = 0;
   const holding: (() => void)[] = [];
   const read = async (): Promise<number> => {
@@ -60,8 +69,12 @@ const opened = async ({
     }
     return mine;
   };
+  const readAt = Date.now() - ago;
   const Frame = () => {
-    const { value, readAgain } = useFrameRead(read, entered);
+    const { value, readAgain } = useFrameRead(
+      read,
+      entered === undefined ? undefined : { value: entered, at: readAt }
+    );
     return (
       <>
         <output>{value}</output>
@@ -96,7 +109,8 @@ const opened = async ({
   document.body.append(host);
   await act(async () => {
     root = createRoot(host);
-    root.render(<RouterProvider router={router} />);
+    const app = <RouterProvider router={router} />;
+    root.render(strict ? <StrictMode>{app}</StrictMode> : app);
     await router.load();
   });
   return {
@@ -150,8 +164,8 @@ describe("what the frame reads beside every page", () => {
     });
   });
 
-  it("shows what was read as the shell was entered from the start, reading it again only after a change on a page", async () => {
-    const frame = await opened({ entered: 7 });
+  it("shows what was read as the shell was entered from the start, reading it again only after a change on a page, though React runs its effects twice in development", async () => {
+    const frame = await opened({ entered: 7, strict: true });
     await settled();
     const entered = { reads: frame.reads(), shown: frame.shown() };
 
@@ -166,6 +180,16 @@ describe("what the frame reads beside every page", () => {
     }).toStrictEqual({
       entered: { reads: 0, shown: "7" },
       changed: { reads: 1, shown: "1" },
+    });
+  });
+
+  it("reads at once what was read as the shell was entered once that is old, as a frame mounted again later has it", async () => {
+    const frame = await opened({ entered: 7, ago: frameReadMs });
+    await settled();
+
+    expect({ reads: frame.reads(), shown: frame.shown() }).toStrictEqual({
+      reads: 1,
+      shown: "1",
     });
   });
 

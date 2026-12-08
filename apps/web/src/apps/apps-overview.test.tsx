@@ -161,7 +161,7 @@ const shown = async (
     context: { core },
     // The app's own: a touched card's App is read (navigation.ts), once
     // the shell knows a member is signed in.
-    ...navigation,
+    ...navigation(),
   });
   readAheadFor(router, { staff: false });
   const host = document.createElement("div");

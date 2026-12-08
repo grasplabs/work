@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
+import type { ReadBefore } from "../frame/frame-read.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
@@ -89,7 +90,7 @@ const useMatches = (query: string): boolean =>
 
 /**
  * The models a question may name, as core lists them, with their efforts:
- * read as the shell is entered (routes/_shell.tsx), so the box shows from
+ * read as the frame is entered (frame/frame-entered.ts), so the box shows from
  * the frame's first paint whether anything can be asked, and again with
  * the frame's reads.
  */
@@ -183,7 +184,9 @@ const useQuestionSubject = (
   return { about, name: about === undefined ? undefined : name };
 };
 
-const useGlobalChatValue = (entered: Loaded<OfferedModels> | undefined) => {
+const useGlobalChatValue = (
+  entered: ReadBefore<Loaded<OfferedModels>> | undefined
+) => {
   const phone = useMatches(phoneQuery);
   const presence = usePresenceHere(phone);
   const available = presence.placements.length > 0;
@@ -413,7 +416,7 @@ export const GlobalChatProvider = ({
    * The models a question may name, as read as the shell was entered
    * (`readModels`): whether anything can be asked, from the first paint.
    */
-  models?: Loaded<OfferedModels>;
+  models?: ReadBefore<Loaded<OfferedModels>>;
   children: ReactNode;
 }) => {
   const chat = useGlobalChatValue(models);

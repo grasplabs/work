@@ -20,35 +20,40 @@ export const frameChanged = (): void => {
   }
 };
 
+/** What was read before a part of the frame mounted, and when (frame/frame-entered.ts). */
+export interface ReadBefore<T> {
+  value: T;
+  at: number;
+}
+
 /**
  * What the frame reads for itself beside every page (the sidebar's counts,
- * the chat dock's models): read once it is shown, unless it was read as
- * the shell was entered (`first`: routes/_shell.tsx, so it shows from the
- * frame's first paint); again after a change on
- * a page (the router reads that page again, its address unchanged), or
- * when a page's own read changed it ({@link frameChanged}); and on
- * the way to another page once what was read is older than
+ * the chat dock's models): read once it is shown, unless what was read as
+ * the shell was entered (`entered`: routes/_shell.tsx) is still younger
+ * than {@link frameReadMs}, so it shows from the frame's first paint; again
+ * after a change on a page (the router reads that page again, its address
+ * unchanged), or when a page's own read changed it ({@link frameChanged});
+ * and on the way to another page once what was read is older than
  * {@link frameReadMs}, for what others changed meanwhile. Not on every
- * click: a page of its own reads what it shows. `readAgain` forgets what was read and reads it now, as after core was
- * out of reach. Only the latest read's answer is kept, and none once the
- * frame is gone. `read` must be the same function on every render (one
- * outside the component).
+ * click: a page of its own reads what it shows. `readAgain` forgets what
+ * was read and reads it now, as after core was out of reach. Only the
+ * latest read's answer is kept, and none once the frame is gone. `read`
+ * must be the same function on every render (one outside the component).
  */
 export const useFrameRead = <T>(
   read: (core: CoreConnection, signal: AbortSignal) => Promise<T>,
-  first?: T
+  entered?: ReadBefore<T>
 ): { value: T | undefined; readAgain: () => void } => {
   const router = useRouter();
   const core = useCore();
-  const [value, setValue] = useState<T | undefined>(first);
-  // Only what it had as it mounted counts: read afresh once that is gone.
-  const entered = useRef(first !== undefined);
+  const [value, setValue] = useState<T | undefined>(entered?.value);
+  const enteredAt = entered?.at;
   // The read the effect guards, for `readAgain`; none once the frame is gone.
   const again = useRef<(() => void) | null>(null);
   useEffect(() => {
     const left = new AbortController();
     let latest = 0;
-    let readAt = 0;
+    let readAt = enteredAt ?? Number.NEGATIVE_INFINITY;
     const readNow = async (): Promise<void> => {
       latest += 1;
       const mine = latest;
@@ -58,10 +63,7 @@ export const useFrameRead = <T>(
         setValue(answer);
       }
     };
-    if (entered.current) {
-      entered.current = false;
-      readAt = Date.now();
-    } else {
+    if (Date.now() - readAt >= frameReadMs) {
       void readNow();
     }
     again.current = () => {
@@ -90,7 +92,7 @@ export const useFrameRead = <T>(
       readers.delete(told);
       again.current = null;
     };
-  }, [router, core, read]);
+  }, [router, core, read, enteredAt]);
   return {
     value,
     readAgain: () => {

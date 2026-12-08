@@ -242,7 +242,7 @@ export const AppFrame = ({
     <AppShellCard
       banner={
         <AiKeyBanner
-          entered={entered.providers}
+          entered={entered}
           identity={identity}
           providers={providersOf(core)}
         />

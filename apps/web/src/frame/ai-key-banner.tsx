@@ -23,6 +23,7 @@ import { formatSince } from "../format.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useTabShown } from "../use-tab-shown.ts";
+import type { FrameEntered } from "./frame-entered.ts";
 
 // What the organization's admins see over every page while one of its
 // AI providers fails its calls, worded by what was seen, by HTTP class
@@ -164,20 +165,21 @@ export const AiKeyBanner = ({
   /** The organization's providers as core lists them (`aiProviders.list`). */
   providers: () => Promise<Loaded<AiProvidersListing>>;
   /**
-   * Its first read, before the frame showed (frame/frame-entered.ts), so
-   * it is there from the frame's first paint and never pushes the page
-   * down after it; none for whoever doesn't see it. Only what it had as it
-   * mounted counts: after that it reads again itself, every minute while
-   * the tab is shown, and as it is shown again.
+   * What was read as the frame was entered (frame/frame-entered.ts), and
+   * when, so it is there from the frame's first paint and never pushes
+   * the page down after it: read again once it is a minute old, every
+   * minute while the tab is shown, and at once as the tab is shown again.
    */
-  entered: Loaded<AiProvidersListing> | undefined;
+  entered: Pick<FrameEntered, "providers" | "at">;
 }) => {
   const [failing, setFailing] = useState<FailingProvider[]>(() =>
-    entered?.state === "ready" ? failingProviders(entered.data) : []
+    entered.providers?.state === "ready"
+      ? failingProviders(entered.providers.data)
+      : []
   );
   const shown = isAdmin(identity.role);
-  // As it was mounted: read before, so not read again at once.
-  const first = useRef(entered !== undefined);
+  // When what it shows was read; none once the tab was hidden.
+  const readAt = useRef<number | undefined>(entered.at);
   // A hidden tab asks nothing on a timer, as the connection makes no
   // reconnect for it: it reads again at once as it is shown.
   const tabShown = useTabShown();
@@ -187,21 +189,24 @@ export const AiKeyBanner = ({
     }
     if (!tabShown) {
       // Read afresh as it is shown, not what was read before it was hidden.
-      first.current = false;
+      readAt.current = undefined;
       return noTimer;
     }
     let live = true;
     const read = async () => {
+      readAt.current = Date.now();
       const loaded = await providers();
       // Not read just now: the banner stays as it was until the next read.
       if (live && loaded.state === "ready") {
         setFailing(failingProviders(loaded.data));
       }
     };
-    if (!first.current) {
+    if (
+      readAt.current === undefined ||
+      Date.now() - readAt.current >= refreshMs
+    ) {
       void read();
     }
-    first.current = false;
     const timer = setInterval(() => {
       void read();
     }, refreshMs);

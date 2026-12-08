@@ -26,7 +26,7 @@ import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
 import { AppSidebar } from "./app-sidebar.tsx";
-import { readFrameEntered } from "./frame-entered.ts";
+import { frameEntered } from "./frame-entered.ts";
 
 // The sidebar's rows mark the page being opened, from the click on
 // (current-page.ts), as the router's own links tell a screen reader: a
@@ -211,7 +211,7 @@ const sidebarOn = async (start: string) => {
   };
   const core = coreListing();
   // As the shell reads it as it is entered.
-  const entered = await readFrameEntered(core, identity);
+  const entered = await frameEntered(core, identity);
   const workspace = testWorkspace();
   const top = createRootRoute({
     component: () => (
@@ -629,7 +629,7 @@ describe("the sidebar as the frame is entered", () => {
 
   it("shows the person's recent chats and their organization's name from its first render, read before it showed", async () => {
     const core = coreListing();
-    const entered = await readFrameEntered(core, identity);
+    const entered = await frameEntered(core, identity);
     const router = createRouter({
       routeTree: createRootRoute({
         component: () => (

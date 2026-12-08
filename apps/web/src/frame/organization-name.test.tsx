@@ -15,7 +15,8 @@ import {
 // The organization's name in the sidebar, read from core before the frame
 // showed against core's answer, faked: the organization's name from the
 // first render; "Grasp" when it has none or core can't say; a rename saved
-// on the page since in its place.
+// on the page in its place, in a frame mounted again with what was read
+// before too.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -30,12 +31,13 @@ const organizationNamed = (name: string): Organization => ({
 
 /**
  * The name shown on the first render after core answered `organization`'s
- * read, then after `then` (a rename on the page, say) ran.
+ * read, after `then` (a rename on the page, say) ran, and in a frame
+ * mounted again with the same read (as after a change of language).
  */
 const textWith = async (
   organization: () => Promise<Organization>,
   then?: () => void
-): Promise<{ first: string; after: string }> => {
+): Promise<{ first: string; after: string; again: string }> => {
   const read = await organizationNameOf(
     tabOn({ organization: { get: organization } })
   );
@@ -56,16 +58,18 @@ const textWith = async (
   }
   const after = text();
   act(() => {
+    root.render(<Name key="again" />);
+  });
+  const again = text();
+  act(() => {
     root.unmount();
   });
   host.remove();
-  return { first, after };
+  return { first, after, again };
 };
 
 describe("the organization's name in the sidebar", () => {
-  it("names the organization from the first render, its new name once renamed, not a rename from before it was read, and Grasp alone when it has none or core can't say", async () => {
-    // Renamed on an earlier visit: what was read since is newer.
-    organizationRenamed("Noordkade Group");
+  it("names the organization from the first render, and Grasp alone when it has none or core can't say", async () => {
     expect({
       named: await textWith(
         async () =>
@@ -78,18 +82,30 @@ describe("the organization's name in the sidebar", () => {
         await Promise.resolve();
         throw new Error("Core couldn't say just now.");
       }),
-      renamed: await textWith(
+    }).toStrictEqual({
+      named: {
+        first: "Noordkade Finance",
+        after: "Noordkade Finance",
+        again: "Noordkade Finance",
+      },
+      unnamed: { first: "Grasp", after: "Grasp", again: "Grasp" },
+      unanswered: { first: "Grasp", after: "Grasp", again: "Grasp" },
+    });
+  });
+
+  it("names it as renamed on the page from then on, also in a frame mounted again with what was read before", async () => {
+    await expect(
+      textWith(
         async () =>
           await Promise.resolve(organizationNamed("Noordkade Finance")),
         () => {
           organizationRenamed("Noordkade Holding");
         }
-      ),
-    }).toStrictEqual({
-      named: { first: "Noordkade Finance", after: "Noordkade Finance" },
-      unnamed: { first: "Grasp", after: "Grasp" },
-      unanswered: { first: "Grasp", after: "Grasp" },
-      renamed: { first: "Noordkade Finance", after: "Noordkade Holding" },
+      )
+    ).resolves.toStrictEqual({
+      first: "Noordkade Finance",
+      after: "Noordkade Holding",
+      again: "Noordkade Holding",
     });
   });
 });

@@ -34,7 +34,8 @@ import { hasNotLoaded } from "./load-from-core.tsx";
 //   the frame had not drawn (the sidebar's rows, the page) fades in on
 //   it. A change of search or hash alone is no change of page and starts
 //   none; under reduced motion none starts at all. A browser without view
-//   transitions just shows the page.
+//   transitions, or without their types (Safari before 18.2), just shows
+//   the page: the router starts one there whatever `types` says.
 const pageTransition: Exclude<
   NavigateOptions<AnyRouter>["viewTransition"],
   boolean | undefined
@@ -50,12 +51,16 @@ const pageTransition: Exclude<
   },
 };
 
-export const navigation = {
-  defaultPreload: false,
-  defaultPendingMs: 250,
-  defaultPendingMinMs: 150,
-  defaultViewTransition: pageTransition,
-} as const;
+/** The router's options for going from page to page, in this browser. */
+export const navigation = () =>
+  ({
+    defaultPreload: false,
+    defaultPendingMs: 250,
+    defaultPendingMinMs: 150,
+    ...(CSS.supports("selector(:active-view-transition-type(a))")
+      ? { defaultViewTransition: pageTransition }
+      : {}),
+  }) as const;
 
 /**
  * Links read ahead for `identity`, once the shell knows who is signed in
