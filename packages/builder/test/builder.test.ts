@@ -524,11 +524,12 @@ const aliased = (data: string) =>
 /** From a package's folder in the layout (store.ts) up to the builder's `workDir`. */
 const upToWorkDir = "./../../../../../";
 
-/** An App of package `subject`, of `index` and its package.json's `own` fields, depending on package `b` of package.json fields `b`. */
+/** An App of package `subject`, of `index` and its package.json's `own` fields, depending on package `b` of package.json fields `b` and files `bFiles` besides. */
 const withB = (
   index: string,
   b: Record<string, unknown>,
-  own: Record<string, unknown> = {}
+  own: Record<string, unknown> = {},
+  bFiles: Record<string, string> = {}
 ): FixtureApp => ({
   name: "mapped",
   packages: [
@@ -553,6 +554,7 @@ const withB = (
       files: {
         "package.json": JSON.stringify({ name: "b", version: "1.0.0", ...b }),
         "index.js": "export const value = 3;",
+        ...bFiles,
       },
     },
   ],
@@ -561,10 +563,44 @@ const withB = (
   code: "",
 });
 
-/** Why package `subject` is refused `source`, which a package.json maps out of its package: told from the package.json alone. */
-const leavesBy = (source: string): string[] => [
-  `subject@1.0.0 imports ${source}, which is outside its package and the packages it depends on.`,
-];
+/** The whole build refused for good, as package `who` points to files outside itself: told as it is unpacked, from its package.json files alone. */
+const pointsOutside = (who: string) => ({
+  status: 422,
+  body: {
+    refusal: `${who}@1.0.0 points to files outside itself, so it can't be used.`,
+    final: true,
+  },
+});
+
+/**
+ * What a builder whose work folder holds `there.js` answers for `appOf`
+ * of `there.js` and of `nowhere.js`, a file outside the packages that is
+ * there and one that isn't: its status and body for each.
+ */
+const answersFor = async (appOf: (file: string) => FixtureApp) => {
+  const workDir = mkdtempSync(path.join(work, "builds-"));
+  writeFileSync(path.join(workDir, "there.js"), "export const value = 1;");
+  /** What the builder answers for `app`: its status, and what it refused. */
+  const answerOf = async (app: FixtureApp) => {
+    const response = await ask(builder({}, workDir), "/build", {
+      lock: await lockOf(app),
+      target: "browser",
+      imports: app.imports,
+    });
+    if (response.status !== 200) {
+      const body: unknown = await response.json();
+      return { status: response.status, body };
+    }
+    const { manifest: answered } = await readBuild(response);
+    return { status: 200, body: answered.refused };
+  };
+  const answers: unknown[] = [];
+  for (const file of ["there.js", "nowhere.js"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+    answers.push(await answerOf(appOf(file)));
+  }
+  return answers;
+};
 
 /** `app` asked of a builder held to `limits`: its status, what it says (a build's manifest), and how its record is found. */
 const askedOf = async (
@@ -1302,9 +1338,7 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses an import a package.json maps out of its package in the same words whether the file it maps to is there or not: never saying what the machine holds", async () => {
-      const workDir = mkdtempSync(path.join(work, "builds-"));
-      writeFileSync(path.join(workDir, "there.js"), "export const value = 1;");
+    it("refuses a package whose package.json maps an import out of it in the same words whether the file it maps to is there or not: never saying what the machine holds", async () => {
       const maps: Record<string, (file: string) => FixtureApp> = {
         "its own import map": (file) =>
           withB(
@@ -1334,59 +1368,174 @@ describe("the package builder", () => {
           }),
       };
 
-      const refused: Record<string, unknown> = {};
+      const answered: Record<string, unknown> = {};
       for (const [map, appOf] of Object.entries(maps)) {
         // oxlint-disable-next-line no-await-in-loop -- one package served at a time
-        const there = await built(appOf("there.js"), builder({}, workDir));
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        const nowhere = await built(appOf("nowhere.js"), builder({}, workDir));
-        refused[map] = [there.refused.subject, nowhere.refused.subject];
+        answered[map] = await answersFor(appOf);
       }
 
-      // A package whose own package.json maps out of it is refused as the
-      // App imports it, before anything of it resolves.
-      const appImports = [
-        "The App imports subject, which is outside its package and the packages it depends on.",
-      ];
-      expect(refused).toStrictEqual({
-        "its own import map": [appImports, appImports],
-        "its browser field, for a file of its own": [appImports, appImports],
-        "its browser field, for a name": [appImports, appImports],
-        "a dependency's exports": [leavesBy("b/value"), leavesBy("b/value")],
-        "a dependency's browser field": [leavesBy("b"), leavesBy("b")],
+      const subject = pointsOutside("subject");
+      const b = pointsOutside("b");
+      expect(answered).toStrictEqual({
+        "its own import map": [subject, subject],
+        "its browser field, for a file of its own": [subject, subject],
+        "its browser field, for a name": [subject, subject],
+        "a dependency's exports": [b, b],
+        "a dependency's browser field": [b, b],
       });
     });
 
     it.each([
-      ["main", `${upToWorkDir}there.js`, `${upToWorkDir}nowhere.js`],
-      ["module", `${upToWorkDir}there.js`, `${upToWorkDir}nowhere.js`],
-      ["browser", `${upToWorkDir}there.js`, `${upToWorkDir}nowhere.js`],
-      [
-        "exports",
-        { ".": `${upToWorkDir}there.js` },
-        { ".": `${upToWorkDir}nowhere.js` },
-      ],
+      ["main", (file: string) => `${upToWorkDir}${file}`],
+      ["module", (file: string) => `${upToWorkDir}${file}`],
+      ["browser", (file: string) => `${upToWorkDir}${file}`],
+      ["exports", (file: string) => ({ ".": `${upToWorkDir}${file}` })],
     ])(
       "refuses a dependency whose package.json %s leads out of its package, in the same words whether the file there exists or not: never building it from a fallback",
-      async (key, there, nowhere) => {
-        const workDir = mkdtempSync(path.join(work, "builds-"));
-        writeFileSync(
-          path.join(workDir, "there.js"),
-          "export const value = 1;"
+      async (key, target) => {
+        const answered = await answersFor((file) =>
+          withB('export { value } from "b";', { [key]: target(file) })
         );
-        const refused = [];
-        for (const target of [there, nowhere]) {
-          // oxlint-disable-next-line no-await-in-loop -- one package served at a time
-          const answer = await built(
-            withB('export { value } from "b";', { [key]: target }),
-            builder({}, workDir)
-          );
-          refused.push(answer.refused.subject);
-        }
 
-        expect(refused).toStrictEqual([leavesBy("b"), leavesBy("b")]);
+        expect(answered).toStrictEqual([
+          pointsOutside("b"),
+          pointsOutside("b"),
+        ]);
       }
     );
+
+    it("refuses a dependency whose package.json in a folder of its own leads out of it, whether the file there exists or not", async () => {
+      const answered = await answersFor((file) =>
+        withB(
+          'export { value } from "b/sub";',
+          {},
+          {},
+          {
+            // What a resolver falls back to where the file named isn't there.
+            "sub/index.js": "export const value = 5;",
+            "sub/package.json": JSON.stringify({
+              main: `../${upToWorkDir}${file}`,
+              exports: { ".": `./../${upToWorkDir}${file}` },
+            }),
+          }
+        )
+      );
+
+      expect(answered).toStrictEqual([pointsOutside("b"), pointsOutside("b")]);
+    });
+
+    it("builds a dependency whose package.json in a folder of its own points to a file elsewhere in the package", async () => {
+      const answer = await built(
+        withB(
+          'export { value } from "b/sub";',
+          {},
+          {},
+          {
+            "sub/package.json": JSON.stringify({ main: "../dist/x.js" }),
+            "dist/x.js": "export const value = 4;",
+          }
+        )
+      );
+
+      expect({
+        refused: answer.refused,
+        exports: answer.manifest.entries.subject?.exports,
+      }).toStrictEqual({ refused: {}, exports: ["value"] });
+    });
+
+    it("refuses an import map entry that names a dependency whose main leads out of it, whether the file there exists or not", async () => {
+      const answered = await answersFor((file) =>
+        withB(
+          'export { value } from "#dep";',
+          { main: `${upToWorkDir}${file}` },
+          { imports: { "#dep": "b" } }
+        )
+      );
+
+      expect(answered).toStrictEqual([pointsOutside("b"), pointsOutside("b")]);
+    });
+
+    it.each([
+      [
+        "an import map's name through ..",
+        (file: string) => ({
+          imports: { "#value": `b/../${upToWorkDir}${file}` },
+        }),
+      ],
+      [
+        "an import map's file: URL",
+        (file: string) => ({
+          imports: { "#value": `file:${upToWorkDir}${file}` },
+        }),
+      ],
+      [
+        "an import map's array of targets",
+        (file: string) => ({
+          imports: { "#value": [`b/../${upToWorkDir}${file}`, "./other.js"] },
+        }),
+      ],
+      [
+        "a browser field's name through ..",
+        (file: string) => ({ browser: { c: `b/../${upToWorkDir}${file}` } }),
+      ],
+      [
+        "a browser field's file: URL",
+        (file: string) => ({ browser: { c: `file:${upToWorkDir}${file}` } }),
+      ],
+      [
+        "a browser field's query and fragment",
+        (file: string) => ({
+          browser: { "./other.js": `${upToWorkDir}${file}?x#y` },
+        }),
+      ],
+    ])(
+      "refuses a package whose package.json maps a name out of it, %s, whether the file there exists or not",
+      async (_case, own) => {
+        const answered = await answersFor((file) =>
+          withB('export { value } from "#value";', {}, own(file))
+        );
+
+        expect(answered).toStrictEqual([
+          pointsOutside("subject"),
+          pointsOutside("subject"),
+        ]);
+      }
+    );
+
+    it("refuses an import that leaves its package past a query or a fragment, and an import map's name through .., in the same words whether the file is there or not", async () => {
+      const sources = [
+        `${upToWorkDir}FILE?raw`,
+        `${upToWorkDir}FILE#part`,
+        "#../../../../../../FILE",
+      ];
+
+      const answered: Record<string, unknown> = {};
+      for (const source of sources) {
+        // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+        answered[source] = await answersFor((file) =>
+          withB(
+            `export { value } from ${JSON.stringify(source.replace("FILE", file))};`,
+            {}
+          )
+        );
+      }
+
+      expect(answered).toStrictEqual(
+        Object.fromEntries(
+          sources.map((source) => [
+            source,
+            ["there.js", "nowhere.js"].map((file) => ({
+              status: 200,
+              body: {
+                subject: [
+                  `subject@1.0.0 imports ${source.replace("FILE", file)}, which is outside its package and the packages it depends on.`,
+                ],
+              },
+            })),
+          ])
+        )
+      );
+    });
 
     it("tells a CommonJS module of a package without a package.json by its own syntax, never by a package.json above the packages' folder", async () => {
       const workDir = mkdtempSync(path.join(work, "builds-"));

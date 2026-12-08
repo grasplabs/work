@@ -21,6 +21,7 @@ import {
 import type { Plugin, ResolvedId } from "rolldown";
 
 import type { BuildTarget } from "./settings.ts";
+import { withoutSuffix } from "./store.ts";
 
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
 const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
@@ -63,49 +64,6 @@ const isOptional = (manifest: unknown, name: string): boolean => {
       peer !== null &&
       Reflect.get(peer, "optional") === true)
   );
-};
-
-/** Whether `mapped`, a target a package.json maps to, is a path rather than a name. */
-const isPath = (mapped: string): boolean =>
-  !isBare(mapped) || path.isAbsolute(mapped);
-
-/**
- * Every path `manifest` (a package.json) maps something of its package
- * to: its `main` and `module`, its `browser` field (a file, or each file
- * or name it maps), and every target of its `exports` and `imports`, in
- * every condition. A name it maps to (a browser field's or an import
- * map's bare name) is not a path, and leaves it to the lock.
- */
-const manifestPaths = (manifest: unknown): string[] => {
-  if (typeof manifest !== "object" || manifest === null) {
-    return [];
-  }
-  const field = (key: string): unknown => Reflect.get(manifest, key);
-  /** Each string of `value`, through objects and arrays: an `exports` or `imports` target, in every condition. */
-  const targetsOf = (value: unknown): string[] => {
-    if (typeof value === "string") {
-      return [value];
-    }
-    if (typeof value !== "object" || value === null) {
-      return [];
-    }
-    return Object.values(value).flatMap(targetsOf);
-  };
-  const browser = field("browser");
-  return [
-    ...[field("main"), field("module")].filter(
-      (mapped): mapped is string => typeof mapped === "string"
-    ),
-    ...(typeof browser === "string" ? [browser] : []),
-    ...(typeof browser === "object" && browser !== null
-      ? Object.values(browser).filter(
-          (mapped): mapped is string =>
-            typeof mapped === "string" && isPath(mapped)
-        )
-      : []),
-    ...targetsOf(field("exports")),
-    ...targetsOf(field("imports")).filter(isPath),
-  ];
 };
 
 /** The names in folder `dir`, none if there is no such folder. */
@@ -223,70 +181,40 @@ export const graspPlugin = (
   };
   /**
    * Whether `source`, imported by `importer` (of version `from`), leaves
-   * its package: an absolute path always, a relative one that climbs out
-   * of its package's folder, a name through `..`. Told before anything
-   * resolves it, so no answer says whether a file outside the packages
-   * exists.
+   * its package, its query and fragment taken off (`withoutSuffix`): an
+   * absolute path always, a relative one that climbs out of its package's
+   * folder, a name or an import map's name (`#`) through `..`. Told
+   * before anything resolves it, so no answer says whether a file outside
+   * the packages exists.
    */
   const leaves = (
     source: string,
     importer: string | undefined,
     from: ReturnType<typeof versionOf>
   ): boolean => {
-    if (path.isAbsolute(source) || source.startsWith("file:")) {
-      return true;
-    }
-    if (isBare(source) && source.split("/").includes("..")) {
+    const plain = withoutSuffix(source);
+    if (
+      path.isAbsolute(plain) ||
+      plain.startsWith("file:") ||
+      plain.includes("\\")
+    ) {
       return true;
     }
     if (
-      !source.startsWith(".") ||
+      (isBare(plain) || plain.startsWith("#")) &&
+      plain.split("/").includes("..")
+    ) {
+      return true;
+    }
+    if (
+      !plain.startsWith(".") ||
       importer === undefined ||
       from === undefined
     ) {
       return false;
     }
-    const at = path.resolve(path.dirname(importer), source);
+    const at = path.resolve(path.dirname(importer), plain);
     return at !== from.root && !at.startsWith(from.root + path.sep);
-  };
-  /**
-   * Whether the package.json of the package at `root` maps anything out
-   * of it (`manifestPaths`): an absolute path, a `file:` URL, or one that
-   * climbs out of its folder. Told from the package.json alone, before
-   * anything resolves through it, so no answer says whether a file it
-   * names outside the packages exists, and no fallback builds instead.
-   */
-  const mapsOut = (root: string): boolean =>
-    manifestPaths(manifestOf(root)).some((mapped) => {
-      if (path.isAbsolute(mapped) || mapped.startsWith("file:")) {
-        return true;
-      }
-      const at = path.resolve(root, mapped);
-      return at !== root && !at.startsWith(root + path.sep);
-    });
-  /**
-   * The packages whose package.json decides where `source`, imported from
-   * `from` (or by the App's entries), resolves: its own, for its own files,
-   * its import map and its browser field; and for a name, the package that
-   * name leads to through its own lock edge.
-   */
-  const deciders = (
-    source: string,
-    from: ReturnType<typeof versionOf>
-  ): string[] => {
-    const own = from === undefined ? [] : [from.root];
-    if (!isBare(source)) {
-      return own;
-    }
-    const name = entryPackage(source);
-    const edge =
-      name === from?.name
-        ? undefined
-        : edgeOf(
-            from?.modules ?? path.join(lockDir, "app", "node_modules"),
-            name
-          );
-    return edge === undefined ? own : [...own, edge];
   };
   /**
    * Whether `resolved` for `source` is the kit's React on a page: external,
@@ -298,16 +226,13 @@ export const graspPlugin = (
     kitPeers.includes(source) &&
     (resolved.external !== false ||
       resolved.id === `builtin:esm-external-require-${source}`);
-  /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React is left outside a build. */
+  /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React on a page is left outside a build. */
   const refusedResolved = (
     source: string,
     who: string,
     resolved: ResolvedId
   ): string | undefined => {
-    if (isKitReact(source, resolved)) {
-      return undefined;
-    }
-    if (resolved.external === false || kitPeers.includes(source)) {
+    if (isKitReact(source, resolved) || resolved.external === false) {
       return undefined;
     }
     const node = nodeModuleOf(source);
@@ -316,10 +241,10 @@ export const graspPlugin = (
       : needsNode(who, node);
   };
   /**
-   * Whether `from` may reach `resolved` for `source`: the kit's React left
-   * outside, or a file inside the lock's layout. A package reaches its own files by path, and other packages
-   * only by name, through its own lock edges: by edge, never by where a
-   * file is.
+   * Whether `from` may reach `resolved` for `source`: the kit's React on a
+   * page left outside, or a file inside the lock's layout. A package
+   * reaches its own files by path, and other packages only by name,
+   * through its own lock edges: by edge, never by where a file is.
    */
   const reaches = (
     source: string,
@@ -327,10 +252,10 @@ export const graspPlugin = (
     resolved: ResolvedId
   ): boolean =>
     isKitReact(source, resolved) ||
-    resolved.external !== false ||
-    allowedFor(source, from).some((root) =>
-      resolved.id.startsWith(root + path.sep)
-    );
+    (resolved.external === false &&
+      allowedFor(source, from).some((root) =>
+        resolved.id.startsWith(root + path.sep)
+      ));
   /** What `from` gets for a `source` that resolves to no file it may reach: an optional dependency fails where it loads, anything else is refused. */
   const unresolved = (
     source: string,
@@ -395,10 +320,7 @@ export const graspPlugin = (
         if (outright !== undefined) {
           return refuse(outright);
         }
-        if (
-          leaves(source, importer, from) ||
-          deciders(source, from).some(mapsOut)
-        ) {
+        if (leaves(source, importer, from)) {
           return refuse(outside(who, source));
         }
         const resolved = await this.resolve(source, importer, {
