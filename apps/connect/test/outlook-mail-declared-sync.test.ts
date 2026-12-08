@@ -1,20 +1,21 @@
 import {
   eventsPollMethod,
+  syncContentMethod,
+  syncContentResultSchemaOf,
   syncModeMetaKey,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem, SyncPage } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { contentServer, eventServer } from "../src/connectors.ts";
+import { connections } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { agentFor, appFor, callAs, choose, outcome } from "./connect.ts";
 import {
   connected,
@@ -53,17 +54,8 @@ type Mode = "listing" | "changes";
 const graphError = (status: number, code: string): Response =>
   Response.json({ error: { code, message: code } }, { status });
 
-/**
- * What the declared sync answers a poll of `place` in `mode` from
- * `checkpoint`, unchecked: through a fresh isolate and the egress, as
- * connect polls a source.
- */
-const poll = async (
-  connectionId: string,
-  place: string,
-  mode: Mode,
-  checkpoint: string | null
-) => {
+/** The connection `connectionId`, its connector, the declared sync and its action. */
+const declaredOn = async (connectionId: string) => {
   const [connection] = await drizzle(env.DB)
     .select()
     .from(connections)
@@ -80,8 +72,24 @@ const poll = async (
     action === undefined ||
     action.resource === null
   ) {
-    throw new Error(`No ${declaredType} to poll on ${connectionId}`);
+    throw new Error(`No ${declaredType} on ${connectionId}`);
   }
+  return { connection, connector, sync, action, resource: action.resource };
+};
+
+/**
+ * What the declared sync answers a poll of `place` in `mode` from
+ * `checkpoint`, unchecked: through a fresh isolate and the egress, as
+ * connect polls a source.
+ */
+const poll = async (
+  connectionId: string,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const { connection, connector, sync, action, resource } =
+    await declaredOn(connectionId);
   const server = await eventServer(
     env,
     connection,
@@ -93,7 +101,7 @@ const poll = async (
   );
   return await server.send(eventsPollMethod, {
     name: declared,
-    arguments: { [action.resource]: place },
+    arguments: { [resource]: place },
     cursor: checkpoint,
     _meta: { [syncModeMetaKey]: mode },
   });
@@ -163,88 +171,53 @@ const placesOf = async (
 };
 
 /**
- * Has the declared sync's `place` listened for, as core's listener makes
- * its source, and its index hold `ids`, as a page core took would: only
- * what the index holds has its content read.
+ * The content of `ids` in `place` the declared sync reads by ID, checked
+ * as connect checks it: through the connector's content server, in a fresh
+ * isolate and the egress, bound to those IDs. Not through connect's
+ * `readSyncContent`, which reads for the Brain only where it may read, and
+ * the Brain reads no sync of places the account lists itself yet
+ * (brain-places.ts): that rule, not the sync, decides when it does.
  */
-const held = async (
-  connectionId: string,
-  place: string,
-  ids: readonly string[]
-): Promise<void> => {
-  const now = new Date();
-  await drizzle(env.DB)
-    .insert(eventSources)
-    .values({
-      id: crypto.randomUUID(),
-      connectionId,
-      type: declaredType,
-      resource: place,
-      pollAt: now,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoNothing();
-  const source = await drizzle(env.DB)
-    .select({ id: eventSources.id })
-    .from(eventSources)
-    .where(
-      and(
-        eq(eventSources.connectionId, connectionId),
-        eq(eventSources.type, declaredType),
-        eq(eventSources.resource, place)
-      )
-    )
-    .get();
-  if (source === undefined) {
-    throw new Error("No source listened for");
-  }
-  const index = syncIndex(env, { connectionId, feed: declaredType, place });
-  const at = await index.checkpoint("listing");
-  const staged = await index.stage({
-    source: source.id,
-    stream: "listing",
-    from: at.checkpoint,
-    after: at.after,
-    records: await Promise.all(
-      ids.map(async (id) => ({ id, hash: await recordHash({ id }) }))
-    ),
-    deleted: [],
-    checkpoint: "held",
-    hasMore: false,
-    leaseEnds: Date.now(),
-    readAt: Date.now(),
-    whole: true,
-  });
-  if (staged.outcome !== "staged") {
-    throw new Error(`Not staged: ${staged.outcome}`);
-  }
-  await index.commit(staged.pageId);
-};
-
-/** The content of `ids` in `place` the declared sync reads for core, by ID. */
 const contentOf = async (
   connectionId: string,
   place: string,
   ids: readonly string[]
-) =>
-  await exports.default.readSyncContent({
-    connectionId,
-    type: declaredType,
+) => {
+  const { connection, connector, sync, action, resource } =
+    await declaredOn(connectionId);
+  const server = await contentServer(
+    env,
+    connection,
+    connector,
+    { action, declared: sync },
     place,
-    ids: [...ids],
-  });
+    ids
+  );
+  return syncContentResultSchemaOf(ids).parse(
+    await server.send(syncContentMethod, {
+      name: declared,
+      arguments: { [resource]: place },
+      ids,
+    })
+  );
+};
 
-/** The code connect refused a content read of `ids` with. */
+/** The code the connector refused a content read of `ids` with. */
 const contentRefusal = async (
   connectionId: string,
   place: string,
   ids: readonly string[]
-): Promise<string | undefined> => {
+): Promise<unknown> => {
   try {
     await contentOf(connectionId, place, ids);
   } catch (error) {
-    return syncErrors.codeOf(error) ?? String(error);
+    if (!(error instanceof McpError)) {
+      throw error;
+    }
+    const data = error.refusal?.data;
+    return typeof data === "object" && data !== null && "code" in data
+      ? data.code
+      : error.refusal;
   }
   throw new Error("The content read was answered");
 };
@@ -288,7 +261,6 @@ const compared = async (
 ) => {
   const records = pages.flatMap((each) => each.records);
   const ids = records.map(idOf);
-  await held(connectionId, place, ids);
   const read =
     ids.length === 0 ? undefined : await contentOf(connectionId, place, ids);
   return {
@@ -791,8 +763,6 @@ describe("an item's content, read by its ID", () => {
       "files/two": "2".repeat(2 * mebibyte),
       "files/three": "3".repeat(2 * mebibyte),
     };
-    const listed = await page(connectionId, "inbox", "listing", null);
-    await held(connectionId, "inbox", listed.records.map(idOf));
     delete mailbox.messages.gone;
     const read = await contentOf(connectionId, "inbox", [
       "inbox/gone",
@@ -828,7 +798,6 @@ describe("an item's content, read by its ID", () => {
   it("fails the read when Graph fails or limits a message's read for a while, never answering it with none", async () => {
     const { connectionId, mailbox } = await connected();
     mailbox.feeds.inbox = feedOf([message(mailbox, "a")]);
-    await held(connectionId, "inbox", ["inbox/a"]);
     mailbox.answer = (url) =>
       url.pathname === `${messagesPath}/a`
         ? graphError(503, "ServiceUnavailable")
@@ -846,8 +815,8 @@ describe("an item's content, read by its ID", () => {
         : undefined;
     const limited = await contentRefusal(connectionId, "inbox", ["inbox/a"]);
     expect({ unavailable, limited }).toStrictEqual({
-      unavailable: "sync.provider_failed",
-      limited: "sync.provider_failed",
+      unavailable: "unavailable",
+      limited: "throttled",
     });
   });
 });
@@ -861,7 +830,6 @@ describe("an item's content Graph refuses, or that is larger than it said", () =
     ]);
     mailbox.attachments.b = [pdf];
     mailbox.contents = { "b/pdf": "%PDF-1.7" };
-    await held(connectionId, "inbox", ["inbox/a", "inbox/b/pdf"]);
     mailbox.answer = (url) =>
       url.pathname === `${messagesPath}/b/attachments/pdf/$value`
         ? graphError(403, "ErrorAccessDenied")
@@ -875,7 +843,7 @@ describe("an item's content Graph refuses, or that is larger than it said", () =
     const refused = await contentRefusal(connectionId, "inbox", ["inbox/a"]);
     expect({ file: fileRead.contents, refused }).toStrictEqual({
       file: [{ id: "inbox/b/pdf", content: null }],
-      refused: "sync.provider_failed",
+      refused: "access_denied",
     });
   });
 
@@ -886,7 +854,6 @@ describe("an item's content Graph refuses, or that is larger than it said", () =
     ]);
     mailbox.attachments.b = [{ ...file("blank", 5), contentType: "" }];
     mailbox.contents = { "b/blank": "bytes" };
-    await held(connectionId, "inbox", ["inbox/b/blank"]);
     const read = await contentOf(connectionId, "inbox", ["inbox/b/blank"]);
     expect(read.contents).toStrictEqual([
       {
@@ -907,7 +874,6 @@ describe("an item's content Graph refuses, or that is larger than it said", () =
     ]);
     mailbox.attachments.b = [file("liar", 1024)];
     mailbox.contents = { "b/liar": "x".repeat(4 * 1024 * 1024 + 1) };
-    await held(connectionId, "inbox", ["inbox/b/liar"]);
     const read = await contentOf(connectionId, "inbox", ["inbox/b/liar"]);
     expect(read.contents).toStrictEqual([
       { id: "inbox/b/liar", content: null },
