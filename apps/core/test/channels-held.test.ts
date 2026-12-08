@@ -249,10 +249,12 @@ const retriedWhenDue = async (
     // Not `vi.waitFor`, which would read the clock this moves.
     for (let tries = 1; ; tries += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one try after another
-      const due = await runInDurableObject(
-        object,
-        (instance) => conversationIn(instance).marks.of("posts")?.at ?? 0
-      );
+      const due = await runInDurableObject(object, (instance) => {
+        const mark = conversationIn(instance).marks.of("posts");
+        // Only a pause after a refusal: a mark not failing yet says when
+        // the alarm comes back should all else fail, a minute out.
+        return mark?.failing === undefined ? 0 : mark.at;
+      });
       if (due > Date.now()) {
         vi.setSystemTime(due);
       }
