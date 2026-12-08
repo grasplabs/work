@@ -301,7 +301,8 @@
       ],
       "compatibilityFlags": [
         "nodejs_compat",
-        "new_module_registry"
+        "new_module_registry",
+        "global_fetch_strictly_public"
       ],
       "crons": [],
       "d1Databases": [

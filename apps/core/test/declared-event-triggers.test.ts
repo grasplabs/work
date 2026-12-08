@@ -6,10 +6,8 @@ import { z } from "zod";
 import { personOf } from "../src/connections.ts";
 import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
 import { classesOn } from "../src/tool-classes.ts";
-import {
-  deliverConnectorEvent,
-  listenersOf,
-} from "../src/workflows/connector-events.ts";
+import { listenersOf } from "../src/workflows/connector-events.ts";
+import { delivered, minute, ownOutbox } from "./connector-outbox.ts";
 import { mockIdp } from "./idp.ts";
 import {
   endedRun,
@@ -225,6 +223,8 @@ const readAll = async (person: Person) => {
   );
 };
 
+ownOutbox();
+
 describe("connector triggers on a connector's declared events", () => {
   it("start one run with the mapped input for a deal won, however often its event is delivered", async () => {
     const at = await crm();
@@ -239,10 +239,8 @@ describe("connector triggers on a connector's declared events", () => {
     // A minute on, the clock delivers what connect read.
     await runMinuteTasks();
     const once = await endedRuns(builder, workflow);
-    const again =
-      read === undefined
-        ? undefined
-        : await deliverConnectorEvent(env, read.event);
+    // Connect reads it again, and the next minute delivers it again.
+    const again = read === undefined ? undefined : await delivered(read.event);
 
     expect({
       read: read?.event,
@@ -264,7 +262,7 @@ describe("connector triggers on a connector's declared events", () => {
           result: { deal: "Deal 2", wonAt: "2026-12-02T09:00:00Z" },
         },
       ],
-      again: { runs: 1 },
+      again: "done",
       runs: once,
     });
   });
@@ -545,31 +543,14 @@ describe("connector triggers on a connector's declared events", () => {
     await runMinuteTasks();
     await setDeals(at.key, [won(4)]);
     await aMinuteLater();
-    await env.CONNECT.syncEventSources({
-      listeners: await listenersOf(env),
-      classesOn: await classesOn(env),
-    });
-    const taken = await env.CONNECT.takeConnectorEvents();
-    const read = await outboxed(at.connectionId);
-    const ours = read.map(({ id }) => id);
+    const read = await readByConnect(at.connectionId);
     await at.admin.api.permissions.revoke(hear);
-    const delivered = await Promise.all(
-      taken
-        .filter(({ id }) => ours.includes(id))
-        .map(async ({ event }) => {
-          const parsed: unknown = JSON.parse(event);
-          return await deliverConnectorEvent(env, parsed);
-        })
-    );
-    await env.CONNECT.ackConnectorEvents({
-      done: ours,
-      failed: [],
-      rejected: [],
-    });
+    // The next minute delivers what connect read before.
+    const settled = await minute();
 
     expect({
-      delivered,
+      settled: read.map(({ id }) => settled.get(id)),
       runs: await endedRuns(builder, workflow),
-    }).toStrictEqual({ delivered: [{ runs: 0 }], runs: [] });
+    }).toStrictEqual({ settled: ["done"], runs: [] });
   });
 });

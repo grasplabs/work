@@ -167,3 +167,82 @@ export const uuidSql = sql`lower(
   substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) ||
   '-' || hex(randomblob(6))
 )`;
+
+/**
+ * `db`, counting the queries made through it as D1 counts them against
+ * an invocation (`queriesPerInvocationMax`): each statement run, and a
+ * `batch()` as one, of those `counts` (by their SQL) counts, a batch if
+ * any of its statements counts. For a task that spends a share of its
+ * invocation's queries by what each piece of its work actually made.
+ */
+export const countingQueries = (
+  db: D1Database,
+  counts: (query: string) => boolean = () => true
+): { db: D1Database; queries: () => number } => {
+  let queries = 0;
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const textOf = new WeakMap<object, string>();
+  const counted = (
+    statement: D1PreparedStatement,
+    query: string
+  ): D1PreparedStatement => {
+    const proxy = new Proxy(statement, {
+      get: (inner, key): unknown => {
+        const value: unknown = Reflect.get(inner, key);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (key === "bind") {
+          return (...values: unknown[]) =>
+            counted(inner.bind(...values), query);
+        }
+        if (
+          key === "all" ||
+          key === "run" ||
+          key === "first" ||
+          key === "raw"
+        ) {
+          return (...args: unknown[]) => {
+            if (counts(query)) {
+              queries += 1;
+            }
+            const result: unknown = Reflect.apply(value, inner, args);
+            return result;
+          };
+        }
+        return value.bind(inner);
+      },
+    });
+    real.set(proxy, statement);
+    textOf.set(proxy, query);
+    return proxy;
+  };
+  const proxy = new Proxy(db, {
+    get: (target, name): unknown => {
+      const member: unknown = Reflect.get(target, name);
+      if (name === "prepare") {
+        return (query: string) => counted(target.prepare(query), query);
+      }
+      if (name === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          if (
+            statements.some((statement) => counts(textOf.get(statement) ?? ""))
+          ) {
+            queries += 1;
+          }
+          return await target.batch(
+            statements.map((statement) => real.get(statement) ?? statement)
+          );
+        };
+      }
+      if (name === "exec") {
+        return async (query: string) => {
+          queries += 1;
+          return await target.exec(query);
+        };
+      }
+      return typeof member === "function" ? member.bind(target) : member;
+    },
+  });
+  return { db: proxy, queries: () => queries };
+};
