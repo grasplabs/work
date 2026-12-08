@@ -5,6 +5,7 @@ import type {
   OrganizationTeam,
 } from "@grasp-os/shared/members";
 import { staffListTeamRefusals } from "@grasp-os/shared/onboarding";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -147,12 +148,12 @@ const shown = ({
 
 /** The Teams tab, once read. */
 const shownRead = async (options?: Parameters<typeof shown>[0]) => {
-  const { loaded, readAgain } = shown(options);
+  const { loaded, readAgain, router } = shown(options);
   await act(async () => {
     await loaded;
   });
   await settled();
-  return { readAgain };
+  return { readAgain, router };
 };
 
 /** An element's words as a screen reader hears them: what is hidden from it left out. */
@@ -209,6 +210,72 @@ const typedName = async (name: string): Promise<void> => {
 /** What the open dialog of `role` says. */
 const dialogText = (role: "dialog" | "alertdialog"): string =>
   document.querySelector(`[role="${role}"]`)?.textContent ?? "";
+
+/** What holds focus, as a screen reader names it; "the page" when nothing does. */
+const focusedWords = (): string => {
+  const focused = document.activeElement;
+  return focused === null || focused === document.body
+    ? "the page"
+    : (focused.getAttribute("aria-label") ?? wordsOf(focused));
+};
+
+/** Opens the delete dialog of `name` from its row's menu, as a keyboard does. */
+const askToDelete = async (name: string): Promise<void> => {
+  const actions = found("button", `Actions for ${name}`);
+  actions.focus();
+  await click(actions);
+  await click(found('[role="menuitem"]', "Delete"));
+};
+
+/** Presses the open delete dialog's Delete, from the keyboard. */
+const pressDelete = async (): Promise<void> => {
+  const answer = found('[role="alertdialog"] button', "Delete");
+  answer.focus();
+  await click(answer);
+};
+
+/** Presses Escape where focus is. */
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Better Auth answering each delete once `answer` is called, taking the team off what core lists. */
+const deletingHeld = (teams: OrganizationTeam[], name: string) => {
+  const held = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", async () => await held.promise);
+  return {
+    answer: async (
+      response: Response = Response.json({ ok: true }),
+      // Lets what it starts run: by default on the real clock.
+      wait: () => Promise<void> = settled
+    ) => {
+      if (response.ok) {
+        teams.splice(
+          teams.findIndex((team) => team.name === name),
+          1
+        );
+      }
+      await act(async () => {
+        held.resolve(response);
+        await Promise.resolve();
+      });
+      await wait();
+      await wait();
+    },
+  };
+};
+
+const threeTeams = (): OrganizationTeam[] => [
+  { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+  { id: "team-support", name: "Support", memberIds: [] },
+  { id: "team-legal", name: "Legal", memberIds: [] },
+];
 
 /** Deletes `name` as a keyboard does, then says what holds focus once the teams are read again. */
 const focusAfterDeleting = async (
@@ -457,6 +524,117 @@ describe("Settings › Members › Teams", () => {
       last: "New team",
       oneOfThree: "Legal",
       lastOfTwo: "Sales",
+    });
+  });
+
+  it("stays open while a delete runs: Escape and Cancel do nothing until the teams are read again", async () => {
+    const teams = threeTeams();
+    await shownRead({ teams });
+    const { answer } = deletingHeld(teams, "Support");
+    await askToDelete("Support");
+    await pressDelete();
+    await escape();
+    const cancel = found('[role="alertdialog"] button', "Cancel");
+    cancel.focus();
+    await click(cancel);
+    const during = document.querySelector('[role="alertdialog"]') !== null;
+    await answer();
+
+    expect({
+      during,
+      after: document.querySelector('[role="alertdialog"]') !== null,
+      focus: focusedWords(),
+    }).toStrictEqual({ during: true, after: false, focus: "Legal" });
+  });
+
+  it("says a team another admin deleted first is gone, and Cancel then lands on a team still listed", async () => {
+    const teams = threeTeams();
+    await shownRead({ teams });
+    const { answer } = deletingHeld(teams, "Legal");
+    await askToDelete("Legal");
+    await pressDelete();
+    // Gone from core before this delete arrived: refused, and gone from the list read again.
+    teams.splice(2, 1);
+    await answer(
+      Response.json({ code: "TEAM_NOT_FOUND", message: "No." }, { status: 404 })
+    );
+    const said = dialogText("alertdialog").includes(
+      "This team no longer exists. Reload the page."
+    );
+    await click(found('[role="alertdialog"] button', "Cancel"));
+
+    expect({ said, focus: focusedWords() }).toStrictEqual({
+      said: true,
+      focus: "Support",
+    });
+  });
+
+  it("lands on a team still listed when the one beside the deleted team went too", async () => {
+    const teams = threeTeams();
+    await shownRead({ teams });
+    const { answer } = deletingHeld(teams, "Support");
+    await askToDelete("Support");
+    await pressDelete();
+    // Legal, after it, deleted by another admin meanwhile.
+    teams.splice(2, 1);
+    await answer();
+
+    expect(focusedWords()).toBe("Sales");
+  });
+
+  it("names the team as it is now when it was renamed while its delete dialog is open", async () => {
+    const teams = threeTeams();
+    const { router } = await shownRead({ teams });
+    await askToDelete("Support");
+    teams[1] = { id: "team-support", name: "Help desk", memberIds: [] };
+    await act(async () => {
+      await router.invalidate();
+    });
+    await settled();
+
+    expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe(
+      "Delete Help desk?"
+    );
+  });
+
+  it("drops the last refusal as a delete is tried again", async () => {
+    const teams = threeTeams();
+    await shownRead({ teams });
+    const first = deletingHeld(teams, "Support");
+    await askToDelete("Support");
+    await pressDelete();
+    // The refusal, and the moment the button shows it, on the test's clock: a press then does nothing.
+    vi.useFakeTimers();
+    try {
+      await first.answer(
+        Response.json(
+          { code: staffListTeamRefusals.onList, message: "No." },
+          { status: 409 }
+        ),
+        async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        }
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(durations.hold);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const refused = dialogText("alertdialog").includes(
+      "This team is on the staff list."
+    );
+    const again = deletingHeld(teams, "Support");
+    await pressDelete();
+    const retrying = dialogText("alertdialog").includes(
+      "This team is on the staff list."
+    );
+    await again.answer();
+
+    expect({ refused, retrying, focus: focusedWords() }).toStrictEqual({
+      refused: true,
+      retrying: false,
+      focus: "Legal",
     });
   });
 });

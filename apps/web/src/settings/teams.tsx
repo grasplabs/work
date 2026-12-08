@@ -248,7 +248,6 @@ const TeamRow = ({
   team,
   members,
   nameRef,
-  busy,
   failure,
   onOpen,
   onDelete,
@@ -257,8 +256,6 @@ const TeamRow = ({
   members: readonly Member[];
   /** The name's button, where focus lands when a team beside it is deleted. */
   nameRef: Ref<HTMLButtonElement>;
-  /** Being deleted: its menu is off until the teams are read again. */
-  busy: boolean;
   /** Why core kept it, once its delete dialog is closed. */
   failure: string | undefined;
   onOpen: () => void;
@@ -300,7 +297,6 @@ const TeamRow = ({
             <DropdownMenuTrigger asChild>
               <Button
                 aria-label={t`Actions for ${name}`}
-                disabled={busy}
                 size="icon-sm"
                 variant="ghost"
               >
@@ -327,64 +323,13 @@ const TeamRow = ({
   );
 };
 
-/** The team the delete dialog asks about, whether it is open, and why core kept it. */
-interface Deleting {
+/** The team the delete dialog asks about, where it stood, whether it is open, and why core kept it. */
+interface Asked {
   team: OrganizationTeam;
+  at: number;
   open: boolean;
   failure?: string;
 }
-
-/**
- * The list's one delete dialog. It stays mounted whether or not any team is
- * left, so its answer can take the team's row away and focus still lands
- * where `finalFocus` names.
- */
-const DeleteTeamDialog = ({
-  deleting,
-  onOpenChange,
-  onDelete,
-  finalFocus,
-}: {
-  deleting: Deleting | undefined;
-  onOpenChange: (open: boolean) => void;
-  /** Deletes the team; throws when core kept it, so the button says so. */
-  onDelete: (team: OrganizationTeam) => Promise<void>;
-  finalFocus: () => HTMLElement | undefined;
-}) => {
-  const { t } = useLingui();
-  const name = deleting?.team.name ?? "";
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={deleting?.open ?? false}>
-      <AlertDialogContent finalFocus={finalFocus}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t`What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {/* Why core refused it, where the person is: the staff list's, or that only admins change teams. */}
-        {deleting?.failure === undefined ? null : (
-          <Alert variant="destructive">{deleting.failure}</Alert>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel />
-          <Button
-            errorText={t`Not deleted`}
-            loadingText={t`Deleting`}
-            onClick={async () => {
-              if (deleting !== undefined) {
-                await onDelete(deleting.team);
-              }
-            }}
-            variant="destructive"
-          >
-            {t`Delete`}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
 
 /** The organization's teams, once read: a second card under the people. */
 const TeamsList = ({
@@ -398,35 +343,45 @@ const TeamsList = ({
   const { teams, members } = data;
   const [opened, setOpened] = useState<string>();
   const open = teams.find(({ id }) => id === opened);
-  const [deleting, setDeleting] = useState<Deleting>();
+  const [asked, setAsked] = useState<Asked>();
   const removal = useTeamChange(onChanged);
   const newTeam = useRef<HTMLButtonElement>(null);
   const names = useRef(new Map<string, HTMLButtonElement>());
-  // Where focus goes once a team is deleted: the name of the team after it
-  // (else before it), or New team once none is left. Unset, the dialog
-  // gives focus back to what opened it.
-  const landing = useRef<HTMLElement>(undefined);
+  // The team as it is now: renamed meanwhile, its new name.
+  const name =
+    (teams.find(({ id }) => id === asked?.team.id) ?? asked?.team)?.name ?? "";
+  const setOpen = (next: boolean) => {
+    // Open for the whole delete, the list read again included: nothing closes it meanwhile.
+    if (!removal.busy) {
+      setAsked((was) => (was === undefined ? was : { ...was, open: next }));
+    }
+  };
+  // Where focus goes as the dialog closes, from the list as it stands then: back to what opened
+  // it while the team's row is there; else the team now where it stood (next, else previous),
+  // else New team.
+  const landing = (): HTMLElement | undefined => {
+    if (asked === undefined || teams.some(({ id }) => id === asked.team.id)) {
+      return undefined;
+    }
+    const here = teams[Math.min(asked.at, teams.length - 1)];
+    return (
+      (here === undefined ? undefined : names.current.get(here.id)) ??
+      newTeam.current ??
+      undefined
+    );
+  };
   const remove = async (team: OrganizationTeam): Promise<void> => {
-    const { name } = team;
-    const at = teams.findIndex(({ id }) => id === team.id);
-    const beside = teams[at + 1] ?? teams[at - 1];
+    setAsked((was) => was && { ...was, failure: undefined });
     const refused = await removal.run(
       async () => {
         await deleteTeam(team.id);
-        // Closed before the teams are read again, which takes the row
-        // that opened it away.
-        landing.current =
-          (beside === undefined
-            ? newTeam.current
-            : names.current.get(beside.id)) ?? undefined;
-        setDeleting({ team, open: false });
       },
       t`${name} couldn't be deleted. Try again.`
     );
+    setAsked(
+      (was) => was && { ...was, open: refused !== undefined, failure: refused }
+    );
     if (refused !== undefined) {
-      setDeleting((was) =>
-        was?.team.id === team.id ? { ...was, failure: refused } : was
-      );
       throw new Error(refused);
     }
   };
@@ -443,12 +398,11 @@ const TeamsList = ({
           <Text color="muted">{t`No teams yet.`}</Text>
         ) : (
           <ItemGroup separated aria-label={t`Teams`}>
-            {teams.map((team) => (
+            {teams.map((team, at) => (
               <TeamRow
-                busy={removal.busy && deleting?.team.id === team.id}
                 failure={
-                  deleting?.team.id === team.id && !deleting.open
-                    ? deleting.failure
+                  asked?.team.id === team.id && !asked.open
+                    ? asked.failure
                     : undefined
                 }
                 key={team.id}
@@ -462,8 +416,7 @@ const TeamsList = ({
                   };
                 }}
                 onDelete={() => {
-                  landing.current = undefined;
-                  setDeleting({ team, open: true });
+                  setAsked({ team, at, open: true });
                 }}
                 onOpen={() => {
                   setOpened(team.id);
@@ -484,16 +437,40 @@ const TeamsList = ({
           team={open}
           teams={teams}
         />
-        <DeleteTeamDialog
-          deleting={deleting}
-          finalFocus={() => landing.current}
-          onDelete={remove}
-          onOpenChange={(next) => {
-            setDeleting((was) =>
-              was === undefined ? was : { ...was, open: next }
-            );
-          }}
-        />
+        {/* Above the list, mounted with or without teams: its answer may empty the list. */}
+        <AlertDialog
+          dismissible={!removal.busy}
+          onOpenChange={setOpen}
+          open={asked?.open ?? false}
+        >
+          <AlertDialogContent finalFocus={landing}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t`What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization.`}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {/* Why core refused it, where the person is: the staff list's, or that only admins change teams. */}
+            {asked?.failure === undefined ? null : (
+              <Alert variant="destructive">{asked.failure}</Alert>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={removal.busy} />
+              <Button
+                errorText={t`Not deleted`}
+                loadingText={t`Deleting`}
+                onClick={async () => {
+                  if (asked !== undefined) {
+                    await remove(asked.team);
+                  }
+                }}
+                variant="destructive"
+              >
+                {t`Delete`}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </SettingsGroup>
       {/* Whom the directory leaves to place, and the hand pins: each only while it lists someone. */}
       <DirectoryPlacementSections
