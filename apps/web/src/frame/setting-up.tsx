@@ -13,19 +13,21 @@ import { Icon, LoaderIcon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId } from "react";
+import { useId, useState } from "react";
 
+import type { BuildAnswer } from "../chat/build-answered.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import { ItemBar } from "./item-shell.tsx";
 import type { Crumb } from "./site-header.tsx";
 
 // Something new Build it made (an App, a workflow), while Grasp's agent
 // builds its first version beside it in the chat: one calm state in place
-// of the App's preview or the workflow's Flow, which never shows what is
+// of the App's preview or the workflow's canvas, which never shows what is
 // half made, broken or empty meanwhile, and a bar with its name alone.
-// What is set up comes in once its first version works, as each page
-// tells from real signals (the App's preview running, the workflow's
-// draft passing) with Grasp's turn over. Only a turn that ended without
+// Where it stands is derived on the page, never kept (`useSetUp`): from
+// the docked chat's own pushed state, and whether the page has something
+// to show, as each page tells from its own real signal (the App's preview
+// running, the workflow's draft passing). Only a turn that ended without
 // one says so, with Try again, which asks the chat.
 
 /** The bar's width (item-shell.tsx) below which Share is its icon alone, as an App's is (drafts/share-with-team.tsx). */
@@ -57,6 +59,59 @@ const styles = stylex.create({
 
 /** Where something new stands: ready, being set up, or not set up once Grasp's turn ended without a version that works. */
 export type SetUp = "ready" | "setting-up" | "failed";
+
+/** What the docked chat about it says (global-chat.tsx, `useChatAbout`). */
+export interface SetUpChat {
+  /** Whether its agent works on it, or checks it. */
+  busy: boolean;
+  /** Whether Grasp answered after the Build it that made it, or that isn't known yet. */
+  built: BuildAnswer;
+  /** Whether the chat's last question stopped short of an answer. */
+  stopped: boolean;
+}
+
+/**
+ * Where something new stands (`SetUp`), for one who builds it, from what
+ * the page sees now, so a reload, or another device, lands where it was.
+ * Ready where it isn't new (`fresh`: a version, or not theirs to build),
+ * once it `shows` something, and for good after on this page, as a later
+ * change that breaks it shows as any change does. Otherwise being set up
+ * while Grasp works on it, or while the chat hasn't said yet whether it
+ * answered (a failure said before that would be a false alarm); not set
+ * up once Grasp answered after the Build it that made it, or the chat
+ * stopped short, and there is nothing to show (`shows` false). Nothing
+ * else holds it: a builder's own first steps are theirs to go on with,
+ * and what isn't known yet (`shows` unset) is never said to have failed.
+ */
+export const useSetUp = ({
+  id,
+  fresh,
+  chat,
+  shows,
+}: {
+  /** The App's or the workflow's ID: what was seen here is its own. */
+  id: string;
+  /** Whether it is new: theirs to build, with no version yet. */
+  fresh: boolean;
+  chat: SetUpChat;
+  /** Whether it has something to show now; unset while that isn't known. */
+  shows: boolean | undefined;
+}): SetUp => {
+  // The one seen with something to show on this page.
+  const [shown, setShown] = useState<string>();
+  if (shows === true && shown !== id) {
+    setShown(id);
+  }
+  if (!fresh || shows === true || shown === id) {
+    return "ready";
+  }
+  if (chat.busy || chat.built === "unknown") {
+    return "setting-up";
+  }
+  return (chat.built === "answered" || chat.stopped) && shows === false
+    ? "failed"
+    : "ready";
+};
 
 /**
  * Share, off while Grasp sets it up, with why beside it on every width, as

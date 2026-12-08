@@ -59,7 +59,7 @@ import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
+import { SettingUp, SettingUpBar, useSetUp } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -1128,51 +1128,30 @@ interface FrameAt {
 }
 
 /**
- * Where a new App's first version stands, from what the page sees now, so
- * a reload lands where it was: while Grasp builds a new App (no version
- * yet) for the first time, it is being set up; once Grasp is done, what it
- * made shows, or, its preview failed at the draft's revision, a calm
- * "isn't ready yet" with Try again. Running once, it stays ready: a later
- * change that breaks it shows as any change does. Never waiting on what
- * may not come: nothing but Grasp's own turn holds the setting-up screen,
- * and only once Grasp's turn after its Build it ended (`built`) does it
- * say it isn't ready: a builder's own first steps (a table in Data) are
- * theirs to go on with.
+ * Whether a new App has something to show (`useSetUp`'s `shows`): its
+ * preview ran on this page; nothing, its preview failed at the draft's
+ * revision; not known otherwise. `onFrame` is told each time its frame
+ * ran, or failed to.
  */
-const useSetUp = ({
-  app,
-  shown,
-  busy,
-  built,
-  revision,
-}: {
-  app: App;
-  shown: ReadOnlyShown | undefined;
-  busy: boolean;
-  /** Whether Grasp answered after the Build it that made the App. */
-  built: boolean;
-  revision: number;
-}): {
-  setUp: SetUp;
+const useFrameShows = (
+  app: string,
+  revision: number
+): {
+  shows: boolean | undefined;
   onFrame: (state: "running" | "failed", at: number) => void;
 } => {
   const [frame, setFrame] = useState<FrameAt>();
-  const [readyApp, setReadyApp] = useState<string>();
-  const ours = frame?.app === app.id ? frame : undefined;
-  const ready = readyApp === app.id;
-  if (ours?.state === "running" && !ready) {
-    setReadyApp(app.id);
-  }
+  const ours = frame?.app === app ? frame : undefined;
   const onFrame = (state: "running" | "failed", at: number): void => {
-    setFrame({ app: app.id, state, at });
+    setFrame({ app, state, at });
   };
-  const fresh = app.currentVersion === null && shown === undefined && !ready;
-  if (fresh && busy) {
-    return { setUp: "setting-up", onFrame };
+  if (ours?.state === "running") {
+    return { shows: true, onFrame };
   }
-  const failed =
-    fresh && built && ours?.state === "failed" && ours.at === revision;
-  return { setUp: failed ? "failed" : "ready", onFrame };
+  return {
+    shows: ours?.state === "failed" && ours.at === revision ? false : undefined,
+    onFrame,
+  };
 };
 
 /**
@@ -1330,7 +1309,7 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
-  const { running, busy, built, worked } = useChatAbout(
+  const { running, busy, built, stopped, worked } = useChatAbout(
     { kind: "app", id: app.id },
     app.name,
     app.currentVersion === null
@@ -1352,12 +1331,21 @@ const Building = ({
   const [shares, setShares] = useState(0);
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
   const members = membersRead?.state === "ready" ? membersRead.data : undefined;
-  const { setUp, onFrame } = useSetUp({
-    app,
-    shown,
-    busy,
-    built,
-    revision: revision ?? 0,
+  const { shows, onFrame } = useFrameShows(app.id, revision ?? 0);
+  // Where a new App's first version stands: being set up while Grasp
+  // builds it, the App once its first version runs, or, its preview
+  // failed once Grasp is done, "isn't ready yet" with Try again.
+  const setUp = useSetUp({
+    id: app.id,
+    fresh: app.currentVersion === null && shown === undefined,
+    chat: {
+      busy,
+      built,
+      // A first build stopped before anything was written asks what the
+      // App should do instead (app-start.tsx).
+      stopped: stopped && (revision ?? 0) > 0,
+    },
+    shows,
   });
   const settingUp = setUp !== "ready";
   const theirs = showsTeams(env, shown);

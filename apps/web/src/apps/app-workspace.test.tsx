@@ -400,15 +400,31 @@ const watching = () => ({
   [Symbol.dispose]: () => {},
 });
 
+/** The first update of a watch of a chat with nothing in it yet. */
+const quietChat: ChatUpdate = {
+  messages: [],
+  older: false,
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  worked: [],
+};
+
+/** A watch of a chat with nothing in it yet, answered at once, as core answers. */
+const watchingQuiet: Watch = async (_chat, _after, received) => {
+  received(quietChat);
+  return await Promise.resolve(watching());
+};
+
 const opened = async (
   apps: ReturnType<typeof fakeApps>["apps"],
   identity: Identity = builder,
   handedOver?: string,
   /** How core answers watching a chat; by default it sends nothing yet. */
   watch: Watch = async () => await Promise.withResolvers<never>().promise,
-  /** How core answers asking for the App's chat; by default not yet. */
-  forApp: () => Promise<never> = async () =>
-    await Promise.withResolvers<never>().promise,
+  /** How core answers asking for the App's chat; by default none worked on it yet. */
+  forApp: () => Promise<null> = async () => await Promise.resolve(null),
   /**
    * The App's draft, as core reads it; by default one with a change only
    * its builders see, so the workspace shows their working version.
@@ -1054,7 +1070,7 @@ const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
     fakeApps().apps,
     builder,
     "chat-access",
-    async () => await Promise.resolve(watching()),
+    watchingQuiet,
     undefined,
     async () => await Promise.resolve(draftOf("invoice-desk")),
     undefined,
@@ -1091,6 +1107,8 @@ const watchSending =
   };
 
 const shownAs = () => ({
+  settingUp:
+    document.querySelector('[aria-label="Grasp is building"]') !== null,
   notReady: says("Invoices isn't ready yet"),
   controls: document.querySelector('[aria-label="Reload"]') !== null,
 });
@@ -1236,7 +1254,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-empty",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", []))
     );
@@ -1319,7 +1337,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-first",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", []))
     );
@@ -1678,7 +1696,7 @@ describe(AppWorkspace, () => {
       fakeApps().apps,
       builder,
       "chat-live",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       undefined,
       undefined,
@@ -1704,7 +1722,7 @@ describe(AppWorkspace, () => {
       fakeApps().apps,
       builder,
       "chat-previewing",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await read.promise
     );
@@ -1855,7 +1873,7 @@ describe(AppWorkspace, () => {
       fakeApps().apps,
       builder,
       "chat-broken",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk"))
     );
@@ -1908,7 +1926,7 @@ describe(AppWorkspace, () => {
         fakeApps().apps,
         builder,
         "chat-previewing",
-        async () => await Promise.resolve(watching()),
+        watchingQuiet,
         undefined,
         async () => await Promise.resolve(draftOf("invoice-desk"))
       );
@@ -1951,7 +1969,7 @@ describe(AppWorkspace, () => {
         fakeApps().apps,
         builder,
         "chat-broken",
-        async () => await Promise.resolve(watching()),
+        watchingQuiet,
         undefined,
         async () => await Promise.resolve(draftOf("invoice-desk"))
       );
@@ -2065,7 +2083,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-reading",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       undefined,
       undefined,
@@ -2090,12 +2108,7 @@ describe(AppWorkspace, () => {
   it("previews the App's draft in a sandboxed frame", async () => {
     const core = new PreviewingCore();
     socketsTo(core);
-    await opened(
-      fakeApps().apps,
-      builder,
-      "chat-previewing",
-      async () => await Promise.resolve(watching())
-    );
+    await opened(fakeApps().apps, builder, "chat-previewing", watchingQuiet);
     await act(async () => {
       await core.reached;
     });
@@ -2131,12 +2144,7 @@ describe(AppWorkspace, () => {
       const core = new PreviewingCore(undefined, bundle);
       socketsTo(core);
       // oxlint-disable-next-line no-await-in-loop -- one workspace after the other
-      await opened(
-        fakeApps().apps,
-        builder,
-        "chat-working",
-        async () => await Promise.resolve(watching())
-      );
+      await opened(fakeApps().apps, builder, "chat-working", watchingQuiet);
       // oxlint-disable-next-line no-await-in-loop -- see above
       await act(async () => {
         await core.reached;
@@ -2179,7 +2187,7 @@ describe(AppWorkspace, () => {
       fakeApps({ emptied: { id: "emptied-1", tables: ["invoices"] } }).apps,
       builder,
       "chat-emptied-data",
-      async () => await Promise.resolve(watching())
+      watchingQuiet
     );
     await act(async () => {
       await core.reached;
@@ -2345,7 +2353,7 @@ describe(AppWorkspace, () => {
         fakeApps().apps,
         builder,
         "chat-widths",
-        async () => await Promise.resolve(watching()),
+        watchingQuiet,
         undefined,
         undefined,
         undefined,
@@ -2380,7 +2388,7 @@ describe(AppWorkspace, () => {
       fakeApps().apps,
       builder,
       "chat-resized",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       undefined,
       undefined,
@@ -2654,7 +2662,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-publishing",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () =>
         await Promise.resolve(
@@ -2729,7 +2737,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-pointing",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
@@ -2775,6 +2783,7 @@ describe(AppWorkspace, () => {
       builder,
       "chat-checking",
       async (_chat, _after, received) => {
+        received(quietChat);
         send = received;
         return await Promise.resolve(watching());
       },
@@ -2836,7 +2845,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-reopening",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
@@ -2884,7 +2893,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-retrying",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
@@ -2948,7 +2957,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-sharing",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       async (app, revision) => {
@@ -2989,7 +2998,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-sharing-early",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
@@ -3010,7 +3019,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-first-version",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", [])),
       async (app, revision) => {
@@ -3034,7 +3043,7 @@ describe(AppWorkspace, () => {
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-building",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
@@ -3079,7 +3088,7 @@ describe(AppWorkspace, () => {
       fakeApps().apps,
       builder,
       "chat-fixing",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       async (app) => {
@@ -3200,7 +3209,7 @@ describe(AppWorkspace, () => {
       fakeApps().apps,
       builder,
       "chat-reading-draft",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       // The draft's read is on its way.
       async () => await Promise.withResolvers<never>().promise
@@ -3261,7 +3270,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-moved",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       async () => {
@@ -3314,7 +3323,7 @@ describe(AppWorkspace, () => {
         fake.apps,
         builder,
         `chat-${name}`,
-        async () => await Promise.resolve(watching()),
+        watchingQuiet,
         undefined,
         async () =>
           await Promise.resolve(
@@ -3346,7 +3355,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-changes-line",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () =>
         await Promise.resolve(
@@ -3421,7 +3430,7 @@ describe(AppWorkspace, () => {
       fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps,
       builder,
       "chat-definition-only",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () =>
         await Promise.resolve({
@@ -3443,7 +3452,7 @@ describe(AppWorkspace, () => {
       fake.apps,
       builder,
       "chat-undo-changes",
-      async () => await Promise.resolve(watching()),
+      watchingQuiet,
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
@@ -3668,7 +3677,7 @@ describe(AppWorkspace, () => {
     }
   );
 
-  it("shows a new App whose preview failed as not ready while the tab shows its chat as kept from before its Build it, until the chat's own watch answers", async () => {
+  it("shows a new App whose preview failed as being set up while the tab shows its chat as kept from before its Build it, and as not ready once the chat's own watch answers", async () => {
     const chatId = "chat-kept";
     const chatUpdate = {
       partial: null,
@@ -3752,9 +3761,11 @@ describe(AppWorkspace, () => {
     await settled();
     const answered = shownAs();
 
+    // Never "isn't ready yet" before the chat said it answered: the view
+    // kept may be behind.
     expect({ kept, answered }).toStrictEqual({
-      kept: { notReady: true, controls: false },
-      answered: { notReady: true, controls: false },
+      kept: { settingUp: true, notReady: false, controls: false },
+      answered: { settingUp: false, notReady: true, controls: false },
     });
   });
 
@@ -3860,12 +3871,7 @@ describe(AppWorkspace, () => {
       await membersRead.promise;
       return await list();
     };
-    await opened(
-      fake.apps,
-      builder,
-      "chat-members-late",
-      async () => await Promise.resolve(watching())
-    );
+    await opened(fake.apps, builder, "chat-members-late", watchingQuiet);
     await settled();
     const whileRead = {
       preview: document.querySelector("iframe") !== null,
@@ -3910,12 +3916,7 @@ describe(AppWorkspace, () => {
       await Promise.resolve();
       throw new Error("Peer closed WebSocket: 1006");
     };
-    await opened(
-      fake.apps,
-      builder,
-      "chat-members-lost",
-      async () => await Promise.resolve(watching())
-    );
+    await opened(fake.apps, builder, "chat-members-lost", watchingQuiet);
     await act(async () => {
       await core.reached;
     });

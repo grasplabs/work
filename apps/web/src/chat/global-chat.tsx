@@ -25,6 +25,7 @@ import {
 import type { ChatSlot } from "./active-chat.ts";
 import { pendingAsk } from "./asked-questions.tsx";
 import { useAnsweredAfterBuild } from "./build-answered.ts";
+import type { BuildAnswer } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
@@ -351,13 +352,41 @@ export const useChatToggles = (): boolean => {
 };
 
 /**
+ * What the page's chat says of the Build it that made its subject
+ * (`BuildAnswer`): not known while its slot isn't the chat's yet or core
+ * still finds its chat (`searching`); not answered where it has none, or
+ * it isn't about a subject; else as the chat says (`answered`).
+ */
+const builtOf = ({
+  about,
+  ours,
+  searching,
+  answered,
+}: {
+  about: boolean;
+  ours: boolean;
+  searching: boolean;
+  answered: BuildAnswer;
+}): BuildAnswer => {
+  if (!about) {
+    return "unanswered";
+  }
+  if (!ours || searching) {
+    return "unknown";
+  }
+  return answered;
+};
+
+/**
  * Has Grasp's chat be about `subject`, called `name`, while the calling
  * page is open: that subject's chat, in its slot (chat-subject.ts); the
  * person's own again after. None for a page about something the person
  * doesn't build (no subject). Answers that chat, once its slot holds it,
  * and nothing of the chat it showed before: its ID,
  * whether its agent works on it (`running`), or checks it too (`busy`),
- * whether Grasp answered after the Build it that made it (`built`), how
+ * whether Grasp answered after the Build it that made it, or that isn't
+ * known yet (`built`), whether its last question stopped short of an
+ * answer (`stopped`), how
  * often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
@@ -381,18 +410,32 @@ export const useChatAbout = (
     };
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
-  const running = ours && chat.view.running;
+  // Following the chat stopped (out of reach): what it shows is all there
+  // is, as the chat itself says beside it, and no turn is followed.
+  const followFailed = ours && chat.failure !== undefined;
+  const running = ours && chat.view.running && !followFailed;
   const answered = useAnsweredAfterBuild(
     ours ? chat.chatId : undefined,
     chat.view,
     subject,
-    fresh
+    fresh,
+    followFailed
   );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
-    busy: running || (ours && chat.view.checking),
-    built: ours && answered,
+    busy: running || (ours && chat.view.checking && !followFailed),
+    built: builtOf({
+      about: subject !== undefined,
+      ours,
+      searching: chat.finding.searching,
+      answered,
+    }),
+    // Not over a view kept from before, which may be behind.
+    stopped:
+      ours &&
+      chat.view.stopped !== null &&
+      (followFailed || (chat.view.loaded && chat.view.stale !== true)),
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };

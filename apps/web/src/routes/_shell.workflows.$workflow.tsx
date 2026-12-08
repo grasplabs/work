@@ -49,8 +49,8 @@ import {
   PageLoading,
   PageNotLoaded,
 } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
-import type { SetUp } from "../frame/setting-up.tsx";
+import { SettingUp, SettingUpBar, useSetUp } from "../frame/setting-up.tsx";
+import type { SetUp, SetUpChat } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -183,42 +183,22 @@ const testableOf = (draft: WorkflowDraft | undefined): number | null =>
     : null;
 
 /**
- * Where a new workflow Build it made stands, for its builders: being set
- * up while Grasp's agent draws its first draft in the chat beside it,
- * until a draft passes; not set up once the agent's turn ended without
- * one: seen ending here, or answered after the Build it that made it, so
- * a turn over before the page came, or a reload, lands there too. Any
- * other workflow, one with a version or a draft that passed, is ready,
- * and stays so while the page is open.
+ * Where a new workflow Build it made stands, for its builders
+ * (frame/setting-up.tsx): being set up while Grasp's agent draws its first
+ * draft in the chat beside it, ready once a draft passes, not set up once
+ * the agent is done without one.
  */
-const useSetUp = (
+const useWorkflowSetUp = (
   resource: WorkflowResource,
   latest: WorkflowDraft | undefined,
-  chat: { busy: boolean; built: boolean }
-): SetUp => {
-  // The workflow whose agent was seen at work on this page.
-  const [worked, setWorked] = useState<string>();
-  // The workflow whose draft was seen passing on this page.
-  const [passed, setPassed] = useState<string>();
-  if (chat.busy && worked !== resource.id) {
-    setWorked(resource.id);
-  }
-  if (testableOf(latest) !== null && passed !== resource.id) {
-    setPassed(resource.id);
-  }
-  if (
-    resource.role !== "builder" ||
-    resource.currentVersion !== null ||
-    passed === resource.id ||
-    testableOf(latest) !== null
-  ) {
-    return "ready";
-  }
-  if (chat.busy) {
-    return "setting-up";
-  }
-  return chat.built || worked === resource.id ? "failed" : "ready";
-};
+  chat: SetUpChat
+): SetUp =>
+  useSetUp({
+    id: resource.id,
+    fresh: resource.role === "builder" && resource.currentVersion === null,
+    chat,
+    shows: testableOf(latest) !== null,
+  });
 
 /**
  * The view the page shows: the one asked for, but Runs and tests only for
@@ -594,7 +574,7 @@ const WorkflowResourceView = ({
       search: to,
     });
   };
-  const setUp = useSetUp(resource, latest, chat);
+  const setUp = useWorkflowSetUp(resource, latest, chat);
   if (setUp !== "ready") {
     return (
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
