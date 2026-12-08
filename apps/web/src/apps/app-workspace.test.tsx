@@ -76,6 +76,7 @@ import { runsEntry } from "../newer-build.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
+import { buildsApp } from "./app-role.ts";
 import { AppWorkspace } from "./app-workspace.tsx";
 import type { ReadOnlyShown, WorkspaceEnv } from "./app-workspace.tsx";
 import { markMade } from "./made-tip.ts";
@@ -552,6 +553,7 @@ const opened = async (
             ? (views.find((each) => each === search.get("view")) ?? "preview")
             : "preview"
         }
+        workspace={buildsApp(loaded) ? AppWorkspace : undefined}
       />
     );
   };

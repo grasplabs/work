@@ -1,3 +1,4 @@
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import {
   afterEach,
   beforeEach,
@@ -1270,13 +1271,13 @@ describe("a sync's page, never taken on the connector's word", () => {
         { ...item("b"), count: "many" },
         { ...item("c"), extra: true },
         { ...item("d"), id: "" },
-        { ...item("e"), id: "x".repeat(513) },
+        { ...item("e"), id: "x".repeat(syncItemLimits.idLength + 1) },
         { ...item("f"), name: "x".repeat(maxEventDataBytes) },
         { name: "No ID", count: 1 },
         throwing,
         item("g"),
       ],
-      deleted: ["h", "", 7, "x".repeat(513)],
+      deleted: ["h", "", 7, "x".repeat(syncItemLimits.idLength + 1)],
       checkpoint: "next",
       hasMore: true,
     });
@@ -1516,7 +1517,11 @@ describe("a sync's page, never taken on the connector's word", () => {
       },
       { records: [{ name: "No ID" }] },
       { records: [{ ...item("a"), id: 7 }] },
-      { records: [{ ...item("a"), id: "x".repeat(513) }] },
+      {
+        records: [
+          { ...item("a"), id: "x".repeat(syncItemLimits.idLength + 1) },
+        ],
+      },
       { records: [{ ...item("a"), name: "x".repeat(maxEventDataBytes) }] },
       { records: [item("a"), item("a")] },
       { deleted: ["a"] },

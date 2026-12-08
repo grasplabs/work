@@ -9,7 +9,9 @@ import {
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainPlace,
   BrainSources,
+  BrainSourcesHeld,
   CompanyToolClass,
   ConnectionEvent,
   EventListener,
@@ -1281,16 +1283,17 @@ const pollSource = async (
 const eventIdMaxLength = 200;
 
 /**
- * The ID `event` is delivered under: the provider's ID of the item, or,
- * when that is longer than an event's ID may be, its hash. Either is the
- * same for the same item read again, which is all the ID is for (the
- * outbox's key, but a sync page's part's, keyed by its page: `ReadEvent`;
- * core's trigger key; the audit log's provenance). The
- * payload of connect's own types carries the provider's ID in full
- * whichever it is; a declared event's carries what its connector put in
- * it.
+ * The ID an event is delivered under, and an item named in the audit
+ * log's provenance (a sync's record too, whose ID may be longer than an
+ * audit identifier): the provider's ID of the item, or, when that is
+ * longer than an event's ID may be, its hash. Either is the same for the
+ * same item read again, which is all the ID is for (the outbox's key, but
+ * a sync page's part's, keyed by its page: `ReadEvent`; core's trigger
+ * key; the audit log's provenance). The payload of connect's own types
+ * carries the provider's ID in full whichever it is; a declared event's
+ * carries what its connector put in it, and a sync's page its records'.
  */
-const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
+const eventIdOf = async (id: string): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /** What a sync's page tells `keepRead`. */
@@ -1575,7 +1578,7 @@ const keepRead = async (
   const db = drizzle(env.DB);
   const events = await Promise.all(
     found.events.map(async (event) => {
-      const id = await eventIdOf(event);
+      const id = await eventIdOf(event.id);
       return {
         id,
         key: JSON.stringify([source.id, event.key ?? id]),
@@ -1671,7 +1674,9 @@ const keepRead = async (
     return updated.length > 0;
   }
   const [first = [], ...rest] = provenanceGroups(
-    sync?.provenance ?? events.map(({ id }) => id)
+    sync === undefined
+      ? events.map(({ id }) => id)
+      : await Promise.all(sync.provenance.map(eventIdOf))
   );
   const common = {
     actor: { type: "system" },
@@ -3114,35 +3119,164 @@ const outboxedSchema = z.object({
   triggered: z.number(),
 });
 
+/** A place of a sync of the Brain's, as core and its answer name it. */
+const brainPlaceKey = (connectionId: string, feed: string, place: string) =>
+  JSON.stringify([connectionId, feed, place]);
+
+/** The name of the sync of `type` (`<connector>/<sync>`), as core names it. */
+const feedOfType = (type: string): string => type.slice(type.indexOf("/") + 1);
+
+/**
+ * Of the places core named as dropped (`dropped`), those connect still
+ * reads for the Brain: a source's stop that failed, tried again at the
+ * next call. Core erases none of them until then.
+ */
+const heldOf = async (
+  env: Env,
+  dropped: readonly BrainPlace[]
+): Promise<BrainSourcesHeld["held"]> => {
+  if (dropped.length === 0) {
+    return [];
+  }
+  const asked = new Set(
+    dropped.map(({ connectionId, feed, place }) =>
+      brainPlaceKey(connectionId, feed, place)
+    )
+  );
+  const rows = await drizzle(env.DB)
+    .select({
+      connectionId: eventSources.connectionId,
+      type: eventSources.type,
+      resource: eventSources.resource,
+    })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        among(eventSources.connectionId, [
+          ...new Set(dropped.map(({ connectionId }) => connectionId)),
+        ])
+      )
+    );
+  return rows.flatMap(({ connectionId, type, resource }) => {
+    const feed = feedOfType(type);
+    return asked.has(brainPlaceKey(connectionId, feed, resource))
+      ? [{ connectionId, feed, place: resource }]
+      : [];
+  });
+};
+
+/**
+ * The picks of each sync of picked places core takes (`syncs`) on each
+ * shared connection it names that reports that sync (a native connection
+ * to its connector, for its provider, as `brainMayRead` has it), with the
+ * connection's version of them, read in one transaction so the two agree:
+ * connect's fact, which core's copy follows (core's brain-sync.ts
+ * `hideUnpickedPlaces`), a sync with none picked too.
+ */
+const brainPicksOf = async (
+  env: Env,
+  { connections: ids, syncs }: BrainSources
+): Promise<BrainSourcesHeld["picks"]> => {
+  const picking = [...new Set(syncs)].flatMap((type) => {
+    const sync = declaredSyncOf(type);
+    return sync?.declared.places?.kind === "picked" ? [sync] : [];
+  });
+  const named = [...new Set(ids)];
+  if (named.length === 0 || picking.length === 0) {
+    return [];
+  }
+  const db = drizzle(env.DB);
+  const [shared, picked] = await db.batch([
+    db
+      .select({
+        id: connections.id,
+        version: connections.syncPicksVersion,
+        server: connections.server,
+        provider: connections.provider,
+      })
+      .from(connections)
+      .where(
+        and(
+          among(connections.id, named),
+          eq(connections.scope, "shared"),
+          eq(connections.serverKind, "native"),
+          not(connectionOwnerErased())
+        )
+      ),
+    db
+      .select({
+        connectionId: syncPicks.connectionId,
+        feed: syncPicks.feed,
+        place: syncPicks.place,
+      })
+      .from(syncPicks)
+      .where(among(syncPicks.connectionId, named)),
+  ]);
+  return shared.flatMap(({ id, version, server, provider }) =>
+    picking.flatMap(({ name, connector: { manifest } }) =>
+      server === manifest.name && provider === manifest.provider
+        ? [
+            {
+              connectionId: id,
+              feed: name,
+              version: version ?? 0,
+              places: picked
+                .filter(
+                  (pick) => pick.connectionId === id && pick.feed === name
+                )
+                .map(({ place }) => place),
+            },
+          ]
+        : []
+    )
+  );
+};
+
 /**
  * `ConnectApi.syncBrainSources`: the Brain's sources, as
  * `syncEventSources` has the workflows': reconciled to where it reads the
- * syncs core names on the connections it names (`brainSourcesOf`), every
- * other source of the Brain's stopped, its waiting pages with it, before
- * this call returns, then polled, with a
- * budget, a time and places of their own, into the Brain's lane of the
- * outbox (`laneOf`), as much as that lane has room for: a big listing
- * for the Brain never holds a workflow's events back, nor the reverse.
+ * syncs core names on the connections it names (`brainSourcesOf`), but
+ * at no place core names as dropped, picked again or not, every other
+ * source of the Brain's stopped, its index erased and its waiting pages
+ * with it, before this call returns. Then what core's copy follows is
+ * read (`brainPicksOf`), and which dropped places a stop that failed left
+ * read (`heldOf`), and the sources are polled, with a budget, a time and
+ * places of their own, into the Brain's lane of the outbox (`laneOf`), as
+ * much as that lane has room for: a big listing for the Brain never holds
+ * a workflow's events back, nor the reverse.
  */
 export const syncBrainSources = async (
   env: Env,
   request: unknown
-): Promise<void> => {
+): Promise<BrainSourcesHeld> => {
   const named = connectErrors.parse(
     "connect.invalid",
     brainSourcesSchema,
     request
   );
-  const unstopped = await reconcile(
-    env,
-    "brain",
-    await brainSourcesOf(env, named)
+  const dropped = new Set(
+    named.dropped.map(({ connectionId, feed, place }) =>
+      brainPlaceKey(connectionId, feed, place)
+    )
   );
+  const wanted = await brainSourcesOf(env, named);
+  for (const [key, { connectionId, type, resource }] of wanted) {
+    if (dropped.has(brainPlaceKey(connectionId, feedOfType(type), resource))) {
+      wanted.delete(key);
+    }
+  }
+  const unstopped = await reconcile(env, "brain", wanted);
   await dropDisconnected(env, "brain");
+  const [held, picks] = await Promise.all([
+    heldOf(env, named.dropped),
+    brainPicksOf(env, named),
+  ]);
   const budget = requestBudget(requestsPerSync);
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
   await pollDue(env, "brain", budget, Date.now() + syncTimeMs, [], unstopped);
+  return { picks, held };
 };
 
 /**

@@ -2329,8 +2329,22 @@
     {
       "idx": 332,
       "version": "6",
-      "when": 1796687149390,
-      "tag": "0332_drop_stored_packages",
+      "when": 1796719225907,
+      "tag": "0332_brain_takes_sync_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "6",
+      "when": 1796719228213,
+      "tag": "0333_libraries_cut_over",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "6",
+      "when": 1796749646655,
+      "tag": "0334_drop_stored_packages",
       "breakpoints": true
     }
   ]

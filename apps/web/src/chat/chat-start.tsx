@@ -14,7 +14,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Await, useRouteContext, useRouter } from "@tanstack/react-router";
+import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
@@ -127,27 +127,26 @@ export type MakeIdeas =
   | { kind: "app"; blueprints: Blueprint[] }
   | { kind: "workflow"; examples: MakeExample[] };
 
-/** The ideas, under the box, once they come: the question never waits for them. */
+/**
+ * The ideas, under the box, read with the page (routes/_shell.index.tsx):
+ * none where the read didn't load, the question and the box all the same.
+ */
 const Ideas = ({
   ideas,
   onPick,
 }: {
-  ideas: Promise<Loaded<MakeIdeas>>;
+  ideas: Loaded<MakeIdeas>;
   onPick: (text: string) => void;
-}) => (
-  <Await fallback={null} promise={ideas}>
-    {(read) => {
-      if (read.state !== "ready") {
-        return null;
-      }
-      return read.data.kind === "app" ? (
-        <BlueprintIdeas blueprints={read.data.blueprints} onPick={onPick} />
-      ) : (
-        <WorkflowIdeas examples={read.data.examples} onPick={onPick} />
-      );
-    }}
-  </Await>
-);
+}) => {
+  if (ideas.state !== "ready") {
+    return null;
+  }
+  return ideas.data.kind === "app" ? (
+    <BlueprintIdeas blueprints={ideas.data.blueprints} onPick={onPick} />
+  ) : (
+    <WorkflowIdeas examples={ideas.data.examples} onPick={onPick} />
+  );
+};
 
 /** The page's question: what to look at, or, making something, what to get done. */
 const Greeting = ({ making }: { making: boolean }) => (
@@ -165,7 +164,7 @@ const Making = ({
   ideas,
   onPick,
 }: {
-  ideas: Promise<Loaded<MakeIdeas>> | undefined;
+  ideas: Loaded<MakeIdeas> | undefined;
   onPick: (text: string) => void;
 }) => (
   <div {...stylex.props(styles.below)}>
@@ -223,7 +222,7 @@ export const ChatStart = ({
   opportunityId,
 }: {
   make: ChatMake | undefined;
-  ideas: Promise<Loaded<MakeIdeas>> | undefined;
+  ideas: Loaded<MakeIdeas> | undefined;
   /** The opportunity whose brief the box starts with, once read. */
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /** That opportunity's ID, whose draft the box keeps. */

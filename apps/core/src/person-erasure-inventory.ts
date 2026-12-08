@@ -229,6 +229,13 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_sync_sources": { erased: "connect" },
   "core.brain_sync_items": noPerson,
   "core.brain_sync_catch_ups": noPerson,
+  // Declared syncs (brain-sync.ts `applyBrainPages`): the places an admin
+  // picked on a shared connection, and the last page applied at each, by
+  // connection, sync and place, never who. Only shared libraries are taken
+  // for now: once a person's own declared sync is, `brain_sync_sequences`
+  // `place` may name their own account and needs erasing with them.
+  "core.brain_sync_picks": noPerson,
+  "core.brain_sync_sequences": noPerson,
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
   },

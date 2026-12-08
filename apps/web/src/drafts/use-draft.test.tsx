@@ -2,6 +2,7 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type {
   Draft,
+  DraftRead,
   DraftTold,
   DraftWatchOptions,
 } from "@grasp-os/shared/drafts";
@@ -162,7 +163,7 @@ const number = (value: string | undefined): number | undefined =>
  */
 const followed = async (
   fake: ReturnType<typeof fakeDrafts>,
-  options: { builds?: boolean } = {}
+  options: { builds?: boolean; seed?: DraftRead } = {}
 ) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
@@ -229,6 +230,22 @@ const followed = async (
       await settled();
     },
   };
+};
+
+/** Whose draft the page shows, and its revision. */
+const whichShown = () => {
+  const said = document.querySelector("output")?.dataset;
+  return { of: said?.of, read: number(said?.read) };
+};
+
+/** Presses the page's one button, then what it shows once settled. */
+const openNext = async () => {
+  await act(async () => {
+    document.querySelector("button")?.click();
+    await Promise.resolve();
+  });
+  await settled();
+  return whichShown();
 };
 
 describe(useDraft, () => {
@@ -325,6 +342,84 @@ describe(useDraft, () => {
         asked: [3, 4],
       },
       none: { built: undefined, seen: { revision: 4, read: 4 } },
+    });
+  });
+
+  it("reads nothing more for the draft the page loaded with, until the watch tells of a write since", async () => {
+    const fake = fakeDrafts(3);
+    const page = await followed(fake, {
+      seed: { ...draftAt(3), liveOutdated: false },
+    });
+    const loaded = page.seen();
+    await act(async () => {
+      // The watch tells the revision the page loaded with.
+      fake.tell(3);
+      await Promise.resolve();
+    });
+    await settled();
+    const told = [...fake.asked];
+    await act(async () => {
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ loaded, told, written: fake.asked }).toStrictEqual({
+      loaded: { revision: 3, read: 3 },
+      told: [],
+      written: [4],
+    });
+  });
+
+  it("shows what the page loaded each time it opens a draft again, not what it loaded the first time", async () => {
+    const fake = fakeDrafts(5);
+    const other: Subject = { kind: "app", id: appIdSchema.parse("app-2") };
+    // What the page's loader read each time it opened one, in order.
+    const loads: DraftRead[] = [
+      { ...draftAt(3), liveOutdated: false },
+      { ...draftAt(5), subject: other, liveOutdated: false },
+      { ...draftAt(5), liveOutdated: false },
+    ];
+    const Page = () => {
+      const [opened, setOpened] = useState(0);
+      const seed = loads[opened];
+      const { draft } = useDraft(seed?.subject, noChatWork, { seed });
+      return (
+        <>
+          <output data-of={draft?.subject.id} data-read={draft?.revision} />
+          <button
+            onClick={() => {
+              setOpened((before) => before + 1);
+            }}
+            type="button"
+          >
+            Open the next
+          </button>
+        </>
+      );
+    };
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Page }),
+      history: createMemoryHistory(),
+      context: { core: fake.core },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(<RouterProvider router={router} />);
+      await router.load();
+    });
+    await settled();
+    const shown = [whichShown(), await openNext(), await openNext()];
+
+    expect({ shown, asked: fake.asked }).toStrictEqual({
+      shown: [
+        { of: "app-1", read: 3 },
+        { of: "app-2", read: 5 },
+        { of: "app-1", read: 5 },
+      ],
+      asked: [],
     });
   });
 
