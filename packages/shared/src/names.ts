@@ -170,6 +170,21 @@ export const appsDomain = (stage: Stage): string =>
 export const inboundMailDomain = (stage: Stage): string =>
   stage === "staging" ? "joingrasp-staging.email" : "joingrasp.email";
 
+/** The platform's own zones, every stage's: no vendor's host is in them. */
+const platformZones: readonly string[] = [
+  platformZone,
+  ...stages.flatMap((stage) => [appsDomain(stage), inboundMailDomain(stage)]),
+];
+
+/**
+ * Whether `host` (a lower-case DNS name) is the platform's own: a client's
+ * core, the admin, the relay, an App's address or the inbound mail
+ * domain, in any stage. A host someone types for a vendor's server is
+ * never one of them (runtime's connector/hosts.ts).
+ */
+export const isPlatformHost = (host: string): boolean =>
+  platformZones.some((zone) => host === zone || host.endsWith(`.${zone}`));
+
 /**
  * Client `clientId`'s one inbound address in `stage`, `<clientId>@<domain>`
  * (`inboundMailDomain`): what its core is told as its `MAIL_INBOX` (the

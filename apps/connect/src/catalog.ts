@@ -1,4 +1,4 @@
-import { endpointHost } from "@grasp-os/runtime/connector";
+import { endpointHost, hostTemplateOf } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
@@ -22,7 +22,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { listedRecord, listedRecords } from "./bundled-connectors.ts";
+import {
+  listedRecord,
+  listedRecords,
+  signsInTyped,
+} from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
 import { manifestFor } from "./connector-lookup.ts";
@@ -34,6 +38,7 @@ import {
   storedManifest,
 } from "./connector-providers.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
+import { appProvider } from "./providers.ts";
 
 // The catalog: what an admin can connect. The native providers come from
 // this release (src/providers.ts and their connectors' manifests); Composio's
@@ -45,8 +50,8 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 
 /**
  * The connector that carries out the actions of `provider`, an app the
- * catalog lists (`listedRecord`): a suite, or an app that signs in with a
- * login.
+ * catalog lists (`listedRecord`): a suite, or an app that signs in with
+ * what is typed.
  */
 const listedConnector = async (
   env: Env,
@@ -95,18 +100,34 @@ const shownAs = (
 /**
  * What connecting a listed app takes, as its record says: a suite signs
  * in with the deployment's own app, which connect holds, at the host of
- * its authorization endpoint; an app that signs in with a login takes its
- * fields, which an admin types (`CatalogEntry.login`): their names, never
- * a value.
+ * its authorization endpoint; any other signs in with what is typed
+ * (`auth` `key`): an API key, or a login's fields (`CatalogEntry.login`),
+ * their names, never a value; with a host for each of its connector's
+ * host templates (`CatalogEntry.hosts`). Only an admin connects it, for
+ * the company, where its provider takes shared connections alone
+ * (`appProvider`'s `sharedOnly`).
  */
 const signInOf = (
   record: AppRecord
-): Pick<CatalogEntry, "suite" | "auth" | "signInHost" | "login"> => {
+): Pick<
+  CatalogEntry,
+  "suite" | "auth" | "signInHost" | "login" | "hosts" | "sharedOnly"
+> => {
   const { signIn } = record;
-  if (signIn.kind === "login") {
+  if (signsInTyped(signIn)) {
+    const hosts = record.hosts.flatMap((template) => {
+      const parsed = hostTemplateOf(template);
+      return parsed === undefined ? [] : [{ template, under: parsed.suffix }];
+    });
+    const provider = appProvider(record);
     return {
       auth: "key",
-      login: { fields: [...signIn.fields], account: signIn.account },
+      ...(signIn.kind === "login" && {
+        login: { fields: [...signIn.fields], account: signIn.account },
+      }),
+      ...(hosts.length > 0 && { hosts }),
+      ...(provider.kind !== "oauth" &&
+        provider.sharedOnly === true && { sharedOnly: true }),
     };
   }
   // Any other the catalog lists is a suite (`listedRecords`). `{tenant}`
@@ -124,7 +145,7 @@ const signInOf = (
 
 /**
  * The apps the catalog lists (`listedRecords`: the release's suites and
- * its apps that sign in with a login), as their connectors, each found by
+ * its apps that sign in with what is typed), as their connectors, each found by
  * `manifestFor`, declare them: by title, as their manifests show them
  * (`shownAs`), and how each signs in (`signInOf`). They carry no
  * description: the web words the suites in each of its languages, by their

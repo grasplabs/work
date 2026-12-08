@@ -20,8 +20,6 @@ import {
 import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -48,7 +46,10 @@ import { KeptState } from "./kept-state.tsx";
 import { ResourceParams } from "./resource-params.tsx";
 import { SavedAgo } from "./saved-ago.tsx";
 import { SectionCard } from "./section-card.tsx";
-import { workflowSettingsSections } from "./settings-sections.ts";
+import {
+  sectionLabels,
+  workflowSettingsSections,
+} from "./settings-sections.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
 import { VersionSource } from "./version-source.tsx";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
@@ -61,33 +62,6 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 // parameters and what it keeps between runs (Parameters), and its changes and published
 // versions, as an App's History has them (drafts/draft-history.tsx). Each
 // section is an address of its own (`?section=`).
-
-const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> = {
-  general: msg({
-    message: "General",
-    context: "a workflow's settings section",
-  }),
-  sharing: msg({
-    message: "Sharing",
-    context: "a workflow's settings section",
-  }),
-  triggers: msg({
-    message: "Triggers",
-    context: "a workflow's settings section",
-  }),
-  files: msg({
-    message: "Files and apps",
-    context: "a workflow's settings section",
-  }),
-  parameters: msg({
-    message: "Parameters",
-    context: "a workflow's settings section",
-  }),
-  history: msg({
-    message: "History",
-    context: "a workflow's settings section",
-  }),
-};
 
 // How wide a section's column grows, as an App's settings have it
 // (apps/app-settings.tsx): Damsko has no token for a settings page's
@@ -123,7 +97,8 @@ const styles = stylex.create({
     paddingInline: space["4"],
     boxSizing: "border-box",
   },
-  writes: {
+  // Small things in a row that wraps: a version's writes, where it stands.
+  row: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
@@ -139,7 +114,7 @@ const styles = stylex.create({
  * operations that may write.
  */
 const SteeredWrites = ({ writes }: { writes: readonly SteeredWrite[] }) => (
-  <span {...stylex.props(styles.writes)}>
+  <span {...stylex.props(styles.row)}>
     {writes.map((write) => (
       <Badge key={write.alias} size="sm" variant="warning">
         {`${write.alias}: ${formatList(write.operations)}`}
@@ -166,7 +141,7 @@ const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
     );
   }
   return version.modelSteeredWrites.length === 0 ? null : (
-    <span {...stylex.props(styles.writes)}>
+    <span {...stylex.props(styles.row)}>
       <Text as="span" color="muted" size="sm">
         {t`Writes a model may steer:`}
       </Text>
@@ -281,6 +256,10 @@ interface WorkflowRead {
   identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
+  /** Where it stands, in words (workflow-status.tsx). */
+  status: ReactNode;
+  /** Pause, or Resume while paused, for its builders; none for anyone else. */
+  pause: ReactNode;
 }
 
 /** The business process it serves: its builders pick it, anyone else reads it. */
@@ -325,13 +304,15 @@ const ProcessRow = ({
   );
 };
 
-/** General: what it serves, whose it is, and deleting it. */
+/** General: what it serves, whose it is, where it stands, and deleting it. */
 const General = ({
   resource,
   savedAt,
   askable,
   names,
   admin,
+  status,
+  pause,
 }: WorkflowRead) => {
   const { t } = useLingui();
   const builder = resource.role === "builder";
@@ -345,6 +326,15 @@ const General = ({
           <ProcessRow builder={builder} resource={resource} />
           <FactRow label={t`Owner`}>
             <OwnedBy names={names} owner={resource.owner} />
+          </FactRow>
+          <FactRow
+            info={t`A paused workflow starts no new runs until it is resumed.`}
+            label={t({ message: "Status", context: "where a workflow stands" })}
+          >
+            <span {...stylex.props(styles.row)}>
+              {status}
+              {pause}
+            </span>
           </FactRow>
           {savedAt === null ? null : (
             <FactRow label={t`Draft`}>
@@ -474,9 +464,9 @@ const SectionLink = ({
 );
 
 /**
- * A workflow's settings: the sections the reader sees as a list, and the
- * one open (`section`, or General) beside it. Sharing is its builders'
- * alone.
+ * A workflow's settings: the sections the reader sees as a list (for its
+ * builders, the sidebar's rows), and the one open (`section`, or General)
+ * under it. Sharing is its builders' alone.
  */
 export const WorkflowSettings = ({
   section: asked,
@@ -493,18 +483,21 @@ export const WorkflowSettings = ({
     asked === undefined || !sections.includes(asked) ? "general" : asked;
   return (
     <div {...stylex.props(styles.settings)}>
-      <TabsNav aria-label={t`Settings sections`} variant="line">
-        {sections.map((each) => (
-          <SectionLink
-            current={each === section}
-            key={each}
-            section={each}
-            workflow={read.resource.id}
-          >
-            {i18n._(sectionLabels[each])}
-          </SectionLink>
-        ))}
-      </TabsNav>
+      {/* Its builders have the sections as the sidebar's rows (workflow-section.tsx). */}
+      {read.resource.role === "builder" ? null : (
+        <TabsNav aria-label={t`Settings sections`} variant="line">
+          {sections.map((each) => (
+            <SectionLink
+              current={each === section}
+              key={each}
+              section={each}
+              workflow={read.resource.id}
+            >
+              {i18n._(sectionLabels[each])}
+            </SectionLink>
+          ))}
+        </TabsNav>
+      )}
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.column)}>
           <SectionBody read={read} section={section} />

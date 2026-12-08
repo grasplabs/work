@@ -3,18 +3,20 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { directoryErrors, directoryLimits } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { connections, connectionTokens } from "../src/db/schema.ts";
+import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
 import {
   addConnection,
   agentFor,
+  auditEvents,
   authorizationRequest,
   callAs,
   clientOrigin,
   connectAccount,
+  finishFlow,
   outcome,
   ownAccount,
   someone,
@@ -347,7 +349,21 @@ const providerCases: DirectoryProvider[] = [
   "google-directory",
 ];
 
+/** The connections of `account` at `provider`, whatever their tenant or state. */
+const storedFor = async (provider: string, { subject }: Account) =>
+  await drizzle(env.DB)
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(
+        eq(connections.provider, provider),
+        eq(connections.accountId, subject)
+      )
+    );
+
 describe("the directory's connection", () => {
+  const audit = auditEvents();
+
   it.each(providerCases)(
     "EG1, EG3, EG4, EG5: of %s is the organization's alone, through the directory's own app, asking for the directory and nothing of mail",
     async (provider) => {
@@ -555,6 +571,15 @@ describe("the directory's connection", () => {
       ...directoryAccount(admin, "google-directory"),
       tenant: other,
     };
+    // A claim that names no domain holds the flow to none, and no account
+    // is in none, though the claim and the tenant then both say "".
+    const noDomain = await outcome(
+      connectAccount(providers, admin, { ...elsewhere, tenant: "" }, open)
+    );
+    expect({
+      noDomain,
+      stored: await storedFor("google-directory", elsewhere),
+    }).toStrictEqual({ noDomain: "connection.wrong_account", stored: [] });
     const [anyUrl, pinnedUrl, suiteUrl] = await Promise.all([
       startAs(admin, open),
       startAs(admin, pinned),
@@ -631,9 +656,11 @@ describe("the directory's connection", () => {
     });
   });
 
-  it("of Microsoft for any organization is the directory's alone: Microsoft 365's declared sign-in and the documents' stay held to the company's tenant, and every flow to Entra's issuer for the tenant, its own client and an account homed there", async () => {
+  it("of Microsoft for any organization is the directory's alone: Microsoft 365's declared sign-in and the documents' stay held to the company's tenant, and every flow to Entra's issuer for the tenant, its own client and an account homed there, never Entra's tenant of personal accounts", async () => {
     const admin = someone("admin");
     const other = guid();
+    // No organization's: a personal Microsoft account's ID token names it.
+    const personal = "9188040d-6c67-4c5b-b112-36a304b66dad";
     const open = {
       provider: "microsoft-directory",
       scope: "shared",
@@ -653,6 +680,70 @@ describe("the directory's connection", () => {
       ...directoryAccount(admin, "microsoft-directory"),
       tenant: other,
     };
+    const ofPersonal: Account = { ...elsewhere, tenant: personal };
+    const shouted = personal.toUpperCase();
+    const personalAny = await outcome(
+      connectAccount(providers, admin, ofPersonal, open)
+    );
+    const shoutedAny = await outcome(
+      connectAccount(providers, admin, { ...elsewhere, tenant: shouted }, open)
+    );
+    const personalPinned = await outcome(
+      connectAccount(providers, admin, ofPersonal, {
+        ...pinned,
+        tenant: personal,
+      })
+    );
+    const shoutedPinned = await outcome(
+      startAs(admin, { ...pinned, tenant: shouted })
+    );
+    // A flow pinned before the release refused its tenant.
+    const later = guid();
+    const startedBefore = await startAs(admin, { ...pinned, tenant: later });
+    await drizzle(env.DB)
+      .update(oauthFlows)
+      .set({ tenant: personal })
+      .where(eq(oauthFlows.tenant, later));
+    const exchanged = providers.tokenRequests("authorization_code").length;
+    const finishedAfter = await outcome(
+      finishFlow(providers, admin, startedBefore, ofPersonal)
+    );
+    const events = await audit.events();
+    expect({
+      any: personalAny,
+      shoutedAny,
+      pinned: personalPinned,
+      shoutedPinned,
+      finishedAfter,
+      redeemed:
+        providers.tokenRequests("authorization_code").length - exchanged,
+      audited: events.map(({ action, detail }) => ({
+        action,
+        provider: detail.provider,
+        outcome: detail.outcome,
+        reason: detail.reason,
+      })),
+      stored: await storedFor("microsoft-directory", elsewhere),
+    }).toStrictEqual({
+      any: "connection.wrong_account",
+      shoutedAny: "connection.wrong_account",
+      // Refused before any flow starts: nothing is signed in to audit.
+      pinned: "connection.provider_unavailable",
+      shoutedPinned: "connection.provider_unavailable",
+      finishedAfter: "connection.flow_invalid",
+      redeemed: 0,
+      audited: [
+        "connection.wrong_account",
+        "connection.wrong_account",
+        "connection.flow_invalid",
+      ].map((reason) => ({
+        action: "connection.connect",
+        provider: "microsoft-directory",
+        outcome: "refused",
+        reason,
+      })),
+      stored: [],
+    });
     const [anyUrl, pinnedUrl, suiteUrl] = await Promise.all([
       startAs(admin, open),
       startAs(admin, pinned),
@@ -831,6 +922,31 @@ describe("a directory read", () => {
     const renewed = await codeOf(read(connectionId));
     providers.state.refreshGranted = undefined;
     expect(renewed).toBe("ok");
+  });
+
+  it("of a connection kept for a tenant the release has since refused reads nothing, fresh token or not, and renews nothing", async () => {
+    const connectionId = await connectDirectory(someone("admin"));
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ tenant: "9188040d-6c67-4c5b-b112-36a304b66dad" })
+      .where(eq(connections.id, connectionId));
+    const fresh = await codeOf(read(connectionId));
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(0) })
+      .where(eq(connectionTokens.connectionId, connectionId));
+    const lapsed = await codeOf(read(connectionId));
+    expect({
+      fresh,
+      lapsed,
+      renewals: providers.tokenRequests("refresh_token").length,
+      sent: internet.sent.length,
+    }).toStrictEqual({
+      fresh: "directory.inactive",
+      lapsed: "directory.inactive",
+      renewals: 0,
+      sent: 0,
+    });
   });
 
   it("of a Google directory is kept on renewal only as granted before: one that gains a scope, loses its read, or says nothing of it needs an admin to connect it again; one that leaves out the sign-in scopes is fine", async () => {

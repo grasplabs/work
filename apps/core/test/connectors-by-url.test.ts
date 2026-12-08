@@ -500,6 +500,7 @@ describe("a connector made from a URL", slow, () => {
     await expect(
       outcome(
         person.api.connections.connectWithKey({
+          source: "connector",
           provider: id,
           scope: "personal",
           key: "lin-key-0001",
@@ -1030,7 +1031,7 @@ describe("a vendor's own error", slow, () => {
 });
 
 describe("an app that isn't a connector", slow, () => {
-  it("can't be started or connected with a key through core, though its key works at the app", async () => {
+  it("can't be started or connected with a key as a connector through core, though its key works at the app", async () => {
     const member = await signedInApi(idp, "user");
     // The key would sign in at the app, were connect asked: its recorded
     // answers take any key.
@@ -1043,6 +1044,7 @@ describe("an app that isn't a connector", slow, () => {
     );
     const keyed = await outcome(
       member.api.connections.connectWithKey({
+        source: "connector",
         provider: "sample-key",
         scope: "personal",
         key: "sample-key-0001",

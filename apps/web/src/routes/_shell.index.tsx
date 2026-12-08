@@ -6,11 +6,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { opportunityOf } from "../brain/opportunity-drafts.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { ChatStart, ideasOf } from "../chat/chat-start.tsx";
+import { PageLoading } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // Chat's own page (chat/chat-start.tsx), and Make something's way in
 // (`?make=app` or `?make=workflow`): the ideas to start
-// from are read for who builds, never waited for. The first question
+// from are read with the page for who builds, so it arrives whole in the
+// page's fade (navigation.ts) and never moves after. The first question
 // starts the chat with what to make, which the chat keeps. From an
 // opportunity an admin drafts (`&opportunity=`, Brain › Opportunities),
 // the box starts with its brief in place of the ideas. Each chat has its
@@ -58,15 +60,26 @@ export const Route = createFileRoute("/_shell/")({
     };
   },
   loaderDeps: ({ search: { make, opportunity } }) => ({ make, opportunity }),
-  // Deferred, and only for who builds, who makes: the page never waits.
+  // The ideas only for who builds, who makes, awaited: one plain read, so
+  // the page comes whole, as it is laid out, its question, box and ideas
+  // centred together. One that didn't load leaves the page without ideas,
+  // never in error, and is never kept as read ahead (navigation.ts). One
+  // that is slow shows the page's skeleton soon, as any page's
+  // (navigation.ts), rather than hold the last page with no sign.
   // An opportunity only for the organization's admins, who alone read them.
-  loader: ({ context: { core, identity }, deps: { make, opportunity } }) => ({
+  loader: async ({
+    context: { core, identity },
+    deps: { make, opportunity },
+  }) => ({
     ideas:
       make === undefined ||
       opportunity !== undefined ||
       !canBuild(identity.role)
         ? undefined
-        : loadFromCore(core, async (session) => await ideasOf(session, make)),
+        : await loadFromCore(
+            core,
+            async (session) => await ideasOf(session, make)
+          ),
     opportunity:
       opportunity === undefined || !isAdmin(identity.role)
         ? undefined
@@ -75,5 +88,6 @@ export const Route = createFileRoute("/_shell/")({
             async (session) => await opportunityOf(session, opportunity)
           ),
   }),
+  pendingComponent: PageLoading,
   component: Chat,
 });
