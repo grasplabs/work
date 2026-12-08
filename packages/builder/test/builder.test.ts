@@ -567,13 +567,21 @@ const withB = (
 });
 
 /** The whole build refused for good, as package `who` points to files outside itself: told as it is unpacked, from its package.json files alone. */
-const pointsOutside = (who: string) => ({
-  status: 422,
+/** What a builder answers for an App whose package `subject` imports `source`, which isn't there for it. */
+const notThere = (source: string) => ({
+  status: 200,
   body: {
-    refusal: `${who}@1.0.0 points to files outside itself, so it can't be used.`,
-    final: true,
+    subject: [
+      `subject@1.0.0 imports ${source}, which isn't in its package or the packages it depends on.`,
+    ],
   },
 });
+
+/** What a builder answers for an App it builds whole. */
+const builtWhole = { status: 200, body: {} };
+
+/** The same answer, for a file that is there and one that isn't. */
+const twice = <T>(answer: T): T[] => [answer, answer];
 
 /**
  * What a builder whose work folder holds `there.js` answers for `appOf`
@@ -1257,7 +1265,7 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses a relative import that leaves the importing package, which reaches packages only through its own lock edges", async () => {
+    it("refuses a relative import that leaves the importing package as a file that isn't there, as it reaches packages only through its own lock edges", async () => {
       const answer = await built(
         refusalApp(
           {
@@ -1278,11 +1286,11 @@ describe("the package builder", () => {
       );
 
       expect(answer.refused.subject).toStrictEqual([
-        "subject@1.0.0 imports ../../../app/node_modules/elsewhere/index.js, which is outside its package and the packages it depends on.",
+        "subject@1.0.0 imports ../../../app/node_modules/elsewhere/index.js, which isn't in its package or the packages it depends on.",
       ]);
     });
 
-    it("refuses an absolute import, and a relative one that leaves its package, in the same words whether what it names exists or not: never saying what the machine holds", async () => {
+    it("refuses an absolute import, and a relative one that leaves its package, as a file that isn't there whether what it names exists or not: never saying what the machine holds", async () => {
       const there = path.join(work, "outside.js");
       writeFileSync(there, "export const value = 1;");
       const sources = [
@@ -1300,7 +1308,7 @@ describe("the package builder", () => {
 
       expect(refused).toStrictEqual(
         sources.map((source) => [
-          `subject@1.0.0 imports ${source}, which is outside its package and the packages it depends on.`,
+          `subject@1.0.0 imports ${source}, which isn't in its package or the packages it depends on.`,
         ])
       );
     });
@@ -1396,7 +1404,7 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses a package whose package.json maps an import out of it in the same words whether the file it maps to is there or not: never saying what the machine holds", async () => {
+    it("answers a package whose package.json maps an import out of it as one mapping it to a file that isn't there, whether the file it maps to is there or not: never saying what the machine holds", async () => {
       const maps: Record<string, (file: string) => FixtureApp> = {
         "its own import map": (file) =>
           withB(
@@ -1432,37 +1440,47 @@ describe("the package builder", () => {
         answered[map] = await answersFor(appOf);
       }
 
-      const subject = pointsOutside("subject");
-      const b = pointsOutside("b");
       expect(answered).toStrictEqual({
-        "its own import map": [subject, subject],
-        "its browser field, for a file of its own": [subject, subject],
-        "its browser field, for a name": [subject, subject],
-        "a dependency's exports": [b, b],
-        "a dependency's browser field": [b, b],
+        "its own import map": twice(notThere("#value")),
+        "its browser field, for a file of its own": twice(
+          notThere("./other.js")
+        ),
+        // A name its browser field maps to nothing there is the name.
+        "its browser field, for a name": twice({
+          status: 200,
+          body: {
+            subject: [
+              "subject@1.0.0 imports c, which it doesn't depend on in the lock.",
+            ],
+          },
+        }),
+        "a dependency's exports": twice(notThere("b/value")),
+        "a dependency's browser field": twice(notThere("b")),
       });
     });
 
     it.each([
-      ["main", (file: string) => `${upToWorkDir}${file}`],
-      ["module", (file: string) => `${upToWorkDir}${file}`],
-      ["browser", (file: string) => `${upToWorkDir}${file}`],
-      ["exports", (file: string) => ({ ".": `${upToWorkDir}${file}` })],
+      ["main", (file: string) => `${upToWorkDir}${file}`, builtWhole],
+      ["module", (file: string) => `${upToWorkDir}${file}`, builtWhole],
+      ["browser", (file: string) => `${upToWorkDir}${file}`, builtWhole],
+      // Exports never fall back: what they name is the package's entry.
+      [
+        "exports",
+        (file: string) => ({ ".": `${upToWorkDir}${file}` }),
+        notThere("b"),
+      ],
     ])(
-      "refuses a dependency whose package.json %s leads out of its package, in the same words whether the file there exists or not: never building it from a fallback",
-      async (key, target) => {
+      "answers a dependency whose package.json %s leads out of its package as one leading to a file that isn't there, whether the file there exists or not",
+      async (key, target, answer) => {
         const answered = await answersFor((file) =>
           withB('export { value } from "b";', { [key]: target(file) })
         );
 
-        expect(answered).toStrictEqual([
-          pointsOutside("b"),
-          pointsOutside("b"),
-        ]);
+        expect(answered).toStrictEqual([answer, answer]);
       }
     );
 
-    it("refuses a dependency whose package.json in a folder of its own leads out of it, whether the file there exists or not", async () => {
+    it("builds a dependency whose package.json in a folder of its own leads out of it from what is in the folder, whether the file there exists or not", async () => {
       const answered = await answersFor((file) =>
         withB(
           'export { value } from "b/sub";',
@@ -1479,7 +1497,7 @@ describe("the package builder", () => {
         )
       );
 
-      expect(answered).toStrictEqual([pointsOutside("b"), pointsOutside("b")]);
+      expect(answered).toStrictEqual([builtWhole, builtWhole]);
     });
 
     it("builds a dependency whose package.json in a folder of its own points to a file elsewhere in the package", async () => {
@@ -1501,7 +1519,7 @@ describe("the package builder", () => {
       }).toStrictEqual({ refused: {}, exports: ["value"] });
     });
 
-    it("refuses an import map entry that names a dependency whose main leads out of it, whether the file there exists or not", async () => {
+    it("builds an import map entry that names a dependency whose main leads out of it from what is in the dependency, whether the file there exists or not", async () => {
       const answered = await answersFor((file) =>
         withB(
           'export { value } from "#dep";',
@@ -1510,7 +1528,7 @@ describe("the package builder", () => {
         )
       );
 
-      expect(answered).toStrictEqual([pointsOutside("b"), pointsOutside("b")]);
+      expect(answered).toStrictEqual([builtWhole, builtWhole]);
     });
 
     it.each([
@@ -1547,20 +1565,91 @@ describe("the package builder", () => {
         }),
       ],
     ])(
-      "refuses a package whose package.json maps a name out of it, %s, whether the file there exists or not",
+      "refuses a package whose package.json maps a name out of it, %s, as a file that isn't there, whether the file there exists or not",
       async (_case, own) => {
         const answered = await answersFor((file) =>
           withB('export { value } from "#value";', {}, own(file))
         );
 
         expect(answered).toStrictEqual([
-          pointsOutside("subject"),
-          pointsOutside("subject"),
+          notThere("#value"),
+          notThere("#value"),
         ]);
       }
     );
 
-    it("refuses an import that leaves its package past a query or a fragment, and an import map's name through .., in the same words whether the file is there or not", async () => {
+    it.each([
+      [
+        "a package.json that starts with a byte order mark",
+        (file: string) =>
+          withB(
+            'export { value } from "b";',
+            {},
+            {},
+            {
+              "package.json": `\uFEFF${JSON.stringify({ name: "b", version: "1.0.0", main: `${upToWorkDir}${file}` })}`,
+            }
+          ),
+      ],
+      [
+        "a # in a folder of its main",
+        (file: string) =>
+          withB('export { value } from "b";', {
+            main: `x#/../${upToWorkDir}${file}`,
+          }),
+      ],
+    ])(
+      "builds a dependency of %s leading out of it from what is in it, whether the file there exists or not",
+      async (_case, appOf) => {
+        await expect(answersFor(appOf)).resolves.toStrictEqual([
+          builtWhole,
+          builtWhole,
+        ]);
+      }
+    );
+
+    it("answers a dependency whose package.json exports nest past what a resolver walks as one exporting nothing, every time", async () => {
+      const depth = 20_000;
+      const app = withB(
+        'export { value } from "b";',
+        {},
+        {},
+        {
+          "package.json": `{"name":"b","version":"1.0.0","exports":{".":${'{"deeper":'.repeat(depth)}"./index.js"${"}".repeat(depth)}}}`,
+        }
+      );
+
+      await expect(answersFor(() => app)).resolves.toStrictEqual([
+        notThere("b"),
+        notThere("b"),
+      ]);
+    });
+
+    it("builds and types a package that holds a package.json it doesn't use leading out of it, and one whose main is written with backslashes, the others of the lock with them", async () => {
+      const app = withB(
+        'export { value } from "b";',
+        { main: "lib\\index.js" },
+        {},
+        {
+          "test/fixtures/package.json": JSON.stringify({
+            main: `../../${upToWorkDir}there.js`,
+          }),
+          "index.d.ts": "export declare const value: number;",
+        }
+      );
+      const response = await ask(builder(), "/types", {
+        lock: await lockOf(app),
+        types: { direct: {}, packages: {} },
+      });
+      await response.body?.cancel();
+
+      expect({
+        built: await answersFor(() => app),
+        typed: response.status,
+      }).toStrictEqual({ built: [builtWhole, builtWhole], typed: 200 });
+    });
+
+    it("refuses an import that leaves its package past a query or a fragment, and an import map's name through .., as a file that isn't there whether the file is there or not", async () => {
       const sources = [
         `${upToWorkDir}FILE?raw`,
         `${upToWorkDir}FILE#part`,
@@ -1582,14 +1671,9 @@ describe("the package builder", () => {
         Object.fromEntries(
           sources.map((source) => [
             source,
-            ["there.js", "nowhere.js"].map((file) => ({
-              status: 200,
-              body: {
-                subject: [
-                  `subject@1.0.0 imports ${source.replace("FILE", file)}, which is outside its package and the packages it depends on.`,
-                ],
-              },
-            })),
+            ["there.js", "nowhere.js"].map((file) =>
+              notThere(source.replace("FILE", file))
+            ),
           ])
         )
       );
@@ -1616,7 +1700,7 @@ describe("the package builder", () => {
       }).toStrictEqual({ refused: {}, commonJs: true });
     });
 
-    it("refuses a bare import that climbs out of the package it names to reach one the importer doesn't depend on", async () => {
+    it("refuses a bare import that climbs out of the package it names to reach one the importer doesn't depend on, as a file that isn't there", async () => {
       const answer = await built({
         name: "climbing",
         packages: [
@@ -1646,7 +1730,7 @@ describe("the package builder", () => {
       });
 
       expect(answer.refused.subject).toStrictEqual([
-        "subject@1.0.0 imports b/../../../c@1.0.0/node_modules/c/index.js, which is outside its package and the packages it depends on.",
+        "subject@1.0.0 imports b/../../../c@1.0.0/node_modules/c/index.js, which isn't in its package or the packages it depends on.",
       ]);
     });
 

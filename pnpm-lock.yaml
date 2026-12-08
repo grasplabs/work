@@ -247,6 +247,9 @@ catalogs:
     embla-carousel-react:
       specifier: 8.6.0
       version: 8.6.0
+    enhanced-resolve:
+      specifier: 5.25.1
+      version: 5.25.1
     entities:
       specifier: 9.0.0
       version: 9.0.0
@@ -1285,6 +1288,9 @@ importers:
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../shared
+      enhanced-resolve:
+        specifier: 'catalog:'
+        version: 5.25.1
       modern-tar:
         specifier: 'catalog:'
         version: 0.8.6

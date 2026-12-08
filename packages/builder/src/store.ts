@@ -31,7 +31,7 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, open, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, open, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
@@ -64,114 +64,6 @@ export class StoreError extends Error {
 /** A refusal of the store's, the same every time. */
 const refusal = (message: string): StoreError =>
   new StoreError(message, "refused");
-
-/**
- * `target` without a query (`?…`) or a fragment (`#…`) after its start:
- * a `#` that begins it is an import map's name, not a fragment.
- */
-export const withoutSuffix = (target: string): string => {
-  const query = target.indexOf("?");
-  const kept = query === -1 ? target : target.slice(0, query);
-  const fragment = kept.indexOf("#", 1);
-  return fragment === -1 ? kept : kept.slice(0, fragment);
-};
-
-/** Each string of `value`, through condition objects and arrays. */
-const stringsOf = (value: unknown): string[] => {
-  if (typeof value === "string") {
-    return [value];
-  }
-  if (typeof value !== "object" || value === null) {
-    return [];
-  }
-  return Object.values(value).flatMap(stringsOf);
-};
-
-/**
- * The first target of `manifest`, a package.json at `folder` inside its
- * package (`.` at its root, `/`-separated), that points outside the
- * package, if any: in its `main`, `module`, `browser`, `exports` or
- * `imports`, through conditions and arrays, patterns as they are. A
- * target points outside when, its query and fragment taken off, it is
- * absolute, a `file:` URL, has a backslash, or climbs out of the package
- * from its manifest's folder (a path), or through `..` at all (a name a
- * browser field or an import map maps to, which resolves in the lock).
- * Read from the manifest alone, so the answer never depends on what is
- * on the disk outside the package.
- */
-export const outsideTarget = (
-  manifest: unknown,
-  folder: string
-): string | undefined => {
-  if (typeof manifest !== "object" || manifest === null) {
-    return undefined;
-  }
-  const field = (key: string): unknown => Reflect.get(manifest, key);
-  const browser = field("browser");
-  // Always paths: `main`, `module`, a browser field that is one file, and
-  // what `exports` maps to. A browser field's and an import map's targets
-  // may be names.
-  const paths = [
-    field("main"),
-    field("module"),
-    typeof browser === "string" ? browser : undefined,
-    ...stringsOf(field("exports")),
-  ].filter((target): target is string => typeof target === "string");
-  const either = [
-    ...(typeof browser === "object" ? stringsOf(browser) : []),
-    ...stringsOf(field("imports")),
-  ];
-  const leavesAsPath = (target: string): boolean => {
-    const at = path.posix.normalize(path.posix.join(folder, target));
-    return at === ".." || at.startsWith("../");
-  };
-  const outside = (target: string, isPath: boolean): boolean => {
-    const plain = withoutSuffix(target);
-    if (
-      plain.includes("\\") ||
-      plain.startsWith("file:") ||
-      path.posix.isAbsolute(plain) ||
-      /^[a-z]:/iu.test(plain)
-    ) {
-      return true;
-    }
-    return isPath || plain.startsWith(".")
-      ? leavesAsPath(plain)
-      : plain.split("/").includes("..");
-  };
-  return (
-    paths.find((target) => outside(target, true)) ??
-    either.find((target) => outside(target, false))
-  );
-};
-
-/**
- * Refuses version `who` unpacked at `into` should any of its
- * package.json files (`manifests`, by their paths inside it) point
- * outside it (`outsideTarget`): told once, as it is unpacked, before
- * anything resolves through them, the same whether what it points to
- * exists or not. One that isn't JSON points nowhere.
- */
-const pointsInside = async (
-  into: string,
-  manifests: readonly string[],
-  who: string
-): Promise<void> => {
-  for (const inner of manifests) {
-    let manifest: unknown;
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one manifest after another
-      manifest = JSON.parse(await readFile(path.join(into, inner), "utf-8"));
-    } catch {
-      manifest = undefined;
-    }
-    if (outsideTarget(manifest, path.posix.dirname(inner)) !== undefined) {
-      throw refusal(
-        `${who} points to files outside itself, so it can't be used.`
-      );
-    }
-  }
-};
 
 /** What one build's store is held to (settings.ts). */
 export type StoreLimits = Pick<
@@ -369,7 +261,7 @@ export const storeAt = (
     tarball: string,
     into: string,
     who: string
-  ): Promise<string[]> => {
+  ): Promise<void> => {
     const cannot = (): StoreError => refusal(`${who} can't be unpacked.`);
     // Node's own gunzip, fed to the tar decoder a chunk at a time as it
     // takes them: Node's web stream adapter for zlib (DecompressionStream)
@@ -399,8 +291,6 @@ export const storeAt = (
       }
     };
     const fed = feeding();
-    /** Each package.json written, by its path inside the package. */
-    const manifests: string[] = [];
     /**
      * Each folder made in `into`: an entry as each of the archive's is
      * (`entries`), whether written or read past.
@@ -438,9 +328,6 @@ export const storeAt = (
           continue;
         }
         const file = path.join(into, inner);
-        if (path.posix.basename(inner) === "package.json") {
-          manifests.push(inner);
-        }
         await folderOf(file);
         const handle = await open(file, "wx");
         try {
@@ -466,7 +353,6 @@ export const storeAt = (
       gunzip.destroy();
       await fed;
     }
-    return manifests;
   };
   /** Version `locked` fetched, checked and unpacked into its folder. */
   const fetched = async (locked: LockedPackage): Promise<void> => {
@@ -584,7 +470,7 @@ export const storeAt = (
           throw notApproved();
         }
       }
-      await pointsInside(into, await unpack(tarball, into, who), who);
+      await unpack(tarball, into, who);
     } finally {
       clearInterval(meter);
       // Unpacked, refused or cut: its disk is free again for the others.

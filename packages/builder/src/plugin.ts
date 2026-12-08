@@ -1,12 +1,15 @@
 /**
- * What the builder holds a build to beyond plain resolution in a lock's
- * layout (store.ts), as the earlier isolate builder did: a URL is never
- * fetched; a page's React is the kit's, whose modules alone it may name;
- * nothing resolves outside the lock's layout; Node.js's modules are
- * refused by name; and an optional dependency the lock lacks fails where
- * the code loads it, as it would where it isn't installed. Each refusal is
- * kept (`refusals`) before the build is stopped with it, so the builder
- * says why in the package's own words.
+ * How a build resolves and loads in a lock's layout (store.ts): every
+ * import through a view that holds only the importing package's own
+ * folder and the folders its lock edges lead to (view.ts), anything else
+ * answered as a file that isn't there; every file loaded through the
+ * layout's view. Beyond that, as the earlier isolate builder did: a URL
+ * is never fetched; a page's React is the kit's, whose modules alone it
+ * may name; Node.js's modules are refused by name; and an optional
+ * dependency the lock lacks fails where the code loads it, as it would
+ * where it isn't installed. Each refusal is kept (`refusals`) before the
+ * build is stopped with it, so the builder says why in the package's own
+ * words.
  */
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -21,7 +24,8 @@ import {
 import type { Plugin, ResolvedId } from "rolldown";
 
 import type { BuildTarget } from "./settings.ts";
-import { withoutSuffix } from "./store.ts";
+import { viewedResolver } from "./view.ts";
+import type { ViewedResolver } from "./view.ts";
 
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
 const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
@@ -29,15 +33,14 @@ const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 /** The id of the module standing in for an optional dependency the lock lacks. */
 const missingPrefix = "\0grasp-missing:";
 
+/** The id of the module standing in for a file a browser field maps to nothing. */
+const emptyPrefix = "\0grasp-empty:";
+
 /** Whether `specifier` names a package rather than a path or a package's own import map. */
 const isBare = (specifier: string): boolean =>
   !specifier.startsWith(".") &&
   !specifier.startsWith("/") &&
   !specifier.startsWith("#");
-
-/** Why `who` may not import `source`: it is outside what it may reach. */
-const outside = (who: string, source: string): string =>
-  `${who} imports ${source}, which is outside its package and the packages it depends on.`;
 
 /**
  * Why `who` may not import `source`, which resolves to no file it may
@@ -47,6 +50,15 @@ const outside = (who: string, source: string): string =>
 const notIn = (who: string, source: string): string =>
   `${who} imports ${source}, which isn't in its package or the packages it depends on.`;
 
+/**
+ * Whether `resolved` for `source` is the kit's React on a page: external,
+ * or, for a CommonJS require of it, exactly the module Rolldown's
+ * external-require plugin stands in with for that name; never a file.
+ */
+const isKitReact = (source: string, resolved: ResolvedId | null): boolean =>
+  resolved !== null &&
+  (resolved.external !== false ||
+    resolved.id === `builtin:esm-external-require-${source}`);
 /** Whether `manifest` (a package.json) lets its package do without `name`. */
 const isOptional = (manifest: unknown, name: string): boolean => {
   const named = (field: unknown): unknown =>
@@ -123,31 +135,21 @@ export const graspPlugin = (
           modules: path.join(lockDir, folder, "node_modules"),
         };
   };
-  /**
-   * The folders `source`, imported from `from` (or by the App's entries),
-   * may resolve into: its own folder for a path; its own folder or any of
-   * its lock edges' for its own import map (`#`); for a name, its own
-   * folder (its own name, or a browser field mapping a name to its own
-   * file) or the folder its own lock edge for that name leads to (a name
-   * through `..` is refused before, by `leaves`).
-   */
-  const allowedFor = (
-    source: string,
-    from: { name: string; root: string; modules: string } | undefined
-  ): string[] => {
+  /** The view each version (by key) resolves in, and the App's: its own folder of the layout and its lock edges'. */
+  const resolvers = new Map<string, ViewedResolver>();
+  /** The view each file an import resolved to was found in, which reads it. */
+  const readers = new Map<string, ViewedResolver["read"]>();
+  const resolverFor = (
+    from: { key: string; modules: string } | undefined
+  ): ViewedResolver => {
+    const key = from?.key ?? "";
     const modules = from?.modules ?? path.join(lockDir, "app", "node_modules");
-    if (source.startsWith("#")) {
-      return from === undefined ? [] : [from.root, ...edgesOf(modules)];
+    let resolver = resolvers.get(key);
+    if (resolver === undefined) {
+      resolver = viewedResolver(target, [modules, ...edgesOf(modules)]);
+      resolvers.set(key, resolver);
     }
-    if (!isBare(source)) {
-      return [from?.root ?? lockDir];
-    }
-    const name = entryPackage(source);
-    // Its own files, always (its own name, or a name its browser field
-    // maps to a file of its own); another package, only through its edge.
-    const own = from === undefined ? [] : [from.root];
-    const edge = name === from?.name ? undefined : edgeOf(modules, name);
-    return edge === undefined ? own : [...own, edge];
+    return resolver;
   };
   const manifests = new Map<string, unknown>();
   const manifestOf = (root: string): unknown => {
@@ -179,83 +181,6 @@ export const graspPlugin = (
       ? `${who} imports ${source}, which the kit's React doesn't have.`
       : undefined;
   };
-  /**
-   * Whether `source`, imported by `importer` (of version `from`), leaves
-   * its package, its query and fragment taken off (`withoutSuffix`): an
-   * absolute path always, a relative one that climbs out of its package's
-   * folder, a name or an import map's name (`#`) through `..`. Told
-   * before anything resolves it, so no answer says whether a file outside
-   * the packages exists.
-   */
-  const leaves = (
-    source: string,
-    importer: string | undefined,
-    from: ReturnType<typeof versionOf>
-  ): boolean => {
-    const plain = withoutSuffix(source);
-    if (
-      path.isAbsolute(plain) ||
-      plain.startsWith("file:") ||
-      plain.includes("\\")
-    ) {
-      return true;
-    }
-    if (
-      (isBare(plain) || plain.startsWith("#")) &&
-      plain.split("/").includes("..")
-    ) {
-      return true;
-    }
-    if (
-      !plain.startsWith(".") ||
-      importer === undefined ||
-      from === undefined
-    ) {
-      return false;
-    }
-    const at = path.resolve(path.dirname(importer), plain);
-    return at !== from.root && !at.startsWith(from.root + path.sep);
-  };
-  /**
-   * Whether `resolved` for `source` is the kit's React on a page: external,
-   * or, for a CommonJS require of it, exactly the module Rolldown's
-   * external-require plugin stands in with for that name; never a file.
-   */
-  const isKitReact = (source: string, resolved: ResolvedId): boolean =>
-    target === "browser" &&
-    kitPeers.includes(source) &&
-    (resolved.external !== false ||
-      resolved.id === `builtin:esm-external-require-${source}`);
-  /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React on a page is left outside a build. */
-  const refusedResolved = (
-    source: string,
-    who: string,
-    resolved: ResolvedId
-  ): string | undefined => {
-    if (isKitReact(source, resolved) || resolved.external === false) {
-      return undefined;
-    }
-    const node = nodeModuleOf(source);
-    return node === undefined
-      ? `${who} imports ${source}, which is never fetched.`
-      : needsNode(who, node);
-  };
-  /**
-   * Whether `from` may reach `resolved` for `source`: the kit's React on a
-   * page left outside, or a file inside the lock's layout. A package
-   * reaches its own files by path, and other packages only by name,
-   * through its own lock edges: by edge, never by where a file is.
-   */
-  const reaches = (
-    source: string,
-    from: ReturnType<typeof versionOf>,
-    resolved: ResolvedId
-  ): boolean =>
-    isKitReact(source, resolved) ||
-    (resolved.external === false &&
-      allowedFor(source, from).some((root) =>
-        resolved.id.startsWith(root + path.sep)
-      ));
   /** What `from` gets for a `source` that resolves to no file it may reach: an optional dependency fails where it loads, anything else is refused. */
   const unresolved = (
     source: string,
@@ -320,32 +245,62 @@ export const graspPlugin = (
         if (outright !== undefined) {
           return refuse(outright);
         }
-        if (leaves(source, importer, from)) {
-          return refuse(outside(who, source));
+        if (target === "browser" && kitPeers.includes(source)) {
+          // The kit's React, left outside by the external-require plugin.
+          const kit = await this.resolve(source, importer, {
+            kind: extra.kind,
+            skipSelf: true,
+          });
+          return isKitReact(source, kit)
+            ? kit
+            : refuse(`${who} imports ${source}, which is never fetched.`);
         }
-        const resolved = await this.resolve(source, importer, {
-          kind: extra.kind,
-          skipSelf: true,
-        });
-        if (resolved !== null) {
-          const refusal = refusedResolved(source, who, resolved);
-          if (refusal !== undefined) {
-            return refuse(refusal);
-          }
-          if (reaches(source, from, resolved)) {
-            return resolved;
-          }
+        const view = resolverFor(from);
+        const resolved = view.resolve(
+          source,
+          // The App's entries, from its own folder of the layout.
+          from === undefined || importer === undefined
+            ? path.join(lockDir, "app")
+            : path.dirname(importer),
+          extra.kind === "require-call" ? "require" : "import"
+        );
+        if (resolved?.file === false) {
+          return { id: `${emptyPrefix}${source}`, moduleSideEffects: false };
         }
-        // A file outside what it may reach is as no file: one answer
-        // whether it is there or not.
+        if (resolved !== undefined) {
+          readers.set(resolved.file, view.read);
+          return {
+            id: resolved.file,
+            external: false,
+            ...(resolved.packageJson === undefined
+              ? {}
+              : { packageJsonPath: resolved.packageJson }),
+          };
+        }
+        // Outside the view is as no file: one answer whether it is there
+        // or not.
         const answer = unresolved(source, from, who, extra.kind);
         return "refusal" in answer ? refuse(answer.refusal) : answer.id;
       },
     },
     load(id) {
-      return id.startsWith(missingPrefix)
-        ? `throw Object.assign(new Error(${JSON.stringify(`Cannot find module '${id.slice(missingPrefix.length)}': it is an optional dependency, which isn't installed.`)}), { code: "MODULE_NOT_FOUND" });`
-        : null;
+      if (id.startsWith(missingPrefix)) {
+        return `throw Object.assign(new Error(${JSON.stringify(`Cannot find module '${id.slice(missingPrefix.length)}': it is an optional dependency, which isn't installed.`)}), { code: "MODULE_NOT_FOUND" });`;
+      }
+      if (id.startsWith(emptyPrefix)) {
+        return "";
+      }
+      if (!path.isAbsolute(id)) {
+        // Another plugin's: an entry's stand-in, the kit's React.
+        return null;
+      }
+      // Every file a build reads, read through the view an import found
+      // it in: only what an import resolved to.
+      const code = readers.get(id)?.(id);
+      if (code === undefined) {
+        return this.error(`${id} can't be read.`);
+      }
+      return code;
     },
   };
 };

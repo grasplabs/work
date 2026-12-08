@@ -146,6 +146,10 @@ catalog:
   # Unpacks an approved package's tarball (gzipped ustar, PAX and the ustar
   # prefix included) in the package builder (packages/builder).
   modern-tar: 0.8.6
+  # Resolves each import of an approved package in the package builder
+  # (packages/builder), through a view of the lock that holds only the
+  # importing package and the packages it depends on.
+  enhanced-resolve: 5.25.1
   # The import specifiers of an App's compiled modules, which the compiler
   # points at flat names and at each page module's content-hashed address:
   # Vite's lexer.
