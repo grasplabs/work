@@ -374,6 +374,54 @@ export type TurnStop =
   | "lost"
   | "held_unheard";
 
+/** Why a turn stops: its person's Stop (`cancelled`), or `TurnStop`. */
+type StopReason = TurnStop | "cancelled";
+
+/**
+ * Where the chat's turn not yet settled stands, in this object's memory
+ * (`ChatHarness.#turn`): the one thing read to decide whether it opens,
+ * whether a question may join it, what pi does with its queue after a
+ * failed run, and whether its settling keeps its person's stop.
+ * - `claimed`: a `run` took it, its question on its way into pi; a
+ *   question sent meanwhile waits on `opened`.
+ * - `open`: its question is in pi; questions sent join it.
+ * - `closed`: it goes on, taking no more: about to settle, or set up
+ *   again after a restart (`setUpStored`) until a `run` takes it.
+ * - `stopping`: stopped, for `reason`; its queue ends in one step
+ *   (`ending`, while it runs), and nothing joins it from then on.
+ * Settled, it is gone.
+ */
+type TurnPhase =
+  | {
+      readonly turnId: string;
+      readonly phase: "claimed";
+      readonly opened: PromiseWithResolvers<boolean>;
+    }
+  | { readonly turnId: string; readonly phase: "open" | "closed" }
+  | {
+      readonly turnId: string;
+      readonly phase: "stopping";
+      reason: StopReason;
+      ending: Promise<null> | undefined;
+    };
+
+/** Where a turn goes (`ChatHarness.#move`): a phase, or settled. */
+type TurnMove = TurnPhase["phase"] | "settled";
+
+/**
+ * The moves a turn makes, from where it stands: `settled` for none,
+ * `another` for one not the chat's turn. Any other is a fault.
+ */
+const turnMoves: Record<TurnMove | "another", readonly TurnMove[]> = {
+  settled: ["claimed", "closed"],
+  claimed: ["open", "closed", "stopping", "settled"],
+  open: ["closed", "stopping", "settled"],
+  closed: ["claimed", "stopping", "settled"],
+  // Only as a person's stop gives way to one that says why (`#stopTurn`).
+  stopping: ["stopping", "settled"],
+  another: [],
+};
+
 /**
  * What the one check of a held write of the chat answers
  * (`ChatHarness.heldChecked`): it may go (`goes`); not yet, nothing
@@ -1623,8 +1671,6 @@ export class ChatHarness {
   readonly #models: MutableModels;
   /** What the chat has read from, as of the last request's guard. */
   #sources: string[] = [];
-  /** Why the turn under way was stopped, if it was. */
-  #stopped: TurnStop | undefined;
   /**
    * The runs the turn's guard last found withheld (`#guard`): what a turn
    * it stopped for them withholds once it ended. A check that failed
@@ -1640,9 +1686,11 @@ export class ChatHarness {
   #taking: { turnId: string; end: Promise<TurnEnd> } | undefined;
   /**
    * The chat's turn not yet settled, as its record holds it (`TurnDoc`),
-   * claimed in memory at once by `run`: the chat takes no other meanwhile.
+   * and where it stands (`TurnPhase`): claimed in memory at once by `run`,
+   * so the chat takes no other meanwhile; stopped at once by its stop.
+   * Changed only by `#move`.
    */
-  #active: string | undefined;
+  #turn: TurnPhase | undefined;
   /**
    * The agent's last words before the turn's question, from its context
    * once that withholds what it must (`#submit`): what its `remember`
@@ -1671,26 +1719,12 @@ export class ChatHarness {
    */
   #runningSince: number | undefined;
   /**
-   * The turn questions may be queued into now (`queueQuestion`): from once its own
-   * question is in pi until it is about to settle.
-   */
-  #open: string | undefined;
-  /**
-   * The turn a `run` takes, and whether it opens (`#open`) or ends first:
-   * what a question queued meanwhile waits on.
-   */
-  #opening:
-    | { turnId: string; opened: PromiseWithResolvers<boolean> }
-    | undefined;
-  /**
    * Queued questions on their way into pi (`queueQuestion`, `sendNow`): the turn
    * waits for them, and for the runs they start, before it settles.
    */
   readonly #joining = new Set<Promise<unknown>>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
-  /** The end of the queue under way (`#endQueue`), while it is. */
-  #ending: Promise<unknown> | undefined;
   /** What this object saw of the turn under way, for its record. */
   #pace: Pace | undefined;
   /** A turn done whose sync failed: recorded once a sync goes through. */
@@ -1796,11 +1830,12 @@ export class ChatHarness {
           // run that failed before it, as after one that answered: the
           // turn waits for it either way, and it is never left queued
           // with nothing to place it (pi keeps it by default).
-          // Not once the turn is stopped: its run, failed by the stop,
-          // keeps them for the stop to hand back (`#endQueue`).
+          // Not once the turn is stopped, from the moment of its stop
+          // (`#stopTurn`): its run, failed by the stop, keeps them for the
+          // stop to hand back (`#endQueue`).
           afterFailedRun:
             current.harness !== undefined &&
-            current.harness.#stopped !== undefined
+            current.harness.#turn?.phase === "stopping"
               ? "keep"
               : "continue",
           retry: retryPolicy(asked.since),
@@ -2010,25 +2045,22 @@ export class ChatHarness {
       }
       return await taking.end;
     }
-    if (this.#active !== undefined && this.#active !== request.turnId) {
+    const now = this.#turn;
+    if (now !== undefined && now.turnId !== request.turnId) {
       throw agentErrors.create("agent.busy");
     }
-    // A turn claimed afresh: no stop of one before it marks it.
-    if (this.#active === undefined) {
-      this.#stopped = undefined;
+    // One stopped as a restart set it up again (`setUpStored`) stays
+    // stopped: taken only to end and settle.
+    if (now?.phase !== "stopping") {
+      this.#move(request.turnId, "claimed");
     }
-    this.#active = request.turnId;
-    const opened = Promise.withResolvers<boolean>();
-    this.#opening = { turnId: request.turnId, opened };
     const end = (async () => {
       try {
         return await this.#take(request, taken);
       } finally {
         this.#taking = undefined;
         // However it ended: a question queued meanwhile is asked on its own.
-        opened.resolve(false);
-        this.#opening = undefined;
-        this.#close(request.turnId);
+        this.#shut(request.turnId);
         // A turn whose run failed after its question is settled as its runs
         // end, by the sync this asks for.
         this.#syncSoon();
@@ -2088,17 +2120,16 @@ export class ChatHarness {
   async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const submission = await this.#question(request);
     taken?.();
-    // After the submit: a stop that came before it was kept, and one that
-    // comes after it stops the run itself. A stopped turn takes no question
-    // queued into it: one sent meanwhile is asked on its own.
-    const stopped = await this.#harness.snapshot(StoppedDoc, context);
-    if (stopped?.turnId === request.turnId) {
+    // After the submit: a stop that came before it stopped the turn at
+    // once (`#stopTurn`), and one that comes after it stops the run
+    // itself. A stopped turn takes no question queued into it: one sent
+    // meanwhile is asked on its own.
+    if (this.#turn?.phase === "stopping") {
       await this.#conversation.abort(context);
     } else {
       // Its question is in pi: one sent meanwhile is queued into it
       // (`queueQuestion`).
-      this.#open = request.turnId;
-      this.#opening?.opened.resolve(true);
+      this.#move(request.turnId, "open");
     }
     let { settled, newest } = await this.#ended(request.turnId, submission);
     const checks: TurnChecks = { round: 1 };
@@ -2122,7 +2153,7 @@ export class ChatHarness {
         break;
       }
     }
-    this.#close(request.turnId);
+    this.#shut(request.turnId);
     const end = await this.#endOf(settled);
     if (end.stopped === "history_revoked") {
       try {
@@ -2136,9 +2167,6 @@ export class ChatHarness {
           ...errorFields(error),
         });
       }
-    }
-    if (end.outcome === "cancelled") {
-      await this.#keepStop(request.turnId, newest);
     }
     const done = await this.#settle(
       request.turnId,
@@ -2268,13 +2296,18 @@ export class ChatHarness {
    * else by its `run` once it returns, with what that needs. A write its
    * code held that still waits as it ended, whatever ended it, is declined
    * with its holder then (`#decline`); one decided there already is heard
-   * (`#react`).
+   * (`#react`). The one way every turn settles, whoever settles it: only
+   * once a stop's end of its queue ended (`#endQueue`), and with its
+   * person's stop kept (`#keepStop`) when they stopped it (`#turn`).
    */
   async #settle(
     turnId: string,
     end?: TurnEnd,
     unwaited = false
   ): Promise<SettledTurn | undefined> {
+    if (!(await this.#settling(turnId, end !== undefined, unwaited))) {
+      return undefined;
+    }
     // Before the commit, while every entry is the turn's: what its facts
     // read up to, later, in the background (`#record`).
     const newest = end === undefined ? undefined : await this.#newest();
@@ -2304,8 +2337,8 @@ export class ChatHarness {
     const request = settled?.request ?? null;
     // A `run` frees its claim however its record stood; the sync only the
     // turn it settled.
-    if (this.#active === turnId && (request !== null || !unwaited)) {
-      this.#active = undefined;
+    if (this.#turn?.turnId === turnId && (request !== null || !unwaited)) {
+      this.#move(turnId, "settled");
     }
     this.#syncSoon();
     // Its turn over, however it ended, nothing waits on a write it held:
@@ -2337,6 +2370,33 @@ export class ChatHarness {
       return undefined;
     }
     return done;
+  }
+
+  /**
+   * Whether turn `turnId` settles now (`#settle`), once a stop's end of
+   * its queue ended: not by the sync (`unwaited`) while a `run` takes it.
+   * Its person's stop kept first, should they have stopped it, for a turn
+   * that ran (`ran`).
+   */
+  async #settling(
+    turnId: string,
+    ran: boolean,
+    unwaited: boolean
+  ): Promise<boolean> {
+    await this.#queueEnded();
+    if (unwaited && this.#taking?.turnId === turnId) {
+      return false;
+    }
+    const now = this.#turn;
+    if (
+      ran &&
+      now?.turnId === turnId &&
+      now.phase === "stopping" &&
+      now.reason === "cancelled"
+    ) {
+      await this.#keepStop(turnId, await this.#newest());
+    }
+    return true;
   }
 
   /**
@@ -2584,7 +2644,6 @@ export class ChatHarness {
     if (this.#running) {
       throw agentErrors.create("agent.busy");
     }
-    this.#stopped = undefined;
     const continues = request.continues !== undefined;
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
@@ -2839,9 +2898,9 @@ export class ChatHarness {
    * or asking connect after it); `running` while
    * the turn runs and may yet park on it: its round still runs, before pi
    * holds a task that waits on it, or a code run of it is open (`runOpen`)
-   * with no write kept yet; `ended` otherwise, a turn stopped (its
-   * person's stop kept, `StoppedDoc`, though pi hasn't stopped its run
-   * yet) or settled included, and one whose task pi holds ended.
+   * with no write kept yet; `ended` otherwise, a turn stopped (`#turn`,
+   * though pi hasn't stopped its run yet) or settled included, and one
+   * whose task pi holds ended.
    */
   async #standing(
     id: string,
@@ -2850,13 +2909,12 @@ export class ChatHarness {
     // pi's record first: what this object holds is read after, with no
     // await between it and the answer, so a stop meanwhile is seen.
     const task = await this.#waitTask();
-    const stopped = await this.#harness.snapshot(StoppedDoc, context);
     const held = this.#write.get();
+    const turn = this.#turn;
     const live =
-      this.#active !== undefined &&
-      this.#stopped === undefined &&
-      stopped?.turnId !== this.#active &&
-      (held === undefined || held.turnId === this.#active);
+      turn !== undefined &&
+      turn.phase !== "stopping" &&
+      (held === undefined || held.turnId === turn.turnId);
     if (!live || (held !== undefined && held.id !== id)) {
       return "ended";
     }
@@ -2917,12 +2975,17 @@ export class ChatHarness {
     const request = turn === undefined ? undefined : requestOf(turn);
     const stopped = await this.#holdStored(turn, request, lost);
     await this.#heardBefore(turn);
-    if (lost && turn?.ended === false && request !== undefined) {
-      this.#stopped = "lost";
+    if (turn?.ended !== false || request === undefined) {
+      return;
+    }
+    // The turn its record holds unsettled: the chat takes no other first.
+    if (this.#turn === undefined) {
+      this.#move(request.turnId, "closed");
+    }
+    if (lost) {
       // Its run stopped, and what was queued into it handed back: nothing
       // of it waits in pi for a later turn to take.
-      await this.#endQueue();
-      this.#active = request.turnId;
+      await this.#stopTurn(request.turnId, "lost");
       await this.#settle(request.turnId, {
         outcome: "failed",
         answer: "",
@@ -2930,30 +2993,26 @@ export class ChatHarness {
       });
       return;
     }
-    // The turn its record holds unsettled: the chat takes no other first.
-    if (turn?.ended === false) {
-      this.#active = request?.turnId;
-    }
     // Set up while pi runs it, or holds questions queued into it that a
     // restart kept from being placed (`#placeHeld`).
-    const held = this.#inbox.length > 0 && turn?.ended === false;
-    if (!(this.#running || held) || request === undefined) {
+    const goesOn = this.#running || this.#inbox.length > 0;
+    // Its person stopped it, and a restart came before the stop's end, or
+    // its settling: stopped again now, before pi resumes anything of it,
+    // nothing of it set up. What it dropped is handed back then, and it
+    // settles as a stop ends it, its stop kept (`#settle`): here while pi
+    // ran it or held its questions, else by the sync as its runs ended.
+    if (stopped?.turnId === request.turnId) {
+      await this.#stopTurn(request.turnId, "cancelled");
+      if (goesOn) {
+        await this.#settle(
+          request.turnId,
+          { outcome: "cancelled", answer: "" },
+          true
+        );
+      }
       return;
     }
-    // Its person stopped it, and a restart came before the stop reached
-    // pi: it stops now, before pi resumes anything of it, nothing of it set
-    // up, and settles as a stop ends it (`#take`): cancelled.
-    if (stopped?.turnId === request.turnId) {
-      this.#close(request.turnId);
-      // Its person's Stop was cut off with the restart, before it could
-      // hand back what it dropped: handed back now, and the turn's end
-      // kept, in one step.
-      await this.#endQueue(request.turnId);
-      await this.#settle(
-        request.turnId,
-        { outcome: "cancelled", answer: "" },
-        true
-      );
+    if (!goesOn) {
       return;
     }
     this.#pace = paceOf(request.turnId, true);
@@ -2966,12 +3025,10 @@ export class ChatHarness {
       // Stopped as revoked: its end declines its write (`#settle`), and
       // withholds nothing for good until it is (`#withholdNow`).
       if (await this.#withholds(withheld)) {
-        this.#stopped = "history_revoked";
-        await this.#endQueue();
+        await this.#stopTurn(request.turnId, "history_revoked");
       }
     } catch (error) {
-      this.#stopped = stopOf(error);
-      await this.#endQueue();
+      await this.#stopTurn(request.turnId, stopOf(error));
     }
   }
 
@@ -2992,14 +3049,14 @@ export class ChatHarness {
     }
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
     if (!lost && turn?.ended === false && stopped?.turnId !== request.turnId) {
-      this.#active = request.turnId;
+      this.#move(request.turnId, "closed");
     }
     return stopped;
   }
 
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
-    return this.#active;
+    return this.#turn?.turnId;
   }
 
   /**
@@ -3010,7 +3067,7 @@ export class ChatHarness {
    * decided, a continue reads the decision first.
    */
   async cutOff(): Promise<boolean> {
-    if (this.#active !== undefined || this.#write.get() !== undefined) {
+    if (this.#turn !== undefined || this.#write.get() !== undefined) {
       return false;
     }
     const [turn, stopped, live, last] = await Promise.all([
@@ -3044,7 +3101,7 @@ export class ChatHarness {
       this.#running ||
       this.#joining.size > 0 ||
       this.#inbox.length > 0 ||
-      this.#ending !== undefined
+      (this.#turn?.phase === "stopping" && this.#turn.ending !== undefined)
     );
   }
 
@@ -3068,7 +3125,7 @@ export class ChatHarness {
    */
   waitsOnPerson(): boolean {
     const held = this.#write.get();
-    return held !== undefined && (this.#parked() || this.#active === undefined);
+    return held !== undefined && (this.#parked() || this.#turn === undefined);
   }
 
   /**
@@ -3102,11 +3159,14 @@ export class ChatHarness {
     if (known !== undefined) {
       return true;
     }
-    const opening = this.#opening;
-    if (opening?.turnId === turnId) {
-      await opening.opened.promise;
+    const claimed = this.#turn;
+    if (claimed?.turnId === turnId && claimed.phase === "claimed") {
+      await claimed.opened.promise;
     }
-    if (this.#open !== turnId) {
+    // Decided with nothing awaited between it and the submit below: a
+    // stop from here on finds it on its way (`#joining`), and drops it.
+    const now = this.#turn;
+    if (now?.turnId !== turnId || now.phase !== "open") {
       return false;
     }
     const input = questionInput(question);
@@ -3159,9 +3219,10 @@ export class ChatHarness {
     // The chat's turn, whether a `run` waits on it or a restart left it to
     // go on with nobody waiting (`setUpStored`): its queue is pi's either
     // way.
+    const now = this.#turn;
     if (
-      this.#active !== turnId ||
-      this.#stopped !== undefined ||
+      now?.turnId !== turnId ||
+      now.phase === "stopping" ||
       this.#inbox.length === 0 ||
       this.#write.get() !== undefined
     ) {
@@ -3179,17 +3240,21 @@ export class ChatHarness {
    * Places the questions pi holds queued while nothing runs, with a
    * continue: those Send now kept through its stop. A turn its person
    * stopped, or its guard did, ends its queue instead (`#endQueue`),
-   * should a restart have cut that stop off before it did. Never while a
-   * stop ends it: after, with what is left.
+   * should a restart have cut that stop off before it did, or leaves
+   * them to the end under way.
    */
   async #placeHeld(turnId: string): Promise<void> {
-    await this.#queueEnded();
     if (this.#running || this.#inbox.length === 0) {
       return;
     }
-    const stopped = await this.#harness.snapshot(StoppedDoc, context);
-    if (stopped?.turnId === turnId || this.#stopped !== undefined) {
-      await this.#endQueue();
+    // Decided with nothing awaited between it and the continue below.
+    const now = this.#turn;
+    if (now?.turnId === turnId && now.phase === "stopping") {
+      // The end under way withdraws them, once what is on its way to pi
+      // (`#joining`, Send now's own placing among it) is in.
+      if (now.ending === undefined) {
+        await this.#endQueue();
+      }
       return;
     }
     try {
@@ -3203,44 +3268,147 @@ export class ChatHarness {
   }
 
   /**
+   * Stops turn `turnId` for `reason`, only while it is the chat's turn
+   * (`#turn`): a stop that comes late, is sent again, or names another
+   * turn changes nothing. At once, before anything is awaited: from here
+   * the turn opens no more, takes no question, and pi keeps its queue
+   * through a run that fails (`afterFailedRun`); then its queue ends, in
+   * one step (`#endQueue`). Its person's stop (`cancelled`) gives way to
+   * one that says why the turn may not go on; never the other way. The
+   * end of its queue, which every caller of the stop may wait on.
+   */
+  #stopTurn(turnId: string, reason: StopReason): Promise<void> | undefined {
+    const now = this.#turn;
+    if (now?.turnId !== turnId) {
+      return undefined;
+    }
+    if (
+      now.phase !== "stopping" ||
+      (now.reason === "cancelled" && reason !== "cancelled")
+    ) {
+      this.#move(turnId, "stopping", reason);
+    }
+    return this.#endQueue();
+  }
+
+  /**
+   * Moves turn `turnId` to `to` (`TurnPhase`), or settles it: the one way
+   * the chat's turn changes. A move no turn makes (`turnMoves`) is a fault
+   * of this object's own, and throws: a turn never opens once stopped,
+   * nor a second claimed while one is unsettled. A question that waited
+   * for it to open hears whether it did.
+   */
+  #move(turnId: string, to: TurnMove, reason: StopReason = "cancelled"): void {
+    const now = this.#turn;
+    let from: TurnMove | "another" = "settled";
+    if (now !== undefined) {
+      from = now.turnId === turnId ? now.phase : "another";
+    }
+    if (
+      !turnMoves[from].includes(to) ||
+      (now?.phase === "stopping" &&
+        to === "stopping" &&
+        (now.reason !== "cancelled" || reason === "cancelled"))
+    ) {
+      throw new Error(`Turn ${turnId} can't go from ${from} to ${to}`);
+    }
+    if (now?.phase === "stopping" && to === "stopping") {
+      // The same stop, its end under way kept: only why it stops changes.
+      now.reason = reason;
+      return;
+    }
+    if (now?.phase === "claimed") {
+      now.opened.resolve(to === "open");
+    }
+    if (to === "settled") {
+      this.#turn = undefined;
+    } else if (to === "claimed") {
+      this.#turn = {
+        turnId,
+        phase: to,
+        opened: Promise.withResolvers<boolean>(),
+      };
+    } else if (to === "stopping") {
+      this.#turn = { turnId, phase: to, reason, ending: undefined };
+    } else {
+      this.#turn = { turnId, phase: to };
+    }
+  }
+
+  /**
+   * Turn `turnId` takes no more questions queued into it, unless it is
+   * stopped or settled already: about to settle, or its `run` ended.
+   */
+  #shut(turnId: string): void {
+    const now = this.#turn;
+    if (
+      now?.turnId === turnId &&
+      (now.phase === "claimed" || now.phase === "open")
+    ) {
+      this.#move(turnId, "closed");
+    }
+  }
+
+  /**
    * Ends the queue of the turn that stops: the one way every stop drops
-   * what was queued into it, one step the turn's settling waits on. pi's
-   * run stops, and every question pi holds queued is withdrawn,
-   * unanswered (pi keeps them through a stop, `onAbort: "keep"`, and
-   * through the run a stop failed, `afterFailedRun`). Their words go one
-   * way, whoever stopped the turn: to the chat's object, all of them in
-   * one call (`ChatHost.dropped`); and where the stop came, after the
-   * run's last words, an entry says how many (`droppedKind`). Those
-   * withdrawn before a later withdrawal failed go too, and the failure
-   * after them. For a turn its person stopped (`stopped`) that pi never
-   * got to stop, its end follows in the same step (`#keepStop`).
+   * what was queued into it, one step the turn's settling waits on. Its
+   * person's stop is kept first, for a restart to find (`StoppedDoc`).
+   * Then, once the questions on their way are in pi, pi's run stops, and
+   * every question pi holds queued is withdrawn, unanswered (pi keeps them
+   * through a stop, `onAbort: "keep"`, and through the run a stop failed,
+   * `afterFailedRun`). Their words go one way, whoever stopped the turn:
+   * to the chat's object, all of them in one call (`ChatHost.dropped`);
+   * and where the stop came, after the run's last words, an entry says
+   * how many (`droppedKind`). Those withdrawn before a later withdrawal
+   * failed go too, and the failure after them.
    *
    * While it runs the turn is busy (`#busy`): nothing settles it and it
    * takes nothing new; once it ends, the chat is synced again, so a turn
    * nothing else waits on settles then (`#sync`). One at a time: a call
-   * while one is under way waits for it, and withdraws nothing more.
+   * while one is under way waits for it, and withdraws nothing more. With
+   * no turn stopped (the chat is erased), pi's run stops and its queue
+   * ends all the same, as a step of its own.
    */
-  async #endQueue(stopped?: string): Promise<void> {
-    if (this.#ending === undefined) {
+  async #endQueue(): Promise<void> {
+    const now = this.#turn;
+    if (now?.phase !== "stopping") {
+      try {
+        await this.#endNow();
+      } finally {
+        this.#syncSoon();
+      }
+      return;
+    }
+    if (now.ending === undefined) {
       const ending = Promise.withResolvers<null>();
-      this.#ending = ending.promise;
+      now.ending = ending.promise;
       void (async () => {
         try {
-          await this.#endNow(stopped);
+          await this.#endNow(now);
           ending.resolve(null);
         } catch (error) {
           ending.reject(error);
         } finally {
-          this.#ending = undefined;
+          now.ending = undefined;
           this.#syncSoon();
         }
       })();
     }
-    await this.#ending;
+    await now.ending;
   }
 
-  /** The step `#endQueue` runs. */
-  async #endNow(stopped: string | undefined): Promise<void> {
+  /** The step `#endQueue` runs, for the turn `stopping` names, if any. */
+  async #endNow(stopping?: {
+    turnId: string;
+    reason: StopReason;
+  }): Promise<void> {
+    if (stopping?.reason === "cancelled") {
+      await this.#conversation.commit(async (tx) => {
+        const stopped = await tx.doc(StoppedDoc);
+        stopped.turnId = stopping.turnId;
+      }, context);
+    }
+    await Promise.allSettled(this.#joining);
     const dropped: string[] = [];
     try {
       await this.#conversation.abort(context);
@@ -3260,9 +3428,6 @@ export class ChatHarness {
         );
         await written.wait(context);
       }
-    }
-    if (stopped !== undefined) {
-      await this.#keepStop(stopped, await this.#newest());
     }
   }
 
@@ -3296,13 +3461,6 @@ export class ChatHarness {
     })();
   }
 
-  /** Turn `turnId` takes no more questions queued into it (`queueQuestion`). */
-  #close(turnId: string): void {
-    if (this.#open === turnId) {
-      this.#open = undefined;
-    }
-  }
-
   /**
    * Goes on with what pi left pending, and with what sleeps till now; and
    * stops the turn under way if it is overdue (`#watchdog`), which the
@@ -3311,7 +3469,7 @@ export class ChatHarness {
   resume(): void {
     this.#harness.resume();
     // What a restart kept from being placed, for a turn nothing waits on.
-    const active = this.#active;
+    const active = this.#turn?.turnId;
     if (active !== undefined && this.#taking === undefined) {
       this.#host.waitUntil(
         (async () => {
@@ -3360,7 +3518,7 @@ export class ChatHarness {
       if (
         turn?.ended === false &&
         request?.turnId === active &&
-        this.#active === active
+        this.#turn?.turnId === active
       ) {
         await this.#follow(request);
       }
@@ -3437,7 +3595,7 @@ export class ChatHarness {
         turn.ended ||
         !this.#running ||
         this.#parked() ||
-        turnId !== this.#active ||
+        turnId !== this.#turn?.turnId ||
         (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
           // A turn an earlier release claimed says nothing of its start:
           // only the idle limit holds for it.
@@ -3572,7 +3730,7 @@ export class ChatHarness {
       }
       return;
     }
-    if (this.#running && this.#active === held.turnId) {
+    if (this.#running && this.#turn?.turnId === held.turnId) {
       return;
     }
     const heard = await this.#hear(held, told);
@@ -3594,10 +3752,11 @@ export class ChatHarness {
     if (held?.id === id) {
       // The run that waited on it goes on: working again from now, told
       // before the host hears the chat waits no more.
+      const turn = this.#turn;
       const goesOn =
         this.#running &&
-        this.#active === held.turnId &&
-        this.#stopped === undefined;
+        turn?.turnId === held.turnId &&
+        turn.phase !== "stopping";
       if (goesOn && this.#told.running !== true) {
         this.#host.show({ running: true });
         this.#told.running = true;
@@ -3734,46 +3893,23 @@ export class ChatHarness {
 
   /**
    * Stops the turn under way, if any: its request or tool call in flight
-   * ends. With `turnId`, only that turn: kept while it is the chat's turn
-   * (under way, or its record's), so it is stopped too if it hasn't
-   * submitted its question yet, as it does; and pi's run stopped
-   * only while that turn is the chat's, so a stop that comes late, or is
-   * sent again, never stops the question after it: a run parked on its
-   * person's decision too, the task that waits aborted with it
+   * ends. With `turnId`, only that turn, and only while it is the chat's
+   * turn (`#stopTurn`): stopped at once, even if it hasn't submitted its
+   * question yet, so a stop that comes late, is sent again, or names
+   * another turn never stops the question after it. A run parked on its
+   * person's decision stops too, the task that waits aborted with it
    * (held-steps.ts `heldWaits`). Its end declines the write it held
    * (`#settle`). The questions queued into it that the stop dropped go
-   * to the chat's object (`ChatHost.dropped`), as every stop's do.
+   * to the chat's object (`ChatHost.dropped`), as every stop's do. With no
+   * turn under way, pi's run stops and its queue ends all the same.
    */
   async abort(turnId?: string): Promise<void> {
-    if (turnId === undefined) {
+    const stopping = turnId ?? this.#turn?.turnId;
+    if (stopping === undefined) {
       await this.#endQueue();
       return;
     }
-    await this.#conversation.commit(async (tx) => {
-      // Only the chat's turn, under way or the last its record holds: a
-      // stop that comes late, or is sent again, never takes a later
-      // turn's stop back.
-      if (
-        this.#active !== turnId &&
-        requestOf(await tx.doc(TurnDoc))?.turnId !== turnId
-      ) {
-        return;
-      }
-      const stopped = await tx.doc(StoppedDoc);
-      stopped.turnId = turnId;
-    }, context);
-    // After the commit: the turn the chat holds now. It takes no more
-    // questions, and those on their way are in pi before the stop drops
-    // them with what it holds queued.
-    if (this.#active !== turnId) {
-      return;
-    }
-    this.#close(turnId);
-    await Promise.allSettled(this.#joining);
-    // Then only if it is still the chat's turn, as `#stop`.
-    if (this.#active === turnId) {
-      await this.#endQueue();
-    }
+    await this.#stopTurn(stopping, "cancelled");
   }
 
   async close(): Promise<void> {
@@ -3823,8 +3959,9 @@ export class ChatHarness {
 
   /** Once the queue end under way, if one is, has ended (`#endQueue`). */
   async #queueEnded(): Promise<void> {
+    const now = this.#turn;
     try {
-      await this.#ending;
+      await (now?.phase === "stopping" ? now.ending : undefined);
     } catch {
       // Its callers hear how it failed.
     }
@@ -3836,30 +3973,22 @@ export class ChatHarness {
   }
 
   /**
-   * Stops turn `turnId` for `reason`, only while it is the chat's turn:
-   * nothing for one that ended, or any turn after it.
+   * Stops turn `turnId` for `reason`, as its guard or watchdog does, only
+   * while it is the chat's turn (`#stopTurn`), with nobody waiting on the
+   * end of its queue: a failure of that end is logged, and the turn
+   * settles all the same once pi's run ends (`#ended`), as its stop ends
+   * it; what was handed back before the failure stays handed back.
    */
   #stop(turnId: string, reason: TurnStop): void {
-    if (this.#active !== turnId) {
+    const ending = this.#stopTurn(turnId, reason);
+    if (ending === undefined) {
       return;
     }
-    this.#stopped ??= reason;
-    this.#close(turnId);
-    // As a person's stop: the questions on their way are in pi first, so
-    // the stop drops them with what it holds queued; then only if it is
-    // still the chat's turn.
     this.#host.waitUntil(
       (async () => {
-        await Promise.allSettled(this.#joining);
-        if (this.#active !== turnId) {
-          return;
-        }
         try {
-          await this.#endQueue();
+          await ending;
         } catch (error) {
-          // The turn settles all the same once pi's run ends (`#ended`),
-          // as its stop ends it; what was handed back before the failure
-          // stays handed back.
           log.warn("chat.queue_end_failed", {
             chatSession: this.#name,
             turnId,
@@ -3954,7 +4083,7 @@ export class ChatHarness {
     // A turn stopped waits on nothing: it ends, and its end declines.
     const waiting = () => {
       const held = this.#write.get();
-      return held?.turnId === request.turnId && this.#stopped === undefined
+      return held?.turnId === request.turnId && this.#turn?.phase !== "stopping"
         ? held
         : undefined;
     };
@@ -4237,9 +4366,11 @@ export class ChatHarness {
 
   /** How the turn whose input settled as `settled` ended. */
   async #endOf(settled: SettledSubmissionRecord): Promise<TurnEnd> {
-    const stopped = this.#stopped;
-    if (stopped !== undefined) {
-      return { outcome: "failed", answer: "", stopped };
+    // Stopped as its guard or watchdog did; its person's stop ends it as
+    // pi's run ended (cancelled, once pi stopped it).
+    const now = this.#turn;
+    if (now?.phase === "stopping" && now.reason !== "cancelled") {
+      return { outcome: "failed", answer: "", stopped: now.reason };
     }
     if (settled.type === "write") {
       return { outcome: "failed", answer: "" };
@@ -4311,7 +4442,7 @@ export class ChatHarness {
         } catch (error) {
           log.warn("chat.sync_failed", {
             chatSession: this.#name,
-            turnId: this.#active,
+            turnId: this.#turn?.turnId,
             ...errorFields(error),
           });
           // Woken soon to sync again, even with nothing else to do.
