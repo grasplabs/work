@@ -3559,7 +3559,11 @@ export interface ConnectApi
    * event commits the page.
    */
   takeBrainPages: () => Promise<OutboxedConnectorEvent[]>;
-  /** Settles taken events of the Brain's; IDs settled already, or a workflow's, are ignored. */
+  /**
+   * Settles taken events of the Brain's; IDs settled already, or a
+   * workflow's, are ignored. The Brain puts no event off, so an ack naming
+   * any `triggered` or `expired` is refused.
+   */
   ackBrainPages: (ack: ConnectorEventsAck) => Promise<void>;
 }
 

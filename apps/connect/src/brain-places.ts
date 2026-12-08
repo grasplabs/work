@@ -91,7 +91,7 @@ const mayReadSync = (
       "personal",
       sync.action.resource === null
         ? sql`${at.resource} = ''`
-        : sql`${reporting.accountEmail} = ${at.resource}`
+        : sql`${reporting.accountEmail} <> '' AND ${reporting.accountEmail} = ${at.resource}`
     )})`;
   }
   if (kind === "picked") {

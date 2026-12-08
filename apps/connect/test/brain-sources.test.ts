@@ -101,7 +101,13 @@ let notePages = someNotes();
 /** The key of an account whose notes are its own, `b1` for `n1`. */
 const otherKey = "b-key";
 
-const { sent } = fakeInternet((request, url) => {
+/**
+ * Run once as the app is first asked for a site's items, before it
+ * answers: an admin acting while connect reads.
+ */
+let beforeSiteItems: ((site: string) => Promise<void>) | undefined;
+
+const { sent } = fakeInternet(async (request, url) => {
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/me") {
     accounts += 1;
     return Response.json({ id: `account-${accounts}`, email: signingIn });
@@ -118,10 +124,12 @@ const { sent } = fakeInternet((request, url) => {
       next: page?.next ?? null,
     });
   }
-  if (
-    url.hostname === samplePlacesHost &&
-    /^\/v1\/sites\/[^/]+\/items$/u.test(url.pathname)
-  ) {
+  const site = /^\/v1\/sites\/(?<site>[^/]+)\/items$/u.exec(url.pathname)
+    ?.groups?.site;
+  if (url.hostname === samplePlacesHost && site !== undefined) {
+    const before = beforeSiteItems;
+    beforeSiteItems = undefined;
+    await before?.(site);
     return Response.json({ items: [{ id: "i1", title: "Item i1" }] });
   }
   const text =
@@ -593,6 +601,94 @@ describe("the Brain's sources", () => {
       left: { count: 0 },
       reads: [],
       stopped: [{ type: notes, consumer: "brain", dropped: 1 }],
+    });
+  });
+
+  it("asks the app nothing more of a site an admin unpicks while the same call reads another, and hands over none of it", async () => {
+    const shared = await connected("shared");
+    await pickSites(shared, ["s1", "s2"]);
+    const kept: string[] = [];
+    beforeSiteItems = async (site) => {
+      kept.push(site);
+      await pickSites(shared, [site]);
+    };
+    try {
+      await syncBrain([shared]);
+    } finally {
+      beforeSiteItems = undefined;
+    }
+    const { results } = await env.DB.prepare(
+      "SELECT DISTINCT s.resource AS resource FROM connector_events AS e JOIN event_sources AS s ON s.id = json_extract(e.key, '$[0]')"
+    ).all<{ resource: string }>();
+    expect({
+      reads: sent
+        .filter(({ path }) => /\/sites\/[^/]+\/items$/u.test(path))
+        .map(({ path }) => path),
+      outboxed: results.map(({ resource }) => resource),
+    }).toStrictEqual({
+      reads: [`/v1/sites/${kept[0]}/items`],
+      outboxed: [kept[0]],
+    });
+  });
+
+  it("hands the Brain no event put off, and refuses an ack of the Brain's that puts one off or lets one expire", async () => {
+    const personal = await connected("personal");
+    await syncBrain([personal]);
+    const ids = idsOf(await exports.default.takeBrainPages());
+    const none = {
+      done: [],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    };
+    const refused = await Promise.all(
+      [
+        { ...none, triggered: ids },
+        { ...none, expired: ids },
+      ].map(async (ack) => {
+        try {
+          await exports.default.ackBrainPages(ack);
+          return "settled";
+        } catch (error) {
+          return connectErrors.codeOf(error) ?? String(error);
+        }
+      })
+    );
+    const again = idsOf(await exports.default.takeBrainPages());
+    await env.DB.prepare("UPDATE connector_events SET triggered_at = ?")
+      .bind(Date.now())
+      .run();
+    expect({
+      refused,
+      again,
+      putOff: idsOf(await exports.default.takeBrainPages()),
+    }).toStrictEqual({
+      refused: ["connect.invalid", "connect.invalid"],
+      again: ids,
+      putOff: [],
+    });
+  });
+
+  it("never drops an event of the Brain's as one the workflows put off past its day", async () => {
+    const personal = await connected("personal");
+    await syncBrain([personal]);
+    const ids = idsOf(await exports.default.takeBrainPages());
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE connector_events SET triggered_at = 1, created_at = 0"
+      ),
+      env.DB.prepare(
+        "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+      ).bind(personal),
+    ]);
+    await exports.default.syncEventSources({ listeners: [], classesOn: [] });
+    const { results } = await env.DB.prepare(
+      "SELECT id FROM connector_events"
+    ).all<{ id: string }>();
+    expect({ ids, left: results.map(({ id }) => id) }).toStrictEqual({
+      ids: [expect.any(String)],
+      left: ids,
     });
   });
 

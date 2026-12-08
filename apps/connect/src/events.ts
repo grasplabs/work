@@ -996,7 +996,9 @@ const brainCandidatesOf = (
   sync.declared.record === "brainItem"
     ? [
         "",
-        ...(connection.accountEmail === null ? [] : [connection.accountEmail]),
+        ...(connection.accountEmail === null || connection.accountEmail === ""
+          ? []
+          : [connection.accountEmail]),
         ...picks.flatMap(({ connectionId, feed, place }) =>
           connectionId === connection.id &&
           feed === sync.name &&
@@ -1224,7 +1226,10 @@ const reconcile = async (
 
 /**
  * Takes the source for one read: moves its next read past the lease, only
- * if no one else did first. Whether it was taken.
+ * if no one else did first, its consumer may still read there
+ * (`consumerMayRead`: an admin's unpick since this sync listed it leaves
+ * it unread) and its connection's owner's erasure hasn't begun, all read
+ * in the statement that takes it. Whether it was taken.
  */
 const takeSource = async (
   db: D1Database,
@@ -1237,7 +1242,9 @@ const takeSource = async (
     .where(
       and(
         eq(eventSources.id, source.id),
-        eq(eventSources.pollAt, source.pollAt)
+        eq(eventSources.pollAt, source.pollAt),
+        consumerMayRead(source.consumer, atOf(source)),
+        not(ownerErased(source.connectionId))
       )
     )
     .returning({ id: eventSources.id });
@@ -3039,10 +3046,12 @@ const dropExpiredPutOff = async (env: Env, now: number): Promise<void> => {
     .parse(results);
   const db = drizzle(env.DB);
   const changes = stopped.flatMap(({ connectionId }): GuardedChange[] => {
+    // Only the workflows' lane puts events off (`laneOf`).
     const owed = and(
       eq(connectorEvents.connectionId, connectionId),
       isNotNull(connectorEvents.triggeredAt),
-      lte(connectorEvents.createdAt, new Date(now - connectorEventDayMs))
+      lte(connectorEvents.createdAt, new Date(now - connectorEventDayMs)),
+      laneOf("workflows")
     );
     return owed === undefined
       ? []
@@ -3228,6 +3237,7 @@ export const takeBrainPages = async (
         lte(connectorEvents.retryAt, new Date()),
         eq(connections.status, "active"),
         not(connectionOwnerErased()),
+        isNull(connectorEvents.triggeredAt),
         laneOf("brain"),
         sql`EXISTS (SELECT 1 FROM ${eventSources}
           WHERE ${eventSources.id} = ${sourceOfEventSql}
@@ -3527,6 +3537,10 @@ const settleEvents = async (
     connectorEventsAckSchema,
     request
   );
+  // The Brain starts no trigger, so puts no event off, nor lets one expire.
+  if (consumer === "brain" && triggered.length + expired.length > 0) {
+    throw connectErrors.create("connect.invalid");
+  }
   const db = drizzle(env.DB);
   const now = Date.now();
   // Each with its statements as a list, which the retry joins below.
