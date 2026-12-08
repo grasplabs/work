@@ -719,7 +719,20 @@ const busyAnswerMs = 1000;
 const coldStartWaitMs = packageRoomWaitMs;
 
 /** The most live and preview isolates whose cold read failed this core isolate remembers. */
-const coldReadFailuresMax = 256;
+export const coldReadFailuresMax = 256;
+
+/** The most test runs whose isolates' cold reads this core isolate remembers, and isolates of one run. */
+const testRunsMax = 64;
+const testRunFailuresMax = 64;
+
+/**
+ * Why the Loader's start of an isolate failed, as core's own read or
+ * check of its packages' files failed: what the start throws, so a later
+ * call that meets the start the Loader kept tells it from the isolate
+ * lost under it.
+ */
+const coldReadMessage =
+  "The isolate's package files couldn't be read as it started.";
 
 /** That the start of an isolate couldn't read its packages' files: the generation to ask for next, and why. */
 interface ColdReadFailure {
@@ -731,70 +744,117 @@ interface ColdReadFailure {
  * The live and preview isolates (by name and content hash, `isolateOf`)
  * whose package files couldn't be read or checked as the Loader started
  * them: the Loader keeps that failure under the isolate's name for every
- * later call, so the next call asks for it under the next generation, and
- * the failure every call that waited on that start fails with. Only
- * core's own read or check moves it on: the App's code failing as it
- * loads never does, so such an isolate is never started again under new
- * names. Bounded, the oldest going first; one no longer remembered starts
- * at the largest generation let go (`evictedGeneration`), never at one
- * whose failure the Loader may still keep.
+ * later call, so the next call asks for it under a generation never asked
+ * for before (`lastGeneration`), and the failure every call that waited on
+ * that start fails with. Only core's own read or check moves it on: the
+ * App's code failing as it loads never does, so such an isolate is never
+ * started again under new names. An isolate that never failed is always
+ * asked for by its own name. Bounded, the oldest going first, never one a
+ * call is waiting on (`waitingOn`); one let go heals in its own next call
+ * (`inLoader`).
  */
 const coldReadFailures = new Map<string, ColdReadFailure>();
 
-/** The largest generation let go of `coldReadFailures`. */
-let evictedGeneration = 0;
+/**
+ * The last generation this core isolate gave an isolate whose start
+ * failed: each is new, so none is one the Loader may still keep a
+ * failure under, whoever's it was.
+ */
+let lastGeneration = 0;
+
+/** How many calls wait on each isolate's start (by name and content hash): its failure is never let go of meanwhile. */
+const waitingOn = new Map<string, number>();
 
 /**
- * A test run's isolates' (`tests:<run>`), by run: never among the live
- * and preview ones, and dropped as the run ends (`testRunEnded`).
+ * Each test run's isolates' (`tests:<run>`), by run, from its start
+ * (`testRunStarted`) to its end (`testRunEnded`): never among the live and
+ * preview ones, and a failure after its end is kept nowhere.
  */
-const testColdReadFailures = new Map<string, Map<string, ColdReadFailure>>();
+const testRuns = new Map<string, Map<string, ColdReadFailure>>();
+
+/** Lets go of the oldest of `records` past `most`, never one a call is waiting on. */
+const boundedTo = (
+  records: Map<string, unknown>,
+  most: number,
+  waited: (key: string) => boolean = () => false
+): void => {
+  for (const key of records.keys()) {
+    if (records.size <= most) {
+      return;
+    }
+    if (!waited(key)) {
+      records.delete(key);
+    }
+  }
+};
+
+/** That test run `kind` started: its isolates' failures are kept until it ends. */
+export const testRunStarted = (kind: IsolateKind): void => {
+  testRuns.set(kind, new Map());
+  boundedTo(testRuns, testRunsMax);
+};
 
 /** That test run `kind` ended: what its isolates' starts failed with goes. */
 export const testRunEnded = (kind: IsolateKind): void => {
-  testColdReadFailures.delete(kind);
+  testRuns.delete(kind);
 };
+
+/** Where the failures of `kind`'s isolates are kept: none for a test run that isn't running. */
+const failuresOf = (
+  kind: IsolateKind
+): Map<string, ColdReadFailure> | undefined =>
+  kind.startsWith("tests:") ? testRuns.get(kind) : coldReadFailures;
 
 /** The generation isolate `loaded`, run for `kind`, is asked for under now, and why the one before failed. */
 const coldReadOf = (
   kind: IsolateKind,
   loaded: string
-): ColdReadFailure | undefined =>
-  kind.startsWith("tests:")
-    ? testColdReadFailures.get(kind)?.get(loaded)
-    : coldReadFailures.get(loaded);
+): ColdReadFailure | undefined => failuresOf(kind)?.get(loaded);
 
-/** The generation isolate `loaded`, run for `kind`, is asked for under now. */
+/** The generation isolate `loaded`, run for `kind`, is asked for under now: its own name (0) unless its start failed. */
 const generationOf = (kind: IsolateKind, loaded: string): number =>
-  coldReadOf(kind, loaded)?.generation ??
-  (kind.startsWith("tests:") ? 0 : evictedGeneration);
+  coldReadOf(kind, loaded)?.generation ?? 0;
 
-/** That the start of isolate `loaded`, run for `kind`, at `generation` couldn't read its packages' files: `failure`. */
+/**
+ * That the start of isolate `loaded`, run for `kind`, at `generation`
+ * couldn't read its packages' files: `failure`, and a new generation for
+ * the next call; nothing where a later start already failed.
+ */
 const coldReadFailed = (
   kind: IsolateKind,
   loaded: string,
   generation: number,
   failure: unknown
 ): void => {
-  if (generationOf(kind, loaded) > generation) {
+  const failures = failuresOf(kind);
+  if (failures === undefined || generationOf(kind, loaded) > generation) {
     return;
   }
-  const next = { generation: generation + 1, failure };
-  if (kind.startsWith("tests:")) {
-    const run =
-      testColdReadFailures.get(kind) ?? new Map<string, ColdReadFailure>();
-    run.set(loaded, next);
-    testColdReadFailures.set(kind, run);
-    return;
-  }
-  coldReadFailures.delete(loaded);
-  coldReadFailures.set(loaded, next);
-  for (const [oldest, { generation: dropped }] of coldReadFailures) {
-    if (coldReadFailures.size <= coldReadFailuresMax) {
-      break;
+  lastGeneration += 1;
+  failures.delete(loaded);
+  failures.set(loaded, { generation: lastGeneration, failure });
+  boundedTo(
+    failures,
+    kind.startsWith("tests:") ? testRunFailuresMax : coldReadFailuresMax,
+    (key) => waitingOn.has(key)
+  );
+};
+
+/** Runs `call` as a call waiting on isolate `loaded`'s start: what it failed with is kept meanwhile. */
+const waitingFor = async <T>(
+  loaded: string,
+  call: () => Promise<T>
+): Promise<T> => {
+  waitingOn.set(loaded, (waitingOn.get(loaded) ?? 0) + 1);
+  try {
+    return await call();
+  } finally {
+    const left = (waitingOn.get(loaded) ?? 1) - 1;
+    if (left === 0) {
+      waitingOn.delete(loaded);
+    } else {
+      waitingOn.set(loaded, left);
     }
-    evictedGeneration = Math.max(evictedGeneration, dropped);
-    coldReadFailures.delete(oldest);
   }
 };
 
@@ -838,51 +898,80 @@ const inLoader = async (
 ): Promise<unknown> => {
   const { name, contentHash } = await isolateOf(env, owner, kind, release);
   const loaded = `${name}\u0000${contentHash}`;
-  const generation = generationOf(kind, loaded);
-  const entrypoint = quietLoader(env.LOADER)
-    .kept(
-      name,
-      generation === 0 ? contentHash : `${contentHash}:${generation}`,
-      functionSandbox,
-      async () => {
-        const coldStart = deadline(coldStartWaitMs);
-        try {
-          return await withPackageTexts(
-            release.readPackages,
-            release.packages,
-            async (texts) =>
-              await Promise.resolve({
-                mainModule: runModule,
-                modules: { ...texts, ...modules },
-              }),
-            coldStart.signal
-          );
-        } catch (error) {
-          coldReadFailed(kind, loaded, generation, error);
-          throw error;
-        } finally {
-          coldStart.clear();
+  /**
+   * The call in the isolate as it is asked for under `generation`: its
+   * start, should the Loader not keep one, reads its packages' files
+   * (`startedHere`). `healing`: whether a start the Loader kept failing,
+   * its failure let go of here, may still be asked for afresh, once.
+   */
+  const attempt = async (
+    generation: number,
+    healing: boolean
+  ): Promise<unknown> => {
+    let startedHere = false;
+    const entrypoint = quietLoader(env.LOADER)
+      .kept(
+        name,
+        generation === 0 ? contentHash : `${contentHash}:${generation}`,
+        functionSandbox,
+        async () => {
+          startedHere = true;
+          const coldStart = deadline(coldStartWaitMs);
+          try {
+            return await withPackageTexts(
+              release.readPackages,
+              release.packages,
+              async (texts) =>
+                await Promise.resolve({
+                  mainModule: runModule,
+                  modules: { ...texts, ...modules },
+                }),
+              coldStart.signal
+            );
+          } catch (error) {
+            coldReadFailed(kind, loaded, generation, error);
+            throw new Error(coldReadMessage, { cause: error });
+          } finally {
+            coldStart.clear();
+          }
         }
+      )
+      .getEntrypoint<RunEntrypoint>("Run");
+    try {
+      return await entrypoint.run(path, args, isolateChannel, start ?? null);
+    } catch (error) {
+      const failed = coldReadOf(kind, loaded);
+      if (failed !== undefined && failed.generation > generation) {
+        // Its start couldn't read its packages' files: core's failure,
+        // the App's code never ran.
+        throw packageFilesFailure(failed.failure);
       }
-    )
-    .getEntrypoint<RunEntrypoint>("Run");
+      if (
+        !startedHere &&
+        error instanceof Error &&
+        error.message.includes(coldReadMessage)
+      ) {
+        // A start the Loader kept failing, whose failure was let go of
+        // here: none of the App's code ran, so it is asked for afresh,
+        // once, under a generation of its own.
+        coldReadFailed(kind, loaded, generation, error);
+        const next = generationOf(kind, loaded);
+        if (!healing || next === generation) {
+          throw packageFilesFailure(error);
+        }
+        return await attempt(next, false);
+      }
+      // `Run` answers everything as data: a throw is the runtime ending
+      // its isolate (a neighbour's memory or CPU, an eviction), which the
+      // host runs once more where it may.
+      throw new IsolateLostError(error);
+    }
+  };
   return await Promise.race([
-    (async () => {
-      try {
-        return await entrypoint.run(path, args, isolateChannel, start ?? null);
-      } catch (error) {
-        const failed = coldReadOf(kind, loaded);
-        if (failed !== undefined && failed.generation > generation) {
-          // Its start couldn't read its packages' files: core's failure,
-          // the App's code never ran.
-          throw packageFilesFailure(failed.failure);
-        }
-        // `Run` answers everything as data: a throw is the runtime
-        // ending its isolate (a neighbour's memory or CPU, an
-        // eviction), which the host runs once more where it may.
-        throw new IsolateLostError(error);
-      }
-    })(),
+    waitingFor(
+      loaded,
+      async () => await attempt(generationOf(kind, loaded), true)
+    ),
     // Given up on: settled at once, its call left to the runtime, as
     // nothing of core's is held for it.
     ...(signal === undefined ? [] : [whenAborted(signal)]),
@@ -1032,6 +1121,10 @@ export const releaseRunner =
       [runModule]: runMain,
     };
     const isolateChannel = new IsolateChannel(channel);
+    // On-prem, in a sandbox session, where a busy loop costs only its own
+    // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
+    // at the CPU limit, in the build's Loader isolate.
+    const host = sessionHost(env);
     // On-prem, room for the call's packages is looked for until a moment
     // before its time is up, or a start's wait where it has no deadline.
     const turn = deadline(
@@ -1041,10 +1134,6 @@ export const releaseRunner =
       signal
     );
     const waitFor = turn.signal;
-    // On-prem, in a sandbox session, where a busy loop costs only its own
-    // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
-    // at the CPU limit, in the build's Loader isolate.
-    const host = sessionHost(env);
     let answered: unknown;
     try {
       answered =

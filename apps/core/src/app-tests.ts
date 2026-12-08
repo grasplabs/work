@@ -65,7 +65,12 @@ import type {
   Reader,
   SnapshotCallback,
 } from "./query-subscriptions.ts";
-import { hostedRelease, noStore, testRunEnded } from "./release-runner.ts";
+import {
+  hostedRelease,
+  noStore,
+  testRunEnded,
+  testRunStarted,
+} from "./release-runner.ts";
 import type { IsolateKind } from "./release-runner.ts";
 import {
   capability,
@@ -1680,11 +1685,13 @@ export const fixtureHostFor = (
      */
     parent?: () => string | undefined;
   } = {}
-): FixtureHost =>
-  new FixtureHost({
+): FixtureHost => {
+  const isolate: IsolateKind = `tests:${crypto.randomUUID()}`;
+  testRunStarted(isolate);
+  return new FixtureHost({
     env,
     release,
-    isolate: `tests:${crypto.randomUUID()}`,
+    isolate,
     ids,
     cleanupMs,
     testMs,
@@ -1692,6 +1699,7 @@ export const fixtureHostFor = (
     sandbox: { refused: false },
     calls: parent === undefined ? undefined : new OneAtATime(),
   });
+};
 
 /**
  * One suite's host as a sandbox session passes it: a capability of plain
