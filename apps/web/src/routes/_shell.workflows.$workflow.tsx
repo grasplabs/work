@@ -199,7 +199,7 @@ interface WorkflowPageRead {
   state: Loaded<WorkflowState> | undefined;
   runs: Loaded<WorkflowResourceRun[]>;
   /** The answers its runs wait for that the reader may give. */
-  decisions: DecisionView[];
+  decisions: Loaded<DecisionView[]>;
   /** What starts it, where the reader manages its triggers. */
   triggers: Loaded<WorkflowTrigger[]> | undefined;
   askable: Loaded<boolean>;
@@ -455,6 +455,8 @@ const ReaderFlow = ({
 interface RunWays {
   onFiles: () => void;
   onOpenRun: (id: string) => void;
+  /** Takes a run it started, by its ID, to follow first. */
+  onStarted: (id: string) => void;
 }
 
 /**
@@ -566,6 +568,7 @@ const WorkflowResourceView = ({
       open({ view: "settings", section: "files" });
     },
     onOpenRun: openRun,
+    onStarted: going.started,
   });
   const status = (
     <WorkflowStatus
@@ -595,7 +598,13 @@ const WorkflowResourceView = ({
           resource={resource}
           runs={
             view === undefined ? (
-              <RunsToggle waiting={going.decisions.length} />
+              <RunsToggle
+                waiting={
+                  going.decisions.state === "ready"
+                    ? going.decisions.data.length
+                    : 0
+                }
+              />
             ) : null
           }
           running={chat.busy}
@@ -874,7 +883,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       runs,
       askable,
       activity,
-      decisions: waiting.state === "ready" ? waiting.data : [],
+      // A read that failed says so where they show: none of them is not
+      // the same as none waiting.
+      decisions: waiting,
       triggers,
       blocked:
         triggers?.state === "ready" ? workflowBlock(triggers.data) : null,

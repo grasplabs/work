@@ -41,7 +41,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { canvasBehaviour } from "./canvas-behaviour.ts";
@@ -599,41 +599,41 @@ const useStartWords = (): ((trigger: TriggerKind | null | undefined) => {
 type ThenOf = ReadonlyMap<string, string>;
 
 /**
- * Each step's way on, in words, in reading order: the step after it in
- * its list, else what follows the step that holds the list, else the end;
- * none for a step that ends the run (its hint says so), as the canvas
- * draws no line on from it (`endsRun`).
+ * Each step's way on, in words, in reading order, of `tasks` and the
+ * steps in them, into `ways`: the step after it in its list (`then` its
+ * name), else what follows the step that holds the list (`after`), else
+ * the end; none for a step that ends the run (its hint says so), as the
+ * canvas draws no line on from it (`endsRun`).
  */
-const useThenOf = (diagram: WorkflowDiagram): ThenOf => {
-  const { t } = useLingui();
-  const ways = new Map<string, string>();
-  const ends = t`Ends the workflow`;
-  const walk = (tasks: readonly DiagramTask[], after: string): void => {
-    for (const [index, current] of tasks.entries()) {
-      const following = tasks[index + 1];
-      const task = following === undefined ? undefined : stepName(following);
-      const on = task === undefined ? after : t`Then ${task}`;
-      if (!endsRun(current)) {
-        ways.set(current.id, on);
-      }
-      for (const scope of current.scopes) {
-        walk(scope.tasks, on);
-      }
+const thenOf = (
+  tasks: readonly DiagramTask[],
+  after: string,
+  then: (task: string) => string,
+  ways = new Map<string, string>()
+): ThenOf => {
+  for (const [index, current] of tasks.entries()) {
+    const following = tasks[index + 1];
+    const on = following === undefined ? after : then(stepName(following));
+    if (!endsRun(current)) {
+      ways.set(current.id, on);
     }
-  };
-  walk(diagram.tasks, ends);
+    for (const scope of current.scopes) {
+      thenOf(scope.tasks, on, then, ways);
+    }
+  }
   return ways;
 };
 
-/** A step's card: a button that opens it, one tab stop among them all. */
+/**
+ * A step's card: a button that opens it, one tab stop among them all,
+ * pressed while it is the step open (canvas-behaviour.ts `chosen`).
+ */
 const StepCard = ({
   card,
-  chosen,
   described,
   app,
 }: {
   card: PlacedCard;
-  chosen: boolean;
   /** The ID of the words that say what it is and where it goes. */
   described: string;
   app: StepApp | undefined;
@@ -641,19 +641,26 @@ const StepCard = ({
   const lineOf = useStepLine();
   const kindOf = useKindWords();
   const { task } = card;
+  const shut = stylex.props(
+    styles.card,
+    place.box(CARD_W, CARD_H),
+    place.at(card.x, card.y)
+  );
+  const open = stylex.props(
+    styles.card,
+    styles.cardChosen,
+    place.box(CARD_W, CARD_H),
+    place.at(card.x, card.y)
+  );
   return usePart(
     canvasBehaviour,
     "step",
     { value: task.id },
     {
       "aria-describedby": described,
-      "aria-pressed": chosen,
-      ...stylex.props(
-        styles.card,
-        chosen && styles.cardChosen,
-        place.box(CARD_W, CARD_H),
-        place.at(card.x, card.y)
-      ),
+      className: ({ chosen }: { chosen: boolean }) =>
+        (chosen ? open : shut).className,
+      style: ({ chosen }: { chosen: boolean }) => (chosen ? open : shut).style,
       children: (
         <>
           <Face
@@ -677,7 +684,6 @@ interface Drawn {
   /** The names on each step's ways' lines, by the step's ID. */
   labels: ReadonlyMap<string, LaneLabel[]>;
   ways: ThenOf;
-  chosen: string | null;
   appOf: StepAppOf;
 }
 
@@ -714,12 +720,7 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
   return (
     <li aria-label={stepName(task)} data-pointer={task.pointer}>
       {card === undefined ? null : (
-        <StepCard
-          app={drawn.appOf(task)}
-          card={card}
-          chosen={drawn.chosen === task.id}
-          described={said}
-        />
+        <StepCard app={drawn.appOf(task)} card={card} described={said} />
       )}
       {drawn.labels.get(task.id)?.map((label) => (
         // A way's name on its line: for the eye; the list inside says it.
@@ -818,6 +819,62 @@ const ZoomFigure = ({
 const ROOM = 32;
 
 /**
+ * `diagram` laid out, with what the canvas reads of it: each step's card
+ * and its box by its ID, the names on its ways' lines, and the box the
+ * whole drawing stands in, with room round it. Of the diagram alone, so
+ * the canvas works it out once for each drawing, not on each render.
+ */
+const drawingOf = (diagram: WorkflowDiagram) => {
+  const layout = layoutOf(diagram);
+  const labels = new Map<string, LaneLabel[]>();
+  for (const lane of layout.labels) {
+    labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
+  }
+  return {
+    layout,
+    cards: new Map(layout.cards.map((card) => [card.task.id, card])),
+    rects: new Map(
+      layout.cards.map(({ task, x, y }) => [
+        task.id,
+        {
+          left: x - CARD_W / 2,
+          top: y,
+          right: x + CARD_W / 2,
+          bottom: y + CARD_H,
+        },
+      ])
+    ),
+    bounds: {
+      left: layout.bounds.left - ROOM,
+      top: layout.bounds.top,
+      right: layout.bounds.right + ROOM,
+      bottom: layout.bounds.bottom + ROOM,
+    },
+    labels,
+  };
+};
+
+/** Step `id` of `tasks`, at any depth. */
+const stepOf = (
+  tasks: readonly DiagramTask[],
+  id: string
+): DiagramTask | undefined => {
+  for (const task of tasks) {
+    const found =
+      task.id === id
+        ? task
+        : stepOf(
+            task.scopes.flatMap((scope) => scope.tasks),
+            id
+          );
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+};
+
+/**
  * `diagram` on the canvas, read only, named `label`. `onStep` opens a
  * step and `chosen` is the one open, whose `panel` stands docked at the
  * canvas's end edge. `trigger` is what starts it, its first trigger's kind
@@ -849,30 +906,23 @@ export const WorkflowCanvas = ({
   const help = useId();
   const startOf = useStartWords();
   const starts = startOf(trigger);
-  const layout = layoutOf(diagram);
-  const cards = new Map(layout.cards.map((card) => [card.task.id, card]));
+  // Worked out here, not in a hook of its own, so the compiler keeps it
+  // while the drawing and the language are the same.
+  const ways = thenOf(
+    diagram.tasks,
+    t`Ends the workflow`,
+    (task) => t`Then ${task}`
+  );
+  const drawing = drawingOf(diagram);
+  const { layout } = drawing;
   const handle = usePrimitive(canvasBehaviour, {
-    rects: new Map(
-      layout.cards.map(({ task, x, y }) => [
-        task.id,
-        {
-          left: x - CARD_W / 2,
-          top: y,
-          right: x + CARD_W / 2,
-          bottom: y + CARD_H,
-        },
-      ])
-    ),
-    bounds: {
-      left: layout.bounds.left - ROOM,
-      top: layout.bounds.top,
-      right: layout.bounds.right + ROOM,
-      bottom: layout.bounds.bottom + ROOM,
-    },
+    rects: drawing.rects,
+    bounds: drawing.bounds,
+    chosen,
     onOpen: (id: string) => {
-      const card = cards.get(id);
-      if (card !== undefined) {
-        onStep(card.task);
+      const task = stepOf(diagram.tasks, id);
+      if (task !== undefined) {
+        onStep(task);
       }
     },
     zoomWords: (zoom: number) => {
@@ -880,15 +930,12 @@ export const WorkflowCanvas = ({
       return t`Zoom ${percent}%`;
     },
   });
-  const labels = new Map<string, LaneLabel[]>();
-  for (const lane of layout.labels) {
-    labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
-  }
+  // The same while the drawing is: opening a step renders its card and
+  // the one it leaves (canvas-behaviour.ts), not every step.
   const drawn: Drawn = {
-    cards,
-    labels,
-    ways: useThenOf(diagram),
-    chosen,
+    cards: drawing.cards,
+    labels: drawing.labels,
+    ways,
     appOf: (task) => stepAppOf(task.app, catalog),
   };
   // The open step's panel is docked, not modal: Escape closes it only when
@@ -914,15 +961,18 @@ export const WorkflowCanvas = ({
     }
   };
   // Once its panel closes, focus goes back to the step it was opened from.
-  const [opened, setOpened] = useState(chosen);
-  if (chosen !== null && chosen !== opened) {
-    setOpened(chosen);
-  }
+  const opened = useRef<string | null>(null);
   useEffect(() => {
-    if (chosen === null && opened !== null) {
-      handle.api.roving.focus(opened);
+    if (chosen !== null) {
+      opened.current = chosen;
+      return;
     }
-  }, [chosen, opened, handle]);
+    const last = opened.current;
+    opened.current = null;
+    if (last !== null) {
+      handle.api.roving.focus(last);
+    }
+  }, [chosen, handle]);
   const frame = usePart(
     handle,
     "root",

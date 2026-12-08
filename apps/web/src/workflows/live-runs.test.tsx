@@ -35,6 +35,7 @@ import {
 } from "vite-plus/test";
 
 import { PageWithPanel } from "../frame/page-panel.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { useLiveRuns } from "./live-runs.ts";
 import { RunsToggle, WorkflowRunsPanel } from "./runs-panel.tsx";
 
@@ -44,7 +45,9 @@ import { RunsToggle, WorkflowRunsPanel } from "./runs-panel.tsx";
 // changed, the runs and what waits on the reader are read again. A
 // decision it raises shows under Waiting for you and on Runs's count, and
 // once it ends the panel shows it done, with no reload of the page; then
-// nothing is followed any more.
+// nothing is followed any more. A run started on the page stays followed
+// however many start after it, and a read that failed says so only while
+// what it was for is followed.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -93,12 +96,18 @@ let waiting: DecisionView[] = [];
 
 /** How often the page itself was read, and what core told, by run. */
 let pageReads = 0;
+/** Whether core's list of runs fails now. */
+let unreachable = false;
 const tellers = new Map<string, (told: WorkflowRunTold) => void>();
 let released = 0;
 
 const workflowResources = {
-  runs: async (): Promise<WorkflowResourceRun[]> =>
-    await Promise.resolve(listed),
+  runs: async (): Promise<WorkflowResourceRun[]> => {
+    if (unreachable) {
+      throw new Error("Grasp can't be reached");
+    }
+    return await Promise.resolve(listed);
+  },
   watchRun: async (
     _workflow: string,
     runId: string,
@@ -133,9 +142,15 @@ const core = {
 
 /** What the page read, as its route reads it. */
 interface PageRead {
-  runs: WorkflowResourceRun[];
-  decisions: DecisionView[];
+  runs: Loaded<WorkflowResourceRun[]>;
+  decisions: Loaded<DecisionView[]>;
 }
+
+/** The run Start starts, as core answers it. */
+let begun = "run-2";
+
+/** The router the page is open in. */
+let opening: AnyRouter | undefined;
 
 const isRead = (value: unknown): value is PageRead =>
   typeof value === "object" && value !== null && "runs" in value;
@@ -145,15 +160,31 @@ const WorkflowPage = () => {
   const loaded: unknown = useRouterState<AnyRouter>({
     select: ({ matches }) => matches.at(-1)?.loaderData,
   });
-  const read = isRead(loaded) ? loaded : { runs: [], decisions: [] };
+  const read = isRead(loaded) ? loaded : undefined;
   const live = useLiveRuns(
     "wf-invoices",
-    { state: "ready", data: read.runs },
-    read.decisions
+    read?.runs ?? { state: "ready", data: [] },
+    read?.decisions ?? { state: "ready", data: [] }
   );
   return (
     <>
-      <RunsToggle waiting={live.decisions.length} />
+      <RunsToggle
+        waiting={
+          live.decisions.state === "ready" ? live.decisions.data.length : 0
+        }
+      />
+      {/* Run's start, as the canvas's makes it: the run it started taken first. */}
+      <button
+        onClick={() => {
+          void (async () => {
+            live.started(begun);
+            await opening?.invalidate({ sync: true });
+          })();
+        }}
+        type="button"
+      >
+        Start
+      </button>
       <WorkflowRunsPanel
         builder={false}
         decisions={live.decisions}
@@ -202,7 +233,10 @@ const opened = async (): Promise<void> => {
     path: "workflows/$workflow",
     loader: async (): Promise<PageRead> => {
       pageReads += 1;
-      return await Promise.resolve({ runs: listed, decisions: waiting });
+      return await Promise.resolve({
+        runs: { state: "ready" as const, data: listed },
+        decisions: { state: "ready" as const, data: waiting },
+      });
     },
     component: WorkflowPage,
   });
@@ -213,6 +247,7 @@ const opened = async (): Promise<void> => {
     }),
     context: { core },
   });
+  opening = router;
   await act(async () => {
     const host = document.createElement("div");
     document.body.append(host);
@@ -250,8 +285,30 @@ const shown = () => ({
   ].map((status) => status.textContent),
   toggle: [...document.querySelectorAll("button")]
     .find((each) => each.textContent.trim().startsWith("Runs"))
-    ?.textContent.trim(),
+    ?.getAttribute("aria-label"),
 });
+
+/** The button whose words are `label`. */
+const button = (label: string): HTMLButtonElement => {
+  const found = [...document.querySelectorAll("button")].find(
+    (each) => each.textContent.trim() === label
+  );
+  if (found === undefined) {
+    throw new Error(`No ${label} button`);
+  }
+  return found;
+};
+
+const hasButton = (label: string): boolean =>
+  [...document.querySelectorAll("button")].some(
+    (each) => each.textContent.trim() === label
+  );
+
+/** What the panel says went wrong. */
+const alerts = (): (string | null)[] =>
+  [...document.querySelectorAll('aside[aria-label="Runs"] [role="alert"]')].map(
+    (alert) => alert.textContent
+  );
 
 describe("a workflow's runs beside its canvas, as they go", () => {
   beforeEach(() => {
@@ -260,6 +317,8 @@ describe("a workflow's runs beside its canvas, as they go", () => {
     waiting = [];
     pageReads = 0;
     released = 0;
+    unreachable = false;
+    begun = "run-2";
     tellers.clear();
   });
 
@@ -302,7 +361,7 @@ describe("a workflow's runs beside its canvas, as they go", () => {
       asked: {
         waiting: [raised.description],
         runs: ["Waiting"],
-        toggle: "Runs11 thing waiting for you",
+        toggle: "Runs, 1 thing waiting for you",
       },
       ended: {
         waiting: [],
@@ -312,6 +371,69 @@ describe("a workflow's runs beside its canvas, as they go", () => {
       pageReads: 1,
       followed: [],
       released: 1,
+    });
+  });
+
+  it("keeps following a run started here as three newer ones start, and shows the decision it then raises", async () => {
+    listed = [];
+    await opened();
+    listed = [started];
+    await act(async () => {
+      button("Start").click();
+      await Promise.resolve();
+    });
+    await settled();
+    // Three runs a trigger started meanwhile, newer than it, read with the page.
+    const newer = ["run-3", "run-4", "run-5"].map((id, index) => ({
+      ...started,
+      id,
+      principal: "trigger",
+      createdAt: `2026-12-01T09:0${String(index + 1)}:00.000Z`,
+    }));
+    listed = [...newer.toReversed(), started];
+    await act(async () => {
+      await opening?.invalidate({ sync: true });
+    });
+    await settled();
+    const followed = [...tellers.keys()].toSorted();
+    listed = [...newer.toReversed(), { ...started, status: "paused" }];
+    waiting = [raised];
+    await told("run-2");
+
+    expect({ followed, waiting: shown().waiting }).toStrictEqual({
+      // Its own first, then the newest of the others: three at most.
+      followed: ["run-2", "run-4", "run-5"],
+      waiting: [raised.description],
+    });
+  });
+
+  it("says a read that failed only while the runs it was for go on: once they ended, neither it nor Try again stays", async () => {
+    await opened();
+    unreachable = true;
+    await told("run-2");
+    const failed = { alerts: alerts(), retry: hasButton("Try again") };
+    // The run ended meanwhile, and the page is read again.
+    unreachable = false;
+    listed = [
+      { ...started, status: "completed", endedAt: "2026-12-01T09:05:00.000Z" },
+    ];
+    await act(async () => {
+      await opening?.invalidate({ sync: true });
+    });
+    await settled();
+
+    expect({
+      failed,
+      after: {
+        alerts: alerts(),
+        retry: hasButton("Try again"),
+        runs: shown().runs,
+      },
+      followed: [...tellers.keys()],
+    }).toStrictEqual({
+      failed: { alerts: [expect.any(String)], retry: true },
+      after: { alerts: [], retry: false, runs: ["Done"] },
+      followed: [],
     });
   });
 });

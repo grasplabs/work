@@ -66,9 +66,13 @@ const live = {
 
 /**
  * Core answering the page's reads for someone who uses `workflow`, each
- * once `open` resolves; and what it was asked, in order.
+ * once `open` resolves, what waits on them as `waiting` answers; and what
+ * it was asked, in order.
  */
-const coreFor = (open: Promise<boolean>) => {
+const coreFor = (
+  open: Promise<boolean>,
+  waiting: () => Promise<unknown[]> = async () => await Promise.resolve([])
+) => {
   const asked: string[] = [];
   const answer =
     <T>(name: string, value: () => Promise<T>) =>
@@ -102,10 +106,7 @@ const coreFor = (open: Promise<boolean>) => {
       list: answer("versions.list", async () => await Promise.resolve([])),
     },
     decisions: {
-      waiting: answer(
-        "decisions.waiting",
-        async () => await Promise.resolve([])
-      ),
+      waiting: answer("decisions.waiting", waiting),
     },
     members: {
       list: answer("members.list", async () => await Promise.resolve([])),
@@ -225,6 +226,28 @@ describe("a workflow's page", () => {
       },
       catalog: { state: "ready", data: new Map() },
       failure: false,
+    });
+  });
+
+  it("keeps a read of what waits on the reader that failed as a failure, not as nothing waiting", async () => {
+    const { core } = coreFor(Promise.resolve(true), async () => {
+      await Promise.resolve();
+      throw roleErrors.create("role.forbidden");
+    });
+    await core.person();
+    const page: unknown = await pageRead(core, member);
+    const decisions: unknown =
+      typeof page === "object" && page !== null
+        ? Reflect.get(page, "decisions")
+        : undefined;
+    const state: unknown =
+      typeof decisions === "object" && decisions !== null
+        ? Reflect.get(decisions, "state")
+        : decisions;
+
+    expect({ decisions: state, failure: hasNotLoaded(page) }).toStrictEqual({
+      decisions: "refused",
+      failure: true,
     });
   });
 });

@@ -19,7 +19,6 @@ import {
 } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
 import { HistoryIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
@@ -29,6 +28,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
+import { failureText } from "../error-words.ts";
 import { formatNumber, formatSince } from "../format.ts";
 import { PagePanel, usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -62,7 +62,7 @@ const narrowBar = "@container bar (width < 36rem)";
 const styles = stylex.create({
   // Runs with its word where the bar has room; where it is narrow, its
   // icon alone, named in the kit's own tooltip, so the workflow's name
-  // keeps its room on a phone.
+  // keeps its room on a phone. Either says how many wait in its name.
   wide: { display: { default: "contents", [narrowBar]: "none" } },
   narrow: {
     display: { default: "none", [narrowBar]: "inline-flex" },
@@ -236,11 +236,16 @@ const Runs = ({
  */
 export const RunsToggle = ({ waiting }: { waiting: number }) => {
   const { t } = useLingui();
-  // Named as the Inbox's count is, whose words it shares.
   const count = waiting;
   const { shown, show } = usePagePanelShown();
-  const name = t({ message: "Runs", context: "a workflow's runs" });
+  // Its name, with how many wait where any do: what the kit's tooltip
+  // shows of the icon alone, too.
+  const named =
+    waiting > 0
+      ? t`${plural(count, { one: "Runs, # thing waiting for you", other: "Runs, # things waiting for you" })}`
+      : t({ message: "Runs", context: "a workflow's runs" });
   const toggle = {
+    "aria-label": named,
     "aria-expanded": shown,
     // Pressed while its panel shows, as a button whose popover is open.
     "data-open": shown ? "" : undefined,
@@ -261,27 +266,13 @@ export const RunsToggle = ({ waiting }: { waiting: number }) => {
       <span {...stylex.props(styles.wide)}>
         <Button {...toggle} size="sm">
           <Icon icon={HistoryIcon} />
-          {name}
+          {t({ message: "Runs", context: "a workflow's runs" })}
           {number}
-          {waiting > 0 ? (
-            <span {...stylex.props(visuallyHidden)}>
-              {t`${plural(count, { one: "# thing waiting for you", other: "# things waiting for you" })}`}
-            </span>
-          ) : null}
         </Button>
       </span>
       <span {...stylex.props(styles.narrow)}>
-        <Button
-          {...toggle}
-          aria-label={
-            waiting > 0
-              ? t`${plural(count, { one: "Runs, # thing waiting for you", other: "Runs, # things waiting for you" })}`
-              : name
-          }
-          size="icon-sm"
-          // The kit's tooltip names it; the count shows beside it.
-          tooltip={name}
-        >
+        {/* Named in the kit's own tooltip, from its name; the count beside it. */}
+        <Button {...toggle} size="icon-sm">
           <Icon icon={HistoryIcon} />
         </Button>
         {number}
@@ -310,8 +301,8 @@ export const WorkflowRunsPanel = ({
   failure: string | undefined;
   /** Reads its runs again, and follows them anew. */
   onRetry: () => void;
-  /** The answers its runs wait for that the reader may give. */
-  decisions: readonly DecisionView[];
+  /** The answers its runs wait for that the reader may give, as read. */
+  decisions: Loaded<readonly DecisionView[]>;
   names: Names;
   builder: boolean;
   /** Opens every run and the draft's tests: for its builders. */
@@ -325,7 +316,17 @@ export const WorkflowRunsPanel = ({
   // The cards answered, gone at once: the outcome is said once, not read
   // again on the card while the page is read again.
   const [gone, setGone] = useState<readonly string[]>([]);
-  const waiting = decisions.filter(({ id }) => !gone.includes(id));
+  const waiting =
+    decisions.state === "ready"
+      ? decisions.data.filter(({ id }) => !gone.includes(id))
+      : [];
+  // Why the page wasn't read again after an answer, for the read it left
+  // standing: a read of the page since takes its place.
+  const [unread, setUnread] = useState<{
+    reason: string;
+    of: typeof decisions;
+  }>();
+  const behind = unread?.of === decisions ? unread.reason : undefined;
   // The cards under one answered move up into its place: their answers
   // wait a moment, so a second press never answers one unread.
   const pause = useAnswersPause();
@@ -337,18 +338,25 @@ export const WorkflowRunsPanel = ({
       landIn(cards.current, content.current);
     }
   }, [landed]);
+  /** Reads the page again; a read that failed says so, with Try again. */
+  const reread = async (): Promise<void> => {
+    try {
+      // `sync` waits for the read, so focus goes on in what it shows.
+      await router.invalidate({ sync: true });
+      setUnread(undefined);
+    } catch (error) {
+      // Not read again: the panel shows what it had, the answered card
+      // gone, and says it may be behind.
+      setUnread({ reason: failureText(error), of: decisions });
+    }
+  };
   const answered = (id: string, said: string): void => {
     setGone((before) => [...before, id]);
     pause.hold();
     announce(said);
     void (async () => {
-      try {
-        // `sync` waits for the read, so focus goes on in what it shows.
-        await router.invalidate({ sync: true });
-      } catch {
-        // Not read again: the panel shows what it had, the answered card
-        // gone, and focus goes on in it all the same.
-      }
+      await reread();
+      // Focus goes on in the panel, read again or not.
       setLanded((count) => count + 1);
     })();
   };
@@ -360,6 +368,17 @@ export const WorkflowRunsPanel = ({
         <SidePanelHeader title={label} />
         <SidePanelContent>
           <div ref={content} {...stylex.props(styles.content)}>
+            <RunReadFailed
+              failure={behind}
+              retry={() => {
+                void reread();
+              }}
+            />
+            {decisions.state === "ready" ? null : (
+              <SidePanelSection card={false} title={t`Waiting for you`}>
+                <NotLoadedState heading="h3" page={decisions} />
+              </SidePanelSection>
+            )}
             {waiting.length > 0 ? (
               <SidePanelSection card={false} title={t`Waiting for you`}>
                 <div ref={cards} {...stylex.props(styles.content)}>

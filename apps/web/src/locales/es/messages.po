@@ -474,7 +474,6 @@ msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# prueba} other {# pruebas}}"
 
 #: src/inbox/sidebar-inbox.tsx
-#: src/workflows/runs-panel.tsx
 msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
 msgstr "{count, plural, one {# cosa te espera} other {# cosas te esperan}}"
 

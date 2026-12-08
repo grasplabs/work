@@ -22,6 +22,11 @@ import type { SpatialRect, Viewport } from "@ui-sdk/core";
 // - `createRovingFocus` with `spatialMove` makes the steps one tab stop:
 //   the arrow keys go to the nearest step that way on the drawing, from
 //   where the layout placed each card, and Enter or Space opens it.
+// - The open step (`chosen`) is the page's option, copied into the state
+//   as it changes (`onOptions`) and read by each step through `selects`,
+//   as the tab stop is: opening a step renders the step it leaves and the
+//   one it opens, not all. Not `sync`: a synced option is rendered ahead
+//   through every part, which would render every step.
 //
 // The world's style is the viewport's; everything else is StyleX's.
 
@@ -35,6 +40,8 @@ export interface CanvasBehaviourOptions {
   onOpen?: (id: string) => void;
   /** What a screen reader hears after a zoom key, in the page's language. */
   zoomWords?: (zoom: number) => string;
+  /** The step open, by its ID; null for none. */
+  chosen?: string | null;
 }
 
 // The concept canvas's view: it opens at 100%, its start at the top,
@@ -65,10 +72,12 @@ export const canvasBehaviour = definePrimitive({
     bounds: "value",
     onOpen: "callback",
     zoomWords: "value",
+    chosen: "value",
   },
-  state: (_options: CanvasBehaviourOptions) => ({
+  state: (options: CanvasBehaviourOptions) => ({
     viewport: { x: 0, y: 0, zoom: 1 } satisfies Viewport,
     focused: noFocus,
+    chosen: options.chosen ?? null,
   }),
   // A pan or a zoom changes the world's transform alone: nothing renders.
   live: ["viewport"],
@@ -145,8 +154,18 @@ export const canvasBehaviour = definePrimitive({
       );
     };
     // A drawing that changes (the draft as someone writes it) opens afresh
-    // while the person hasn't moved the view.
-    context.onOptions(() => {
+    // while the person hasn't moved the view. Another step opened is the
+    // state's, for the two steps it changes.
+    let { rects, bounds } = context.options();
+    context.onOptions((options) => {
+      const chosen = options.chosen ?? null;
+      if (context.store.get().chosen !== chosen) {
+        context.store.set({ chosen });
+      }
+      if (options.rects === rects && options.bounds === bounds) {
+        return;
+      }
+      ({ rects, bounds } = options);
       if (!moved) {
         open();
       }
@@ -246,13 +265,19 @@ export const canvasBehaviour = definePrimitive({
     }),
     // A step's card: one tab stop for them all, the arrows to the nearest
     // step that way, Enter or Space to open it.
-    step: slot<{ value: string }>({
+    step: slot<{ value: string }, { chosen: boolean }>({
       props: { value: "string" },
-      // Moving the tab stop renders the two steps it leaves and lands on, not all.
-      selects: selects({ focused: ({ key }) => [key, null] }),
+      // Moving the tab stop, or opening another step, renders the two
+      // steps it leaves and lands on, not all.
+      selects: selects({
+        focused: ({ key }) => [key, null],
+        chosen: ({ key }) => [key],
+      }),
+      state: (state, { key }) => ({ chosen: state.chosen === key }),
       attrs: (state, part) => ({
         type: "button",
         tabindex: part.api.roving.tabIndex(state, part),
+        "aria-pressed": String(state.chosen === part.key),
       }),
       press: ({ api, key }) => {
         api.step(key);

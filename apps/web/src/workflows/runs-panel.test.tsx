@@ -34,6 +34,7 @@ import {
 } from "vite-plus/test";
 
 import { PageWithPanel } from "../frame/page-panel.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { RunsToggle, WorkflowRunsPanel } from "./runs-panel.tsx";
 
 // A workflow's runs beside its canvas, as the frame seats them, with the
@@ -89,8 +90,11 @@ const wait: DecisionView = {
   revision: "revision-1",
 };
 
-/** What the page reads of core: the waits on the reader, as core lists them now. */
+/** What the page reads of core: the waits on the reader, as core lists them now, or how that read failed. */
 let waiting: DecisionView[] = [];
+let waitingUnread:
+  | Exclude<Loaded<DecisionView[]>, { state: "ready" }>
+  | undefined;
 
 /** Whether the reader builds the workflow, who has All runs. */
 let builds = false;
@@ -110,14 +114,16 @@ const WorkflowPage = ({
   decisions,
 }: {
   view: string | undefined;
-  decisions: DecisionView[];
+  decisions: Loaded<DecisionView[]>;
 }) => {
   if (view === "runs") {
     return <p>Runs and tests</p>;
   }
   return (
     <>
-      <RunsToggle waiting={decisions.length} />
+      <RunsToggle
+        waiting={decisions.state === "ready" ? decisions.data.length : 0}
+      />
       <p>The canvas</p>
       <WorkflowRunsPanel
         builder={builds}
@@ -214,7 +220,11 @@ const opened = async (
     }),
     loader: async () => {
       await reading;
-      return { decisions: waiting };
+      const read: Loaded<DecisionView[]> = waitingUnread ?? {
+        state: "ready",
+        data: waiting,
+      };
+      return { decisions: read };
     },
     component: OnItsPage,
   });
@@ -261,6 +271,12 @@ const press = async (label: string): Promise<void> => {
   });
   await settled();
 };
+
+/** What the panel says went wrong, in its own words. */
+const alerts = (): (string | null)[] =>
+  [...document.querySelectorAll('aside[aria-label="Runs"] [role="alert"]')].map(
+    (alert) => alert.textContent
+  );
 
 /** The Runs button in the bar. */
 const toggle = (): HTMLButtonElement => button("Runs");
@@ -356,6 +372,7 @@ describe("a workflow's runs beside its canvas", () => {
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", Watching);
     waiting = [];
+    waitingUnread = undefined;
     builds = false;
     listed = [ran];
     reading = undefined;
@@ -475,7 +492,7 @@ describe("a workflow's runs beside its canvas", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       waiting = [wait];
       await opened(1200, answering(status));
-      const counted = toggle().textContent;
+      const counted = toggle().getAttribute("aria-label");
       await answer(given);
       await paused();
       expect({
@@ -485,7 +502,7 @@ describe("a workflow's runs beside its canvas", () => {
         card: card(),
         focus: document.activeElement?.getAttribute("href"),
       }).toStrictEqual({
-        counted: "Runs11 thing waiting for you",
+        counted: "Runs, 1 thing waiting for you",
         now: "Runs",
         said: true,
         card: null,
@@ -583,7 +600,7 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
-  it("take an answer whose page can't be read again, and focus still goes on in the panel", async () => {
+  it("take an answer whose page can't be read again, say the panel may be behind with Try again, and read it again on Try again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     waiting = [wait];
     await opened(1200, answering("approved"));
@@ -595,20 +612,47 @@ describe("a workflow's runs beside its canvas", () => {
     if (opening === undefined) {
       throw new Error("Not opened");
     }
-    vi.spyOn(opening, "invalidate").mockRejectedValue(
-      new Error("Grasp can't be reached")
-    );
+    const failing = vi
+      .spyOn(opening, "invalidate")
+      .mockRejectedValue(new Error("Grasp can't be reached"));
     await answer("Approve");
     await paused();
     process.off("unhandledRejection", heard);
-    expect({
+    const behind = {
       card: card(),
-      focus: document.activeElement?.getAttribute("href"),
+      alert: alerts(),
+      focus: document.activeElement?.textContent.trim(),
       unhandled,
+    };
+    // Core is back: Try again reads the page again.
+    failing.mockRestore();
+    await press("Try again");
+    expect({ behind, after: { card: card(), alert: alerts() } }).toStrictEqual({
+      behind: {
+        card: null,
+        alert: ["Grasp can't be reached"],
+        // The first thing in the panel to use: what reads it again.
+        focus: "Try again",
+        unhandled: [],
+      },
+      after: { card: null, alert: [] },
+    });
+  });
+
+  it("say what waits didn't load where it shows, not that nothing waits, and Runs counts none", async () => {
+    waitingUnread = { state: "refused", message: "Grasp can't be reached." };
+    await opened(1200);
+    const section = [
+      ...document.querySelectorAll('aside[aria-label="Runs"] h3'),
+    ].map((heading) => heading.textContent);
+    expect({
+      section,
+      alert: alerts(),
+      counted: toggle().getAttribute("aria-label"),
     }).toStrictEqual({
-      card: null,
-      focus: "/workflows/wf-invoices/runs/run-1",
-      unhandled: [],
+      section: ["Waiting for you", "This page didn't load", "Recent runs"],
+      alert: ["Grasp can't be reached."],
+      counted: "Runs",
     });
   });
 
@@ -641,13 +685,13 @@ describe("a workflow's runs beside its canvas", () => {
       reviews,
       why: card()?.querySelector('[role="alert"]')?.textContent,
       kept: card()?.textContent.includes("Pay Globex") === true,
-      counted: toggle().textContent,
+      counted: toggle().getAttribute("aria-label"),
       said: said().includes("Declined"),
     }).toStrictEqual({
       reviews: [false],
       why: "You aren't one of the people asked to answer this.",
       kept: true,
-      counted: "Runs11 thing waiting for you",
+      counted: "Runs, 1 thing waiting for you",
       said: false,
     });
   });

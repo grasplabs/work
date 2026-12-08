@@ -456,6 +456,7 @@ export const StartIndependentRun = ({
   live,
   onFiles,
   onOpenRun,
+  onStarted,
   face = "words",
 }: {
   workflow: string;
@@ -464,6 +465,8 @@ export const StartIndependentRun = ({
   onFiles?: () => void;
   /** Opens a run beside the workflow's runs. */
   onOpenRun?: (id: string) => void;
+  /** Takes the run a start started, by its ID, before its runs are read again. */
+  onStarted?: (id: string) => void;
   /** How its button shows. @default "words" */
   face?: RunFace;
 }) => {
@@ -567,6 +570,7 @@ export const StartIndependentRun = ({
           undefined,
           { repeatable: true }
         );
+        onStarted?.(started.id);
         // Its runs, as core lists them now: the new one among them.
         await router.invalidate({ sync: true });
         return { kind: "listed", runId: started.id };
