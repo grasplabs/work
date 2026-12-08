@@ -164,6 +164,15 @@ msgid "{answered} of {questions} questions"
 msgstr "{answered} von {questions} Fragen"
 
 #: src/connections/connect-dialog.tsx
+msgid "{app} address"
+msgstr "{app}-Adresse"
+
+#. {under} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "{app} address at {under}"
+msgstr "{app}-Adresse bei {under}"
+
+#: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
 msgstr "{app} hat diese Anmeldedaten nicht angenommen. Prüfen Sie sie und versuchen Sie es erneut."
 
@@ -5185,6 +5194,14 @@ msgstr "Weiteres Konto verbinden"
 msgid "Connect first: {systems}."
 msgstr "Zuerst verbinden: {systems}."
 
+#: src/connections/connect-dialog.tsx
+msgid "Connect it with a key from {app}. Grasp keeps the access in your deployment and uses it only for what you allow."
+msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Grasp bewahrt den Zugriff in Ihrer Bereitstellung auf und nutzt ihn nur für das, was Sie erlauben."
+
+#: src/connections/connect-dialog.tsx
+msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Es wird einmal verbunden, für alle: Ihre Organisation nutzt es über die Berechtigungen, die Sie erteilen."
+
 #: src/connections/integrations-band.tsx
 msgid "Connect the apps your work runs on"
 msgstr "Verbinden Sie die Apps, mit denen Sie arbeiten"
@@ -8519,6 +8536,19 @@ msgstr "Grasp kann Schlüssel gerade nicht sicher speichern, deshalb wurde der S
 msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
 msgstr "Grasp kann keines der gewählten Tools nutzen, deshalb wurde nichts geändert. Erlauben Sie mindestens ein anderes Tool."
 
+#: src/connections/connect-dialog.tsx
+msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
+msgstr "Grasp kann eine dieser Adressen nicht verwenden. Geben Sie jede so ein, wie es die Zeile unter ihrem Feld sagt, ohne https:// und ohne Pfad."
+
+#: src/error-words.ts
+msgid "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
+msgstr "Grasp kann diese Adresse nicht verwenden. Geben Sie nur den Namen des Servers ein, etwa erp.example.com, ohne https://, Port und Pfad. Eine IP-Adresse kann nicht verwendet werden."
+
+#. {named} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "Grasp can't use that address. Enter your company's address at {named}, such as acme.{named}, without https:// or a path."
+msgstr "Grasp kann diese Adresse nicht verwenden. Geben Sie die Adresse Ihres Unternehmens bei {named} ein, etwa acme.{named}, ohne https:// und ohne Pfad."
+
 #: src/connections/request-app-dialog.tsx
 msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
@@ -8773,6 +8803,14 @@ msgstr "Grasp versendet hier keine E-Mails, Erinnerungen versenden Sie also selb
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
 msgstr "Grasp sendet keine E-Mail, geben Sie also selbst Bescheid."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp sends the key to this server. Enter your company's own {app} server."
+msgstr "Grasp sendet den Schlüssel an diesen Server. Geben Sie den eigenen {app}-Server Ihres Unternehmens ein."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp sends the sign-in details to this server. Enter your company's own {app} server."
+msgstr "Grasp sendet die Anmeldedaten an diesen Server. Geben Sie den eigenen {app}-Server Ihres Unternehmens ein."
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
@@ -9931,8 +9969,8 @@ msgid "Items"
 msgstr "Elemente"
 
 #: src/connections/connection-list.tsx
-msgid "Its access ran out, and it can't be reconnected here."
-msgstr "Ihr Zugriff ist abgelaufen und kann hier nicht neu verbunden werden."
+msgid "Its access ran out, and someone who manages connections has to connect it again."
+msgstr "Ihr Zugriff ist abgelaufen, und jemand, der Verbindungen verwaltet, muss sie erneut verbinden."
 
 #: src/connections/connection-list.tsx
 msgid "Its access ran out. An admin must offer this connector again before it can be reconnected."
@@ -9941,6 +9979,10 @@ msgstr "Ihr Zugriff ist abgelaufen. Ein Admin muss diesen Konnektor erneut anbie
 #: src/connections/connection-list.tsx
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "Ihr Zugriff ist abgelaufen. Ein Admin Ihrer Organisation kann sie neu verbinden."
+
+#: src/connections/connection-list.tsx
+msgid "Its access ran out. Disconnect it, then connect the app again."
+msgstr "Ihr Zugriff ist abgelaufen. Trennen Sie die Verbindung und verbinden Sie die App dann erneut."
 
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
@@ -13144,6 +13186,10 @@ msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die ers
 msgid "Onboarding interview"
 msgstr "Onboarding-Interview"
 
+#: src/connections/connection-tools.tsx
+msgid "Once {account} is connected again, choose what Grasp may do with it."
+msgstr "Sobald {account} wieder verbunden ist, wählen Sie, was Grasp damit tun darf."
+
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"
 msgstr "Sobald das Grasp-Team den Tag mit dir geplant hat,"
@@ -16295,6 +16341,10 @@ msgstr "Am {day} an {owner} gesendet"
 #: src/brain/brain.ts
 msgid "Served by"
 msgstr "Umgesetzt durch"
+
+#: src/connections/connect-dialog.tsx
+msgid "Server address"
+msgstr "Serveradresse"
 
 #: src/connections/add-connector.tsx
 msgid "Server URL"
@@ -23328,6 +23378,11 @@ msgstr "Ihr Unternehmen hat diese Art von Aktion nicht eingeschaltet, deshalb wu
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."
 msgstr "Ihr Unternehmen braucht mindestens einen Admin. Machen Sie zuerst jemand anderen zum Admin."
+
+#. {under} is the app's own domain the company's address is under, e.g. example.com.
+#: src/connections/connect-dialog.tsx
+msgid "Your company's address at {under}."
+msgstr "Die Adresse Ihres Unternehmens bei {under}."
 
 #: src/error-words.ts
 msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."

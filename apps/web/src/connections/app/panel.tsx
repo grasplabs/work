@@ -304,7 +304,7 @@ export const AppPanel = ({
           <SidePanelHeader
             actions={
               <>
-                {asksConnect(app) ? (
+                {asksConnect(app, actions) ? (
                   <ConnectAction
                     actions={actions}
                     app={app}
@@ -330,7 +330,7 @@ export const AppPanel = ({
             description={<Clamped text={app.description} words={words} />}
             icon={<AppMark app={app} size="default" />}
             // A member, where the app waits to be connected: why there is no Connect.
-            {...(actions.member === true && asksConnect(app)
+            {...(actions.member === true && asksConnect(app, actions)
               ? { meta: [words.adminConnects] }
               : {})}
             onClose={close}
