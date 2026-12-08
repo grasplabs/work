@@ -201,8 +201,11 @@ export const filesKnownIn = (
   return known;
 };
 
-/** pi's name of a script's call (`<code tool call>/c<n>`, from 1). */
-const nestedCall = /^(?<script>[^/]+)\/c[1-9]\d*$/u;
+/**
+ * pi's name of a script's call (`<code tool call>/c<n>`, from 1): its last
+ * `/c<n>`, whatever the code tool call's ID holds.
+ */
+const nestedCall = /^(?<script>.+)\/c[1-9]\d*$/u;
 
 /**
  * The code tool call a script's call `callId` is nested in: pi names it

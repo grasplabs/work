@@ -2,6 +2,7 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
+  ChatHeldStep,
   ChatQuestion,
   ChatSummary,
   ChatListUpdate,
@@ -345,6 +346,13 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
   );
+
+/** Whether the box offers Stop, and Send, and shows Grasp working. */
+const offered = () => ({
+  stop: buttonLabelled("Stop") !== undefined,
+  send: buttonLabelled("Send") !== undefined,
+  working: document.querySelector('form[data-status="streaming"]') !== null,
+});
 
 /** A question or an answer of a chat, by its ID. */
 const message = (id: number, role: "user" | "assistant"): ChatMessage =>
@@ -1026,6 +1034,93 @@ describe("a chat's own page", () => {
     expect({ asked, box: box()?.textContent }).toStrictEqual({
       asked: ["cancel chat-a"],
       box: "Germany?",
+    });
+  });
+
+  it("offers Stop while the answer waits on the person's decision on a change, in an empty box and beside Send once something is typed: pressed, the answer ends and the change reads declined", async () => {
+    const id = crypto.randomUUID();
+    // The answer's run waits on the change its step holds: not working,
+    // as core says, and not ended.
+    const parked = (
+      state: ChatHeldStep["calls"][number]["state"]
+    ): ChatUpdate => ({
+      ...answering([]),
+      messages: [
+        {
+          id: 1,
+          role: "user",
+          text: "Put the call-back in my calendar.",
+          at: "2026-11-01T08:00:00.000Z",
+        },
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [{ callId: "call-1", code: "return 1;", description: "" }],
+          tools: [],
+          end: "done",
+          at: "2026-11-01T08:00:01.000Z",
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "call-1",
+          text: '{"pending":{"id":"held"}}',
+          failed: false,
+          at: "2026-11-01T08:00:09.000Z",
+        },
+      ],
+      partial: null,
+      running: false,
+      waits: {
+        at: state === "waiting" ? 1 : 2,
+        waiting: [
+          { kind: "step", item: { step: "call-1", calls: [{ id, state }] } },
+        ],
+        more: {},
+        refused: [],
+      },
+    });
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        onUpdate(parked("waiting"));
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await settled();
+    const empty = offered();
+    await typed("Also add Cleo.");
+    const withText = offered();
+    act(() => {
+      buttonLabelled("Stop")?.click();
+    });
+    await settled();
+    // Core ends the answer, which declines the change.
+    await act(async () => {
+      update?.(parked("declined"));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      empty,
+      withText,
+      asked,
+      after: offered(),
+      waiting: document.body.textContent.includes("Waiting for you"),
+      declined: document.body.textContent.includes("Declined"),
+    }).toStrictEqual({
+      empty: { stop: true, send: false, working: false },
+      withText: { stop: true, send: true, working: false },
+      asked: ["cancel chat-a"],
+      after: { stop: false, send: true, working: false },
+      waiting: false,
+      declined: true,
     });
   });
 

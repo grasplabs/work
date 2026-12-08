@@ -299,7 +299,6 @@ export const ChatStart = ({
             <div {...stylex.props(styles.ask)}>
               <Composer
                 placeholder={t`Ask anything, or describe a process`}
-                running={false}
                 style={styles.box}
                 {...(unavailable === undefined ? {} : { unavailable })}
                 {...composer}

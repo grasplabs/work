@@ -200,6 +200,45 @@ const waitTaskIn = (hosted: HostedHarness) =>
     .map((row) => ({ ...row }));
 
 /**
+ * Waits until the task that waits on a held write in the chat `hosted`
+ * hosts sleeps on its person's decision, as pi keeps it, and the chat
+ * showed its turn as not working.
+ */
+const asleepNow = async (hosted: HostedHarness): Promise<void> => {
+  await vi.waitFor(
+    () => {
+      expect({
+        task: waitTaskIn(hosted).map(({ status }) => status),
+        running: hosted.running(),
+      }).toStrictEqual({ task: ["sleeping"], running: false });
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+};
+
+/**
+ * How long the chat `hosted` hosts kept its turn as waiting on its person
+ * (`TurnRecord.waitedMs`), and how long the task that waited on its held
+ * write lived, from when pi stamped it running to when it stamped it
+ * ended (`startedAt`, `endedAt`): each as pi keeps it, by pi's clock.
+ */
+const waitedIn = (hosted: HostedHarness) => {
+  const { startedAt, endedAt } = hosted.sql
+    .exec<{ startedAt: number | null; endedAt: number | null }>(
+      "SELECT json_extract(record, '$.startedAt') AS startedAt, json_extract(record, '$.endedAt') AS endedAt FROM pi_tasks WHERE json_extract(record, '$.kind') = 'grasp.held-waits'"
+    )
+    .one();
+  return {
+    kept: hosted.sql
+      .exec<{ waitedMs: number }>(
+        "SELECT json_extract(r.content, '$.waitedMs') AS waitedMs FROM pi_documents d JOIN pi_document_revisions r ON r.document_id = d.id WHERE d.kind = '\"grasp.turn\"' ORDER BY r.seq DESC LIMIT 1"
+      )
+      .one().waitedMs,
+    lived: startedAt === null || endedAt === null ? null : endedAt - startedAt,
+  };
+};
+
+/**
  * Asks `chat` to send Ben the mail on a Harness the test hosts, until its
  * run waits on its person: the step that waits, and the change as connect
  * holds it, read once the Harness is closed again (the person's own calls
@@ -744,7 +783,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
         const asked = await hosted.request("Send Ben the mail.");
         const running = hosted.harness().run(asked);
         await hosted.parkedNow();
-        const parkedAt = Date.now();
+        await asleepNow(hosted);
         // The object's alarm, as its heartbeat checks the turn.
         hosted.harness().resume();
         const during = {
@@ -763,7 +802,6 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           throw new Error("Expected a held change");
         }
         await decidedUntold(chat.personId, held, true);
-        const decidedAt = Date.now();
         await hosted.harness().heldDecided(id, "confirmed");
         const end = await running;
         await hosted.settled();
@@ -771,21 +809,17 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           during,
           end: end.outcome,
           answer: end.answer,
-          // At least the span the test itself waited between the two.
-          waitedAtLeast: decidedAt - parkedAt,
-          // From its question to now, the wait included.
-          spanned: Date.now() - asked.sentAt,
-          doneMs: hosted.records().at(-1)?.doneMs ?? null,
+          waited: waitedIn(hosted),
           running: hosted.running(),
         };
       }
     );
 
-    const { spanned, doneMs, waitedAtLeast, ...rest } = seen;
+    const { waited, ...rest } = seen;
     expect({
       ...rest,
-      // Its record's time leaves out at least the wait.
-      workedAtMost: doneMs !== null && doneMs <= spanned - waitedAtLeast,
+      // Its record's time leaves out the wait: the task's whole life.
+      waited: waited.kept === waited.lived && waited.lived !== null,
     }).toStrictEqual({
       during: {
         running: false,
@@ -795,7 +829,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       },
       end: "answered",
       answer: "Sent.",
-      workedAtMost: true,
+      waited: true,
       running: false,
     });
   });
@@ -829,14 +863,20 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
         .run();
       await mail.release();
       await hosted.parkedNow();
-      const parked = {
-        until: hosted.sql
-          .exec<{ until: number | null }>(
-            "SELECT json_extract(record, '$.state.until') AS until FROM pi_tasks WHERE json_extract(record, '$.kind') = 'grasp.held-waits'"
-          )
-          .one().until,
-        armed: hosted.armed()?.at,
-      };
+      await asleepNow(hosted);
+      const { until } = hosted.sql
+        .exec<{ until: number | null }>(
+          "SELECT json_extract(record, '$.state.until') AS until FROM pi_tasks WHERE json_extract(record, '$.kind') = 'grasp.held-waits'"
+        )
+        .one();
+      // Its object armed for the wake pi stored.
+      await vi.waitFor(
+        () => {
+          expect(hosted.armed()?.at).toBe(until);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      const parked = { until, armed: hosted.armed()?.at };
       // Its day over: connect confirms it no more, its clock not yet
       // having dropped it. Asked after it, as its wake at that time asks.
       await connectDb()
@@ -1059,6 +1099,76 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
       id: seen.id,
       reopened: { waits: true, step: [seen.id] },
+      answer: "Sent.",
+      task: ["terminal"],
+      notes: 1,
+      waits: null,
+      sent: 1,
+    });
+  });
+
+  it("goes on once with an approval taken while pi held the task that waits pending, before it first ran, and told no one: its own reads of connect hear it", async () => {
+    const { mail, chat } = await setUp([], sendStep, says("Sent."));
+    let cut = false;
+    const gates: HostGates = {
+      // The object restarts just as the task that waits is stored.
+      stored: (batches) => {
+        if (
+          !cut &&
+          batches.some((writes) =>
+            writes.some(
+              (write) =>
+                write.type === "task" &&
+                write.value.kind === "grasp.held-waits" &&
+                write.value.state.status === "pending"
+            )
+          )
+        ) {
+          cut = true;
+          throw new Error("The object restarted");
+        }
+      },
+    };
+    const seen = await hostedOn(chat, gates, async (hosted) => {
+      const asked = await hosted.request("Send Ben the mail.");
+      void (async () => {
+        try {
+          await hosted.harness().run(asked);
+        } catch {
+          // Ends with the Harness the restart closed.
+        }
+      })();
+      await vi.waitFor(
+        () => {
+          expect(cut).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // Approved while the object is down, the task stored pending: the
+      // word of it reaches no one.
+      const id = waitsOn(hosted);
+      const { person: decider } = await deciderOf(chat.personId);
+      const held =
+        id === null
+          ? null
+          : await env.CONNECT.pendingAction({ person: decider, id });
+      if (held === null) {
+        throw new Error("Expected a held change");
+      }
+      await decidedUntold(chat.personId, held, true);
+      await hosted.reopen();
+      // Asked for again, as its Workspace does after a call that broke.
+      const end = await hosted.harness().run(asked);
+      await hosted.settled();
+      return {
+        answer: end.answer,
+        task: waitTaskIn(hosted).map(({ status }) => status),
+        notes: hosted.decidedNotes(),
+        waits: waitsOn(hosted),
+      };
+    });
+
+    expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
       answer: "Sent.",
       task: ["terminal"],
       notes: 1,

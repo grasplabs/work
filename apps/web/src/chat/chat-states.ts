@@ -117,6 +117,13 @@ export const stepStatusOf = ({
 export const stepFinished = (status: StepStatus): boolean =>
   status === "done" || status === "retried";
 
+/**
+ * Grasp's answer in a chat while it hasn't ended: `working` on it, or
+ * `waiting` on its person's decision on a change, which works on nothing.
+ * A stop ends it either way.
+ */
+export type AnswerUnderWay = "working" | "waiting";
+
 /** Where the box to ask in stands, as Damsko's PromptInput takes it. */
 export type PromptStatus = "ready" | "submitted" | "streaming" | "error";
 

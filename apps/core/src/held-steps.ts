@@ -376,9 +376,12 @@ const toldIn = async (
   return state?.kind === "value" ? state.value.told : undefined;
 };
 
-/** How long the task `task` has waited by now (`now`), from its first run. */
+/**
+ * How long the task `task` has waited by now (`now`), from its first run:
+ * never less than none, should the clock step back.
+ */
 const waitedOf = (task: { readonly startedAt?: number }, now: number): number =>
-  task.startedAt === undefined ? 0 : now - task.startedAt;
+  task.startedAt === undefined ? 0 : Math.max(0, now - task.startedAt);
 
 /** The kind of the task that waits on a held write, as pi keeps it. */
 export const heldWaitsName = "grasp.held-waits";

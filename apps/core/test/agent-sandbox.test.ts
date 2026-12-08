@@ -691,20 +691,21 @@ describe("the code tool the model is offered", () => {
 });
 
 describe("a script's call, by its ID", () => {
-  it("is in the code tool call pi names it under, and no other ID is a script's", () => {
+  it("is in the code tool call pi names it under, whatever that call's ID holds, and no other ID is a script's", () => {
     expect({
       first: scriptCallOf("call_a/c1"),
       tenth: scriptCallOf("call_a/c10"),
+      // A provider's call ID with a slash of its own.
+      slashed: scriptCallOf("call/a/c2"),
       // Each of these as a script's call: none is.
-      taken: [
-        "a/cx",
-        "a/c",
-        "/c1",
-        "a/c1/x",
-        "a/c0",
-        "a/b/c1",
-        "call_a",
-      ].filter((id) => scriptCallOf(id) !== undefined),
-    }).toStrictEqual({ first: "call_a", tenth: "call_a", taken: [] });
+      taken: ["a/cx", "a/c", "/c1", "a/c1/x", "a/c0", "call_a"].filter(
+        (id) => scriptCallOf(id) !== undefined
+      ),
+    }).toStrictEqual({
+      first: "call_a",
+      tenth: "call_a",
+      slashed: "call/a",
+      taken: [],
+    });
   });
 });
