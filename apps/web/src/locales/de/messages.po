@@ -2316,7 +2316,7 @@ msgstr "Aktivität"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
-msgstr "Lass uns doch jetzt anfangen"
+msgstr "Doch lieber jetzt anfangen"
 
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-wakes.tsx
@@ -12945,7 +12945,7 @@ msgstr "Jetzt zu den Menschen, mit denen ich sprechen werde. Ich habe noch niema
 
 #: src/onboarding/leads-step.tsx
 msgid "Now let’s decide who I’ll be talking to. Everyone from {signIn} is already here—just untick anyone who shouldn’t be included, and mark each team’s leads, as many as it has. I always speak with leads first so they know what’s coming before their team does. Missing someone? Add them by email."
-msgstr "Jetzt legen wir fest, mit wem ich spreche. Alle aus {signIn} sind schon drin – nehmen Sie einfach raus, wer nicht teilnimmt, und markieren Sie die Teamleitungen jedes Teams, so viele es hat. Ich spreche immer zuerst mit den Teamleitungen, damit sie vor ihrem Team Bescheid wissen. Fehlt jemand? Fügen Sie sie per E-Mail hinzu."
+msgstr "Jetzt legen wir fest, mit wem ich spreche. Alle aus {signIn} sind schon drin – nehmen Sie einfach raus, wer nicht teilnimmt, und markieren Sie die Teamleitungen jedes Teams, so viele es hat. Ich spreche immer zuerst mit den Teamleitungen, damit sie vor ihrem Team Bescheid wissen. Fehlt jemand? Fügen Sie die Person per E-Mail hinzu."
 
 #: src/onboarding/company-step.tsx
 msgid "Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together."
@@ -21642,7 +21642,7 @@ msgstr "Erhebungswege"
 
 #: src/error-words.ts
 msgid "We have no email address to remind you at. This link stays open: come back when it suits you."
-msgstr "Wir haben keine E-Mail-Adresse, an die wir Sie erinnern können. Dieser Link bleibt offen: Kommen Sie zurück, wann es Ihnen passt."
+msgstr "Wir haben keine E-Mail-Adresse, an die wir Ihnen eine Erinnerung schicken können. Dieser Link bleibt offen: Kommen Sie zurück, wann es Ihnen passt."
 
 #: src/agents/setup/apps-step.tsx
 msgid "We picked the apps that fit. Add any other."
@@ -21678,11 +21678,11 @@ msgstr "Wir schicken Ihnen eine Erinnerung mit genau diesem Link. Er bleibt bis 
 
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you."
-msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuerst von Ihnen von mir hören. Menschen erzählen viel mehr, wenn sie wissen, warum ich frage. Schicken Sie ihnen diese Nachricht also selbst, und das Grasp-Team plant den Tag, an dem ich anfange, zusammen mit Ihnen."
+msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuerst durch Sie von mir hören. Menschen erzählen viel mehr, wenn sie wissen, warum ich frage. Schicken Sie ihnen diese Nachricht also selbst, und das Grasp-Team plant den Tag, an dem ich anfange, zusammen mit Ihnen."
 
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
-msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuerst von Ihnen von mir hören. Menschen erzählen viel mehr, wenn sie wissen, warum ich frage. Schicken Sie ihnen diese Nachricht also selbst und wählen Sie dann den Tag, an dem ich anfangen kann."
+msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuerst durch Sie von mir hören. Menschen erzählen viel mehr, wenn sie wissen, warum ich frage. Schicken Sie ihnen diese Nachricht also selbst und wählen Sie dann den Tag, an dem ich anfangen kann."
 
 #: src/brain/sources-page.tsx
 msgctxt "a kind of source of the Brain"

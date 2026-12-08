@@ -9824,7 +9824,7 @@ msgstr "Il s’ouvre pour le membre qui l’a créé, les administrateurs et les
 
 #: src/agents/new-agent.tsx
 msgid "It reads, and what it wants to change waits for you"
-msgstr "Il lit, et ce qu'il veut modifier t'attend"
+msgstr "Il lit, et ce qu'il veut modifier vous attend"
 
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
