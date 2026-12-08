@@ -298,6 +298,26 @@ const idOf = (record: Record<string, Json>): string => {
   return id;
 };
 
+/**
+ * The record `record` of `sync` is part of, as a Brain item names it
+ * (`partOf`: an attachment's message), for the index to take it with that
+ * one; null for one that names none or itself, which core takes as
+ * none, and for any record of a sync that carries no Brain items, whose
+ * fields mean what its connector says.
+ */
+const partOfRecord = (
+  sync: DeclaredEvent,
+  record: Record<string, Json>
+): string | null => {
+  const { partOf } = record;
+  return sync.declared.record === "brainItem" &&
+    typeof partOf === "string" &&
+    partOf !== "" &&
+    partOf !== idOf(record)
+    ? partOf
+    : null;
+};
+
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
   /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
@@ -898,6 +918,7 @@ export const readSyncPage = async (
     page.records.map(async (record) => ({
       id: idOf(record),
       hash: await recordHash(record),
+      partOf: partOfRecord(sync, record),
     }))
   );
   const staged = await index.stage({

@@ -45,7 +45,7 @@ const router = createRouter({
       readAheadFor(router, identity);
     },
   },
-  ...navigation,
+  ...navigation(),
   // The page's card scrolls on its own (frame/app-frame.tsx), so a new
   // page starts at the top of it, not only of the window.
   scrollToTopSelectors: ['[data-slot="app-shell-page"]'],

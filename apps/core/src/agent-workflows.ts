@@ -28,7 +28,7 @@ import type { AgentStart } from "./held-starts.ts";
 import { listWorkflowResources } from "./workflow-resources.ts";
 import { listResourceRuns } from "./workflows/resource-runs.ts";
 
-// Workflows for a chat's code: `await env.workflowsIndependentRuns({
+// Workflows for a chat's code: `await tools.workflowsIndependentRuns({
 // workflow })`.
 // What the chat's person sees of them themselves (agent-person.ts), of the
 // independent workflows the agent may follow (`followsWorkflow`). The
@@ -283,7 +283,7 @@ const workflowParameter = str({
 const startOf = (status: Schema, extra: Record<string, Schema>) =>
   obj({ status, held: str(), workflow: str(), ...extra });
 
-/** `env.workflows*`. */
+/** `tools.workflows*`. */
 export const workflowsApi: AgentApi = {
   name: "workflows",
   summary:
@@ -306,7 +306,7 @@ export const workflowsApi: AgentApi = {
       name: "workflowsOffer",
       callers: ["code"],
       description:
-        "Offers to start one of `env.workflowsAskable`'s workflows with `args`: a card under your answer shows the person its values and a Start button. Nothing starts until they press it; then it runs as them, and they are told here when it ends. Offer only what they asked for, with values from what they said; say in your answer that the card is there. At most 10 values, shown whole.",
+        "Offers to start one of `tools.workflowsAskable`'s workflows with `args`: a card under your answer shows the person its values and a Start button. Nothing starts until they press it; then it runs as them, and they are told here when it ends. Offer only what they asked for, with values from what they said; say in your answer that the card is there. At most 10 values, shown whole.",
       parameters: obj({ workflow: workflowParameter, args: unknown() }),
       returns: obj({ offer: str(), workflow: str() }),
       run: async ({ env, scope }, { workflow, args }) =>
@@ -360,7 +360,7 @@ export const workflowsApi: AgentApi = {
       name: "workflowsStart",
       callers: ["code"],
       description:
-        'Asks to start independent workflow `workflow` with `args`, as the person you act for, at its current version. Nothing runs yet: it waits for them to confirm it in Grasp, and `status` says "waiting"; say in your answer that it waits for them. Call again with the same `key` to see where it stands ("started"; "refused", with why, when your grant or their access went before it started; "declined"; "lapsed"), never with a new key for the same start. Only once an admin granted you `start` on it, and only one the person could start themselves. In a chat app (Microsoft Teams, Slack) it is refused: use `env.workflowsOffer` there. Ask only for what the person asked for.',
+        'Asks to start independent workflow `workflow` with `args`, as the person you act for, at its current version. Nothing runs yet: it waits for them to confirm it in Grasp, and `status` says "waiting"; say in your answer that it waits for them. Call again with the same `key` to see where it stands ("started"; "refused", with why, when your grant or their access went before it started; "declined"; "lapsed"), never with a new key for the same start. Only once an admin granted you `start` on it, and only one the person could start themselves. In a chat app (Microsoft Teams, Slack) it is refused: use `tools.workflowsOffer` there. Ask only for what the person asked for.',
       parameters: obj({
         workflow: workflowParameter,
         args: unknown(),

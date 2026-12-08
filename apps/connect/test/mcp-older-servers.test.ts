@@ -529,6 +529,10 @@ describe("a connector whose server speaks only older revisions", () => {
       const agent = chatAgent(anna);
       const call = {
         connectionId,
+        // A key of the agent's own, freed for the same call again: the one
+        // connect makes for a chat keeps why its send was refused instead,
+        // for the chat to read (pending.ts `keyMadeFor`).
+        idempotencyKey: crypto.randomUUID(),
         action: "create_note",
         input: { title: "Agenda" },
       };
@@ -586,6 +590,10 @@ describe("a connector whose server speaks only older revisions", () => {
     const agent = chatAgent(anna);
     const call = {
       connectionId,
+      // A key of the agent's own, freed for the same call again: the one
+      // connect makes for a chat keeps why its send was refused instead,
+      // for the chat to read (pending.ts `keyMadeFor`).
+      idempotencyKey: crypto.randomUUID(),
       action: "create_note",
       input: { title: "Agenda" },
     };
@@ -804,6 +812,10 @@ describe("a connector whose server speaks only older revisions", () => {
     const agent = chatAgent(anna);
     const call = {
       connectionId,
+      // A key of the agent's own, freed for the same call again: the one
+      // connect makes for a chat keeps why its send was refused instead,
+      // for the chat to read (pending.ts `keyMadeFor`).
+      idempotencyKey: crypto.randomUUID(),
       action: "create_note",
       input: { title: "Agenda" },
     };

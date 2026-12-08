@@ -1275,7 +1275,8 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 // `pumpConnectorEvents`) has a tenth, 100, as each task of the clock's
 // does (brain-run-sources.ts `pagesPerTick`), for routing alone, and
 // charges each event the queries its routing actually made; starting
-// triggers is not counted, as before waits came. What bounds one
+// triggers has a share of its own (connector-events.ts `startQueries`).
+// What bounds one
 // event's routing, each part at its most (measured through the real path
 // with a counting D1: connector-event-waits.test.ts, "what a delivery
 // costs", which checks each equals its worst case):

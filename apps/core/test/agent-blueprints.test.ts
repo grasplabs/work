@@ -13,7 +13,7 @@ import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// `env.buildBlueprints` in a chat's code: the blueprints a plan's App may
+// `tools.buildBlueprints` in a chat's code: the blueprints a plan's App may
 // start from (`proposePlan`), as its person may start from them. The
 // agent creates no App: Build it makes one from the blueprint the plan
 // names (make.test.ts). These tests start from the ways it can fail: the
@@ -28,8 +28,7 @@ const returned = (text: string | undefined): unknown =>
 
 /** Code that makes each call in turn: what it returned, or its message. */
 const tryEach = (calls: Record<string, string>): string =>
-  `export default async (self, env) => {
-    const tried = async (call) => { try { return await call(); } catch (error) { return error.message; } };
+  `const tried = async (call) => { try { return await call(); } catch (error) { return error.message; } };
     const results = {};
     ${Object.entries(calls)
       .map(
@@ -37,8 +36,7 @@ const tryEach = (calls: Record<string, string>): string =>
           `results[${JSON.stringify(name)}] = await tried(async () => ${call});`
       )
       .join("\n    ")}
-    return results;
-  };`;
+    return results;`;
 
 /**
  * A builder's chat answered by `replies`, whose agent may build
@@ -90,7 +88,7 @@ describe(
         codeStep(
           tryEach({
             listed:
-              "(await env.buildBlueprints()).map(({ name, version }) => ({ name, version }))",
+              "(await tools.buildBlueprints()).map(({ name, version }) => ({ name, version }))",
           })
         ),
         says("Listed."),

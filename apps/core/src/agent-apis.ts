@@ -21,7 +21,7 @@ import { isChannelWorkspace } from "./personal-workspace.ts";
 // object, with whom it acts for set by core (agent-scope.ts `RunApi`), so
 // the code can call it but never say who it acts for. The model reads
 // each API's capabilities as TypeScript declarations rendered from their
-// schemas, and calls them from its code as `env.<name>(input)`.
+// schemas, and calls them from its code as `tools.<name>(input)`.
 //
 // An API that reaches a person's data acts as the chat's agent on behalf
 // of the chat's person (`chatAuthority`), under the agent's permissions
@@ -33,7 +33,7 @@ import { isChannelWorkspace } from "./personal-workspace.ts";
 // from is recorded with the chat before the call hands it over
 // (`recordSources`).
 
-/** The chat the code runs in, for the code: `await env.chatInfo()`. */
+/** The chat the code runs in, for the code: `await tools.chatInfo()`. */
 export class ChatApi extends RunApi {
   /** The chat, the person it acts for, and the time now. */
   async info(): Promise<{ chatId: string; personId: string; now: string }> {
@@ -149,9 +149,9 @@ const channelChatApi: AgentApi = {
 };
 
 /**
- * A capability's name in `env`, and an API's: a camelCase JavaScript
+ * A capability's name in `tools`, and an API's: a camelCase JavaScript
  * identifier, and no name every object has (`constructor`, `toString`),
- * which the code's env would answer without the capability.
+ * which the code's `tools` would answer without the capability.
  */
 const nameSchema = z
   .string()
@@ -171,7 +171,7 @@ export const agentApis: readonly AgentApi[] = [
   brainAgentApi,
 ];
 // Each name checked as the module loads, and each capability's name one
-// of its kind: `env` and the model's tools name each by it alone.
+// of its kind: `tools` and the model's own tools name each by it alone.
 {
   const names = new Set<string>();
   for (const { name, capabilities } of agentApis) {

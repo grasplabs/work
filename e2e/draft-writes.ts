@@ -3,7 +3,7 @@ import { ownFiles } from "@grasp-os/runtime/host";
 import { executeInObject } from "./connections-seed.ts";
 import type { apiOf } from "./people.ts";
 
-// An App's draft written as a chat's agent's `env.buildWrite` leaves it:
+// An App's draft written as a chat's agent's `tools.buildWrite` leaves it:
 // through core's own write of the draft, which keeps it in the App's
 // object (core's draft-store.ts), its checkpoint then named for the chat
 // as the agent's is, through the object API (`executeInObject`), and the

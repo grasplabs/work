@@ -36,7 +36,7 @@ const response = (
 });
 
 const code = (source: string) => ({
-  name: "executeCode",
+  name: "codemode",
   arguments: { code: source },
 });
 
@@ -47,7 +47,6 @@ describe("a response's tool calls", () => {
       response(
         { name: "readFile", arguments: { app: "a", path: "app.ts" } },
         code("return 1;"),
-        { name: "readApi", arguments: { names: ["build"] } },
         { name: "writeFile", arguments: { app: "a", files: { "x.md": "x" } } },
         code("return 2;"),
         code("return 3;"),
@@ -67,14 +66,23 @@ describe("a response's tool calls", () => {
           }
         : shown
     ).toStrictEqual({
-      code: ["call_1", "call_4", "call_5"],
-      // Reading an API's declaration is no step of either kind.
+      code: ["call_1", "call_3", "call_4"],
       tools: [
         ["readFile", 0],
         ["writeFile", 1],
         ["searchBrain", 3],
       ],
     });
+  });
+
+  it("say how long the model took to write the response, as pi timed it, so waiting before it isn't counted as work", () => {
+    const shown = chatMessageOf(
+      1,
+      { ...response(code("return 1;")), durationMs: 2345.6 },
+      new Date(0)
+    );
+
+    expect(shown?.role === "assistant" ? shown.durationMs : shown).toBe(2346);
   });
 
   it("show their texts cut short while the response is written, and whole once kept", () => {

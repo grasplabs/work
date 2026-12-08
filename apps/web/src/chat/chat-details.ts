@@ -71,14 +71,11 @@ const readSourceNames = async (
 
 /** The chat's names, as core says them (a frame read, `useFrameRead`). */
 export const readChatNames = async (
-  core: CoreConnection,
-  signal: AbortSignal
+  core: CoreConnection
 ): Promise<Loaded<ChatNames>> =>
-  await loadFromCore(
-    core,
-    async (session) => ({ sourceNames: await readSourceNames(session) }),
-    signal
-  );
+  await loadFromCore(core, async (session) => ({
+    sourceNames: await readSourceNames(session),
+  }));
 
 /**
  * The open chat's summary, read as it opens and again once a turn ends

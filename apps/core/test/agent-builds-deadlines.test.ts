@@ -8,14 +8,18 @@ import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { discardInObject } from "../src/object-drafts.ts";
 import {
   endedRefusals,
+  gatedFilesDuring,
   idp,
   setUp,
   slowFilesDuring,
 } from "./agent-builds-harness.ts";
+import type { FilesGate } from "./agent-builds-harness.ts";
 import {
   chatObjectOf,
+  codeStatuses,
   codeStep,
   says,
+  setObjectEnv,
   toolResults,
   toolStep,
   transcript,
@@ -37,18 +41,44 @@ mockIdpWith(idp);
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("lands no draft write whose run ran out of time while it was under way, with no grant to revoke", async () => {
     const { chat, existing } = await setUp([]);
+    // Over the draft's first revision, as a fresh draft is: the write is
+    // the script's only call, so its read of the App's files is the one
+    // the gate holds.
     await fakeProvider(
-      codeStep(`export default async (self, env) => {
-          await env.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "src/routes/late.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/late\\")({ component: Page });\\n" }, revision: (await env.buildFiles({ app: ${JSON.stringify(existing)} })).revision });
-        };`),
+      codeStep(
+        `await tools.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "src/routes/late.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/late\\")({ component: Page });\\n" }, revision: 0 });`
+      ),
       says("It ran out of time.")
     );
-
-    // The write is let in at once, then waits on the App's files past its
-    // run's end: refused as it commits.
-    await slowFilesDuring(chat.stub, async () => {
-      await chat.ask("Write it.");
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CODE_RUN_TIMEOUT_MS: "1000",
     });
+
+    // The write is let in, then held at its read of the App's files until
+    // its script has run out of time: refused as it commits.
+    const gate: FilesGate = { reached: false, released: false };
+    try {
+      await gatedFilesDuring(
+        (key) => key.startsWith(`apps/${existing}/trees/`),
+        gate,
+        async () => {
+          const reply = chat.ask("Write it.");
+          await vi.waitFor(
+            async () => {
+              expect(gate.reached).toBeTruthy();
+              await expect(
+                codeStatuses(chat.stub, chat.chat.id)
+              ).resolves.toStrictEqual(["wall_expired"]);
+            },
+            { timeout: 15_000, interval: 50 }
+          );
+          gate.released = true;
+          await reply;
+        }
+      );
+    } finally {
+      await restore();
+    }
 
     await vi.waitFor(
       async () => {
@@ -99,13 +129,16 @@ export const Route = createFileRoute("/late")({ component: Page });
       await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     });
 
-    // pi ends the aborted call with its own result; the run's record says
-    // how the call itself ended.
+    // Described from its run's record, as every result with a run is: how
+    // the call ended, and what pi says of the stop.
     const [written] = await toolResults(chat.stub, chat.chat.id);
     expect([written?.tool, written?.isError, written?.text]).toStrictEqual([
       "writeFile",
       true,
-      "Tool writeFile was aborted",
+      JSON.stringify({
+        status: "cancelled",
+        error: "Tool writeFile was aborted",
+      }),
     ]);
     await vi.waitFor(async () => {
       await expect(

@@ -38,9 +38,9 @@ const idp = mockIdp();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** What `env.brainGaps()` answered, or the message it was refused with. */
+/** What `tools.brainGaps()` answered, or the message it was refused with. */
 const askGaps = codeStep(
-  "export default async (self, env) => { try { return await env.brainGaps(); } catch (error) { return error.message; } };"
+  "try { return await tools.brainGaps(); } catch (error) { return error.message; }"
 );
 
 /** The chat agent's `brain.gaps` calls, once `count` are recorded. */
@@ -185,7 +185,7 @@ describe("a chat's brain", setUpTime, () => {
       const sent = JSON.stringify(body);
       return {
         tool: sent.includes('"name":"searchBrain"'),
-        api: sent.includes("- brain: "),
+        api: sent.includes("## brain\\n"),
       };
     });
     const searched = [

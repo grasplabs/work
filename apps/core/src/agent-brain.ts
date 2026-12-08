@@ -44,9 +44,9 @@ import {
   brainTeamVersionRead,
 } from "./history-access.ts";
 
-// The company brain for a chat's code: `await env.brainRecall({ question,
-// budget })`, `await env.brainFindEntities({ name })`,
-// `env.brainGetEntity({ entity })` and `await env.brainGaps()`. Its recall and its entities are the ones every
+// The company brain for a chat's code: `await tools.brainRecall({ question,
+// budget })`, `await tools.brainFindEntities({ name })`,
+// `tools.brainGetEntity({ entity })` and `await tools.brainGaps()`. Its recall and its entities are the ones every
 // caller of the Brain makes (`recallFor`, `entitiesCallFor`,
 // brain-recall.ts), with the same requests and answers as an App's action
 // and a workflow's step: as the chat's agent acting for its person, never
@@ -65,7 +65,7 @@ import {
 // From the threat note (GRA-531):
 // - A person's access bounds the agent's: it reads as them (an active
 //   member, `asPerson`), through the same read as the brain page
-//   (`env.brainGaps`, given the person), so it never sees what that page
+//   (`tools.brainGaps`, given the person), so it never sees what that page
 //   wouldn't show them, per-team questions included once there are any.
 // - A question is the company's, never a person's: it names a role that
 //   can answer it, and an answer's author only as they gave it.
@@ -430,7 +430,7 @@ const searchBrainCapability = defineCapability({
     await searchBrainFor(call.env, call.scope, question),
 });
 
-/** `env.brain*`. */
+/** `tools.brain*`. */
 export const brainAgentApi: AgentApi = {
   name: "brain",
   summary:
@@ -466,7 +466,7 @@ export const brainAgentApi: AgentApi = {
       name: "brainWhoKnows",
       callers: ["code"],
       description:
-        "Who may know about `question`: the people whose uploads `env.brainRecall` finds for it, as your person may read them, within `budget.tokens`, each with the one passage of theirs it found first; a person is named only while they are a member, and for a team's upload only while they are still in that team. Judge from the passage's text whether the person really knows about the topic before you name them: a passage that doesn't speak to the topic is no evidence, whatever its `found` says (`found` names only the first way recall found the passage, and a real match can say `\"stop words\"` while an unrelated one says `\"meaning\"`). Say only what the passage shows. People by name, never a ranking; someone whose passage didn't fit the budget isn't named.",
+        "Who may know about `question`: the people whose uploads `tools.brainRecall` finds for it, as your person may read them, within `budget.tokens`, each with the one passage of theirs it found first; a person is named only while they are a member, and for a team's upload only while they are still in that team. Judge from the passage's text whether the person really knows about the topic before you name them: a passage that doesn't speak to the topic is no evidence, whatever its `found` says (`found` names only the first way recall found the passage, and a real match can say `\"stop words\"` while an unrelated one says `\"meaning\"`). Say only what the passage shows. People by name, never a ranking; someone whose passage didn't fit the budget isn't named.",
       parameters: obj(
         { question: questionParameter, budget: budgetParameter },
         { open: true }
@@ -500,7 +500,7 @@ export const brainAgentApi: AgentApi = {
       name: "brainGetEntity",
       callers: ["code"],
       description:
-        "A page of what it remembers about one entity (its card), as now or as of `asOf` (ISO 8601 with its offset), after a page's `next`, read as `env.brainFindEntities` reads: null for an entity there isn't or you may not see, alike. Its current memories by attribute, its relations to other entities (`side`: whether the entity is the relation's subject, `about`, or its object), and its memories under no attribute (`notes`).",
+        "A page of what it remembers about one entity (its card), as now or as of `asOf` (ISO 8601 with its offset), after a page's `next`, read as `tools.brainFindEntities` reads: null for an entity there isn't or you may not see, alike. Its current memories by attribute, its relations to other entities (`side`: whether the entity is the relation's subject, `about`, or its object), and its memories under no attribute (`notes`).",
       parameters: obj({
         entity: str({ minLength: 1 }),
         asOf: opt(str()),

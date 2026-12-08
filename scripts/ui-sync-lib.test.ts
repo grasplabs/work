@@ -431,6 +431,16 @@ describe("a listed change at a new pin", () => {
     });
   });
 
+  it("is dropped once Damsko has it along with a change of its own elsewhere", () => {
+    expect(
+      carry({
+        was: pinned,
+        now: lines("one", "TWO", "three", "four", "FIVE"),
+        ours,
+      })
+    ).toStrictEqual({ kind: "dropped" });
+  });
+
   it("is kept as it was where Damsko left the file alone", () => {
     expect(carry({ was: pinned, now: pinned, ours })).toStrictEqual({
       kind: "kept",
