@@ -1815,6 +1815,30 @@ export const toolReaches = [
 export const toolReachSchema = z.enum(toolReaches);
 export type ToolReach = z.infer<typeof toolReachSchema>;
 
+/** The longest address a connector's spec may be read from. */
+export const specUrlMaxLength = 2048;
+
+/** The longest name of a spec's security scheme. */
+export const specSchemeMaxLength = 256;
+
+/** Printable ASCII without spaces: a spec scheme's name. */
+export const specSchemePattern = /^[!-~]+$/u;
+
+/**
+ * Where a connector's OpenAPI spec was read from: an absolute HTTPS URL,
+ * which a relative server in it is read against and its generated tools
+ * record (connect's build holds them to it).
+ */
+export const specUrlSchema = z
+  .url({ protocol: /^https$/u })
+  .max(specUrlMaxLength);
+
+/** The name of the security scheme a connector's spec was read for, as its generated tools record it. */
+export const specSchemeSchema = z
+  .string()
+  .max(specSchemeMaxLength)
+  .regex(specSchemePattern);
+
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`
  * is the platform's own rule, for what Grasp never does whatever a company
@@ -2784,10 +2808,15 @@ export const eventListenersMax = 5000;
  * workflow's connector trigger, live and enabled, holding an active
  * permission on the connection that allows `action`, the read action the
  * trigger keeps for its event, as the connection reported it when the
- * trigger was created (`ConnectionEvent.action`). The permission is on
- * the whole connection (`resource` null) or on one resource of it (a
- * mailbox, a drive). `owner` is the person the trigger's runs act for. On
- * a personal connection connect listens only for its owner's triggers;
+ * trigger was created (`ConnectionEvent.action`); or a workflow's event
+ * binding, its approval naming the workflow's own such permission, the
+ * action as the connection reported it when the binding was approved
+ * (core's workflows/event-waits.ts). The permission is on the whole
+ * connection (`resource` null) or on one resource of it (a mailbox, a
+ * drive). `owner` is the person the trigger's runs act for, or, for a
+ * binding, the personal connection's owner, whose runs alone it wakes;
+ * null for a binding on a shared connection, which is no one person's.
+ * On a personal connection connect listens only for its owner's;
  * core checks each event again as it delivers it.
  *
  * Connect listens only where `action` is the read action of the type as
@@ -2798,7 +2827,7 @@ export const eventListenerSchema = z.strictObject({
   type: eventTypeSchema,
   connection: connectionIdSchema,
   resource: identifierSchema.nullable(),
-  owner: identifierSchema,
+  owner: identifierSchema.nullable(),
   action: permissionActionSchema,
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;
@@ -2858,18 +2887,56 @@ export const brainPagePartSchema = recordsChangedSchema.extend({
 /** A part of a page of the Brain's sources, as its event carries it. */
 export type BrainPagePart = z.infer<typeof brainPagePartSchema>;
 
-/** Most connector events connect hands core at once. */
+/**
+ * What core tells connect each minute (`ConnectApi.syncEventSources`):
+ * who listens for events where, and the classes on for anyone, as a
+ * call's capability carries them (capability.ts `classesOn`). A poll the
+ * vendor refuses is weighed by them as a refused call is: connect marks
+ * its connection for connecting again only where the grant lacks a right
+ * of a class that is on, which connecting again would give.
+ */
+export const syncEventSourcesSchema = z.strictObject({
+  listeners: eventListenersSchema,
+  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
+});
+export type SyncEventSources = z.input<typeof syncEventSourcesSchema>;
+
+/**
+ * Most connector events of each queue connect hands core at once: those
+ * whose triggers haven't started, and those whose triggers started and
+ * whose routing to waiting runs core put off (`triggered`).
+ */
 export const connectorEventsTakeMax = 100;
 
-/** A connector event waiting in connect's outbox: the event as JSON. */
+/**
+ * How long after connect first read it a connector event is routed to
+ * waiting runs: a day. Core routes one no more after that, and acks one it
+ * put off as expired; connect drops one put off that core can't take
+ * meanwhile (its connection not active) itself.
+ */
+export const connectorEventDayMs = 24 * 60 * 60 * 1000;
+
+/** A connector event waiting in connect's outbox. */
 export interface OutboxedConnectorEvent {
   id: string;
+  /** The event as JSON. */
   event: string;
+  /** When connect first read it, in milliseconds since the epoch. */
+  createdAt: number;
+  /**
+   * Its triggers started, and core put off its routing to waiting runs
+   * (`ConnectorEventsAck.triggered`): core routes it, and starts nothing.
+   */
+  triggered: boolean;
 }
 
 /**
  * What core settles of the events it took: those it delivered (`done`,
- * removed), those whose delivery failed (`failed`, tried again later), and
+ * removed), those whose delivery failed (`failed`, tried again later,
+ * each an attempt), those whose triggers started and whose routing core
+ * put off (`triggered`: kept, no attempt counted, taken again from the
+ * second queue), those whose routing it put off too long to route now
+ * (`expired`: removed, recorded in the audit log with how many), and
  * those that will never be taken (`rejected`: not an event core takes,
  * removed and recorded in the audit log).
  */
@@ -2877,12 +2944,19 @@ export const connectorEventsAckSchema = z
   .strictObject({
     done: z.array(z.uuid()),
     failed: z.array(z.uuid()),
-    rejected: z.array(z.uuid()).default([]),
+    triggered: z.array(z.uuid()),
+    expired: z.array(z.uuid()),
+    rejected: z.array(z.uuid()),
   })
   .refine(
-    ({ done, failed, rejected }) =>
-      done.length + failed.length + rejected.length <= connectorEventsTakeMax,
-    { message: `At most ${connectorEventsTakeMax} events` }
+    ({ done, failed, triggered, expired, rejected }) =>
+      done.length +
+        failed.length +
+        triggered.length +
+        expired.length +
+        rejected.length <=
+      2 * connectorEventsTakeMax,
+    { message: `At most ${2 * connectorEventsTakeMax} events` }
   );
 export type ConnectorEventsAck = z.input<typeof connectorEventsAckSchema>;
 
@@ -3428,9 +3502,11 @@ export interface ConnectApi
    * what changed at the sources that are due, into the event outbox. Core
    * sends every listener each time, so a workflow removed, a version made
    * current without the trigger, or a permission revoked stops its
-   * listening at the next call.
+   * listening at the next call. A declared event's or sync's poll the
+   * vendor refuses marks its connection for connecting again by the rule
+   * of a refused call, weighed by `classesOn`.
    */
-  syncEventSources: (listeners: readonly EventListener[]) => Promise<void>;
+  syncEventSources: (request: SyncEventSources) => Promise<void>;
   /**
    * The events connection `connectionId` reports, by type: for a native
    * connection, connect's own types for its provider and those its
@@ -3440,9 +3516,25 @@ export interface ConnectApi
    */
   connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
-   * The oldest connector events due for delivery to workflows, at most
-   * `connectorEventsTakeMax`, never one of the Brain's pages
-   * (`takeBrainPages`). Taking removes nothing: core settles them with
+   * Whether connect would listen for event `type` on `part` of connection
+   * `connectionId` (null: all of it): the connection reports the type,
+   * and the type's events may come from that part, by connect's own rule
+   * of what each type reads (a mailbox, a drive; for a sync, a place an
+   * admin picked where its places are picked). Core asks it as a
+   * trigger or an approval names a part, so neither is accepted where
+   * connect would never listen.
+   */
+  listensOn: (
+    connectionId: string,
+    type: string,
+    part: string | null
+  ) => Promise<boolean>;
+  /**
+   * The connector events due for delivery to workflows, never one of the
+   * Brain's pages (`takeBrainPages`): the oldest whose triggers haven't
+   * started, at most `connectorEventsTakeMax`, then as many at most whose
+   * routing core put off (`triggered`), each connection's oldest first.
+   * Taking removes nothing: core settles them with
    * `ackConnectorEvents`.
    */
   takeConnectorEvents: () => Promise<OutboxedConnectorEvent[]>;

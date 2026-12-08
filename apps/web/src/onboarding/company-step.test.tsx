@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 import type { OnboardingView, RosterInput } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import { noContext } from "@grasp-os/shared/onboarding-context";
@@ -17,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking, useVoice } from "../voice/voice.ts";
+import { wait } from "./pixel-cursor.tsx";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
@@ -99,11 +101,14 @@ const shown = async (
     at = "/",
     readDirectory = async () =>
       await Promise.reject(new Error("No directory here")),
+    connect = async () => await Promise.reject(new Error("No sign-in here")),
   }: {
     /** Where the page opens: back from a sign-in, the connection in its address. */
     at?: string;
     /** What core answers when asked to read the directory. */
     readDirectory?: () => Promise<never>;
+    /** What core answers when asked for a directory sign-in's address, by its suite. */
+    connect?: (suite: string) => Promise<{ url: string }>;
   } = {}
 ): Promise<{
   kept: RosterInput[];
@@ -136,6 +141,8 @@ const shown = async (
           saveRoster: (roster: RosterInput) => Promise<OnboardingView>;
           readDirectory: () => Promise<never>;
           readDirectoryAccount: (connection: string) => Promise<never>;
+          connectDirectory: (suite: string) => Promise<{ url: string }>;
+          connectOtherDirectory: (suite: string) => Promise<{ url: string }>;
         };
       }) => Promise<T>
     ): Promise<T> =>
@@ -147,6 +154,8 @@ const shown = async (
           },
           readDirectory,
           readDirectoryAccount: async () => await readDirectory(),
+          connectDirectory: connect,
+          connectOtherDirectory: connect,
         },
       }),
   };
@@ -314,5 +323,126 @@ describe("the staff step's voice", () => {
       said,
       onward: step.onward(),
     }).toStrictEqual({ shows: true, said: [], onward: 0 });
+  });
+});
+
+/** Whether the line between a sign-in and the staff list shows (the error's own "Or use a staff list." aside). */
+const orShown = (): boolean =>
+  [...document.querySelectorAll("p, span")].some(
+    (each) => each.textContent?.trim() === "Or use a staff list"
+  );
+
+/** Presses the element that says `words`, as a person does. */
+const pressWords = async (words: string): Promise<void> => {
+  // A row's press is its title's words, stretched over the whole row: a button either way.
+  const found = [...document.querySelectorAll("button")].find((each) =>
+    each.textContent?.trim().startsWith(words)
+  );
+  if (!(found instanceof HTMLElement)) {
+    throw new TypeError(`Nothing says ${words}`);
+  }
+  await act(async () => {
+    found.click();
+    await Promise.resolve();
+  });
+};
+
+describe("the staff step's sign-in that came back refused", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+      stopSpeaking();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    said.length = 0;
+    sessionStorage.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("names the suite the admin went to, not the company's own, and tries that one again", async () => {
+    // A Microsoft company; the admin goes to sign in to Google.
+    const asked: string[] = [];
+    // Each sign-in's address is still on its way until the test ends; then none comes.
+    const ending = new AbortController();
+    const connect = async (suite: string): Promise<{ url: string }> => {
+      asked.push(suite);
+      await wait(60_000, ending.signal);
+      throw new Error("Gone");
+    };
+    const microsoftCompany = { ...data, suites: ["microsoft" as const] };
+    await shown(microsoftCompany, { connect });
+    await after(50);
+    await pressWords("Continue with Google");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    // Back from Google's sign-in, refused.
+    await shown(microsoftCompany, {
+      at: "/?connectionError=connection.provider_refused",
+      connect,
+    });
+    await after(50);
+    const text = document.body.textContent ?? "";
+    const or = orShown();
+    await pressWords("Try again");
+    const tried = [...asked];
+    await act(async () => {
+      ending.abort();
+      await Promise.resolve();
+    });
+
+    expect({
+      google: text.includes("Google didn't connect"),
+      microsoft: text.includes("Microsoft didn't connect"),
+      tried,
+      or,
+    }).toStrictEqual({
+      google: true,
+      microsoft: false,
+      tried: ["google", "google"],
+      or: true,
+    });
+  });
+
+  it("forgets a sign-in left with the browser's Back, so a later refusal names the company's own suite", async () => {
+    // Gone to Google's sign-in on an earlier visit, and come back with Back: no answer from Google.
+    sessionStorage.setItem("grasp.setup.directory-sign-in", "google");
+    const microsoftCompany = { ...data, suites: ["microsoft" as const] };
+    await shown(microsoftCompany);
+    await after(50);
+    const kept = sessionStorage.getItem("grasp.setup.directory-sign-in");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    // Later, a Microsoft sign-in comes back refused.
+    await shown(microsoftCompany, {
+      at: "/?connectionError=connection.provider_refused",
+    });
+    await after(50);
+    const text = document.body.textContent ?? "";
+    expect({
+      kept,
+      microsoft: text.includes("Microsoft didn't connect"),
+      google: text.includes("Google didn't connect"),
+    }).toStrictEqual({ kept: null, microsoft: true, google: false });
+  });
+
+  it("says a refused sign-in with no suite to name, and offers no Or before the staff list alone", async () => {
+    await shown(data, { at: "/?connectionError=connection.provider_refused" });
+    await after(50);
+    const text = document.body.textContent ?? "";
+    expect({
+      said: text.includes("The sign-in didn’t connect"),
+      tryAgain: [...document.querySelectorAll("button")].some(
+        (each) => each.textContent?.trim() === "Try again"
+      ),
+      or: orShown(),
+    }).toStrictEqual({ said: true, tryAgain: false, or: false });
   });
 });

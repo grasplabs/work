@@ -81,6 +81,8 @@ const styles = stylex.create({
     ...stepIn,
   },
   tickSettled: { animationName: "none" },
+  // The rim round the tick: the card's own ground, so it reads on the page in light and dark alike.
+  tickRim: { fill: colors.card },
   words: { display: "grid", minWidth: 0 },
   name: {
     overflow: "hidden",
@@ -126,11 +128,11 @@ const styles = stylex.create({
   },
 });
 
-/** The tick, a character a cell: its green (x); its white rim is drawn round it. */
+/** The tick, a character a cell: its green (x); its rim is drawn round it. */
 const tickCells = [".....x", "....xx", "x..xx.", "xxxx..", ".xx..."];
 const tickCell = 2;
 
-/** The tick's cells and the white ones round them, so it reads on any page. */
+/** The tick's cells and the rim's round them, so it reads on any page. */
 const tickRects = (() => {
   const on = new Set<string>();
   for (const [y, row] of tickCells.entries()) {
@@ -157,16 +159,16 @@ const tickRects = (() => {
 
 /** A small green pixel tick: this one is in. */
 const Tick = ({ settled }: { settled: boolean }) => {
-  const toRect = (spot: string, white: boolean) => {
+  const toRect = (spot: string, rim: boolean) => {
     const [x = 0, y = 0] = spot.split(",").map(Number);
     return (
       <rect
-        fill={white ? "white" : undefined}
         height={tickCell}
-        key={`${white ? "r" : "t"}${spot}`}
+        key={`${rim ? "r" : "t"}${spot}`}
         width={tickCell}
         x={x * tickCell}
         y={y * tickCell}
+        {...stylex.props(rim && styles.tickRim)}
       />
     );
   };
@@ -319,8 +321,11 @@ export const DocumentShelf = ({
   onDismiss: (file: File) => void;
 }) => {
   const { t } = useLingui();
-  // A file just in is still its own chip for a moment, its page filling to the end: not twice.
-  const arriving = new Set(coming.map(({ file }) => file.name));
+  // A file just in is still its own chip for a moment, its page filling to the end: not twice. One
+  // that failed is no copy of the document by its name already in, which stays on the shelf.
+  const arriving = new Set(
+    coming.flatMap(({ file, problem }) => (problem === null ? [file.name] : []))
+  );
   const shared = kept.filter(({ name }) => !arriving.has(name)).toReversed();
   if (shared.length === 0 && coming.length === 0) {
     return null;

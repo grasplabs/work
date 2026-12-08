@@ -36,6 +36,7 @@ export const connectingAdmin = async (idp: Idp) => {
     identity,
     connections: core.authenticate().connections,
     workflows: core.authenticate().workflows,
+    workflowResources: core.authenticate().workflowResources,
   };
 };
 
@@ -88,13 +89,34 @@ const nullValue = {
   nullable: false,
 };
 
+/** A step that calls HubSpot through the connection `alias` names. */
+export const listsContacts = (alias: string) => ({
+  id: alias,
+  type: "call",
+  connection: alias,
+  action: "HUBSPOT_LIST_CONTACTS",
+  args: {},
+});
+
 /**
  * A workflow whose current version binds `crm` to HubSpot, as an admin
  * approved through the workflow's own permission on `connectionId`, and
- * declares `mail`, which no connection was approved for yet; with the
- * ID of `crm`'s approval.
+ * declares `mail` too, which no connection was approved for yet, unless
+ * `aliases` leaves it out; each a step `stepOf` makes, a call by
+ * default. With the IDs of `crm`'s approval and permission, and `env` as
+ * connect serves the connection, for a start.
  */
-export const crmWorkflow = async (by: Admin, connectionId: string) => {
+export const crmWorkflow = async (
+  by: Admin,
+  connectionId: string,
+  {
+    aliases = ["crm", "mail"],
+    stepOf = listsContacts,
+  }: {
+    aliases?: readonly string[];
+    stepOf?: (alias: string) => unknown;
+  } = {}
+) => {
   const key = `crm-${unique()}`;
   const operation = {
     input: JSON.stringify(emptyObject),
@@ -120,15 +142,11 @@ export const crmWorkflow = async (by: Admin, connectionId: string) => {
       returns: objectSchema({ status: { kind: "string" } }),
       result: { status: "done" },
       permissions: {
-        connections: { crm: { contract: key }, mail: { contract: key } },
+        connections: Object.fromEntries(
+          aliases.map((alias) => [alias, { contract: key }])
+        ),
       },
-      steps: ["crm", "mail"].map((alias) => ({
-        id: alias,
-        type: "call",
-        connection: alias,
-        action: "HUBSPOT_LIST_CONTACTS",
-        args: {},
-      })),
+      steps: aliases.map((alias) => stepOf(alias)),
     })
   );
   const asked = await requestPermission(
@@ -192,5 +210,10 @@ export const crmWorkflow = async (by: Admin, connectionId: string) => {
       reviewed: { version: 1 },
     }
   );
-  return { ...workflow, approval: approval.id };
+  return {
+    ...workflow,
+    approval: approval.id,
+    permission: asked.id,
+    connecting,
+  };
 };

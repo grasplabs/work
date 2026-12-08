@@ -24,6 +24,7 @@ import {
 
 import type { LiveLine, LiveLineOptions } from "../interview/live-line.ts";
 import { micMuted } from "../interview/mic.ts";
+import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
 import type { DictationMic } from "./dictation-mic.ts";
 import { dictate, lineReadyMs, useDictation } from "./dictation.ts";
 import type { DictationParts, Problem, StopNote } from "./dictation.ts";
@@ -759,6 +760,41 @@ describe("dictating in the box", () => {
       problem:
         "Dictation stopped because you went to another page. What you said is kept.",
     });
+  });
+
+  it("goes on another page in place, keeping what was heard, on a page another build of Grasp is live for", async () => {
+    const fake = rig();
+    const { now, router } = await shown(fake.parts);
+    runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
+    liveBuild("index-Dk4m2Xq7.js");
+    loadAnewOnNavigation(router.history);
+    const loadedAnew: string[] = [];
+    vi.spyOn(window.location, "assign").mockImplementation((href) => {
+      loadedAnew.push(String(href));
+    });
+    try {
+      await dictating(now, fake);
+
+      await act(async () => {
+        router.history.push("/other");
+        await router.load();
+      });
+
+      expect({
+        loadedAnew,
+        at: router.state.location.pathname,
+        text: now().text,
+      }).toStrictEqual({
+        loadedAnew: [],
+        at: "/other",
+        text: "For finance: which invoices are late",
+      });
+    } finally {
+      vi.restoreAllMocks();
+      sessionStorage.clear();
+      // A page off the development server again: no navigation loads anew.
+      runsEntry("https://grasp.example/src/main.tsx");
+    }
   });
 
   it("goes as the box goes, and as it stops offering dictation", async () => {

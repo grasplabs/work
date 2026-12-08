@@ -1,6 +1,7 @@
 import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
+import { calendarItems } from "./calendar-items.ts";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
@@ -147,8 +148,12 @@ const googleAuth = auth.oauth2({
         googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.file"),
       ],
+      // The calendar sync of the Brain reads the person's entry for their
+      // calendar (calendarList.get) beside its events: read company runs
+      // it, so it holds what that read takes.
       "read-company": [
         googleScope("calendar.events.readonly"),
+        googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.readonly"),
       ],
       "change-company": [],
@@ -252,9 +257,14 @@ export default withNativeSyncs(
       ...sheetsTools,
       ...draftTools,
     },
-    // The picked shared drives on the declared sync, beside their native
-    // sync until GRA-2311's cutover (drive-items.ts).
-    events: { "shared-drives-declared": sharedDriveItems },
+    events: {
+      // The person's own calendar on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (calendar-items.ts).
+      calendar: calendarItems,
+      // The picked shared drives on the declared sync, beside their native
+      // sync until GRA-2311's cutover (drive-items.ts).
+      "shared-drives-declared": sharedDriveItems,
+    },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]
 );

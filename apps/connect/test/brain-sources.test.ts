@@ -434,7 +434,13 @@ const overtakenBy = (ack: ConnectorEventsAck) =>
 const run = async (connection: string) => {
   await syncBrain([connection]);
   const taken = await exports.default.takeBrainPages();
-  await exports.default.ackBrainPages({ done: idsOf(taken), failed: [] });
+  await exports.default.ackBrainPages({
+    done: idsOf(taken),
+    failed: [],
+    triggered: [],
+    expired: [],
+    rejected: [],
+  });
   return partsOf(taken);
 };
 
@@ -593,7 +599,10 @@ describe("the Brain's sources", () => {
   it("never lets a workflow's listener start, stop, take or settle what the Brain reads, nor the Brain a workflow's", async () => {
     const personal = await connected("personal");
     const plainNotes = listener(personal, "sample-places/notes", "notes.list");
-    await exports.default.syncEventSources([plainNotes]);
+    await exports.default.syncEventSources({
+      listeners: [plainNotes],
+      classesOn: [],
+    });
     await syncBrain([personal]);
     const started = await sourceIds();
     // A workflow's event, waiting in the outbox beside the Brain's page.
@@ -612,10 +621,10 @@ describe("the Brain's sources", () => {
       )
       .run();
     // A workflow's listener naming the Brain's sync, as core's would.
-    await exports.default.syncEventSources([
-      plainNotes,
-      listener(personal, notes, "notes.list"),
-    ]);
+    await exports.default.syncEventSources({
+      listeners: [plainNotes, listener(personal, notes, "notes.list")],
+      classesOn: [],
+    });
     const forWorkflows = await exports.default.takeConnectorEvents();
     const forBrain = await exports.default.takeBrainPages();
     // Each acks the other's events as failed, as never to be taken, and as
@@ -625,16 +634,15 @@ describe("the Brain's sources", () => {
       .run();
     const brainIds = forBrain.map(({ id }) => id);
     const crossed = async (as: "done" | "failed" | "rejected") => {
-      await exports.default.ackConnectorEvents({
+      const none = {
         done: [],
         failed: [],
-        [as]: brainIds,
-      });
-      await exports.default.ackBrainPages({
-        done: [],
-        failed: [],
-        [as]: [workflowEvent],
-      });
+        triggered: [],
+        expired: [],
+        rejected: [],
+      };
+      await exports.default.ackConnectorEvents({ ...none, [as]: brainIds });
+      await exports.default.ackBrainPages({ ...none, [as]: [workflowEvent] });
     };
     await crossed("failed");
     await crossed("rejected");
@@ -670,7 +678,7 @@ describe("the Brain's sources", () => {
     const whileHeld = await sources();
     // The workflows' reconcile stops it: no listener may read the Brain's
     // items.
-    await exports.default.syncEventSources([]);
+    await exports.default.syncEventSources({ listeners: [], classesOn: [] });
     await syncBrain([personal]);
     expect({
       whileHeld,
@@ -689,12 +697,18 @@ describe("the Brain's sources", () => {
     // sync as one of Brain items.
     await readBefore("brain", personal, notesPages, ["n1", "n2"]);
     const pages = listener(personal, notesPages, "notes.list");
-    await exports.default.syncEventSources([pages]);
+    await exports.default.syncEventSources({
+      listeners: [pages],
+      classesOn: [],
+    });
     const whileHeld = await sources();
     // The Brain's reconcile stops it: it reads no sync of plain items.
     await syncBrain([personal]);
     const indexLeft = await heldIn(personal, notesPages);
-    await exports.default.syncEventSources([pages]);
+    await exports.default.syncEventSources({
+      listeners: [pages],
+      classesOn: [],
+    });
     expect({
       whileHeld,
       indexLeft,
@@ -729,9 +743,10 @@ describe("the Brain's sources", () => {
       ids[`brain ${personal}:${notes}:`] ?? "",
       outboxMax
     );
-    await exports.default.syncEventSources([
-      listener(personal, notesPages, "notes.list"),
-    ]);
+    await exports.default.syncEventSources({
+      listeners: [listener(personal, notesPages, "notes.list")],
+      classesOn: [],
+    });
     expect({
       forBrain,
       forWorkflows: recordsOf(await exports.default.takeConnectorEvents()),
@@ -747,8 +762,8 @@ describe("the Brain's sources", () => {
     await exports.default.disconnect({ person: owner, connectionId: personal });
     // Two of the workflows' syncs at once.
     await Promise.all([
-      exports.default.syncEventSources([]),
-      exports.default.syncEventSources([]),
+      exports.default.syncEventSources({ listeners: [], classesOn: [] }),
+      exports.default.syncEventSources({ listeners: [], classesOn: [] }),
     ]);
     const afterWorkflows = await outboxed();
     await syncBrain([personal]);
@@ -817,7 +832,13 @@ describe("the Brain's sources", () => {
     // A sync before the ack reads nothing more.
     await syncBrain([personal]);
     const beforeAck = noteReads();
-    const done = { done: first.map(({ id }) => id), failed: [] };
+    const done = {
+      done: first.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    };
     await exports.default.ackBrainPages(done);
     await exports.default.ackBrainPages(done);
     await syncBrain([personal]);
@@ -845,6 +866,9 @@ describe("the Brain's sources", () => {
     await exports.default.ackBrainPages({
       done: taken.map(({ id }) => id),
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const stopped = await sources();
     await syncBrain([personal]);
@@ -880,6 +904,9 @@ describe("the Brain's sources", () => {
     await exports.default.ackBrainPages({
       done: taken.map(({ id }) => id),
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const held = await heldIn(personal);
     await exports.default.erasePersonal({ ownerUserId: erased.userId });
@@ -895,7 +922,13 @@ describe("the Brain's sources", () => {
     await syncBrain([personal]);
     const taken = await exports.default.takeBrainPages();
     const beforeAck = await contentOf(personal, ["n1", "n2", "n3"]);
-    await exports.default.ackBrainPages({ done: idsOf(taken), failed: [] });
+    await exports.default.ackBrainPages({
+      done: idsOf(taken),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     expect({
       beforeAck,
       afterAck: await contentOf(personal, ["n2"]),
@@ -1030,6 +1063,8 @@ describe("the Brain's sources", () => {
       done: [],
       failed: [],
       rejected: idsOf(await exports.default.takeBrainPages()),
+      triggered: [],
+      expired: [],
     });
     const rejected = await contentOf(personal, ["n1"]);
     await syncBrain([personal]);
@@ -1038,7 +1073,13 @@ describe("the Brain's sources", () => {
     await env.DB.prepare("UPDATE connector_events SET attempts = ?")
       .bind(maxDeliveryAttempts - 1)
       .run();
-    await exports.default.ackBrainPages({ done: [], failed: idsOf(again) });
+    await exports.default.ackBrainPages({
+      done: [],
+      failed: idsOf(again),
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     expect({
       rejected,
       readAgain,
@@ -1084,12 +1125,24 @@ describe("the Brain's sources", () => {
     const overAck = await contentOf(
       acked,
       ["n1"],
-      overtakenBy({ done: idsOn(taken, acked), failed: [] })
+      overtakenBy({
+        done: idsOn(taken, acked),
+        failed: [],
+        triggered: [],
+        expired: [],
+        rejected: [],
+      })
     );
     const overDiscard = await contentOf(
       rejected,
       ["n1"],
-      overtakenBy({ done: [], failed: [], rejected: idsOn(taken, rejected) })
+      overtakenBy({
+        done: [],
+        failed: [],
+        rejected: idsOn(taken, rejected),
+        triggered: [],
+        expired: [],
+      })
     );
     let betweenRemovalAndCommit: unknown;
     await steeredIndexes({
@@ -1097,7 +1150,13 @@ describe("the Brain's sources", () => {
         betweenRemovalAndCommit = await contentOf(committing, ["n1"]);
         return await own(...args);
       },
-    }).ackBrainPages({ done: idsOn(taken, committing), failed: [] });
+    }).ackBrainPages({
+      done: idsOn(taken, committing),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     expect({
       overAck,
       overDiscard,
@@ -1125,7 +1184,13 @@ describe("the Brain's sources", () => {
       overReject: await contentOf(
         personal,
         ["n4"],
-        overtakenBy({ done: [], failed: [], rejected: idsOf(relist) })
+        overtakenBy({
+          done: [],
+          failed: [],
+          rejected: idsOf(relist),
+          triggered: [],
+          expired: [],
+        })
       ),
     }).toStrictEqual({
       relist: [["listing", true, ["n4"], []]],

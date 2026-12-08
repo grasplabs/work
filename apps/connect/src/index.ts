@@ -162,6 +162,7 @@ import {
   ackBrainPages,
   ackConnectorEvents,
   connectionEvents,
+  listensOn,
   syncBrainSources,
   syncEventSources,
   takeBrainPages,
@@ -421,8 +422,8 @@ export default class Connect
   // listens where, then takes the events read, delivers them to workflows,
   // and settles them.
 
-  async syncEventSources(listeners: unknown): Promise<void> {
-    await syncEventSources(this.env, listeners);
+  async syncEventSources(request: unknown): Promise<void> {
+    await syncEventSources(this.env, request);
   }
 
   async takeConnectorEvents(): Promise<OutboxedConnectorEvent[]> {
@@ -451,6 +452,14 @@ export default class Connect
 
   async connectionEvents(connectionId: unknown): Promise<ConnectionEvent[]> {
     return await connectionEvents(this.env, connectionId);
+  }
+
+  async listensOn(
+    connectionId: unknown,
+    type: unknown,
+    part: unknown
+  ): Promise<boolean> {
+    return await listensOn(this.env, connectionId, type, part);
   }
 
   // Connecting accounts (src/oauth.ts). Core calls these for a signed-in

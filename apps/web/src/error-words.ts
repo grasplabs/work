@@ -223,6 +223,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.collection_invalid": msg`This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow.`,
   "workflow.decision_unavailable": msg`This decision no longer exists, or you can't see it.`,
   "workflow.run_limit": msg`Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one.`,
+  "workflow.event_unconsented": msg`This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it.`,
+  "workflow.event_unheard": msg`This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again.`,
   "workflow.event_timeout": msg`This run stopped because what it was waiting for didn't arrive in time.`,
   "workflow.run_paused": msg`This run is paused. Resume it to continue.`,
   "workflow.format_unsupported": msg`This workflow has to be published again after a Grasp update. Someone who builds it can do that.`,

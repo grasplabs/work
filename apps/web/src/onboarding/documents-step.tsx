@@ -2,7 +2,6 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { documentErrors } from "@grasp-os/shared/onboarding-documents";
 import { Button } from "@grasp-os/ui/components/button";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
-import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -169,7 +168,6 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
           size="lg"
         >
           {t`Continue`}
-          <Icon icon={ArrowRightIcon} />
         </Button>
       }
       spoken={t`This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be.`}

@@ -25,7 +25,13 @@ import { packagesHost } from "./package-store.ts";
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
 
-/** One container: what every graph measured builds in, with room (findings: package-builds-container-test). */
+/**
+ * One container: what every graph measured builds in, with room (findings:
+ * package-builds-container-test). A change of memory or disk changes no
+ * `BUILDER_VERSION` (builder.ts), so a "too large to build" kept from the
+ * smaller machine would stand: whoever raises it changes the image too, or
+ * what the version is the hash of (deploy-platform).
+ */
 const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
 
 /** The builder's log record, as its answer's `x-builder-log` header carries it (packages/builder's `logHeader`). */

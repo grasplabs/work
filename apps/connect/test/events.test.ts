@@ -22,6 +22,7 @@ import { accessTokenFor } from "../src/tokens.ts";
 import {
   addConnection,
   auditEvents,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -130,7 +131,10 @@ const listener = (
 };
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
-  await exports.default.syncEventSources(listeners);
+  await exports.default.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 const sourcesSchema = z.array(
@@ -190,6 +194,49 @@ const fillOutbox = async (connection: string, count: number) => {
   )
     .bind(count, connection)
     .run();
+};
+
+/**
+ * Events in the outbox, due now in the order given, each of `connection`
+ * and put off by core already when `triggered`: their IDs.
+ */
+const outboxRows = async (
+  rows: readonly {
+    connection: string;
+    triggered: boolean;
+    /** When connect first read it: long ago unless given. */
+    createdAt?: number;
+  }[]
+): Promise<string[]> => {
+  const ids = rows.map(() => crypto.randomUUID());
+  await env.DB.batch(
+    rows.map(({ connection, triggered, createdAt = 0 }, at) =>
+      env.DB.prepare(
+        "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at, triggered_at) VALUES (?, ?, ?, '{}', ?, ?, ?)"
+      ).bind(
+        ids[at],
+        // Its key as connect writes it: its source, and its own ID.
+        JSON.stringify([`source-${connection}`, ids[at]]),
+        connection,
+        at,
+        createdAt,
+        triggered ? Date.now() : null
+      )
+    )
+  );
+  return ids;
+};
+
+/** When event `id` was put off by core: null if it wasn't, undefined once it is gone. */
+const triggeredAtOf = async (
+  id: string
+): Promise<number | null | undefined> => {
+  const row = await env.DB.prepare(
+    "SELECT triggered_at AS at FROM connector_events WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ at: number | null }>();
+  return row === null ? undefined : row.at;
 };
 
 const heldCount = async (): Promise<number> => {
@@ -435,6 +482,8 @@ describe("connector events", () => {
     await sync([
       // Someone else's trigger, on a personal connection.
       listener(outlook, { owner: someone().userId }),
+      // No one's, on a personal connection: a wait's listener is no one's.
+      listener(outlook, { owner: null }),
       // A permission allowing another action than the type's own read.
       listener(outlook, { action: "users.sendMail" }),
       listener(outlook, {
@@ -468,7 +517,12 @@ describe("connector events", () => {
     const { action: _action, ...unsaid } = listener(outlook);
 
     await expect(
-      outcome(exports.default.syncEventSources([listener(outlook), unsaid]))
+      outcome(
+        exports.default.syncEventSources({
+          listeners: [listener(outlook), unsaid],
+          classesOn: [],
+        })
+      )
     ).resolves.toBe("connect.invalid");
     await expect(sources()).resolves.toStrictEqual([]);
   });
@@ -672,6 +726,24 @@ describe("connector events", () => {
     const events = await outboxed();
 
     expect(events.map(({ id }) => id)).toStrictEqual([mail.id]);
+  });
+
+  it("read on while the outbox holds as many events core put off, their triggers started", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    await fillOutbox(outlook.id, outboxMax);
+    await env.DB.prepare(
+      "UPDATE connector_events SET triggered_at = 1 WHERE id LIKE 'filler-%'"
+    ).run();
+    const mail = invoiceMail(outlook.oid, 1, now());
+    graph.receive(outlook.oid, mail);
+    later();
+    await sync([listener(outlook)]);
+    const events = await outboxed();
+
+    expect(
+      events.filter(({ id }) => id === mail.id).map(({ id }) => id)
+    ).toStrictEqual([mail.id]);
   });
 
   it("read a source only while the outbox has room for all it can find, so it never overflows", async () => {
@@ -1099,6 +1171,9 @@ describe("connector events", () => {
     await exports.default.ackConnectorEvents({
       done: [taken?.id ?? ""],
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     graph.moveBack(outlook.oid, mail, `${mail.id.slice(0, -1)}Mvd=`);
     later();
@@ -1324,11 +1399,20 @@ describe("connector events", () => {
     await exports.default.ackConnectorEvents({
       done: [first],
       failed: [second],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const takes = [await exports.default.takeConnectorEvents()];
     later();
     takes.push(await exports.default.takeConnectorEvents());
-    await exports.default.ackConnectorEvents({ done: [], failed: [second] });
+    await exports.default.ackConnectorEvents({
+      done: [],
+      failed: [second],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     // A second failure: two minutes.
     later();
     takes.push(await exports.default.takeConnectorEvents());
@@ -1361,7 +1445,13 @@ describe("connector events", () => {
     const done = ids.slice(0, 40);
     const failed = ids.slice(40);
 
-    await exports.default.ackConnectorEvents({ done, failed });
+    await exports.default.ackConnectorEvents({
+      done,
+      failed,
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
 
     const { results } = await env.DB.prepare(
       "SELECT id, attempts, retry_at > 0 AS waits FROM connector_events WHERE id IN (SELECT value FROM json_each(?))"
@@ -1389,6 +1479,9 @@ describe("connector events", () => {
     await exports.default.ackConnectorEvents({
       done: [],
       failed: [taken?.id ?? ""],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     later(24 * 60 * 60_000);
 
@@ -1417,6 +1510,8 @@ describe("connector events", () => {
       done: [],
       failed: [],
       rejected: [taken?.id ?? ""],
+      triggered: [],
+      expired: [],
     });
     const events = await listening();
 
@@ -1430,12 +1525,144 @@ describe("connector events", () => {
     });
   });
 
+  it("hand the events whose triggers haven't started first, then those core put off, each connection's oldest before any connection's second", async () => {
+    const busy = await connected();
+    const quiet = await connected();
+    const rows = await outboxRows([
+      { connection: busy.id, triggered: true },
+      { connection: busy.id, triggered: true },
+      { connection: busy.id, triggered: true },
+      { connection: quiet.id, triggered: true },
+      { connection: quiet.id, triggered: false },
+      { connection: busy.id, triggered: false },
+    ]);
+    const [b1, b2, b3, q1, fresh1, fresh2] = rows;
+
+    const taken = await exports.default.takeConnectorEvents();
+
+    expect(taken.map(({ id, triggered }) => ({ id, triggered }))).toStrictEqual(
+      [
+        { id: fresh1, triggered: false },
+        { id: fresh2, triggered: false },
+        { id: b1, triggered: true },
+        { id: q1, triggered: true },
+        { id: b2, triggered: true },
+        { id: b3, triggered: true },
+      ]
+    );
+  });
+
+  it("put an event off only while it waits untriggered: one done or dropped, or put off already, is left as it is", async () => {
+    const outlook = await connected();
+    const [waiting = "", done = "", putOff = ""] = await outboxRows([
+      { connection: outlook.id, triggered: false },
+      { connection: outlook.id, triggered: false },
+      { connection: outlook.id, triggered: true },
+    ]);
+    const before = await triggeredAtOf(putOff);
+    await exports.default.ackConnectorEvents({
+      done: [done],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    later();
+    await exports.default.ackConnectorEvents({
+      done: [],
+      failed: [],
+      triggered: [waiting, done, putOff],
+      expired: [],
+      rejected: [],
+    });
+
+    expect({
+      waiting: (await triggeredAtOf(waiting)) === Date.now(),
+      done: await triggeredAtOf(done),
+      putOff: (await triggeredAtOf(putOff)) === before,
+      held: await heldCount(),
+    }).toStrictEqual({ waiting: true, done: undefined, putOff: true, held: 2 });
+  });
+
+  it("drop the events core put off past their day, saying so once a connection with how many, and keep one not put off", async () => {
+    const busy = await connected();
+    const quiet = await connected();
+    const [b1 = "", b2 = "", q1 = "", fresh = ""] = await outboxRows([
+      { connection: busy.id, triggered: true },
+      { connection: busy.id, triggered: true },
+      { connection: quiet.id, triggered: true },
+      { connection: busy.id, triggered: false },
+    ]);
+    await exports.default.ackConnectorEvents({
+      done: [],
+      failed: [],
+      triggered: [],
+      expired: [b1, b2, q1, fresh],
+      rejected: [],
+    });
+    const events = await listening();
+
+    expect({
+      held: await heldCount(),
+      kept: await triggeredAtOf(fresh),
+      dropped: events
+        .filter(({ action }) => action === "connection.events.dropped")
+        .map(({ target, detail }) => ({ target, detail }))
+        .toSorted((a, b) => Number(a.detail.count) - Number(b.detail.count)),
+    }).toStrictEqual({
+      held: 1,
+      kept: null,
+      dropped: [
+        { target: quiet.id, detail: { reason: "expired", count: 1 } },
+        { target: busy.id, detail: { reason: "expired", count: 2 } },
+      ],
+    });
+  });
+
+  it("drop the events core put off past their day of a connection core takes none of, whatever its status, saying so once with how many", async () => {
+    const stalled = await connected();
+    const busy = await connected();
+    await env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+    )
+      .bind(stalled.id)
+      .run();
+    const at = Date.now();
+    const [old1 = "", old2 = "", recent = "", active = ""] = await outboxRows([
+      { connection: stalled.id, triggered: true },
+      { connection: stalled.id, triggered: true },
+      { connection: stalled.id, triggered: true, createdAt: at },
+      { connection: busy.id, triggered: true },
+    ]);
+    await exports.default.syncEventSources({ listeners: [], classesOn: [] });
+    const events = await listening();
+
+    expect({
+      old: [await triggeredAtOf(old1), await triggeredAtOf(old2)],
+      recent: (await triggeredAtOf(recent)) !== undefined,
+      // An active connection's core takes, and drops as it does.
+      active: (await triggeredAtOf(active)) !== undefined,
+      dropped: events
+        .filter(({ action }) => action === "connection.events.dropped")
+        .map(({ target, detail }) => ({ target, detail })),
+    }).toStrictEqual({
+      old: [undefined, undefined],
+      recent: true,
+      active: true,
+      dropped: [
+        { target: stalled.id, detail: { reason: "expired", count: 2 } },
+      ],
+    });
+  });
+
   it("refuse listeners and settlements that aren't valid", async () => {
     await expect(
       outcome(exports.default.ackConnectorEvents({ done: ["x"], failed: [] }))
     ).resolves.toBe("connect.invalid");
-    await expect(outcome(exports.default.syncEventSources([{}]))).resolves.toBe(
-      "connect.invalid"
-    );
+    await expect(
+      outcome(
+        exports.default.syncEventSources({ listeners: [{}], classesOn: [] })
+      )
+    ).resolves.toBe("connect.invalid");
   });
 });
