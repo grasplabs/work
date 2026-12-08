@@ -538,11 +538,7 @@ const WorkflowResourceView = ({
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
   // Grasp's chat about it, docked beside its canvas for its builders, draws it.
-  const chat = useChatAbout(
-    view === undefined ? built : undefined,
-    label,
-    resource.currentVersion === null
-  );
+  const chat = useChatAbout(view === undefined ? built : undefined, label);
   // Read as the page loaded, so its draft shows from its first render.
   const { draft: shared, reread } = useDraft(built, chat.worked, {
     seed: read.shared,

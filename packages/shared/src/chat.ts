@@ -356,6 +356,13 @@ export interface ChatWork {
   /** When the chat's agent last wrote it (ISO 8601). */
   updatedAt: string;
   callId: string | null;
+  /**
+   * For what a Build it made in this chat, the last time: whether Grasp
+   * answered after it, as the chat shows it. Set "unanswered" as Build it
+   * makes it, and "answered" once a turn ended with an answer after it,
+   * never back. Left out for what no Build it made here.
+   */
+  built?: "unanswered" | "answered";
 }
 
 /**

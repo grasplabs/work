@@ -4,7 +4,6 @@ import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
-  ChatHistoryPage,
   ChatQuestion,
   ChatUpdate,
   ChatWork,
@@ -93,6 +92,21 @@ const wrote = (times: number): ChatWork[] => [
     id: "app-written",
     updatedAt: new Date(times * 1000).toISOString(),
     callId: null,
+  },
+];
+
+/**
+ * What the chat worked on as core pushes it once Build it made the App:
+ * whether Grasp answered after it (`ChatWork.built`); none where the
+ * agent wrote it with no Build it.
+ */
+const builtApp = (built?: "unanswered" | "answered"): ChatWork[] => [
+  {
+    kind: "app",
+    id: "invoice-desk",
+    updatedAt: "2026-10-20T08:00:00.000Z",
+    callId: "plan-1",
+    ...(built === undefined ? {} : { built }),
   },
 ];
 
@@ -335,60 +349,6 @@ type Watch = (
   received: (update: ChatUpdate) => void
 ) => Promise<unknown>;
 
-/** The chat's earlier pages each state reads back through. */
-const earlierFor =
-  (state: string) =>
-  async (before: number): Promise<ChatHistoryPage> => {
-    if (state === "failsDeciding") {
-      return await Promise.withResolvers<never>().promise;
-    }
-    if (state === "failsUnread") {
-      throw new Error("The page couldn't be read.");
-    }
-    if (state === "failsPastCap") {
-      // Back without end, its Build it never among them.
-      return {
-        messages: [
-          {
-            id: before - 1,
-            role: "user",
-            text: "And then?",
-            at: "2026-10-20T08:00:00.000Z",
-          },
-        ],
-        older: true,
-      };
-    }
-    return await Promise.resolve({
-      messages: [
-        {
-          id: 1,
-          role: "user",
-          text: state === "failsEarlier" ? "Build it" : "Make me one.",
-          ...(state === "failsEarlier"
-            ? {
-                built: {
-                  app: { id: "invoice-desk", name: "Invoices" },
-                  plan: "plan-1",
-                },
-              }
-            : {}),
-          at: "2026-10-20T08:00:00.000Z",
-        },
-        {
-          id: 2,
-          role: "assistant",
-          text: "Invoices is set up.",
-          code: [],
-          tools: [],
-          end: "done",
-          at: "2026-10-20T08:01:00.000Z",
-        },
-      ],
-      older: false,
-    });
-  };
-
 /** The workspace's views, as its address names them (`?view=`). */
 const views = ["preview", "code", "data", "settings"] as const;
 
@@ -442,10 +402,7 @@ const opened = async (
   /** A checkpoint or a version History opened read-only, if any. */
   shown?: ReadOnlyShown,
   /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
-  width?: PreviewWidth,
-  /** The chat's pages before the one its watch sends (`ChatsApi.history`); by default not yet. */
-  earlier: (before: number) => Promise<ChatHistoryPage> = async () =>
-    await Promise.withResolvers<never>().promise
+  width?: PreviewWidth
 ) => {
   // The App's chat: core never answers `forSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
@@ -464,7 +421,7 @@ const opened = async (
       await Promise.resolve();
     },
     summary: async () => await Promise.withResolvers<never>().promise,
-    history: async (_chatId: string, before: number) => await earlier(before),
+    history: async () => await Promise.withResolvers<never>().promise,
   };
   const { drafts: kept, versions, ...rest } = apps;
   const withReview = { ...rest, review: changes };
@@ -1370,6 +1327,7 @@ describe(AppWorkspace, () => {
               ended === "stopped"
                 ? { code: "model.provider_missing", message: "No AI provider." }
                 : null,
+            worked: builtApp(ended === "answered" ? "answered" : "unanswered"),
           },
           watchAnswered.promise
         ),
@@ -3661,13 +3619,6 @@ describe(AppWorkspace, () => {
     controls: true,
     asked: [],
   };
-  /** A new App shown as being set up: nothing of it yet, nothing asked. */
-  const shownSettingUp = {
-    settingUp: true,
-    notReady: false,
-    controls: false,
-    asked: [],
-  };
   /** A new App shown as not ready, its Try again asking in the chat. */
   const shownNotReady = {
     settingUp: false,
@@ -3679,18 +3630,13 @@ describe(AppWorkspace, () => {
   it.each([
     ["runs", undefined, shownReady],
     ["fails", "page.build_failed", shownNotReady],
-    ["failsEarlier", "page.build_failed", shownNotReady],
-    // No Build it of it in the whole chat: not set up here, so shown as
-    // ready, never "isn't ready yet".
-    ["failsNotBuiltHere", "page.build_failed", shownReady],
-    // Still read back: being set up until the read says where it stands.
-    ["failsDeciding", "page.build_failed", shownSettingUp],
-    // Its Build it past the most read back, or the read back failed:
-    // "isn't ready yet", never a broken preview.
-    ["failsPastCap", "page.build_failed", shownNotReady],
-    ["failsUnread", "page.build_failed", shownNotReady],
+    // Its Build it far back in a long chat, answered, as core says.
+    ["failsFarBack", "page.build_failed", shownNotReady],
+    // Made by hand in a long chat, no Build it of it: not set up here, so
+    // shown as ready, never "isn't ready yet".
+    ["failsByHand", "page.build_failed", shownReady],
   ] as const)(
-    "shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it on an earlier page too (%s)",
+    "shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it far back too (%s)",
     async (state, refusal, expected) => {
       // Each its own chat: nothing of this one carried to the next, however
       // it ends.
@@ -3708,8 +3654,8 @@ describe(AppWorkspace, () => {
           received(
             state.startsWith("fails") && state !== "fails"
               ? {
-                  // A page of later turns: the Build it lies on an earlier
-                  // one, which the page reads back to.
+                  // A page of later turns: the Build it, if any, lies far
+                  // before it, never read for this page.
                   messages: [
                     {
                       id: 41,
@@ -3732,7 +3678,12 @@ describe(AppWorkspace, () => {
                   running: false,
                   stopped: null,
                   cutOff: false,
-                  worked: wrote(1),
+                  worked: [
+                    ...builtApp(
+                      state === "failsFarBack" ? "answered" : undefined
+                    ),
+                    ...wrote(1),
+                  ],
                 }
               : {
                   messages: [
@@ -3760,7 +3711,7 @@ describe(AppWorkspace, () => {
                   running: false,
                   stopped: null,
                   cutOff: false,
-                  worked: wrote(1),
+                  worked: [...builtApp("answered"), ...wrote(1)],
                 }
           );
           return await Promise.resolve(watching());
@@ -3768,11 +3719,7 @@ describe(AppWorkspace, () => {
         undefined,
         async () => await Promise.resolve(draftOf("invoice-desk")),
         undefined,
-        async () => await Promise.resolve(changesOf()),
-        undefined,
-        undefined,
-        undefined,
-        earlierFor(state)
+        async () => await Promise.resolve(changesOf())
       );
       await act(async () => {
         await core.reached;
@@ -3831,8 +3778,8 @@ describe(AppWorkspace, () => {
     takenDown();
     // Its watch stopped, the view kept.
     await settled();
-    // Back after the Build it: its watch answers later, its Build it on an
-    // earlier page than the one it sends.
+    // Back after the Build it: its watch answers later, its Build it far
+    // before the page it sends, answered, as core says.
     const answer = Promise.withResolvers<boolean>();
     const core = new PreviewingCore("page.build_failed");
     socketsTo(core);
@@ -3861,17 +3808,14 @@ describe(AppWorkspace, () => {
             },
           ],
           older: true,
+          worked: [...builtApp("answered"), ...wrote(1)],
         },
         answer.promise
       ),
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk")),
       undefined,
-      async () => await Promise.resolve(changesOf()),
-      undefined,
-      undefined,
-      undefined,
-      earlierFor("failsEarlier")
+      async () => await Promise.resolve(changesOf())
     );
     await act(async () => {
       await core.reached;

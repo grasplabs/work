@@ -1328,8 +1328,7 @@ const Building = ({
   const testData = useAskForTestData();
   const { running, busy, built, stopped, unreachable, worked } = useChatAbout(
     { kind: "app", id: app.id },
-    app.name,
-    app.currentVersion === null
+    app.name
   );
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.

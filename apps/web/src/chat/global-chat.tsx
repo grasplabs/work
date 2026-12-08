@@ -1,3 +1,4 @@
+import type { ChatWork } from "@grasp-os/shared/chat";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -24,8 +25,6 @@ import {
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pendingAsk } from "./asked-questions.tsx";
-import { useAnsweredAfterBuild } from "./build-answered.ts";
-import type { BuildAnswer } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
@@ -355,32 +354,55 @@ export const useChatToggles = (): boolean => {
 };
 
 /**
- * What the page's chat says of the Build it that made its subject
- * (`BuildAnswer`): not known while its slot isn't the chat's yet or core
- * still finds its chat (`searching`); none where it isn't about a subject,
- * has no chat, or its chat is one this tab is only starting (`starting`),
- * which no Build it made; else as the chat says (`answered`).
+ * What a chat says of the Build it that made an App or a workflow, as
+ * core pushes it with what the chat worked on (`ChatWork.built`): not
+ * known yet; none (no Build it of it in the chat); there and not
+ * answered yet; or answered after.
+ */
+export type BuildAnswer = "unknown" | "none" | "unanswered" | "answered";
+
+/**
+ * What the page's chat says of the Build it that made `subject`
+ * (`BuildAnswer`): not known while its slot isn't the chat's yet, core
+ * still finds its chat (`searching`), or its watch hasn't answered
+ * (`current`: a view kept from before may be behind); none where it isn't
+ * about a subject, it has no chat (`chatId`), or its chat is one this tab
+ * is only starting (`starting`), which no Build it made; else as the
+ * chat's work says.
  */
 const builtOf = ({
-  about,
+  subject,
   ours,
   searching,
+  chatId,
   starting,
-  answered,
+  current,
+  worked,
 }: {
-  about: boolean;
+  subject: ChatSubject | undefined;
   ours: boolean;
   searching: boolean;
+  chatId: string | undefined;
   starting: boolean;
-  answered: BuildAnswer;
+  current: boolean;
+  worked: readonly ChatWork[];
 }): BuildAnswer => {
-  if (!about || starting) {
+  if (subject === undefined || starting) {
     return "none";
   }
   if (!ours || searching) {
     return "unknown";
   }
-  return answered;
+  if (chatId === undefined) {
+    return "none";
+  }
+  if (!current) {
+    return "unknown";
+  }
+  return (
+    worked.find(({ kind, id }) => kind === subject.kind && id === subject.id)
+      ?.built ?? "none"
+  );
 };
 
 /**
@@ -392,15 +414,14 @@ const builtOf = ({
  * whether its agent works on it (`running`), or checks it too (`busy`),
  * whether Grasp answered after the Build it that made it, or that isn't
  * known yet (`built`), whether its last question stopped short of an
- * answer (`stopped`), whether its watch is out of reach (`unreachable`), how
+ * answer or its last turn was cut off (`stopped`), whether its watch is
+ * out of reach (`unreachable`), how
  * often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
 export const useChatAbout = (
   subject: ChatSubject | undefined,
-  name: string,
-  /** Whether the subject has no version yet: only then does `built` read the chat back. */
-  fresh = false
+  name: string
 ) => {
   const chat = useGlobalChat();
   const slot = subject === undefined ? undefined : slotOf(subject);
@@ -419,25 +440,23 @@ export const useChatAbout = (
   const running = ours && chat.view.running;
   // The view its watch sent, not one kept from before.
   const current = chat.view.loaded && chat.view.stale !== true;
-  const answered = useAnsweredAfterBuild(
-    ours ? chat.chatId : undefined,
-    chat.view,
-    subject,
-    fresh
-  );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
     built: builtOf({
-      about: subject !== undefined,
+      subject,
       ours,
       searching: chat.finding.searching,
+      chatId: chat.chatId,
       starting: ours && startOf(chat.chatId) !== undefined,
-      answered,
+      current,
+      worked: chat.view.worked,
     }),
-    // Not over a view kept from before, which may be behind.
-    stopped: ours && current && chat.view.stopped !== null,
+    // Not over a view kept from before, which may be behind. A turn cut
+    // off (a restart, a failure) stopped short too, over a restart.
+    stopped:
+      ours && current && (chat.view.stopped !== null || chat.view.cutOff),
     // Its watch out of reach for good: what it last said is all there is.
     unreachable: ours && chat.failure !== undefined && !chat.gone,
     worked: chat.view.worked,

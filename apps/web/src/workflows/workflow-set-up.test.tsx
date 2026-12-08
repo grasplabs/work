@@ -43,6 +43,7 @@ import {
 import { forgetActiveChats, setActiveChat } from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
+import { readOlder } from "../chat/chat-watch.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
@@ -168,17 +169,32 @@ const answer = (id: number): ChatMessage => ({
   at: "2026-10-20T08:01:00.000Z",
 });
 
-/** What the agent worked on after its `times`th write of the draft. */
+/**
+ * What the chat worked on, as core pushes it: the workflow its Build it
+ * made, Grasp's answer after it as `built` says.
+ */
+const made = (built: "unanswered" | "answered"): ChatWork[] => [
+  {
+    kind: "workflow",
+    id: workflow,
+    updatedAt: "2026-10-20T08:00:00.000Z",
+    callId: "plan-1",
+    built,
+  },
+];
+
+/** What the agent worked on after its `times`th write of the draft Build it made. */
 const wrote = (times: number): ChatWork[] => [
   {
     kind: "workflow",
     id: workflow,
     updatedAt: new Date(Date.UTC(2026, 9, 20, 8, 0, times)).toISOString(),
-    callId: null,
+    callId: `call-${times}`,
+    built: "unanswered",
   },
 ];
 
-/** The chat as its watch sends it first, `overrides` aside: nothing running. */
+/** The chat as its watch sends it first, `overrides` aside: Build it sent, nothing running. */
 const update = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
   messages: [buildIt],
   older: false,
@@ -186,9 +202,13 @@ const update = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
-  worked: [],
+  worked: made("unanswered"),
   ...overrides,
 });
+
+/** The chat once Grasp answered its Build it, as its watch sends it first. */
+const answeredUpdate = (): ChatUpdate =>
+  update({ messages: [buildIt, answer(2)], worked: made("answered") });
 
 /** A later update of the chat's watch: what came after, `overrides` aside. */
 const afterwards = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
@@ -199,6 +219,10 @@ const afterwards = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
   cutOff: false,
   ...overrides,
 });
+
+/** Grasp's turn after Build it over, as a later update of the watch says it. */
+const answeredAfter = (): ChatUpdate =>
+  afterwards({ messages: [answer(2)], worked: made("answered") });
 
 /** Core's `chats.watch`: what it sends, through `received`. */
 type Watch = (
@@ -388,6 +412,8 @@ const shownAs = () => ({
 const settingUp = { settingUp: true, notReady: false, canvas: false };
 const notReady = { settingUp: false, notReady: true, canvas: false };
 const drawn = { settingUp: false, notReady: false, canvas: true };
+/** Shown as it is: its empty canvas, neither set up nor not ready. */
+const drawnNot = { settingUp: false, notReady: false, canvas: false };
 
 /** Takes the page down, and lets the chat's watch go, as it does a moment after. */
 const takenDown = async (): Promise<void> => {
@@ -511,7 +537,7 @@ describe("a new workflow's page while Grasp builds it", () => {
     await send(afterwards({ running: true, worked: wrote(1) }));
     const written = shownAs();
     // Its turn over.
-    await send(afterwards({ messages: [answer(2)] }));
+    await send(answeredAfter());
     const done = shownAs();
 
     expect({ building, written, done }).toStrictEqual({
@@ -524,7 +550,7 @@ describe("a new workflow's page while Grasp builds it", () => {
   it.each([
     ["seen ending here", "here"],
     ["opened afterwards, its Build it on this page", "page"],
-    ["opened afterwards, its Build it on an earlier page", "earlier"],
+    ["opened afterwards, its Build it far back in a long chat", "earlier"],
   ] as const)(
     "says it isn't ready once Grasp answered without a draft that passes, and asks again in the chat (%s)",
     async (_name, how) => {
@@ -538,11 +564,15 @@ describe("a new workflow's page while Grasp builds it", () => {
         answer(42),
       ];
       // What its watch sends first: Grasp at work, or its turn over, its
-      // Build it on the page sent or on an earlier one.
+      // Build it on the page sent or long before it, as core says.
       const first = {
         here: update({ running: true }),
-        page: update({ messages: [buildIt, answer(2)] }),
-        earlier: update({ messages: later, older: true }),
+        page: answeredUpdate(),
+        earlier: update({
+          messages: later,
+          older: true,
+          worked: made("answered"),
+        }),
       }[how];
       const { watch, send } = watchSending(first);
       const taking = Promise.withResolvers<boolean>();
@@ -553,15 +583,9 @@ describe("a new workflow's page while Grasp builds it", () => {
         },
         definition: () => definitionAt(1, false),
         shared: () => sharedAt(how === "here" ? 0 : 1),
-        // The chat's start, Build it and its answer, read back to.
-        earlier: async () =>
-          await Promise.resolve({
-            messages: [buildIt, answer(2)],
-            older: false,
-          }),
       });
       if (how === "here") {
-        await send(afterwards({ messages: [answer(2)] }));
+        await send(answeredAfter());
       }
       const shown = shownAs();
       await press("Try again");
@@ -614,8 +638,19 @@ describe("a new workflow's page while Grasp builds it", () => {
     expect(shownAs()).toStrictEqual(notReady);
   });
 
+  it("says it isn't ready, with Try again, when its Build it's turn was cut off before Grasp answered, a restart's stop gone", async () => {
+    // Over a restart the chat keeps that its last turn was cut off, not why.
+    const { watch } = watchSending(update({ cutOff: true }));
+    await opened({ watch });
+
+    expect({ ...shownAs(), again: retryOffered() }).toStrictEqual({
+      ...notReady,
+      again: true,
+    });
+  });
+
   it("offers Try again again once its question couldn't be sent", async () => {
-    const { watch } = watchSending(update({ messages: [buildIt, answer(2)] }));
+    const { watch } = watchSending(answeredUpdate());
     const { asked } = await opened({ watch, taken: refusedQuestion });
     await press("Try again");
     const refusedOff = buttonNamed("Try again")?.disabled;
@@ -648,7 +683,7 @@ describe("a new workflow's page while Grasp builds it", () => {
             ends.call(to);
           }
         };
-        to(update({ messages: [buildIt, answer(2)] }));
+        to(answeredUpdate());
         return await Promise.resolve(watching());
       },
     });
@@ -676,7 +711,7 @@ describe("a new workflow's page while Grasp builds it", () => {
   });
 
   it("never says it isn't ready where its draft couldn't be read: the page says so instead", async () => {
-    const { watch } = watchSending(update({ messages: [buildIt, answer(2)] }));
+    const { watch } = watchSending(answeredUpdate());
     await opened({
       watch,
       definition: () => {
@@ -702,7 +737,7 @@ describe("a new workflow's page while Grasp builds it", () => {
       watch: async (_chat, _after, to) => {
         received = to;
         await answered.promise;
-        to(update({ messages: [buildIt, answer(2)] }));
+        to(answeredUpdate());
         return await Promise.resolve(watching());
       },
     });
@@ -839,6 +874,7 @@ describe("a new workflow's page while Grasp builds it", () => {
             at: "2026-10-20T08:00:00.000Z",
           },
         ],
+        worked: [],
         stopped: {
           code: "model.provider_missing",
           message: "There's no AI provider to answer with.",
@@ -854,35 +890,83 @@ describe("a new workflow's page while Grasp builds it", () => {
     });
   });
 
-  it("shows it as being set up while the chat's earlier pages are read back for its Build it, and where it stands once read", async () => {
-    const earlier = Promise.withResolvers<ChatHistoryPage>();
-    const { watch } = watchSending(
-      update({
-        messages: [
-          {
-            id: 41,
-            role: "user",
-            text: "And the totals?",
-            at: "2026-10-20T09:00:00.000Z",
-          },
-          answer(42),
-        ],
-        older: true,
-      })
-    );
-    await opened({ watch, earlier: async () => await earlier.promise });
-    const reading = shownAs();
-    await act(async () => {
-      earlier.resolve({ messages: [buildIt, answer(2)], older: false });
-      await Promise.resolve();
-    });
-    await settled();
+  it.each([
+    // Made by hand in a long chat: nothing to set up.
+    ["a long chat that never built it", [], { ...drawnNot }],
+    // Its Build it far back, answered, with nothing to show.
+    ["its Build it far back in a long chat", made("answered"), notReady],
+  ] as const)(
+    "shows a new workflow where its chat leaves it, and scrolling up in the chat changes nothing (%s)",
+    async (_name, worked, expected) => {
+      const { watch } = watchSending(
+        update({
+          messages: [
+            {
+              id: 41,
+              role: "user",
+              text: "And the totals?",
+              at: "2026-10-20T09:00:00.000Z",
+            },
+            answer(42),
+          ],
+          older: true,
+          worked: [...worked],
+        })
+      );
+      // Its earlier messages, a page at a time, as the person scrolls up.
+      const read: number[] = [];
+      await opened({
+        watch,
+        earlier: async (before) => {
+          read.push(before);
+          return await Promise.resolve({
+            messages: [
+              {
+                id: before - 1,
+                role: "user",
+                text: "Before that?",
+                at: "2026-10-20T08:30:00.000Z",
+              },
+            ],
+            older: true,
+          });
+        },
+      });
+      const opening = shownAs();
+      // Nothing read of the chat before the person scrolls.
+      const readOpening = read.length;
+      // Whether the page ever said it was being set up as the chat scrolled.
+      const setUpSaid: boolean[] = [];
+      const seen = new MutationObserver(() => {
+        setUpSaid.push(says("Setting up Invoices…"));
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+      for (let page = 0; page < 3; page += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- a page after the other
+        await act(async () => {
+          await readOlder(buildChat.id);
+        });
+        // oxlint-disable-next-line no-await-in-loop -- a page after the other
+        await settled();
+      }
+      seen.disconnect();
 
-    expect({ reading, read: shownAs() }).toStrictEqual({
-      reading: settingUp,
-      read: notReady,
-    });
-  });
+      expect({
+        opening,
+        readOpening,
+        scrolled: shownAs(),
+        read,
+        everSetUp: setUpSaid.includes(true),
+      }).toStrictEqual({
+        opening: expected,
+        readOpening: 0,
+        scrolled: expected,
+        // A page for each scroll, as the thread asks: none for the page.
+        read: [41, 40, 39],
+        everSetUp: false,
+      });
+    }
+  );
 
   it.each<[string, ChatSummary | null, ChatUpdate]>([
     [
@@ -898,6 +982,7 @@ describe("a new workflow's page while Grasp builds it", () => {
           },
           answer(2),
         ],
+        worked: [],
       }),
     ],
     ["no chat that worked on it", null, update()],

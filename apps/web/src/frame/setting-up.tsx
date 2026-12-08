@@ -15,9 +15,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import type { BuildAnswer } from "../chat/build-answered.ts";
 import type { ChatView } from "../chat/follow-chat.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
+import type { BuildAnswer } from "../chat/global-chat.tsx";
 import { ItemBar } from "./item-shell.tsx";
 import type { Crumb } from "./site-header.tsx";
 
@@ -67,7 +67,7 @@ export interface SetUpChat {
   busy: boolean;
   /** What the chat says of the Build it that made it (`BuildAnswer`). */
   built: BuildAnswer;
-  /** Whether the chat's last question stopped short of an answer. */
+  /** Whether the chat's last question stopped short of an answer, or its last turn was cut off. */
   stopped: boolean;
   /** Whether the chat's watch is out of reach for good: it says no more. */
   unreachable: boolean;
