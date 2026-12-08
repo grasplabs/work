@@ -417,10 +417,13 @@ const buttonOf = (words: string): HTMLButtonElement | undefined =>
 
 /** Presses the button whose words are `words`, focused first as a press does. */
 const press = async (words: string) => {
+  const button = buttonOf(words);
+  if (button === undefined) {
+    throw new TypeError(`No ${words} button`);
+  }
   await act(async () => {
-    const button = buttonOf(words);
-    button?.focus();
-    button?.click();
+    button.focus();
+    button.click();
     await Promise.resolve();
   });
   await settle();
@@ -634,6 +637,7 @@ describe("the inbox", () => {
     document.body.replaceChildren();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("says once why nothing loaded, however many reads failed for that reason, with Try again", async () => {
@@ -817,50 +821,59 @@ describe("the inbox", () => {
   });
 
   it.each([
-    [
-      "the next decision",
-      {
-        decisions: [
-          decisionOf("decision-1", "Pay Globex?"),
-          decisionOf("decision-2", "Pay Initech?"),
-        ],
-      },
-      "Pay Initech?",
-    ],
-    [
-      "the next request",
-      {
-        decisions: [decisionOf("decision-1", "Pay Globex?")],
-        requests: [requestOf("1", "Ledger")],
-      },
-      "Grant app-1: read on Connection invoices?",
-    ],
+    ["at once", false, "the next decision", true],
+    ["at once", false, "the next request", false],
+    ["after the dialog has settled", true, "the next decision", true],
+    ["after the dialog has settled", true, "the next request", false],
   ] as const)(
-    "approves a decision once confirmed, its heading keeping focus until it is recorded, and focus goes on to the heading of %s",
-    async (_next, waiting, heading) => {
+    "approves a decision once confirmed, the answer back %s, and focus goes on to the heading of %s",
+    async (_when, slow, _next, nextDecision) => {
+      // The confirmation's delay, and the kit's look at focus a moment
+      // after the dialog closes, on the test's own clock.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const { promise: recorded, resolve } = Promise.withResolvers<boolean>();
+      if (!slow) {
+        resolve(true);
+      }
       const page = await shown({
-        decisions: [...waiting.decisions],
-        requests: "requests" in waiting ? [...waiting.requests] : [],
+        decisions: nextDecision
+          ? [
+              decisionOf("decision-1", "Pay Globex?"),
+              decisionOf("decision-2", "Pay Initech?"),
+            ]
+          : [decisionOf("decision-1", "Pay Globex?")],
+        requests: nextDecision ? [] : [requestOf("1", "Ledger")],
         recorded,
       });
       await press("Approve");
-      // Past the confirmation's delay.
       await act(async () => {
-        await sleep(1100);
+        vi.advanceTimersByTime(1000);
+        await Promise.resolve();
       });
+      await settle();
       await press("Confirm");
-      // The answer comes back after the closed dialog has settled, as it
-      // does over the network.
-      await act(async () => {
-        await sleep(0);
-      });
+      // At once: recorded, read again and swapped before any timer runs.
+      await settle();
+      await settle();
       const onItsWay = focused();
+      // The kit's look, a moment after the dialog closed.
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
       await act(async () => {
         resolve(true);
         await Promise.resolve();
       });
       await settle();
+      await settle();
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      const heading = nextDecision
+        ? "Pay Initech?"
+        : "Grant app-1: read on Connection invoices?";
 
       expect({
         answered: page.answered,
@@ -868,7 +881,7 @@ describe("the inbox", () => {
         focus: focused(),
       }).toStrictEqual({
         answered: ["approve decision-1"],
-        onItsWay: "Pay Globex?",
+        onItsWay: slow ? "Pay Globex?" : heading,
         focus: heading,
       });
     }

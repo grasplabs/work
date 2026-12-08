@@ -25,10 +25,11 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
 import { failureText } from "../error-words.ts";
+import { useFocusLanding } from "../focus-landing.ts";
 import { formatNumber, formatSince } from "../format.ts";
 import { PagePanel, usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -49,11 +50,11 @@ import { runStatusLabels, runToneOf } from "./run-status.ts";
 // button says how many answers wait, as the panel may be closed. Whether it
 // shows is the frame's to keep (frame/page-panel.tsx), so the button and
 // the panel never disagree. An answer given in it is said to a screen
-// reader, and its card goes as the page is read again, as the Inbox's item
-// does, the cards under it holding their answers a moment
-// (answer-pause.tsx); focus the answered card took with it goes on in the
-// panel, as the Inbox's does (inbox-page.tsx): into the next card, its
-// heading while its answers are held, else to the runs. The runs and what
+// reader, and its card goes at once as the page is read again, the cards
+// under it holding their answers a moment (answer-pause.tsx); focus the
+// answered card took with it goes on in the panel as it goes, as the
+// Inbox's does (focus-landing.ts): into the next card, its heading while
+// its answers are held, else to the runs. The runs and what
 // waits follow the runs that go on (live-runs.ts).
 
 /** The bar's width (frame/item-shell.tsx) below which Runs is its icon alone, as Publish is (drafts/share-with-team.tsx). */
@@ -74,30 +75,20 @@ const styles = stylex.create({
   content: { display: "contents" },
 });
 
-/** Whether focus fell to the page: its element went, or was turned off. */
-const focusFell = (): boolean => {
-  const active = document.activeElement;
-  return (
-    active === null ||
-    active === document.body ||
-    !active.isConnected ||
-    active.matches(":disabled")
-  );
-};
-
 /** What a person uses in a card or a run: a link, a button, a comment's box. */
 const usable = "a[href], button:not(:disabled), textarea:not(:disabled)";
 
 /**
  * Where focus goes on in the panel: in the next card that waits (`cards`)
  * the first thing to use, or its heading while its answers are held a
- * moment (answer-pause.tsx); with no card left, the first run, or, with
- * nothing there, the panel's heading, beside the canvas as in the sheet.
+ * moment (answer-pause.tsx); with no card left, the first thing to use,
+ * Try again or the first run, or, with nothing there, the panel's
+ * heading, beside the canvas as in the sheet.
  */
-const landIn = (
+const landingIn = (
   cards: HTMLElement | null,
   content: HTMLElement | null
-): void => {
+): HTMLElement | undefined => {
   const card = cards?.firstElementChild;
   const next =
     card === null || card === undefined
@@ -108,13 +99,13 @@ const landIn = (
       : (card.querySelector<HTMLElement>(usable) ??
         card.querySelector<HTMLElement>("[data-item-heading]"));
   if (next === null || next === undefined) {
-    return;
+    return undefined;
   }
   // A heading takes focus from here only, never a Tab stop.
   if (!next.hasAttribute("tabindex") && next.matches("h2, h3, h4")) {
     next.tabIndex = -1;
   }
-  next.focus({ preventScroll: true });
+  return next;
 };
 
 /** How many of its runs show before the rest are asked for. */
@@ -330,15 +321,13 @@ export const WorkflowRunsPanel = ({
   // The cards under one answered move up into its place: their answers
   // wait a moment, so a second press never answers one unread.
   const pause = useAnswersPause();
-  // Once the page is read again, focus that fell to the page (it went with
-  // the answered card, which keeps it on its heading until then) goes on
-  // in the panel.
-  const [landed, setLanded] = useState(0);
-  useEffect(() => {
-    if (landed > 0 && focusFell()) {
-      landIn(cards.current, content.current);
-    }
-  }, [landed]);
+  // Focus that went with the answered card (its heading had it) goes on in
+  // the panel as the card goes; and to Try again where the page couldn't
+  // be read again after it, if it is still where it went on to.
+  useFocusLanding(
+    gone.length === 0 ? undefined : `${gone.length} ${behind ?? ""}`,
+    () => landingIn(cards.current, content.current)
+  );
   /** Reads the page again; a read that failed says so, with Try again. */
   const reread = async (): Promise<void> => {
     try {
@@ -355,11 +344,7 @@ export const WorkflowRunsPanel = ({
     setGone((before) => [...before, id]);
     pause.hold();
     announce(said);
-    void (async () => {
-      await reread();
-      // Focus goes on in the panel, read again or not.
-      setLanded((count) => count + 1);
-    })();
+    void reread();
   };
   return (
     <PagePanel label={label}>

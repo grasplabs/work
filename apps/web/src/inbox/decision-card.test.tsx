@@ -19,7 +19,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { DecisionCard } from "./decision-card.tsx";
 
@@ -165,6 +172,15 @@ const press = async (label: string): Promise<void> => {
   await act(async () => {
     button.focus();
     button.click();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** Lets the confirmation's delay pass on the faked clock, so Confirm can be pressed. */
+const pastDelay = async (): Promise<void> => {
+  await act(async () => {
+    vi.advanceTimersByTime(1000);
     await Promise.resolve();
   });
   await settle();
@@ -400,12 +416,17 @@ describe("a decision's card, its ask withheld while it is open", () => {
 });
 
 describe("focus on a decision's card as it is answered", () => {
+  beforeEach(() => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("stays on the card's heading while a confirmed approval is on its way, and once it is recorded", async () => {
@@ -428,8 +449,7 @@ describe("focus on a decision's card as it is answered", () => {
     });
 
     await press("Approve");
-    // Past the confirmation's delay.
-    await waited(1100);
+    await pastDelay();
     await press("Confirm");
     const onItsWay = focused();
     await act(async () => {
@@ -460,7 +480,7 @@ describe("focus on a decision's card as it is answered", () => {
     });
 
     await press("Approve");
-    await waited(1100);
+    await pastDelay();
     await press("Confirm");
 
     expect({
@@ -476,11 +496,10 @@ describe("focus on a decision's card as it is answered", () => {
     await shown({ review: reviewing });
 
     await press("Approve");
-    await waited(1100);
+    // Cancel takes no wait.
     await press("Cancel");
     const cancelled = focused();
     await press("Decline");
-    await waited(1100);
     await escape();
 
     expect({ cancelled, escaped: focused() }).toStrictEqual({

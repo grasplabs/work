@@ -322,7 +322,7 @@ describe("pausing a workflow from its settings", () => {
     });
   });
 
-  it("says why beside Resume when core refuses to resume it, and nothing of it once it runs again", async () => {
+  it("says why beside Resume when core refuses to resume it, and nothing of it once it runs again, nor once it is paused again", async () => {
     const { reread } = await opened(true);
     resumeRefusal = "Grasp couldn't reach the workflow. Try again.";
     await press("Resume");
@@ -330,15 +330,31 @@ describe("pausing a workflow from its settings", () => {
     // Someone else resumes it, and the page reads it again.
     stored = { ...stored, paused: false };
     await reread();
+    const running = {
+      page: page(),
+      alert: document.querySelector('[role="alert"]')?.textContent,
+    };
+    // Later, someone else pauses it again.
+    stored = { ...stored, paused: true };
+    await reread();
 
     expect({
       refused,
-      page: page(),
-      after: document.querySelector('[role="alert"]')?.textContent,
+      running,
+      pausedAgain: {
+        page: page(),
+        alert: document.querySelector('[role="alert"]')?.textContent,
+      },
     }).toStrictEqual({
       refused: "Grasp couldn't reach the workflow. Try again.",
-      page: { status: "Status: running", offers: "Pause" },
-      after: undefined,
+      running: {
+        page: { status: "Status: running", offers: "Pause" },
+        alert: undefined,
+      },
+      pausedAgain: {
+        page: { status: "Status: paused", offers: "Resume" },
+        alert: undefined,
+      },
     });
   });
 });

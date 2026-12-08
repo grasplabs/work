@@ -18,7 +18,7 @@ import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { font } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
@@ -218,13 +218,16 @@ export const DecisionConfirmDialog = ({
   const cancelId = useId();
   const [ready, setReady] = useState<PendingConfirmation>();
   // Whether the question shown last was confirmed: Cancel and Escape
-  // aren't. Read as the dialog's closing ends, after its exit transition,
-  // so only a new question puts it back.
+  // aren't. The kit reads where focus goes (`finalFocus`) as the dialog
+  // closes and once more on a 0 ms timer after it, so it holds until the
+  // next question opens, and is put back as that one shows.
   const confirmed = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pending !== undefined) {
       confirmed.current = false;
     }
+  }, [pending]);
+  useEffect(() => {
     const timer = setTimeout(() => {
       setReady(pending);
     }, confirmDelayMs);

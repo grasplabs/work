@@ -45,6 +45,7 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { useFocusLanding } from "../focus-landing.ts";
 import { formatDayMonth } from "../format.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
@@ -314,17 +315,6 @@ const WalkHead = ({
 
 /** An item's heading: an approval's title (approval-request.tsx), or a card's (item-detail.tsx). */
 const itemHeading = "[data-item-heading]";
-
-/** Whether focus fell to the page: its element went, or was turned off. */
-const focusFell = (): boolean => {
-  const active = document.activeElement;
-  return (
-    active === null ||
-    active === document.body ||
-    !active.isConnected ||
-    active.matches(":disabled")
-  );
-};
 
 /** What is known about the item, in the panel under it: each fact, its label at the row's end. */
 const Facts = ({ item }: { item: InboxItem }) => {
@@ -597,13 +587,8 @@ const ToDo = ({
   // heading of the item in view: the one after it, or the one kept.
   const panel = useRef<HTMLDivElement>(null);
   const [landed, setLanded] = useState(0);
-  useEffect(() => {
-    if (landed > 0 && focusFell()) {
-      panel.current
-        ?.querySelector<HTMLElement>(itemHeading)
-        ?.focus({ preventScroll: true });
-    }
-  }, [landed]);
+  const headingInView = () =>
+    panel.current?.querySelector<HTMLElement>(itemHeading);
   const ids = items.map(({ id }) => id);
   const list = orderOf(ids, skipped).flatMap(
     (id) => items.find((item) => item.id === id) ?? []
@@ -617,6 +602,19 @@ const ToDo = ({
   const { item: shownItem, place, gone } = shownOf(list, selected, kept);
   // A row was chosen: on a phone its sheet opens.
   const reading = chosen !== undefined && shownItem !== undefined;
+  // The answered item gone, the one after it in its place: focus goes to
+  // its heading in that very commit (focus-landing.ts). Moving on with J
+  // and K, or a row, forgets the answer (`open`), so it lands nowhere.
+  useFocusLanding(
+    answered !== undefined &&
+      shownItem !== undefined &&
+      shownItem.id !== answered
+      ? `after ${answered}`
+      : undefined,
+    headingInView
+  );
+  // A refusal read: the item kept, its pressed button turned off.
+  useFocusLanding(landed === 0 ? undefined : landed, headingInView);
 
   const open = (id: string, focus: boolean) => {
     setRefused(undefined);

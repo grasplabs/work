@@ -182,6 +182,11 @@ export const PauseControl = ({
     }
   };
 
+  // Running again, from here or elsewhere: why it once wasn't resumed is
+  // moot, and gone before it is paused again.
+  if (!paused && resuming.failure !== undefined) {
+    resuming.clear();
+  }
   if (live === null && !paused) {
     return null;
   }
@@ -189,7 +194,7 @@ export const PauseControl = ({
     <span ref={row} {...stylex.props(styles.row)}>
       {paused ? (
         <>
-          {/* Why it wasn't resumed, beside Resume alone: running again, it is moot. */}
+          {/* Why it wasn't resumed, beside Resume. */}
           <ErrorText>{resuming.failure}</ErrorText>
           <Button
             disabled={resuming.busy}

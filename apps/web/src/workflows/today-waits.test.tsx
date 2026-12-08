@@ -15,7 +15,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TodayLanes } from "./today-lanes.tsx";
 import type { LaneNames } from "./today-lanes.tsx";
@@ -188,6 +188,7 @@ describe("a run of Today that waits on the reader", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("names a lane by its workflow's title, as Workflows does, where the page knows it", async () => {
@@ -285,6 +286,8 @@ describe("a run of Today that waits on the reader", () => {
   );
 
   it("takes focus to Undo once an approval is confirmed, where Approve was", async () => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const view = {
       id: "decision-1",
       workflowResource: { id: "wr-1", name: "invoices" },
@@ -301,8 +304,11 @@ describe("a run of Today that waits on the reader", () => {
     });
 
     await press("Approve");
-    // Past the confirmation's delay.
-    await waited(1100);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await settle();
     await press("Confirm");
 
     expect(document.activeElement?.textContent.trim()).toBe("Undo");

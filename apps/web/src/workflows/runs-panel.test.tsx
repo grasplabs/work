@@ -535,6 +535,31 @@ describe("a workflow's runs beside its canvas", () => {
     }
   );
 
+  it("take focus on to the runs as the answered card goes, before the page is read again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    waiting = [wait];
+    await opened(1200, answering("approved"));
+    const { promise: read, resolve } = Promise.withResolvers<null>();
+    reading = read;
+    await answer("Approve");
+    const whileRead = {
+      card: card(),
+      focus: document.activeElement?.getAttribute("href"),
+    };
+    await act(async () => {
+      resolve(null);
+      await Promise.resolve();
+    });
+    await paused();
+    expect({
+      whileRead,
+      read: document.activeElement?.getAttribute("href"),
+    }).toStrictEqual({
+      whileRead: { card: null, focus: "/workflows/wf-invoices/runs/run-1" },
+      read: "/workflows/wf-invoices/runs/run-1",
+    });
+  });
+
   it("take the answer off its card at once, and leave focus where the person put it while the page is read again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     waiting = [wait];

@@ -22,7 +22,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RunPage } from "./run-page.tsx";
 
@@ -168,14 +168,10 @@ const press = async (text: string): Promise<void> => {
   });
 };
 
-/** Waits `ms`, past a dialog's delay, letting renders settle. */
-const waited = async (ms: number): Promise<void> => {
+/** Lets the confirmation's delay pass on the faked clock, so Confirm can be pressed. */
+const pastDelay = async (): Promise<void> => {
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, ms);
-    await promise;
+    vi.advanceTimersByTime(1000);
     await settled();
   });
 };
@@ -202,6 +198,7 @@ describe("a run's page", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("lets a builder stop a run that hasn't ended, after asking, and stops exactly that run", async () => {
@@ -265,6 +262,8 @@ describe("a run's page", () => {
   });
 
   it("keeps focus on the heading of the answer it waits for while a confirmed approval is on its way, and once it is recorded", async () => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { promise: through, resolve } = Promise.withResolvers<boolean>();
     await opened("builder", null, {
       decision: waitingOn,
@@ -295,7 +294,7 @@ describe("a run's page", () => {
       document.activeElement.textContent.includes(waitingOn.description);
 
     await press("Approve");
-    await waited(1100);
+    await pastDelay();
     await press("Confirm");
     const onItsWay = heading();
     await act(async () => {
