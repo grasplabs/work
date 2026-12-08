@@ -19,6 +19,7 @@ import { newTeam } from "./brain-next-leaks-harness.ts";
 import {
   claimStatement,
   clockAt,
+  connectSharedGoogle,
   connectSharedLibraries,
   finds,
   idp,
@@ -228,7 +229,7 @@ const asNativeKeptIt = async (): Promise<void> => {
   // Connect reads for the Brain only what core names: naming none stops
   // its sources and erases their indexes, as at the cut-over, where the
   // declared sync had never read for the Brain.
-  await env.CONNECT.syncBrainSources([]);
+  await env.CONNECT.syncBrainSources({ connections: [], syncs: [] });
 };
 
 /**
@@ -626,6 +627,8 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
             more: false,
           },
         }),
+        createdAt: Date.parse("2026-11-10T09:00:00Z"),
+        triggered: false,
       };
       const rejected: unknown[] = [];
       await runOnce(
@@ -1099,6 +1102,55 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           { feed, added: 2, changed: 0, removed: 0, skipped: 0 },
           { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
         ],
+      });
+    }
+  );
+
+  it(
+    "reads no declared sync of Brain items core doesn't take, though connect declares it and an admin picked its places",
+    setUpTime,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      const teamId = await newTeam(admin.userId);
+      const connectionId = await connectSharedGoogle(admin);
+      await chooseAudience(admin.api, connectionId, { kind: "team", teamId });
+      const drive = `drive-${unique()}`;
+      // Google's declared sync of shared drives, whose native sync still
+      // reads them, picked by hand: no page offers it to pick.
+      const declared = "shared-drives-declared";
+      await admin.api.connections.pickSyncPlaces({
+        connectionId,
+        feed: declared,
+        from: [],
+        places: [drive],
+        acknowledged: await audienceNow(admin.api, connectionId),
+      });
+      const sources = async () => {
+        const { results } = await connectDb()
+          .prepare(
+            "SELECT type, resource FROM event_sources WHERE connection_id = ? AND consumer = 'brain'"
+          )
+          .bind(connectionId)
+          .all();
+        return results;
+      };
+      // Named for the Brain, connect reads it there.
+      await env.CONNECT.syncBrainSources({
+        connections: [connectionId],
+        syncs: [`google-workspace/${declared}`],
+      });
+      const named = await sources();
+      await runOnce(connectionId);
+      const { results: kept } = await env.DB.prepare(
+        "SELECT place FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
+      )
+        .bind(connectionId, declared)
+        .all();
+
+      expect({ named, after: await sources(), kept }).toStrictEqual({
+        named: [{ type: `google-workspace/${declared}`, resource: drive }],
+        after: [],
+        kept: [],
       });
     }
   );

@@ -13,8 +13,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
 import type { SourceConsumer } from "../src/db/schema.ts";
+import { declaredSyncTypes } from "../src/declared-events.ts";
 import { eraseIndexOf } from "../src/declared-syncs.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
@@ -638,13 +639,14 @@ describe("a vendor's answer that something is gone", () => {
 // that carries no Brain items, or isn't the release's; more IDs than a
 // page may request.
 
-const notes = "sample-deals/pipeline.notes";
+const notes = "sample-deals/pipeline-notes";
 
 /**
  * Has connection `id`'s notes of pipeline `place` read, as a source of
- * `consumer`'s (the Brain's, unless said), and its index hold `ids`
- * for that source, through its own stage and commit, as the listing's one
- * page read there would, once core took it. The source's ID.
+ * `consumer`'s (the Brain's, unless said) at a place an admin picked,
+ * and its index hold `ids` for that source, through its own stage and
+ * commit, as the listing's one page read there would, once core took it.
+ * The source's ID.
  */
 const listed = async (
   id: string,
@@ -653,6 +655,10 @@ const listed = async (
   consumer: SourceConsumer = "brain"
 ): Promise<string> => {
   const now = new Date();
+  await drizzle(env.DB)
+    .insert(syncPicks)
+    .values({ connectionId: id, feed: "pipeline-notes", place, pickedAt: now })
+    .onConflictDoNothing();
   await drizzle(env.DB)
     .insert(eventSources)
     .values({
@@ -815,7 +821,10 @@ describe("a sync of Brain items' content", () => {
       readForWorkflows: await contentOf(id, ["a"], { place: "6" }),
     };
     // The Brain no longer reads the connection: connect stops its sources.
-    await exports.default.syncBrainSources([]);
+    await exports.default.syncBrainSources({
+      connections: [],
+      syncs: declaredSyncTypes(),
+    });
     expect({
       ...refused,
       dropped: await contentOf(id, ["a"], { place: "8" }),
@@ -946,7 +955,7 @@ describe("a sync of Brain items' content", () => {
         type: "sample-deals/pipeline.deals",
       }),
       fromUrl: await contentOf(id, ["a"], {
-        type: `mcp_${"0".repeat(32)}/pipeline.notes`,
+        type: `mcp_${"0".repeat(32)}/pipeline-notes`,
       }),
       other: await contentOf(id, ["a"], { type: "pipedrive/deals", place: "" }),
       tooMany: await contentOf(id, many),

@@ -1137,7 +1137,11 @@ export const eventSources = sqliteTable(
  * waits once. A failed delivery is tried again later, `attempts` making
  * each wait longer. `event` is the event as JSON, read from connection
  * `connection_id`: only an active connection's are delivered, and a
- * disconnected one's are dropped.
+ * disconnected one's are dropped. `triggered_at`, once core started its
+ * triggers and put off its routing to waiting runs: from then on it is in
+ * the second queue core takes from, so it never holds a trigger start
+ * back (events.ts `takeConnectorEvents`), nor counts toward the room a
+ * read needs (`outboxHeld`): it leaves within a day, dropped by core.
  */
 export const connectorEvents = sqliteTable(
   "connector_events",
@@ -1149,10 +1153,20 @@ export const connectorEvents = sqliteTable(
     attempts: integer().notNull().default(0),
     retryAt: timestamp("retry_at").notNull(),
     createdAt: timestamp("created_at").notNull(),
+    triggeredAt: timestamp("triggered_at"),
   },
   (table) => [
     uniqueIndex("connector_events_key_idx").on(table.key),
-    index("connector_events_retry_idx").on(table.retryAt),
+    // The first queue, in order, and what counts toward the outbox's room
+    // (events.ts `outboxHeld`): the events whose triggers haven't started.
+    index("connector_events_fresh_idx")
+      .on(table.retryAt)
+      .where(sql`${table.triggeredAt} IS NULL`),
+    // The second queue, each connection's in order: up to a day of
+    // put-off events, read a connection at a time (`takeConnectorEvents`).
+    index("connector_events_put_off_idx")
+      .on(table.connectionId, table.retryAt, table.id)
+      .where(sql`${table.triggeredAt} IS NOT NULL`),
     index("connector_events_connection_idx").on(table.connectionId),
   ]
 );

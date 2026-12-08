@@ -20,7 +20,6 @@ import { filesOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted, Publishable } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
-import { workflowDiagram } from "./workflow-diagram.ts";
 import { madeLiveOf } from "./workflow-publish.ts";
 import {
   definitionProblems,
@@ -28,6 +27,7 @@ import {
   workflowFile,
 } from "./workflow-resources.ts";
 import { applyStepEdit } from "./workflow-steps.ts";
+import { drawnFor } from "./workflows/step-apps.ts";
 
 // A workflow's draft as its editor and its builders' agents write it
 // (platform specification 13.10 and 22.7): one file, `workflow.json`,
@@ -197,7 +197,7 @@ const shown = async (
     revision,
     source,
     problems,
-    diagram: problems.length === 0 ? workflowDiagram(source) : null,
+    diagram: problems.length === 0 ? await drawnFor(env, by, id, source) : null,
   };
 };
 

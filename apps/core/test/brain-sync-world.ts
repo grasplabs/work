@@ -355,6 +355,43 @@ export const connectSharedLibraries = async (
   return { connectionId: connection.id, subject };
 };
 
+/**
+ * A Google account `admin` connects for the company, which reads files:
+ * its connection, one of the test's own.
+ */
+export const connectSharedGoogle = async (admin: Person): Promise<string> => {
+  const subject = `shared-${unique()}`;
+  const { url } = await admin.api.connections.start({
+    provider: "google",
+    scope: "shared",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      authorization,
+      domain,
+      subject,
+      askedAnd(
+        authorization,
+        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      )
+    ),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: admin.session },
+  });
+  const listed = await admin.api.connections.list();
+  const connection = listed.find(
+    ({ accountName }) => accountName === `${subject}@${domain}`
+  );
+  if (connection === undefined) {
+    throw new Error("Expected the shared Google connection");
+  }
+  ours.add(connection.id);
+  return connection.id;
+};
+
 /** A message in a mailbox, or a part of one (`partOf`), as a sync item. */
 export const mailItem = (
   id: string,

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "82a1fb8e-2924-40e7-9b2b-f76a07897367",
+  "id": "be46ca00-d73c-4ee0-b6a5-290bbbe9ccbd",
   "prevId": "d8ab9ce7-26c0-4861-8968-638cfb5f4fd6",
   "tables": {
     "access_revocations": {
@@ -3730,99 +3730,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "brain_sync_picks": {
-      "name": "brain_sync_picks",
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "feed": {
-          "name": "feed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "places": {
-          "name": "places",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "brain_sync_picks_connection_id_feed_pk": {
-          "columns": [
-            "connection_id",
-            "feed"
-          ],
-          "name": "brain_sync_picks_connection_id_feed_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "brain_sync_sequences": {
-      "name": "brain_sync_sequences",
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "feed": {
-          "name": "feed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "place": {
-          "name": "place",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "brain_sync_sequences_connection_id_feed_place_pk": {
-          "columns": [
-            "connection_id",
-            "feed",
-            "place"
-          ],
-          "name": "brain_sync_sequences_connection_id_feed_place_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "brain_sync_sources": {
       "name": "brain_sync_sources",
       "columns": {
@@ -3991,7 +3898,7 @@
           "name": "kind",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "dropped": {
@@ -6421,6 +6328,61 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "event_wait_refusals": {
+      "name": "event_wait_refusals",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "step": {
+          "name": "step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "refused_at": {
+          "name": "refused_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "event_wait_refusals_refused": {
+          "name": "event_wait_refusals_refused",
+          "columns": [
+            "refused_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "event_wait_refusals_event_id_run_id_step_pk": {
+          "columns": [
+            "event_id",
+            "run_id",
+            "step"
+          ],
+          "name": "event_wait_refusals_event_id_run_id_step_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "event_waits": {
       "name": "event_waits",
       "columns": {
@@ -6459,8 +6421,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "source_id": {
-          "name": "source_id",
+        "origin": {
+          "name": "origin",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -6479,13 +6441,20 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "tried_at": {
+          "name": "tried_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
         "event_waits_match": {
           "name": "event_waits_match",
           "columns": [
-            "source_id",
+            "origin",
             "event_type",
             "match_hash"
           ],
@@ -6919,8 +6888,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "source_id": {
-          "name": "source_id",
+        "origin": {
+          "name": "origin",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -6937,7 +6906,7 @@
           "name": "data",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "received_at": {
@@ -6953,13 +6922,41 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "stamped_run": {
+          "name": "stamped_run",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "data_hash": {
+          "name": "data_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
-        "kept_events_source": {
-          "name": "kept_events_source",
+        "kept_events_origin": {
+          "name": "kept_events_origin",
           "columns": [
-            "source_id",
+            "origin",
             "received_at"
           ],
           "isUnique": false
@@ -6968,6 +6965,13 @@
           "name": "kept_events_expires",
           "columns": [
             "expires_at"
+          ],
+          "isUnique": false
+        },
+        "kept_events_owner": {
+          "name": "kept_events_owner",
+          "columns": [
+            "owner_id"
           ],
           "isUnique": false
         }
@@ -10276,6 +10280,30 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "stopped_connections": {
+      "name": "stopped_connections",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "stored_packages": {
       "name": "stored_packages",
       "columns": {
@@ -11291,6 +11319,27 @@
         },
         "revoked_at": {
           "name": "revoked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "event_listen": {
+          "name": "event_listen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "owner_consented_by": {
+          "name": "owner_consented_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "owner_consented_at": {
+          "name": "owner_consented_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -13833,7 +13882,10 @@
   "_meta": {
     "schemas": {},
     "tables": {},
-    "columns": {}
+    "columns": {
+      "\"event_waits\".\"source_id\"": "\"event_waits\".\"origin\"",
+      "\"kept_events\".\"source_id\"": "\"kept_events\".\"origin\""
+    }
   },
   "internal": {
     "indexes": {

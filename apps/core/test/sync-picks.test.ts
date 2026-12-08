@@ -6,17 +6,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { personOf } from "../src/connections.ts";
 import { readSyncPlaces } from "../src/sync-picks.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import {
-  askedAnd,
-  consentCode,
-  stephenGoogleUrl,
-} from "./connect-providers.ts";
+import { connectSharedGoogle } from "./brain-sync-world.ts";
+import { stephenGoogleUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { signInConfig } from "./sign-in-config.ts";
 import {
   auditedDuring,
   outcome,
-  routed,
   signedInApi,
   signedInWithRole,
   unique,
@@ -52,41 +47,6 @@ const driveHeld = async (drive: string): Promise<void> => {
   });
 };
 
-/** A Google account `admin` connects for the company, which reads files. */
-const sharedGoogle = async (
-  admin: Awaited<ReturnType<typeof signedInApi>>
-): Promise<string> => {
-  const subject = `shared-${unique()}`;
-  const { url } = await admin.api.connections.start({
-    provider: "google",
-    scope: "shared",
-  });
-  const authorization = new URL(url);
-  const query = new URLSearchParams({
-    code: consentCode(
-      authorization,
-      signInConfig.google.hostedDomain,
-      subject,
-      askedAnd(
-        authorization,
-        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
-      )
-    ),
-    state: authorization.searchParams.get("state") ?? "",
-  });
-  await routed(`/api/connections/callback?${query.toString()}`, {
-    headers: { cookie: admin.session },
-  });
-  const listed = await admin.api.connections.list();
-  const connection = listed.find(
-    ({ accountName }) => accountName === `${subject}@acme.test`
-  );
-  if (connection === undefined) {
-    throw new Error("Expected the shared Google connection");
-  }
-  return connection.id;
-};
-
 /** A connection in connect's registry: a shared Composio one, or `owner`'s own. */
 const composioConnection = async (
   owner: string | null = null
@@ -105,7 +65,7 @@ const composioConnection = async (
 describe("picking a shared connection's places to sync", setUpTime, () => {
   it("shows an admin every place, over as many reads as the listing takes, and keeps what they pick", async () => {
     const admin = await signedInApi(idp, "admin");
-    const connectionId = await sharedGoogle(admin);
+    const connectionId = await connectSharedGoogle(admin);
     // More shared drives than one read of connect lists (Google answering
     // one a page): the page must see them all before it saves.
     const prefix = `drive-${unique()}`;
@@ -147,7 +107,7 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
 
   it("ticks every box from the one set of picks a save starts from, when the picks change while the listing is read", async () => {
     const admin = await signedInApi(idp, "admin");
-    const connectionId = await sharedGoogle(admin);
+    const connectionId = await connectSharedGoogle(admin);
     // More shared drives than one read of connect lists: the listing takes
     // several reads, and the last drive comes in a later one.
     const prefix = `drive-${unique()}`;
@@ -286,7 +246,7 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
 
   it("picks a place only once the admin confirmed who will read everything in it now, and records each refusal with that audience", async () => {
     const admin = await signedInApi(idp, "admin");
-    const connectionId = await sharedGoogle(admin);
+    const connectionId = await connectSharedGoogle(admin);
     const [sales, finance] = await Promise.all([newTeam(), newTeam()]);
     const prefix = `drive-${unique()}`;
     const zero = `${prefix}-0`;
@@ -378,7 +338,7 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
       signedInApi(idp, "admin"),
       signedInApi(idp, "admin"),
     ]);
-    const connectionId = await sharedGoogle(first);
+    const connectionId = await connectSharedGoogle(first);
     const prefix = `drive-${unique()}`;
     const zero = `${prefix}-0`;
     const one = `${prefix}-1`;

@@ -269,6 +269,14 @@ export class SourceError extends Error {
    * switched on is (`serviceOff`), and only the words differ.
    */
   readonly orgBlocked: boolean;
+  /**
+   * The vendor refused the connection's access, as a declared poll's
+   * Forbidden says (declared-events.ts): its own mark, never read from a
+   * status, which a rate limit or a pause may share. Such a refusal marks
+   * the connection for connecting again where its grant lacks the poll's
+   * rights (events.ts `markIfRefusedForRights`).
+   */
+  readonly accessDenied: boolean;
 
   constructor(
     message: string,
@@ -282,6 +290,7 @@ export class SourceError extends Error {
       serviceOff?: boolean;
       failsSource?: boolean;
       orgBlocked?: boolean;
+      accessDenied?: boolean;
     } = {}
   ) {
     super(message);
@@ -295,6 +304,7 @@ export class SourceError extends Error {
     this.serviceOff = options.serviceOff ?? false;
     this.failsSource = options.failsSource ?? false;
     this.orgBlocked = options.orgBlocked ?? false;
+    this.accessDenied = options.accessDenied ?? false;
   }
 
   /**

@@ -32,6 +32,7 @@ import type { ReactNode } from "react";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
+import { onItsWay } from "../newer-build.ts";
 import { useCore } from "../use-core.ts";
 import { useBrainData } from "./brain-data.ts";
 import { forgetEffect } from "./forget-effect.ts";
@@ -245,6 +246,11 @@ export const useForget = (
       clearTimeout(timer);
     };
   }, [going, core, router]);
+
+  // Counting down to a removal: no navigation loads the page anew
+  // meanwhile (newer-build.ts), which would skip the removal below.
+  const counting = going !== null && going.failure === undefined;
+  useEffect(() => (counting ? onItsWay() : undefined), [counting]);
 
   // The page goes while a removal is on its way: it happens now.
   useEffect(

@@ -71,7 +71,7 @@ msgstr "{0} · liderado por {1}"
 msgid "{0} actions"
 msgstr "{0} acciones"
 
-#. placeholder {0}: suiteNames[notConnected.suite]
+#. placeholder {0}: suiteNames[suite]
 #: src/onboarding/company-step.tsx
 msgid "{0} didn't connect"
 msgstr "{0} no se ha conectado"
@@ -156,8 +156,8 @@ msgid "{allLeads, plural, one {# lead} other {# leads}}"
 msgstr "{allLeads, plural, one {# responsable} other {# responsables}}"
 
 #: src/onboarding/leads-step.tsx
-msgid "{allTaking} of {all} taking part"
-msgstr "{allTaking} de {all} participan"
+msgid "{allTaking, plural, one {# of {all} taking part} other {# of {all} taking part}}"
+msgstr "{allTaking, plural, one {# de {all} participa} other {# de {all} participan}}"
 
 #: src/settings/stephen-card.tsx
 msgid "{answered} of {questions} questions"
@@ -529,6 +529,10 @@ msgstr "{count, plural, one {Descartó # evento de una conexión desconectada an
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {De tu última ejecución de {workflow}, versión {version}, que salió bien el {ended}.} other {De tus últimas # ejecuciones de {workflow}, versión {version}, que salieron todas bien, la última el {ended}.}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
+msgstr "{count, plural, one {Dejó de entregar # evento a las ejecuciones en espera un día después de que llegara} other {Dejó de entregar # eventos a las ejecuciones en espera un día después de que llegaran}}"
+
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Aún no se puede publicar: # problema} other {Aún no se puede publicar: # problemas}}"
@@ -724,6 +728,10 @@ msgstr "{gaps, plural, one {# laguna} other {# lagunas}}"
 #: src/brain/brain-atlas.ts
 msgid "{goals, plural, one {# goal} other {# goals}}"
 msgstr "{goals, plural, one {# objetivo} other {# objetivos}}"
+
+#: src/onboarding/team-step.tsx
+msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
+msgstr "{going, plural, one {Todas las personas que participan en # equipo reciben su enlace {when}.} other {Todas las personas que participan en # equipos reciben su enlace {when}.}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {The lead of # team gets their link {when}. Everyone else right after their lead has talked to me.} other {The leads of # teams get their link {when}. Everyone else right after their lead has talked to me.}}"
@@ -3216,6 +3224,10 @@ msgstr "Responde las preguntas del equipo con lo que sabe la empresa."
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Cualquier app con su propio servidor MCP. Grasp guarda el acceso en tu implantación, y cada persona la conecta desde su página."
+
+#: src/workflows/binding-approvals.tsx
+msgid "Any event its connection reports of the types its contract admits"
+msgstr "Cualquier evento que informe su conexión, de los tipos que admite su contrato"
 
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
@@ -6288,8 +6300,16 @@ msgid "Didn’t arrive"
 msgstr "No llegó"
 
 #: src/activity/audit-words.ts
+msgid "Didn't hand a connection's event to the run waiting for it"
+msgstr "No entregó un evento de una conexión a la ejecución que lo esperaba"
+
+#: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "No entregó un evento de webhook a la ejecución que lo esperaba"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep a connection's event: it keeps as many as it may"
+msgstr "No guardó un evento de una conexión: ya guarda todos los que puede"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -7402,6 +7422,10 @@ msgstr "Todas las personas con quienes se comparte pueden abrirla en cuanto se p
 #: src/onboarding/team-step.tsx
 msgid "Everyone on your team"
 msgstr "Todo tu equipo"
+
+#: src/onboarding/team-step.tsx
+msgid "Everyone taking part gets their link {when}."
+msgstr "Todas las personas que participan reciben su enlace {when}."
 
 #: src/settings/interview-teams.tsx
 msgid "Everyone talked"
@@ -10437,6 +10461,10 @@ msgstr "¿Dejar que {workflow} se inicie cuando llegue un correo?"
 #: src/activity/pending.tsx
 msgid "Let {workflow} start when its webhook is called?"
 msgstr "¿Dejar que {workflow} se inicie cuando se llame a su webhook?"
+
+#: src/activity/audit-words.ts
+msgid "Let a connection's events no run waited for expire"
+msgstr "Dejó caducar eventos de una conexión que ninguna ejecución esperaba"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
@@ -18102,13 +18130,13 @@ msgstr "Eso es todo. Te cuento rápido lo que pasa ahora."
 msgid "That’s it. No wrong answers."
 msgstr "Eso es todo. Sin respuestas incorrectas."
 
-#: src/onboarding/people-add.tsx
-msgid "That’s more people than I can take: up to 2,000 in up to 120 teams."
-msgstr "Son más personas de las que puedo admitir: hasta 2.000 en hasta 120 equipos."
-
 #: src/onboarding/leads-step.tsx
-msgid "That’s more people than I can take: up to 2,000."
-msgstr "Son más personas de las que puedo admitir: hasta 2.000."
+msgid "That’s more people than I can take: up to {most}."
+msgstr "Son más personas de las que puedo admitir: hasta {most}."
+
+#: src/onboarding/people-add.tsx
+msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
+msgstr "Son más personas de las que puedo admitir: hasta {peopleMost} en hasta {teamsMost} equipos."
 
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
@@ -18892,6 +18920,10 @@ msgstr "El servicio no responde, así que no se ha conectado nada. Vuelve a inte
 #: src/error-words.ts
 msgid "The service said: {said}"
 msgstr "El servicio dijo: {said}"
+
+#: src/onboarding/company-step.tsx
+msgid "The sign-in didn’t connect"
+msgstr "El inicio de sesión no se conectó"
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
@@ -20001,6 +20033,14 @@ msgstr "Esta solicitud cambió desde que la abriste. Vuelve a cargar la página 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
 msgstr "Esta solicitud ya no existe. Vuelve a cargar la página."
+
+#: src/error-words.ts
+msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
+msgstr "Esta ejecución no puede esperar eventos de una conexión personal hasta que su propietario apruebe que este flujo de trabajo la use. Pide al propietario de la conexión que lo apruebe."
+
+#: src/error-words.ts
+msgid "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
+msgstr "Esta ejecución no puede esperar ese evento: Grasp ya escucha tantos eventos como puede. Pide a un administrador que quite los disparadores o aprobaciones que nadie usa y vuelve a ejecutarla."
 
 #: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."

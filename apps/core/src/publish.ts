@@ -1,4 +1,4 @@
-import { draftErrors } from "@grasp-os/shared/drafts";
+import { draftCheckMaxProblems, draftErrors } from "@grasp-os/shared/drafts";
 import type {
   DraftCheck,
   DraftCheckpoint,
@@ -18,7 +18,11 @@ import { appDrafted } from "./app-drafted.ts";
 import { appSteps } from "./app-publish.ts";
 import { appKind, requireUnrevoked } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
-import { connectorDrafted, connectorKind } from "./client-connectors.ts";
+import {
+  checkConnectorDraft,
+  connectorDrafted,
+  connectorKind,
+} from "./client-connectors.ts";
 import type { DraftFiles, DraftState } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
@@ -235,12 +239,10 @@ export const subjectOf = (subject: unknown): Subject =>
 /** A version number as a caller sends it. */
 const versionSchema = z.int().min(1);
 
-/** Most problems a draft's check lists. */
-const maxProblems = 50;
-
 /**
  * The draft of the subject `input` names, checked for `by`, who builds it,
- * as publishing checks it (its kind's `check`), at the revision read.
+ * as publishing checks it (its kind's `check`), at the revision read; a
+ * client connector's as its code is checked (`checkConnectorDraft`).
  */
 export const check = async (
   env: Env,
@@ -248,6 +250,9 @@ export const check = async (
   by: Identity,
   input: unknown
 ): Promise<DraftCheck> => {
+  if (kind.kind === "connector") {
+    return await checkConnectorDraft(env, by, input);
+  }
   const steps = kinds[published(kind.kind)];
   const drafted = await objectDrafted(env, by, kind.kind, input);
   const read = await filesOfObject(drafted);
@@ -258,7 +263,7 @@ export const check = async (
   return {
     revision: read.revision,
     passed: checked.passed,
-    problems: checked.problems.slice(0, maxProblems),
+    problems: checked.problems.slice(0, draftCheckMaxProblems),
   };
 };
 

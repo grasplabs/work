@@ -11,8 +11,11 @@
  * account's read, and `receipts`, whose read reaches others. And three of
  * the Brain's items for test/brain-sources.test.ts: `brain-notes`, the
  * account's notes, a page of the app's at a time, each note's text read
- * by its ID (`GET /texts/{item}`); `brain-sites`, at the
- * sites an admin picked; and `brain-receipts`, whose read reaches others;
+ * by its ID (`GET /texts/{item}`); `brain-sites`, the items of the
+ * sites an admin picked, each item's text read by its ID too;
+ * `brain-folders`, the items of folders the account lists, as a release
+ * that made a sync of picked places one of listed places would declare
+ * it; and `brain-receipts`, whose read reaches others;
  * beside them `notes-pages`, the same notes read the same way, but none
  * of the Brain's items.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
@@ -89,6 +92,18 @@ const NotePage = v.object({
 
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
+
+/** An item of the app's as the Brain's syncs read it. */
+const brainRecord = (id: string, title: string, version = "v1") => ({
+  id,
+  kind: "file" as const,
+  version,
+  changedAt: "2026-12-01T09:00:00Z",
+  title,
+  readers: null,
+  changedBy: null,
+  partOf: null,
+});
 
 export default defineConnector({
   name: "sample-places",
@@ -283,16 +298,9 @@ export default defineConnector({
           returns: NotePage,
         });
         return {
-          records: notes.map(({ id, version, title }) => ({
-            id,
-            kind: "file" as const,
-            version,
-            changedAt: "2026-12-01T09:00:00Z",
-            title,
-            readers: null,
-            changedBy: null,
-            partOf: null,
-          })),
+          records: notes.map(({ id, version, title }) =>
+            brainRecord(id, title, version)
+          ),
           checkpoint: next ?? "end",
           hasMore: next !== null,
         };
@@ -317,7 +325,60 @@ export default defineConnector({
       place: v.string().segment(),
       choices: siteChoices,
       record: brainItem,
+      read: async ({ args: { place } }, api) => {
+        const { items } = await api.get("/sites/{site}/items", {
+          path: { site: place },
+          returns: Items,
+        });
+        return {
+          records: items.map(({ id, title }) => brainRecord(id, title)),
+          checkpoint: "end",
+          hasMore: false,
+        };
+      },
+      content: {
+        routes: ["GET /sites/{site}/texts/{item}"],
+        read: async ({ ids, args: { place } }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await api.get("/sites/{site}/texts/{item}", {
+                path: { site: place, item: id },
+                returns: NoteText,
+              });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
+      },
+    }),
+    "brain-folders": sync({
+      description: "The items of each of the account's folders, as the Brain's",
+      action: "folders.items.list",
+      place: v.string().segment(),
+      places: {
+        routes: ["GET /folders"],
+        list: async ({ cursor }, api) => {
+          const { folders, next } = await api.get("/folders", {
+            query: { from: cursor ?? undefined },
+            returns: Folders,
+          });
+          return { places: folders, cursor: next };
+        },
+      },
+      record: brainItem,
       read: nothing,
+      content: {
+        routes: ["GET /folders/{folder}/texts/{item}"],
+        read: async ({ ids, args: { place } }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await api.get("/folders/{folder}/texts/{item}", {
+                path: { folder: place, item: id },
+                returns: NoteText,
+              });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
+      },
     }),
     "brain-receipts": sync({
       description: "Who read the account's messages, as the Brain's items",

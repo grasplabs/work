@@ -3287,10 +3287,11 @@ const completeSyncErasures = async (
 //
 // - A person's own content in the company's store: core names connect
 //   only shared connections with an audience (`brainConnections`; an
-//   audience is refused on a personal connection), so connect starts no
-//   source of a person's own for the Brain, whose pages would name that
-//   person as their owner; a page that names an owner is rejected unread
-//   all the same. A person's own belongs in their own store, which this
+//   audience is refused on a personal connection), and only the syncs
+//   it takes (`brainSyncsTaken`), none a person's own, so connect starts
+//   no source of a person's own for the Brain, whose pages would name
+//   that person as their owner; a page that names an owner is rejected
+//   unread all the same. A person's own belongs in their own store, which this
 //   doesn't write.
 // - A reader wider than the source allows: a place picked on a shared
 //   connection is read by its group alone, whatever its items' readers
@@ -3752,6 +3753,15 @@ const applyTaken = async (
 };
 
 /**
+ * The declared syncs of Brain items core takes (`syncBrainSources`), each
+ * by its type (`<connector>/<sync>`): exactly those whose native sync was
+ * cut over to them, so connect reads no sync for the Brain that a native
+ * sync still reads, nor a person's own. Goes when the last native sync is
+ * removed, and core takes every declared sync of Brain items.
+ */
+const brainSyncsTaken = ["microsoft-365/libraries"];
+
+/**
  * Takes what connect read of the declared syncs of Brain items on the
  * connections the Brain reads (`brainConnections`), applies each page
  * (`applyBrainPage`), and settles what it took: a page applied, or one
@@ -3770,7 +3780,7 @@ const applyBrainPages = async (
 ): Promise<void> => {
   const connections = await brainConnections(db, budget);
   spend(budget, 1);
-  await env.CONNECT.syncBrainSources(connections);
+  await env.CONNECT.syncBrainSources({ connections, syncs: brainSyncsTaken });
   const named = new Set(connections);
   for (;;) {
     spend(budget, 1);
@@ -3807,7 +3817,13 @@ const applyBrainPages = async (
     }
     if (done.length + failed.length + unreadable.length > 0) {
       // oxlint-disable-next-line no-await-in-loop -- a take after each ack
-      await env.CONNECT.ackBrainPages({ done, failed, rejected: unreadable });
+      await env.CONNECT.ackBrainPages({
+        done,
+        failed,
+        triggered: [],
+        expired: [],
+        rejected: unreadable,
+      });
     }
     if (stopped !== undefined) {
       throw stopped;

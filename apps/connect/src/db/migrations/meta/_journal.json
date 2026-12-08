@@ -411,8 +411,15 @@
     {
       "idx": 58,
       "version": "6",
-      "when": 1796677685188,
-      "tag": "0058_event_sources_consumer",
+      "when": 1796680134182,
+      "tag": "0058_connector_events_triggered",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1796687789191,
+      "tag": "0059_event_sources_consumer",
       "breakpoints": true
     }
   ]

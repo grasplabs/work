@@ -12,6 +12,8 @@ import {
 import type { ConnectorToolsAnswer } from "@grasp-os/compiler/connector-check";
 import {
   connectorCodeMaxLength,
+  specSchemeSchema,
+  specUrlSchema,
   toolReachSchema,
 } from "@grasp-os/shared/connect";
 import type { ToolReach } from "@grasp-os/shared/connect";
@@ -264,12 +266,9 @@ export interface SpecOptions {
 }
 
 const specOptionsSchema = z.strictObject({
-  scheme: z.string().min(1).max(256).optional(),
+  scheme: specSchemeSchema.optional(),
   reach: toolReachSchema.optional(),
 });
-
-/** Where a spec was read from: an absolute HTTPS URL, which a relative server in it is read against. */
-const specUrlSchema = z.url({ protocol: /^https$/u });
 
 /**
  * A connector's tools from its vendor's OpenAPI spec (`spec`, its text's

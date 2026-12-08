@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
+import { onItsWay } from "../newer-build.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
@@ -433,15 +434,12 @@ export const useAsk = (
       });
     }
   };
-  /**
-   * Asks `question`: true once core took it, false when it was not sent.
-   * From the box (`fromBox`), a question that fails goes back into it.
-   */
-  const ask = async (
+  /** `ask`, from the moment the box lets go of the question. */
+  const askOnItsWay = async (
     question: string,
-    carried: readonly BoxFile[] = [],
-    mentioned: readonly BoxMention[] = [],
-    fromBox = false
+    carried: readonly BoxFile[],
+    mentioned: readonly BoxMention[],
+    fromBox: boolean
   ): Promise<boolean> => {
     if (sending.current || otherOnItsWay) {
       return false;
@@ -598,6 +596,27 @@ export const useAsk = (
       setPending(askedIn, { ...asked, state: "sent" });
     }
     return true;
+  };
+  /**
+   * Asks `question`: true once core took it, false when it was not sent.
+   * From the box (`fromBox`), a question that fails goes back into it.
+   * Until then the question, its files and why it failed are in this page
+   * alone: no navigation loads the page anew meanwhile (newer-build.ts),
+   * that of its chat's page opening as it failed included, which goes
+   * client-side as it starts, so that page takes the question back.
+   */
+  const ask = async (
+    question: string,
+    carried: readonly BoxFile[] = [],
+    mentioned: readonly BoxMention[] = [],
+    fromBox = false
+  ): Promise<boolean> => {
+    // Let go of however it ends, a throw included (React Compiler takes
+    // no `try` with a `finally` alone).
+    const arrived = onItsWay();
+    return await askOnItsWay(question, carried, mentioned, fromBox).finally(
+      arrived
+    );
   };
   // A stop drops what was queued behind the answer (core's `cancel` says
   // which): it comes back into the box, the oldest first and before what

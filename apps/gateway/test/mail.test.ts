@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { MailControl } from "../src/mail-control.ts";
 import { quotaOf } from "../src/mail-quota.ts";
 import { Mail } from "../src/mail.ts";
+import { rateLimiter } from "./rate-limiter.ts";
 
 // The gateway's mail (src/mail.ts), with Cloudflare's Email Sending stood
 // in for: no `send_email` delivers locally. The last test reaches it as a
@@ -69,27 +70,6 @@ const emailSending = (refusal?: string) => {
     },
   };
   return { given, binding };
-};
-
-/**
- * Cloudflare's rate limiter as the gateway's `MAIL_LIMIT`: `limit` calls
- * a key passes per window, and `nextWindow` starts the next one.
- */
-const rateLimiter = (limit: number) => {
-  const counts = new Map<string, number>();
-  return {
-    limit: async ({ key }: { key: string }) => {
-      const count = counts.get(key) ?? 0;
-      if (count >= limit) {
-        return await Promise.resolve({ success: false });
-      }
-      counts.set(key, count + 1);
-      return await Promise.resolve({ success: true });
-    },
-    nextWindow: () => {
-      counts.clear();
-    },
-  };
 };
 
 /** The entrypoint as a core's binding with `props` reaches it. */

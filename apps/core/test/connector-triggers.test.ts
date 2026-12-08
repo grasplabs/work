@@ -35,10 +35,7 @@ import {
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
-import {
-  deliverConnectorEvent,
-  listenersOf,
-} from "../src/workflows/connector-events.ts";
+import { listenersOf } from "../src/workflows/connector-events.ts";
 import {
   holdsKeptMs,
   maxHeldMs,
@@ -53,6 +50,12 @@ import {
 } from "../src/workflows/resource-runs.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { allEvents } from "./audit-events.ts";
+import {
+  delivered,
+  deliveredAgain,
+  outboxed,
+  ownOutbox,
+} from "./connector-outbox.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -356,6 +359,8 @@ const inConnectOutbox = async (
     .run();
 };
 
+ownOutbox();
+
 describe("connector triggers", { timeout: 120_000 }, () => {
   it("start one run per event with the mapped input, however often it is delivered, and never again once cancelled", async () => {
     const admin = await person("admin");
@@ -364,8 +369,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const trigger = await connectorTrigger(admin, workflow.id, shared);
     const event = mailEvent(shared);
 
-    const first = await deliverConnectorEvent(env, event);
-    const again = await deliverConnectorEvent(env, event);
+    const first = await delivered(event);
+    const again = await delivered(event);
     const [started] = await runsOf(trigger.id);
     const run = await vi.waitFor(
       async () => {
@@ -383,10 +388,10 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     // A second event without a folder: the default fills it. Its run is
     // cancelled, then the event delivered again.
     const second = mailEvent(shared, { payload: { subject: "Order 12" } });
-    await deliverConnectorEvent(env, second);
+    await delivered(second);
     const [, secondRun] = await runsOf(trigger.id);
     await terminateResourceRun(env, admin, workflow.id, secondRun?.id);
-    await deliverConnectorEvent(env, second);
+    await delivered(second);
     const runs = await runsOf(trigger.id);
     const cancelled = await resourceRunFor(
       env,
@@ -405,8 +410,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       inputs: runs.map(({ input }): unknown => JSON.parse(input ?? "null")),
       cancelled: cancelled.status,
     }).toStrictEqual({
-      first: { runs: 1 },
-      again: { runs: 1 },
+      first: "done",
+      again: "done",
       output: { subject: "Invoice INV-7", folder: "archive" },
       keys: [true, true],
       inputs: [
@@ -431,15 +436,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
     const whole = await connectorTrigger(admin, workflow.id, shared);
 
-    await deliverConnectorEvent(env, mailEvent(shared));
-    await deliverConnectorEvent(
-      env,
-      mailEvent(shared, { type: "m365.file.created" })
-    );
-    await deliverConnectorEvent(
-      env,
-      mailEvent(shared, { resource: "mailbox-ann" })
-    );
+    await delivered(mailEvent(shared));
+    await delivered(mailEvent(shared, { type: "m365.file.created" }));
+    await delivered(mailEvent(shared, { resource: "mailbox-ann" }));
     const counts = await Promise.all(
       [ofOther, mailbox, deaf, whole].map(async ({ id }) => {
         const runs = await runsOf(id);
@@ -833,6 +832,33 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
+  it("refuse a part of a connection its event never comes from", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    // A trigger on new files in `part` of the connection.
+    const onFilesIn = async (part: string) =>
+      await outcome(
+        createTriggerResource(env, admin, {
+          kind: "connector",
+          workflowId: workflow.id,
+          config: {
+            connection: { connectionId: shared, resource: part },
+            event: "m365.file.created",
+            input: mapping,
+          },
+        })
+      );
+
+    expect({
+      aMailbox: await onFilesIn("mailbox-ben"),
+      aDrive: await onFilesIn("b!drive-ben"),
+    }).toStrictEqual({
+      aMailbox: "workflow.resource_invalid",
+      aDrive: "ok",
+    });
+  });
+
   it("say a trigger no longer hears once its connection reports its event otherwise, never when connect can't say", async () => {
     const admin = await person("admin");
     const workflow = await filing(admin);
@@ -907,8 +933,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       );
     const expression = "${ $secrets }";
 
-    await deliverConnectorEvent(
-      env,
+    await delivered(
       mailEvent(shared, {
         payload: { subject: expression, folder: "{{ env.KEY }}" },
       })
@@ -950,7 +975,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await revokePermission(env, admin, deafened.hear);
     await revokePermission(env, admin, unstartable.start);
 
-    const delivered = await deliverConnectorEvent(env, mailEvent(shared));
+    const settled = await delivered(mailEvent(shared));
     const deafenedRuns = await runsOf(deafened.id);
     const unstartableRuns = await runsOf(unstartable.id);
     const logged = await allEvents();
@@ -961,14 +986,14 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     );
 
     expect({
-      delivered,
+      settled,
       runs: [deafenedRuns.length, unstartableRuns.length],
       refusals: refusals.map(({ target, detail }) => ({
         trigger: target?.id,
         detail,
       })),
     }).toStrictEqual({
-      delivered: { runs: 0 },
+      settled: "done",
       runs: [0, 0],
       refusals: [
         {
@@ -987,16 +1012,16 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const workflow = await filing(admin);
     const shared = await connection();
     const trigger = await connectorTrigger(admin, workflow.id, shared);
-    await deliverConnectorEvent(env, mailEvent(shared));
+    await delivered(mailEvent(shared));
     await fillHour(trigger.id);
     const logged = vi.spyOn(console, "warn").mockReturnValue();
 
-    const over = await outcome(deliverConnectorEvent(env, mailEvent(shared)));
+    const over = await delivered(mailEvent(shared));
     logged.mockRestore();
     const runs = await runsOf(trigger.id);
 
-    expect({ over: over === "ok", runs: runs.length }).toStrictEqual({
-      over: false,
+    expect({ over, runs: runs.length }).toStrictEqual({
+      over: "failed",
       runs: 1,
     });
   });
@@ -1010,7 +1035,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     env.TEST_QUOTA_LIMITS = { workflowNestingLevels: 3 };
     try {
       // Mail from outside: a root.
-      await deliverConnectorEvent(env, mailEvent(shared));
+      await delivered(mailEvent(shared));
       // Each new run mails the mailbox again; its copy arrives stamped.
       let mailed = 0;
       for (let hop = 0; hop < 5; hop += 1) {
@@ -1024,8 +1049,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         // oxlint-disable-next-line no-await-in-loop -- one hop after another
         const stamp = await mailFrom(last.id, shared, mailbox);
         // oxlint-disable-next-line no-await-in-loop -- one hop after another
-        await deliverConnectorEvent(
-          env,
+        await delivered(
           mailEvent(shared, {
             stamp,
             payload: {
@@ -1075,7 +1099,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const microsoft = await connection();
     const mailbox = await accountOf(microsoft);
     const trigger = await connectorTrigger(admin, workflow.id, microsoft);
-    await deliverConnectorEvent(env, mailEvent(microsoft));
+    await delivered(mailEvent(microsoft));
     const [run] = await runsOf(trigger.id);
     if (run === undefined) {
       throw new Error("Expected a run");
@@ -1125,18 +1149,13 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const shared = await connection();
 
     expect({
-      unshaped: await outcome(
-        deliverConnectorEvent(env, { id: "e", type: "x" })
-      ),
-      tooLarge: await outcome(
-        deliverConnectorEvent(
-          env,
-          mailEvent(shared, { payload: { body: "x".repeat(64 * 1024) } })
-        )
+      unshaped: await delivered({ id: "e", type: "x" }, { connection: shared }),
+      tooLarge: await delivered(
+        mailEvent(shared, { payload: { body: "x".repeat(64 * 1024) } })
       ),
     }).toStrictEqual({
-      unshaped: "workflow.invalid",
-      tooLarge: "workflow.invalid",
+      unshaped: "rejected",
+      tooLarge: "rejected",
     });
   });
 
@@ -1145,19 +1164,19 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const workflow = await filing(admin);
     const shared = await connection();
     const trigger = await connectorTrigger(admin, workflow.id, shared);
-    await deliverConnectorEvent(env, mailEvent(shared));
+    await delivered(mailEvent(shared));
     await fillHour(trigger.id);
     const held = mailEvent(shared);
     const logged = vi.spyOn(console, "warn").mockReturnValue();
 
-    const firstTry = await outcome(deliverConnectorEvent(env, held));
+    const firstTry = await delivered(held);
     // A day and more on.
     await env.DB.prepare(
       "UPDATE connector_trigger_holds SET held_since = ? WHERE trigger_id = ?"
     )
       .bind(Date.now() - maxHeldMs - 1000, trigger.id)
       .run();
-    const dayOn = await outcome(deliverConnectorEvent(env, held));
+    const dayOn = await deliveredAgain();
     logged.mockRestore();
     const runsAfter = await runsOf(trigger.id);
     const events = await allEvents();
@@ -1167,13 +1186,13 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     );
 
     expect({
-      firstTry: firstTry === "ok",
+      firstTry,
       dayOn,
       runs: runsAfter.length,
       dropped: dropped.map(({ detail }) => detail.reason),
     }).toStrictEqual({
-      firstTry: false,
-      dayOn: "ok",
+      firstTry: "failed",
+      dayOn: ["done"],
       runs: 1,
       dropped: ["hourly_limit"],
     });
@@ -1228,20 +1247,18 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       const other = await connectorTrigger(admin, workflow.id, shared);
       const triggers = { subject, other };
       // One run each, then the hours asked for filled.
-      await deliverConnectorEvent(env, mailEvent(shared));
+      await delivered(mailEvent(shared));
       for (const name of atLimit) {
         // oxlint-disable-next-line no-await-in-loop -- one trigger at a time
         await fillHour(triggers[name].id);
       }
       const warned = vi.spyOn(console, "warn").mockReturnValue();
-      const event = mailEvent(shared);
-      const deliver = async () =>
-        await outcome(deliverConnectorEvent(env, event));
+      await outboxed([mailEvent(shared)]);
       if (before === "revoked") {
         await revokePermission(env, admin, subject.start);
       }
       // The first delivery: the subject held back, refused, or started.
-      await deliver();
+      await deliveredAgain();
       if (before === "aged" || before === "aged and freed") {
         await env.DB.prepare(
           "UPDATE connector_trigger_holds SET held_since = ? WHERE trigger_id = ?"
@@ -1261,8 +1278,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         await revokePermission(env, admin, subject.start);
       }
       // Delivered again, twice: the other trigger still fails it.
-      await deliver();
-      await deliver();
+      await deliveredAgain();
+      await deliveredAgain();
       warned.mockRestore();
       vi.useRealTimers();
       const all = await allEvents();

@@ -90,7 +90,7 @@ describe("in a group chat", setUpTime, () => {
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
     const actsWith = codeStep(
-      `export default async (self, env) => ["connectionsList", "appsList", "buildFiles", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }).join(",");`
+      `export default async (self, env) => ["connectionsList", "appsList", "buildFiles", "connectorBuildList", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }).join(",");`
     );
     const ann = await member(
       idp,
@@ -109,7 +109,7 @@ describe("in a group chat", setUpTime, () => {
       JSON.stringify(ann.provider.requests[index]?.body ?? null);
     // Neither has Knowledge, which no chat reads since the Brain replaced
     // it: in private the agent's APIs, the Brain's with no grant, but
-    // building's, as she doesn't build; in the group none of them.
+    // building's (Apps, workflows and connectors), as she doesn't build; in the group none of them.
     expect(told(1)).toContain(
       sent("connectionsList,appsList,workflowsIndependent,brainRecall")
     );

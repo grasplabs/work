@@ -31,17 +31,12 @@ import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
 import { and, eq, not, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { brainMayRead } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
 import { contentServer } from "./connectors.ts";
-import {
-  connectorEvents,
-  connections,
-  eventSources,
-  syncPicks,
-} from "./db/schema.ts";
+import { connectorEvents, connections, eventSources } from "./db/schema.ts";
 import {
   declaredSyncOf,
   pollDeclaredSync,
@@ -1018,12 +1013,11 @@ export const pageOfEvent = (eventId: string): string =>
 //   as not held (`notHeld`), never sent: a page core hasn't taken yet, or
 //   an item deleted since, is a race, not a fault.
 // - Content of a place the Brain may no longer read, or never could: the
-//   statement that finds the source checks, as the read's guard, that an
-//   admin still has a picked place picked on a shared connection, and
-//   that a sync of no places is read on a personal connection alone,
-//   never a shared connection's own account (`brainMayRead`, as events.ts
-//   `brainPlacesOf` starts sources): an unpick refuses the read at once,
-//   before the next sync stops the source.
+//   statement that finds the source checks, as the read's guard, the one
+//   rule of where the Brain reads (brain-places.ts `brainMayRead`, as
+//   every other step of its sources does), so an unpick, or a release
+//   that makes the sync one the Brain no longer reads there, refuses the
+//   read at once, before the next sync stops the source.
 // - Content of a page the Brain doesn't hold: the outbox's pages are read
 //   for the source found alone, which is the Brain's, so never another
 //   source's page, a workflow's or one at another place. The index serves
@@ -1117,28 +1111,6 @@ const checkedContents = (
 };
 
 /**
- * That the Brain may read `sync` at `place` of a connection now, as SQL
- * over `connections` (events.ts `brainPlacesOf`): a place of a sync of
- * picked places on a shared connection while an admin has it picked, so
- * an unpick refuses the read before the next sync stops its source; a
- * sync of no places, whose read takes none, only on a personal
- * connection, never a shared connection's own account.
- */
-const brainMayRead = (sync: DeclaredEvent, place: string): SQL => {
-  const kind = sync.declared.places?.kind;
-  if (kind === "picked") {
-    return sql`${connections.scope} = 'shared' AND EXISTS (SELECT 1 FROM ${syncPicks}
-      WHERE ${syncPicks.connectionId} = ${connections.id}
-        AND ${syncPicks.feed} = ${sync.name}
-        AND ${syncPicks.place} = ${place})`;
-  }
-  if (kind === undefined && sync.action.resource === null) {
-    return sql`${connections.scope} = 'personal'`;
-  }
-  return sql`1`;
-};
-
-/**
  * The pages of the source `source` of `connectionId` whose events wait in
  * the outbox, by their outbox keys (`[source, "<page>.<part>"]`, `pageOfEvent`): of a
  * source of the Brain's, the page its lane holds for core, taken and not
@@ -1221,7 +1193,11 @@ export const readSyncContent = async (
       and(
         eq(connections.id, connectionId),
         not(ownerErased(connectionId)),
-        brainMayRead(sync, place)
+        brainMayRead({
+          connectionId: eventSources.connectionId,
+          type: eventSources.type,
+          resource: eventSources.resource,
+        })
       )
     )
     .get();

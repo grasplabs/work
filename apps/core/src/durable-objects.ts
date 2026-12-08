@@ -165,6 +165,27 @@ export const withOwnObject = <E extends object>(
 ): E => ownedBy(env, { id: ctx.id, object });
 
 /**
+ * The object named `name` of `namespace` (already in its jurisdiction)
+ * when `env` is that object's own work (`withOwnObject`): the object
+ * itself, in process. Otherwise nothing, for the caller to reach it
+ * through a stub as it does.
+ */
+export const ownObjectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
+  env: object,
+  namespace: DurableObjectNamespace<T>,
+  name: string
+): DurableObjectStub<T> | undefined => {
+  const own = ownOf(env);
+  if (own?.object === undefined || !isNamed(namespace, name, own.id)) {
+    return undefined;
+  }
+  // SAFETY: the object itself, whose methods its callers call and await
+  // as they would its stub's: every answer is plain data either way.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return own.object as DurableObjectStub<T>;
+};
+
+/**
  * The object of `namespace` named `name`, as `env` reaches it: within an
  * object's own work (`withOwnObject`) that object itself, in process,
  * otherwise a stub.
@@ -175,14 +196,7 @@ export const objectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
   name: string
 ): DurableObjectStub<T> => {
   const found = inJurisdiction(env, namespace);
-  const own = ownOf(env);
-  if (own?.object !== undefined && isNamed(found, name, own.id)) {
-    // SAFETY: the object itself, whose methods its callers call and await
-    // as they would its stub's: every answer is plain data either way.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    return own.object as DurableObjectStub<T>;
-  }
-  return found.getByName(name);
+  return ownObjectNamed(env, found, name) ?? found.getByName(name);
 };
 
 /** The object that hosts an App's server code (app.ts), named by the App's ID. */

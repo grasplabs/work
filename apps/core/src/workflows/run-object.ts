@@ -8,7 +8,7 @@ import { WorkflowRun } from "@grasp-os/workerflow/run";
 import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { objectEnv } from "../durable-objects.ts";
+import { objectEnv, withOwnObject } from "../durable-objects.ts";
 import { watcherHandlers } from "../socket-watchers.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
@@ -362,34 +362,44 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           await this.#finishCancel(mark);
           return null;
         }
-        return await runPinned(this.env, pin, event, step, {
-          modelCalls: modelCallsIn(this.ctx.storage.sql),
-          sentCalls: sentCallsIn(this.ctx.storage.sql),
-          keepFailedTask: (task) => {
-            keepFailedTaskIn(this.ctx.storage.sql, task);
-          },
-          aiCalls: this.#aiCalls,
-          leaseOf: (key, attempt) => this.#leaseOf(key, attempt),
-          ...(this.#activation === undefined
-            ? {}
-            : { over: this.#activation.signal }),
-          // Cancelled (its mark written), or taken over by a newer
-          // activation: read from the object's own storage, no await.
-          current: () =>
-            !cancelledIn(this.ctx.storage.sql) &&
-            this.generation() === generation,
-          // The run's time, which only an App's test moves (`advanceClock`).
-          now: () => this.runTime(),
-          // Only a run an App's test started is ever restarted
-          // (fixture-runs.ts).
-          ...(pin.type === "fixture"
-            ? {
-                restart: async () => {
-                  await this.restartActivation();
-                },
-              }
-            : {}),
-        });
+        // Its own work reaches the object in process, never through a
+        // stub of itself (durable-objects.ts `withOwnObject`): any call a
+        // run's code makes to its own object, a later one included, runs
+        // in process rather than failing as a call to itself would.
+        return await runPinned(
+          withOwnObject(this.env, this.ctx, this),
+          pin,
+          event,
+          step,
+          {
+            modelCalls: modelCallsIn(this.ctx.storage.sql),
+            sentCalls: sentCallsIn(this.ctx.storage.sql),
+            keepFailedTask: (task) => {
+              keepFailedTaskIn(this.ctx.storage.sql, task);
+            },
+            aiCalls: this.#aiCalls,
+            leaseOf: (key, attempt) => this.#leaseOf(key, attempt),
+            ...(this.#activation === undefined
+              ? {}
+              : { over: this.#activation.signal }),
+            // Cancelled (its mark written), or taken over by a newer
+            // activation: read from the object's own storage, no await.
+            current: () =>
+              !cancelledIn(this.ctx.storage.sql) &&
+              this.generation() === generation,
+            // The run's time, which only an App's test moves (`advanceClock`).
+            now: () => this.runTime(),
+            // Only a run an App's test started is ever restarted
+            // (fixture-runs.ts).
+            ...(pin.type === "fixture"
+              ? {
+                  restart: async () => {
+                    await this.restartActivation();
+                  },
+                }
+              : {}),
+          }
+        );
       },
     };
   }
