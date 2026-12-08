@@ -40,7 +40,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // on by default, whose `calendar.events` and
 // `calendar.calendarlist.readonly` are what Calendar takes for each of the
 // three reads (google-scopes.ts); and, as a company may have it, read own
-// and read company alone, the sync's read action's class.
+// alone, the sync's read action's class.
 
 const providers = fakeProviders();
 
@@ -287,7 +287,7 @@ const nativePage = async (connectionId: string, cursor: string | null) =>
 /**
  * What the declared sync on `connectionId` answers a poll in `mode` from
  * `checkpoint`, unchecked: through a fresh isolate and the egress, as
- * connect polls it, held to the calendar `place`.
+ * connect polls it, on the whole connection.
  */
 const poll = async (
   connectionId: string,
@@ -688,7 +688,12 @@ describe("the person's own calendar, declared as the native sync is", () => {
     // to be read again from there, never a listing started over and over.
     calendar.answer = () => tokenGone();
     const first = await refusalOf(connectionId, "listing", null);
-    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    // Pages a checkpoint without its owner would go on to, were it read.
+    publish({
+      "/": { items: [review], nextSyncToken: "sync-1" },
+      "/p": { items: [review], nextSyncToken: "sync-1" },
+      "sync-1/": { items: [review], nextSyncToken: "sync-2" },
+    });
     const listed = await declaredPage(connectionId, "listing", null);
     const expired = JSON.stringify({
       changes: { owner: owner(), sync: "sync-0" },
@@ -722,6 +727,22 @@ describe("the person's own calendar, declared as the native sync is", () => {
         "changes",
         JSON.stringify({ listing: { owner: owner(), page: "p2" } })
       ),
+      // Whose calendar it was read for, unsaid or empty: read for no one.
+      ownerlessChanges: await refusalOf(
+        connectionId,
+        "changes",
+        JSON.stringify({ changes: { sync: "sync-1" } })
+      ),
+      ownerlessListing: await refusalOf(
+        connectionId,
+        "listing",
+        JSON.stringify({ listing: { page: "p" } })
+      ),
+      emptyOwner: await refusalOf(
+        connectionId,
+        "changes",
+        JSON.stringify({ changes: { owner: "", sync: "sync-1" } })
+      ),
     }).toStrictEqual({
       first: { code: -32_603, data: { code: "gone" } },
       cased: { code: -32_603, data: { code: "restart" } },
@@ -731,6 +752,9 @@ describe("the person's own calendar, declared as the native sync is", () => {
       empty: { code: -32_603, data: { code: "restart" } },
       otherMode: { code: -32_603, data: undefined },
       listingInChanges: { code: -32_603, data: undefined },
+      ownerlessChanges: { code: -32_603, data: { code: "restart" } },
+      ownerlessListing: { code: -32_603, data: { code: "restart" } },
+      emptyOwner: { code: -32_603, data: { code: "restart" } },
     });
   });
 });
@@ -806,6 +830,21 @@ describe("what the declared calendar sync refuses", () => {
       events: sent.slice(before).filter(({ path }) => path.includes("/events")),
     }).toStrictEqual({
       changes: { code: -32_603, data: { code: "failed" } },
+      events: [],
+    });
+  });
+
+  it("fails a page whose primary calendar Google gives no ID, reading none of its events", async () => {
+    const { connectionId } = await connected();
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    calendar.owner = "";
+    const before = sent.length;
+    const page = await refusalOf(connectionId, "listing", null);
+    expect({
+      page,
+      events: sent.slice(before).filter(({ path }) => path.includes("/events")),
+    }).toStrictEqual({
+      page: { code: -32_603, data: { code: "failed" } },
       events: [],
     });
   });
