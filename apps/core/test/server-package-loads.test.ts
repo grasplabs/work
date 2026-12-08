@@ -728,6 +728,34 @@ export default { "jobs.echo": async (channel, args) => args };`
     });
   });
 
+  it("runs none of an App's code for a call given up on while its isolate waited for a slot to start in", async () => {
+    const holders = await holdingBoth("given-up");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const given = await packageOf("export const given = 1;\n");
+    // Its isolate counts the echoes it ran; a leaf answers that count.
+    const app = appOf(
+      "app-given-up",
+      [given.file],
+      readerOf([given]),
+      `let echoed = 0;
+export default {
+  "jobs.echo": async (channel, args) => { echoed += 1; return args; },
+  "jobs.leaf": async () => ({ n: echoed }),
+};`
+    );
+    const givenUp = called(app, "jobs.echo", { within: 1000 });
+    await vi.advanceTimersByTimeAsync(1500);
+    const { ok: answered } = await givenUp;
+    await holders.end();
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
+    const echoed = said(await called(app, "jobs.leaf"));
+
+    expect({ answered, echoed }).toStrictEqual({
+      answered: false,
+      echoed: { n: 0 },
+    });
+  });
+
   it("tells an inspection and a migration's run whose wait for a slot runs out that the App is busy, in the words a person reads", async () => {
     const holders = await holdingBoth("inspection");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

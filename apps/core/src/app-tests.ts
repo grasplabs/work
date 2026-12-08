@@ -312,10 +312,14 @@ const testsMain = (
 import { runAppSuite } from ${JSON.stringify(kitModuleName("@grasp-os/runtime/testing"))};
 import suite from ${JSON.stringify(appModuleName(path))};
 export class AppTests extends WorkerEntrypoint {
-  async started() {
-    return null;
-  }
-  async run(host) {
+  async run(host, started) {
+    // Started: core gives back the ticket its packages were loaded in,
+    // before the suite calls the App's own server code, which needs it.
+    try {
+      await started();
+    } catch {
+      // Its ticket ends by itself then.
+    }
     try {
       return { ok: true, value: JSON.parse(JSON.stringify(await runAppSuite(suite, host, { testTimeoutMs: ${testMs} }))) };
     } catch (error) {
@@ -375,9 +379,8 @@ export class AppTests extends WorkerEntrypoint {
 `;
 
 interface AppTestsEntrypoint extends Rpc.WorkerEntrypointBranded {
-  /** Answers once its isolate started: the Loader has read its modules. */
-  started: () => Promise<null>;
-  run: (host: FixtureHost) => Promise<unknown>;
+  /** Runs the suite, telling core first, by `started`, that its isolate started: the Loader has read its modules. */
+  run: (host: FixtureHost, started: () => void) => Promise<unknown>;
 }
 
 /** What the suite's isolate answers, as far as core reads it. */
@@ -2111,12 +2114,13 @@ const suiteFailures = async (
           })
           .getEntrypoint<AppTestsEntrypoint>("AppTests");
         const { ms, overran } = suiteDeadline({ suiteMs, runMs, runEndsAt });
-        const suite = async (): Promise<unknown> => {
-          await entry.started();
-          load.giveBack();
-          return entry.run(host);
-        };
-        answer = await within(suite(), ms, overran);
+        answer = await within(
+          entry.run(host, () => {
+            load.giveBack();
+          }),
+          ms,
+          overran
+        );
       } finally {
         load.giveBack();
       }

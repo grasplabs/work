@@ -318,13 +318,27 @@ const answered = async (path, args, remote) => {
 };
 
 // Answers whatever happens in it, so a call the runtime itself ends is
-// all that ever throws to core (\`IsolateLostError\`). \`started\` is a
-// call's first: it returns once the isolate started, App code untouched.
+// all that ever throws to core (\`IsolateLostError\`). The isolate's
+// first call tells core it started (\`started\`), before the App's
+// function runs, so core gives back the ticket its packages were loaded
+// in, and answers whether its caller still waits; no later call does.
+let first = true;
 export class Run extends WorkerEntrypoint {
-  async started() {
-    return null;
-  }
-  async run(path, args, remote, start) {
+  async run(path, args, remote, start, started) {
+    if (first) {
+      first = false;
+      let waited = true;
+      try {
+        // None where nothing was loaded for it, as in a sandbox session.
+        waited = (await started?.()) !== false;
+      } catch {
+        // Its ticket ends by itself then.
+      }
+      if (!waited) {
+        // Given up on as it started: none of the App's code runs for it.
+        return { givenUp: true };
+      }
+    }
     try {
       const { answer, lines } = await runCall(start, async () => await answered(path, args, remote));
       return { ...answer, lines };
@@ -336,12 +350,12 @@ export class Run extends WorkerEntrypoint {
 `;
 
 interface RunEntrypoint extends Rpc.WorkerEntrypointBranded {
-  started: () => Promise<null>;
   run: (
     path: string,
     args: Json,
     remote: RpcTarget,
-    start: MutationStart | null
+    start: MutationStart | null,
+    started: () => boolean
   ) => Promise<Settled>;
 }
 
@@ -809,9 +823,6 @@ const standIn = (generation: number, tag: string) => ({
   modules: {
     [runModule]: `import { WorkerEntrypoint } from "cloudflare:workers";
 export class Run extends WorkerEntrypoint {
-  started() {
-    return null;
-  }
   run() {
     return { unloaded: ${generation}, tag: ${JSON.stringify(tag)} };
   }
@@ -944,13 +955,23 @@ const inLoader = async (
       )
       .getEntrypoint<RunEntrypoint>("Run");
     let answer: unknown;
+    // Given up on meanwhile: nothing of the App's runs for it.
+    signal?.throwIfAborted();
     try {
-      // First the short call that starts the isolate, should the Loader
-      // not keep one: its texts are the Loader's once it started, so its
-      // slot is given back before the App's code runs.
-      await entrypoint.started();
-      load?.giveBack();
-      answer = await entrypoint.run(path, args, isolateChannel, start ?? null);
+      // One call: a start's isolate tells core it started, before the
+      // App's function runs, and its texts are then the Loader's, so the
+      // ticket they were loaded in is given back (`started`). Given up on
+      // while it started, the App's function doesn't run.
+      answer = await entrypoint.run(
+        path,
+        args,
+        isolateChannel,
+        start ?? null,
+        () => {
+          load?.giveBack();
+          return signal?.aborted !== true;
+        }
+      );
     } catch (error) {
       // `Run` answers everything as data: a throw is the runtime ending
       // its isolate (a neighbour's memory or CPU, an eviction), which the
