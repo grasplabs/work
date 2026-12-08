@@ -92,7 +92,10 @@ describe("isolates on the on-prem sandbox", () => {
   let coreUrl: string;
 
   beforeAll(async () => {
-    supervisor = supervisorWith(["--processes=2"]);
+    supervisor = supervisorWith([
+      "--processes=2",
+      `--builder-dir=${tempDir()}`,
+    ]);
     const socket = await socketOf(supervisor.child, supervisor.output);
     coreUrl = await serveStandIn("isolate-console-worker.ts", socket);
   }, 180_000);
