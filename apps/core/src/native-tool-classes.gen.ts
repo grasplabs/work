@@ -18,6 +18,7 @@ export const nativeToolClasses: Readonly<
     "drive.files.list": "read-company",
     "gmail.users.drafts.create": "change-own",
     "gmail.users.labels.list": "read-own",
+    "gmail.users.me.messages.list": "read-own",
     "gmail.users.messages.attachments.get": "read-own",
     "gmail.users.messages.get": "read-own",
     "gmail.users.messages.list": "read-own",
@@ -116,6 +117,7 @@ export const nativeMailTools: Readonly<
   "google": {
     "gmail.users.drafts.create": {"mailbox":"userId","recipients":["to","cc","bcc"]},
     "gmail.users.labels.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.me.messages.list": {"mailbox":null,"recipients":[]},
     "gmail.users.messages.attachments.get": {"mailbox":"userId","recipients":[]},
     "gmail.users.messages.get": {"mailbox":"userId","recipients":[]},
     "gmail.users.messages.list": {"mailbox":"userId","recipients":[]},

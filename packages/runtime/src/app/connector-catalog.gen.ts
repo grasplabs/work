@@ -50,6 +50,12 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ id: string; name: string; type?: string }>; next: string | null };
     };
   };
+  readonly "google-workspace.gmail.users.me.messages@1": {
+    readonly list: {
+      readonly input: { labelIds?: Array<string>; maxResults?: number; pageToken?: string; q?: string };
+      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }>; next: string | null };
+    };
+  };
   readonly "google-workspace.gmail.users.messages.attachments@1": {
     readonly get: {
       readonly input: { as?: "text" | "base64"; messageId: string; partId: string; userId: string };

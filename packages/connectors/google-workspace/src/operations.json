@@ -22,6 +22,7 @@
     "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages": "gmail.users.messages.list",
     "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}": "gmail.users.messages.get",
     "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages/{messageId}/attachments/{id}": "gmail.users.messages.attachments.get",
+    "GET gmail.googleapis.com/gmail/v1/users/me/messages": null,
     "GET sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}": "sheets.spreadsheets.get",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.list",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",

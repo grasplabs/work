@@ -153,6 +153,16 @@ const noteAnswer = (pathname: string): Response | undefined => {
   if (summary !== undefined) {
     return Response.json({ text: `Summary of ${summary}` });
   }
+  const details = /^\/api\/v2\/notes\/(?<id>[^/]+)\/details$/u.exec(pathname)
+    ?.groups?.id;
+  if (details !== undefined) {
+    return Response.json({ text: `Details of ${details}` });
+  }
+  const stamp = /^\/api\/v2\/stamps\/(?<id>[^/]+)\/notes$/u.exec(pathname)
+    ?.groups?.id;
+  if (stamp !== undefined) {
+    return Response.json({ text: `Stamp of ${stamp}` });
+  }
   const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
     pathname
   )?.groups?.id;
@@ -957,7 +967,9 @@ describe("a sync of Brain items' content", () => {
     // `astray` reads its own note in another pipeline, and `odd;one`, which
     // no shape splits into parts, reads an attachment of note n1. Through
     // the read action's own route, `summed` reads its own summary and
-    // `oversummed` the summary of `secret`.
+    // `oversummed` the summary of `secret`; and through another, which
+    // names the note as the items' shapes do, `detailed` its own details
+    // and `overdetailed` those of `secret`.
     await listed(id, "7", [
       "sneak",
       "secret",
@@ -966,6 +978,8 @@ describe("a sync of Brain items' content", () => {
       "n1/a1",
       "summed",
       "oversummed",
+      "detailed",
+      "overdetailed",
     ]);
     const before = noteRequests().length;
     expect({
@@ -974,6 +988,8 @@ describe("a sync of Brain items' content", () => {
       unsplit: await contentOf(id, ["odd;one"]),
       summed: await contentOf(id, ["summed"]),
       oversummed: await contentOf(id, ["oversummed"]),
+      detailed: await contentOf(id, ["detailed"]),
+      overdetailed: await contentOf(id, ["overdetailed"]),
       sent: noteRequests().slice(before),
     }).toStrictEqual({
       sneak: "sync.provider_failed",
@@ -989,7 +1005,46 @@ describe("a sync of Brain items' content", () => {
         notHeld: [],
       },
       oversummed: "sync.provider_failed",
-      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/summed/summary`],
+      detailed: {
+        contents: [
+          {
+            id: "detailed",
+            content: { type: "text", text: "Details of detailed" },
+          },
+        ],
+        notHeld: [],
+      },
+      overdetailed: "sync.provider_failed",
+      sent: [
+        `${sampleDealsHost}/api/v2/pipelines/7/notes/summed/summary`,
+        `${sampleDealsHost}/api/v2/notes/detailed/details`,
+      ],
+    });
+  });
+
+  it("holds a part a `:` shape names at the egress on the read action's routes, to the IDs asked for", async () => {
+    const id = await crmConnected();
+    // Through the read action's route that names `{part}`, as the shape
+    // `{note}:{part}` does: `n1:stamped` reads its own part's stamp,
+    // `n1:overstamped` the stamp of the part `secret`.
+    await listed(id, "7", ["n1:stamped", "n1:overstamped"]);
+    const before = noteRequests().length;
+    expect({
+      stamped: await contentOf(id, ["n1:stamped"]),
+      overstamped: await contentOf(id, ["n1:overstamped"]),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      stamped: {
+        contents: [
+          {
+            id: "n1:stamped",
+            content: { type: "text", text: "Stamp of stamped" },
+          },
+        ],
+        notHeld: [],
+      },
+      overstamped: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/stamps/stamped/notes`],
     });
   });
 
