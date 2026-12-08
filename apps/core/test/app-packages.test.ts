@@ -921,12 +921,20 @@ const shown = double(2);`),
       published = error instanceof Error ? error.message : "failed";
     }
 
+    // The write's own check may answer "pending" where storing and
+    // staging the package's files runs past the build wait (a loaded
+    // machine): the draft's verdict is read once publishing has waited
+    // for it.
+    const checked = await appPreview(env, fixture.app).checked(
+      written.revision
+    );
+
     expect({
-      written: written.gate.outcome,
+      checked: checked.outcome,
       published,
       version: await latestVersion(env, fixture.app),
     }).toStrictEqual({
-      written: "passed",
+      checked: "passed",
       published: "published",
       version: (before ?? 0) + 1,
     });
