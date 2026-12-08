@@ -37,7 +37,7 @@ import {
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type { PackageFile, PackageManifest } from "@grasp-os/shared/packages";
-import { rolldown } from "rolldown";
+import { build } from "rolldown";
 import type { OutputChunk, Plugin } from "rolldown";
 import { esmExternalRequirePlugin } from "rolldown/plugins";
 import { parseSync } from "rolldown/utils";
@@ -220,12 +220,6 @@ interface BuiltFile {
 interface Built {
   files: BuiltFile[];
   entries: PackageManifest["entries"];
-  /**
-   * What each entry takes alone, its bytes and files, where its files
-   * aren't its own (a server build's one file): as the build split by
-   * what each entry imports has it (`entryReach`).
-   */
-  reach?: Map<string, { bytes: number; files: number }>;
 }
 
 /** The kit's modules by the flat name a page's file imports them by. */
@@ -295,38 +289,6 @@ const addressed = async (
       })
     ),
   };
-};
-
-/**
- * The bytes and the count of each entry's file of `built` and every file
- * it imports, statically or as it runs: what that entry alone takes.
- */
-const entryReach = (
-  built: Built
-): Map<string, { bytes: number; files: number }> => {
-  const byAddress = new Map(
-    built.files.map(({ file }) => [file.address, file])
-  );
-  const reach = new Map<string, { bytes: number; files: number }>();
-  for (const [entry, { file }] of Object.entries(built.entries)) {
-    const seen = new Set<string>();
-    const todo = [file];
-    let sum = 0;
-    for (
-      let address = todo.pop();
-      address !== undefined;
-      address = todo.pop()
-    ) {
-      const found = byAddress.get(address);
-      if (found !== undefined && !seen.has(address)) {
-        seen.add(address);
-        sum += found.size;
-        todo.push(...found.imports);
-      }
-    }
-    reach.set(entry, { bytes: sum, files: seen.size });
-  }
-  return reach;
 };
 
 /** What one bundle came to. */
@@ -409,7 +371,7 @@ const bundleOnce = async (
     },
   };
   try {
-    const bundle = await rolldown({
+    const { output } = await build({
       input: Object.fromEntries(
         entries.map(([entry]) => [
           packageFileName(entry).slice(0, -".js".length),
@@ -440,52 +402,25 @@ const bundleOnce = async (
           handler(level, log);
         }
       },
-    });
-    const outputOptions = {
-      format: "esm",
-      entryFileNames: "[name].js",
-      chunkFileNames: "~[hash].js",
-      hashCharacters: "base36",
-      minify: true,
-      // The kit's React by the flat name a page imports it by.
-      paths: Object.fromEntries(
-        kitPeers.map((peer) => [peer, kitModuleName(peer)])
-      ),
-    } as const;
-    let built: Built;
-    try {
+      output: {
+        format: "esm",
+        entryFileNames: "[name].js",
+        chunkFileNames: "~[hash].js",
+        hashCharacters: "base36",
+        minify: true,
+        // The kit's React by the flat name a page imports it by.
+        paths: Object.fromEntries(
+          kitPeers.map((peer) => [peer, kitModuleName(peer)])
+        ),
+      },
       // Kept in memory, then addressed.
-      const { output } = await bundle.generate(outputOptions);
-      built = await addressed(
-        output.filter((chunk) => chunk.type === "chunk"),
-        entries.map(([entry]) => entry),
-        commonJs
-      );
-      if (target === "worker") {
-        // A server build is one file of every package module, each entry's
-        // own file only re-exporting from it, a dynamic import inlined: an
-        // isolate takes server code only as text, read whole as it starts,
-        // so one read is all a start waits on, never one read per file. What
-        // each entry takes alone is the split build's (`reach`), so the one
-        // past what a server takes is still named. A page's files are
-        // fetched as they're needed, so its build stays split.
-        const reach = entryReach(built);
-        const { output: one } = await bundle.generate({
-          ...outputOptions,
-          codeSplitting: { groups: [{ name: "server", test: /.*/u }] },
-        });
-        built = {
-          ...(await addressed(
-            one.filter((chunk) => chunk.type === "chunk"),
-            entries.map(([entry]) => entry),
-            commonJs
-          )),
-          reach,
-        };
-      }
-    } finally {
-      await bundle.close();
-    }
+      write: false,
+    });
+    const built = await addressed(
+      output.filter((chunk) => chunk.type === "chunk"),
+      entries.map(([entry]) => entry),
+      commonJs
+    );
     // A page's file past what one may be: its entry refused (`bundled`).
     if (
       target === "browser" &&
@@ -594,12 +529,7 @@ const builtEach = async (
     // oxlint-disable-next-line no-await-in-loop -- built again only after the last build says why
     const ran = await bundleOnce(appDir, target, taken, limits);
     if (ran.ok) {
-      return {
-        files: ran.files,
-        entries: ran.entries,
-        ...(ran.reach === undefined ? {} : { reach: ran.reach }),
-        refused,
-      };
+      return { files: ran.files, entries: ran.entries, refused };
     }
     if ("missing" in ran) {
       for (const [entry, name] of ran.missing) {
@@ -633,6 +563,38 @@ const builtEach = async (
 };
 
 /**
+ * The bytes and the count of each entry's file of `built` and every file
+ * it imports, statically or as it runs: what that entry alone takes.
+ */
+const entryReach = (
+  built: Built
+): Map<string, { bytes: number; files: number }> => {
+  const byAddress = new Map(
+    built.files.map(({ file }) => [file.address, file])
+  );
+  const reach = new Map<string, { bytes: number; files: number }>();
+  for (const [entry, { file }] of Object.entries(built.entries)) {
+    const seen = new Set<string>();
+    const todo = [file];
+    let sum = 0;
+    for (
+      let address = todo.pop();
+      address !== undefined;
+      address = todo.pop()
+    ) {
+      const found = byAddress.get(address);
+      if (found !== undefined && !seen.has(address)) {
+        seen.add(address);
+        sum += found.size;
+        todo.push(...found.imports);
+      }
+    }
+    reach.set(entry, { bytes: sum, files: seen.size });
+  }
+  return reach;
+};
+
+/**
  * `entries` built for `target` from the App's packages at `appDir`, each
  * with the names taken of it: its manifest (each file at its address,
  * each entry's file and exports, why each one that can't build doesn't)
@@ -663,7 +625,7 @@ export const bundled = async (
     manifest.files.length > packageBuildFiles ||
     Buffer.byteLength(JSON.stringify(manifest)) > packageManifestBytes
   ) {
-    const alone = built.reach ?? entryReach(built);
+    const alone = entryReach(built);
     const pastAlone = (entry: string): boolean => {
       const reach = alone.get(entry);
       return (

@@ -2174,6 +2174,42 @@ export default appTest(schema, {
     });
   });
 
+  it("load in its server code only the package files its own imports reach, none of a package only its tests import", async () => {
+    const [page, server, date] = [await chart(), await maths(), await dates()];
+    const files = withFiles(appFiles(page, server), {
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+import { expect } from "vitest";
+import { add } from ${JSON.stringify(date)};
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "adds": async () => {
+    expect(add(1)).toBe("added 1");
+  },
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await withTypes(fixture, [page, server, date]);
+
+    const built = await buildAppCode(env, files.files, fixture.app);
+    const loaded = await Promise.all(
+      Object.values(built.ok ? built.packages : {}).map(async ({ sha256 }) => {
+        const file = await env.FILES.get(packageFileKey(sha256));
+        return (await file?.text()) ?? "";
+      })
+    );
+
+    // The maths package is one module, its entry's file all it reaches.
+    expect({
+      files: loaded.length,
+      maths: loaded.some((text) => text.includes("example.com")),
+      dates: loaded.some(
+        (text) => text.includes("added ") || text.includes("polyfill kept")
+      ),
+    }).toStrictEqual({ files: 1, maths: true, dates: false });
+  });
+
   it("seal again once the files its server code loads were lost, its tests importing a package its server code doesn't: the manifest that named them forgotten, the builder asked again, never stuck", async () => {
     const [page, server, date] = [
       await chart(),
