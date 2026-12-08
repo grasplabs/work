@@ -443,7 +443,8 @@ export const lineCard = (line: string): PostableCard => ({
  * Where a held write is: waiting for the press, or as the press ran it;
  * `skipped`, declined unrun as an earlier write on the card failed;
  * `notRun`, declined unrun for what the card's foot says (cancelled,
- * expired, changed since), which says nothing of it on its own.
+ * expired, changed since), which says nothing of it on its own; on a card
+ * with no foot, whose writes ended in more than one way, it says so itself.
  */
 export type WriteState =
   | "held"
@@ -527,7 +528,11 @@ export interface HeldWritesCard {
   /** In the order they run. */
   writes: readonly HeldWriteView[];
   check?: ReadCheck;
-  /** Set once the press has ended; the card is edited in place. */
+  /**
+   * Set once the press has ended; the card is edited in place. None on a
+   * card whose writes ended in more than one way (press.ts `goneAs`): each
+   * then says how it ended.
+   */
   outcome?: PressOutcome;
   /**
    * Writes this turn's cards can't confirm (`heldWritesCards`), so Cancel
@@ -588,7 +593,8 @@ const stateLines = {
   failed: "stepFailed",
   unknown: "stepUnknown",
   skipped: "stepSkipped",
-} as const satisfies Record<Exclude<WriteState, "held" | "notRun">, LineName>;
+  notRun: "stepNotRun",
+} as const satisfies Record<Exclude<WriteState, "held">, LineName>;
 
 /**
  * Whether a field of `label` and `value` shows whole on `platform`: on
@@ -775,11 +781,15 @@ export const heldWritesCard = ({
     outcome === undefined &&
     shown.every((write) => write.state === "held");
   const pressable = whole && cancellable && cancelOnly === undefined;
+  // What helps decide (what to check, why it can't be confirmed) is said
+  // only while its writes wait to be decided: never once one ran or ended.
+  const deciding =
+    outcome === undefined && writes.every(({ state }) => state === "held");
   // Why a card to cancel can't be confirmed, said truly: written after the
   // card to confirm (and, for a connection's write, which only the turn
   // that held it lists, that it won't come back), or too long to show.
-  let why: LineName | null = whole ? null : "cardTooLong";
-  if (cancelOnly === "later" && whole) {
+  let why: LineName | null = whole || !deciding ? null : "cardTooLong";
+  if (cancelOnly === "later" && whole && deciding) {
     why = writes.some(({ chatId }) => chatId === undefined)
       ? "heldLaterConnections"
       : "heldLater";
@@ -791,11 +801,13 @@ export const heldWritesCard = ({
           ? say("heldOne", locale)
           : say("heldMany", locale, { count: writes.length })}
       </CardText>
-      {warning === null ? null : <CardText style="bold">{warning}</CardText>}
+      {warning === null || !deciding ? null : (
+        <CardText style="bold">{warning}</CardText>
+      )}
       {steps.map(({ write, number, title, values }) => (
         <Section key={write.id}>
           <CardText style="bold">{`${number}. ${title}`}</CardText>
-          {write.chatId === undefined ? null : (
+          {write.chatId === undefined || !deciding ? null : (
             <CardText>{say("heldAfterRead", locale)}</CardText>
           )}
           {values.length === 0 ? null : (
@@ -807,7 +819,7 @@ export const heldWritesCard = ({
           )}
           {/* One change's line would say again what the foot says. */}
           {write.state === "held" ||
-          write.state === "notRun" ||
+          (write.state === "notRun" && outcome !== undefined) ||
           (writes.length === 1 && outcome !== undefined) ? null : (
             <CardText style="muted">
               {say(stateLines[write.state], locale)}

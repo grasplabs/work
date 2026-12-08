@@ -610,6 +610,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     await gone.person.api.pendingActions.decline(gone.press[0]?.id ?? "");
     await carriedOn(gone.person.teams.conversation, gone.cardId, carriedOnWith);
     await post(pressOn(gone.person.teams, gone));
+    const goneCard = await lastEditOf(gone);
     expect({
       changed: await mailOf(changed.mail),
       gone: await mailOf(gone.mail),
@@ -619,11 +620,20 @@ describe("a press that mustn't run anything", setUpTime, () => {
         ...(await linesAfterCard(changed)),
         ...(await linesAfterCard(gone)),
       ],
+      // One that still waits stays as it was, to press; one declined ends
+      // as cancelled, nothing left on it to press.
+      changedEdits: await editsOf(changed),
+      goneCard: [
+        goneCard.includes(inJson(say("cancelled", "en"))),
+        goneCard.includes(confirmAction),
+      ],
     }).toStrictEqual({
       changed: { calls: 0, to: [] },
       gone: { calls: 0, to: [] },
       stillHeld: [write.id],
       said: [say("changedSince", "en"), say("changedSince", "en")],
+      changedEdits: [],
+      goneCard: [true, false],
     });
   });
 
@@ -802,13 +812,19 @@ describe("a press that mustn't run anything", setUpTime, () => {
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     // Pressed after its write's day ended, as core's clock has it.
     await pressedPastItsEnd(turn, write.endsAt);
+    const card = await lastEditOf(turn);
 
     expect({
       mail: await mailOf(turn.mail),
       said: await linesAfterCard(turn),
+      card: [
+        card.includes(inJson(say("allDone", "en"))),
+        card.includes(confirmAction),
+      ],
     }).toStrictEqual({
       mail: { calls: 1, to: ["ben@acme.test"] },
       said: [say("changedSince", "en")],
+      card: [true, false],
     });
   });
 
@@ -826,13 +842,22 @@ describe("a press that mustn't run anything", setUpTime, () => {
     );
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     await post(pressOn(turn.person.teams, turn));
+    const edits = await editsOf(turn);
 
     expect({
       mail: await mailOf(turn.mail),
       said: await linesAfterCard(turn),
+      // The card itself ends as expired, nothing left on it to press.
+      edits: edits.length,
+      card: [
+        edits.at(-1)?.includes(inJson(say("expired", "en"))),
+        edits.at(-1)?.includes(confirmAction),
+      ],
     }).toStrictEqual({
       mail: { calls: 0, to: [] },
       said: [say("expired", "en")],
+      edits: 1,
+      card: [true, false],
     });
   });
 

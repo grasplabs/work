@@ -1,6 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
-import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
+import type {
+  ConnectionPerson,
+  HeldCall,
+  PendingAction,
+} from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -10,8 +14,14 @@ import type { ActionEvent, StateAdapter } from "chat";
 import { heldCallOf } from "../agent-connections.ts";
 import { chatAgentId } from "../agent-scope.ts";
 import { channelThreadFound } from "../channel-threads.ts";
+import type { HeldAppCallEnd } from "../chat-held-calls.ts";
 import { memberOf } from "../connections.ts";
-import { confirmHeldAppCall, declineHeldAppCall } from "../held-app-calls.ts";
+import {
+  confirmHeldAppCall,
+  declineHeldAppCall,
+  ownChat,
+  shownAppCalls,
+} from "../held-app-calls.ts";
 import {
   askChatAfter,
   confirmPendingAction,
@@ -27,6 +37,7 @@ import {
   wholeAlone,
 } from "./cards.tsx";
 import type {
+  HeldWritesCard,
   HeldWriteView,
   Press,
   PressLine,
@@ -460,35 +471,166 @@ const decide = async (
 };
 
 /**
+ * How a write on a card ended elsewhere than on it, as the card shows it,
+ * and the foot that says so of a card whose every write ended the same.
+ */
+interface Ended {
+  state: Exclude<WriteState, "held" | "running" | "skipped">;
+  line?: "allDone" | "cancelled" | "expired";
+}
+
+const doneEnd: Ended = { state: "done", line: "allDone" };
+
+/**
+ * How a connection's write ended, by connect's one record of it: none
+ * while it waits or is being sent.
+ */
+const connectionEnds: Partial<Record<HeldCall["state"], Ended>> = {
+  done: doneEnd,
+  declined: { state: "notRun", line: "cancelled" },
+  expired: { state: "notRun", line: "expired" },
+  unknown: { state: "unknown" },
+  failed: { state: "failed" },
+};
+
+/**
+ * How a connection's write `call` ended (`connectionEnds`); one of unknown
+ * outcome whose person said what became of it, as they said.
+ */
+const connectionEndOf = (call: HeldCall): Ended | undefined => {
+  if (call.state !== "resolved") {
+    return connectionEnds[call.state];
+  }
+  return call.reason === "connect.resolved_done"
+    ? doneEnd
+    : { state: "failed" };
+};
+
+/**
+ * How a write to an App ended, by its chat's record of it. One confirmed
+ * ran, but its record keeps nothing of how: where to check is said. One
+ * withdrawn as what its chat read was erased keeps no name to show.
+ */
+const appEnds: Partial<Record<HeldAppCallEnd, Ended>> = {
+  confirmed: { state: "unknown" },
+  declined: { state: "notRun", line: "cancelled" },
+  lapsed: { state: "notRun", line: "expired" },
+};
+
+/**
+ * Write `write` of a card pressed in conversation `here` of `userId` as its
+ * own record says it ended, the way the card then shows it, on `platform`
+ * in `locale`: by its name and where it goes, without the values no record
+ * keeps once it ended. A connection's by connect's one record of it
+ * (`heldCallOf`), which only connect's clock ends with its day; one to an
+ * App by its chat's. None while it waits or is sent, nor for one that
+ * can't be read or shown.
+ */
+const endedOf = async (
+  env: Env,
+  {
+    userId,
+    here,
+    platform,
+    locale,
+  }: { userId: string; here: ChatRef; platform: string; locale: ChannelLocale },
+  { id, inputHash, chatId }: Press["writes"][number]
+): Promise<{ view: HeldWriteView; end: Ended } | undefined> => {
+  try {
+    if (chatId === undefined) {
+      const scope = { agentId: chatAgentId, personId: userId, ...here };
+      const call = await heldCallOf(env, scope, id);
+      const end = connectionEndOf(call);
+      if (end === undefined) {
+        return undefined;
+      }
+      const where =
+        call.connectionName === null ? {} : { where: call.connectionName };
+      const view = {
+        id,
+        inputHash,
+        ...where,
+        title: call.title ?? call.action,
+      };
+      return {
+        view: inertView(platform, { ...view, values: [], state: end.state }),
+        end,
+      };
+    }
+    if (chatId !== here.chatId) {
+      return undefined;
+    }
+    const ended = await ownChat(env, userId, chatId, platform).heldAppCallEnded(
+      userId,
+      platform,
+      id,
+      Date.now()
+    );
+    const end = ended === undefined ? undefined : appEnds[ended.status];
+    if (ended === undefined || end === undefined) {
+      return undefined;
+    }
+    const [call] = await shownAppCalls(env, [ended.row]);
+    if (call === undefined) {
+      return undefined;
+    }
+    const view = appViewOf(chatId, call, locale);
+    return {
+      view: inertView(platform, { ...view, values: [], state: end.state }),
+      end,
+    };
+  } catch (error) {
+    log.warn("channel.held_unread", errorFields(error));
+    return undefined;
+  }
+};
+
+/**
  * Why a press on writes that no longer all wait as its card showed them
- * (`stillAsShown`) in conversation `here` of `userId` runs nothing, as
- * connect's one record of each connection's write it names says
- * (`heldCallOf`): `expired` once connect ended one with its day, which
- * only connect's clock decides; else `changedSince`, as for one decided,
- * changed or gone. One that can't be read says nothing of it.
+ * (`stillAsShown`) in conversation `here` of `userId` runs nothing, as each
+ * write's own record says (`endedOf`): `expired` once one ended with its
+ * day; else `changedSince`, as for one decided, changed or gone. With the
+ * card as it ended, once every write on it did: each as it ended, its foot
+ * said only when true of every write, else each saying how it ended
+ * itself; one of unknown outcome always says where to check.
  */
 const goneAs = async (
   env: Env,
-  userId: string,
-  here: ChatRef,
+  card: {
+    userId: string;
+    here: ChatRef;
+    platform: string;
+    locale: ChannelLocale;
+  },
   press: Press
-): Promise<"expired" | "changedSince"> => {
-  const scope = { agentId: chatAgentId, personId: userId, ...here };
-  const states = await Promise.all(
-    press.writes.map(async ({ id, chatId }) => {
-      if (chatId !== undefined) {
-        return null;
-      }
-      try {
-        const { state } = await heldCallOf(env, scope, id);
-        return state;
-      } catch (error) {
-        log.warn("channel.held_unread", errorFields(error));
-        return null;
-      }
-    })
+): Promise<{ why: "expired" | "changedSince"; ended?: HeldWritesCard }> => {
+  const ends = await Promise.all(
+    press.writes.map(async (write) => await endedOf(env, card, write))
   );
-  return states.includes("expired") ? "expired" : "changedSince";
+  const why = ends.some((each) => each?.end.line === "expired")
+    ? "expired"
+    : "changedSince";
+  const writes = ends.flatMap((each) =>
+    each === undefined ? [] : [each.view]
+  );
+  if (writes.length !== ends.length) {
+    return { why };
+  }
+  const lines = new Set(ends.map((each) => each?.end.line));
+  const [line] = lines;
+  let outcome: PressLine | undefined = lines.size === 1 ? line : undefined;
+  if (writes.some(({ state }) => state === "unknown")) {
+    outcome = "unknownOutcome";
+  }
+  return {
+    why,
+    ended: {
+      locale: card.locale,
+      platform: card.platform,
+      writes,
+      ...(outcome === undefined ? {} : { outcome }),
+    },
+  };
 };
 
 /**
@@ -611,8 +753,13 @@ const theirsToRun = async (
     // waits on, should it have heard nothing of it (a drop, a word lost).
     let why: "expired" | "changedSince" = "changedSince";
     if (here !== undefined) {
-      why = await goneAs(env, userId, here, press);
+      const gone = await goneAs(env, { userId, here, platform, locale }, press);
+      ({ why } = gone);
       await askChatAfter(env, here, userId);
+      if (gone.ended !== undefined) {
+        // Every write on it ended: the card shows how, nothing left to press.
+        await editCard(event, gone.ended);
+      }
     }
     log.info("channel.press_refused", { platform, reason: why });
     await sayThere(event, why, locale);

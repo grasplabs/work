@@ -73,6 +73,7 @@ import {
 import type {
   HeldAppCallInput,
   HeldAppCallRow,
+  HeldAppCallEnd,
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
@@ -814,6 +815,22 @@ export class AgentConversation {
       await this.#erasureChecked();
     }
     return this.#held.waiting(personId, after);
+  }
+
+  /**
+   * App write `id` held for `personId` once it no longer waits, and how it
+   * ended (`ChatHeldCalls.ended`), lapsed by `now` once its day ended: only
+   * where the chat came through `via`, where it was shown and decided.
+   */
+  async heldAppCallEnded(
+    personId: string,
+    via: ChatChannel,
+    id: string,
+    now: number
+  ): Promise<{ row: HeldAppCallRow; status: HeldAppCallEnd } | undefined> {
+    await this.ownedBy(personId, via);
+    await this.#lapseHeld(now);
+    return this.#held.ended(personId, id);
   }
 
   /** How many App writes held for `personId` wait (`heldAppCalls`, every page). */
