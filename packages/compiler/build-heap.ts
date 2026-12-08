@@ -171,7 +171,7 @@ interface Compiler {
 
 /** The type checker's entrypoint (src/checker.ts). */
 interface Checker {
-  check: (request: TypeCheckRequest) => TypeCheckAnswer;
+  check: (request: TypeCheckRequest) => Promise<TypeCheckAnswer>;
 }
 
 /** A module of the release's WebAssembly, compiled, as an isolate's module. */
@@ -341,9 +341,11 @@ const checkAll = async (
     }>;
     const started = performance.now();
     // Each part one after another, as core checks them.
-    const checked = (unchecked.typeCheck?.requests ?? []).map((request) =>
-      checker.check(request)
-    );
+    const checked: TypeCheckAnswer[] = [];
+    for (const request of unchecked.typeCheck?.requests ?? []) {
+      // oxlint-disable-next-line no-await-in-loop -- one part after another
+      checked.push(await checker.check(request));
+    }
     const checkMs = Math.round(performance.now() - started);
     // What tsrs's WebAssembly memory held at its peak, the largest part's,
     // beside the heap.
@@ -421,7 +423,7 @@ const checkHeld = async (release: string): Promise<void> => {
     release,
     compilerAssets.checker
   )) as Checker;
-  const { diagnostics, files: read } = checker.check({
+  const { diagnostics, files: read } = await checker.check({
     files,
     options: generatedTarget.options,
   });

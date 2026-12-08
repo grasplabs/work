@@ -134,8 +134,11 @@ const keptBuild = async () => {
   let text = "";
   const [key] = await keptBy(
     async () => {
-      built = await buildPages(env, files, "app-test");
-      text = JSON.stringify(built);
+      const result = await buildPages(env, files, "app-test");
+      built = result;
+      // What the cache keeps: the build, not the manifest it was read by.
+      const { packagesManifest: _readBy, ...kept } = result;
+      text = JSON.stringify(kept);
     },
     (entry) => entry === text
   );

@@ -190,6 +190,8 @@ export const first${at} = (keys: Keys${at}): string => keys.k${at}_00001;
 
     expect(stopped).toStrictEqual({
       ok: false,
+      // Its App has no packages: no manifest read.
+      packagesManifest: null,
       diagnostics: [
         {
           rule: "limits",

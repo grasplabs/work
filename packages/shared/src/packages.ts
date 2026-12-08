@@ -716,6 +716,14 @@ export const packageFileSchema = z.strictObject({
 export type PackageFile = z.infer<typeof packageFileSchema>;
 
 /**
+ * The most files one build of the package builder may make
+ * (`packageManifestSchema`): what one page's build loads of its packages
+ * at the most, which its frames' module limit takes twice over
+ * (page-limits.ts `pageLimits.modules`).
+ */
+export const packageBuildFiles = 10_000;
+
+/**
  * What the package builder answers a build with, as the first line of
  * its answer, each file's bytes after it back to back in the order
  * `files` lists them: each entry's file (`file`), the names its module
@@ -724,7 +732,7 @@ export type PackageFile = z.infer<typeof packageFileSchema>;
  * entry that doesn't build for its target doesn't (`refused`).
  */
 export const packageManifestSchema = z.strictObject({
-  files: z.array(packageFileSchema).max(10_000),
+  files: z.array(packageFileSchema).max(packageBuildFiles),
   entries: z.record(
     packageEntrySchema,
     z.strictObject({

@@ -1,5 +1,5 @@
 import { isPlainObject } from "./json.ts";
-import { packageLimits } from "./packages.ts";
+import { packageBuildFiles } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import { valueDepth } from "./value-depth.ts";
 
@@ -288,8 +288,8 @@ export const pageLimits = {
    * `requests`, which one page's modules would spend in a moment.
    */
   modules: {
-    burst: 2 * packageLimits.buildModules,
-    perMinute: 2 * packageLimits.buildModules,
+    burst: 2 * packageBuildFiles,
+    perMinute: 2 * packageBuildFiles,
   },
   /** The problems kept of what one person's pages of an App report. */
   callerReports: { burst: 20, perMinute: 20 },
