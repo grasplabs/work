@@ -131,7 +131,6 @@ const shown = async (
     creates = [],
     taking = Promise.resolve(true),
     otherBuildLive = false,
-    ideasRead,
   }: {
     from?: Opportunity;
     /** What core says the models are, once it does. */
@@ -151,8 +150,6 @@ const shown = async (
      * which the page's next navigation loads anew for (newer-build.ts).
      */
     otherBuildLive?: boolean;
-    /** Core's read of the ideas, in place of `ideas` answered at once. */
-    ideasRead?: Promise<Loaded<MakeIdeas>>;
   } = {}
 ) => {
   const asked: string[] = [];
@@ -269,11 +266,8 @@ const shown = async (
       </SidebarProvider>
     ),
   });
-  const read: Promise<Loaded<MakeIdeas>> | undefined =
-    ideasRead ??
-    (ideas === undefined
-      ? undefined
-      : Promise.resolve({ state: "ready", data: ideas }));
+  const read: Loaded<MakeIdeas> | undefined =
+    ideas === undefined ? undefined : { state: "ready", data: ideas };
   const page = createRoute({
     getParentRoute: () => shell,
     path: "/",
@@ -413,13 +407,6 @@ const ideas = (): string[][] =>
     document.querySelector(`[id="${each.getAttribute("aria-describedby")}"]`)
       ?.textContent ?? "",
   ]);
-
-/** What the page shows: its question, whether its box is there, and the ideas. */
-const startShown = () => ({
-  question: document.querySelector("h1")?.textContent,
-  box: document.querySelector('[role="textbox"]') !== null,
-  ideas: ideas(),
-});
 
 const pick = async (title: string): Promise<void> => {
   const tile = tiles().find((each) => each.textContent === title);
@@ -662,32 +649,6 @@ describe("Chat's page from Make something", () => {
       ],
       // The chat it made opens, over the page.
       open: "chat-1",
-    });
-  });
-
-  it("shows its question and its box while the ideas are still on their way, then the ideas once they come", async () => {
-    const read = Promise.withResolvers<Loaded<MakeIdeas>>();
-    await shown({ kind: "app" }, undefined, { ideasRead: read.promise });
-
-    expect(startShown()).toStrictEqual({
-      question: "What do you want to get done?",
-      box: true,
-      ideas: [],
-    });
-
-    await act(async () => {
-      read.resolve({
-        state: "ready",
-        data: { kind: "app", blueprints: [blueprint] },
-      });
-      await read.promise;
-    });
-    await settled();
-
-    expect(startShown()).toStrictEqual({
-      question: "What do you want to get done?",
-      box: true,
-      ideas: [["Service desk", "Every client question, until it's solved."]],
     });
   });
 

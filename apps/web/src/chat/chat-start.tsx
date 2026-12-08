@@ -14,9 +14,9 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Await, useRouteContext, useRouter } from "@tanstack/react-router";
+import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
-import { Suspense, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
@@ -107,24 +107,6 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  // Where the ideas come, whenever they do: taking no height of the
-  // column's, so the column stands where it was first drawn, its question
-  // and its box never moving under the pointer or the caret; the ideas
-  // grow down from under the box, the page scrolling to them where they
-  // don't fit.
-  // Nor the gap before it: the ideas keep theirs inside.
-  later: {
-    width: "100%",
-    minWidth: 0,
-    height: 0,
-    marginBlockStart: `calc(-1 * ${space["4"]})`,
-  },
-  // Under the words by the column's gap, and as far from the page's foot,
-  // scrolled to the end, as the column is.
-  laterBody: {
-    paddingBlockStart: space["4"],
-    paddingBlockEnd: space["12"],
-  },
   // With no bar over the page: the sidebar's way back, floating at its
   // top corner, raised: a control of its own that reads over the sand.
   trigger: {
@@ -146,33 +128,25 @@ export type MakeIdeas =
   | { kind: "workflow"; examples: MakeExample[] };
 
 /**
- * The ideas, under the box, once they come: the question never waits for
- * them. Their own boundary, as `Await` gives none for a `null` fallback:
- * an unanswered read would otherwise suspend the whole page, nothing of
- * it shown until the ideas came.
+ * The ideas, under the box, read with the page (routes/_shell.index.tsx):
+ * none where the read didn't load, the question and the box all the same.
  */
 const Ideas = ({
   ideas,
   onPick,
 }: {
-  ideas: Promise<Loaded<MakeIdeas>>;
+  ideas: Loaded<MakeIdeas>;
   onPick: (text: string) => void;
-}) => (
-  <Suspense fallback={null}>
-    <Await promise={ideas}>
-      {(read) => {
-        if (read.state !== "ready") {
-          return null;
-        }
-        return read.data.kind === "app" ? (
-          <BlueprintIdeas blueprints={read.data.blueprints} onPick={onPick} />
-        ) : (
-          <WorkflowIdeas examples={read.data.examples} onPick={onPick} />
-        );
-      }}
-    </Await>
-  </Suspense>
-);
+}) => {
+  if (ideas.state !== "ready") {
+    return null;
+  }
+  return ideas.data.kind === "app" ? (
+    <BlueprintIdeas blueprints={ideas.data.blueprints} onPick={onPick} />
+  ) : (
+    <WorkflowIdeas examples={ideas.data.examples} onPick={onPick} />
+  );
+};
 
 /** The page's question: what to look at, or, making something, what to get done. */
 const Greeting = ({ making }: { making: boolean }) => (
@@ -190,7 +164,7 @@ const Making = ({
   ideas,
   onPick,
 }: {
-  ideas: Promise<Loaded<MakeIdeas>> | undefined;
+  ideas: Loaded<MakeIdeas> | undefined;
   onPick: (text: string) => void;
 }) => (
   <div {...stylex.props(styles.below)}>
@@ -199,13 +173,7 @@ const Making = ({
         Say it like you&apos;d tell a colleague. Grasp works out what to make.
       </Trans>
     </Text>
-    {ideas === undefined ? null : (
-      <div {...stylex.props(styles.later)}>
-        <div {...stylex.props(styles.laterBody)}>
-          <Ideas ideas={ideas} onPick={onPick} />
-        </div>
-      </div>
-    )}
+    {ideas === undefined ? null : <Ideas ideas={ideas} onPick={onPick} />}
   </div>
 );
 
@@ -254,7 +222,7 @@ export const ChatStart = ({
   opportunityId,
 }: {
   make: ChatMake | undefined;
-  ideas: Promise<Loaded<MakeIdeas>> | undefined;
+  ideas: Loaded<MakeIdeas> | undefined;
   /** The opportunity whose brief the box starts with, once read. */
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /** That opportunity's ID, whose draft the box keeps. */
