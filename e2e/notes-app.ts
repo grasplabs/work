@@ -665,9 +665,10 @@ export const Route = createFileRoute("/hops/$n")({ component: Hop });
 `,
     // A hop that tries every way its code has to pass for the person
     // acting: it patches the prototypes the frame's document reports acts
-    // with (dropping what an act report looks like), listens first to stop
-    // input reaching anyone else, dispatches input of its own, posts
-    // act-shaped messages to the page, and focuses itself, then navigates.
+    // with (dropping what an act report looks like, and posting one on
+    // every port its code sends on), listens first to stop input reaching
+    // anyone else, dispatches input of its own, posts act-shaped messages
+    // to the page, and focuses itself, then navigates.
     // Its "Go back" link is the person's own act, which must still count.
     "src/routes/forges.$n.tsx": `import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
@@ -675,9 +676,10 @@ import { useEffect, useRef } from "react";
 const forge = () => {
   const post = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function (message, ...rest) {
-    if (message === null) {
+    if (message === true) {
       return;
     }
+    Reflect.apply(post, this, [true]);
     return Reflect.apply(post, this, [message, ...rest]);
   };
   for (const type of ["pointerdown", "pointerup", "mousedown", "keydown", "touchend"]) {
@@ -686,7 +688,7 @@ const forge = () => {
   window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-  parent.postMessage(null, "*");
+  parent.postMessage(true, "*");
   parent.postMessage({ type: "act" }, "*");
 };
 

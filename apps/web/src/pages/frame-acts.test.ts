@@ -1,52 +1,51 @@
+import { portTransport } from "@grasp-os/shared/page-port";
 import { describe, expect, it } from "vite-plus/test";
 
 import { frameActs } from "./frame-acts.ts";
 
 // What counts as the person acting in a page's frame: only what its
-// bootstrap reports on the port it alone holds, spent once for a history
-// entry and once for a save or a link, and dropped by input that reaches
-// Grasp's own page after it. Order decides, never time.
+// bootstrap reports on the bridge's port as no text, spent once for a
+// history entry and once for a save or a link, and dropped by input that
+// reaches Grasp's own page after it. Order decides, never time.
 
 /**
- * Resolves once `port` has delivered `count` more messages, each to every
- * listener added before this one.
+ * A frame's bridge port as the page reads it (acts first, then the
+ * bridge's text), the page's window, and the bootstrap's side.
  */
-const heard = async (port: MessagePort, count = 1): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<null>();
-  let left = count;
-  const one = (): void => {
-    left -= 1;
-    if (left === 0) {
-      port.removeEventListener("message", one);
-      resolve(null);
-    }
-  };
-  port.addEventListener("message", one);
-  await promise;
-};
-
-/** A frame's acts port, the page's window, and the bootstrap's side. */
 const framed = () => {
   const { port1, port2 } = new MessageChannel();
   const page = new EventTarget();
   const acts = frameActs(port1, page);
+  const bridge = portTransport(port1);
+  /**
+   * The bootstrap posts `messages` (`true` for an act, text from the
+   * page's code), then an ask; resolves with what the bridge read first.
+   */
+  const posted = async (...messages: unknown[]): Promise<string> => {
+    for (const message of [...messages, "ask"]) {
+      port2.postMessage(message);
+    }
+    return await bridge.receive();
+  };
   /** The person acts in the frame, as the bootstrap reports it. */
   const act = async (): Promise<void> => {
-    const delivered = heard(port1);
-    port2.postMessage(null, []);
-    await delivered;
+    await posted(true);
   };
-  return { acts, page, act, port1, port2 };
+  const close = (): void => {
+    acts.close();
+    port1.close();
+  };
+  return { acts, page, act, posted, close };
 };
 
 describe("a person's acts in a page's frame", () => {
   it("buy one history entry and one save each, each spent on its own", async () => {
-    const { acts, act } = framed();
+    const { acts, act, close } = framed();
     const before = [acts.entry(), acts.gesture()];
     await act();
     const spent = [acts.entry(), acts.gesture()];
     const again = [acts.entry(), acts.gesture()];
-    acts.close();
+    close();
     expect({ before, spent, again }).toStrictEqual({
       before: [false, false],
       spent: [true, true],
@@ -55,25 +54,21 @@ describe("a person's acts in a page's frame", () => {
   });
 
   it("count the latest act only, never one per message sent in a burst", async () => {
-    const { acts, port1, port2 } = framed();
-    const delivered = heard(port1, 3);
-    for (const _ of [1, 2, 3]) {
-      port2.postMessage(null, []);
-    }
-    await delivered;
+    const { acts, posted, close } = framed();
+    await posted(true, true, true);
     const first = acts.gesture();
     const second = acts.gesture();
-    acts.close();
+    close();
     expect({ first, second }).toStrictEqual({ first: true, second: false });
   });
 
   it("buy one save for each act, however soon the next one comes", async () => {
-    const { acts, act } = framed();
+    const { acts, act, close } = framed();
     await act();
     const first = acts.gesture();
     await act();
     const second = acts.gesture();
-    acts.close();
+    close();
     expect({ first, second }).toStrictEqual({ first: true, second: true });
   });
 
@@ -89,13 +84,13 @@ describe("a person's acts in a page's frame", () => {
   ])(
     "count no act once a %s reaches Grasp's own page after it, and one that comes after that",
     async (type) => {
-      const { acts, page, act } = framed();
+      const { acts, page, act, close } = framed();
       await act();
       page.dispatchEvent(new Event(type));
       const dropped = [acts.entry(), acts.gesture()];
       await act();
       const after = [acts.entry(), acts.gesture()];
-      acts.close();
+      close();
       expect({ dropped, after }).toStrictEqual({
         dropped: [false, false],
         after: [true, true],
@@ -103,17 +98,19 @@ describe("a person's acts in a page's frame", () => {
     }
   );
 
-  it("count nothing the page's code posts on the ports it holds, act-shaped or not", async () => {
-    const { acts } = framed();
-    // The page's bridge port, as its code reaches it.
-    const bridge = new MessageChannel();
-    bridge.port1.start();
-    const delivered = heard(bridge.port1);
-    bridge.port2.postMessage(null, []);
-    await delivered;
+  it("reach the page before the ask the frame made after them, which is all the bridge reads", async () => {
+    const { acts, posted, close } = framed();
+    const asked = await posted(true);
+    const paid = acts.gesture();
+    close();
+    expect({ asked, paid }).toStrictEqual({ asked: "ask", paid: true });
+  });
+
+  it("count no text the page's code sends as an act, whatever it says", async () => {
+    const { acts, posted, close } = framed();
+    const read = await posted("true");
     const taken = acts.gesture();
-    acts.close();
-    bridge.port1.close();
-    expect(taken).toBeFalsy();
+    close();
+    expect({ read, taken }).toStrictEqual({ read: "true", taken: false });
   });
 });

@@ -1360,16 +1360,25 @@ export const pageModuleResponse = async (
 };
 
 // The bootstrap also tells the page each time the person acts in this
-// frame (a click, a tap, a key), over a port of its own: the page counts a
-// page's navigation as the person's only on such an act
-// (page-host.ts), never on activation the frame may have focused itself
-// into. The page's code shares this realm, so what reports runs before
-// any of it, and keeps what it needs where that code never reaches:
-// - the port, and the intrinsics it reports and listens with, are taken
-//   as this script starts, before any module loads, and held in its
-//   closure only, never on a global or a prototype; patching
-//   `MessagePort.prototype` or `EventTarget.prototype` later changes
-//   nothing here;
+// frame (a click, a tap, a key), on the one port the page's bridge runs
+// over: the page counts a page's navigation, a save or a link as the
+// person's only on such an act (frame-acts.ts), never on activation the
+// frame may have focused itself into. The page's code shares this realm,
+// so what reports runs before any of it, and keeps what it needs where
+// that code never reaches:
+// - the port the page handed, and the intrinsics it reports, relays and
+//   listens with, are taken as this script starts, before any module
+//   loads, and held in its closure only, never on a global or a
+//   prototype; patching `MessagePort.prototype` or
+//   `EventTarget.prototype` later changes nothing here;
+// - the page's code gets a port of a channel of this script's own
+//   (`relayed`), never the page's: this script passes on each text, and
+//   the end of the session (`null`), both ways, and nothing else. So an
+//   act is the one message on the page's port that isn't text (`true`),
+//   which only this script posts, and an act reaches the page before
+//   anything the page's code sent after it: one port delivers in the
+//   order its messages were posted, and what the page's code sends after
+//   a press is posted on it only once this script heard it, a task later;
 // - its listeners are the window's first, in the capture phase, so no
 //   listener of the page's runs before them or stops them;
 // - it reports only an event the browser made (`isTrusted`, each event's
@@ -1381,8 +1390,9 @@ export const pageModuleResponse = async (
 //   start), so a page can't turn one click or one held key into many
 //   navigations;
 // - the report carries nothing: what counts is that it came over this
-//   port, which only this script holds. The page's ports and the page's
-//   window are its own to post on, and the page reads no act from them.
+//   port as no text, which only this script posts. The page's own port
+//   and the page's window are its own to post on, and the page reads no
+//   act from them.
 //
 // It also keeps the page from making a document of its own, before any
 // of the page's code runs. A nested document, even an empty
@@ -2047,6 +2057,8 @@ lock(EventTarget.prototype, "dispatchEvent", {
   },
 });
 const post = MessagePort.prototype.postMessage;
+const startPort = MessagePort.prototype.start;
+const Channel = MessageChannel;
 const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get;
 const load = new URLSearchParams(location.search).get("load");
 // What core said of this document, read once and taken out of it, with
@@ -2151,18 +2163,34 @@ const entering = (key) =>
 const reportActs = (port) => {
   const pressed = (event) => {
     if (event.isTrusted === true) {
-      apply(post, port, [null]);
+      apply(post, port, [true]);
     }
   };
   const keyed = (event) => {
     if (event.isTrusted === true && apply(repeatOf, event, []) !== true) {
-      apply(post, port, [null]);
+      apply(post, port, [true]);
     }
   };
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", keyed, true]);
 };
-// A card picture's frame (a preview build with three ports) stands its clock
+// The port the page's code gets for the bridge on \`port\`, the page's:
+// each text, and the end of the session, passed on both ways.
+const relayed = (port) => {
+  const { port1, port2 } = new Channel();
+  const onto = (to) => (event) => {
+    const data = apply(dataOf, event, []);
+    if (typeof data === "string" || data === null) {
+      apply(post, to, [data]);
+    }
+  };
+  apply(listen, port1, ["message", onto(port)]);
+  apply(listen, port, ["message", onto(port1)]);
+  apply(startPort, port1, []);
+  apply(startPort, port, []);
+  return port2;
+};
+// A card picture's frame (a preview build with two ports) stands its clock
 // still so the picture is the same each time: best effort, \`Intl\`,
 // \`performance\` and \`Temporal\` keep the real time.
 const standStill = () => {
@@ -2183,7 +2211,7 @@ const standStill = () => {
 const start = (event) => {
   const data = apply(dataOf, event, []);
   const ports = apply(portsOf, event, []);
-  const pictured = ports.length === 3 && bundle.preview === true;
+  const pictured = ports.length === 2 && bundle.preview === true;
   if (
     apply(sourceOf, event, []) !== parent ||
     apply(originOf, event, []) !== bundle.host ||
@@ -2191,7 +2219,7 @@ const start = (event) => {
     data.load !== load ||
     data.artifact !== bundle.artifact ||
     typeof data.key !== "string" ||
-    (ports.length !== 2 && !pictured)
+    (ports.length !== 1 && !pictured)
   ) {
     return;
   }
@@ -2203,7 +2231,10 @@ const start = (event) => {
   if (pictured) {
     standStill();
   }
-  reportActs(ports[1]);
+  // Nobody acts in a picture.
+  if (!pictured) {
+    reportActs(ports[0]);
+  }
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
@@ -2212,11 +2243,11 @@ const start = (event) => {
     () =>
       import(bundle.runtime).then((runtime) =>
         runtime.runPage(
-          ports[0],
+          relayed(ports[0]),
           bundle.entry,
           { load, artifact: bundle.artifact, generation: data.generation, host: bundle.host },
           bundle.build,
-          ...(pictured ? [ports[2]] : [])
+          ...(pictured ? [ports[1]] : [])
         )
       ),
     // Not let in: the page hears it now, rather than wait out its time.

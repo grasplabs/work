@@ -757,10 +757,11 @@ const runFrame = <Bundle extends FrameCode>(
         listening = { origin: bundle.frame.address, load };
       },
       ports: () => {
-        // The person's acts in the frame over a port of their own, which
-        // only the frame's bootstrap holds (frame-acts.ts).
-        const actPorts = new MessageChannel();
-        const acts = frameActs(actPorts.port1, window);
+        // The person's acts in the frame, which the frame's bootstrap
+        // reports on the bridge's own port, each before what the frame
+        // asked after it (frame-acts.ts): read before the bridge is.
+        const { port1, port2 } = new MessageChannel();
+        const acts = frameActs(port1, window);
         // Asked for by the person in this frame: their act there, with the
         // frame focused, never a click elsewhere on the page.
         const gesture = frameGesture(frame, {
@@ -774,13 +775,12 @@ const runFrame = <Bundle extends FrameCode>(
           take: gesture.take,
         });
         ({ running } = connected);
-        const { port1, port2 } = new MessageChannel();
         cleanups.push(
           openBridge(port1, connected.target, () => {
             fail({ status: "failed", reason: "disconnected" });
           })
         );
-        return [port2, actPorts.port2];
+        return [port2];
       },
       posted: () => {
         onOpened(bundle.name);

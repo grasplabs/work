@@ -239,7 +239,6 @@ export const takePicture = async (
     const started = await startFrame(frame, capture, stopped, {
       ports: () => {
         const bridge = new MessageChannel();
-        const acts = new MessageChannel();
         cleanups.push(
           openBridge(
             bridge.port1,
@@ -253,13 +252,10 @@ export const takePicture = async (
             () => {
               closed.abort();
             }
-          ),
-          // No act counts in a picture: nobody is in it.
-          () => {
-            acts.port1.close();
-          }
+          )
         );
-        return [bridge.port2, acts.port2, picture.port2];
+        // Nobody acts in a picture: its bootstrap reports none.
+        return [bridge.port2, picture.port2];
       },
     });
     if (started !== "mounted") {

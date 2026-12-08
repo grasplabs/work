@@ -1,5 +1,6 @@
 import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
+import { portTransport } from "@grasp-os/shared/page-port";
 import { describe, expect, it } from "vite-plus/test";
 
 import { frameActs } from "./frame-acts.ts";
@@ -466,6 +467,7 @@ const gestured = (mounted = new Set<object>()) => {
   const pageWindow = new EventTarget();
   const { port1, port2 } = new MessageChannel();
   const acts = frameActs(port1, pageWindow);
+  const bridge = portTransport(port1);
   const gesture = frameGesture(frame, {
     acts: acts.gesture,
     active: () => page.active,
@@ -480,22 +482,16 @@ const gestured = (mounted = new Set<object>()) => {
     pageClick: () => {
       pageWindow.dispatchEvent(new Event("pointerdown"));
     },
-    /** A click in the frame, as its bootstrap reports it. */
+    /** A click in the frame, as its bootstrap reports it before the frame's ask. */
     frameClick: async (): Promise<void> => {
-      const { promise, resolve } = Promise.withResolvers<null>();
-      port1.addEventListener(
-        "message",
-        () => {
-          resolve(null);
-        },
-        { once: true }
-      );
-      port2.postMessage(null, []);
-      await promise;
+      port2.postMessage(true);
+      port2.postMessage("ask");
+      await bridge.receive();
     },
     close: () => {
       gesture.close();
       acts.close();
+      port1.close();
     },
   };
 };

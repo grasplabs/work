@@ -23,9 +23,9 @@ import type { PageState } from "./page-host.ts";
 
 // An App's page, or a preview of its draft, opening in its frame, on a
 // stand-in core that records each thing it is asked, in order: core opens
-// the build, and the frame's document loads and boots with the page's
-// bridge and its acts' port. The frame's calls go to its App's own
-// address, so the page asks core nothing more for them.
+// the build, and the frame's document loads and boots with the port of
+// the page's bridge, which its acts come on too. The frame's calls go to
+// its App's own address, so the page asks core nothing more for them.
 
 const bundle: PageBundle = {
   app: appIdSchema.parse("notes"),
@@ -207,7 +207,7 @@ describe("an App's page opening", () => {
     Reflect.deleteProperty(navigator, "userActivation");
   });
 
-  it("opens the build and hands the frame its bridge and its acts' port, asking core nothing for the frame's calls, a preview's alike", async () => {
+  it("opens the build and hands the frame its bridge's port alone, asking core nothing for the frame's calls, a preview's alike", async () => {
     const page = tabOn();
     const app = opening(page.core);
     await vi.waitFor(() => {
@@ -228,8 +228,8 @@ describe("an App's page opening", () => {
       app: { asked: page.asked, ports: appBooted.ports, at: appAt },
       preview: { asked: preview.asked, ports: draftBooted.ports, at: draftAt },
     }).toStrictEqual({
-      app: { asked: ["pages.open"], ports: 2, at: "/" },
-      preview: { asked: ["apps.preview.open"], ports: 2, at: "/" },
+      app: { asked: ["pages.open"], ports: 1, at: "/" },
+      preview: { asked: ["apps.preview.open"], ports: 1, at: "/" },
     });
   });
 });
