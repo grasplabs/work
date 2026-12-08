@@ -1853,6 +1853,10 @@ msgstr "Una herramienta bloqueada no se puede permitir en ninguna conexión, tam
 msgid "A change applies to runs that start after it."
 msgstr "Un cambio se aplica a las ejecuciones que empiezan después."
 
+#: src/error-words.ts
+msgid "A change is waiting for your OK. Decide on it first, then send your message again."
+msgstr "Hay un cambio esperando tu visto bueno. Decide primero y luego vuelve a enviar tu mensaje."
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"
@@ -6523,6 +6527,11 @@ msgstr "No permitirlo mientras este registro lo enlace"
 #: src/onboarding/setup-steps.tsx
 msgid "Don’t let it hold you up, you can set it up later in Settings."
 msgstr "Que no te frene, puedes configurarlo más tarde en Ajustes."
+
+#: src/frame/ui-words.tsx
+msgctxt "a row's status, after its name"
+msgid "done"
+msgstr "hecho"
 
 #: src/frame/ui-words.tsx
 msgctxt "a step's state"
@@ -13672,6 +13681,10 @@ msgstr "Si no"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Nuestra primera conversación se ha eliminado. Todavía estoy borrando los datos asociados; terminaré automáticamente."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Resultado desconocido"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Correo y calendarios de Outlook, y archivos en OneDrive y SharePoint."
@@ -17137,6 +17150,10 @@ msgstr "Algo siguió cambiando mientras se liberaba el nombre. Vuelve a intentar
 msgid "Something to fix first"
 msgstr "Hay algo que corregir antes"
 
+#: src/error-words.ts
+msgid "Something went wrong, so the answer stopped."
+msgstr "Algo ha fallado, así que la respuesta se ha detenido."
+
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -18429,6 +18446,10 @@ msgstr "No se pudo leer el catálogo de conectores, así que esta página muestr
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "El cambio va al borrador de la aplicación, que declara lo que tiene la versión publicada del flujo de trabajo. Cuando publiques el borrador, la aplicación iniciará la versión publicada de ese flujo de trabajo con este nombre. Para iniciarlo, la aplicación sigue necesitando su propio permiso sobre el flujo de trabajo, que concede un administrador."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "No se pudo cancelar el cambio que estaba esperando. Vuelve a intentarlo."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "El cambio en {tables} no pudo conservar los datos de prueba, así que vuelven a estar vacíos. Los datos reales no se tocan."
@@ -19503,6 +19524,10 @@ msgid "This change couldn't be saved. Try again, and contact Grasp support if it
 msgstr "No se ha podido guardar este cambio. Vuelve a intentarlo y contacta con el soporte de Grasp si sigue pasando."
 
 #: src/error-words.ts
+msgid "This change may or may not have been made. Check before you ask for it again."
+msgstr "Puede que este cambio se haya hecho o no. Compruébalo antes de volver a pedirlo."
+
+#: src/error-words.ts
 msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
 msgstr "Este cambio en los datos de la aplicación necesita que antes se actualicen los registros existentes. Pide a Grasp en el chat que se encargue y luego publica."
 
@@ -19790,6 +19815,10 @@ msgstr "Es un buen momento para darme algo de contexto. Un documento de procesos
 #: src/error-words.ts
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "Es un archivo de Office antiguo. Guárdalo como .docx, .xlsx o PDF y vuelve a añadirlo."
+
+#: src/chat/thread.tsx
+msgid "This is answered once you decide on the change."
+msgstr "Esto se responderá en cuanto decidas sobre el cambio."
 
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
@@ -21088,6 +21117,11 @@ msgstr "Usa la cuenta de trabajo a la que se envió tu enlace."
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Usar tu propia clave API"
+
+#. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
+#: src/chat/thread.tsx
+msgid "Used {name}"
+msgstr "Usó {name}"
 
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"

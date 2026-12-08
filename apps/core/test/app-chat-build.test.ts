@@ -1,8 +1,8 @@
-import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { exchangeRefusals } from "../src/codemode/sandbox-host.ts";
 import {
   callsInto,
   askIn,
@@ -11,6 +11,7 @@ import {
   codeStep,
   model,
   personalChatsOf,
+  readResult,
   returnedOf,
   says,
   toolResults,
@@ -166,7 +167,7 @@ const mistyped = serverCode.replace('column: "todo" }', 'column: "later" }');
 
 /** Code that calls the draft of `app`'s `cards.list`, and nothing more. */
 const calling = (app: string) =>
-  `export default async (self, env) => await env.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });`;
+  `return await tools.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });`;
 
 /**
  * Code that adds two cards to the draft of `app`'s preview in one list of
@@ -174,8 +175,7 @@ const calling = (app: string) =>
  * each call's answer, the cards by title.
  */
 const examples = (app: string) =>
-  `export default async (self, env) => {
-    const answers = await env.buildCalls({ app: ${JSON.stringify(app)}, calls: [
+  `const answers = await tools.buildCalls({ app: ${JSON.stringify(app)}, calls: [
       { method: "cards.create", args: { title: "First" } },
       { method: "cards.list", args: {} },
       { method: "cards.create", args: { title: "Second" } },
@@ -185,49 +185,41 @@ const examples = (app: string) =>
     ] });
     return answers.map((called) =>
       !called.ok ? called.code : Array.isArray(called.answer) ? called.answer.map(({ title }) => title) : typeof called.answer
-    );
-  };`;
+    );`;
 
 /**
  * Code that sends a list of calls one of whose inputs is deeper than any
- * call of a run may carry, then makes a list longer than a list may be:
- * what each threw, and the cards by title then. The first is refused as
- * its text is read (code-mode.ts `ApiBridge`), before it is parsed and
- * any of its calls runs; the second by its capability's schema. Both are
- * recorded under the capability's name.
+ * call of a run may carry: stopped as its text is read
+ * (codemode/sandbox-host.ts `boundedExchange`), before it is parsed and
+ * any of its calls runs, the script with it.
  */
-const failing = (app: string) =>
-  `export default async (self, env) => {
-    let deep = {};
+const tooDeep = (app: string) =>
+  `let deep = {};
     for (let level = 0; level < 300; level += 1) {
       deep = { deep };
     }
-    let refused;
+    await tools.buildCalls({ app: ${JSON.stringify(app)}, calls: [
+      { method: "cards.create", args: { title: "Third" } },
+      { method: "cards.list", args: deep },
+      { method: "cards.create", args: { title: "Fourth" } },
+      { method: "cards.list", args: {} },
+    ] });
+    return "ran";`;
+
+/**
+ * Code that makes a list longer than a list may be, refused by its
+ * capability's schema and recorded under the capability's name: what it
+ * threw, and the cards by title then.
+ */
+const failing = (app: string) =>
+  `let tooMany;
     try {
-      await env.buildCalls({ app: ${JSON.stringify(app)}, calls: [
-        { method: "cards.create", args: { title: "Third" } },
-        { method: "cards.list", args: deep },
-        { method: "cards.create", args: { title: "Fourth" } },
-        { method: "cards.list", args: {} },
-      ] });
+      await tools.buildCalls({ app: ${JSON.stringify(app)}, calls: Array.from({ length: 21 }, () => ({ method: "cards.list" })) });
     } catch (error) {
-      refused = {
-        code: error.code ?? error.message,
-        names: error.message.startsWith("Call 2 of the list (cards.list) failed"),
-        call: error.details?.call,
-        method: error.details?.method,
-        answers: error.details?.answers?.map((answer) => answer.ok),
-      };
+      tooMany = error.message;
     }
-    let tooMany;
-    try {
-      await env.buildCalls({ app: ${JSON.stringify(app)}, calls: Array.from({ length: 21 }, () => ({ method: "cards.list" })) });
-    } catch (error) {
-      tooMany = error.code ?? error.message;
-    }
-    const listed = await env.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });
-    return { refused, tooMany, titles: listed.answer.map(({ title }) => title) };
-  };`;
+    const listed = await tools.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });
+    return { tooMany, titles: listed.answer.map(({ title }) => title) };`;
 
 /** What a code step returned, as JSON. */
 const returned = (text: string | undefined): unknown =>
@@ -251,14 +243,14 @@ const longTurn = (app: string) =>
     }
     if (at % 3 === 0) {
       return codeStep(
-        `export default async (self, env) => (await env.buildFiles({ app: ${JSON.stringify(app)} })).files[${JSON.stringify(path)}];`
+        `return (await tools.buildFiles({ app: ${JSON.stringify(app)} })).files[${JSON.stringify(path)}];`
       );
     }
     if (at % 3 === 1) {
       return toolStep("readFile", { app, path });
     }
     return codeStep(
-      `export default async (self, env) => Object.keys((await env.buildFiles({ app: ${JSON.stringify(app)} })).files).length;`
+      `return Object.keys((await tools.buildFiles({ app: ${JSON.stringify(app)} })).files).length;`
     );
   });
 
@@ -298,6 +290,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       }),
       codeStep(calling(app.id)),
       codeStep(examples(app.id)),
+      codeStep(tooDeep(app.id)),
       codeStep(failing(app.id)),
       says("The board is drafted.")
     );
@@ -312,7 +305,10 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       stub,
       chat.id
     );
-    const [typed, fixed, tried, failed] = await codeResults(stub, chat.id);
+    const [typed, fixed, tried, deep, failed] = await codeResults(
+      stub,
+      chat.id
+    );
     // Each call of the draft, as the chat's steps show it: on the App, the
     // one that failed as failed, so a page knows when examples were added.
     const events = await runInDurableObject(
@@ -373,11 +369,10 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       outcome,
     });
     expect({
-      // Input too deep to read, and a list longer than a list may be:
-      // each refused as its input, and recorded as such, under the
-      // capability's name.
+      // A list longer than a list may be: refused as its input, and
+      // recorded as such, under the capability's name.
       lists: events
-        .filter(({ method }) => method === "buildCalls")
+        .filter(({ method }) => method === "build.calls")
         .map(({ target, outcome }) => ({ target, outcome })),
       first: calls.slice(0, 2),
       // Each call of the list a call of its own, recorded as it ends.
@@ -386,10 +381,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         .map(({ target, outcome }) => ({ target, outcome }))
         .toSorted((a, b) => a.outcome.localeCompare(b.outcome)),
     }).toStrictEqual({
-      lists: [
-        { target: null, outcome: "refused" },
-        { target: null, outcome: "refused" },
-      ],
+      lists: [{ target: null, outcome: "refused" }],
       first: [onApp("failed"), onApp("ok")],
       listed: [
         onApp("failed"),
@@ -401,20 +393,22 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       // In the order listed: each card added after the reads before it,
       // and read by every read after it.
       tried: returned(tried?.text),
+      // Input too deep to read: the script stopped, saying why.
+      deep: {
+        failed: deep?.isError,
+        said: readResult(deep?.text).error?.includes(exchangeRefusals.input),
+      },
       // The turn's check of the draft, as it answered, found nothing.
       failed: returned(failed?.text),
       checks: turnChecks(provider),
     }).toStrictEqual({
       called: { ok: true, answer: [] },
+      deep: { failed: true, said: true },
       failed: {
-        // Refused whole as it arrived: none of its calls ran, its card
-        // before the deep one added nothing.
-        refused: {
-          code: `buildCalls refused its input:\n- the input: its lists and objects nest more than ${isolateArgumentDepth} deep`,
-          names: false,
-        },
         tooMany:
           "buildCalls refused its input:\n- /calls: expected at most 20 items",
+        // The deep list was refused whole as it arrived: none of its
+        // calls ran, its card before the deep one added nothing.
         titles: ["First", "Second"],
       },
       tried: [

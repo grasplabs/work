@@ -440,6 +440,7 @@ export const member = async (idp: Idp, ...replies: ProviderReply[]) =>
 const stoppedLines = channelLocales.flatMap((locale) => [
   say("busy", locale),
   say("removed", locale),
+  say("changeWaiting", locale),
 ]);
 
 /**

@@ -45,72 +45,55 @@ import { fakeProviders } from "./oauth-provider.ts";
 const files = "sample-deals/pipeline.files";
 const notes = "sample-deals/pipeline-notes";
 
-/** An item of the sample CRM's feeds, as it keeps one. */
-interface Item {
+/** A file of the sample CRM's, as it keeps one. */
+interface CrmFile {
   id: string;
   title: string;
   version: string;
-  updated: string;
-  of: string | null;
   at: number;
   gone: boolean;
 }
 
-/** The sample CRM's files and notes, by `<files|notes>/<pipeline>`. */
-let feeds = new Map<string, Item[]>();
+/** The sample CRM's files in pipeline p1. */
+let crmFiles: CrmFile[] = [];
 
 /** The sample CRM's feed position: each change moves it on. */
 let position = 0;
 
-const feedOf = (key: string): Item[] => feeds.get(key) ?? [];
-
-/** Item `id` added or changed in feed `key` (`files/p1`, `notes/7`). */
-const put = (key: string, id: string, of: string | null = null): void => {
+/** File `id` added or changed. */
+const put = (id: string): void => {
   position += 1;
-  const item: Item = {
-    id,
-    title: `Item ${id.slice(0, 8)}`,
-    version: String(position),
-    updated: new Date(
-      Date.parse("2026-12-01T09:00:00Z") + position * 1000
-    ).toISOString(),
-    of,
-    at: position,
-    gone: false,
-  };
-  feeds.set(key, [...feedOf(key).filter((each) => each.id !== id), item]);
+  crmFiles = [
+    ...crmFiles.filter((each) => each.id !== id),
+    {
+      id,
+      title: `File ${id.slice(0, 8)}`,
+      version: String(position),
+      at: position,
+      gone: false,
+    },
+  ];
 };
 
-/** Item `id` deleted from feed `key`. */
-const remove = (key: string, id: string): void => {
+/** File `id` deleted. */
+const remove = (id: string): void => {
   position += 1;
-  feeds.set(
-    key,
-    feedOf(key).map((each) =>
-      each.id === id ? { ...each, at: position, gone: true } : each
-    )
+  crmFiles = crmFiles.map((each) =>
+    each.id === id ? { ...each, at: position, gone: true } : each
   );
 };
 
 /**
- * The sample CRM's feed `key`: from no `since`, every item there is; from
- * a position, those changed since and the IDs deleted since.
+ * The sample CRM's feed of files: from no `since`, every file there is;
+ * from a position, those changed since and the IDs deleted since.
  */
-const feedAnswer = (key: string, since: string | null): Response => {
+const filesAnswer = (since: string | null): Response => {
   const after = since === null ? null : Number(since);
-  const changed = feedOf(key).filter(
-    (each) => after === null || each.at > after
-  );
+  const changed = crmFiles.filter((each) => after === null || each.at > after);
   return Response.json({
     items: changed
       .filter(({ gone }) => !gone)
-      .map(({ id, title, version, updated, of }) => ({
-        id,
-        title,
-        version,
-        updated,
-        of,
-      })),
+      .map(({ id, title, version }) => ({ id, title, version })),
     deleted:
       after === null
         ? []
@@ -118,6 +101,13 @@ const feedAnswer = (key: string, since: string | null): Response => {
     at: String(position),
   });
 };
+
+/**
+ * The sample CRM's notes in pipeline 7, each with its attachments' own
+ * IDs, and the IDs it says were deleted, as it lists them.
+ */
+let crmNotes: { id: string; attachments: string[] }[] = [];
+let crmNotesDeleted: string[] = [];
 
 /** The accounts the sample CRM has signed in so far: each key is another's. */
 let accounts = 0;
@@ -135,15 +125,11 @@ fakeInternet((_request, url) => {
   if (url.pathname === "/api/v2/pipelines") {
     return Response.json({ pipelines: [{ id: "7", name: "Sales" }] });
   }
-  const feed =
-    /^\/api\/v2\/pipelines\/(?<pipeline>[^/]+)\/(?<kind>files|notes)$/u.exec(
-      url.pathname
-    )?.groups;
-  if (feed !== undefined) {
-    return feedAnswer(
-      `${feed.kind}/${feed.pipeline}`,
-      url.searchParams.get("since")
-    );
+  if (url.pathname === "/api/v2/pipelines/p1/files") {
+    return filesAnswer(url.searchParams.get("since"));
+  }
+  if (url.pathname === "/api/v2/pipelines/7/notes") {
+    return Response.json({ data: crmNotes, deleted: crmNotesDeleted });
   }
   const attached =
     /^\/api\/v2\/notes\/(?<note>[^/]+)\/attachments\/(?<attachment>[^/]+)$/u.exec(
@@ -331,7 +317,9 @@ const brainParts = (taken: readonly { event: string }[]) =>
 
 describe("a declared sync's record IDs, as long as a native sync's", () => {
   beforeEach(async () => {
-    feeds = new Map();
+    crmFiles = [];
+    crmNotes = [];
+    crmNotesDeleted = [];
     position = 0;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T09:00:00Z"));
@@ -354,13 +342,13 @@ describe("a declared sync's record IDs, as long as a native sync's", () => {
       idOf("message-", 160),
       idOf("attachment-", longest - 180 - 160 - 2),
     ].join("/");
-    put("files/p1", "short");
-    put("files/p1", attachment);
+    put("short");
+    put(attachment);
     await sync(listener);
     const listing = await delivered();
-    put("files/p1", attachment);
+    put(attachment);
     const changed = await pageTaken(listener);
-    remove("files/p1", attachment);
+    remove(attachment);
     const deleted = await pageTaken(listener);
     // Quiet: nothing left to tell, nothing listed again.
     const quiet = await pageTaken(listener);
@@ -394,13 +382,13 @@ describe("a declared sync's record IDs, as long as a native sync's", () => {
   it("leaves out a record of an ID one past the longest, counted, never told to core, and lists again after a page of changes left it out", async () => {
     const { id, listener } = await filesConnected();
     const past = idOf("file-", longest + 1);
-    put("files/p1", "short");
-    put("files/p1", past);
+    put("short");
+    put(past);
     await sync(listener);
     const listing = await delivered();
     const listedLost = await lost(id);
-    put("files/p1", past);
-    put("files/p1", "short");
+    put(past);
+    put("short");
     const changed = await pageTaken(listener);
     const changedLost = await lost(id);
     expect({
@@ -433,9 +421,9 @@ describe("a declared sync's record IDs, as long as a native sync's", () => {
     });
     await clearOfRelist(id, notes, "7");
     const note = idOf("note-", 400);
-    const attachment = `${note}/${idOf("attachment-", longest - note.length - 1)}`;
-    put("notes/7", note);
-    put("notes/7", attachment, note);
+    const own = idOf("attachment-", longest - note.length - 1);
+    const attachment = `${note}/${own}`;
+    crmNotes = [{ id: note, attachments: [own] }];
     await brainSync(id);
     const listing = await exports.default.takeBrainPages();
     // Core reads what a page names before it acks it.
@@ -446,7 +434,8 @@ describe("a declared sync's record IDs, as long as a native sync's", () => {
       ids: [attachment],
     });
     await brainAck(listing);
-    remove("notes/7", attachment);
+    crmNotes = [{ id: note, attachments: [] }];
+    crmNotesDeleted = [attachment];
     later();
     await brainSync(id);
     const changes = await exports.default.takeBrainPages();

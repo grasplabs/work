@@ -109,7 +109,7 @@ export const ConnectorSearch = ({
       }}
       open={open}
       shortcut={null}
-      size="large"
+      size="lg"
       trigger={null}
     >
       <CommandInput aria-label={t`Search apps`} placeholder={placeholder} />

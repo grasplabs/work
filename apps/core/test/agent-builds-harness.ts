@@ -72,7 +72,7 @@ export default workflow("intake", { params: {}, input: v.object({ invoice: v.str
 };
 
 /** Code that finds the App the agent builds, by its name, as `app`. */
-export const findApp = `const [app] = (await env.appsList()).filter(({ name }) => name === ${JSON.stringify(appName)});`;
+export const findApp = `const [app] = (await tools.appsList()).filter(({ name }) => name === ${JSON.stringify(appName)});`;
 
 /** What a code step returned, as JSON. */
 export const returned = (text: string | undefined): unknown =>
@@ -80,8 +80,7 @@ export const returned = (text: string | undefined): unknown =>
 
 /** Code that makes each call in turn: what it returned, or its message. */
 export const tryEach = (calls: Record<string, string>, before = ""): string =>
-  `export default async (self, env) => {
-    ${before}
+  `${before}
     const tried = async (call) => { try { return await call(); } catch (error) { return error.message; } };
     const results = {};
     ${Object.entries(calls)
@@ -90,8 +89,7 @@ export const tryEach = (calls: Record<string, string>, before = ""): string =>
           `results[${JSON.stringify(name)}] = await tried(async () => ${call});`
       )
       .join("\n    ")}
-    return results;
-  };`;
+    return results;`;
 
 /**
  * A chat of `role`'s person (a builder unless another is given) answered
@@ -253,13 +251,13 @@ export const createdApp = async (
 
 /** Code that writes `changes` into the draft of `app`. */
 export const writing = (changes: Record<string, string>): string =>
-  `await env.buildWrite({ app: app.id, changes: ${JSON.stringify(changes)}, revision: (await env.buildFiles({ app: app.id })).revision })`;
+  `await tools.buildWrite({ app: app.id, changes: ${JSON.stringify(changes)}, revision: (await tools.buildFiles({ app: app.id })).revision })`;
 
-/** A write or a create refused for the workflows it would add, naming them. */
-export const noWorkflows = (issues: string[]) => ({
-  message: appErrors.create("app.no_workflows").message,
-  issues,
-});
+/**
+ * A write or a create refused for the workflows it would add, as a script
+ * hears it: the refusal's text alone.
+ */
+export const noWorkflows = appErrors.create("app.no_workflows").message;
 
 /** The model renames the Ledger in its AGENTS.md, with `editFile`. */
 export const editing = (app: string) =>

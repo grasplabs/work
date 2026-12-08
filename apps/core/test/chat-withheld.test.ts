@@ -12,16 +12,17 @@ import {
   brainVersionRead,
 } from "../src/history-access.ts";
 import {
+  activeTurnIn,
   askIn,
   chatObjectOf,
   chatOf,
   codeStep,
+  declinedByPerson,
   heldStepIn,
   model,
   pausedReply,
   says,
   setObjectEnv,
-  turnEnded,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { failingDb, requestGranted } from "./apps.ts";
@@ -54,9 +55,7 @@ const canaryOf = (suffix: string): string => `CANARY-${suffix}`;
 
 /** The model runs code whose result holds `canaryOf(suffix)`; its code doesn't. */
 const reads = (suffix: string) =>
-  codeStep(
-    `export default async () => ["CANARY", ${JSON.stringify(suffix)}].join("-");`
-  );
+  codeStep(`return ["CANARY", ${JSON.stringify(suffix)}].join("-");`);
 
 /**
  * The oldest `count` code runs of the chat (all when none is given), never
@@ -314,7 +313,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
     const canary = canaryOf(suffix);
     const { reply, release } = pausedReply(
       {
-        ...codeStep("export default async () => 1 + 1;"),
+        ...codeStep("return 1 + 1;"),
         text: `So ${canary}; checking once more.`,
       },
       3
@@ -369,7 +368,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
       reads(suffix),
       // The model mails what it read: the send waits for the person.
       codeStep(
-        `export default async (self, env) => (await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(
+        `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(
           { to: "ben@acme.test", subject: canary }
         )} })).pending?.id ?? null;`
       ),
@@ -397,23 +396,45 @@ describe("a result a chat can no longer read", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
+    // The turn parked on the decision: its run goes on once it is made.
+    const waited = await activeTurnIn(object);
     const from = provider.requests.length;
-    await object.decide(
+    await declinedByPerson(
       person.userId,
-      step.step,
-      step.calls.map(({ id }) => ({ id, decision: "decline" }))
+      step.calls.map(({ id }) => id)
     );
-    await turnEnded(asked);
+    // Its record, once it ended: what the next question's turn is told
+    // apart from (`askIn`), kept in the background after it settled.
+    const stopped = await vi.waitFor(
+      async () => {
+        const record = await env.DB.prepare(
+          "SELECT code FROM chat_turns WHERE id = ?"
+        )
+          .bind(waited ?? "")
+          .first<{ code: string | null }>();
+        expect(record).not.toBeNull();
+        return record?.code;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     await ask("And now?");
     // Whatever the turn the decision woke still asked, and the next.
     const sent = sentFrom(provider, from);
     const mailed = await mail.did();
     expect({
+      // It read the note of the decline, under the read: its guard stopped
+      // it before it sent anything (chat-agent.ts `requestRefusal`).
+      stopped,
       canary: sent.some((body) => body.includes(canary)),
       asked: sent.at(-1)?.includes("And now?"),
       sent: mailed.calls,
-    }).toStrictEqual({ canary: false, asked: true, sent: 0 });
+    }).toStrictEqual({
+      stopped: "history_revoked",
+      canary: false,
+      asked: true,
+      sent: 0,
+    });
   });
 });
 
@@ -464,7 +485,7 @@ describe("a check of what the chat read that fails", setUpTime, () => {
     const suffix = unique();
     const canary = canaryOf(suffix);
     const { reply, release } = pausedReply(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Checking." },
+      { ...codeStep("return 1 + 1;"), text: "Checking." },
       3
     );
     const { stub, chat, provider, ask } = await chatOf(

@@ -111,6 +111,24 @@ export const entryOfMessage = (id: number): number =>
   Math.floor(id / partsPerEntry);
 
 /**
+ * Where what goes now stops (`ChatTranscript.answersAfter`), its
+ * `questions` read after message `after` up to message `upTo`: at `upTo`
+ * once the turn is `done`, or its last question has words; while that has
+ * none, before what it holds (no further than `after` for one asked
+ * before it), so its end, its line included, comes once the turn ended,
+ * however it ended.
+ */
+const stopsAt = (
+  questions: readonly { text: string; through: number }[],
+  after: number,
+  upTo: number,
+  done: boolean
+): number =>
+  done || questions.at(-1)?.text !== ""
+    ? upTo
+    : (questions.at(-2)?.through ?? after);
+
+/**
  * When a message was said, in whole ms: a response once it ended, as pi
  * times it (`durationMs`, on a monotonic clock, from when its request
  * began); any other as pi keeps it.
@@ -569,7 +587,8 @@ export class ChatTranscript {
    * turn has its own. Words said after `after` before any question there
    * answer the question before it. The last question's answer counts once
    * the turn is `ended`; before that only its words so far, when there are
-   * some (a step that waits on its person said them). `unanswered` when
+   * some (a step that waits on its person said them), `through` stopping
+   * before what it holds while that has none. `unanswered` when
    * the turn ended with that question given no words, or ended failed or
    * cut off (its last response's `stopReason`), whose words then count for
    * none: a question so ended stops it there, `through` its last message,
@@ -638,7 +657,7 @@ export class ChatTranscript {
       groups.splice(groups.indexOf(failed) + 1);
     }
     const done = ended || failed !== undefined;
-    const through = failed?.through ?? upTo;
+    const through = failed?.through ?? stopsAt(groups, after, upTo, done);
     const last = groups.length - 1;
     const trailing = groups[last];
     const answered = groups.flatMap((group, at): TranscriptAnswer[] => {

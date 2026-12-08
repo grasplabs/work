@@ -71,16 +71,14 @@ const triedIn = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => {
-        const id = ${JSON.stringify(connectionId)};
-        const listed = (await env.connectionsList()).find((each) => each.name === id);
-        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: id, action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+      `const id = ${JSON.stringify(connectionId)};
+        const listed = (await tools.connectionsList()).find((each) => each.name === id);
+        const tried = async (action, input) => { try { const { pending } = await tools.connectionsCall({ connection: id, action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         const ends = {};
         for (const [name, [action, input]] of Object.entries(${JSON.stringify(calls)})) {
           ends[name] = await tried(action, input);
         }
-        return { listed: listed === undefined ? null : listed.tools, ends };
-      };`
+        return { listed: listed === undefined ? null : listed.tools, ends };`
     ),
     says("Done.")
   );
