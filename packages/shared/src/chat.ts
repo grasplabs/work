@@ -375,7 +375,7 @@ export const readOnlyRevision = -1;
  * version of the App, shown while the draft changes nothing or its page
  * doesn't build. Only the draft's own revision counts toward the agent's
  * check of the draft. Its calls name nothing of it: they run on the draft
- * as it is, under the frame's lease (`PreviewBundle.lease`).
+ * as it is, at the draft's own address.
  */
 export type PreviewAt = number | { appVersion: number };
 
@@ -394,7 +394,7 @@ export const shownAt = ({
 export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
 
 /** What every open of a preview answers (`PreviewBundle`). */
-interface PreviewOpened extends Omit<PageBundle, "version" | "lease"> {
+interface PreviewOpened extends Omit<PageBundle, "version"> {
   /**
    * The draft's revision the build it opens on is of, which may be behind
    * the draft's newest while that one builds (the frame takes it as an
@@ -403,15 +403,6 @@ interface PreviewOpened extends Omit<PageBundle, "version" | "lease"> {
    * (`shownAt`) in its reports.
    */
   revision: number;
-  /**
-   * Core's lease for the builder on the App's draft, which the frame's
-   * calls and live queries carry on the path every page calls on, as a
-   * running App's page carries its own: they run on the draft as it is
-   * then, as the builder, on the preview's test data, shared by everyone
-   * who builds the App, with no resources. Only for the draft as it is
-   * now; one opened read-only has none, and calls nothing.
-   */
-  lease?: string;
   /**
    * The draft's newest change has no page that builds: the frame opened on
    * what stands in for it, the last build of the draft that built (an

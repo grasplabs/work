@@ -15,7 +15,10 @@ import { commitApp, pastAccessRecheck } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles, referenceTo } from "./notes-client-app.ts";
-import { openRpc, signedInApi } from "./sign-in.ts";
+import { pageTransport as frameTransport } from "./page-client.ts";
+import { enteredFrame } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // Live paginated lists (spec 10.6, 11.6) through the session client and
 // core, as a page's `usePaginatedQuery` reads them: pages of a Notes
@@ -84,18 +87,18 @@ export const touchOldest = mutation({
 
 /**
  * A builder's Notes App, made current and opened: the release, the
- * page's lease, and the builder's session.
+ * page's frame, and the builder's session.
  */
 const openedApp = async () => {
   const builder = await personApi("builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
   await makeLive(env, await builder.api.whoami(), id, version);
-  const { lease } = await builder.api.pages.open(id);
+  const frame = await enteredFrame(await builder.api.pages.open(id));
   const release = await loadRelease(env, id, version);
   return {
     app: id,
-    lease,
+    frame,
     cookie: builder.session,
     userId: builder.userId,
     release,
@@ -107,53 +110,36 @@ const openedApp = async () => {
 type Opened = Awaited<ReturnType<typeof openedApp>>;
 
 /**
- * What the page does with what the frame sends (apps/web's
- * page-host.ts): a call and a query each over a frame opened with the
- * page's lease on the page's connection to core, a refusal rejected with
- * its code, the callback's disposal telling the client core let go of it.
+ * The frame's runtime's transport over its socket (page-client.ts),
+ * counting the queries it follows.
  */
-const pageTransport = (
-  { app, lease }: Pick<Opened, "app" | "lease">,
-  pages: Opened["pages"],
+const countedTransport = (
+  frame: AppFrame,
   counts: { follows: number }
-): ClientTransport => ({
-  watch: async (request, onSnapshot, onLost) => {
-    counts.follows += 1;
-    const callback = Object.assign(
-      (push: unknown): void => {
-        onSnapshot(push);
-      },
-      { [Symbol.dispose]: onLost }
-    );
-    const subscription = await pages
-      .frame(app, lease)
-      .watchQuery(request, callback);
-    return {
-      release: () => {
-        void subscription.release().catch(() => {
-          // Gone with the connection.
-        });
-      },
-    };
-  },
-  call: async (request) => await pages.frame(app, lease).call(request),
-});
+): ClientTransport => {
+  const transport = frameTransport(frame);
+  return {
+    ...transport,
+    watch: async (...args) => {
+      counts.follows += 1;
+      return await transport.watch(...args);
+    },
+  };
+};
 
-/** A client over the page's transport, as the frame's runtime mounts it. */
-const clientFor = (opened: Opened, pages: Opened["pages"] = opened.pages) => {
+/** A client over `frame`'s transport, as the frame's runtime mounts it. */
+const clientFor = (frame: AppFrame) => {
   const counts = { follows: 0 };
   return {
-    client: new GraspClient(pageTransport(opened, pages, counts)),
+    client: new GraspClient(countedTransport(frame, counts)),
     counts,
   };
 };
 
-/** Another tab of the opened App's builder: its own connection to core. */
-const otherTab = async (opened: Opened) => {
-  const { core } = await openRpc(opened.cookie);
-  const { pages } = core.authenticate();
-  return clientFor(opened, pages).client;
-};
+/** Another tab of the opened App's builder: a frame of its own. */
+const otherTab = async (opened: Opened) =>
+  clientFor(await enteredFrame(await opened.builder.api.pages.open(opened.app)))
+    .client;
 
 /** The code a promise rejected with. */
 const codeOf = async (promise: Promise<unknown>): Promise<string> => {
@@ -278,7 +264,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("keeps one server-order prefix, with no note twice or missing, as notes are saved, deleted and moved between Load Mores", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, counts } = clientFor(opened);
+    const { client, counts } = clientFor(opened.frame);
     const ids = new Map<string, Id<"notes">>();
     for (let note = 1; note <= 7; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
@@ -375,7 +361,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("pushes only the pages a write changed", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const ids: Id<"notes">[] = [];
     for (let note = 1; note <= 6; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
@@ -424,7 +410,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
 
   it("loads a list past a thousand records, page by page", async () => {
     const opened = await openedApp();
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const seed = referenceTo<
       { prefix: string; count: number },
       null,
@@ -455,7 +441,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("starts a list again, as long as it was, once a new version expires its cursors", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     for (let note = 1; note <= 6; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await client.mutation(api.create, { title: `Note ${note}` });
@@ -504,7 +490,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("splits a page that grows past twice its size, so a newest-first feed's first page never outgrows an answer", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     for (let note = 1; note <= 3; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await client.mutation(api.create, { title: `Note ${note}` });
@@ -546,7 +532,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
 
   it("reads a page too large to answer again at half its size, rather than fail the list for good", async () => {
     const opened = await openedApp();
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const seed = referenceTo<
       { prefix: string; count: number; body: string },
       null,
@@ -583,7 +569,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("leaves nothing unhandled when a Load More nobody awaits fails", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(api.create, { title: "Only" });
     const list = listing(client, api.list, 1);
     await eventually(() => {
@@ -612,7 +598,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("starts a list again at its first page, with no failure of before, once its readers left and one comes back", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     for (let note = 1; note <= 4; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await client.mutation(api.create, { title: `Note ${note}` });
@@ -651,7 +637,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
 
   it("follows a query that answers pages shorter than asked, page by page", async () => {
     const opened = await openedApp();
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await seeded(opened, client);
     const listTen = referenceTo<
       {
@@ -682,7 +668,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("adds one batch for Load Mores made at once, and refuses a batch it can't ask for before asking", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, counts } = clientFor(opened);
+    const { client, counts } = clientFor(opened.frame);
     for (let note = 1; note <= 6; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await client.mutation(api.create, { title: `Note ${note}` });
@@ -724,7 +710,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
   it("refuses a caller's own pagination, and a first page it can't ask for", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const internals = clientInternals(client);
 
     expect({
@@ -752,7 +738,7 @@ describe(
     it("refuses a cursor that isn't one, reads a carried one under its reader's access, and ends a page at its end cursor", async () => {
       const opened = await openedApp();
       const api = apiOf(opened.release);
-      const { client } = clientFor(opened);
+      const { client } = clientFor(opened.frame);
       for (const title of ["One", "Two", "Three"]) {
         // oxlint-disable-next-line no-await-in-loop -- one after the other
         await client.mutation(api.create, { title });
@@ -776,13 +762,12 @@ describe(
         id: member.userId,
         role: "user",
       });
-      const { lease } = await member.api.pages.open(opened.app);
-      const theirs = clientFor(
-        { ...opened, lease, cookie: member.session, userId: member.userId },
-        member.api.pages
-      ).client;
+      const memberFrame = await enteredFrame(
+        await member.api.pages.open(opened.app)
+      );
+      const theirs = clientFor(memberFrame).client;
 
-      const { call } = pageTransport(opened, opened.pages, { follows: 0 });
+      const { call } = frameTransport(opened.frame);
       const raw = async (request: string): Promise<unknown> =>
         answerOf(await call(request));
       const second = await client.query(api.list, {
@@ -842,11 +827,10 @@ describe(
         ...them,
         role: "user",
       });
-      const { lease } = await member.api.pages.open(opened.app);
-      const theirs = clientFor(
-        { ...opened, lease, cookie: member.session, userId: member.userId },
-        member.api.pages
-      ).client;
+      const memberFrame = await enteredFrame(
+        await member.api.pages.open(opened.app)
+      );
+      const theirs = clientFor(memberFrame).client;
       await theirs.mutation(api.create, { title: "Mine" });
       await theirs.mutation(api.create, { title: "Also mine" });
       const list = listing(theirs, api.list, 1);
@@ -855,7 +839,7 @@ describe(
       });
 
       await opened.builder.api.apps.members.remove(opened.app, them);
-      const owner = clientFor(opened).client;
+      const owner = clientFor(opened.frame).client;
       await pastAccessRecheck(async () => {
         await vi.waitFor(
           async () => {
@@ -886,11 +870,10 @@ describe(
         ...them,
         role: "user",
       });
-      const { lease } = await member.api.pages.open(opened.app);
-      const theirs = clientFor(
-        { ...opened, lease, cookie: member.session, userId: member.userId },
-        member.api.pages
-      ).client;
+      const memberFrame = await enteredFrame(
+        await member.api.pages.open(opened.app)
+      );
+      const theirs = clientFor(memberFrame).client;
       await theirs.mutation(api.create, { title: "Mine" });
       await theirs.mutation(api.create, { title: "Also mine" });
       const list = listing(theirs, api.list, 1);
@@ -909,7 +892,7 @@ describe(
         expect(list.pager.pages).toHaveLength(3);
       });
       await opened.builder.api.apps.members.remove(opened.app, them);
-      const owner = clientFor(opened).client;
+      const owner = clientFor(opened.frame).client;
       await pastAccessRecheck(async () => {
         await vi.waitFor(
           async () => {

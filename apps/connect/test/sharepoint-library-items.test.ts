@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
@@ -269,8 +269,8 @@ const keptNatively = (
 };
 
 /**
- * Has the declared sync's `place` on `connectionId` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`,
+ * Has the declared sync's `place` on `connectionId` read for the Brain,
+ * as a source of the Brain's, and its index hold `ids`,
  * as a page core took would.
  */
 const held = async (
@@ -286,10 +286,16 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
     })
+    .onConflictDoNothing();
+  // Read only where an admin picked it.
+  await drizzle(env.DB)
+    .insert(syncPicks)
+    .values({ connectionId, feed: declared, place, pickedAt: now })
     .onConflictDoNothing();
   const source = await drizzle(env.DB)
     .select({ id: eventSources.id })

@@ -87,14 +87,15 @@ export const signInConfigSchema = z
      */
     origin: z.url().refine(isOrigin, "an https origin, without a path"),
     /**
-     * Relay mode, for Grasp-hosted clients only: the OAuth relay's origin
+     * Relay mode, for Grasp-hosted clients only: the relay host's origin
      * of the stage the deployment is hosted in (`https://auth.joingrasp.app`
-     * or `https://auth.staging.joingrasp.app`, @grasp-os/shared/names), where
-     * the IdPs send people back to instead of `origin`, for sign-in and
-     * connections alike (@grasp-os/shared/oauth-relay). Only with an
-     * `origin` under that stage's hosted domain. Absent, the default, the
-     * IdPs come back to `origin` itself, as on-prem, with its own OAuth
-     * apps, has it.
+     * or `https://auth.staging.joingrasp.app`, @grasp-os/shared/names). Core
+     * signs in through the sign-in broker there (@grasp-os/shared/
+     * sign-in-broker), and connections come back through the OAuth relay
+     * there (@grasp-os/shared/oauth-relay). Only with an `origin` under
+     * that stage's hosted domain. Absent, the default, core signs in
+     * straight at the IdPs with its own OAuth apps, which come back to
+     * `origin` itself, as on-prem has it.
      */
     callbackOrigin: z.url().optional(),
     /** Email domains people may sign in with, exactly (no subdomains). */

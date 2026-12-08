@@ -5,8 +5,8 @@ import { apiOf, peopleIn, release } from "./people.ts";
 import { writerAppFiles } from "./writer-app.ts";
 
 // A streaming action end to end (spec 10.7.6): a page in its sandboxed
-// frame follows the action through `useStream`, the page relaying its
-// frames from core one at a time; the person sees each whole snapshot,
+// frame follows the action through `useStream`, straight from its App's
+// own address on core; the person sees each whole snapshot,
 // then the result, and can cancel a run. What a lost connection, another
 // person or a revoked build does is core's own test
 // (apps/core/test/page-stream.test.ts).

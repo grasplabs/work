@@ -18,6 +18,9 @@ import { isTransient, reconnectDelay, wait } from "../core.ts";
 //   longer follow the App): the page follows again on the connection it
 //   has then, after a pause that grows, and core pushes the version
 //   current then at once, so nothing that changed meanwhile is missed.
+//   That push asks the frames to check their build again (`recheck`):
+//   access may have dropped meanwhile, and core's push saying so was
+//   lost, or a frame's check gave up while core couldn't answer.
 // - A frame opens after the subscription started: it is told the last
 //   version core pushed at once, and shares the subscription.
 // - Core asks the page to wait (too many requests, or subscriptions at
@@ -143,8 +146,16 @@ export class VersionFeed {
     }
   }
 
-  /** Follows `app` on the connection there is now; again when it ends. */
-  async #subscribe(app: string, followed: Followed): Promise<void> {
+  /**
+   * Follows `app` on the connection there is now; again when it ends.
+   * `again`: followed before, so its first push asks for a recheck (see
+   * the header).
+   */
+  async #subscribe(
+    app: string,
+    followed: Followed,
+    again = false
+  ): Promise<void> {
     let session: Session;
     try {
       session = await this.#session();
@@ -166,10 +177,14 @@ export class VersionFeed {
       followed.hold = undefined;
       void this.#again(app, followed, atLeastMs);
     };
+    let missed = again;
     const onVersion = Object.assign(
       (push: AppVersionPush): void => {
         followed.attempt = 0;
-        this.#tell(app, followed, push);
+        const told: AppVersionPush =
+          missed && push.type === "current" ? { ...push, recheck: true } : push;
+        missed = false;
+        this.#tell(app, followed, told);
       },
       {
         [Symbol.dispose]: () => {
@@ -220,6 +235,6 @@ export class VersionFeed {
   ): Promise<void> {
     await wait(Math.max(atLeastMs, reconnectDelay(followed.attempt)));
     followed.attempt += 1;
-    await this.#subscribe(app, followed);
+    await this.#subscribe(app, followed, true);
   }
 }

@@ -1,20 +1,18 @@
-import { fileChannel } from "@grasp-os/runtime/host";
 import { appFilesPath, fileLimits } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { pagePersonHeader } from "@grasp-os/shared/page-limits";
-import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
+  contentOf,
   appsOf,
   answerOf,
   begunFile,
   blobOf,
   codeOf,
   declaration,
-  fileStates,
   files,
   never,
   onStore,
@@ -32,16 +30,15 @@ import {
 import { commitApp, published as publishedApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { fromOwnFrame } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed } from "./sign-in.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5), uploaded through core's file
 // channel as a running page's page reaches it, attached and read through
 // the App's own functions; and, from the threat model (core's file-host.ts
 // and app-file-route.ts), every way an upload should fail: another
 // person's upload, another App's, a guessed ID, a request without the
-// page's lease or from another site, a type or content that isn't what
+// App's cookie or from another site, a type or content that isn't what
 // it says, a chunk that isn't the one it says, an answer lost on the way.
 
 const { personApi, releasedApp, openedApp, colleagueOf } = appsOf(mockIdp());
@@ -95,7 +92,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ).resolves.toMatchObject({ attachments: [{ id }] });
     await client.files.download(permissions.files, { id });
     expect(downloads.get(id)).toStrictEqual(png());
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     await response.body?.cancel();
     expect({
       disposition: response.headers.get("content-disposition"),
@@ -193,50 +190,28 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("refuses a request without the page's lease, or from another site", async () => {
-    const { app, builder } = await openedApp();
-    const { lease } = await builder.api.pages.open(app);
-    const path = `${appFilesPath}/${app}/files/files/${crypto.randomUUID()}`;
-    const statuses = await Promise.all(
-      [
-        new Headers({ cookie: builder.session }),
-        new Headers({
-          cookie: builder.session,
-          [pageLeaseHeader]: lease,
-          "sec-fetch-site": "cross-site",
-        }),
-      ].map(async (headers) => await statusOf(routed(path, { headers })))
-    );
-    expect(statuses).toStrictEqual([403, 403]);
-  });
-
-  it("refuses a change from no Origin or another site's, though its lease and session are the page's", async () => {
-    const { builder, app, page } = await openedApp();
+  it("refuses a change from another site, or another App's address, though it carries the App's cookie", async () => {
+    const { page } = await openedApp();
     const id = await upload(page.channel, blobOf(png(), "image/png"));
-    const base = `${appFilesPath}/${app}/files`;
-    const sent = async (path: string, body: unknown, origin?: string) => {
-      const headers = new Headers({
-        cookie: builder.session,
-        [pageLeaseHeader]: page.lease,
-        [pagePersonHeader]: builder.userId,
-        "content-type": "application/json",
-      });
-      if (origin !== undefined) {
-        headers.set("origin", origin);
-      }
-      return await statusOf(
-        routed(path, { method: "POST", headers, body: JSON.stringify(body) })
+    const base = `${appFilesPath}/files`;
+    const sent = async (path: string, body: unknown, site: string) =>
+      await statusOf(
+        fromOwnFrame(
+          page.own,
+          path,
+          { method: "POST", body: JSON.stringify(body) },
+          { "content-type": "application/json", "sec-fetch-site": site }
+        )
       );
-    };
     const start = `${base}/uploads`;
     const deletion = `${base}/files/${id}/delete`;
     const starting = { ...declaration(), size: 100 };
     const deleting = { idempotencyKey: uploadKey() };
     expect([
-      await sent(start, starting),
-      await sent(start, starting, "https://elsewhere.example"),
-      await sent(deletion, deleting),
-      await sent(deletion, deleting, "https://elsewhere.example"),
+      await sent(start, starting, "cross-site"),
+      await sent(start, starting, "same-site"),
+      await sent(deletion, deleting, "cross-site"),
+      await sent(deletion, deleting, "same-site"),
     ]).toStrictEqual([403, 403, 403, 403]);
     // The file is still there: nothing of either reached the store.
     await expect(page.channel.describe("files", id)).resolves.toMatchObject({
@@ -268,76 +243,9 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ]).toStrictEqual(["page.revoked", "page.revoked"]);
   });
 
-  it("refuses a request whose lease doesn't verify for its person, though the App's data is ordinary", async () => {
-    const { builder, app, page } = await openedApp();
-    const id = await upload(page.channel, blobOf(png(), "image/png"));
-    // Ordinary data: code core didn't serve runs without a valid lease
-    // elsewhere.
-    const admin = await personApi("admin");
-    const { generation } = await admin.api.dataPolicy.read(app);
-    await admin.api.dataPolicy.classify(app, "ordinary", generation);
-    const colleague = await colleagueOf(builder, app);
-    const described = async (lease: string) =>
-      await page.fetch(`${appFilesPath}/${app}/files/files/${id}`, {
-        headers: { [pageLeaseHeader]: lease },
-      });
-    const refused = await Promise.all(
-      // Forged; then a real lease, but signed for someone else.
-      [`${"0".repeat(64)}.${"A".repeat(43)}`, colleague.page.lease].map(
-        async (lease) => {
-          const response = await described(lease);
-          return [response.status, await answerOf(response)];
-        }
-      )
-    );
-    expect(refused).toStrictEqual([
-      [403, "request.forbidden"],
-      [403, "request.forbidden"],
-    ]);
-    await expect(statusOf(described(page.lease))).resolves.toBe(200);
-  });
-
-  it("refuses a request naming someone other than the person signed in, or nobody, before it starts anything", async () => {
-    const { builder, app, release, page } = await openedApp();
-    const colleague = await colleagueOf(builder, app);
-    const begin = async (named?: string) =>
-      await routed(`${appFilesPath}/${app}/files/uploads`, {
-        method: "POST",
-        headers: {
-          origin: clientOrigin,
-          cookie: builder.session,
-          "content-type": "application/json",
-          [pageLeaseHeader]: page.lease,
-          ...(named === undefined ? {} : { [pagePersonHeader]: named }),
-        },
-        body: JSON.stringify(declaration()),
-      });
-    const refused = await Promise.all(
-      [colleague.userId, undefined].map(async (named) => {
-        const response = await begin(named);
-        return [response.status, await answerOf(response)];
-      })
-    );
-    expect(refused).toStrictEqual([
-      [401, "auth.principal_changed"],
-      [403, "page.reload_required"],
-    ]);
-    // A channel whose frame is someone else's starts nothing either.
-    const theirs = fileChannel({
-      app,
-      lease: page.lease,
-      person: colleague.page.named,
-      fetch: page.fetch,
-    });
-    await expect(
-      codeOf(upload(theirs, blobOf(png(), "image/png")))
-    ).resolves.toBe("auth.principal_changed");
-    await expect(fileStates(release)).resolves.toStrictEqual([]);
-  });
-
   it("refuses an upload past its limits, or of a type a browser runs, before any byte", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const refused = await Promise.all(
       [
         { ...declaration(), size: fileLimits.bytes + 1 },
@@ -362,8 +270,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("keeps a chunk only if it is the one its place and hash say", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const file = await begunFile(await raw.begin(declaration()));
     const first = png(fileLimits.chunkBytes);
     const short = first.slice(0, 100);
@@ -384,8 +292,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("refuses other bytes sent for a chunk it holds, though of the same size", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -401,8 +309,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("rejects a whole that isn't the file declared, and lets the uploader start another", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const file = await begunFile(await raw.begin(declaration()));
     const first = png(fileLimits.chunkBytes);
     const last = first.slice(0, 10);
@@ -472,12 +380,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       }
       return response;
     };
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: lossy,
-    });
+    const channel = fileChannel(lossy);
     const bytes = png(2 * fileLimits.chunkBytes + 5);
     const id = await upload(channel, blobOf(bytes, "image/png"));
     // Each chunk sent once: core said it held the one whose answer was lost.
@@ -496,7 +399,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     });
     expect(uploads).toBe(1);
     // A key is one upload's: another declaration under it is a conflict.
-    const raw = rawChannel(page, app);
+    const raw = rawChannel(page);
     const declared = declaration();
     const first = await begunFile(await raw.begin(declared));
     const again = await begunFile(await raw.begin(declared));
@@ -507,7 +410,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("goes on past answers lost on one chunk after another, each recovered", async () => {
-    const { app, page } = await openedApp();
+    const { page } = await openedApp();
     // The answer to every chunk but the first is lost, once each.
     const lostOnce = new Set<string>();
     const lossy = async (path: string, init: RequestInit) => {
@@ -520,12 +423,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       }
       return response;
     };
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: lossy,
-    });
+    const channel = fileChannel(lossy);
     const bytes = png(6 * fileLimits.chunkBytes);
     const id = await upload(channel, blobOf(bytes, "image/png"));
     expect(lostOnce.size).toBe(5);

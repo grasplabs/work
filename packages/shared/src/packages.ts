@@ -792,6 +792,14 @@ export const packageStoreAnswerSchema = z.discriminatedUnion("ok", [
 export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
 
 /**
+ * The package builder's contract (packages/builder): what its requests
+ * and answers are, which every request names, so a core and a builder
+ * deployed apart (the gateway's builder, each client's release) never
+ * read each other's other shape. A new shape is the next number.
+ */
+export const packageBuilderContract = 1;
+
+/**
  * What the builder answers a build with: each entry's module and the
  * chunks they share, which import each other by file (`./<file>`, an
  * entry's its `packageFileName`), and why each entry that doesn't build

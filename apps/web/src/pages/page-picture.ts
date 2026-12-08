@@ -2,20 +2,18 @@ import type { PreviewCapture } from "@grasp-os/shared/app-review";
 import { appPictureMaxBytes } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { pageSandbox } from "@grasp-os/shared/pages";
-import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
-import { RpcStub } from "capnweb";
 
 import { unlessAborted, wait } from "../core.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
-import { openFilePort } from "./page-files.ts";
-import { openLinkPort } from "./page-links.ts";
+import { refuseLinks } from "./page-links.ts";
 
 // Takes an App's card picture (threat model in core's app-pictures.ts): the
-// published version's own build in a frame of its own with no lease, its
-// reads answered with samples core has the small model write, everything
-// else refused. A problem the page reports means no picture.
+// published version's own build in a frame of its own whose calls run on
+// no build, its reads answered here with samples core has the small model
+// write (`PageBridge.sample`), everything else refused. A problem the page
+// reports means no picture.
 //
 // The frame sits in the viewport, see-through and behind the page: a frame
 // out of view gets no animation frames, which the drawing waits for.
@@ -144,49 +142,38 @@ const ignored = (): void => {
   // The frame stays on the App's first page.
 };
 
-const isSnapshotCallback = (
-  value: unknown
-): value is RpcStub<(snapshot: QuerySnapshotPush) => void> =>
-  value instanceof RpcStub;
-
-/** What a picture's frame reaches: its queries answered by `reads`, everything else refused. */
+/**
+ * What a picture's frame reaches: its queries answered by `reads`, as of
+ * the App's version `version`, everything else refused.
+ */
 export const pictureTarget = (
   reads: Pick<ReturnType<typeof pictureReads>, "answerOf">,
-  problem: () => void
-): FrameTarget => {
-  const answer = async (request: string) => {
+  problem: () => void,
+  version: number
+): FrameTarget => ({
+  sample: async (request) => {
     const reference = referenceOf(request);
     if (reference?.kind !== "query") {
       throw functionErrors.create("function.not_found");
     }
     return { ok: true, value: await reads.answerOf(reference.name) };
-  };
-  return {
-    callFunction: async (request) => await answer(request),
-    streamFunction: refused,
-    cancelStream: refused,
-    decide: refused,
-    report: async () => {
-      await Promise.resolve();
-      problem();
-    },
-    watchQuery: async (request, onSnapshot) => {
-      const result = await answer(request);
-      if (isSnapshotCallback(onSnapshot)) {
-        await onSnapshot({ revision: 1, result });
-      }
-      return {
-        release: async () => {
-          await Promise.resolve();
-        },
-      };
-    },
-    location: () => "/",
-    navigated: ignored,
-    follow: ignored,
-    leaveGuard: ignored,
-  };
-};
+  },
+  reported: () => {
+    problem();
+    return { appVersion: version };
+  },
+  decide: refused,
+  openLink: refuseLinks,
+  // A picture calls nothing at its address: no cookie to renew.
+  renew: refused,
+  // A picture's calls are answered here (`sample`): nothing waits on a
+  // socket of its own.
+  keepAlive: () => ignored,
+  location: () => "/",
+  navigated: ignored,
+  follow: ignored,
+  leaveGuard: ignored,
+});
 
 /** The bytes on the picture port, if they are a picture. */
 const pictureOf = (answer: unknown): Uint8Array | undefined => {
@@ -252,37 +239,23 @@ export const takePicture = async (
     const started = await startFrame(frame, capture, stopped, {
       ports: () => {
         const bridge = new MessageChannel();
-        const files = new MessageChannel();
-        const links = new MessageChannel();
-        const acts = new MessageChannel();
         cleanups.push(
           openBridge(
             bridge.port1,
-            pictureTarget(reads, () => {
-              problem = true;
-            }),
+            pictureTarget(
+              reads,
+              () => {
+                problem = true;
+              },
+              capture.version
+            ),
             () => {
               closed.abort();
             }
-          ),
-          openFilePort(files.port1),
-          openLinkPort(links.port1, undefined, {
-            take: () => false,
-            active: () => false,
-            confirm: async () => await Promise.resolve(false),
-            open: ignored,
-          }),
-          () => {
-            acts.port1.close();
-          }
+          )
         );
-        return [
-          bridge.port2,
-          files.port2,
-          links.port2,
-          acts.port2,
-          picture.port2,
-        ];
+        // Nobody acts in a picture: its bootstrap reports none.
+        return [bridge.port2, picture.port2];
       },
     });
     if (started !== "mounted") {

@@ -23,7 +23,8 @@ export const noPerson = { none: "holds no person" } as const;
 /**
  * A sync source's index (sync-index.ts), one object per connection, feed
  * and place: the ids and hashes of the records a source read, and the
- * vendor's checkpoints, of a person's personal connection too. Erased with
+ * vendor's checkpoints, of a person's personal connection too, read for
+ * a workflow or for the Brain alike (`event_sources.consumer`). Erased with
  * its source, whenever it ends (events.ts `stopSource`), and by a person's
  * erasure for each source of their connections before their sources go
  * (person-erasure.ts), which completes only once each is. A shared

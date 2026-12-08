@@ -1360,29 +1360,53 @@ export const pageModuleResponse = async (
 };
 
 // The bootstrap also tells the page each time the person acts in this
-// frame (a click, a tap, a key), over a port of its own: the page counts a
-// page's navigation as the person's only on such an act
-// (page-host.ts), never on activation the frame may have focused itself
-// into. The page's code shares this realm, so what reports runs before
-// any of it, and keeps what it needs where that code never reaches:
-// - the port, and the intrinsics it reports and listens with, are taken
-//   as this script starts, before any module loads, and held in its
-//   closure only, never on a global or a prototype; patching
-//   `MessagePort.prototype` or `EventTarget.prototype` later changes
-//   nothing here;
+// frame, on the one port the page's bridge runs over: the page counts a
+// page's navigation, a save or a link as the person's only on such an
+// act (frame-acts.ts), never on activation the frame may have focused
+// itself into. The page's code shares this realm, so what reports runs
+// before any of it, and keeps what it needs where that code never
+// reaches:
+// - the port the page handed, and the intrinsics it reports, relays and
+//   listens with, are taken as this script starts, before any module
+//   loads, and held in its closure only, never on a global or a
+//   prototype; patching `MessagePort.prototype` or
+//   `EventTarget.prototype` later changes nothing here;
+// - the page's code gets a port of a channel of this script's own
+//   (`relayed`), never the page's: this script passes on each text, and
+//   the end of the session (`null`), both ways, and nothing else; out at
+//   once, by that port's own `postMessage`, so no hop through the channel
+//   puts a message behind an act made after it. So an act is the one
+//   message on the page's port that isn't text (`true`), which only this
+//   script posts, and an act reaches the page before anything the page's
+//   code sent after it: one port delivers in the order its messages were
+//   posted;
 // - its listeners are the window's first, in the capture phase, so no
 //   listener of the page's runs before them or stops them;
-// - it reports only an event the browser made (`isTrusted`, each event's
-//   own property that no script can redefine), never one a script
-//   dispatched;
-// - one gesture is one act: a pointer's press (never its release, nor the
-//   mouse and touch events the same gesture fires too) and a key's first
-//   press (never its repeats while held, read with the getter taken at
-//   start), so a page can't turn one click or one held key into many
-//   navigations;
-// - the report carries nothing: what counts is that it came over this
-//   port, which only this script holds. The page's ports and the page's
-//   window are its own to post on, and the page reads no act from them.
+// - it reads only an event the browser made (`isTrusted`, each event's
+//   own property that no script can redefine, read before anything
+//   else of the event), never one a script dispatched.
+//
+// The rule, with no state about presses: an act is a trusted `click` of
+// the primary button, which a mouse, a tap, Enter or Space on a control
+// and assistive technology all make; nothing else is. At most one a
+// task: a label's click and the click it passes on to its control are
+// one, the second dropped until the next press, a key's release (a held
+// Space clicks in its `keyup`'s task) or a message of this script's own
+// channel says the task is over (a task, not a microtask, which runs
+// between the two). None for a key's repeat: a held Enter clicks in the
+// task of each repeating `keydown`, which takes that task's click as a
+// click does. Every trusted `pointerdown` and `keydown`, of any button or
+// key, posts `false`, which drops an act not yet spent: an old act never
+// outlives new input, and a click's own press goes before it.
+// What the frame sends once its own activation has ended (which this
+// script reads with the getter taken at start, in the frame's own order)
+// goes after `false` too: a save or a link asked long after its click
+// pays with none. So a save or a link is asked in a click's handler; one
+// asked on a press alone gets no act (a link asks the person first). The
+// report carries nothing: what counts is that it came over this port as
+// no text, which only this script posts. The page's own port and the
+// page's window are its own to post on, and the page reads no act from
+// them.
 //
 // It also keeps the page from making a document of its own, before any
 // of the page's code runs. A nested document, even an empty
@@ -1629,9 +1653,12 @@ const enforced = (() => {
 })();
 // Descriptors with no prototype: \`Object.defineProperty\` reads \`get\`,
 // \`set\` and \`writable\` through one, which the page's code can fill.
+// Taken now, as the other intrinsics: \`relayed\` locks after the start.
+const define = Object.defineProperty;
+const describe = Object.getOwnPropertyDescriptor;
 const lock = (target, name, descriptor) => {
-  if (Object.getOwnPropertyDescriptor(target, name)?.configurable !== false) {
-    Object.defineProperty(target, name, { __proto__: null, ...descriptor, enumerable: false, configurable: false });
+  if (describe(target, name)?.configurable !== false) {
+    define(target, name, { __proto__: null, ...descriptor, enumerable: false, configurable: false });
   }
 };
 for (const name of ${JSON.stringify(pagePeerInterfaces)}) {
@@ -1818,7 +1845,6 @@ const unlisten = EventTarget.prototype.removeEventListener;
 const preventDefault = Event.prototype.preventDefault;
 const getData = DataTransfer.prototype.getData;
 const clipboardOf = Object.getOwnPropertyDescriptor(ClipboardEvent.prototype, "clipboardData").get;
-const define = Object.defineProperty;
 const weakAdd = WeakSet.prototype.add;
 const weakHas = WeakSet.prototype.has;
 // Cancels the browser's own handling of a paste or drop, and shows the
@@ -2047,7 +2073,12 @@ lock(EventTarget.prototype, "dispatchEvent", {
   },
 });
 const post = MessagePort.prototype.postMessage;
-const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get;
+const startPort = MessagePort.prototype.start;
+const Channel = MessageChannel;
+const repeatOf = getter(KeyboardEvent.prototype, "repeat");
+const buttonOf = getter(MouseEvent.prototype, "button");
+const activation = navigator.userActivation;
+const activeNowOf = getter(UserActivation.prototype, "isActive");
 const load = new URLSearchParams(location.search).get("load");
 // What core said of this document, read once and taken out of it, with
 // the value its open handed this script alone (\`binding\`, which the
@@ -2148,21 +2179,88 @@ const entering = (key) =>
       link.remove();
     }
   });
+// The person's acts, on \`port\`: \`true\` for a trusted click of the
+// primary button, at most one a task; \`false\` for every trusted press,
+// which drops an act not yet spent.
 const reportActs = (port) => {
+  // This task's click is taken: by a click already (a label's click and
+  // the click it passes on to its control are one act), or by a key's
+  // repeat (a held Enter clicks in its repeat's task). Cleared by the
+  // next press or key's release, another task's (a held Space clicks as
+  // it is let go), or a message of this script's own channel, a task
+  // later (a browser may run input before that message).
+  let taken = false;
+  const { port1: taskEnd, port2: taskEnded } = new Channel();
+  apply(listen, taskEnded, ["message", () => {
+    taken = false;
+  }]);
+  apply(startPort, taskEnded, []);
+  const endTask = () => {
+    taken = true;
+    apply(post, taskEnd, [null]);
+  };
   const pressed = (event) => {
-    if (event.isTrusted === true) {
-      apply(post, port, [null]);
+    if (event.isTrusted !== true) {
+      return;
+    }
+    taken = false;
+    apply(post, port, [false]);
+    if (apply(typeOf, event, []) === "keydown" && apply(repeatOf, event, []) === true) {
+      endTask();
     }
   };
-  const keyed = (event) => {
-    if (event.isTrusted === true && apply(repeatOf, event, []) !== true) {
-      apply(post, port, [null]);
+  const released = (event) => {
+    if (event.isTrusted === true) {
+      taken = false;
     }
+  };
+  const clicks = (event) => {
+    if (event.isTrusted !== true || taken || apply(buttonOf, event, []) !== 0) {
+      return;
+    }
+    apply(post, port, [true]);
+    endTask();
   };
   apply(listen, window, ["pointerdown", pressed, true]);
-  apply(listen, window, ["keydown", keyed, true]);
+  apply(listen, window, ["keydown", pressed, true]);
+  apply(listen, window, ["keyup", released, true]);
+  apply(listen, window, ["click", clicks, true]);
 };
-// A card picture's frame (a preview build with five ports) stands its clock
+// The port the page's code gets for the bridge on \`port\`, the page's:
+// text and the end of the session (\`null\`), passed on both ways. Out at
+// once, by the port's own \`postMessage\`, which the page's code can't
+// replace (what the port delivers otherwise reaches nothing): a message
+// takes its place on \`port\` among the acts \`reportActs\` posts as it is
+// sent, the ask a click's handler makes after that click's \`true\`. Where
+// the person acts (\`acting\`), what the frame sends once its own
+// activation has ended goes after a word that it ended (\`false\`), which
+// drops every act before it: a save or a link asked long after its click
+// pays with no act.
+const relayed = (port, acting) => {
+  const { port1, port2 } = new Channel();
+  lock(port2, "postMessage", {
+    value: (data) => {
+      if (typeof data !== "string" && data !== null) {
+        return;
+      }
+      if (acting && apply(activeNowOf, activation, []) !== true) {
+        apply(post, port, [false]);
+      }
+      apply(post, port, [data]);
+    },
+    writable: false,
+  });
+  apply(listen, port, ["message", (event) => {
+    const data = apply(dataOf, event, []);
+    if (typeof data === "string" || data === null) {
+      apply(post, port1, [data]);
+    }
+  }]);
+  apply(startPort, port1, []);
+  apply(startPort, port, []);
+  return port2;
+};
+// A card picture's frame (a preview build with two ports) stands its clock
 // still so the picture is the same each time: best effort, \`Intl\`,
 // \`performance\` and \`Temporal\` keep the real time.
 const standStill = () => {
@@ -2183,7 +2281,7 @@ const standStill = () => {
 const start = (event) => {
   const data = apply(dataOf, event, []);
   const ports = apply(portsOf, event, []);
-  const pictured = ports.length === 5 && bundle.preview === true;
+  const pictured = ports.length === 2 && bundle.preview === true;
   if (
     apply(sourceOf, event, []) !== parent ||
     apply(originOf, event, []) !== bundle.host ||
@@ -2191,33 +2289,35 @@ const start = (event) => {
     data.load !== load ||
     data.artifact !== bundle.artifact ||
     typeof data.key !== "string" ||
-    (ports.length !== 4 && !pictured)
+    (ports.length !== 1 && !pictured)
   ) {
     return;
   }
   // Nothing after this listener hears the start, which carries the key:
-  // not one a frame of the same address beside it (a draft's card
-  // picture beside its preview) put on this window.
+  // not one another frame of this address beside it on the page put on
+  // this window.
   apply(stopNow, event, []);
   apply(unlisten, window, ["message", start, true]);
   if (pictured) {
     standStill();
   }
-  reportActs(ports[3]);
+  // Nobody acts in a picture.
+  if (!pictured) {
+    reportActs(ports[0]);
+  }
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
   after(
     entering(data.key),
     () =>
-      import(bundle.runtime).then((runtime) =>
+      after(import(bundle.runtime), (runtime) =>
         runtime.runPage(
-          ports[0],
+          relayed(ports[0], !pictured),
           bundle.entry,
           { load, artifact: bundle.artifact, generation: data.generation, host: bundle.host },
-          ports[1],
-          ports[2],
-          ...(pictured ? [ports[4]] : [])
+          bundle.build,
+          ...(pictured ? [ports[1]] : [])
         )
       ),
     // Not let in: the page hears it now, rather than wait out its time.
@@ -2533,6 +2633,12 @@ export interface FrameDocument {
    * else, so an entered open forgets it again in a tab the mark isn't in.
    */
   mark: string;
+  /**
+   * Core's mark of the build and what its calls run on (app-hosts.ts
+   * `frameMarkOf`), which the runtime names with each of them: none for
+   * a build that calls nothing.
+   */
+  build?: string;
   /** The page's language (its `lang`). */
   language: string;
 }
@@ -2633,12 +2739,13 @@ export const pageFrameResponse = async (
     entry: `${appDirectory}${manifest.app[manifest.entry] ?? ""}.js`,
     runtime: manifest.runtime,
     css: manifest.css,
-    // A preview's build alone takes an App's card picture's fifth port.
+    // A preview's build alone takes an App's card picture's second port.
     preview: manifest.preview,
     host: document.host,
     entered: document.entered,
     ...(document.binding === undefined ? {} : { binding: document.binding }),
     mark: document.mark,
+    ...(document.build === undefined ? {} : { build: document.build }),
     preload: document.entered ? [] : app,
   });
   // The document's own inline scripts by hash, the App's modules by the
