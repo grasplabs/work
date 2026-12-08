@@ -71,6 +71,7 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded, Waiting } from "../core-connection.ts";
+import { runsEntry } from "../newer-build.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
@@ -820,6 +821,9 @@ const says = (text: string): boolean =>
     (part) => !part.hasAttribute("aria-live") && part.textContent.includes(text)
   );
 
+/** The build of Grasp's page core serves: none the tests' own page runs. */
+const liveBuild = "index-Dk4m2Xq7.js";
+
 /**
  * Core, over the page's own connection (a WebSocket) and a real Cap'n Web
  * session, as far as a preview's load reaches it: who is signed in, and
@@ -882,6 +886,13 @@ class PreviewingCore extends RpcTarget {
       return await Promise.resolve(this.#bundle);
     }
     return await Promise.withResolvers<never>().promise;
+  }
+
+  readonly #serves = liveBuild;
+
+  /** Which build of Grasp's page core serves (newer-build.ts). */
+  frontendBuild(): string {
+    return this.#serves;
   }
 
   /** Keeps why a frame of the preview started (`apps.preview.started`). */
@@ -1875,6 +1886,41 @@ describe(AppWorkspace, () => {
       sent: [{ chatId: "chat-broken", asks: true, at: true }],
       opens: 2,
     });
+  });
+
+  it("loads Grasp's page anew in place of a preview that failed to start, where a newer build of the page is live", async () => {
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {
+        // The browser would load the page anew; the test stays where it is.
+      });
+    // A built page of Grasp's, older than the one core serves.
+    runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
+    try {
+      const core = new PreviewingCore("page.build_failed");
+      socketsTo(core);
+      await opened(
+        fakeApps().apps,
+        builder,
+        "chat-broken",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        async () => await Promise.resolve(draftOf("invoice-desk"))
+      );
+      await act(async () => {
+        await core.reached;
+      });
+      await vi.waitFor(() => {
+        expect(reload).toHaveBeenCalledOnce();
+      });
+      await settled();
+
+      expect(says("The preview didn't start")).toBeFalsy();
+    } finally {
+      // The tests' own page again: off the development server.
+      runsEntry("http://localhost:3000/src/main.tsx");
+      reload.mockRestore();
+    }
   });
 
   it("restores an archived App, with no chat or Share until then", async () => {
