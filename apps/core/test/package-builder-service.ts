@@ -564,6 +564,7 @@ export const packageBuilderControl = async (
     states.set(runtime, fresh());
     // What a test before held goes on, as the builder it is now.
     state.hold = false;
+    state.holdTypes = false;
     state.holdVersions = false;
     changed(state);
     return new Response(null, { status: 204 });
