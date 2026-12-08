@@ -35,15 +35,14 @@ const Root = () => {
 /**
  * What every route gets from the router: the tab's connection to core,
  * and, in the app's router, how the shell says who is signed in for links
- * to read ahead (navigation.ts). The App workspace's code is its own file,
- * which the App's route loads for one who builds it
- * (routes/_shell.apps.$app.tsx); a router that names no other way loads
- * it as that route does.
+ * to read ahead (navigation.ts). And the App workspace's file, a file of
+ * its own, which the App's route loads for one who builds it
+ * (routes/_shell.apps.$app.tsx).
  */
 interface RouterContext {
   core: CoreConnection;
   readAhead?: (identity: Identity) => void;
-  appWorkspace?: () => Promise<typeof AppWorkspace>;
+  appWorkspace: () => Promise<{ AppWorkspace: typeof AppWorkspace }>;
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({

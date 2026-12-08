@@ -78,7 +78,10 @@ describe("the pages that show the app's empty frame first", () => {
     // above it. Made, it connects to nothing.
     const { routesById } = createRouter({
       routeTree,
-      context: { core: new CoreConnection({ onSessionEnded: () => {} }) },
+      context: {
+        core: new CoreConnection({ onSessionEnded: () => {} }),
+        appWorkspace: async () => await import("../apps/app-workspace.tsx"),
+      },
     });
     const pages = z
       .array(z.object({ id: z.string(), fullPath: z.string() }))

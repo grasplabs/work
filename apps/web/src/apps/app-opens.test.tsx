@@ -137,7 +137,7 @@ const session = (): unknown => {
  */
 const workspaceCode = (failing: number) => {
   const code = { failing, asked: 0, failed: Promise.withResolvers<boolean>() };
-  const load = async (): Promise<typeof AppWorkspace> => {
+  const load = async (): Promise<{ AppWorkspace: typeof AppWorkspace }> => {
     code.asked += 1;
     await Promise.resolve();
     if (code.failing > 0) {
@@ -145,17 +145,21 @@ const workspaceCode = (failing: number) => {
       code.failed.resolve(true);
       throw new Error("The workspace's code didn't come.");
     }
-    return AppWorkspace;
+    return { AppWorkspace };
   };
   return { code, load };
 };
 
 /**
  * The App's address under a start page with a link to it, as the
- * sidebar's, with the app's router settings; its workspace's code loaded
- * by `appWorkspace` where given, else as the route loads it.
+ * sidebar's, with the app's router settings; its workspace's file loaded
+ * by `appWorkspace`, by default as the app's router loads it.
  */
-const shown = async (appWorkspace?: () => Promise<typeof AppWorkspace>) => {
+const shown = async (
+  appWorkspace: () => Promise<{
+    AppWorkspace: typeof AppWorkspace;
+  }> = async () => await import("./app-workspace.tsx")
+) => {
   connection = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -202,10 +206,7 @@ const shown = async (appWorkspace?: () => Promise<typeof AppWorkspace>) => {
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([start, app])]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
-    context: {
-      core: connection,
-      ...(appWorkspace === undefined ? {} : { appWorkspace }),
-    },
+    context: { core: connection, appWorkspace },
     // As the app's router has them (app-routes.tsx).
     ...navigation(),
     defaultErrorComponent: RouteError,
