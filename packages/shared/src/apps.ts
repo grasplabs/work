@@ -399,12 +399,12 @@ export interface SavedBuild {
    */
   standIn?: true;
   /**
-   * `failed` on the App's packages for now (the builder busy or
-   * unavailable, the registry not answering, a build that ran out of
-   * time): told as a refusal of the draft, never kept past the App's
-   * object, and built again at the draft's next change.
+   * `failed` on the App's packages, not its code (the package builder's
+   * refusal, for good or for now, or no answer from it): told as a
+   * refusal of the draft, never kept with its verdict. The App's object
+   * holds what the builder answered (apps/core's src/app-preview.ts).
    */
-  forNow?: true;
+  packages?: true;
 }
 
 /** Why an admin revokes a release or holds it: kept in the audit log. */

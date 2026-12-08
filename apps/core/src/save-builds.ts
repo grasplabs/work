@@ -78,26 +78,17 @@ const toDiagnostic = ({
  * build, the builder unavailable now, an approval revoked); undefined
  * for any other error.
  */
-const packagesRefusal = (
-  error: unknown
-): { message: string; final: boolean } | undefined => {
-  const code =
-    packageErrors.codeOf(error) ?? dependencyErrors.codeOf(error) ?? undefined;
-  if (code === undefined) {
+const packagesRefusal = (error: unknown): string | undefined => {
+  if (
+    packageErrors.codeOf(error) === undefined &&
+    dependencyErrors.codeOf(error) === undefined
+  ) {
     return undefined;
   }
   const details = z
-    .object({
-      refusals: z.array(z.string()).optional(),
-      final: z.boolean().optional(),
-    })
+    .object({ refusals: z.array(z.string()).optional() })
     .safeParse(error instanceof Error ? Reflect.get(error, "details") : null);
-  return {
-    message: [messageOf(error), ...(details.data?.refusals ?? [])].join(" "),
-    // Only the builder's refusal for good is final: anything else of the
-    // packages (the builder or the registry now) may pass.
-    final: code === "package.refused" && details.data?.final !== false,
-  };
+  return [messageOf(error), ...(details.data?.refusals ?? [])].join(" ");
 };
 
 /**
@@ -148,10 +139,9 @@ export const savedBuild = async (
     return { status: built.ok ? "ok" : "failed", diagnostics };
   } catch (error) {
     // The App's packages, not its code, kept it from building: told as
-    // the draft's refusal in their own words (`imports`), the same at
-    // every ask until the draft or its packages change, so nothing asks
-    // the builder again before then (app-preview.ts); kept past the App's
-    // object only where it is final (`forNow`, app-gate.ts `concluded`).
+    // the draft's refusal in their own words (`imports`), never kept with
+    // the gate's verdict (`packages`, app-gate.ts `concluded`): what the
+    // builder answered is held by the App's object (app-preview.ts).
     const refused = packagesRefusal(error);
     if (refused !== undefined) {
       return {
@@ -163,10 +153,10 @@ export const savedBuild = async (
             rule: "imports",
             category: "imports",
             severity: "error",
-            message: refused.message,
+            message: refused,
           },
         ],
-        ...(refused.final ? {} : { forNow: true as const }),
+        packages: true,
       };
     }
     log.warn("app.save_build_failed", {

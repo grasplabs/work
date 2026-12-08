@@ -58,7 +58,7 @@ describe("the builder's version outside its container", () => {
     );
   });
 
-  it("follows every import its sources' syntax names, static, dynamic or re-exported, and none a comment or a string names", () => {
+  it("follows every import its sources' syntax names, static, dynamic or re-exported, and none a comment or a string names, reading source files alone", () => {
     const own = mkdtempSync(path.join(tmpdir(), "grasp-builder-sources-"));
     mkdirSync(path.join(own, "sub"));
     writeFileSync(
@@ -75,6 +75,9 @@ describe("the builder's version outside its container", () => {
     for (const file of ["static.ts", "re.ts", "lazy.ts"]) {
       writeFileSync(path.join(own, "sub", file), "export const a = 1;");
     }
+    // Beside the sources, never one of them: a note and an editor's file.
+    writeFileSync(path.join(own, "NOTES.md"), "# Notes");
+    writeFileSync(path.join(own, ".DS_Store"), "");
 
     expect(sourcesOf(own).map(([name]) => name)).toStrictEqual([
       "builder/main.ts",

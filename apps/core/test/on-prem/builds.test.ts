@@ -158,6 +158,7 @@ describe("the App compiler on-prem", () => {
       FILES: {
         get: env.FILES.get.bind(env.FILES),
         head: env.FILES.head.bind(env.FILES),
+        delete: env.FILES.delete.bind(env.FILES),
         put: async (...args: Parameters<R2Bucket["put"]>) => {
           // A whole build says whether it is `ok`; a transform doesn't.
           if (typeof args[1] === "string" && args[1].startsWith('{"ok":')) {

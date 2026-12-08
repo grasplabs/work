@@ -167,29 +167,27 @@ const eachAtMost = async <T>(
 
 /**
  * `response`'s body written to `file` as it comes, its SHA-512 (base64)
- * taken on the way, each part told to `moved`, which says whether to write
- * it (past the build's bytes, the rest is hashed alone, never written);
- * undefined where it ended short of, or past, the length it stated (the
- * way it came, now). The
- * gateway's package store states it in `x-length`, as a body it streams
- * reaches the container chunked, without its `content-length`; a
- * registry or mirror reached directly states it in `content-length`.
+ * taken on the way, each part told to `took` first, which throws to stop
+ * it there (the download then cancelled); undefined where it ended short
+ * of, or past, the length it stated (the way it came, now). The gateway's
+ * package store states it in `x-length`, as a body it streams reaches the
+ * container chunked, without its `content-length`; a registry or mirror
+ * reached directly states it in `content-length`.
  */
 const downloaded = async (
   response: Response,
   file: string,
-  moved: (bytes: number) => boolean
+  took: (bytes: number) => void
 ): Promise<string | undefined> => {
   const hash = createHash("sha512");
   const handle = await open(file, "w");
   let received = 0;
   try {
     for await (const part of response.body ?? []) {
+      took(part.byteLength);
       received += part.byteLength;
       hash.update(part);
-      if (moved(part.byteLength)) {
-        await handle.write(part);
-      }
+      await handle.write(part);
     }
   } finally {
     await handle.close();
@@ -218,15 +216,15 @@ export const storeAt = (
       : isDeclaration(inner) || inner === "package.json";
   const tree = path.join(dir, "tree");
   /**
-   * What the build's verified versions came to so far, together, against
-   * `limits`; and the bytes of downloads under way, not yet verified,
-   * which with the verified ones may never pass `downloadBytes` either
-   * (`downloading`), so the disk holds no more than it at once.
+   * What the build's versions came to so far, together, against `limits`:
+   * the bytes downloaded, verified or under way, which may never pass
+   * `downloadBytes` (each tarball removed once unpacked or refused, so
+   * the disk holds no more than it at once); and what they unpacked.
    */
-  const held = { downloaded: 0, unpacked: 0, entries: 0, downloading: 0 };
-  /** Counts `amount` more of `what` of verified bytes: past its limit, the packages are too large, for good. */
+  const held = { downloaded: 0, unpacked: 0, entries: 0 };
+  /** Counts `amount` more of `what` unpacked: past its limit, the packages are too large, for good. */
   const count = (
-    what: "downloaded" | "unpacked" | "entries",
+    what: "unpacked" | "entries",
     amount: number,
     limit: number
   ): void => {
@@ -389,16 +387,16 @@ export const storeAt = (
     const unavailable = (why = "registry"): StoreError =>
       new StoreError(stop.signal.aborted ? "stalled" : why, "unavailable");
     /**
-     * The version downloaded once to `tarball`: its SHA-512 (base64), its
-     * bytes, and whether they were more than the build had left (`over`),
-     * which are then hashed alone. Counted under way with every other
-     * download not yet verified (`held.downloading`), and let go of as it
-     * ends.
+     * The version downloaded once to `tarball`: its SHA-512 (base64) and
+     * its bytes, counted as they come with every download of the build
+     * (`held.downloaded`). Past `downloadBytes`, cancelled at once, too
+     * large for now: bytes that don't match the integrity aren't the
+     * package's size, and are never fetched again. A download that
+     * doesn't match is let go of from the count.
      */
     const downloadedOnce = async (): Promise<{
       sha: string;
       bytes: number;
-      over: boolean;
     }> => {
       let response: Response;
       try {
@@ -428,21 +426,17 @@ export const storeAt = (
       }
       let sha: string | undefined;
       let bytes = 0;
-      let written = 0;
-      let over = false;
       try {
         sha = await downloaded(response, tarball, (part) => {
           moved += part;
-          bytes += part;
-          over ||=
-            held.downloaded + held.downloading + part > limits.downloadBytes;
-          if (!over) {
-            written += part;
-            held.downloading += part;
+          if (held.downloaded + part > limits.downloadBytes) {
+            throw new StoreError(tooLargeToBuild, "refusedForNow");
           }
-          return !over;
+          bytes += part;
+          held.downloaded += part;
         });
       } catch (error) {
+        held.downloaded -= bytes;
         // Past the build's bytes, or the disk's own (full: build.ts), else
         // the registry's.
         if (error instanceof StoreError) {
@@ -451,41 +445,36 @@ export const storeAt = (
         throw isSystemError(error) && !stop.signal.aborted
           ? error
           : unavailable();
-      } finally {
-        held.downloading -= written;
       }
       // Short of or past what it said: may pass, never a mismatch kept
       // for good.
       if (sha === undefined) {
+        held.downloaded -= bytes;
         downloads.wrongLength += 1;
         throw unavailable("wrong length");
       }
-      return { sha, bytes, over };
+      if (sha !== sha512) {
+        held.downloaded -= bytes;
+      }
+      return { sha, bytes };
     };
     try {
       // Bytes that don't match, though as many as were stated, may be the
       // way in's fault, which a second download doesn't repeat: the
-      // version is refused only when it doesn't match twice. Only the
-      // download that matched counts toward the build's bytes.
-      let got = await downloadedOnce();
-      if (got.sha !== sha512) {
+      // version is refused only when it doesn't match twice.
+      const { sha } = await downloadedOnce();
+      if (sha !== sha512) {
         downloads.refetched += 1;
-        got = await downloadedOnce();
-        if (got.sha !== sha512) {
+        const again = await downloadedOnce();
+        if (again.sha !== sha512) {
           throw notApproved();
         }
       }
-      // Verified: past the build's bytes with the others verified, too
-      // large for good (`count`); past them only with downloads still
-      // under way, which may not match, for now.
-      count("downloaded", got.bytes, limits.downloadBytes);
-      if (got.over) {
-        throw new StoreError(tooLargeToBuild, "refusedForNow");
-      }
       await unpack(tarball, into, who);
-      await rm(tarball);
     } finally {
       clearInterval(meter);
+      // Unpacked, refused or cut: its disk is free again for the others.
+      await rm(tarball, { force: true });
     }
   };
   /**

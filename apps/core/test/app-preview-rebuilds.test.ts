@@ -5,7 +5,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { tookTooLong } from "../../../packages/builder/src/settings.ts";
+import {
+  tookTooLong,
+  tooLargeToBuild,
+} from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { preparePackageTypes } from "../src/packages/build.ts";
@@ -74,6 +77,12 @@ const approvedQuietly = async (
   } finally {
     env.APP_PREVIEWS = previews;
   }
+};
+
+/** The builds the package builder was asked for that build entry `entry`, past `from`. */
+const buildsOf = async (entry: string, from: number): Promise<number> => {
+  const { entryBuilds } = await builderAsked({ entry });
+  return entryBuilds - from;
 };
 
 /** What a check of the draft's pages said: its findings' messages, or its error, together. */
@@ -351,7 +360,133 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("asks the package builder once for a change it refuses for now, a version gone from the registry or too many requests: opening and checking it ask nothing more, the preview keeps its last build, and the agent is told the packages' sentence every time", async () => {
+  it("asks the package builder once for a change it refuses for now, a version gone from the registry or too many requests: reloads, the draft's data model and a restart ask nothing more but once, the preview keeps its last build, and an explicit check asks again once, building it once the registry is back", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, gonePackage, limitedPackage] = [
+      await chartPackage(),
+      await chartPackage(),
+      await chartPackage(),
+    ];
+    const request = await approvedQuietly(builder, app, [
+      chart,
+      gonePackage,
+      limitedPackage,
+    ]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    /** What `count` opens showed, one after another, as a person reloads, of the last good build `good`. */
+    const reloads = async (good: string, count: number) => {
+      const shown: string[] = [];
+      for (let at = 0; at < count; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one open after another
+        const open = await apps.preview.open(app);
+        shown.push(
+          open.artifact === good && open.fallback === true
+            ? "good, fixing"
+            : "other"
+        );
+      }
+      return shown;
+    };
+    /**
+     * A change drawing `more`'s bars while the builder answers its build
+     * with `build`, then once it builds: how often each step asked the
+     * builder, what the opens showed, and what the checks said.
+     */
+    const refusedFor = async (
+      more: string,
+      build: BuilderControls["build"]
+    ) => {
+      const asked = async (from: number) => await buildsOf(more, from);
+      const { artifact: good } = await apps.preview.open(app);
+      await setBuilder({ build });
+      const start = await asked(0);
+      const revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskCharting(more),
+      });
+      const written = await asked(start);
+      const reloaded = await reloads(good, 5);
+      await apps.dataModel(app);
+      await apps.dataModel(app);
+      const passive = (await asked(start)) - written;
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        state.abort("Restarted by the test");
+      }).catch(() => {
+        // Aborting fails the call that aborted: that is the restart.
+      });
+      // Its next pass, as a page that follows it asks for one.
+      await previewOf(app).prepare();
+      const restarted = await reloads(good, 3);
+      const afterRestart = (await asked(start)) - written - passive;
+      const checked = await previewOf(app).checked(revision);
+      const checkedAsks =
+        (await asked(start)) - written - passive - afterRestart;
+      await setBuilder({ build: null });
+      const back = await reloads(good, 2);
+      const beforeRetry = await asked(0);
+      const retried = await previewOf(app).checked(revision);
+      const retryAsks = await asked(beforeRetry);
+      const shown = await apps.preview.open(app);
+      return {
+        written,
+        passive,
+        afterRestart,
+        checkedAsks,
+        retryAsks,
+        opened: [...reloaded, ...restarted, ...back],
+        said: saidOf(checked),
+        checked: checked.outcome,
+        retried: retried.outcome,
+        shown: shown.artifact === good ? "good" : "changed",
+      };
+    };
+
+    const gone = await refusedFor(gonePackage, {
+      status: 422,
+      body: {
+        refusal: `${gonePackage}@1.0.0 is no longer available.`,
+        final: false,
+      },
+    });
+    const limited = await refusedFor(limitedPackage, {
+      status: 429,
+      body: "Too many requests.",
+    });
+
+    // Its pages alone import a package: one target, one build an ask.
+    const journey = {
+      written: 1,
+      passive: 0,
+      afterRestart: 1,
+      checkedAsks: 1,
+      retryAsks: 1,
+      opened: Array.from({ length: 10 }, () => "good, fixing"),
+      said: true,
+      checked: "refused",
+      retried: "passed",
+      shown: "changed",
+    };
+    expect({
+      gone: {
+        ...gone,
+        said: gone.said?.includes(
+          `${gonePackage}@1.0.0 is no longer available.`
+        ),
+      },
+      limited: {
+        ...limited,
+        said: limited.said?.includes(
+          dependencyErrors.create("dependency.unchecked").message
+        ),
+      },
+    }).toStrictEqual({ gone: journey, limited: journey });
+  });
+
+  it("finds a refusal for good in the package cache alone: an explicit check and a restart read it there, asking nothing, and a new builder version is asked again", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -361,81 +496,85 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await writeDraft(builder, app, {
       "src/routes/index.tsx": deskCharting(chart),
     });
-    const good = await apps.preview.open(app);
-    /**
-     * A change drawing `more`'s bars while the builder answers its build
-     * with `build`: how often the builder was asked as it was checked,
-     * and after five opens and a check more, what they showed, and what
-     * the checks said.
-     */
-    const refusedFor = async (
-      marker: string,
-      build: BuilderControls["build"]
-    ) => {
-      await setBuilder({ build });
-      const before = await builderAsked({ entry: more });
-      const revision = await writeDraft(builder, app, {
-        "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
-      });
-      const first = await previewOf(app).checked(revision);
-      const checkedNow = await builderAsked({ entry: more });
-      const opened: string[] = [];
-      for (let at = 0; at < 5; at += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- one open after another, as a person reloads
-        const open = await apps.preview.open(app);
-        opened.push(
-          open.artifact === good.artifact && open.fallback === true
-            ? "good, fixing"
-            : "other"
+    const asked = async (from: number) => {
+      const { entryBuilds } = await builderAsked({ entry: more });
+      return entryBuilds - from;
+    };
+    await setBuilder({
+      build: { status: 422, body: { refusal: tooLargeToBuild } },
+    });
+    const start = await asked(0);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": `${deskCharting(more)}// too large\n`,
+    });
+    const written = await asked(start);
+    const checked = await previewOf(app).checked(revision);
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    // Its next pass, as a page that follows it asks for one, then reloads.
+    await previewOf(app).prepare();
+    await apps.preview.open(app);
+    await apps.preview.open(app);
+    const kept = (await asked(start)) - written;
+    await setBuilder({ version: "next" });
+    const next = await previewOf(app).checked(revision);
+    const upgraded = (await asked(start)) - written - kept;
+
+    expect({
+      written,
+      kept,
+      upgraded,
+      said: saidOf(checked)?.includes(tooLargeToBuild),
+      outcomes: [checked.outcome, next.outcome],
+    }).toStrictEqual({
+      written: 1,
+      kept: 0,
+      upgraded: 1,
+      said: true,
+      outcomes: ["refused", "refused"],
+    });
+  });
+
+  it("answers every check of a draft that reached no verdict, never as unbuilt: server code that throws as it is inspected, alone and beside a page whose package the builder can't build now", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const [chart] = [await chartPackage()];
+    const request = await approvedQuietly(builder, app, [chart]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    const throwing = {
+      "server/extra.ts": 'throw new Error("broken");\nexport {};\n',
+    };
+    /** Two checks of a change to `files`: their outcomes, or what they threw. */
+    const checkedTwice = async (files: Record<string, string>) => {
+      const revision = await writeDraft(builder, app, files);
+      const outcomes: string[] = [];
+      for (let at = 0; at < 2; at += 1) {
+        outcomes.push(
+          // oxlint-disable-next-line no-await-in-loop -- one check after another
+          await previewOf(app)
+            .checked(revision)
+            .then(({ outcome }) => outcome)
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : "thrown"
+            )
         );
       }
-      const again = await previewOf(app).checked(revision);
-      const after = await builderAsked({ entry: more });
-      return {
-        checkedAsks: checkedNow.entryBuilds - before.entryBuilds,
-        asks: after.entryBuilds - before.entryBuilds,
-        opened,
-        said: saidOf(first),
-        again: saidOf(again),
-      };
+      return outcomes;
     };
 
-    const gone = await refusedFor("gone", {
-      status: 422,
-      body: { refusal: `${more}@1.0.0 is no longer available.`, final: false },
-    });
-    const limited = await refusedFor("limited", {
-      status: 429,
-      body: "Too many requests.",
+    const alone = await checkedTwice(throwing);
+    await setBuilder({ build: { status: 503, body: { unavailable: true } } });
+    const beside = await checkedTwice({
+      ...throwing,
+      "src/routes/index.tsx": deskCharting(chart),
     });
 
-    // Its pages alone import a package: one target, one build.
-    expect({
-      gone: {
-        ...gone,
-        said: gone.said?.includes(`${more}@1.0.0 is no longer available.`),
-      },
-      limited: {
-        ...limited,
-        said: limited.said?.includes(
-          dependencyErrors.create("dependency.unchecked").message
-        ),
-      },
-    }).toStrictEqual({
-      gone: {
-        checkedAsks: 1,
-        asks: 1,
-        opened: Array.from({ length: 5 }, () => "good, fixing"),
-        said: true,
-        again: gone.said,
-      },
-      limited: {
-        checkedAsks: 1,
-        asks: 1,
-        opened: Array.from({ length: 5 }, () => "good, fixing"),
-        said: true,
-        again: limited.said,
-      },
+    expect({ alone, beside }).toStrictEqual({
+      alone: ["refused", "refused"],
+      beside: ["refused", "refused"],
     });
   });
 

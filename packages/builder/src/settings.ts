@@ -82,7 +82,8 @@ export interface BuilderLimits {
   outputBytes: number;
   /**
    * One module of an answer, as JSON (`asciiJson`): past it, its entry is
-   * refused as too large, naming its package (bundle.ts).
+   * refused alone as too large, naming its package, the others building
+   * (bundle.ts). The answer's own size: no smaller module could pass one.
    */
   moduleBytes: number;
   /**
@@ -110,7 +111,7 @@ export const builderLimits: BuilderLimits = {
   entries: 200_000,
   waitingBuilds: 32,
   outputBytes: packageAnswerBytes,
-  moduleBytes: 16 * 1024 * 1024,
+  moduleBytes: packageAnswerBytes,
   typesBytes: packageAnswerBytes,
   requestBytes: 4 * 1024 * 1024,
 };

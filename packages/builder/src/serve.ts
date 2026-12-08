@@ -65,7 +65,8 @@ const importedBy = (file: string): string[] => {
 };
 
 /**
- * Every file of the program in `own` (its folder: files only), and each
+ * Every source file of the program in `own` (its folder: `.ts` and `.js`
+ * files alone, never a note or an editor's file beside them), and each
  * module of the shared package or beside them it reaches, their own
  * imports followed: what it makes depends on these alone, beside the
  * versions of what it builds with and runs on. Each by a name that
@@ -79,7 +80,7 @@ export const sourcesOf = (
 ): (readonly [name: string, file: string])[] => {
   const shared = path.dirname(required.resolve("@grasp-os/shared/packages"));
   const files = readdirSync(own, { withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && /\.[cm]?[jt]s$/u.test(entry.name))
     .map((entry) => path.join(own, entry.name));
   const seen = new Set(files);
   for (const file of files) {
@@ -183,12 +184,15 @@ export interface ServedBuilder {
 export const serveBuilder = ({
   workDir,
   packagesUrl,
+  setting = "WORK_DIR",
 }: {
   workDir: string;
   packagesUrl: string;
+  /** The setting `workDir` comes from, which a folder it can't write in is told by. */
+  setting?: string;
 }): ServedBuilder => {
   const builder = builderServer({
-    workDir: readyWorkDir(workDir),
+    workDir: readyWorkDir(workDir, setting),
     packagesUrl,
     limits: builderLimits,
   });

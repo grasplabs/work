@@ -280,20 +280,22 @@ export const checkTypesBytes = 8 * 1024 * 1024;
  * and their list). Past it, each entry asked for is refused as too large,
  * naming its package (`tooLargeSentence`), for good.
  *
- * What core holds of a build's answer of N bytes, in a Worker of 128 MiB
- * (apps/core's src/packages/builder.ts, src/build-cache.ts): its pieces
- * and the bytes they make, 2N for a moment; the bytes kept as they came,
- * then decoded, one byte a character, as the builder escapes every
- * character past ASCII (packages/builder's src/ascii-json.ts), the bytes
- * let go of: N; read in turn, one answer at a time in an isolate, its
- * modules' code dropped as it is parsed, so the text and one module at
- * most beside it: N and at most twice `moduleBytes` (16 MiB, a module
- * with one character past Latin-1 parsed two bytes a character). At 24
- * MiB that is 48 MiB as it arrives and 56 MiB as it is read, past which
- * the text alone is held for the build, 24 MiB, beside the other
- * target's; the measured answers (3.5 MB) come to a tenth of that.
+ * What core holds of one build's answer of N bytes, in a Worker of 128
+ * MiB (apps/core's src/packages/builder.ts and build.ts): its pieces and
+ * the whole they make, 2N for a moment; the whole, kept as it came, and
+ * then its text, one byte a character, as the builder escapes every
+ * character past ASCII (packages/builder's src/ascii-json.ts) and core
+ * reads no answer that isn't ASCII (`asciiText`), so never a two-byte
+ * string: 2N; the bytes let go of, the text and its parse: 2N; then the
+ * text alone, N. So 2N at most: 20 MiB at 10 MiB. A types object is held
+ * as bytes, kept as they came: 2N with the bucket's copy. One App's object
+ * reading its page's and its server's answers and its types at once holds
+ * 6N at most, 60 MiB, beside its own work in 128 MiB; the answers measured
+ * come to a third of the cap. Every package build runs in an App's object
+ * (apps/core's src/app-preview.ts), so a call over core's Worker holds the
+ * text alone, N, as it is handed it.
  */
-export const packageAnswerBytes = 24 * 1024 * 1024;
+export const packageAnswerBytes = 10 * 1024 * 1024;
 
 /** What to do instead of a package, or a set of them, too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";

@@ -228,19 +228,6 @@ export const currentApproval = async (
 export class GateStore {
   readonly #ctx: DurableObjectState;
   readonly #db;
-  /**
-   * The verdict of a gate that concluded but for the App's packages
-   * refused for now (`holdVerdict`), in memory alone: a restart builds the
-   * draft again, once.
-   */
-  #held:
-    | {
-        revision: number;
-        base: number | null;
-        approval: string | null;
-        builds: GateBuilds;
-      }
-    | undefined;
 
   constructor(ctx: DurableObjectState) {
     migrateOnWake(ctx, migrations);
@@ -348,32 +335,9 @@ export class GateStore {
       row.approval !== approval ||
       (base !== undefined && row.base !== base)
     ) {
-      const held = this.#held;
-      return held !== undefined &&
-        held.revision === revision &&
-        held.approval === approval &&
-        (base === undefined || held.base === base)
-        ? { revision, outcome: "refused", builds: held.builds }
-        : undefined;
+      return undefined;
     }
     return { revision, outcome: row.outcome, builds: row.builds };
-  }
-
-  /**
-   * Holds the refusal of the draft at `revision` over `base`, against the
-   * approvals `approval`, on the App's packages refused for now
-   * (`GateRun.forNow`), in memory alone, until the next verdict, a change
-   * of what decides it (`dropVerdicts`) or a restart: what every check of
-   * that revision answers meanwhile, the builder asked nothing again
-   * (app-preview.ts).
-   */
-  holdVerdict(
-    revision: number,
-    base: number | null,
-    approval: string | null,
-    builds: GateBuilds
-  ): void {
-    this.#held = { revision, base, approval, builds };
   }
 
   /**
@@ -388,7 +352,6 @@ export class GateStore {
     outcome: "passed" | "refused",
     builds: GateBuilds
   ): void {
-    this.#held = undefined;
     this.#ctx.storage.transactionSync(() => {
       if (draftErased(this.#ctx.storage)) {
         return;
@@ -426,13 +389,11 @@ export class GateStore {
    * revision (the App's approved packages), so the draft is built again.
    */
   dropVerdicts(): void {
-    this.#held = undefined;
     this.#db.delete(gateResults).run();
   }
 
   /** Erases everything the gate kept: the App went. */
   erase(): void {
-    this.#held = undefined;
     this.#ctx.storage.transactionSync(() => {
       this.#db.delete(buildRecords).run();
       this.#db.delete(gateResults).run();
@@ -703,12 +664,6 @@ export interface GateRun {
   frame?: GateFrame;
   /** Whether its verdict may be kept (`concluded`). */
   lasting: boolean;
-  /**
-   * Whether it concluded but for the App's packages refused for now
-   * (`forNow`): its verdict held in the App's object alone, until the
-   * next change (`GateStore.holdVerdict`).
-   */
-  forNow: boolean;
 }
 
 /**
@@ -734,19 +689,14 @@ export interface GateRun {
  * | server check | `version.inspection_failed`, stopped, `rule: "check"`, threw | no |
  * | lint | ok, none, failed (Ultracite's findings) | yes |
  * | lint | a file stopped at its bounds alone (`unlinted`), a batch thrown (deadline, crash) | no |
- * | packages | refused for good (save-builds.ts), checked against their types or loosely without them | yes |
- * | packages | refused for now (`forNow`: the builder or the registry now) | no, held by the App's object until the next change |
+ * | packages | checked against their types, or loosely without them | yes |
+ * | packages | refused, for good or for now, or the builder unavailable (save-builds.ts `packages`) | no: held by the App's object (app-preview.ts) |
  */
-const settled = (builds: GateBuilds, registered: boolean): boolean =>
+const concluded = (builds: GateBuilds, registered: boolean): boolean =>
   registered &&
   [builds.pages, builds.server, builds.lint].every(
-    ({ status, standIn }) => status !== "error" || standIn === true
-  );
-
-const concluded = (builds: GateBuilds, registered: boolean): boolean =>
-  settled(builds, registered) &&
-  [builds.pages, builds.server, builds.lint].every(
-    ({ forNow }) => forNow !== true
+    ({ status, standIn, packages }) =>
+      (status !== "error" || standIn === true) && packages !== true
   );
 
 /**
@@ -878,6 +828,5 @@ export const gate = async (
     builds,
     ...(kept === undefined ? {} : { frame: kept }),
     lasting: concluded(builds, registered),
-    forNow: settled(builds, registered) && !concluded(builds, registered),
   };
 };

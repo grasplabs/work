@@ -81,11 +81,12 @@ export class BuilderInstance extends DurableObject {
         enableInternet: false,
         env: { PACKAGES_URL: `http://${packagesHost}` },
       });
-      // `start` returns before the builder listens: ready once it answers.
+      // `start` returns before the builder listens: ready once it answers,
+      // unless its asker went first.
       const port = container.getTcpPort(builderPort);
       // oxlint-disable-next-line no-await-in-loop -- until it serves
       for (let tries = 0; !(await serving(port)); tries += 1) {
-        if (tries >= 300) {
+        if (tries >= 300 || request.signal.aborted) {
           throw new Error("The builder's container didn't start serving.");
         }
         // oxlint-disable-next-line no-await-in-loop -- until it serves

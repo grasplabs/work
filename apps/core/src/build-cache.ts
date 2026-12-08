@@ -96,12 +96,12 @@ const signed = (key: string, text: string) =>
   encoder.encode(JSON.stringify([key, text]));
 
 /**
- * What an entry kept as bytes (`writeCacheBytes`) is signed by: its key
- * and its bytes' SHA-256, so its MAC is made and checked without a
- * second copy of them.
+ * What an entry kept as bytes (`writeCacheBytes`) is signed by: its key,
+ * the status it was answered with and its bytes' SHA-256, so its MAC is
+ * made and checked without a second copy of them.
  */
-const signedBytes = async (key: string, bytes: Uint8Array) =>
-  encoder.encode(JSON.stringify([key, await sha256HexOfBytes(bytes)]));
+const signedBytes = async (key: string, status: string, bytes: Uint8Array) =>
+  encoder.encode(JSON.stringify([key, status, await sha256HexOfBytes(bytes)]));
 
 const macOf = async (env: CacheEnv, covered: Uint8Array): Promise<string> =>
   toBase64Url(
@@ -161,21 +161,37 @@ export const writeCache = async (
 };
 
 /**
- * Keeps `bytes` under `key` as they are, with the MAC of their SHA-256
+ * Keeps `bytes` under `key` as they are, answered with `status` (a
+ * package builder's 200 or 422), with the MAC of the three
  * (`signedBytes`), and waits until they are kept; logged, never thrown,
- * when they can't be. For what is large and kept as it came (a package
- * builder's answer): never written out again, so it is held once.
+ * when they can't be. For what is large and kept as it came: never
+ * written out again, so it is held once.
  */
 export const writeCacheBytes = async (
   env: CacheEnv,
   key: string,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  status: 200 | 422
 ): Promise<void> => {
   try {
-    const mac = await macOf(env, await signedBytes(key, bytes));
-    await env.FILES.put(key, bytes, { customMetadata: { mac } });
+    const mac = await macOf(env, await signedBytes(key, String(status), bytes));
+    await env.FILES.put(key, bytes, {
+      customMetadata: { mac, status: String(status) },
+    });
   } catch (error) {
     log.warn("build.cache_write_failed", { key, ...errorFields(error) });
+  }
+};
+
+/** Deletes the entry under `key`: one read and found not whole. Logged, never thrown. */
+export const forgetCache = async (
+  env: { FILES: Pick<R2Bucket, "delete"> },
+  key: string
+): Promise<void> => {
+  try {
+    await env.FILES.delete(key);
+  } catch (error) {
+    log.warn("build.cache_delete_failed", { key, ...errorFields(error) });
   }
 };
 
@@ -218,21 +234,31 @@ const refreshAfterMs = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The text kept under `key`, if core kept it: undefined for a miss, for
- * an entry whose MAC doesn't hold (logged), and when R2 can't be read. An
- * entry read past {@link refreshAfterMs} is written again, its age reset,
- * unless `refresh` is false: for an entry that only its maker may write
- * (a sealed draft, which its App's removal must leave none of).
+ * one of more than `maxBytes` (its body never read), for an entry whose
+ * MAC doesn't hold (logged), and when R2 can't be read. An entry read
+ * past {@link refreshAfterMs} is written again, its age reset, unless
+ * `refresh` is false: for an entry that only its maker may write (a
+ * sealed draft, which its App's removal must leave none of), or one that
+ * lives its age and is made again (a package build's).
  */
 export const readCache = async (
   env: CacheEnv,
   key: string,
-  { refresh = true }: { refresh?: boolean } = {}
+  {
+    refresh = true,
+    maxBytes = Number.POSITIVE_INFINITY,
+  }: { refresh?: boolean; maxBytes?: number } = {}
 ): Promise<string | undefined> => {
   let object: R2ObjectBody | null;
   let text: string;
   try {
     object = await env.FILES.get(key);
     if (object === null) {
+      return undefined;
+    }
+    if (object.size > maxBytes) {
+      await object.body.cancel();
+      log.error("build.cache_too_large", { key, bytes: object.size });
       return undefined;
     }
     text = await object.text();
@@ -252,14 +278,16 @@ export const readCache = async (
 };
 
 /**
- * The text of the bytes kept under `key` by `writeCacheBytes`, if core
- * kept them, as `readCache` reads text: their bytes let go of once
- * decoded; written again in the background past `refreshAfterMs`.
+ * The bytes kept under `key` by `writeCacheBytes` and the status they
+ * were answered with, if core kept them, as `readCache` reads text: none
+ * past `maxBytes`, their body never read. Never written again: such an
+ * entry lives its age (pages.ts `buildKeepMs`) and is made again.
  */
 export const readCacheBytes = async (
   env: CacheEnv,
-  key: string
-): Promise<string | undefined> => {
+  key: string,
+  maxBytes: number
+): Promise<{ bytes: Uint8Array; status: 200 | 422 } | undefined> => {
   let object: R2ObjectBody | null;
   let bytes: Uint8Array;
   try {
@@ -267,25 +295,29 @@ export const readCacheBytes = async (
     if (object === null) {
       return undefined;
     }
+    if (object.size > maxBytes) {
+      await object.body.cancel();
+      log.error("build.cache_too_large", { key, bytes: object.size });
+      return undefined;
+    }
     bytes = new Uint8Array(await object.arrayBuffer());
   } catch (error) {
     log.warn("build.cache_read_failed", { key, ...errorFields(error) });
     return undefined;
   }
+  const status = object.customMetadata?.status;
   if (
+    (status !== "200" && status !== "422") ||
     !(await macHolds(
       env,
-      await signedBytes(key, bytes),
+      await signedBytes(key, status, bytes),
       object.customMetadata?.mac
     ))
   ) {
     log.error("build.cache_untrusted", { key });
     return undefined;
   }
-  if (Date.now() - object.uploaded.getTime() > refreshAfterMs) {
-    waitUntil(writeCacheBytes(env, key, bytes));
-  }
-  return new TextDecoder().decode(bytes);
+  return { bytes, status: status === "200" ? 200 : 422 };
 };
 
 /** How an entry came about, for its metrics. */

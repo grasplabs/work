@@ -2,11 +2,13 @@ import { appCodeKind, sourceCode } from "@grasp-os/compiler";
 import type { PackageTypes } from "@grasp-os/compiler";
 import { packageImportsOf } from "@grasp-os/runtime/definition";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { packageKey } from "@grasp-os/shared/dependencies";
+import { dependencyErrors, packageKey } from "@grasp-os/shared/dependencies";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  packageAnswerBytes,
   packageBuildAnswerSchema,
   packageErrors,
   packageTypesBlobSchema,
@@ -29,14 +31,15 @@ import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import type { OutboxEnv } from "../audit-outbox.ts";
 import {
   cacheKeyOf,
+  forgetCache,
   readCache,
   readCacheBytes,
   writeCache,
   writeCacheBytes,
 } from "../build-cache.ts";
 import type { CacheEnv } from "../build-cache.ts";
-import { currentCall } from "../call-context.ts";
 import { packageTypes } from "../db/core/schema.ts";
+import { objectNamed } from "../durable-objects.ts";
 import {
   approvedLock,
   auditTargetOf,
@@ -45,12 +48,18 @@ import {
 } from "./approvals.ts";
 import {
   answerOf,
+  asciiText,
   builderRunMs,
   builderVersion,
   builtByBuilder,
   typesByBuilder,
 } from "./builder.ts";
-import type { BuildAnswered, BuilderEnv, PackageTarget } from "./builder.ts";
+import type {
+  BuildAnswered,
+  BuildRequest,
+  BuilderEnv,
+  PackageTarget,
+} from "./builder.ts";
 import { resolveTypes, typesWithout } from "./graph.ts";
 import { scanPackages } from "./malware.ts";
 import { cleanScanMaxAgeMs } from "./rescan.ts";
@@ -59,7 +68,9 @@ import { cleanScanMaxAgeMs } from "./rescan.ts";
 export type PackageBuildEnv = BuilderEnv &
   CacheEnv &
   OutboxEnv &
-  Pick<Env, "CONNECT">;
+  Pick<Env, "CONNECT" | "APP_PREVIEWS" | "DURABLE_OBJECT_JURISDICTION"> & {
+    FILES: Pick<R2Bucket, "get" | "put" | "delete">;
+  };
 
 // Building an approved graph: the package builder (packages/builder.ts)
 // fetches each version of the lock, checks it against the lock's
@@ -91,6 +102,10 @@ export type PackageBuildEnv = BuilderEnv &
 //   that the builder refuses or can't answer fails that build alone, with
 //   why for the agent, and the App's preview keeps its last working
 //   build (app-preview.ts).
+// - A build started by a call that ends before it does (a call over core's
+//   Worker's `/rpc` ends with its connection): every build runs in the
+//   App's own object (`bundleInObject`), which outlives whoever asks, and
+//   which holds what was refused (`HeldRefusals`).
 
 /**
  * What one build of a graph makes: each entry's module, or why not, the
@@ -107,22 +122,11 @@ interface Bundled {
 /**
  * The builds and the types asked for now, by their key: two that ask for
  * the same at once share one call of the builder (`sharedRun`), as
- * pages.ts shares a page build. Shared only where whoever starts one
- * outlives it: the App's object, whose gates and seals ask for them, and
- * any other Durable Object. A call over core's Worker's `/rpc` (a
- * publish, a review, a version opened) ends with its connection, and a
- * run it started could die there without a note, leaving every later ask
- * in the isolate waiting for it until `builderRunMs`; so it runs its own
- * (`runsHere`).
+ * pages.ts shares a page build. Only ever started in an App's object
+ * (`bundleInObject`, app-preview.ts), which outlives what it starts.
  */
 const packageBuilds = new Map<string, SharedRun<BuildAnswered>>();
 const packageTypeRuns = new Map<string, SharedRun<PackageTypes>>();
-
-/** `runs`, where whoever asks outlives what it starts; a map of its own for a call over `/rpc` (above). */
-const runsHere = <T>(
-  runs: Map<string, SharedRun<T>>
-): Map<string, SharedRun<T>> =>
-  currentCall() === undefined ? runs : new Map<string, SharedRun<T>>();
 
 /** The answer of a build of nothing: none is asked for where nothing is imported. */
 const nothingBuilt = JSON.stringify({
@@ -133,28 +137,71 @@ const nothingBuilt = JSON.stringify({
   commonJs: [],
 });
 
+/** Whether `imports` takes anything of `lock`: none is asked for otherwise. */
+const takesAny = (lock: GraspLock, imports: PackageImports): boolean =>
+  Object.keys(imports).some((entry) => lock.entries.includes(entry));
+
+/**
+ * The answer kept under `key` for `request`, read whole: a build, or a
+ * refusal for good, as it was kept. Anything else kept there (not
+ * whole, not ASCII, a refusal for now) is deleted, and none answered.
+ */
+const keptAnswer = async (
+  env: PackageBuildEnv,
+  key: string,
+  request: Extract<BuildRequest, { target: unknown }>
+): Promise<BuildAnswered | undefined> => {
+  let kept = await readCacheBytes(env, key, packageAnswerBytes);
+  if (kept === undefined) {
+    return undefined;
+  }
+  const { status } = kept;
+  try {
+    const text = asciiText(kept.bytes);
+    // Its bytes let go of before its text is parsed.
+    kept = undefined;
+    const answer = answerOf(text, request, status);
+    if (!("refusal" in answer) || answer.final) {
+      return answer;
+    }
+  } catch {
+    // Logged: deleted and asked for again, below.
+  }
+  await forgetCache(env, key);
+  return undefined;
+};
+
+/**
+ * What an App's object holds of its packages' builds that didn't build,
+ * in memory, by their key (`bundleHeld`): the refusal, for good or for
+ * now, or the builder unavailable. Asked the same again, it answers that
+ * again, the builder asked nothing but its version, until someone asks
+ * explicitly (app-preview.ts `checked`), which clears it.
+ */
+export type HeldRefusals = Map<string, Error>;
+
 /**
  * Each entry of `imports` (lock `lock`'s, graph `graphHash`) built into one
  * ES module for `target`, down to what is taken of it, and the chunks the
- * entries share, by the package builder: its answer's text as it came
- * (`answerOf`), kept in the build cache under the graph, the target, what
- * is taken and the builder's version, so the same build is made once for
- * every App, outlives a release of core, and is made again by a new
- * builder. A refusal of the whole build is `package.refused`, with the
- * builder's reason and whether it is final (`final`), kept where it is;
- * the builder unavailable is `dependency.unchecked`, nothing kept. None
- * is asked for where nothing is imported.
+ * entries share, by the package builder, in an App's object (app-preview.ts
+ * `packageModules`): its answer's text as it came (`answerOf`), kept in
+ * the build cache under the graph, the target, what is taken and the
+ * builder's version, so the same build is made once for every App,
+ * outlives a release of core, and is made again by a new builder. A
+ * refusal of the whole build is `package.refused`, with the builder's
+ * reason and whether it is final (`final`), kept where it is final; the
+ * builder unavailable is `dependency.unchecked`, nothing kept. Either is
+ * held by the object under the same key (`held`), so the same ask
+ * answers it again.
  */
-const bundleCached = async (
+export const bundleHeld = async (
   env: PackageBuildEnv,
+  held: HeldRefusals,
   graphHash: string,
   lock: GraspLock,
   target: PackageTarget,
   imports: PackageImports
 ): Promise<string> => {
-  if (!Object.keys(imports).some((entry) => lock.entries.includes(entry))) {
-    return nothingBuilt;
-  }
   const request = { lock, target, imports };
   const version = await builderVersion(env);
   const key = await cacheKeyOf(
@@ -162,32 +209,68 @@ const bundleCached = async (
     [graphHash, target, imports],
     `builder-${version}`
   );
-  const answered = await sharedRun(
-    runsHere(packageBuilds),
-    key,
-    builderRunMs,
-    async (): Promise<BuildAnswered> => {
-      const kept = await readCacheBytes(env, key);
-      if (kept !== undefined) {
-        try {
-          return await answerOf(kept, request);
-        } catch {
-          // Kept but not whole (logged): asked for again, below.
-        }
-      }
-      return await builtByBuilder(env, request, version, async (bytes) => {
-        await writeCacheBytes(env, key, bytes);
-      });
+  const refused = held.get(key);
+  if (refused !== undefined) {
+    throw refused;
+  }
+  let answered: BuildAnswered;
+  try {
+    answered = await sharedRun(
+      packageBuilds,
+      key,
+      builderRunMs,
+      async (): Promise<BuildAnswered> =>
+        (await keptAnswer(env, key, request)) ??
+        (await builtByBuilder(env, request, version, {
+          keep: async (bytes, status) => {
+            await writeCacheBytes(env, key, bytes, status);
+          },
+          forget: async () => {
+            await forgetCache(env, key);
+          },
+        }))
+    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      dependencyErrors.codeOf(error) !== undefined
+    ) {
+      held.set(key, error);
     }
-  );
+    throw error;
+  }
   if ("refusal" in answered) {
-    throw packageErrors.create("package.refused", {
+    const error = packageErrors.create("package.refused", {
       refusals: [answered.refusal],
       final: answered.final,
     });
+    held.set(key, error);
+    throw error;
   }
   return answered.text;
 };
+
+/**
+ * `bundleHeld` in App `app`'s object, wherever it is asked from: in
+ * process within the object's own work (durable-objects.ts
+ * `objectNamed`), through its stub otherwise, so a build outlives a call
+ * that ends first, and is asked once per change however many ask.
+ */
+const bundleInObject = async (
+  env: PackageBuildEnv,
+  app: string,
+  graphHash: string,
+  lock: GraspLock,
+  target: PackageTarget,
+  imports: PackageImports
+): Promise<string> =>
+  takesAny(lock, imports)
+    ? await objectNamed(
+        env,
+        env.APP_PREVIEWS,
+        appIdSchema.parse(app)
+      ).packageModules(graphHash, lock, target, imports)
+    : nothingBuilt;
 
 /**
  * Each entry of `subject`'s current approved graph `graphHash`, built into
@@ -197,7 +280,7 @@ const bundleCached = async (
  * (`dependency.built`); and the approval it stands on, which must have
  * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
  * past it). The bytes may come from, and go to, the build cache
- * (`bundleCached`): the approval and its scan's age are checked, and the
+ * (`bundleHeld`): the approval and its scan's age are checked, and the
  * build audited, all the same.
  */
 const packagesBuilt = async (
@@ -226,8 +309,9 @@ const packagesBuilt = async (
     });
     throw packageErrors.create("package.scan_overdue");
   }
-  const text = await bundleCached(
+  const text = await bundleInObject(
     env,
+    subject.id,
     graphHash,
     lock,
     target,
@@ -368,6 +452,9 @@ const pinnedTypesOf = async (
 /** A types object's head: its size and SHA-256. */
 type TypesHead = z.infer<typeof packageTypesBlobSchema>;
 
+/** The most a types object's head is: its size and a SHA-256, in JSON. */
+const typesHeadBytes = 1024;
+
 /**
  * Where graph `graphHash`'s package types made by builder version
  * `version` are kept: their head (`packageTypesBlobSchema`), a hundred
@@ -433,7 +520,11 @@ const keptTypesEntry = async (
 ): Promise<(TypesHead & { keys: TypesKeys }) | undefined> => {
   try {
     const keys = known ?? (await typesKeysOf(env, graphHash));
-    const text = await readCache(env, keys.key);
+    // Lives its age with its object, never refreshed apart from it.
+    const text = await readCache(env, keys.key, {
+      refresh: false,
+      maxBytes: typesHeadBytes,
+    });
     return text === undefined
       ? undefined
       : { ...packageTypesBlobSchema.parse(JSON.parse(text)), keys };
@@ -455,6 +546,10 @@ const withKeptBlob = async (
   try {
     const object = await env.FILES.get(head.keys.blobKey);
     if (object === null) {
+      return undefined;
+    }
+    if (object.size !== head.size) {
+      await object.body.cancel();
       return undefined;
     }
     const bytes = new Uint8Array(await object.arrayBuffer());
@@ -506,7 +601,7 @@ export const preparePackageTypes = async (
   const keys = await typesKeysOf(env, graphHash);
   const { key, blobKey, version } = keys;
   return await sharedRun(
-    runsHere(packageTypeRuns),
+    packageTypeRuns,
     key,
     builderRunMs,
     async (): Promise<PackageTypes> => {
@@ -560,12 +655,14 @@ export const preparedInBackground = async (
  * again: whether they are kept, from their small entry alone
  * (`keptTypesEntry`), which keys a check; and the blob of their files,
  * read once should a check run, and only then. Their preparation started
- * where they aren't kept, or their object can't be read as their head
- * names it (`preparePackageTypes`), should their start at
- * the approval not have made them (app-preview.ts `packagesApproved`).
- * A check never waits for, or fails on, types: handed none, it checks as
- * one of an App without them does (its verdict kept all the same,
- * app-gate.ts).
+ * in the App's object where they aren't kept, or their object can't be
+ * read as their head names it (`preparePackageTypes`), should their start
+ * at the approval not have made them (app-preview.ts `packagesApproved`).
+ * A check never waits for types: handed none, it checks as one of an App
+ * without them does (its verdict kept all the same, app-gate.ts). A head
+ * whose object can't be read is a miss, as no head is: the check runs
+ * without them, its parts kept by no one (pages.ts), and they are made
+ * again in the App's object.
  */
 export interface PackageTypesNow {
   readonly graphHash: string;
@@ -574,6 +671,31 @@ export interface PackageTypesNow {
   /** Their types whole, the blob read once: none where they aren't kept, or the blob can't be read now. */
   readonly types: () => Promise<PackageTypes | undefined>;
 }
+
+/**
+ * Has App `app`'s object make graph `graphHash`'s package types ready
+ * (app-preview.ts `prepareTypes`), which outlives whoever asks. Logged,
+ * never thrown: for `waitUntil`.
+ */
+const typesWanted = async (
+  env: PackageBuildEnv,
+  app: string,
+  graphHash: string
+): Promise<void> => {
+  try {
+    await objectNamed(
+      env,
+      env.APP_PREVIEWS,
+      appIdSchema.parse(app)
+    ).prepareTypes(graphHash);
+  } catch (error) {
+    log.warn("packages.types_not_ready", {
+      app,
+      graphHash,
+      ...errorFields(error),
+    });
+  }
+};
 
 /** What a check is handed of types not kept. */
 const notKept: PackageTypes | undefined = undefined;
@@ -586,27 +708,31 @@ export const packageTypesOf = async (
 ): Promise<PackageTypesNow> => {
   const kept = await keptTypesEntry(env, graphHash);
   if (kept === undefined) {
-    waitUntil(preparedInBackground(env, app, graphHash));
+    waitUntil(typesWanted(env, app, graphHash));
+    return {
+      graphHash,
+      entry: undefined,
+      types: async () => {
+        await Promise.resolve(notKept);
+      },
+    };
   }
   let whole: Promise<PackageTypes | undefined> | undefined;
-  let missed = false;
   return {
     graphHash,
-    entry:
-      kept === undefined ? undefined : { size: kept.size, sha256: kept.sha256 },
+    entry: { size: kept.size, sha256: kept.sha256 },
     types: async () => {
-      const read = await (whole ??=
-        kept === undefined
-          ? Promise.resolve(notKept)
-          : withKeptBlob(env, graphHash, kept));
-      if (kept !== undefined && read === undefined && !missed) {
-        // Their object gone, or not the one their head names: made again
-        // in the background, as for no head at all (`preparePackageTypes`
-        // reads them whole, and makes what it can't read).
-        missed = true;
-        waitUntil(preparedInBackground(env, app, graphHash));
-      }
-      return read;
+      whole ??= (async () => {
+        const read = await withKeptBlob(env, graphHash, kept);
+        if (read === undefined) {
+          // Their object gone, or not the one their head names: a miss,
+          // made again in the App's object (`preparePackageTypes` reads
+          // them whole, and makes what it can't read).
+          waitUntil(typesWanted(env, app, graphHash));
+        }
+        return read;
+      })();
+      return await whole;
     },
   };
 };

@@ -59,6 +59,8 @@ export interface BuilderPlace {
   workDir: string;
   packagesUrl: string;
   limits: BuilderLimits;
+  /** The Node.js each build's process runs on: this one's unless named. */
+  node?: string;
 }
 
 /**
@@ -105,10 +107,10 @@ interface Ran {
   stderrBytes: number;
 }
 
-/** A build's process, started within `limits`. */
-const spawned = (limits: BuilderLimits) =>
+/** A build's process, started within `limits` on Node.js `node`. */
+const spawned = (limits: BuilderLimits, node: string) =>
   spawn(
-    process.execPath,
+    node,
     [
       // Its heap pinned, as V8 otherwise sizes it by the machine's memory.
       `--max-old-space-size=${limits.buildHeapMb}`,
@@ -216,13 +218,13 @@ const ran = async (
  */
 const run = async (
   task: BuildTask,
-  limits: BuilderLimits,
+  { limits, node = process.execPath }: BuilderPlace,
   signal: AbortSignal,
   started: (child?: ChildProcess) => void
 ): Promise<Ran> => {
   let child: ReturnType<typeof spawned>;
   try {
-    child = spawned(limits);
+    child = spawned(limits, node);
   } catch {
     return { why: "stopped", stderrBytes: 0 };
   }
@@ -346,20 +348,20 @@ export const builderServer = (place: BuilderPlace) => {
     const started = Date.now();
     let dir: string | undefined;
     try {
-      dir = await mkdtemp(path.join(place.workDir, "build-"));
-    } catch {
-      // A disk it can't write now: may pass.
-    }
-    try {
       if (gone.aborted) {
         return unavailable("gone");
+      }
+      try {
+        dir = await mkdtemp(path.join(place.workDir, "build-"));
+      } catch {
+        // A disk it can't write now: may pass.
       }
       if (dir === undefined) {
         return unavailable("no folder", "error");
       }
       const { answer, why, stderrBytes } = await run(
         { dir, packagesUrl: place.packagesUrl, limits: place.limits, request },
-        place.limits,
+        place,
         gone,
         (now) => {
           child = now;

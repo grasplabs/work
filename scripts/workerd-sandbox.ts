@@ -2827,7 +2827,11 @@ const servedBuilder = (
 ): ServedBuilder => {
   const workDir = builderDir ?? path.join(dir, "builder");
   mkdirSync(workDir, { recursive: true });
-  const builder = serveBuilder({ workDir, packagesUrl });
+  const builder = serveBuilder({
+    workDir,
+    packagesUrl,
+    setting: "--builder-dir",
+  });
   // Its builds, running and waiting, each one connection, and `/version`
   // and slack: 8.
   builder.server.maxConnections = builderLimits.waitingBuilds + 1 + 8;

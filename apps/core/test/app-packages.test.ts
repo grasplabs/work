@@ -61,7 +61,11 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
-import { builderAsked, setBuilder } from "./package-builder.ts";
+import {
+  builderAsked,
+  setBuilder,
+  withBuilderHeld,
+} from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import { auditedDuring, outcome } from "./sign-in.ts";
@@ -71,29 +75,15 @@ import { startedChat } from "./started-chats.ts";
 // holds): imported, type-checked, scanned and revoked. How a build takes
 // of them only what the App's code imports: app-packages-bundling.test.ts.
 
-/** `files` with no package bundle in the build cache (`bundleCached`): each build bundles its graph. */
-const withoutCachedBundles = (files: R2Bucket): R2Bucket =>
-  new Proxy(files, {
-    get: (target, property): unknown => {
-      const value: unknown = Reflect.get(target, property);
-      if (property !== "get" || typeof value !== "function") {
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-      return async function get(
-        key: string,
-        ...rest: unknown[]
-      ): Promise<unknown> {
-        if (
-          key.startsWith(buildCachePrefix) &&
-          key.includes("/package-modules/")
-        ) {
-          return null;
-        }
-        const got: unknown = await Reflect.apply(value, target, [key, ...rest]);
-        return got;
-      };
-    },
-  });
+/** Forgets every package bundle in the build cache (`bundleCached`): the next build bundles its graph. */
+const forgetCachedBundles = async (): Promise<void> => {
+  const listed = await env.FILES.list({ prefix: buildCachePrefix });
+  await env.FILES.delete(
+    listed.objects
+      .map(({ key }) => key)
+      .filter((key) => key.includes("/package-modules/"))
+  );
+};
 
 /** What R2 key `key` holds of a graph's kept package types: their small entry, or their object. */
 const keptTypesAs = (key: string): "entry" | "object" | undefined => {
@@ -101,6 +91,14 @@ const keptTypesAs = (key: string): "entry" | "object" | undefined => {
     return undefined;
   }
   return key.endsWith(".blob") ? "object" : "entry";
+};
+
+/** The R2 keys of every graph's kept package types' objects. */
+const keptTypeObjects = async (): Promise<string[]> => {
+  const listed = await env.FILES.list({ prefix: buildCachePrefix });
+  return listed.objects
+    .map(({ key }) => key)
+    .filter((key) => keptTypesAs(key) === "object");
 };
 
 /** Forgets every graph's kept package types. */
@@ -268,40 +266,19 @@ const shown = double("2");`)
     );
     const fixture = await appWith(files, "Charts");
     await withTypes(fixture, [name]);
-    // Once the build has bundled its graph, another is approved, whose
-    // types would pass the page.
-    let approvedAnew = false;
-    const switching = {
-      ...env,
-      // Its graph bundled anew, not read from the build cache: the build
-      // the approval started in the background bundled the same graph.
-      FILES: withoutCachedBundles(env.FILES),
-      PACKAGE_BUILDER: new Proxy(env.PACKAGE_BUILDER, {
-        get: (target, property): unknown =>
-          property === "fetch"
-            ? async (
-                ...asked: Parameters<Fetcher["fetch"]>
-              ): Promise<Response> => {
-                const answer = await target.fetch(...asked);
-                if (
-                  !approvedAnew &&
-                  new Request(...asked).url.endsWith("/build")
-                ) {
-                  approvedAnew = true;
-                  await version("1.1.0", "string");
-                  await approved(fixture, [name]);
-                }
-                return answer;
-              }
-            : Reflect.get(target, property),
-      }),
-    };
+    // Its graph bundled anew, not read from the build cache, and held
+    // there while another is approved, whose types would pass the page.
+    await forgetCachedBundles();
+    const built = await withBuilderHeld(async ({ reached, release }) => {
+      const building = buildPages(env, files.files, fixture.app);
+      const said = outcome(building);
+      await reached();
+      await version("1.1.0", "string");
+      await approved(fixture, [name]);
+      await release();
+      return (await said) === "ok" ? checkedAs(await building) : await said;
+    });
 
-    const building = buildPages(switching, files.files, fixture.app);
-    const said = await outcome(building);
-    const built = said === "ok" ? checkedAs(await building) : said;
-
-    expect(approvedAnew).toBeTruthy();
     // Its own graph's types, which the page fails, or its own graph
     // refused: never the other's, which would pass it.
     expect([
@@ -479,36 +456,15 @@ const shown = double("2");`)
       "Charts"
     );
     await withTypes(fixture, [name]);
-    // Their object gone, as storage answers this build; what it writes there
-    // counted.
-    let madeAgain = 0;
-    const gone = {
-      ...env,
-      FILES: new Proxy(env.FILES, {
-        get: (target, property): unknown => {
-          if (property === "get") {
-            return async (...args: Parameters<typeof target.get>) =>
-              await (keptTypesAs(args[0]) === "object"
-                ? Promise.resolve(null)
-                : target.get(...args));
-          }
-          if (property === "put") {
-            return async (...args: Parameters<typeof target.put>) => {
-              madeAgain += Number(keptTypesAs(args[0]) === "object");
-              return await target.put(...args);
-            };
-          }
-          const value: unknown = Reflect.get(target, property);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      }),
-    };
+    // Their object gone from storage, their head kept.
+    await env.FILES.delete(await keptTypeObjects());
 
-    // Checked loosely, and their making started by the check itself.
-    const loose = checkedAs(await buildPages(gone, files.files, fixture.app));
+    // Checked loosely, and their making started by the check itself, in
+    // the App's object.
+    const loose = checkedAs(await buildPages(env, files.files, fixture.app));
     await vi.waitFor(
-      () => {
-        expect(madeAgain).toBeGreaterThan(0);
+      async () => {
+        await expect(keptTypeObjects()).resolves.toHaveLength(1);
       },
       { timeout: 30_000, interval: 100 }
     );
@@ -654,8 +610,11 @@ const shown = triple("3");`)
     const loose = checkedAs(
       await buildPages(notReady, files.files, fixture.app)
     );
-    // The preparation that build started, shared, or one of its own: the
-    // registry still down, it fails, and the next starts anew.
+    // The preparation that build started in the App's object, to its end,
+    // and what it kept forgotten: one now, the registry still down, fails,
+    // and the next starts anew.
+    await appPreview(env, fixture.app).prepareTypes(request.graphHash);
+    await forget(true);
     await expect(
       preparePackageTypes(down, fixture.app, request.graphHash)
     ).rejects.toMatchObject({ code: "package.registry_unavailable" });
@@ -1212,19 +1171,19 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       return {
         build,
         saved: pages.status,
-        forNow: pages.forNow,
+        packages: pages.packages,
         said: pages.diagnostics.some(({ message }) =>
           message.includes("safety check for code packages is behind")
         ),
       };
     });
 
-    // The draft refused in the packages' words, for now: a scan may
-    // catch up.
+    // The draft refused in the packages' words, never kept with its
+    // verdict: a scan may catch up.
     expect(built).toStrictEqual({
       build: "package.scan_overdue",
       saved: "failed",
-      forNow: true,
+      packages: true,
       said: true,
     });
   });

@@ -963,6 +963,39 @@ process.stdout.write("stopped\\n");
     }
   );
 
+  it("refuses to start on a builder folder it can't make folders in, naming --builder-dir, when run on its own", async () => {
+    const readOnly = tempDir();
+    chmodSync(readOnly, 0o500);
+    try {
+      const supervisor = tracked(
+        spawn(
+          process.execPath,
+          [
+            path.join(import.meta.dirname, "workerd-sandbox.ts"),
+            "--processes",
+            "1",
+            "--builder-dir",
+            readOnly,
+          ],
+          { stdio: ["ignore", "ignore", "pipe"] }
+        )
+      );
+      const exited = once(supervisor, "exit");
+      // Its first line: listening, or why it couldn't start.
+      const lines = createInterface({ input: supervisor.stderr });
+      const { value: first = "" } = await lines[Symbol.asyncIterator]().next();
+      supervisor.kill("SIGTERM");
+      await exited;
+
+      expect({
+        listening: first.includes("sandbox.listening"),
+        named: first.includes("--builder-dir"),
+      }).toStrictEqual({ listening: false, named: true });
+    } finally {
+      chmodSync(readOnly, 0o700);
+    }
+  });
+
   it("stops its processes on SIGTERM when run on its own", async () => {
     const supervisor = tracked(
       spawn(

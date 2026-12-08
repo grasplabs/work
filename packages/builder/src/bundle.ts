@@ -168,7 +168,7 @@ const plain = (text: string): string =>
 /** What one bundle came to. */
 type Bundled =
   | { ok: true; files: Map<string, string>; commonJs: string[] }
-  | { ok: false; output: true }
+  | { ok: false; tooLarge: true }
   | { ok: false; missing: [string, string][] }
   | { ok: false; refusal: string };
 
@@ -283,7 +283,7 @@ const bundleOnce = async (
         // As the answer carries it, in JSON; the whole answer is measured
         // once, as it is printed (process.ts).
         if (asciiJson(chunk.code).length > limits.moduleBytes) {
-          return { ok: false, output: true };
+          return { ok: false, tooLarge: true };
         }
         files.set(chunk.fileName, chunk.code);
       }
@@ -385,15 +385,6 @@ export const bundled = async (
     if (ran.ok) {
       return answered(todo, ran.files, ran.commonJs, refused);
     }
-    if ("output" in ran) {
-      // Past what core takes of an answer: each entry refused for it.
-      for (const entry of todo) {
-        refused[entry] = [
-          tooLargeSentence(entryPackage(entry), todo.length === 1),
-        ];
-      }
-      return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
-    }
     if ("missing" in ran) {
       for (const [entry, name] of ran.missing) {
         namesOf.get(entry)?.delete(name);
@@ -411,9 +402,15 @@ export const bundled = async (
         }
       }
     }
-    // Each builds alone and not all together: refused together.
+    // Each builds alone and not all together: refused together. A module
+    // past its size (`tooLarge`) refuses the entry it is alone, named, the
+    // others building.
     for (const entry of failing.size === 0 ? todo : failing.keys()) {
-      refused[entry] = failing.get(entry) ?? [ran.refusal];
+      refused[entry] = failing.get(entry) ?? [
+        "refusal" in ran
+          ? ran.refusal
+          : tooLargeSentence(entryPackage(entry), todo.length === 1),
+      ];
     }
     todo =
       failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));

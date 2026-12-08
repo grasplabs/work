@@ -10,8 +10,6 @@ import type {
   PackageImports,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
-import { inTurn } from "@grasp-os/shared/shared-runs";
-import type { Turns } from "@grasp-os/shared/shared-runs";
 import { z } from "zod";
 
 // Core's one way to the package builder (packages/builder), the same on
@@ -25,11 +23,13 @@ import { z } from "zod";
 //
 // - A builder that answers past what core holds: every answer is read as
 //   it streams, its bytes counted, and dropped past `packageAnswerBytes`
-//   (its version's past `versionAnswerBytes`); an answer is decoded and
-//   parsed once, and kept as it came, never written out again.
-// - An answer that isn't whole (not JSON, not a build, an entry asked for
-//   left out, a types object whose lengths don't add up): unavailable,
-//   never kept.
+//   (its version's past `versionAnswerBytes`); an answer is ASCII alone,
+//   decoded and parsed once, and kept as it came, never written out
+//   again.
+// - An answer that isn't whole (not JSON, not a build, a refusal answered
+//   200, an entry asked for left out, a types object whose lengths don't
+//   add up): unavailable, and not kept, or deleted again where its bytes
+//   were kept before it was read.
 // - A builder that never answers: core gives up on it after
 //   `builderWaitMs`, the builder's own five minutes and a margin; on
 //   Cloudflare the gateway then destroys its container.
@@ -239,77 +239,84 @@ export type BuildAnswered =
   | { refusal: string; final: boolean };
 
 /**
- * The large answers this isolate reads now, one at a time (`answerOf`):
- * a page's, a server's and a types build's answers never parsed at once.
+ * `bytes`, an answer, as text: one byte a character, as the builder
+ * escapes every character past ASCII (packages/builder's
+ * src/ascii-json.ts), so its text is held in N bytes, never two a
+ * character. Anything else is unavailable, never read.
  */
-const reading: Turns = {};
-
-/** A JSON reviver that drops each long string (a module's code) as it is parsed: a refusal or a name is far shorter. */
-const codeReadPast = (_key: string, value: unknown): unknown =>
-  typeof value === "string" && value.length > 64 * 1024 ? "" : value;
-
-/** The longest a read of one answer may take before the next is let through (shared-runs.ts `inTurn`). */
-const readingMs = 30_000;
+export const asciiText = (bytes: Uint8Array): string => {
+  for (const byte of bytes) {
+    if (byte > 0x7f) {
+      throw unavailable("not ASCII");
+    }
+  }
+  return new TextDecoder().decode(bytes);
+};
 
 /**
- * `text`, a build's answer for `request` (as the builder answered it with
- * `status`, or as it was kept), read once, in turn with the other large
- * answers this isolate reads (`reading`): its refusal; or the text itself,
- * once it is a build with every entry asked for among its modules or
- * refused, its parse let go of. `dependency.unchecked` for anything else
- * (not JSON, not a build, an entry left out), which is never used.
+ * `text`, a build's answer for `request` with `status` (as the builder
+ * answered it, or as it was kept with it), read: a 422's refusal; or the
+ * text itself, a 200's build with every entry asked for among its
+ * modules or refused, its parse let go of. `dependency.unchecked` for
+ * anything else (not JSON, not a build, a refusal answered 200, an entry
+ * left out), which is never used.
  */
-export const answerOf = async (
+export const answerOf = (
   text: string,
   request: Extract<BuildRequest, { target: unknown }>,
-  status?: 200 | 422
-): Promise<BuildAnswered> =>
-  await inTurn(reading, readingMs, async () => {
-    let parsed: z.ZodSafeParseResult<z.infer<typeof keptAnswerSchema>>;
-    try {
-      // Its modules' code read past, each let go of as it is parsed: what
-      // is checked is its shape and its entries, and the text is what is
-      // used.
-      parsed = keptAnswerSchema.safeParse(JSON.parse(text, codeReadPast));
-    } catch {
-      throw unavailable("not JSON", status === undefined ? {} : { status });
-    }
-    const answer = parsed.success ? parsed.data : undefined;
-    if (answer !== undefined && "refusal" in answer && status !== 200) {
-      return { refusal: answer.refusal, final: answer.final === undefined };
-    }
-    if (
-      answer === undefined ||
-      "refusal" in answer ||
-      status === 422 ||
-      !Object.keys(request.imports)
-        .filter((entry) => request.lock.entries.includes(entry))
-        .every(
-          (entry) =>
-            Object.hasOwn(answer.modules, entry) ||
-            Object.hasOwn(answer.refused, entry)
-        )
-    ) {
-      throw unavailable("other shape", status === undefined ? {} : { status });
-    }
-    return await Promise.resolve({ text });
-  });
+  status: 200 | 422
+): BuildAnswered => {
+  let parsed: z.ZodSafeParseResult<z.infer<typeof keptAnswerSchema>>;
+  try {
+    parsed = keptAnswerSchema.safeParse(JSON.parse(text));
+  } catch {
+    throw unavailable("not JSON", { status });
+  }
+  const answer = parsed.success ? parsed.data : undefined;
+  if (answer !== undefined && "refusal" in answer && status === 422) {
+    return { refusal: answer.refusal, final: answer.final === undefined };
+  }
+  if (
+    answer === undefined ||
+    "refusal" in answer ||
+    status === 422 ||
+    !Object.keys(request.imports)
+      .filter((entry) => request.lock.entries.includes(entry))
+      .every(
+        (entry) =>
+          Object.hasOwn(answer.modules, entry) ||
+          Object.hasOwn(answer.refused, entry)
+      )
+  ) {
+    throw unavailable("other shape", { status });
+  }
+  return { text };
+};
+
+/** Where a build's answer is kept, by builder version (packages/build.ts). */
+export interface AnswerKeeper {
+  /** Keeps `bytes`, answered with `status`. */
+  keep: (bytes: Uint8Array, status: 200 | 422) => Promise<void>;
+  /** Deletes what `keep` kept: an answer found not whole once read. */
+  forget: () => Promise<void>;
+}
 
 /**
  * What `env`'s builder makes of `request` (a lock, a target and what an
  * App imports of it), core having keyed it by builder version `version`
- * (`answerOf`), logged as `packages.built` with how long it took. Kept by
- * `keep` where the builder of that version made it: a build's bytes as
- * they came, before they are read, so they are let go of before its text
- * is parsed (a reader reads what is kept as this does, so one that isn't
- * whole is never used); a refusal once read final. `dependency.unchecked`
- * where the builder couldn't answer now, or answered what isn't whole.
+ * (`answerOf`), logged as `packages.built` with how long it took. Kept
+ * by `keeper` where the builder of that version made it: a 200's bytes
+ * as they came, before they are read, so they are let go of before its
+ * text is parsed, and forgotten again should it not be whole; a 422's
+ * once read final. So what is kept is only ever a build read whole or a
+ * refusal for good. `dependency.unchecked` where the builder couldn't
+ * answer now, or answered what isn't whole.
  */
 export const builtByBuilder = async (
   env: BuilderEnv,
   request: Extract<BuildRequest, { target: unknown }>,
   version: string,
-  keep: (bytes: Uint8Array) => Promise<void>
+  keeper: AnswerKeeper
 ): Promise<BuildAnswered> => {
   const started = Date.now();
   const response = await asked(env, "/build", request);
@@ -321,20 +328,33 @@ export const builtByBuilder = async (
   const made = madeBy(response, version);
   let bytes: Uint8Array | undefined = await bodyOf(response);
   const ms = Date.now() - started;
-  if (status === 200 && made) {
-    await keep(bytes);
+  const kept = status === 200 && made;
+  if (kept) {
+    await keeper.keep(bytes, status);
   }
-  const text = new TextDecoder().decode(bytes);
-  const refusal = status === 422 ? bytes : undefined;
-  bytes = undefined;
-  const answered = await answerOf(text, request, status);
-  const final = !("refusal" in answered) || answered.final;
-  if (refusal !== undefined && final && made) {
-    await keep(refusal);
+  let answered: BuildAnswered;
+  try {
+    const text = asciiText(bytes);
+    const refusal = status === 422 ? bytes : undefined;
+    bytes = undefined;
+    answered = answerOf(text, request, status);
+    if (
+      refusal !== undefined &&
+      "refusal" in answered &&
+      answered.final &&
+      made
+    ) {
+      await keeper.keep(refusal, status);
+    }
+  } catch (error) {
+    if (kept) {
+      await keeper.forget();
+    }
+    throw error;
   }
   log.info("packages.built", {
     outcome: "text" in answered ? "built" : "refused",
-    final: String(final),
+    final: String(!("refusal" in answered) || answered.final),
     ms,
   });
   return answered;

@@ -1054,7 +1054,7 @@ describe("the package builder", () => {
       );
     });
 
-    it("refuses bytes that run past what a build may download for now, never for good, while they don't match: a mirror's garbage isn't the package's size", async () => {
+    it("cuts a download off as it runs past what a build may download, too large for now, never fetching it again: a mirror's garbage isn't the package's size", async () => {
       const tarball = await tarballOf([
         fileEntry("index.js", "export const value = 1;"),
       ]);
@@ -1062,18 +1062,22 @@ describe("the package builder", () => {
       const at = npmTarballPath("subject", "1.0.0");
       // Five times what the build may download, matching nothing.
       served.set(at, new Uint8Array(tarball.byteLength * 10).fill(7));
+      const before = asked.get(at) ?? 0;
       const garbage = await ask(
         builder({ downloadBytes: tarball.byteLength * 2 }),
         "/build",
         { lock, target: "browser", imports: { subject: ["value"] } }
       );
 
-      await expect(said(garbage)).resolves.toStrictEqual({
-        status: 422,
-        body: {
-          refusal: "subject@1.0.0 doesn't match its approved version.",
-          final: false,
+      expect({
+        said: await said(garbage),
+        asked: (asked.get(at) ?? 0) - before,
+      }).toStrictEqual({
+        said: {
+          status: 422,
+          body: { refusal: tooLargeToBuild, final: false },
         },
+        asked: 1,
       });
     });
 
@@ -1185,7 +1189,7 @@ describe("the package builder", () => {
       expect([deep.status, huge.status]).toStrictEqual([200, 200]);
     });
 
-    it("refuses, for good and in plain words, a build past what it may download, unpack or hold in files, the files it reads past counted too", async () => {
+    it("refuses in plain words a build past what it may download (for now, as it is cut off unverified), unpack or hold in files (for good), the files it reads past counted too", async () => {
       const files = [
         fileEntry("package.json", manifest("subject", "index.js")),
         fileEntry("index.js", "export const value = 1;"),
@@ -1199,12 +1203,11 @@ describe("the package builder", () => {
         await build(tarball, { entries: files.length - 1 }),
       ];
 
-      await expect(Promise.all(answers.map(said))).resolves.toStrictEqual(
-        Array.from({ length: 3 }, () => ({
-          status: 422,
-          body: { refusal: tooLargeToBuild },
-        }))
-      );
+      await expect(Promise.all(answers.map(said))).resolves.toStrictEqual([
+        { status: 422, body: { refusal: tooLargeToBuild, final: false } },
+        { status: 422, body: { refusal: tooLargeToBuild } },
+        { status: 422, body: { refusal: tooLargeToBuild } },
+      ]);
     });
 
     it("counts each folder a build makes as an entry, as the disk holds it as one", async () => {
@@ -1482,6 +1485,32 @@ describe("the package builder", () => {
       ]);
     });
 
+    it("refuses only the entry whose module is past its size, naming its package, and builds the others", async () => {
+      const two = refusalApp(
+        { "index.js": `export const value = "${"x".repeat(20_000)}";` },
+        {
+          packages: [
+            {
+              name: "small",
+              version: "1.0.0",
+              files: { "index.js": "export const value = 1;" },
+            },
+          ],
+          direct: { subject: "1.0.0", small: "1.0.0" },
+          imports: { subject: ["value"], small: ["value"] },
+        }
+      );
+      const answer = await built(two, builder({ moduleBytes: 10_000 }));
+
+      expect({
+        refused: answer.refused,
+        built: Object.keys(answer.modules),
+      }).toStrictEqual({
+        refused: { subject: [tooLargeSentence("subject", true)] },
+        built: ["small"],
+      });
+    });
+
     it("refuses each entry asked of an answer past what core takes of one, naming its package, for good, logged as a time-out is, with its reason", async () => {
       await expect(
         askedOf(fixture, { outputBytes: 10 })
@@ -1527,6 +1556,32 @@ describe("the package builder", () => {
       await expect(response.json()).resolves.toStrictEqual({
         unavailable: true,
       });
+    });
+
+    it("answers a build whose process can't be started unavailable, its turn freed for the next", async () => {
+      const handle = builderServer({
+        packagesUrl: registryUrl,
+        workDir: mkdtempSync(path.join(work, "builds-")),
+        limits: builderLimits,
+        // No Node.js there: the process can't be started.
+        node: path.join(work, "no-node"),
+      });
+      const request = {
+        lock: await lockOf(fixture),
+        target: "browser",
+        imports: fixture.imports,
+      };
+      const first = await ask(handle, "/build", request);
+      const next = await ask(handle, "/build", request);
+
+      await expect(
+        Promise.all([said(first), said(next)])
+      ).resolves.toStrictEqual(
+        Array.from({ length: 2 }, () => ({
+          status: 503,
+          body: { unavailable: true },
+        }))
+      );
     });
   });
 
@@ -1903,7 +1958,7 @@ describe("the package builder", () => {
       expect(response.status).toBe(200);
     });
 
-    it("refuses types whose versions, types-only ones too, are more than a build may download, for good", async () => {
+    it("refuses types whose versions, types-only ones too, are more than a build may download, for now, never leaving one out for it", async () => {
       const fixture = refusalApp({
         "index.js": "export const value = 1;",
         "index.d.ts": "export declare const value: number;",
@@ -1932,8 +1987,70 @@ describe("the package builder", () => {
 
       await expect(said(response)).resolves.toStrictEqual({
         status: 422,
-        body: { refusal: tooLargeToBuild },
+        body: { refusal: tooLargeToBuild, final: false },
       });
+    });
+
+    it("removes a version's tarball once it is refused, so the disk holds no more than the build counts", async () => {
+      const fixture = refusalApp({
+        "index.js": "export const value = 1;",
+        "index.d.ts": "export declare const value: number;",
+      });
+      const tarball = await tarballOf([
+        fileEntry("index.d.ts", "export declare const value: number;"),
+      ]);
+      const integrity = serve("@types/held", "1.0.0", tarball);
+      // One whose bytes never match, refused and left out; one the
+      // registry starts to send and never finishes, holding the build.
+      served.set(
+        npmTarballPath("@types/mismatched", "1.0.0"),
+        new Uint8Array(4096).fill(7)
+      );
+      const held = npmTarballPath("@types/held", "1.0.0");
+      hanging.add(held);
+      const mismatched = npmTarballPath("@types/mismatched", "1.0.0");
+      const before = asked.get(mismatched) ?? 0;
+      const heldBefore = asked.get(held) ?? 0;
+      try {
+        const control = new AbortController();
+        const answering = ask(
+          // One version at a time, in the order listed: the mismatched one
+          // done with before the held one is asked for.
+          builder({ fetchesAtOnce: 1 }),
+          "/types",
+          {
+            lock: await lockOf(fixture),
+            types: {
+              direct: {
+                "@types/mismatched": "1.0.0",
+                "@types/held": "1.0.0",
+              },
+              packages: {
+                "@types/mismatched@1.0.0": locked(
+                  "@types/mismatched",
+                  "1.0.0",
+                  integrity
+                ),
+                "@types/held@1.0.0": locked("@types/held", "1.0.0", integrity),
+              },
+            },
+          },
+          control.signal
+        ).catch(() => null);
+        // The mismatched one asked for twice and refused, the held one
+        // under way after it.
+        await askedFor(mismatched, before + 2);
+        await askedFor(held, heldBefore + 1);
+        const tarballs = pathsUnder(work).filter(
+          (file) => file.endsWith(".tgz") && file.includes("mismatched")
+        );
+        control.abort();
+        await answering;
+
+        expect(tarballs).toStrictEqual([]);
+      } finally {
+        hanging.delete(held);
+      }
     });
   });
 });

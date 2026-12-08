@@ -20,6 +20,7 @@ import { removeApp } from "../src/app-removal.ts";
 import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import { cacheKeyOf } from "../src/build-cache.ts";
 import { buildPackages } from "../src/packages/build.ts";
 import {
   chatPackageRequests,
@@ -1096,11 +1097,13 @@ describe("building approved packages", () => {
       ...plain(name, "1.0.0"),
       integrity: `sha512-${"C".repeat(86)}==`,
     });
-    const { builder, app, request } = await approvedPackage(name);
+    // Two Apps with the graph: each App's object holds what it was
+    // answered, so only the second App's ask shows nothing was kept.
+    const apps = [await approvedPackage(name), await approvedPackage(name)];
 
     const said: unknown[] = [];
     const asks = await buildsDuring(async () => {
-      for (let at = 0; at < 2; at += 1) {
+      for (const { builder, app, request } of apps) {
         // oxlint-disable-next-line no-await-in-loop -- one build after another
         const { code, details } = await failure(
           buildPackages(
@@ -1297,23 +1300,30 @@ const dueCount = async (at: Date): Promise<number> => {
  * builds it asked for; the controls undone after.
  */
 const buildsTwice = async (
-  by: Acting,
-  app: string,
-  graphHash: string,
+  apps: readonly [Built, Built],
   version: string,
   controls: BuilderControls
-): Promise<{ said: string[]; asks: number }> => {
+): Promise<{ said: string[]; asks: number; kept: boolean }> => {
   await setBuilder({ version, ...controls });
   const said: string[] = [];
   const asks = await buildsDuring(async () => {
-    said.push(
-      await builds(by, app, graphHash),
-      await builds(by, app, graphHash)
-    );
+    for (const { builder, app, request } of apps) {
+      // oxlint-disable-next-line no-await-in-loop -- one App after the other
+      said.push(await builds(builder, app, request.graphHash));
+    }
   });
   await setBuilder({ versionStatus: null, build: null, madeBy: null });
-  return { said, asks };
+  const [{ request }] = apps;
+  const key = await cacheKeyOf(
+    "package-modules",
+    [request.graphHash, "worker", whole(request.lock.entries)],
+    `builder-${version}`
+  );
+  return { said, asks, kept: (await env.FILES.head(key)) !== null };
 };
+
+/** An App whose packages were approved (`approvedPackage`). */
+type Built = Awaited<ReturnType<typeof approvedPackage>>;
 
 /** The builder answering each build with `body`, a refusal of the whole build. */
 const refusing = (body: unknown): BuilderControls => ({
@@ -1379,9 +1389,12 @@ describe("the package builder", () => {
 
   it("keeps a build only where it is the builder's answer for good, by the version it named: never one it couldn't make now, made too slowly, or made as another version", async () => {
     const name = await published();
-    const { builder, app, request } = await approvedPackage(name);
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
     const twice = async (version: string, controls: BuilderControls) =>
-      await buildsTwice(builder, app, request.graphHash, version, controls);
+      await buildsTwice(apps, version, controls);
 
     expect({
       busy: await twice("busy", {
@@ -1404,49 +1417,70 @@ describe("the package builder", () => {
       ),
       built: await twice("built", {}),
     }).toStrictEqual({
-      busy: { said: ["dependency.unchecked", "dependency.unchecked"], asks: 2 },
+      busy: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
       limited: {
         said: ["dependency.unchecked", "dependency.unchecked"],
         asks: 2,
+        kept: false,
       },
       noVersion: {
         said: ["dependency.unchecked", "dependency.unchecked"],
         asks: 0,
+        kept: false,
       },
-      slow: { said: ["package.refused", "package.refused"], asks: 2 },
-      deployedBetween: { said: ["ok", "ok"], asks: 2 },
-      tooLarge: { said: ["package.refused", "package.refused"], asks: 1 },
-      built: { said: ["ok", "ok"], asks: 1 },
+      slow: {
+        said: ["package.refused", "package.refused"],
+        asks: 2,
+        kept: false,
+      },
+      deployedBetween: { said: ["ok", "ok"], asks: 2, kept: false },
+      tooLarge: {
+        said: ["package.refused", "package.refused"],
+        asks: 1,
+        kept: true,
+      },
+      built: { said: ["ok", "ok"], asks: 1, kept: true },
     });
   });
 
-  it("keeps nothing of an answer it can't take whole, and asks again: past what it reads of one, not JSON, not a build, or leaving out an entry asked for", async () => {
+  it("keeps nothing of an answer it can't take whole, and asks again: past what it reads of one, not JSON, cut short, not a build, a refusal answered as a build, or leaving out an entry asked for", async () => {
     const name = await published();
-    const { builder, app, request } = await approvedPackage(name);
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
     const twice = async (version: string, body: unknown) =>
-      await buildsTwice(builder, app, request.graphHash, version, {
-        build: { status: 200, body },
-      });
+      await buildsTwice(apps, version, { build: { status: 200, body } });
     const unchecked = {
       said: ["dependency.unchecked", "dependency.unchecked"],
       asks: 2,
+      kept: false,
+    };
+    const leftOut = {
+      ok: true,
+      modules: {},
+      chunks: {},
+      refused: {},
+      commonJs: [],
     };
 
     expect({
       pastBytes: await twice("past-bytes", "x".repeat(packageAnswerBytes + 1)),
       notJson: await twice("not-json", "{ not JSON"),
+      cutShort: await twice("cut-short", JSON.stringify(leftOut).slice(0, 20)),
       notBuild: await twice("not-a-build", { ok: true }),
-      leftOut: await twice("left-out", {
-        ok: true,
-        modules: {},
-        chunks: {},
-        refused: {},
-        commonJs: [],
-      }),
+      refusal: await twice("refusal", { refusal: tooLargeToBuild }),
+      leftOut: await twice("left-out", leftOut),
     }).toStrictEqual({
       pastBytes: unchecked,
       notJson: unchecked,
+      cutShort: unchecked,
       notBuild: unchecked,
+      refusal: unchecked,
       leftOut: unchecked,
     });
   });
