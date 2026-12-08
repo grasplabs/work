@@ -285,13 +285,21 @@ const idOf = (record: Record<string, Json>): string => {
 };
 
 /**
- * The record `record` is part of, as a Brain item names it (`partOf`: an
- * attachment's message), for the index to take it with that one; null for
- * one that names none.
+ * The record `record` of `sync` is part of, as a Brain item names it
+ * (`partOf`: an attachment's message), for the index to take it with that
+ * one; null for one that names none, and for any record of a sync that
+ * carries no Brain items, whose fields mean what its connector says.
  */
-const partOfRecord = (record: Record<string, Json>): string | null => {
+const partOfRecord = (
+  sync: DeclaredEvent,
+  record: Record<string, Json>
+): string | null => {
   const { partOf } = record;
-  return typeof partOf === "string" && partOf !== "" ? partOf : null;
+  return sync.declared.record === "brainItem" &&
+    typeof partOf === "string" &&
+    partOf !== ""
+    ? partOf
+    : null;
 };
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
@@ -842,7 +850,7 @@ export const readSyncPage = async (
     page.records.map(async (record) => ({
       id: idOf(record),
       hash: await recordHash(record),
-      partOf: partOfRecord(record),
+      partOf: partOfRecord(sync, record),
     }))
   );
   const staged = await index.stage({
