@@ -11,6 +11,7 @@ import { readAppManifest, symbolicModules } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
 import { appManifestMaxBytes } from "@grasp-os/shared/app-limits";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { deadline } from "@grasp-os/shared/deadline";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
@@ -26,7 +27,9 @@ import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv } from "./sandboxed.ts";
 import {
   packageFilesReader,
+  packageRoomWaitMs,
   serverPackagesOf,
+  textsHandedOver,
   withPackageTexts,
 } from "./server-packages.ts";
 import type { ServerPackage } from "./server-packages.ts";
@@ -273,29 +276,38 @@ export const inspected = async (
     // In the sandbox, which bounds its time on either profile
     // (sandboxed.ts), its packages' files read as it starts, checked, and
     // let go of once it answered (server-packages.ts).
-    text = await withPackageTexts(
-      packageFilesReader(env, code.packagesManifest),
-      code.packages,
-      async (packages) =>
-        await callSandboxed(
-          env,
-          {
-            mainModule: inspectModule,
-            // The platform's modules last: no App module takes one's name.
-            modules: {
-              ...packages,
-              ...code.modules,
-              ...sdk,
-              ...platform,
-              [inspectModule]: inspectMain,
+    const room = deadline(packageRoomWaitMs);
+    try {
+      text = await withPackageTexts(
+        packageFilesReader(env, code.packagesManifest),
+        code.packages,
+        async (packages, givenBack) => {
+          // The platform's modules last: no App module takes one's name.
+          const modules = {
+            ...packages,
+            ...code.modules,
+            ...sdk,
+            ...platform,
+            [inspectModule]: inspectMain,
+          };
+          return await callSandboxed(
+            env,
+            {
+              mainModule: inspectModule,
+              modules,
+              // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
+              asyncContext: true,
+              handedOver: textsHandedOver(modules, packages, givenBack),
             },
-            // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
-            asyncContext: true,
-          },
-          "Inspect",
-          "manifest"
-        )
-    );
+            "Inspect",
+            "manifest"
+          );
+        },
+        room.signal
+      );
+    } finally {
+      room.clear();
+    }
   } catch (error) {
     // A package file gone or changed isn't the App's failure either:
     // whoever built with it forgets its manifest (`withPackagesKept`).

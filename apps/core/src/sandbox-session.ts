@@ -80,6 +80,11 @@ export interface SessionCall {
   readonly mainModule: string;
   readonly modules: Readonly<Record<string, string>>;
   /**
+   * Told once the call's message, its modules with it, has gone to the
+   * session: what held them for it may let them go.
+   */
+  readonly handedOver?: () => void;
+  /**
    * Modules too large for the call's message, or of another type than
    * JavaScript: the release's platform code, never an App's. The sandbox
    * host reads each through a reader core passes with the call, a chunk at
@@ -186,7 +191,13 @@ export const inOrderReader = (
 /** A call made in a session already open, in its process. */
 export type NestedCall = Pick<
   SessionCall,
-  "mainModule" | "modules" | "entrypoint" | "method" | "args" | "asyncContext"
+  | "mainModule"
+  | "modules"
+  | "handedOver"
+  | "entrypoint"
+  | "method"
+  | "args"
+  | "asyncContext"
 >;
 
 /**
@@ -900,7 +911,7 @@ export const runInSession = async (
     if (typeof run !== "function") {
       throw new SandboxUnavailableError("The session has no call to run.");
     }
-    return Reflect.apply(run, remote, [
+    const running: unknown = Reflect.apply(run, remote, [
       {
         mainModule: given.mainModule,
         modules: given.modules,
@@ -915,6 +926,10 @@ export const runInSession = async (
       },
       stubs,
     ]);
+    // The call's message went as it was made: its modules are the
+    // session's now.
+    given.handedOver?.();
+    return running;
   };
   const settled = new AbortController();
   const overdue = new SandboxUnavailableError(

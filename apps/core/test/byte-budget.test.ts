@@ -8,18 +8,17 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { ByteBudget, lookAgainMs } from "../src/byte-budget.ts";
+import { ByteBudget, leaseMs, lookAgainMs } from "../src/byte-budget.ts";
 
 // The byte budget core reads package texts within (server-packages.ts):
-// taken in the order asked for, given back exactly once, and a waiter
-// that gives up leaves nothing taken. Waiters look again on timers of
-// their own, faked here.
+// leases taken at once or looked for again until the taker's own
+// deadline, no line, each lease ending when given back or by itself.
+// Takers look again on timers of their own, faked here.
 
-/** What `taking` came to: "taken", or the name of what it failed with. */
+/** What `taking` came to: "taken", "never" for more than the whole budget, or the name of what it failed with. */
 const outcomeOf = async (taking: Promise<unknown>): Promise<string> => {
   try {
-    await taking;
-    return "taken";
+    return (await taking) === undefined ? "never" : "taken";
   } catch (error) {
     return error instanceof Error ? error.name : "failed";
   }
@@ -34,90 +33,96 @@ describe("a byte budget", () => {
     vi.useRealTimers();
   });
 
-  it("gives out its bytes in the order they were asked for: a small take behind a large one waits its turn though it would fit", async () => {
+  it("lets a taker that finds no room look until its own deadline and then gives up, nothing taken", async () => {
     const budget = new ByteBudget(10);
-    const order: string[] = [];
-    const first = await budget.take(6);
-    const large = (async () => {
-      const giveBack = await budget.take(8);
-      order.push("large");
-      return giveBack;
-    })();
-    const small = (async () => {
-      const giveBack = await budget.take(2);
-      order.push("small");
-      return giveBack;
-    })();
-    await vi.advanceTimersByTimeAsync(lookAgainMs);
-    const waitingBefore = budget.waiting;
-    first();
+    const until = deadline(60_000);
+    const held = await budget.take(7, until.signal);
+    const limit = deadline(1000);
+    const waiting = outcomeOf(budget.take(6, limit.signal));
+    await vi.advanceTimersByTimeAsync(1000 + lookAgainMs);
+    const gaveUp = await waiting;
+    const freeAfter = budget.free;
+    held?.();
+    limit.clear();
+    until.clear();
+
+    expect({ gaveUp, freeAfter, free: budget.free }).toStrictEqual({
+      gaveUp: "TimeoutError",
+      freeAfter: 3,
+      free: 10,
+    });
+  });
+
+  it("frees by itself the room of a holder that never gives it back, once its lease is over", async () => {
+    const budget = new ByteBudget(10);
+    const until = deadline(60_000);
+    // A holder whose request ended: it never runs its own clean-up.
+    await budget.take(10, until.signal);
+    const waiting = outcomeOf(budget.take(5, until.signal));
+    await vi.advanceTimersByTimeAsync(leaseMs - lookAgainMs);
+    const before = budget.free;
+    await vi.advanceTimersByTimeAsync(2 * lookAgainMs);
+    const taken = await waiting;
+    until.clear();
+
+    expect({ before, taken, free: budget.free }).toStrictEqual({
+      before: 0,
+      taken: "taken",
+      free: 5,
+    });
+  });
+
+  it("lets a small take through at once while a large one finds no room, and lets nobody wait on a taker that stopped looking", async () => {
+    const budget = new ByteBudget(10);
+    const until = deadline(60_000);
+    const held = await budget.take(6, until.signal);
+    // A taker whose request ended mid-wait: its own signal ends its looks,
+    // as a context that is gone never runs its timer again.
+    const gone = new AbortController();
+    const stopped = outcomeOf(budget.take(8, gone.signal));
+    const large = budget.take(8, until.signal);
+    const small = await budget.take(3, until.signal);
+    gone.abort(new Error("Its request ended."));
+    held?.();
+    small?.();
     await vi.advanceTimersByTimeAsync(lookAgainMs);
     const largeBack = await large;
-    largeBack();
-    await vi.advanceTimersByTimeAsync(lookAgainMs);
-    const smallBack = await small;
-    smallBack();
-
-    expect({ waitingBefore, order, free: budget.free }).toStrictEqual({
-      waitingBefore: 2,
-      order: ["large", "small"],
-      free: 10,
-    });
-  });
-
-  it("gives back a take exactly once, however often its giver is called", async () => {
-    const budget = new ByteBudget(10);
-    const giveBack = await budget.take(4);
-    const other = await budget.take(6);
-    giveBack();
-    giveBack();
-    giveBack();
-    const freeAfter = budget.free;
-    other();
-
-    expect({ freeAfter, free: budget.free }).toStrictEqual({
-      freeAfter: 4,
-      free: 10,
-    });
-  });
-
-  it("lets a waiter whose time runs out leave the line with nothing taken, and serves the one behind it", async () => {
-    const budget = new ByteBudget(10);
-    const held = await budget.take(7);
-    const limit = deadline(1000);
-    const timedOut = outcomeOf(budget.take(6, limit.signal));
-    const behind = budget.take(3);
-    await vi.advanceTimersByTimeAsync(1000 + lookAgainMs);
-    const left = await timedOut;
-    const behindBack = await behind;
-    const freeWhileBehindHolds = budget.free;
-    behindBack();
-    held();
-    limit.clear();
+    const freeWhileLargeHolds = budget.free;
+    largeBack?.();
+    until.clear();
 
     expect({
-      left,
-      freeWhileBehindHolds,
-      waiting: budget.waiting,
+      stopped: await stopped,
+      freeWhileLargeHolds,
       free: budget.free,
-    }).toStrictEqual({
-      left: "TimeoutError",
-      freeWhileBehindHolds: 0,
-      waiting: 0,
+    }).toStrictEqual({ stopped: "Error", freeWhileLargeHolds: 2, free: 10 });
+  });
+
+  it("gives back a lease exactly once, however often its giver is called", async () => {
+    const budget = new ByteBudget(10);
+    const until = deadline(60_000);
+    const first = await budget.take(6, until.signal);
+    const second = await budget.take(4, until.signal);
+    first?.();
+    first?.();
+    const freeAfter = budget.free;
+    second?.();
+    until.clear();
+
+    expect({ freeAfter, free: budget.free }).toStrictEqual({
+      freeAfter: 6,
       free: 10,
     });
   });
 
-  it("refuses at once a take larger than the whole budget, which could never fit, and one already given up on", async () => {
+  it("answers at once that more than the whole budget never fits, never throwing for it", async () => {
     const budget = new ByteBudget(10);
-    const past = await outcomeOf(budget.take(11));
-    const stopped = new AbortController();
-    stopped.abort(new Error("Gone"));
-    const gone = await outcomeOf(budget.take(1, stopped.signal));
+    const until = deadline(60_000);
+    const past = await outcomeOf(budget.take(11, until.signal));
+    until.clear();
 
-    expect({ past, gone, free: budget.free }).toStrictEqual({
-      past: "RangeError",
-      gone: "Error",
+    expect({ past, free: budget.free }).toStrictEqual({
+      past: "never",
       free: 10,
     });
   });

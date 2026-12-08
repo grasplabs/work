@@ -2063,6 +2063,30 @@ export default appTest(schema, {
     });
   });
 
+  it("pass the App's own tests calling its server code that loads a 7 MiB package, as it is published: the suite and the function it calls each read the package's text only as their isolate starts, neither waiting on the other", async () => {
+    const [page, server] = [await chart(), await mathsOf(7 * 1024 * 1024)];
+    const files = withFiles(appFiles(page, server), {
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "doubles through its package": async (t) => {
+    const owner = t.withIdentity({ name: "Ada" });
+    expect(await owner.query(api.points.doubled, { n: 21 })).toBe(42);
+  },
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, server]);
+
+    const published = await makeLive(env, fixture.owner, fixture.app, 1);
+
+    expect(published.version).toBe(1);
+  });
+
   it("seal again once the files its server code loads were lost, its tests importing a package its server code doesn't: the manifest that named them forgotten, the builder asked again, never stuck", async () => {
     const [page, server, date] = [
       await chart(),

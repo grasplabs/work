@@ -65,7 +65,7 @@ import type {
   Reader,
   SnapshotCallback,
 } from "./query-subscriptions.ts";
-import { hostedRelease, noStore } from "./release-runner.ts";
+import { hostedRelease, noStore, testRunEnded } from "./release-runner.ts";
 import type { IsolateKind } from "./release-runner.ts";
 import {
   capability,
@@ -87,7 +87,9 @@ import {
 import type { SchemaIds } from "./schema-changes.ts";
 import {
   packageFilesReader,
+  packageRoomWaitMs,
   serverPackagesOf,
+  textsHandedOver,
   withPackageTexts,
 } from "./server-packages.ts";
 import type { PackageReader } from "./server-packages.ts";
@@ -1641,6 +1643,8 @@ class FixtureHost extends TestTarget {
   /** Closes every session still open, such as a test's that ran past its deadline. */
   async closeAll(): Promise<void> {
     this.#closed = true;
+    // Its run's isolates are done with: what their starts failed with goes.
+    testRunEnded(this.#context.isolate);
     await Promise.all(
       [...this.#sessions].map(async (s) => {
         await s.close();
@@ -1920,10 +1924,13 @@ const runInSuiteSession = async (
     cpuMs,
     runEndsAt,
     opened,
+    handedOver,
   }: {
     owner: string;
     path: string;
     modules: Record<string, string>;
+    /** Told once the suite's modules have gone to its session. */
+    handedOver: () => void;
     testMs: number;
     suiteMs: number;
     cpuMs: number;
@@ -1947,6 +1954,7 @@ const runInSuiteSession = async (
         {
           mainModule,
           modules: { ...modules, [mainModule]: sessionTestsMain(path, testMs) },
+          handedOver,
           entrypoint: "AppTests",
           method: "run",
           args: [{ capability: suiteCapability(host) }],
@@ -2031,7 +2039,13 @@ const suiteFailures = async (
   files: AppFiles,
   ids: SchemaIds,
   path: string,
-  modules: Record<string, string>,
+  /**
+   * The suite's modules, its packages' texts among them, for as long as
+   * `use` takes to hand them over (`handedOver`) where the suite runs.
+   */
+  withModules: <T>(
+    use: (modules: Record<string, string>, handedOver: () => void) => Promise<T>
+  ) => Promise<T>,
   {
     testMs,
     suiteMs,
@@ -2067,31 +2081,44 @@ const suiteFailures = async (
   let answer: unknown;
   try {
     if (sandboxHost === undefined) {
+      // Its packages' texts read only as the Loader starts its isolate,
+      // and let go of once they are the Loader's.
       const entry = quietLoader(env.LOADER)
-        .get(null, () => ({
-          ...testSandbox,
-          limits: { cpuMs },
-          mainModule,
-          modules: { ...modules, [mainModule]: testsMain(path, testMs) },
-          env: {},
-        }))
+        .get(
+          null,
+          async () =>
+            await withModules(async (modules) => {
+              await Promise.resolve();
+              return {
+                ...testSandbox,
+                limits: { cpuMs },
+                mainModule,
+                modules: { ...modules, [mainModule]: testsMain(path, testMs) },
+                env: {},
+              };
+            })
+        )
         .getEntrypoint<AppTestsEntrypoint>("AppTests");
       const { ms, overran } = suiteDeadline({ suiteMs, runMs, runEndsAt });
       answer = await within(entry.run(host), ms, overran);
     } else {
-      answer = await runInSuiteSession(sandboxHost, host, {
-        owner: appTestOwnerOf(release.manifest.resourceId),
-        path,
-        modules,
-        testMs,
-        suiteMs,
-        runMs,
-        cpuMs,
-        runEndsAt,
-        opened: (callId) => {
-          parent = callId;
-        },
-      });
+      answer = await withModules(
+        async (modules, handedOver) =>
+          await runInSuiteSession(sandboxHost, host, {
+            owner: appTestOwnerOf(release.manifest.resourceId),
+            path,
+            modules,
+            handedOver,
+            testMs,
+            suiteMs,
+            runMs,
+            cpuMs,
+            runEndsAt,
+            opened: (callId) => {
+              parent = callId;
+            },
+          })
+      );
     }
   } catch (error) {
     // The sandbox's own unavailability, a place not free among it: never
@@ -2261,20 +2288,33 @@ export const appTestFailures = async (
         return await withPackagesKept(
           env,
           async () =>
-            await withPackageTexts(
-              readPackages,
-              packages,
-              async (texts) =>
-                await suiteFailures(
-                  env,
-                  sandboxHost,
-                  release,
-                  files,
-                  ids,
-                  path,
-                  { ...texts, ...modules },
-                  { ...limits, runEndsAt: started + limits.runMs }
-                )
+            await suiteFailures(
+              env,
+              sandboxHost,
+              release,
+              files,
+              ids,
+              path,
+              async (use) => {
+                const room = deadline(packageRoomWaitMs);
+                try {
+                  return await withPackageTexts(
+                    readPackages,
+                    packages,
+                    async (texts, givenBack) => {
+                      const handed = { ...texts, ...modules };
+                      return await use(
+                        handed,
+                        textsHandedOver(handed, texts, givenBack)
+                      );
+                    },
+                    room.signal
+                  );
+                } finally {
+                  room.clear();
+                }
+              },
+              { ...limits, runEndsAt: started + limits.runMs }
             )
         );
       };

@@ -63,6 +63,8 @@ export interface SandboxedWorker {
   modules: Record<string, string>;
   /** Whether it gets `AsyncLocalStorage` alone of Node.js (`nodejs_als`). */
   asyncContext?: boolean;
+  /** Told once `modules` have gone where the isolate runs: what held them may let them go. */
+  handedOver?: () => void;
 }
 
 /** The sandbox didn't answer, or can't run here: nothing the App's code did. */
@@ -168,7 +170,7 @@ const onHost = async (
 ): Promise<unknown> => {
   let response: Response;
   try {
-    response = await host.fetch("http://sandbox/call", {
+    const responding = host.fetch("http://sandbox/call", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -186,6 +188,9 @@ const onHost = async (
       }),
       signal: AbortSignal.timeout(sandboxWaitMs + deadlineMs + backstopMs),
     });
+    // The request, its modules with it, is the runtime's now.
+    worker.handedOver?.();
+    response = await responding;
   } catch (error) {
     throw new SandboxUnavailableError("The sandbox host didn't answer.", {
       cause: error,
@@ -289,16 +294,21 @@ export const callSandboxed = async (
   }
   const { mainModule, modules, asyncContext } = worker;
   const stub = quietLoader(env.LOADER)
-    .get(null, () => ({
-      ...sandbox,
-      compatibilityFlags: [
-        ...sandbox.compatibilityFlags,
-        ...(asyncContext === true ? ["nodejs_als"] : []),
-      ],
-      mainModule,
-      modules,
-      env: {},
-    }))
+    .get(null, () => {
+      const started = {
+        ...sandbox,
+        compatibilityFlags: [
+          ...sandbox.compatibilityFlags,
+          ...(asyncContext === true ? ["nodejs_als"] : []),
+        ],
+        mainModule,
+        modules: { ...modules },
+        env: {},
+      };
+      // Answered to the Loader, they are its: nothing here holds them.
+      worker.handedOver?.();
+      return started;
+    })
     .getEntrypoint(entrypoint);
   return await callStub(stub, method);
 };

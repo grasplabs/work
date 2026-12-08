@@ -11,6 +11,7 @@ import {
 import type { MigrationManifest } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import type { MigrationEvidence } from "@grasp-os/shared/app-releases";
+import { deadline } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { jsonOf } from "@grasp-os/shared/functions";
 import {
@@ -28,7 +29,11 @@ import { PackageFileGoneError } from "./packages/files.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv, SandboxedWorker } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
-import { withPackageTexts } from "./server-packages.ts";
+import {
+  packageRoomWaitMs,
+  textsHandedOver,
+  withPackageTexts,
+} from "./server-packages.ts";
 import type { HeldTable } from "./store-host.ts";
 import { audienceKey, audienceOf } from "./store-rules.ts";
 import type { Audience } from "./store-rules.ts";
@@ -607,24 +612,35 @@ const transformRows = async (
 
   let text: unknown;
   try {
-    text = await withPackageTexts(
-      release.readPackages,
-      release.packages,
-      async (packages) =>
-        await callSandboxed(
-          env,
-          transformIsolate(
+    const room = deadline(packageRoomWaitMs);
+    try {
+      text = await withPackageTexts(
+        release.readPackages,
+        release.packages,
+        async (packages, givenBack) => {
+          const worker = transformIsolate(
             release,
             {
               name,
               rows: handed.rows.map(({ id, fields }) => ({ id, fields })),
             },
             packages
-          ),
-          "Migrate",
-          "run"
-        )
-    );
+          );
+          return await callSandboxed(
+            env,
+            {
+              ...worker,
+              handedOver: textsHandedOver(worker.modules, packages, givenBack),
+            },
+            "Migrate",
+            "run"
+          );
+        },
+        room.signal
+      );
+    } finally {
+      room.clear();
+    }
   } catch (error) {
     if (notTheApps(error)) {
       throw error;

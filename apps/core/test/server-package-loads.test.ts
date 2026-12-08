@@ -7,6 +7,7 @@ import {
 import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
+import { deadline } from "@grasp-os/shared/deadline";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
 import {
@@ -16,10 +17,15 @@ import {
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { leaseMs, lookAgainMs } from "../src/byte-budget.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import { releaseRunner } from "../src/release-runner.ts";
-import { packageTextBudget, withPackageTexts } from "../src/server-packages.ts";
+import {
+  packageRoomWaitMs,
+  packageTextBudget,
+  withPackageTexts,
+} from "../src/server-packages.ts";
 import type { PackageReader, ServerPackage } from "../src/server-packages.ts";
 import { callRuntimeStandIn } from "./workerd/call-runtime-stand-in.ts";
 
@@ -306,9 +312,9 @@ describe("an App's server package files as its isolate starts", () => {
     const waiting = called(
       appOf("app-waiting", [waiter.file], readerOf([waiter])),
       "jobs.echo",
-      { within: 10_000 }
+      { within: 30_000 }
     );
-    await vi.advanceTimersByTimeAsync(9500);
+    await vi.advanceTimersByTimeAsync(packageRoomWaitMs + lookAgainMs);
     const busy = said(await waiting);
     fail(new Error("Storage timed out."));
     await holding;
@@ -321,6 +327,68 @@ describe("an App's server package files as its isolate starts", () => {
     });
   });
 
+  it("lets another App's call run once the lease of a start whose read never ends is over, though that start never gave its room back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // A start whose read hangs for good, as one whose request ended does:
+    // it never gives its room back.
+    const { promise: reading, resolve: readStarted } =
+      Promise.withResolvers<null>();
+    const holder = await largeWide("hung");
+    void called(
+      appOf("app-hung", [holder.file], async () => {
+        readStarted(null);
+        return await Promise.withResolvers<never>().promise;
+      }),
+      "jobs.echo",
+      { within: 60_000 }
+    );
+    await reading;
+    const later = await largeWide("later");
+    await vi.advanceTimersByTimeAsync(leaseMs);
+    const answered = said(
+      await called(
+        appOf("app-later", [later.file], readerOf([later])),
+        "jobs.echo",
+        { within: 30_000 }
+      )
+    );
+
+    expect(answered).toStrictEqual({ n: 1 });
+  });
+
+  it("starts an isolate for a call that joined its start though the first caller gave up while the start waited for room", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // Another App's start holds the most room one may as its read hangs.
+    const { promise: hung, reject: fail } = Promise.withResolvers<never>();
+    const { promise: reading, resolve: readStarted } =
+      Promise.withResolvers<null>();
+    const holder = await largeWide("holder of room");
+    const holding = called(
+      appOf("app-holding-room", [holder.file], async () => {
+        readStarted(null);
+        return await hung;
+      }),
+      "jobs.echo"
+    );
+    await reading;
+    const joined = await largeWide("joined");
+    const app = appOf("app-joined", [joined.file], readerOf([joined]));
+    // The first caller gives up within two seconds; the second joins the
+    // same start and waits on.
+    const first = called(app, "jobs.echo", { within: 2000 });
+    const second = called(app, "jobs.echo", { within: 30_000 });
+    await vi.advanceTimersByTimeAsync(2500);
+    const { ok: gaveUp } = await first;
+    fail(new Error("Storage timed out."));
+    await holding;
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
+
+    expect({ gaveUp, second: said(await second) }).toStrictEqual({
+      gaveUp: false,
+      second: { n: 1 },
+    });
+  });
+
   it("gives back the room of a read that fails, of bytes that aren't what was sealed and of a use that fails: the whole room is free after each", async () => {
     const small = await packageOf("export const four = 4;\n");
     const outcome = async (
@@ -329,11 +397,14 @@ describe("an App's server package files as its isolate starts", () => {
         await Promise.resolve();
       }
     ): Promise<string> => {
+      const room = deadline(packageRoomWaitMs);
       try {
-        await withPackageTexts(read, [small.file], use);
+        await withPackageTexts(read, [small.file], use, room.signal);
         return "used";
       } catch (error) {
         return error instanceof Error ? error.message : "failed";
+      } finally {
+        room.clear();
       }
     };
     const outcomes = [

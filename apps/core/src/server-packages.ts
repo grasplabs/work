@@ -88,15 +88,45 @@ export const packageFilesReader =
 
 /**
  * What this core isolate gives at once to reading server package files
- * and handing their texts over (`serverPackageTextsBytes`), first come,
- * first served: a read waits its turn, never failing for want of room.
+ * and handing their texts over (`serverPackageTextsBytes`), as leases
+ * (byte-budget.ts): a read without room looks again until its deadline.
  */
 export const packageTextBudget = new ByteBudget(serverPackageTextsBytes);
 
 /**
- * Package texts can't be read before the call's own time is up: others'
- * reads took the isolate's room meanwhile. The App's code never started;
- * its caller is told the App is busy (function-host.ts).
+ * How long a read of package files looks for room where its caller has no
+ * deadline nearer: an isolate's start, an inspection, a migration's
+ * transform, a suite of the App's tests. Past it, the App is busy. Half
+ * a lease's most (byte-budget.ts `leaseMs`): a read holds its room about
+ * half a second, so a wait this long means many Apps starting at once.
+ */
+export const packageRoomWaitMs = 5000;
+
+/**
+ * What tells that `modules`, made with package `texts` among them, have
+ * gone where they run: the texts leave `modules`, so nothing here holds
+ * them, and `givenBack` gives their room back.
+ */
+export const textsHandedOver =
+  (
+    modules: Record<string, string>,
+    texts: Readonly<Record<string, string>>,
+    givenBack: () => void
+  ): (() => void) =>
+  () => {
+    for (const [name, text] of Object.entries(texts)) {
+      if (modules[name] === text) {
+        Reflect.deleteProperty(modules, name);
+      }
+    }
+    givenBack();
+  };
+
+/**
+ * Package texts can't be read before the deadline of the wait for room:
+ * others' reads took the isolate's room meanwhile, or they are more than
+ * it ever has. The App's code never started; its caller is told the App
+ * is busy (function-host.ts).
  */
 export class PackageTextsBusyError extends SandboxUnavailableError {
   override name = "PackageTextsBusyError";
@@ -141,36 +171,44 @@ const textOf = async (
 };
 
 /**
- * What `withTexts` makes of `packages`' texts, each read by `read`, checked and
- * decoded, one after the other: an isolate's modules by name. Their bytes
- * at `serverPackageTextCost` are taken of `packageTextBudget` before any is
- * read, waiting in line until `until` aborts (`PackageTextsBusyError`), and
- * given back once `withTexts` is done, however it ends: nothing of them is kept.
- * A read that fails, or finds the bytes changed, fails this call alone.
+ * What `withTexts` makes of `packages`' texts, each read by `read`, checked
+ * and decoded, one after the other: an isolate's modules by name. Their
+ * bytes at `serverPackageTextCost` are leased of `packageTextBudget` before
+ * any is read, room looked for until `until` aborts
+ * (`PackageTextsBusyError`). The lease is given back once `withTexts`
+ * calls `handedOver`, as the texts have gone where they run, or once it
+ * is done, however it ends; one whose caller never gets that far ends by
+ * itself (byte-budget.ts `leaseMs`). Nothing of them is kept. A read that
+ * fails, or finds the bytes changed, fails this call alone.
  */
 export const withPackageTexts = async <T>(
   read: PackageReader,
   packages: readonly ServerPackage[],
-  withTexts: (texts: Record<string, string>) => Promise<T>,
-  until?: AbortSignal
+  withTexts: (
+    texts: Record<string, string>,
+    handedOver: () => void
+  ) => Promise<T>,
+  until: AbortSignal
 ): Promise<T> => {
-  if (packages.length === 0) {
-    return await withTexts({});
-  }
   const files = [
     ...new Map(packages.map((file) => [file.sha256, file])).values(),
   ];
-  let giveBack: GiveBack;
+  let giveBack: GiveBack | undefined;
   try {
     giveBack = await packageTextBudget.take(
       serverPackageTextCost * files.reduce((sum, { bytes }) => sum + bytes, 0),
       until
     );
   } catch (error) {
-    if (until?.aborted === true) {
+    if (until.aborted) {
       throw new PackageTextsBusyError({ cause: error });
     }
     throw error;
+  }
+  if (giveBack === undefined) {
+    // Past the whole budget, which no server build is
+    // (`serverPackageBytes`): never read.
+    throw new PackageTextsBusyError();
   }
   try {
     const bySha = new Map<string, string>();
@@ -182,7 +220,7 @@ export const withPackageTexts = async <T>(
     for (const { name, sha256 } of packages) {
       texts[name] = bySha.get(sha256) ?? "";
     }
-    return await withTexts(texts);
+    return await withTexts(texts, giveBack);
   } finally {
     giveBack();
   }
