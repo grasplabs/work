@@ -9,6 +9,7 @@ import { toast } from "@grasp-os/ui/components/toast";
 import {
   ArchiveIcon,
   ArrowRightIcon,
+  PauseIcon,
   PencilIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -138,8 +139,13 @@ export const useRecentChats = (): {
       current,
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
-      // Its answer waits on their OK of a change: said at the row's end.
-      ...(chat.waiting ? { end: t`Waiting for you` } : {}),
+      // Its answer waits on their OK of a change: a still pause mark where
+      // the Working mark stands, named in the row's tooltip. A chat that
+      // waits runs nothing and is never unread (`ChatSummary.waiting`); the
+      // row's status takes the place of either mark besides.
+      ...(chat.waiting
+        ? { status: { icon: PauseIcon, label: t`Waiting for you` } }
+        : {}),
       // Answered while the person wasn't looking (chat/unread.ts): a dot,
       // never on the chat open in front of them, on its page or beside
       // this one, which is read as it ends.

@@ -1,5 +1,10 @@
 [
   {
+    "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
+    "reason": "A row's status (AppShellRowStatus: an icon and its name), the caller's own still mark at the row's end where the Working mark and the unread dot stand, taking their place while given; its name said to a screen reader and shown in the row's tooltip, which opens for a row with a status as it does for a name that is cut.",
+    "since": "2026-12-08"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"

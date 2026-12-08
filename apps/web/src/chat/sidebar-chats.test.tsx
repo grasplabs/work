@@ -463,9 +463,21 @@ const marks = () => ({
   said: linkIn(itemOf("chat-1")).textContent.includes("Unread"),
 });
 
-// Whether the row says at its end that the chat waits for its person.
-const waits = () =>
-  linkIn(itemOf("chat-1")).textContent.includes("Waiting for you");
+/**
+ * What stands at the end of chat `chatId`'s row: which mark, and whether
+ * the row is said to wait for its person.
+ */
+const endOf = (chatId: string) => {
+  const item = itemOf(chatId);
+  const mark = (slot: string) =>
+    item.querySelector(`[data-slot=sidebar-row-${slot}]`) !== null;
+  return {
+    working: mark("working"),
+    dot: mark("unread"),
+    waits: mark("status"),
+    said: linkIn(item).textContent.includes("Waiting for you"),
+  };
+};
 
 // The row's words in the bold weight (the sidebar row's `unread`).
 const bold = (chatId: string) =>
@@ -611,34 +623,36 @@ describe("renaming a recent chat from its row", () => {
     ).toHaveLength(0);
   });
 
-  it("says a chat waits for its person at its row's end while its answer waits on their OK, then the Working mark as it goes on, and the dot once it answered", async () => {
+  it("marks a chat that waits on its person's OK where the Working mark stands, said as Waiting for you, beside a chat at work with the Working mark; the mark gives way to the Working mark once the change is decided, then to the dot once it answered", async () => {
     const { push } = await shownWith({
-      chats: [{ ...chatNamed("chat-1", "Month-end"), waiting: true }],
+      chats: [
+        { ...chatNamed("chat-1", "Month-end"), waiting: true },
+        chatNamed("chat-2", "Board pack", true),
+      ],
     });
+    const quiet = { working: false, dot: false, waits: false, said: false };
     await vi.waitFor(() => {
-      expect({ ...marks(), waits: waits() }).toStrictEqual({
-        working: 0,
-        dot: 0,
-        said: false,
-        waits: true,
+      expect({
+        waiting: endOf("chat-1"),
+        working: endOf("chat-2"),
+      }).toStrictEqual({
+        waiting: { ...quiet, waits: true, said: true },
+        working: { ...quiet, working: true },
       });
     });
+    // No words drawn at its end, so the title keeps its room: the name is
+    // said once, for a screen reader alone.
+    const words = linkIn(itemOf("chat-1")).textContent;
 
     // Approved: the same turn goes on.
     await push(chatNamed("chat-1", "Month-end", true));
-    expect({ ...marks(), waits: waits() }).toStrictEqual({
-      working: 1,
-      dot: 0,
-      said: false,
-      waits: false,
-    });
-
+    const goesOn = endOf("chat-1");
     await push({ ...chatNamed("chat-1", "Month-end"), unread: true });
-    expect({ ...marks(), waits: waits() }).toStrictEqual({
-      working: 0,
-      dot: 1,
-      said: true,
-      waits: false,
+
+    expect({ words, goesOn, answered: endOf("chat-1") }).toStrictEqual({
+      words: "Month-endWaiting for you",
+      goesOn: { ...quiet, working: true },
+      answered: { ...quiet, dot: true },
     });
   });
 

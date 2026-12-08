@@ -253,6 +253,12 @@ const styles = stylex.create({
     justifyContent: "center",
     marginInlineStart: "auto",
   },
+  // A status's mark: still, in an icon's room as the Working mark is, in the quiet ink.
+  statusMark: {
+    display: "inline-flex",
+    color: { default: colors.mutedForeground, [FORCED]: "CanvasText" },
+  },
+  statusIcon: { width: size.iconSm, height: size.iconSm },
   // The unread dot: small and round, in the primary ink, two of the Working mark's pixels across,
   // so it stands as large as that mark's light.
   unreadDot: {
@@ -741,6 +747,14 @@ export interface AppShellNavSubRow {
   current?: boolean;
 }
 
+/** How things stand at a row, in the caller's own mark: its icon, and what it is called. */
+export interface AppShellRowStatus {
+  /** A still mark, drawn in an icon's room. */
+  icon: IconData;
+  /** What a screen reader hears of it, and what the row's tooltip says of it. */
+  label: string;
+}
+
 /** One row: a link to a page (or a button), its icon, and what stands at its end. */
 export interface AppShellNavRow extends AppShellNavSubRow {
   icon?: IconData;
@@ -768,6 +782,12 @@ export interface AppShellNavRow extends AppShellNavSubRow {
    * the semibold weight.
    */
   unread?: boolean;
+  /**
+   * How things stand there, in the caller's own mark (`AppShellRowStatus`): its icon at the row's
+   * end, where the Working mark and the unread dot stand, which it takes the place of while it is
+   * given; said as its `label`, which the row's tooltip shows too, on a pointer's rest or on focus.
+   */
+  status?: AppShellRowStatus;
   /**
    * At its end, after its words: a control of the product's own, such as a SidebarMenuAction that
    * leads elsewhere with its tooltip. Its menu's dots stand after it.
@@ -969,9 +989,53 @@ const ownName = (row: AppShellNavRow) =>
   row.onRename !== undefined ||
   (row.actions?.length ?? 0) > 0;
 
-/** Whether a row's unread dot shows: unread, and not working, whose mark takes the dot's place. */
+/** Whether a row has its own tooltip (`RowTip`): it draws its name itself, or has a status. */
+const hasTip = (row: AppShellNavRow): boolean =>
+  ownName(row) || row.status !== undefined;
+
+/**
+ * Whether a row's unread dot shows: unread, and neither working nor with a status, whose marks
+ * take the dot's place.
+ */
 const dotShows = (row: AppShellNavRow): boolean =>
-  row.unread === true && row.working !== true;
+  row.unread === true && row.working !== true && row.status === undefined;
+
+/**
+ * The one mark at a row's end, and what a screen reader hears of it: its status, which the caller
+ * gives while it is what to tell, else its Working mark, else its unread dot.
+ */
+const endMarkOf = (
+  row: AppShellNavRow,
+  /** Its unread dot shows (`dotShows`). */
+  unread: boolean,
+  words: { working: string; unread: string }
+): { slot: string; mark: ReactNode; said: string } | undefined => {
+  if (row.status !== undefined) {
+    return {
+      slot: "sidebar-row-status",
+      mark: (
+        <span {...stylex.props(styles.statusMark)}>
+          <Icon icon={row.status.icon} style={styles.statusIcon} />
+        </span>
+      ),
+      said: row.status.label,
+    };
+  }
+  if (row.working === true) {
+    return {
+      slot: "sidebar-row-working",
+      mark: <AgentIndicator />,
+      said: words.working,
+    };
+  }
+  return unread
+    ? {
+        slot: "sidebar-row-unread",
+        mark: <span {...stylex.props(styles.unreadDot)} />,
+        said: words.unread,
+      }
+    : undefined;
+};
 
 /** A mark at the row's end, where the dots stand on a row that has them. */
 const EndMark = ({
@@ -1000,7 +1064,7 @@ const EndMark = ({
 
 /**
  * A row's own words and what stands with them: its icon, its name, a second line, its end, its
- * Working mark or unread dot, and what a screen reader hears of them. A list, not an element of its
+ * Working mark, unread dot or status, and what a screen reader hears of them. A list, not an element of its
  * own, so a name given as bare words reaches SidebarMenuButton as such: it cuts it with an
  * ellipsis and shows it whole in a tooltip while it is cut. A name the row draws itself is marked
  * `data-row-name`, so the rename field stands where it does and the row's own tooltip reads whether
@@ -1016,6 +1080,7 @@ const rowWords = (
   words: { working: string; unread: string }
 ): ReactNode[] => {
   const counted = row.count !== undefined && row.count > 0;
+  const end = endMarkOf(row, unread, words);
   return [
     row.icon === undefined ? null : <Icon icon={row.icon} key="icon" />,
     ownName(row) ? null : row.label,
@@ -1053,30 +1118,14 @@ const rowWords = (
         <span {...stylex.props(visuallyHidden)}>{row.endText ?? row.end}</span>
       </span>
     ),
-    row.working === true ? (
-      <EndMark
-        key="working-mark"
-        slot="sidebar-row-working"
-        renaming={renaming}
-        dots={dots}
-      >
-        <AgentIndicator />
+    end === undefined ? null : (
+      <EndMark key={end.slot} slot={end.slot} renaming={renaming} dots={dots}>
+        {end.mark}
       </EndMark>
-    ) : null,
-    unread ? (
-      <EndMark
-        key="unread-mark"
-        slot="sidebar-row-unread"
-        renaming={renaming}
-        dots={dots}
-      >
-        <span {...stylex.props(styles.unreadDot)} />
-      </EndMark>
-    ) : null,
+    ),
     ...[
       counted ? (row.countText ?? String(row.count)) : undefined,
-      row.working === true ? words.working : undefined,
-      unread ? words.unread : undefined,
+      end?.said,
     ].map((said, at) =>
       said === undefined ? null : (
         <span key={`said-${String(at)}`} {...stylex.props(visuallyHidden)}>
@@ -1098,25 +1147,34 @@ const RowTrigger = ({
 } & Record<string, unknown>) => draw(trigger);
 
 /**
- * The row's whole name in a tooltip, only while it is cut, for a row that draws its name itself:
- * at the row's end, on a pointer's rest or on focus, never on a phone.
+ * The row's tooltip, for a row that draws its name itself or has a status: at the row's end, on a
+ * pointer's rest or on focus, never on a phone. Its whole name while it is cut, and its status.
  */
-const CutTip = ({
+const RowTip = ({
   label,
+  status,
   draw,
 }: {
   label: string;
+  status: string | undefined;
   draw: (trigger: Record<string, unknown>) => ReactElement;
 }) => {
   const { isMobile } = useSidebar();
   const node = useRef<HTMLElement | null>(null);
+  const [cut, setCut] = useState(false);
   return (
     <Tooltip
       disabled={isMobile}
       onOpenChange={(open, details) => {
-        if (open && !isCut(node.current)) {
-          details.cancel();
+        if (!open) {
+          return;
         }
+        const nameCut = isCut(node.current);
+        if (!nameCut && status === undefined) {
+          details.cancel();
+          return;
+        }
+        setCut(nameCut);
       }}
     >
       <TooltipTrigger
@@ -1127,7 +1185,11 @@ const CutTip = ({
       >
         <RowTrigger draw={draw} />
       </TooltipTrigger>
-      <TooltipContent side="end">{label}</TooltipContent>
+      <TooltipContent side="end">
+        {cut || status === undefined ? label : null}
+        {cut && status !== undefined ? <br /> : null}
+        {status}
+      </TooltipContent>
     </Tooltip>
   );
 };
@@ -1225,7 +1287,7 @@ const RowButton = ({
   words: ReactNode[];
   /** Its unread dot shows (`dotShows`): its name stands out too. */
   unread: boolean;
-  /** The tooltip trigger's props (CutTip), when the row has its own. */
+  /** The tooltip trigger's props (RowTip), when the row has its own. */
   trigger: Record<string, unknown>;
   describedBy: string | undefined;
   inert: boolean;
@@ -1342,7 +1404,11 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
       {hasActions && (row.rows?.length ?? 0) === 0 ? (
         <span aria-hidden="true" {...stylex.props(styles.held)} />
       ) : null}
-      {ownName(row) ? <CutTip draw={button} label={row.label} /> : button({})}
+      {hasTip(row) ? (
+        <RowTip draw={button} label={row.label} status={row.status?.label} />
+      ) : (
+        button({})
+      )}
       {at === undefined ? null : (
         <RenameField
           at={at}
