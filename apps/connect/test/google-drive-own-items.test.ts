@@ -17,7 +17,13 @@ import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
-import { connectAccount, mailboxAccount, someone } from "./connect.ts";
+import {
+  connectAccount,
+  mailboxAccount,
+  outcome,
+  ownAccount,
+  someone,
+} from "./connect.ts";
 import {
   apisHost,
   fileIn,
@@ -85,7 +91,7 @@ const connected = async (classes?: "read-own"[]) => {
   reset();
   google.files = [];
   const person = someone();
-  const account = mailboxAccount("google");
+  const account = ownAccount(person, "google");
   const id = await connectAccount(
     providers,
     person,
@@ -597,29 +603,43 @@ describe("a person's own Drive as the Brain's items", () => {
     });
   });
 
-  it("asks a connection granted before Read own read Drive to connect again, in place, once Drive refuses its first page for want of it", async () => {
+  it("is refused on a grant from before Read own read Drive, and asks its person to connect again, in place, once a call of the change feed is refused for want of it", async () => {
     reset();
     google.files = [own("plan")];
     const person = someone();
+    // The defaults' grant from before Read own read Drive: what a consent
+    // with Change own alone on is granted.
     const beforeDrive = syncGrant
       .split(" ")
       .filter((right) => !right.endsWith("/auth/drive.readonly"))
       .join(" ");
-    const connectionId = await connectAccount(providers, person, {
-      ...mailboxAccount("google"),
-      granted: beforeDrive,
-    });
-    const before = await exports.default.listConnections(person);
-    const refused = await refusalOf(connectionId, "listing", null);
-    const after = await exports.default.listConnections(person);
+    const id = await connectAccount(
+      providers,
+      person,
+      { ...ownAccount(person, "google"), granted: beforeDrive },
+      { classes: ["change-own"] }
+    );
+    const statuses = async () => {
+      const listed = await exports.default.listConnections(person);
+      return listed.map(({ status }) => status);
+    };
+    // The Brain's poll weighs no class as on (events.ts
+    // `syncBrainSources`): refused, it fails as any poll does.
+    const polled = await refusalOf(id, "listing", null);
+    const afterPoll = await statuses();
+    const called = await outcome(
+      callTool({ id, person }, tool, { pageToken: "own-1" })
+    );
     expect({
-      before: before.map(({ status }) => status),
-      refused,
-      after: after.map(({ status }) => status),
+      polled,
+      afterPoll,
+      called,
+      afterCall: await statuses(),
     }).toStrictEqual({
-      before: ["active"],
-      refused: "access_denied",
-      after: ["needs_reauth"],
+      polled: "access_denied",
+      afterPoll: ["active"],
+      called: "connect.connection_inactive",
+      afterCall: ["needs_reauth"],
     });
   });
 

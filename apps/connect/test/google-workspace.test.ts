@@ -2442,6 +2442,7 @@ const readAndSendGrant = [
   googleScope("userinfo.email"),
   googleScope("userinfo.profile"),
   googleScope("gmail.readonly"),
+  googleScope("drive.readonly"),
   googleScope("gmail.send"),
 ].join(" ");
 
