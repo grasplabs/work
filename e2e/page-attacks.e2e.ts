@@ -1655,7 +1655,28 @@ test("a click the App's own code makes buys it no save", async ({ pageOf }) => {
   });
 });
 
-test("one press buys one save, though the App asks one on the press and again on its click", async ({
+/**
+ * What each click on the App's Save came to, once every click it got has
+ * its answer: one save asked per click, in the order clicked.
+ */
+const saveLog = async (appPage: FrameLocator): Promise<string[]> => {
+  const clicks = appPage.getByRole("status", { name: "Save clicks" });
+  const log = appPage.getByRole("status", { name: "Save log" });
+  const read = async (): Promise<string[]> => {
+    const text = (await log.textContent()) ?? "";
+    return text === "" ? [] : text.split(", ");
+  };
+  await expect
+    .poll(async () => {
+      const count = Number((await clicks.textContent()) ?? "0");
+      const answered = await read();
+      return count > 0 && answered.length === count;
+    })
+    .toBe(true);
+  return await read();
+};
+
+test("a save asked on a press is refused, and its click's is not: one click, one save", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
@@ -1666,8 +1687,29 @@ test("one press buys one save, though the App asks one on the press and again on
     .getByRole("button", { name: "Save on press and click" })
     .click();
 
-  await expect(appPage.getByRole("status", { name: "Pair" })).toHaveText(
-    "saved, file.gesture_required"
+  await expect(
+    appPage.getByRole("status", { name: "Pair", exact: true })
+  ).toHaveText("file.gesture_required, saved");
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("one click on a label buys one save, though the App asks on its press, its click and the click it passes to its control", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage.getByText("Save by its label").click();
+
+  await expect(appPage.getByRole("status", { name: "Label pair" })).toHaveText(
+    "file.gesture_required, saved, file.gesture_required"
   );
   expect({
     saved: await savedFiles(saves, 1),
@@ -1678,34 +1720,119 @@ test("one press buys one save, though the App asks one on the press and again on
   });
 });
 
-test("Escape, a modifier alone and the right button buy no save, and a key that types does", async ({
+test("Enter held on Save saves once, however often the browser repeats its click", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const { appPage, saves, followed } = await uploadedIn(page);
-  const keySave = appPage.getByRole("status", { name: "Key save" });
-  // The person's click, spent on its save: the frame has the focus.
-  await appPage.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
-    "saved"
-  );
+  // A click in the App takes the focus to its frame, its act unspent.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
+  await appPage.getByRole("button", { name: "Save", exact: true }).focus();
 
-  await page.keyboard.press("Escape");
-  await expect(keySave).toHaveText("Escape: file.gesture_required");
-  await page.keyboard.press("Shift");
-  await expect(keySave).toHaveText("Shift: file.gesture_required");
-  await appPage
-    .getByRole("heading", { name: "Saving" })
-    .click({ button: "right" });
+  // Pressed, then repeating as a held key does, then let go.
+  for (let press = 0; press < 6; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key event after another, as a held key sends them
+    await page.keyboard.down("Enter");
+  }
+  await page.keyboard.up("Enter");
+
+  const log = await saveLog(appPage);
+  const files = await savedFiles(saves, 1);
+  expect({
+    saved: log.filter((outcome) => outcome === "saved").length,
+    files: files.length,
+    followed: followed(),
+  }).toStrictEqual({ saved: 1, files: 1, followed: 1 });
+});
+
+test("a click left unspent buys nothing once the person presses anything else: Escape, a modifier, a shortcut, the right button, a key that types", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const heading = appPage.getByRole("heading", { name: "Saving" });
+  const keySave = appPage.getByRole("status", { name: "Key save" });
+
+  // Each time a click in the App that asks nothing, its act unspent; then
+  // a press the App saves on.
+  for (const key of ["Escape", "Shift", "Control+c", "a"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gesture after another
+    await heading.click();
+    // oxlint-disable-next-line no-await-in-loop -- one gesture after another
+    await page.keyboard.press(key);
+    // oxlint-disable-next-line no-await-in-loop -- one gesture after another
+    await expect(keySave).toHaveText(
+      `${key.split("+").at(-1)}: file.gesture_required`
+    );
+  }
+  await heading.click();
+  await heading.click({ button: "right" });
+
   await expect(appPage.getByRole("status", { name: "Right save" })).toHaveText(
     "file.gesture_required"
   );
-  await page.keyboard.press("a");
-  await expect(keySave).toHaveText("a: saved");
+  expect({ saves: saves.length, followed: followed() }).toStrictEqual({
+    saves: 0,
+    followed: 0,
+  });
+});
 
-  const saved = await savedFiles(saves, 2);
-  expect({ saved: saved.length, followed: followed() }).toStrictEqual({
+test("a click from the keyboard after typing in a field saves, as assistive technology's click does", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  await appPage.getByRole("textbox", { name: "Note" }).click();
+  await page.keyboard.type(" ");
+  await appPage.getByRole("button", { name: "Save", exact: true }).focus();
+
+  await page.keyboard.press("Enter");
+
+  expect({
+    log: await saveLog(appPage),
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    log: ["saved"],
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a tap on Save saves once", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder, { hasTouch: true });
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).tap();
+
+  expect({
+    log: await saveLog(appPage),
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    log: ["saved"],
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a double click on Save is two clicks, and saves twice", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).dblclick();
+
+  const log = await saveLog(appPage);
+  const files = await savedFiles(saves, 2);
+  expect({ log, saved: files.length, followed: followed() }).toStrictEqual({
+    log: ["saved", "saved"],
     saved: 2,
     followed: 2,
   });
@@ -1759,5 +1886,33 @@ test("a save whose answer is slow still saves, with the page standing all the wh
   expect(await savedFiles(saves, 1)).toStrictEqual([
     { name: "photo.png", bytes: pixel },
   ]);
+  await page.unroute(isSave);
+});
+
+test("a save core refuses at its address tells the person so, saves nothing, and leaves no refused frame behind", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // The address followed as core didn't sign it: core refuses it there.
+  await page.route(isSave, async (route) => {
+    const unsigned = new URL(route.request().url());
+    unsigned.searchParams.set("mac", "A".repeat(43));
+    await route.continue({ url: unsigned.href });
+  });
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(
+    page.getByText("The file wasn't saved. Try again.")
+  ).toBeVisible();
+  await expect(page.locator('iframe[sandbox="allow-downloads"]')).toHaveCount(
+    0
+  );
+  expect({ saves: saves.length, followed: followed() }).toStrictEqual({
+    saves: 0,
+    followed: 1,
+  });
   await page.unroute(isSave);
 });

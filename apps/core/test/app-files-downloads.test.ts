@@ -1,5 +1,6 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -45,10 +46,12 @@ import {
 } from "./app-files.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { fromOwnFrame, pathOf } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
+import { testAppsOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, signedIn } from "./sign-in.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5) from the threat model (core's
@@ -197,6 +200,78 @@ describe("an App's files", { timeout: 120_000 }, () => {
       status: saved.status,
       bytes: new Uint8Array(await saved.arrayBuffer()),
     }).toStrictEqual({ status: 200, bytes });
+  });
+
+  it("refuses an address core didn't sign before counting or reading anything, as a host with no App answers, logging nothing, the person's requests of the App untouched", async () => {
+    // The bucket fills again with time (`pageLimits.requests`): the clock
+    // stopped, what is admitted is exact.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const logged = vi.spyOn(console, "info");
+    try {
+      const { page } = await openedApp();
+      const id = await upload(page.channel, blobOf(png(64), "image/png"));
+      const address = new URL(await page.save("files", id));
+      const unsigned = new URL(address);
+      unsigned.searchParams.set("mac", "A".repeat(43));
+      const bare = new URL(address);
+      bare.search = "";
+      // The same request at an address no App has.
+      const noApp = {
+        ...page.own,
+        address: testAppsOrigin.replace("*", "abcdefghijklmnop"),
+      };
+      const answered = async (
+        frame: typeof page.own,
+        at: URL
+      ): Promise<{ answer: [number, string]; read: string[] }> => {
+        const { db, asked } = countingRequests();
+        const response = await savedFrom(
+          frame,
+          at.href,
+          {},
+          { ...env, DB: db }
+        );
+        return {
+          answer: [response.status, await response.text()],
+          read: [...asked],
+        };
+      };
+      const elsewhere = await answered(noApp, bare);
+      const outcomes = {
+        unsigned: await answered(page.own, unsigned),
+        bare: await answered(page.own, bare),
+      };
+      // As many more as the person may ask of the App at once.
+      for (let sent = 0; sent < pageLimits.requests.burst; sent += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, as a frame sends them
+        const response = await savedFrom(page.own, unsigned.href);
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        await response.body?.cancel();
+      }
+      const signed = await savedFrom(page.own, address.href);
+      await signed.body?.cancel();
+      const refusedSaves = logged.mock.calls.filter(
+        ([fields]: unknown[]) =>
+          typeof fields === "object" &&
+          fields !== null &&
+          Reflect.get(fields, "event") === "app_host.save_refused"
+      );
+
+      expect({
+        ...outcomes,
+        signed: signed.status,
+        refusedSaves,
+      }).toStrictEqual({
+        unsigned: elsewhere,
+        bare: elsewhere,
+        signed: 200,
+        refusedSaves: [],
+      });
+      expect(elsewhere.answer).toStrictEqual([404, "Not found"]);
+    } finally {
+      logged.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("signs no address for a file the person can't read, nor for a name that isn't core's", async () => {

@@ -87,7 +87,9 @@ export class ClientLinks {
   /**
    * Asks the host to open `url` through `resource`. Resolves once the host
    * accepted the open, not once the page loads; rejects with the host's
-   * refusal (`link.not_allowed`, `link.declined`, ...).
+   * refusal (`link.not_allowed`, `link.declined`, ...). Call it in a
+   * click's handler: asked any other time (a press's handler, later),
+   * the host asks the person first.
    */
   async open(
     resource: LinksReference,

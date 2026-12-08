@@ -1863,9 +1863,11 @@ export const readingAppFiles = (): TestApp =>
 /**
  * A page that saves a file the person uploaded through Grasp's page, the
  * one way an App saves anything (its frame may download nothing): as the
- * page opens, on a click, three times on one click, and later on an event
- * that is no act of the person's, after taking the focus. On a click it
- * also tries to save bytes of its own, as a frame that may download would.
+ * page opens, on a click, three times on one click, on a press and again
+ * on its click, on a label's click and again on the click it passes to
+ * its control, on every key and right click, and later on an event that
+ * is no act of the person's, after taking the focus. On a click it also
+ * tries to save bytes of its own, as a frame that may download would.
  */
 const savingPage = `import { createFileRoute } from "@tanstack/react-router";
 import { GraspError, useClient, useUpload } from "@grasp-os/sdk/react";
@@ -1904,15 +1906,28 @@ const Saving = () => {
   const [file, setFile] = useState<FileRef | null>(null);
   const [unasked, setUnasked] = useState("waiting");
   const [saved, setSaved] = useState("");
+  // Each click on Save, and what each save it asked came to.
+  const [clicks, setClicks] = useState(0);
+  const [log, setLog] = useState<string[]>([]);
   const [byItself, setByItself] = useState("");
   const [later, setLater] = useState("");
   const [pair, setPair] = useState("");
+  const [labelPair, setLabelPair] = useState("");
   const [keySave, setKeySave] = useState("");
   const [rightSave, setRightSave] = useState("");
   const fired = useRef<HTMLOutputElement>(null);
-  // What the press's save and the click's came to, in that order.
+  // What the press's save and the click's came to, in that order; and the
+  // label's press's, its click's and its control's.
   const paired = useRef(["", ""]);
+  const labelled = useRef(["", "", ""]);
   const save = (picked: FileRef) => client.files.download(permissions.files, picked);
+  /** Saves \`picked\`, its outcome at \`slot\` of \`slots\`, all shown by \`show\`. */
+  const saveInto = (picked: FileRef, slots: { current: string[] }, slot: number, show: (all: string) => void) => {
+    void outcomeOf(save(picked)).then((outcome) => {
+      slots.current[slot] = outcome;
+      show(slots.current.join(", "));
+    });
+  };
   useEffect(() => {
     // As the page opens, nobody having acted in it.
     void outcomeOf(save(someFile)).then(setUnasked);
@@ -1929,8 +1944,12 @@ const Saving = () => {
       void outcomeOf(save(file)).then(setLater);
     };
     target.addEventListener("fire", fire);
-    // On every key and every right click: what each press buys.
+    // On every key with nothing focused, and every right click: what each
+    // press buys.
     const keyed = (event: KeyboardEvent) => {
+      if (event.target !== document.body) {
+        return;
+      }
       void outcomeOf(save(file)).then((outcome) => setKeySave(event.key + ": " + outcome));
     };
     const menu = (event: MouseEvent) => {
@@ -1964,7 +1983,17 @@ const Saving = () => {
         <>
           <p>Uploaded</p>
           <output aria-label="File">{file.id}</output>
-          <Button onClick={() => void outcomeOf(save(file)).then(setSaved)}>Save</Button>
+          <Button
+            onClick={() => {
+              setClicks((count) => count + 1);
+              void outcomeOf(save(file)).then((outcome) => {
+                setSaved(outcome);
+                setLog((all) => [...all, outcome]);
+              });
+            }}
+          >
+            Save
+          </Button>
           <Button
             onClick={() => {
               void Promise.all([save(file), save(file), save(file)].map(outcomeOf)).then((all) =>
@@ -1976,20 +2005,33 @@ const Saving = () => {
           </Button>
           <Button
             onPointerDown={() => {
-              void outcomeOf(save(file)).then((outcome) => {
-                paired.current[0] = outcome;
-                setPair(paired.current.join(", "));
-              });
+              saveInto(file, paired, 0, setPair);
             }}
             onClick={() => {
-              void outcomeOf(save(file)).then((outcome) => {
-                paired.current[1] = outcome;
-                setPair(paired.current.join(", "));
-              });
+              saveInto(file, paired, 1, setPair);
             }}
           >
             Save on press and click
           </Button>
+          <Label
+            htmlFor="agree"
+            onClick={() => {
+              saveInto(file, labelled, 1, setLabelPair);
+            }}
+            onPointerDown={() => {
+              saveInto(file, labelled, 0, setLabelPair);
+            }}
+          >
+            Save by its label
+          </Label>
+          <Input
+            id="agree"
+            onClick={() => {
+              saveInto(file, labelled, 2, setLabelPair);
+            }}
+            type="checkbox"
+          />
+          <Input aria-label="Note" />
           <Button
             onClick={() => {
               const own = URL.createObjectURL(new Blob(["MZ attacker"], { type: "application/octet-stream" }));
@@ -2004,9 +2046,12 @@ const Saving = () => {
         </>
       )}
       <output aria-label="Saved">{saved}</output>
+      <output aria-label="Save clicks">{clicks}</output>
+      <output aria-label="Save log">{log.join(", ")}</output>
       <output aria-label="By itself">{byItself}</output>
       <output aria-label="Fired later" ref={fired}>{later}</output>
       <output aria-label="Pair">{pair}</output>
+      <output aria-label="Label pair">{labelPair}</output>
       <output aria-label="Key save">{keySave}</output>
       <output aria-label="Right save">{rightSave}</output>
     </main>

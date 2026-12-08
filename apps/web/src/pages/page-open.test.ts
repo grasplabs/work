@@ -6,14 +6,7 @@ import type { PageBundle } from "@grasp-os/shared/pages";
 import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { CoreConnection } from "../core-connection.ts";
@@ -191,20 +184,11 @@ const opening = (core: CoreConnection, preview = false) => {
 };
 
 describe("an App's page opening", () => {
-  beforeEach(() => {
-    // What the page reads of the person's acts, which happy-dom lacks.
-    Object.defineProperty(navigator, "userActivation", {
-      configurable: true,
-      value: { isActive: false },
-    });
-  });
-
   afterEach(() => {
     for (const stop of stops.splice(0)) {
       stop();
     }
     document.body.replaceChildren();
-    Reflect.deleteProperty(navigator, "userActivation");
   });
 
   it("opens the build and hands the frame its bridge's port alone, asking core nothing for the frame's calls, a preview's alike", async () => {

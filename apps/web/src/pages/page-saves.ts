@@ -51,9 +51,13 @@ export interface FileSaves {
 
 /**
  * A hidden frame of the page's own that may download, and nothing else,
- * at `at` before it is in the page (no first `about:blank` of its own).
+ * at `at` before it is in the page (no first `about:blank` of its own);
+ * `refused` once it loads a document, core's refusal.
  */
-const savingFrame = (at: string): HTMLIFrameElement => {
+const savingFrame = (
+  at: string,
+  refused: (frame: HTMLIFrameElement) => void
+): HTMLIFrameElement => {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-downloads");
   frame.referrerPolicy = "no-referrer";
@@ -64,8 +68,7 @@ const savingFrame = (at: string): HTMLIFrameElement => {
   frame.addEventListener(
     "load",
     () => {
-      frame.remove();
-      toast.error(i18n._(notSaved));
+      refused(frame);
     },
     { once: true }
   );
@@ -77,6 +80,16 @@ const savingFrame = (at: string): HTMLIFrameElement => {
 export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
   const frames: HTMLIFrameElement[] = [];
   let closed = false;
+  const refused = (frame: HTMLIFrameElement): void => {
+    const index = frames.indexOf(frame);
+    if (index !== -1) {
+      frames.splice(index, 1);
+    }
+    frame.remove();
+    if (!closed) {
+      toast.error(i18n._(notSaved));
+    }
+  };
   return {
     save: async (resource, file) => {
       if (!take()) {
@@ -86,7 +99,7 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
       if (closed) {
         return;
       }
-      frames.push(savingFrame(at));
+      frames.push(savingFrame(at, refused));
     },
     close: () => {
       closed = true;

@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A download or a link is asked in a click's handler
+
+Surface: 32fcce25b40d6df1
+
+- An App that asks `client.files.download` or `client.links.open` in an `onPointerDown`, `onMouseDown` or `onKeyDown` handler moves the call to the control's `onClick`: before `<Button onPointerDown={() => void client.files.download(permissions.files, file)}>` → after `<Button onClick={() => void client.files.download(permissions.files, file)}>`. A keyboard's Enter or Space on a button, a tap and assistive technology all click it.
+- Behaviour: only a click in the App's page counts as the person asking. A download asked on a press alone, on a key, or once the person pressed anything else since their click, is refused with `file.gesture_required`; a link asked that way asks the person first. One click buys one download or link: a label's click and the click it passes to its control are one, and the clicks a held Enter repeats are none.
+
 ## A download's signal stops only the waiting
 
 Surface: 32fcce25b40d6df1

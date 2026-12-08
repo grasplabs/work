@@ -584,6 +584,39 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
       }
     });
 
+    it("counts a page's checks of its frame's build apart from the person's requests of the App: past them the page is told to wait, and still opens the App", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const opened = await openedApp();
+        const { artifact, version } = await opened.pages.open(opened.app);
+        const checks: unknown[] = [];
+        // Far more than a page asks, one after another.
+        for (let asked = 0; asked < 200; asked += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one ask after another, as a page sends them
+          const checked = await outcome(
+            opened.pages.delivery(opened.app, { artifact, version })
+          );
+          checks.push(checked);
+          if (checked === "page.rate_limited") {
+            break;
+          }
+        }
+        const again = await opened.pages.open(opened.app);
+
+        expect({
+          first: checks[0],
+          last: checks.at(-1),
+          opens: again.app,
+        }).toStrictEqual({
+          first: "ok",
+          last: "page.rate_limited",
+          opens: opened.app,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("counts a draft preview's problems as a running App's, and keeps none of a release that was revoked", async () => {
       const builder = await signedInApi(idp, "builder");
       const app = await notesApp(builder);

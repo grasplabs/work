@@ -62,6 +62,21 @@ describe("a person's acts in a page's frame", () => {
     expect({ first, second }).toStrictEqual({ first: true, second: false });
   });
 
+  it("pay in their own frame alone, never in another frame's on the same page", async () => {
+    const clicked = framed();
+    const beside = framed();
+    await clicked.act();
+    await beside.posted();
+    const besides = [beside.acts.entry(), beside.acts.gesture()];
+    const own = clicked.acts.gesture();
+    clicked.close();
+    beside.close();
+    expect({ besides, own }).toStrictEqual({
+      besides: [false, false],
+      own: true,
+    });
+  });
+
   it("buy one save for each act, however soon the next one comes", async () => {
     const { acts, act, close } = framed();
     await act();

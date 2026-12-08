@@ -1,13 +1,15 @@
 // The person's acts in one start of a page's frame, as the frame's
 // document reports them (core's page-frame.ts, its bootstrap): each
-// click, tap or key the browser itself delivered there. The page can't
-// see input inside a frame, and a page can focus itself while the
-// activation of a click elsewhere lasts; this is what tells a person
-// acting in this frame from that.
+// click the browser itself delivered there, by a mouse, a tap, a key on
+// a control or assistive technology. The page can't see input inside a
+// frame, and a page can focus itself while the activation of a click
+// elsewhere lasts; this is what tells a person acting in this frame from
+// that.
 //
 // They come on the bridge's own port, as the messages there that aren't
-// text: `true` for an act, `false` once the frame's own activation has
-// ended. The bootstrap passes on only text from the page's code, and
+// text: `true` for an act, `false` for any press in the frame (a button,
+// a key) and once the frame's own activation has ended, each dropping an
+// act not yet spent. The bootstrap passes on only text from the page's code, and
 // posts these itself, never for an event the page's code dispatched
 // (`isTrusted`). One port delivers in the order its messages were
 // posted, so an act reaches the page before any ask the frame made after
@@ -18,8 +20,8 @@
 // the page reads no focus or activation of its own for it, which reach it
 // by another way and may come later. Acts are counted by order, never by
 // time: the latest act stays unspent until it is spent, or dropped by
-// input that reaches Grasp's own page after it, or by the frame's word
-// that its activation ended. It is spent once for a new entry of the
+// input that reaches Grasp's own page after it, or by the frame's
+// `false`. It is spent once for a new entry of the
 // page's history (`entry`; a move without one takes the place of the
 // entry the page is at) and once for a save or a link (`gesture`), each
 // on its own.

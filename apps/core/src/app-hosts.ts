@@ -168,8 +168,8 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 //   address's own (`Sec-Fetch-Site: same-origin`); a document only
 //   through a code, and only as a frame (`Sec-Fetch-Dest: iframe`), whose
 //   policy lets only Grasp's own address frame it; a saved file only
-//   through an address core signed for the cookie's person and session,
-//   within 30 s (`saveResponse`).
+//   through an address core signed for the person a cookie of a session
+//   signed in now names, within 30 s (`saveResponse`).
 // - The App's frame saving a file nobody asked for: its sandbox lets it
 //   download nothing; Grasp's page saves, on the person's click in the
 //   frame, through a hidden frame of its own (`saveResponse`).
@@ -996,6 +996,41 @@ const admitRequest: Admit = async (host, userId) =>
   await host.admitRequest(userId);
 
 /**
+ * `frameCaller` once the cookie named `session` at `host`: counted
+ * (`admit`), then who it is and whether they may use the App here.
+ */
+const sessionCaller = async (
+  env: Env,
+  host: string,
+  session: Pick<FrameGrant, "userId" | "sessionId">,
+  {
+    app,
+    draft,
+    admit,
+    run,
+  }: { app: AppId; draft: boolean; admit: Admit; run: FrameRun | undefined }
+): Promise<FrameCaller | "signed-out" | "refused" | "rate-limited"> => {
+  if (!(await admit(appHost(env, app), session.userId))) {
+    return "rate-limited";
+  }
+  const caller = await callerAt(env, session, { app, draft });
+  if (typeof caller !== "object") {
+    return caller;
+  }
+  return {
+    ...caller,
+    app,
+    host,
+    session,
+    run,
+    read: async () => {
+      const now = await callerAt(env, session, { app, draft, role: false });
+      return typeof now === "object" ? now.person : undefined;
+    },
+  };
+};
+
+/**
  * Who `request`'s cookie names at App `app`'s address `url` (its draft's,
  * `draft`), with the build its mark names (`frameRunOf`): at the published
  * address only a release's (none: code core didn't serve), at a draft's
@@ -1028,24 +1063,12 @@ const frameCaller = async (
   if (session === undefined) {
     return "signed-out";
   }
-  if (!(await admit(appHost(env, app), session.userId))) {
-    return "rate-limited";
-  }
-  const caller = await callerAt(env, session, { app, draft });
-  if (typeof caller !== "object") {
-    return caller;
-  }
-  return {
-    ...caller,
+  return await sessionCaller(env, url.host, session, {
     app,
-    host: url.host,
-    session,
+    draft,
+    admit,
     run: run?.kind === (draft ? "draft" : "release") ? run : undefined,
-    read: async () => {
-      const now = await callerAt(env, session, { app, draft, role: false });
-      return typeof now === "object" ? now.person : undefined;
-    },
-  };
+  });
 };
 
 /** Who calls at an App's address, and on what (`frameCaller`). */
@@ -1332,19 +1355,32 @@ interface AppAt {
 }
 
 /**
+ * A save refused at its address (`saveResponse`): what an address no App
+ * has answers, but framed by Grasp's own address (`host`) as the hidden
+ * frame that follows it is, so the frame loads it, and the page learns
+ * of the refusal with no error of a refused frame in its console.
+ */
+const saveRefusal = (host: string): Response => {
+  const refused = refusal(404);
+  refused.headers.set("content-security-policy", savedFilePolicy(host));
+  return refused;
+};
+
+/**
  * File `named`, which Grasp's page saves (`saveAddressOf`), at the App's
  * published address alone: only for a frame's navigation from another
  * site's or this site's other origin (the page's hidden frame, which
  * `frameNavigationAnswer` checked) that is one (`Sec-Fetch-Mode:
  * navigate`), with the address's cookie of a session signed in now of
- * the person the address was signed for, within its time: the cookie
- * read once, and the request counted before anything is read. The answer
- * is the file as an attachment, read as any download is
+ * the person the address was signed for, within its time. The cookie is
+ * read once, and it and the address's MAC are checked in memory before
+ * the request is counted and anything is read or logged. The answer is
+ * the file as an attachment, read as any download is
  * (app-file-route.ts), which only Grasp's page may frame
  * (`savedFilePolicy`: WebKit saves no attachment whose policy refuses
- * the frame's ancestors). Anything else is what an address no App has
- * answers, a document, which the hidden frame loads: an attachment
- * loads nothing, so the page knows the save was refused (page-saves.ts).
+ * the frame's ancestors). Anything else is a refusal (`saveRefusal`), a
+ * document, which the hidden frame loads: an attachment loads nothing,
+ * so the page knows the save was refused (page-saves.ts).
  */
 const saveResponse = async (
   env: Env,
@@ -1356,19 +1392,25 @@ const saveResponse = async (
   if (draft || request.headers.get("sec-fetch-mode") !== "navigate") {
     return refusal(404);
   }
-  const caller = await frameCaller(env, request, url, {
+  // The cookie and the address, read in memory alone: one core didn't
+  // sign is refused before anything is counted, read or logged.
+  const session = await cookieSession(env, request, url.host);
+  const build =
+    session === undefined
+      ? undefined
+      : await savedBuildOf(env, url, session.userId, named);
+  if (session === undefined || build === undefined) {
+    return saveRefusal(host);
+  }
+  const caller = await sessionCaller(env, url.host, session, {
     app,
     draft,
-    mark: null,
     admit: admitRequest,
+    run: undefined,
   });
-  const build =
-    typeof caller === "object"
-      ? await savedBuildOf(env, url, caller.session.userId, named)
-      : undefined;
-  if (typeof caller !== "object" || build === undefined) {
+  if (typeof caller !== "object") {
     log.info("app_host.save_refused", { appId: app });
-    return refusal(404);
+    return saveRefusal(host);
   }
   const { appFileResponse } = await import("./app-file-route.ts");
   const answered = await appFileResponse(
@@ -1380,7 +1422,7 @@ const saveResponse = async (
   );
   if (!answered.ok) {
     await answered.body?.cancel();
-    return refusal(404);
+    return saveRefusal(host);
   }
   const attachment = new Response(answered.body, answered);
   attachment.headers.set("content-security-policy", savedFilePolicy(host));

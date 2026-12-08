@@ -313,12 +313,13 @@ export const pageOf = async (person: Person, app: string) => {
  * followed as the page's hidden frame follows it, by `frame`'s browser:
  * a frame's navigation from Grasp's own address, with the cookie the
  * browser keeps for the App's address and no build's mark; `headers` may
- * say otherwise (null: none).
+ * say otherwise (null: none). Answered by core as `coreEnv` has it.
  */
 export const savedFrom = async (
   frame: AppFrame,
   address: string,
-  headers: Record<string, string | null> = {}
+  headers: Record<string, string | null> = {},
+  coreEnv?: Env
 ): Promise<Response> =>
   await fromOwnFrame(
     frame,
@@ -331,7 +332,8 @@ export const savedFrom = async (
       origin: null,
       [pageBuildHeader]: null,
       ...headers,
-    }
+    },
+    coreEnv
   );
 
 /** File `file` of `resource`'s bytes, as Grasp's page saves them for `page`. */

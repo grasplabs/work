@@ -161,7 +161,9 @@ export class ClientFiles {
    * Hands `file` to the browser's own download. Resolves once the browser
    * accepted it, which doesn't say it was saved. No idempotency key: a
    * download changes nothing. Its signal only stops the caller waiting:
-   * a save Grasp's page already took goes on.
+   * a save Grasp's page already took goes on. Call it in a click's
+   * handler, once a click: asked any other time (a press's handler,
+   * later) it is refused with `file.gesture_required`.
    */
   async download<Reference extends FilesReference>(
     resource: Declaring<Reference, "read">,

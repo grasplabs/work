@@ -342,6 +342,15 @@ const followVersion = (
 const openableReads = new TokenBuckets({ burst: 10, perMinute: 30 });
 
 /**
+ * How often a person's pages may ask whether a frame's build still gets
+ * its App's data (`PagesApi.delivery`), in this isolate, apart from their
+ * requests of the App: a page asks on core's own push of the App's
+ * version, or once for a request of the frame's core refused, so a page
+ * following a few new versions in two tabs never spends its next open.
+ */
+const deliveryChecks = new TokenBuckets({ burst: 20, perMinute: 60 });
+
+/**
  * The live Apps `by` may open now (`PagesApi.opensApps`): each App they
  * have a role in that is live, checked as opening it is (`usableApp`),
  * so one they would be refused (one they can't read, or for a guest one
@@ -460,14 +469,13 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
 
   async delivery(app: string, build: PageBuild): Promise<PageDelivery> {
     return await withPerson(this.#open("pages.delivery"), async (by) => {
-      // The person's role in the App first, as every call's: someone who
+      // Counted apart from the App's requests (`deliveryChecks`), first;
+      // then the person's role in the App, as every call's: someone who
       // lost it hears that, never how the App's build stands. Nobody's
-      // frame of an archived App is delivered anything. Not counted: the
-      // page asks only on core's own push of the App's version, or once
-      // for a request of the frame's core refused, which was counted, so
-      // the frame can't make it ask more than it asks itself. Counted too,
-      // a page that follows a few versions in two tabs is refused its
-      // next open.
+      // frame of an archived App is delivered anything.
+      if (!deliveryChecks.take(by.userId)) {
+        throw rateLimited();
+      }
       const { id } = await usableApp(this.#env, by, app);
       const named = pageErrors.parse("page.invalid", pageBuildSchema, build);
       return deliveryOf(await standingOf(this.#env, id, named));
