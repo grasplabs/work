@@ -5,7 +5,8 @@
  * None is a size of one package: a build's packages together are held
  * to what fits the container's disk with room (`downloadBytes`,
  * `unpackedBytes`, `entries`), its heap to `buildHeapMb`, its files to
- * what a page and an App's server take (`fileBytes`, `serverBytes`):
+ * what a page and an App's server take (`fileBytes`, `serverBytes`) and
+ * their count to what one build may make (shared's `packageBuildFiles`):
  * each measured by the builder itself, so past it the packages are too
  * large (`tooLargeToBuild`, or `tooLargeSentence` naming a package), for
  * good. What the
@@ -14,7 +15,7 @@
  * too, so no build runs (or bills) for ever, and Rolldown's threads.
  */
 import {
-  packageTypesBytes,
+  packageUnpackedBytes,
   pagePackageBytes,
   pagePackageFileBytes,
   serverPackageBytes,
@@ -111,7 +112,7 @@ export const builderLimits: BuilderLimits = {
   // tarballs, 1,536 MiB unpacked and 200,000 entries' blocks (781 MiB):
   // 2,829 MiB, about 1 GiB left for the image and the build's output.
   downloadBytes: 512 * 1024 * 1024,
-  unpackedBytes: packageTypesBytes,
+  unpackedBytes: packageUnpackedBytes,
   entries: 200_000,
   waitingBuilds: 32,
   fileBytes: pagePackageFileBytes,

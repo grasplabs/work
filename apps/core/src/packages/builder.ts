@@ -1,8 +1,11 @@
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  entryPackage,
   kitModuleName,
   kitPeers,
+  kitTyped,
   packageBuilderContract,
   packageManifestBytes,
   packageManifestSchema,
@@ -553,8 +556,13 @@ export const builtByBuilder = async (
   return answered;
 };
 
-/** `line`, a types head (`packageTypesHeadSchema`), read: its files' sizes adding up to its size; `undefined` otherwise. */
-export const typesHeadOf = (line: string): PackageTypesHead | undefined => {
+/**
+ * `line`, a types head (`packageTypesHeadSchema`, at most what one check
+ * holds), read as core kept it: its files' sizes adding up to its size;
+ * `undefined` otherwise. Only ever one core read from the builder
+ * against what it asked (`typesHeadOf`), kept under its MAC.
+ */
+export const keptTypesHeadOf = (line: string): PackageTypesHead | undefined => {
   let parsed: z.ZodSafeParseResult<PackageTypesHead>;
   try {
     parsed = packageTypesHeadSchema.safeParse(JSON.parse(line));
@@ -568,6 +576,76 @@ export const typesHeadOf = (line: string): PackageTypesHead | undefined => {
     : undefined;
 };
 
+/** A file of a package's types, as `<name@version>/<path>`: its key, and its path inside it. */
+const typesFilePattern =
+  /^(?<key>(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@[^/@]+)\/(?<path>.+)$/u;
+
+/** Whether `inner` is a path a package's types may hold: package.json, or a declaration file, under it, never out of it. */
+const typesPathHolds = (inner: string): boolean =>
+  (inner === "package.json" || /\.d\.[cm]?ts$/u.test(inner)) &&
+  !inner.startsWith("/") &&
+  !inner.includes("\\") &&
+  inner
+    .split("/")
+    .every((segment) => segment !== "" && segment !== "." && segment !== "..");
+
+/**
+ * `line`, a types head for `request`, read: what was asked and approved,
+ * and no more, as `manifestOf` reads a build's (`keptTypesHeadOf` first,
+ * so never past what one check holds). Its entries and those typed
+ * loosely among the lock's own, none the kit types; each package it
+ * links (`direct`, `edges`) one of the lock or its types-only part, by
+ * the very version and edges they give it, none the kit types; and each
+ * file under such a package's `<name@version>/`, its package.json or a
+ * declaration file, never a path out of it. `undefined` for anything
+ * else, which is no answer core keeps.
+ */
+export const typesHeadOf = (
+  line: string,
+  request: Extract<BuildRequest, { types: unknown }>
+): PackageTypesHead | undefined => {
+  const head = keptTypesHeadOf(line);
+  if (head === undefined) {
+    return undefined;
+  }
+  const { lock, types } = request;
+  const packages = new Map(
+    Object.entries({ ...types.packages, ...lock.packages })
+  );
+  const direct = { ...lock.direct, ...types.direct };
+  const { entries, loose, tooLarge = [], files } = head.list;
+  const approved = (entry: string): boolean =>
+    lock.entries.includes(entry) && !kitTyped(entryPackage(entry));
+  const linked = (key: string): boolean => {
+    const locked = packages.get(key);
+    return locked !== undefined && !kitTyped(locked.name);
+  };
+  const edgesHold = Object.entries(head.list.edges).every(
+    ([key, edges]) =>
+      linked(key) &&
+      canonicalJson(edges) ===
+        canonicalJson(packages.get(key)?.dependencies ?? null)
+  );
+  const whole =
+    [...entries, ...loose, ...tooLarge].every((entry) => approved(entry)) &&
+    [...loose, ...tooLarge].every((entry) => entries.includes(entry)) &&
+    Object.entries(head.list.direct).every(
+      ([name, version]) =>
+        direct[name] === version && linked(`${name}@${version}`)
+    ) &&
+    edgesHold &&
+    files.every(([named]) => {
+      const found = typesFilePattern.exec(named)?.groups;
+      return (
+        found?.key !== undefined &&
+        found.path !== undefined &&
+        Object.hasOwn(head.list.edges, found.key) &&
+        typesPathHolds(found.path)
+      );
+    });
+  return whole ? head : undefined;
+};
+
 /**
  * The types of `request`'s lock and its types-only part, as `env`'s
  * builder gathers them (`askBuilder`): their head, the blob of their
@@ -579,6 +657,10 @@ export const typesByBuilder = async (
   request: Extract<BuildRequest, { types: unknown }>,
   version: string
 ): Promise<Answered<PackageTypesHead>> =>
-  await askBuilder(env, request, version, typesHeadOf, ({ size, sha256 }) => [
-    { key: packageTypesBlobKey(sha256), sha256, size },
-  ]);
+  await askBuilder(
+    env,
+    request,
+    version,
+    (line) => typesHeadOf(line, request),
+    ({ size, sha256 }) => [{ key: packageTypesBlobKey(sha256), sha256, size }]
+  );

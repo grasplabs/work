@@ -664,6 +664,29 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     ]);
   });
 
+  it("starts the frame afresh, rather than a new visit, for a write going back to code it ran that loads a file of the App's packages: no file of them ever loads at an address its import map doesn't name", async () => {
+    const charts = { chart: "a".repeat(64) };
+    const opened = refreshAt(1, { desk: "desk-1", packages: charts });
+    const { updates, seen, toFrame, pushed } = following(undefined, {
+      opened,
+    });
+    updates.follow(toFrame);
+    pushed(refreshAt(2, { desk: "desk-b", packages: charts }));
+    await vi.waitFor(() => {
+      expect(seen.moved.at(-1)).toBe(2);
+    });
+    // Back to what it opened with: a new visit, under which its package
+    // files would load at the visit's addresses.
+    pushed(refreshAt(3, { desk: "desk-1", packages: charts }));
+    await vi.waitFor(() => {
+      expect(seen.resets).toBe(1);
+    });
+    expect({ handed: seen.handed, why: seen.why }).toStrictEqual({
+      handed: [{ revision: 2, visit: 0, evaluated: ["desk-b"] }],
+      why: ["packages"],
+    });
+  });
+
   it("counts what every version a frame took evaluated toward its reset, those that failed to render and the version swapped back for each, not only those it took", async () => {
     // Each module an eighth of what one frame may evaluate.
     const bytes = platformLimits.previewResetBytes / 8;

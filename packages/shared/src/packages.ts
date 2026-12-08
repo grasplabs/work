@@ -311,19 +311,68 @@ export const pagePackageBytes = 64 * 1024 * 1024;
 export const checkTypesBytes = 8 * 1024 * 1024;
 
 /**
- * The most a lock's package types may be as the package builder writes
- * them, their files together: what one build may unpack
- * (packages/builder's `unpackedBytes`), which every declaration it writes
- * is read from.
+ * The most of a lock's package types' list (`packageTypesSchema`'s
+ * `files`, as JSON) the package builder writes in their head: past it, as
+ * past `checkTypesBytes`, it writes none of their files and types every
+ * entry loosely, saying so (`tooLarge`). About 6,000 declaration files at
+ * their usual path's length, where a check of 8 MiB of them holds a few
+ * thousand; the head's other parts (its entries, and how its at most
+ * 1,000 packages link) take about 350 KiB at most, so the head stays
+ * under what core reads of it (`packageManifestBytes`). An icon set's
+ * types (21,500 files) pass it alone.
  */
-export const packageTypesBytes = 1536 * 1024 * 1024;
+export const checkTypesListBytes = 512 * 1024;
+
+/**
+ * What one package build may unpack, its tarballs' files together
+ * (packages/builder's `unpackedBytes`).
+ */
+export const packageUnpackedBytes = 1536 * 1024 * 1024;
+
+/**
+ * The most files one build of the package builder may make
+ * (`packageManifestSchema`), and so what one page's build loads of its
+ * packages at the most. Builds of popular packages made (December 2026,
+ * the builder's own build of each): 1 file for most (38 of 50), 97 for
+ * mermaid, 121 for @codemirror/language-data, 161 for excalidraw, 300 for
+ * react-syntax-highlighter's lazy Prism and 310 for shiki, the most of any
+ * one; Apps that take several such together made 322 to 1,193. Past it,
+ * the builder refuses each entry asked for as too large (alone or
+ * together), for good, as past `pagePackageBytes`.
+ */
+export const packageBuildFiles = 2048;
 
 /**
  * The most the first line of the package builder's answer (its manifest,
  * `packageManifestSchema`, or a types head, `packageTypesHeadSchema`)
- * may be, as core reads it whole before the files after it.
+ * may be, as core reads it whole before the files after it: 512 bytes a
+ * file at `packageBuildFiles` (its address, SHA-256, size and the files
+ * it imports; the measured most was 362 a file on average, for 1,193
+ * files that import each other 3,080 times), and 512 KiB for the names
+ * its entries export (the most measured, an icon set's 10,750, took
+ * 207 KB). A build whose manifest is past it is refused as too large
+ * together, as one past `packageBuildFiles`.
  */
-export const packageManifestBytes = 1024 * 1024;
+export const packageManifestBytes = packageBuildFiles * 512 + 512 * 1024;
+
+/**
+ * The most artifacts an App's own code makes in a release: its server
+ * modules, the files generated of it, the SDK's modules, its pages' code
+ * and the kit's files, for an App of at most `platformLimits.authoringFiles`
+ * files. What a release held at the most before its packages' files were
+ * artifacts of their own.
+ */
+export const appOwnArtifacts = 1024;
+
+/**
+ * The most artifacts one release names (`releaseManifestSchema`): the
+ * App's own and the files of both its builds of packages, its server
+ * code's and its pages', each at most `packageBuildFiles`, so a build
+ * that previews and passes the check never fails at publish for its
+ * count. Its manifest, about 250 bytes an artifact, is then at most about
+ * 1.3 MB, inside the 2 MB a database row holds.
+ */
+export const releaseArtifacts = appOwnArtifacts + 2 * packageBuildFiles;
 
 /** What to do instead of a package, or a set of them, too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";
@@ -690,7 +739,7 @@ export const packageFileName = (entry: string): string =>
  * deployed apart (the gateway's builder, each client's release) never
  * read each other's other shape. A new shape is the next number.
  */
-export const packageBuilderContract = 2;
+export const packageBuilderContract = 3;
 
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -709,19 +758,11 @@ export const packageFileSchema = z.strictObject({
   sha256: sha256Schema,
   size: z.number().int().min(0).max(pagePackageFileBytes),
   /** The build's other files it imports, statically or as it runs, by address. */
-  imports: z.array(sha256Schema).max(10_000),
+  imports: z.array(sha256Schema).max(packageBuildFiles),
   /** The kit's modules it imports, by flat name. */
   kit: z.array(z.string().max(256)).max(64),
 });
 export type PackageFile = z.infer<typeof packageFileSchema>;
-
-/**
- * The most files one build of the package builder may make
- * (`packageManifestSchema`): what one page's build loads of its packages
- * at the most, which its frames' module limit takes twice over
- * (page-limits.ts `pageLimits.modules`).
- */
-export const packageBuildFiles = 10_000;
 
 /**
  * What the package builder answers a build with, as the first line of
@@ -737,7 +778,9 @@ export const packageManifestSchema = z.strictObject({
     packageEntrySchema,
     z.strictObject({
       file: sha256Schema,
-      exports: z.array(z.string().max(1024)).max(10_000),
+      // As many as the manifest's bytes hold (`"x",` is the shortest):
+      // an icon set's star import names 10,750.
+      exports: z.array(z.string().max(1024)).max(packageManifestBytes / 4),
       commonJs: z.boolean(),
     })
   ),
@@ -766,11 +809,17 @@ export const packageTypesSchema = z.strictObject({
   direct: z.record(z.string(), z.string()),
   edges: z.record(z.string(), z.record(z.string(), z.string())),
   loose: z.array(packageEntrySchema).max(256),
+  /**
+   * The entries typed loosely as their types are too large for one check
+   * (`checkTypesBytes`, `checkTypesListBytes`), where any is: none of the
+   * files is then written. Never a refusal.
+   */
+  tooLarge: z.array(packageEntrySchema).max(256).optional(),
   files: z
     .array(
       z.tuple([
         z.string().max(1024),
-        z.number().int().min(0).max(packageTypesBytes),
+        z.number().int().min(0).max(checkTypesBytes),
       ])
     )
     .max(65_536),
@@ -784,7 +833,7 @@ export type PackageTypesList = z.infer<typeof packageTypesSchema>;
  * and a check of them is keyed by.
  */
 export const packageTypesHeadSchema = z.strictObject({
-  size: z.number().int().min(0).max(packageTypesBytes),
+  size: z.number().int().min(0).max(checkTypesBytes),
   sha256: sha256Schema,
   list: packageTypesSchema,
 });

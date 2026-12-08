@@ -48,7 +48,7 @@ import {
   builtByBuilder,
   manifestOf,
   typesByBuilder,
-  typesHeadOf,
+  keptTypesHeadOf,
 } from "./builder.ts";
 import type {
   Answered,
@@ -225,7 +225,7 @@ const versionOf = async (
 
 /**
  * The builder's version as App code built against approved graph
- * `graphHash` is checked by (app-gate.ts `currentApproval`): `unread`
+ * `graphHash` is checked by (`currentApproval`): `unread`
  * where it can't be read now, so no verdict kept by a version is used.
  */
 export const builderVersionFor = async (
@@ -237,6 +237,25 @@ export const builderVersionFor = async (
   } catch {
     return "unread";
   }
+};
+
+/**
+ * The App's approved packages as they are now, as a verdict and an
+ * inspection are keyed by them (app-gate.ts `GateStore.verdict`,
+ * app-inspection.ts `inspectionKey`): the graph of its latest approval,
+ * which an approval changes and a revocation of it changes back, with the
+ * version of the package builder that builds it (`builderVersionFor`), so
+ * a builder's release checks the draft again, never answering what the
+ * one before refused or passed; null for none.
+ */
+export const currentApproval = async (
+  env: PackageBuildEnv,
+  app: string
+): Promise<string | null> => {
+  const graph = await latestApproval(env, { type: "app", id: app });
+  return graph === undefined
+    ? null
+    : `${graph}@${await builderVersionFor(env, graph)}`;
 };
 
 /**
@@ -693,7 +712,7 @@ const keptTypesHead = async (
   if (line === undefined) {
     return undefined;
   }
-  const head = typesHeadOf(line);
+  const head = keptTypesHeadOf(line);
   if (head !== undefined) {
     return head;
   }

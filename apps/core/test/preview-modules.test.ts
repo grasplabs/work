@@ -22,6 +22,7 @@ import {
   modulePath,
   noKit,
   openedStaged,
+  routedTo,
   sessionOf,
 } from "./page-frames.ts";
 import type { Framed, LoadedFrame, ModuleParts } from "./page-frames.ts";
@@ -578,6 +579,44 @@ describe(
       }).toStrictEqual({
         served: { status: 200, cache: "private, max-age=31536000, immutable" },
         missing: { status: 404, cache: "no-store" },
+      });
+    });
+
+    it("answers only a read of a module, its whole or its headers: any other method is refused", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const address = `${new URL(frame.page.entry).origin}${modulePath(
+        modulePartsOf(pageModuleOf(frame))
+      )}`;
+      const statusOf = async (method: string): Promise<number> => {
+        const response = await routedTo(
+          address,
+          {
+            cookie: frame.cookie,
+            "sec-fetch-site": "same-origin",
+            "sec-fetch-dest": "script",
+          },
+          {
+            method,
+            ...(method === "POST" || method === "PUT" ? { body: "x" } : {}),
+          }
+        );
+        await response.body?.cancel();
+        return response.status;
+      };
+      const statuses: Record<string, number> = {};
+      for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one ask after another
+        statuses[method] = await statusOf(method);
+      }
+
+      expect(statuses).toStrictEqual({
+        GET: 200,
+        HEAD: 200,
+        POST: 405,
+        PUT: 405,
+        DELETE: 405,
       });
     });
 

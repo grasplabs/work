@@ -19,6 +19,7 @@ import {
   kitModuleName,
   needsNode,
   npmTarballPath,
+  packageBuildFiles,
   packageBuilderContract,
   packageFileOf,
   packageManifestSchema,
@@ -404,6 +405,30 @@ const refusalApp = (
   imports: { subject: ["value"] },
   code: "",
   ...extra,
+});
+
+/** What package `subject`, importing its `value` from `source`, is refused for. */
+const importRefused = async (source: string) => {
+  const answer = await built(
+    refusalApp({
+      "index.js": `export { value } from ${JSON.stringify(source)};`,
+    })
+  );
+  return answer.refused.subject;
+};
+
+/** A package's files whose `value` loads `count` modules as it runs, each a file of its own. */
+const loading = (count: number): Record<string, string> => ({
+  "index.js": `export const value = () => Promise.all([${Array.from(
+    { length: count },
+    (_, at) => `import("./m${at}.js")`
+  ).join(",")}]);`,
+  ...Object.fromEntries(
+    Array.from({ length: count }, (_, at) => [
+      `m${at}.js`,
+      `export const n = ${at};`,
+    ])
+  ),
 });
 
 /** The lock of package `subject`, served as `tarball`. */
@@ -1100,6 +1125,50 @@ describe("the package builder", () => {
       expect(answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports ../../../app/node_modules/elsewhere/index.js, which is outside its package and the packages it depends on.",
       ]);
+    });
+
+    it("refuses an absolute import, and a relative one that leaves its package, in the same words whether what it names exists or not: never saying what the machine holds", async () => {
+      const there = path.join(work, "outside.js");
+      writeFileSync(there, "export const value = 1;");
+      const sources = [
+        there,
+        path.join(work, "nowhere.js"),
+        "../../../../outside.js",
+        "../../../../nowhere.js",
+      ];
+
+      const refused: unknown[] = [];
+      for (const source of sources) {
+        // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+        refused.push(await importRefused(source));
+      }
+
+      expect(refused).toStrictEqual(
+        sources.map((source) => [
+          `subject@1.0.0 imports ${source}, which is outside its package and the packages it depends on.`,
+        ])
+      );
+    });
+
+    it("tells a CommonJS module of a package without a package.json by its own syntax, never by a package.json above the packages' folder", async () => {
+      const workDir = mkdtempSync(path.join(work, "builds-"));
+      writeFileSync(
+        path.join(workDir, "package.json"),
+        JSON.stringify({ type: "module" })
+      );
+      const response = await ask(builder({}, workDir), "/build", {
+        lock: subjectLock(
+          await tarballOf([fileEntry("index.js", "exports.value = 1;")])
+        ),
+        target: "browser",
+        imports: { subject: ["value"] },
+      });
+      const { manifest: answered } = await readBuild(response);
+
+      expect({
+        refused: answered.refused,
+        commonJs: answered.entries.subject?.commonJs,
+      }).toStrictEqual({ refused: {}, commonJs: true });
     });
 
     it("refuses a bare import that climbs out of the package it names to reach one the importer doesn't depend on", async () => {
@@ -1851,6 +1920,45 @@ describe("the package builder", () => {
       });
     });
 
+    it("refuses each entry of a build of more files than one build may make, for good, as it does one too large: one past it alone named, the others too large together; a build of as many builds", async () => {
+      const small = {
+        name: "small",
+        version: "1.0.0",
+        files: loading(2),
+      };
+      // Its entry's file and as many more as fill one build.
+      const atMost = refusalApp(loading(packageBuildFiles - 1));
+      const pastAlone = refusalApp(loading(packageBuildFiles), {
+        packages: [small],
+        direct: { subject: "1.0.0", small: "1.0.0" },
+        imports: { subject: ["value"], small: ["value"] },
+      });
+
+      const fits = await askedOf(atMost, {});
+      const past = await askedOf(pastAlone, {});
+
+      const fitting = packageManifestSchema.safeParse(fits.body).data;
+
+      expect({
+        fits: [fits.status, fitting?.files.length, fitting?.refused],
+        past,
+      }).toStrictEqual({
+        fits: [200, packageBuildFiles, {}],
+        past: {
+          status: 200,
+          body: {
+            files: [],
+            entries: {},
+            refused: {
+              subject: [tooLargeSentence("subject")],
+              small: [tooLargeTogetherSentence("page")],
+            },
+          },
+          found: ["warn", "too large", "page"],
+        },
+      });
+    });
+
     it("answers a disk it can't write unavailable, never a refusal", async () => {
       const file = path.join(work, "not-a-folder");
       writeFileSync(file, "");
@@ -2155,7 +2263,7 @@ describe("the package builder", () => {
       ]).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
     });
 
-    it("types every package however large their types together, none left out, writing their object one part at a time as its head says", async () => {
+    it("types every entry loosely, saying so and writing none of their files, where a lock's declaration files together are past what one check holds", async () => {
       const fixture: FixtureApp = {
         name: "huge-types",
         packages: [
@@ -2164,7 +2272,7 @@ describe("the package builder", () => {
             version: "1.0.0",
             files: {
               "index.js": "export const value = 1;",
-              // More than a check used to be handed (7 MiB), compressing to little.
+              // Past what one check holds (8 MiB), compressing to little.
               "index.d.ts": `export declare const value: number;\n${" ".repeat(9 * 1024 * 1024)}`,
             },
           },
@@ -2176,9 +2284,14 @@ describe("the package builder", () => {
               "index.d.ts": "export declare const value: number;",
             },
           },
+          {
+            name: "untyped",
+            version: "1.0.0",
+            files: { "index.js": "export const value = 1;" },
+          },
         ],
-        direct: { huge: "1.0.0", small: "1.0.0" },
-        imports: { huge: ["value"], small: ["value"] },
+        direct: { huge: "1.0.0", small: "1.0.0", untyped: "1.0.0" },
+        imports: { huge: ["value"], small: ["value"], untyped: ["value"] },
         code: "",
       };
       const dir = mkdtempSync(path.join(work, "store-"));
@@ -2192,23 +2305,61 @@ describe("the package builder", () => {
         { direct: {}, packages: {} },
         file
       );
-      const object = readFileSync(file);
 
       expect({
         loose: head.list.loose,
+        tooLarge: head.list.tooLarge,
         files: head.list.files,
         size: head.size,
-        sha256: head.sha256,
+        written: readFileSync(file).byteLength,
       }).toStrictEqual({
-        loose: [],
-        files: [
-          ["huge@1.0.0/package.json", expect.any(Number)],
-          ["huge@1.0.0/index.d.ts", 36 + 9 * 1024 * 1024],
-          ["small@1.0.0/package.json", expect.any(Number)],
-          ["small@1.0.0/index.d.ts", 35],
+        loose: ["untyped"],
+        tooLarge: ["huge", "small"],
+        files: [],
+        size: 0,
+        written: 0,
+      });
+    });
+
+    it("answers the types of a package of more declaration files than one head lists with a head, typing it loosely, saying so, none of them written", async () => {
+      // As an icon set's: thousands of small declaration files.
+      const icons = Object.fromEntries(
+        Array.from({ length: 21_500 }, (_, at) => [
+          `icons/outlined/IconNumber${String(at).padStart(5, "0")}Outlined.d.ts`,
+          "export {};",
+        ])
+      );
+      const fixture: FixtureApp = {
+        name: "many-types",
+        packages: [
+          {
+            name: "icons",
+            version: "1.0.0",
+            files: { "index.js": "export const value = 1;", ...icons },
+          },
         ],
-        size: object.byteLength,
-        sha256: createHash("sha256").update(object).digest("hex"),
+        direct: { icons: "1.0.0" },
+        imports: { icons: ["value"] },
+        code: "",
+      };
+      const response = await ask(builder(), "/types", {
+        lock: await lockOf(fixture),
+        types: { direct: {}, packages: {} },
+      });
+      const { status } = response;
+      const { head, rest } = await framed(response);
+      const parsed = packageTypesHeadSchema.safeParse(head);
+
+      expect({
+        status,
+        tooLarge: parsed.data?.list.tooLarge,
+        files: parsed.data?.list.files,
+        written: rest.byteLength,
+      }).toStrictEqual({
+        status: 200,
+        tooLarge: ["icons"],
+        files: [],
+        written: 0,
       });
     });
 

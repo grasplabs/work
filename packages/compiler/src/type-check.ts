@@ -606,6 +606,13 @@ const lineAndColumn = (
 /** Where a check declares the entries it types loosely: the host's, never the App's. */
 const looseDeclarations = `${hostGeneratedFolder}packages.d.ts`;
 
+/**
+ * The most copies of packages a check places (`placedPackages`): a lock
+ * holds at most 1,000 versions with its types-only part, which npm
+ * installs as at most a few copies each.
+ */
+const placementsMax = 10_000;
+
 /** A package's key and a file of it, from `<name@version>/<path>`. */
 const packageFile = /^(?<key>(?:@[^/@]+\/)?[^/@]+@[^/]+)\/(?<path>[\s\S]+)$/u;
 
@@ -646,7 +653,14 @@ const placedPackages = ({
   // What each `node_modules` holds, by name: the package key there.
   const folders = new Map<string, Map<string, string>>();
   const queue: [folder: string, key: string][] = [];
+  let placements = 0;
   const place = (at: string, name: string, key: string): void => {
+    // Copies past what any lock npm installs needs are left out: their
+    // types unread, never a check held by how its packages link.
+    placements += 1;
+    if (placements > placementsMax) {
+      return;
+    }
     const held = folders.get(at) ?? new Map<string, string>();
     folders.set(at, held);
     held.set(name, key);

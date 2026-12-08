@@ -1,7 +1,6 @@
 import { toHex } from "@grasp-os/shared/encoding";
 import {
   checkTypesBytes,
-  packageTypesBytes,
   packageTypesSchema,
   sha256Schema,
 } from "@grasp-os/shared/packages";
@@ -50,8 +49,7 @@ const requestSchema = z.strictObject({
   connector: z.literal(true).optional(),
   packages: packageTypesSchema
     .extend({
-      tooLarge: packageTypesSchema.shape.loose.optional(),
-      size: z.number().int().min(0).max(packageTypesBytes),
+      size: z.number().int().min(0).max(checkTypesBytes),
       sha256: sha256Schema,
     })
     .optional(),
@@ -116,25 +114,11 @@ export default class TypeChecker extends WorkerEntrypoint {
     const cold = checks === 0;
     checks += 1;
     const parsed = requestSchema.parse(request);
+    // Never more of them than this isolate holds beside the check
+    // (`checkTypesBytes`, the schema's): the package builder writes none
+    // past it, typing them loosely (`tooLarge`), and core keeps no head
+    // that names more (its packages/builder.ts `typesHeadOf`).
     const { packages } = parsed;
-    if (packages !== undefined && packages.size > checkTypesBytes) {
-      // Past what this isolate holds beside the check: said before any
-      // of them is read, as a check past its memory ceiling says it, and
-      // core checks with them typed loosely (its pages.ts `loosely`).
-      return {
-        diagnostics: [
-          {
-            rule: "limits",
-            severity: "error",
-            message:
-              "The App's packages' types are too large to check together.",
-          },
-        ],
-        files: 0,
-        memoryBytes: 0,
-        cold,
-      };
-    }
     const packagesBlob =
       packages === undefined
         ? undefined

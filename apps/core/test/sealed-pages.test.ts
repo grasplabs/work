@@ -519,6 +519,86 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
   });
 
+  it("stages a published page that loads many files of an approved package with one read of where its artifacts are kept, however many files", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
+    const parts = packageNamed("parts");
+    const count = 12;
+    const numbers = Array.from({ length: count }, (_, index) => index);
+    await publish({
+      name: parts,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+      },
+      files: {
+        "index.js": `export const parts = [${numbers
+          .map(
+            (index) => `async () => (await import("./part-${index}.js")).part`
+          )
+          .join(", ")}];`,
+        ...Object.fromEntries(
+          numbers.map((index) => [
+            `part-${index}.js`,
+            `export const part = "part ${index}";`,
+          ])
+        ),
+      },
+    });
+    const by = await memberOf(env, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Load the parts.",
+      dependencies: [{ name: parts, range: "^1.0.0" }],
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await release(
+      builder,
+      app,
+      withFiles(files, {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { parts } from ${JSON.stringify(parts)};
+
+const Desk = () => <button onClick={() => void parts[0]?.()}>Parts</button>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      })
+    );
+    const { artifact } = await sealedPagesOf(app);
+    // Its frame gone: the next open stages it again, cold.
+    await env.FILES.delete(await manifestKey({ app, artifact }));
+    // Every read of where artifacts are kept, as the open stages it.
+    const reads: string[] = [];
+    const { prepare } = { prepare: env.DB.prepare.bind(env.DB) };
+    Reflect.set(env.DB, "prepare", (query: string) => {
+      if (/from "sdk_artifacts"/u.test(query)) {
+        reads.push(query);
+      }
+      return prepare(query);
+    });
+    let frame: LoadedFrame | null = null;
+    try {
+      frame = await loadFrame(await builder.api.pages.open(app));
+    } finally {
+      Reflect.set(env.DB, "prepare", prepare);
+    }
+
+    expect({
+      loaded: frame?.status,
+      files: Object.keys(frame?.packages ?? {}).length,
+      reads: reads.length,
+    }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1 });
+  });
+
   it("opens a published App whose packages' files were swept from where core keeps the builder's, and runs its server function: a release rests on its own copies", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Charts" });

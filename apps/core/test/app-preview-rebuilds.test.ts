@@ -12,6 +12,8 @@ import {
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { heldRefusalMs } from "../src/packages/build.ts";
+import { packageFilesPrefix } from "../src/packages/files.ts";
+import { frameKey } from "../src/page-frame.ts";
 import {
   answer,
   approvedFor,
@@ -43,7 +45,12 @@ import {
   withBuilderHeld,
 } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
-import { loadFrame, modulePartsOf } from "./page-frames.ts";
+import {
+  fromFrame,
+  loadFrame,
+  moduleKeyOf,
+  modulePartsOf,
+} from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -205,6 +212,10 @@ const holdPass = ({ at = "read" }: { at?: "read" | "start" } = {}) => {
     },
   };
 };
+
+/** `address` as a frame's second visit loads it: under `1/`. */
+const visited = (address: string): string =>
+  address.replace(/\/(?<hash>[0-9a-f]{64}\.js)$/u, "/1/$<hash>");
 
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("pushes an open frame, and hands a new open, nothing of a build that bundles a package revoked by a rescan whose build of the preview was lost: the draft is built again", async () => {
@@ -1239,6 +1250,87 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           "failed" in preview ? preview.failed : preview.refresh.revision,
         ]),
     }).toStrictEqual({ pushed: newer, since: [[newer, newer]] });
+  });
+
+  it("builds and stages the draft again in the same pass where a file of its packages was gone as it was staged: the pass passes, never a problem of the App's own being fixed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const before = await loadFrame(opened);
+    // Its frame gone with what it staged of its packages, so the next
+    // pass stages them again: the first file of its packages it reads is
+    // gone, as a sweep between a build and its staging would leave it.
+    await env.FILES.delete([
+      frameKey(opened.artifact),
+      ...Object.keys(before?.packages ?? {}).map((at) => moduleKeyOf(at)),
+    ]);
+    const gone: string[] = [];
+    // A pass no check asks for: what an approval's change starts.
+    const prepared = await withR2(
+      {
+        get: async (key, done) => {
+          if (
+            key.startsWith(packageFilesPrefix) &&
+            key.endsWith(".js") &&
+            gone.length === 0
+          ) {
+            gone.push(key);
+            await env.FILES.delete(key);
+            return null;
+          }
+          return await done();
+        },
+      },
+      async () => await previewOf(app).prepare({ packages: true })
+    );
+    const after = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      gone: gone.length,
+      outcome: prepared?.answer?.outcome,
+      packages: Object.values(after?.packages ?? {}).map((code) =>
+        code.includes("aria-label")
+      ),
+    }).toStrictEqual({ gone: 1, outcome: "passed", packages: [true] });
+  });
+
+  it("serves a preview's package file only at the address its frame's import map names the integrity of: a later visit's address or a query, where the browser would check nothing, is refused, the draft's own module still served at a visit's", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const frame = await loadFrame(await builder.api.apps.preview.open(app));
+    const [file = ""] = Object.keys(frame?.packages ?? {});
+    const own = frame?.page.entry ?? "";
+    /** What core answers the frame asking for `address`. */
+    const status = async (address: string): Promise<number> => {
+      const response = await fromFrame(address, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect({
+      named: Object.hasOwn(frame?.integrity ?? {}, file),
+      file: await status(file),
+      visited: await status(visited(file)),
+      queried: await status(`${file}?again`),
+      emptyQuery: await status(`${file}?`),
+      ownVisited: await status(visited(own)),
+    }).toStrictEqual({
+      named: true,
+      file: 200,
+      visited: 404,
+      queried: 404,
+      emptyQuery: 404,
+      ownVisited: 200,
+    });
   });
 
   it("opens a draft whose page takes a package bundle of 40 MiB: each of its files served from the App's address as the builder made it, its route importing the entry there, the App's object the same one throughout", async () => {

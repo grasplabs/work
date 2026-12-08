@@ -36,7 +36,9 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 //   release's kit (the frame's import map names every file of the kit it
 //   opened on, and is fixed), one loading a file of the App's packages
 //   the map names no integrity for, or another (newly approved packages:
-//   the browser would load it unchecked), or past the versions and bytes one frame
+//   the browser would load it unchecked), a new visit of a build that
+//   loads any (its package files' addresses under the visit's, which the
+//   map doesn't name either), or past the versions and bytes one frame
 //   takes (`previewResetRevisions`, `previewResetBytes`, spec 18.1),
 //   starts the frame afresh instead; so does a new visit whose modules
 //   don't evaluate (`#hand`).
@@ -476,8 +478,8 @@ export class PreviewUpdates {
   /**
    * Why the frame can't take `version` as it is, if it can't
    * (`PreviewReset`): a kit file its import map doesn't name, a file of
-   * the App's packages it names no integrity for, or another, or past
-   * what one frame takes.
+   * the App's packages it names no integrity for, or another, or one at a
+   * new visit's address, or past what one frame takes.
    */
   #cannotTake(version: PreviewRefresh): PreviewReset | undefined {
     if (!version.kit.every((module) => this.#kit.has(module))) {
@@ -486,7 +488,14 @@ export class PreviewUpdates {
     if (!this.#namesPackages(version)) {
       return "packages";
     }
-    const { seen } = this.#visitFor(version);
+    const into = this.#visitFor(version);
+    // A new visit loads the build's modules at addresses of its own, and
+    // the files of the App's packages they import relative to them too:
+    // addresses the import map names no integrity for, which core refuses.
+    if (into !== this.#evaluated && Object.keys(version.packages).length > 0) {
+      return "packages";
+    }
+    const { seen } = into;
     const evaluates = Object.keys(version.modules).some(
       (address) => !seen.has(address)
     );

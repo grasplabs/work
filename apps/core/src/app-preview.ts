@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
-import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
+import { gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
 import { generatedSamples } from "./app-picture-samples.ts";
 import type { SamplesAsked } from "./app-picture-samples.ts";
@@ -69,6 +69,7 @@ import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import {
   askedAgain,
   bundleHeld,
+  currentApproval,
   forgetManifests,
   newPackageWork,
   packageTypesKept,

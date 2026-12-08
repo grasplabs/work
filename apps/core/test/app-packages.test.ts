@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { compilerVersion, kitModuleName } from "@grasp-os/compiler";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { checkTypesBytes, packageErrors } from "@grasp-os/shared/packages";
@@ -7,6 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
+import { filesManifest } from "../src/app-inspection.ts";
 import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
@@ -394,6 +397,97 @@ const shown = double("2");`),
     });
   });
 
+  it("keep no types head the builder answers beyond what was asked: a file out of its package or of another, an entry or a package the lock doesn't approve or the kit types, links the lock doesn't give, or more than one check holds", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = `${name}@1.0.0`;
+    const declaration = "export declare const double: (n: number) => number;\n";
+    /** A head of `files` (by name and text) over `list`, and its object after it, as the builder answers. */
+    const answer = (
+      list: Record<string, unknown>,
+      files: [string, string][] = [[`${key}/index.d.ts`, declaration]]
+    ): string => {
+      const object = files.map(([, text]) => text).join("");
+      return `${JSON.stringify({
+        size: new TextEncoder().encode(object).byteLength,
+        sha256: createHash("sha256").update(object).digest("hex"),
+        list: {
+          entries: [name],
+          direct: { [name]: "1.0.0" },
+          edges: { [key]: {} },
+          loose: [],
+          files: files.map(([file, text]) => [
+            file,
+            new TextEncoder().encode(text).byteLength,
+          ]),
+          ...list,
+        },
+      })}\n${object}`;
+    };
+    /** Whether the head `body` is kept, made under builder version `version`. */
+    const keptOf = async (version: string, body: string): Promise<boolean> => {
+      await setBuilder({ version, typesAnswer: { status: 200, body } });
+      await Promise.allSettled([
+        preparePackageTypes(
+          env,
+          newPackageWork(),
+          fixture.app,
+          request.graphHash
+        ),
+      ]);
+      const kept = await packageTypesKept(env, request.graphHash);
+      await setBuilder({ typesAnswer: null });
+      return kept;
+    };
+
+    expect({
+      asked: await keptOf("asked", answer({})),
+      outOfIt: await keptOf(
+        "out-of-it",
+        answer({}, [[`${key}/../../index.d.ts`, declaration]])
+      ),
+      notADeclaration: await keptOf(
+        "not-a-declaration",
+        answer({}, [[`${key}/index.js`, "export const double = 1;"]])
+      ),
+      another: await keptOf(
+        "another",
+        answer({}, [["elsewhere@1.0.0/index.d.ts", declaration]])
+      ),
+      looseUnapproved: await keptOf(
+        "loose-unapproved",
+        answer({ entries: [name, "elsewhere"], loose: ["elsewhere"] })
+      ),
+      kitTyped: await keptOf(
+        "kit-typed",
+        answer({ direct: { [name]: "1.0.0", react: "19.0.0" } })
+      ),
+      otherLinks: await keptOf(
+        "other-links",
+        answer({ edges: { [key]: { [name]: "1.0.0" } } })
+      ),
+      pastOneCheck: await keptOf(
+        "past-one-check",
+        answer({}, [
+          [`${key}/index.d.ts`, `${declaration}${" ".repeat(checkTypesBytes)}`],
+        ])
+      ),
+    }).toStrictEqual({
+      asked: true,
+      outOfIt: false,
+      notADeclaration: false,
+      another: false,
+      looseUnapproved: false,
+      kitTyped: false,
+      otherLinks: false,
+      pastOneCheck: false,
+    });
+  });
+
   it("hold a refusal of the App's package types in its object, as a build's: asked again, the builder is asked nothing, until the builder changes, then once", async () => {
     const name = await typed();
     const fixture = await appWith(
@@ -738,6 +832,117 @@ const shown = double(2);`),
       published: await published,
       version: await latestVersion(env, fixture.app),
     }).toStrictEqual({ published: "published", version: (before ?? 0) + 1 });
+  });
+
+  it("publish a draft whose page loads a package of more files than a release held before its packages' files were its own: what previews and passes the check publishes", async () => {
+    // As many files past the old most as an App's own code makes.
+    const loaded = 1100;
+    const name = named("loading");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        main: "index.js",
+        types: "index.d.ts",
+        license: "MIT",
+      },
+      files: {
+        "index.js": `export const double = (n) => n * 2;
+export const all = () => Promise.all([${Array.from({ length: loaded }, (_, at) => `import("./m${at}.js")`).join(",")}]);`,
+        "index.d.ts": `export declare const double: (n: number) => number;
+export declare const all: () => Promise<unknown[]>;
+`,
+        ...Object.fromEntries(
+          Array.from({ length: loaded }, (_, at) => [
+            `m${at}.js`,
+            `export const n = ${at};`,
+          ])
+        ),
+      },
+    });
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await withTypes(fixture, [name]);
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      revision,
+      {
+        changes: {
+          "src/routes/index.tsx":
+            showing(`import { all, double } from ${JSON.stringify(name)};
+
+void all;
+const shown = double(2);`),
+        },
+      },
+      await agentWriting(fixture.owner, chatId)
+    );
+    const before = await latestVersion(env, fixture.app);
+    let published: string;
+    try {
+      await publishDraft(
+        env,
+        appKind,
+        fixture.owner,
+        fixture.app,
+        written.revision
+      );
+      published = "published";
+    } catch (error) {
+      published = error instanceof Error ? error.message : "failed";
+    }
+
+    expect({
+      written: written.gate.outcome,
+      published,
+      version: await latestVersion(env, fixture.app),
+    }).toStrictEqual({
+      written: "passed",
+      published: "published",
+      version: (before ?? 0) + 1,
+    });
+  });
+
+  it("build a page that takes a package whole whose module exports more names than ten thousand, as an icon set's does", async () => {
+    // An icon set's whole import names 10,750.
+    const names = Array.from({ length: 10_750 }, (_, at) => `icon${at}`);
+    const name = named("icons");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        main: "index.js",
+        types: "index.d.ts",
+        license: "MIT",
+      },
+      files: {
+        "index.js": names.map((each) => `export const ${each} = 1;`).join("\n"),
+        "index.d.ts": names
+          .map((each) => `export declare const ${each}: number;`)
+          .join("\n"),
+      },
+    });
+    const files = withPage(
+      showing(`import * as icons from ${JSON.stringify(name)};
+
+const shown = Object.keys(icons).length;`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await withTypes(fixture, [name]);
+
+    await expect(
+      outcome(buildPages(env, files.files, fixture.app))
+    ).resolves.toBe("ok");
   });
 
   it("make the App's package types again where their head is kept but their object is gone: the next check after it has them", async () => {
@@ -1544,6 +1749,30 @@ export const Route = createFileRoute("/")({
       pages: saidOf(pages).includes("env.buildResolveDependencies"),
       server: saidOf(code).includes("env.buildResolveDependencies"),
     }).toStrictEqual({ pages: true, server: true });
+  });
+
+  it("register an App's server code by its own approved packages: the same code inspected for one App is refused for another without them, and for the first once they are revoked", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const files = appFiles(page, server);
+    const first = await appWith(files, "Charts");
+    const request = await approved(first, [page, server]);
+    const registered = await filesManifest(env, files.files, first.app);
+    const other = await appWith(files, "Charts too");
+    const theirs = await outcome(filesManifest(env, files.files, other.app));
+    // A rescan finds the server's package malware: its approval revoked.
+    await reportToOsv(server, "1.0.0", "MAL-2026-50102");
+    await rescannedUntil(request.id, rescanDue());
+    const revoked = await outcome(filesManifest(env, files.files, first.app));
+
+    expect({
+      registered: registered.name,
+      theirs,
+      revoked,
+    }).toStrictEqual({
+      registered: "Charts",
+      theirs: "version.build_failed",
+      revoked: "version.build_failed",
+    });
   });
 
   it("never give a page a React of a package's own", async () => {

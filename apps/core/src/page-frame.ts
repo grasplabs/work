@@ -521,13 +521,15 @@ const moduleKey = (scope: string, hash: string): string =>
 /**
  * `/_app/<scope>/<hash>.js`: one module, as a frame imports it on its App's
  * address. A preview's frame may put a number of its own before the hash
- * (`/<visit>/<hash>.js`): the same module, at an address the frame hasn't
- * evaluated yet, so it evaluates it afresh (@grasp-os/runtime's
- * preview-updates.ts); the modules it imports, relative to it, are then
- * evaluated afresh too.
+ * of one of its draft's own modules (`/<visit>/<hash>.js`): the same
+ * module, at an address the frame hasn't evaluated yet, so it evaluates it
+ * afresh (@grasp-os/runtime's preview-updates.ts); the modules it imports,
+ * relative to it, are then evaluated afresh too. Never a package's file:
+ * the frame's import map names its integrity at its address alone, so
+ * the browser checks it only there (`pageModuleResponse`).
  */
 const modulePath = new RegExp(
-  `^${pageModulePath}/(?<scope>[0-9a-f]{64})/(?:\\d{1,9}/)?(?<hash>[0-9a-f]{64})\\.js$`,
+  `^${pageModulePath}/(?<scope>[0-9a-f]{64})/(?:(?<visit>\\d{1,9})/)?(?<hash>[0-9a-f]{64})\\.js$`,
   "u"
 );
 
@@ -1481,11 +1483,18 @@ export const pageModuleResponse = async (
 ): Promise<Response | null> => {
   const { app } = owner;
   const address = addressMark(owner.draft);
-  const { scope, hash } = modulePath.exec(url.pathname)?.groups ?? {};
+  const { scope, visit, hash } = modulePath.exec(url.pathname)?.groups ?? {};
   if (scope === undefined || hash === undefined) {
     // Under the modules' path but no module's address: nothing, rather
     // than anything else core answers.
     return url.pathname.startsWith(`${pageModulePath}/`) ? refused(404) : null;
+  }
+  // Every address a module is served at is one the frame's import map
+  // names, or one of the draft's own modules, whose bytes are checked
+  // here: with a query, even an empty one, it is another to the browser,
+  // which then checks nothing; a visit is a preview's alone.
+  if (url.href.includes("?") || (visit !== undefined && !owner.draft)) {
+    return refused(404);
   }
   const key = moduleKey(scope, hash);
   const module = await env.FILES.get(key);
@@ -1513,6 +1522,12 @@ export const pageModuleResponse = async (
     return refused(404);
   }
   const { sha256 } = module.customMetadata;
+  if (sha256 !== undefined && visit !== undefined) {
+    // A package's file at a visit's address, which no import map names:
+    // the browser would check nothing.
+    await module.body.cancel();
+    return refused(404);
+  }
   if (sha256 !== undefined) {
     // A package file (`stagePackageFiles`): served as it streams, never
     // read here. Core's MAC names its bytes by their SHA-256, and storage

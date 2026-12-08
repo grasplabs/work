@@ -765,6 +765,27 @@ const sweptAt = (prefix: string, kept: R2Object, now: Date): boolean =>
     : now.getTime() - kept.uploaded.getTime() > buildKeepMs && !isHeld(kept);
 
 /**
+ * The keys of `listed`, package files the sweep found old, that weren't
+ * put again since it listed them: the builder answers a file each time it
+ * makes it, its age reset, and a manifest made since names it, so one put
+ * again stays. Looked at just before they go.
+ */
+const notPutSince = async (
+  env: Pick<Env, "FILES">,
+  listed: readonly R2Object[]
+): Promise<string[]> => {
+  const keys: string[] = [];
+  for (const { key, uploaded } of listed) {
+    // oxlint-disable-next-line no-await-in-loop -- one look at a time, as few as it found old
+    const now = await env.FILES.head(key);
+    if (now !== null && now.uploaded.getTime() <= uploaded.getTime()) {
+      keys.push(key);
+    }
+  }
+  return keys;
+};
+
+/**
  * Deletes cache entries written more than `buildKeepMs` before `now`,
  * but those a build of an App's preview holds (`heldMark`), and package
  * files put more than `packageFilesKeepMs` before it, from the clock: in
@@ -790,9 +811,11 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<Swept> => {
     include: ["customMetadata"],
     ...(cursor === undefined ? {} : { cursor }),
   });
-  const old = listed.objects
-    .filter((kept) => sweptAt(prefix, kept, now))
-    .map(({ key }) => key);
+  const listedOld = listed.objects.filter((kept) => sweptAt(prefix, kept, now));
+  const old =
+    prefix === packageFilesPrefix
+      ? await notPutSince(env, listedOld)
+      : listedOld.map(({ key }) => key);
   if (old.length > 0) {
     await env.FILES.delete(old);
   }

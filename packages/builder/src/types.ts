@@ -10,14 +10,21 @@
  *
  * An entry is typed loosely (`loose`) where its package has no types
  * among the App's approved packages: never a refusal. A types-only
- * version that can't be fetched has no types here.
+ * version that can't be fetched has no types here. Where their files
+ * together are past what one check holds (`checkTypesBytes`), or their
+ * list past what their head names (`checkTypesListBytes`), none is
+ * written, and every entry with types is typed loosely instead, said as
+ * too large (`tooLarge`): the same as a check past its memory with them
+ * (core's pages.ts `loosely`).
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { open, readdir, readFile } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
+  checkTypesBytes,
+  checkTypesListBytes,
   definitelyTyped,
   entryPackage,
   kitTyped,
@@ -98,6 +105,47 @@ const manifestOf = async (file: string): Promise<string> => {
 };
 
 /**
+ * Whether the files of `keys` (each package's declarations, and its
+ * package.json as `manifestOf` writes it) would be past what one check
+ * holds, their bytes (`checkTypesBytes`) or their list in the head
+ * (`checkTypesListBytes`): counted as they are listed, stopping at the
+ * first past either, nothing read but their sizes.
+ */
+const pastOneCheck = async (
+  keys: readonly string[],
+  declared: ReadonlyMap<string, { dir: string; files: string[] }>
+): Promise<boolean> => {
+  let bytes = 0;
+  let listBytes = 0;
+  const count = (named: string, size: number): boolean => {
+    bytes += size;
+    // `["<named>",<size>],` as the head's JSON lists it.
+    listBytes += JSON.stringify([named, size]).length + 1;
+    return bytes > checkTypesBytes || listBytes > checkTypesListBytes;
+  };
+  for (const key of keys) {
+    const each = declared.get(key);
+    if (each !== undefined) {
+      const manifest = encoder.encode(
+        // oxlint-disable-next-line no-await-in-loop -- one package after another
+        await manifestOf(path.join(each.dir, "package.json"))
+      );
+      if (count(`${key}/package.json`, manifest.byteLength)) {
+        return true;
+      }
+      for (const declaration of each.files) {
+        // oxlint-disable-next-line no-await-in-loop -- one file after another
+        const { size } = await stat(path.join(each.dir, declaration));
+        if (count(`${key}/${declaration}`, size)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+};
+
+/**
  * The types of `lock` and its types-only part `types`, their object
  * written to `file` one part at a time, never held whole: its head.
  */
@@ -142,6 +190,26 @@ export const packageTypes = async (
     (entry) => !kitTyped(entryPackage(entry))
   );
   const loose = entries.filter((entry) => !typed(entryPackage(entry)));
+  const keys = [...declared.keys()].toSorted(byCode);
+  // What they would come to, measured before a byte is written: past what
+  // one check holds, none is.
+  if (await pastOneCheck(keys, declared)) {
+    // Their object, of no files.
+    const none = await open(file, "w");
+    await none.close();
+    return {
+      size: 0,
+      sha256: createHash("sha256").digest("hex"),
+      list: {
+        entries,
+        direct: {},
+        edges: {},
+        loose,
+        tooLarge: entries.filter((entry) => !loose.includes(entry)),
+        files: [],
+      },
+    };
+  }
   const listed: [string, number][] = [];
   const hash = createHash("sha256");
   let size = 0;
@@ -153,7 +221,7 @@ export const packageTypes = async (
       await out.write(bytes);
       return bytes.byteLength;
     };
-    for (const key of [...declared.keys()].toSorted(byCode)) {
+    for (const key of keys) {
       const each = declared.get(key);
       if (each !== undefined) {
         listed.push([

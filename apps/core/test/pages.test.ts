@@ -5,10 +5,16 @@ import {
   kitModuleName,
   pageIcons,
 } from "@grasp-os/compiler";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  packageFileKey,
+  packageFilesKeepMs,
+  packageFilesPrefix,
+} from "../src/packages/files.ts";
 import {
   buildKeepMs,
   buildPages,
@@ -822,5 +828,50 @@ export declare const more: readonly string[];
     expect(second.ok && second.modules["app~src~routes~index.js"]).toContain(
       "second"
     );
+  });
+});
+
+describe("the sweep of the package builder's files", () => {
+  it("leaves a file the builder put again after the sweep listed it as old, and deletes one nobody put again", async () => {
+    const files = await Promise.all(
+      ["again", "left"].map(async (name) => {
+        const bytes = new TextEncoder().encode(`export const ${name} = 1;\n`);
+        const sha256 = await sha256HexOfBytes(bytes);
+        await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+        return { key: packageFileKey(sha256), bytes, sha256 };
+      })
+    );
+    const [again, left] = files;
+    if (again === undefined || left === undefined) {
+      throw new Error("No files.");
+    }
+    // Past how long a file is kept: both old.
+    const at = Date.now() + packageFilesKeepMs + 24 * 60 * 60 * 1000;
+    // The builder answers the first again between the sweep's listing
+    // of the files and its delete.
+    const { list } = { list: env.FILES.list.bind(env.FILES) };
+    const putAgain = { done: false };
+    Reflect.set(env.FILES, "list", async (options?: R2ListOptions) => {
+      const listed = await list(options);
+      if (options?.prefix === packageFilesPrefix && !putAgain.done) {
+        putAgain.done = true;
+        await env.FILES.put(again.key, again.bytes, { sha256: again.sha256 });
+      }
+      return listed;
+    });
+    try {
+      for (let run = 0; run < 24 && !putAgain.done; run += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one page after another, as the clock runs
+        await sweepBuilds(env, new Date(at));
+      }
+    } finally {
+      Reflect.set(env.FILES, "list", list);
+    }
+
+    expect({
+      putAgain: putAgain.done,
+      again: (await env.FILES.head(again.key)) !== null,
+      left: (await env.FILES.head(left.key)) !== null,
+    }).toStrictEqual({ putAgain: true, again: true, left: false });
   });
 });

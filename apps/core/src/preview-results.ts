@@ -36,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 7;
+export const previewResultFormat = 8;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -53,7 +53,12 @@ interface LetGo {
   readonly until: number;
 }
 
-/** The addresses `kept` stages in its scope: its App modules', and its packages' files' (none for a build kept in an earlier format). */
+/**
+ * The addresses `kept` staged in its scope, to let go of: its App
+ * modules', and its packages' files'. One kept in another format is only
+ * ever let go of, never handed out (`kept`), and staged none of the
+ * latter.
+ */
 const modulesOf = (
   kept: Pick<StoredResult, "refresh" | "packages">
 ): string[] => [...Object.keys(kept.refresh.modules), ...(kept.packages ?? [])];
@@ -87,9 +92,13 @@ export interface PreviewResult {
 /** A build kept, in whichever format. */
 type StoredResult = Omit<PreviewResult, "format" | "packages"> & {
   readonly format: number;
-  /** None in a build kept in an earlier format, which staged no package files. */
+  /** None in a build kept in an earlier format, which staged no package files: only ever let go of. */
   readonly packages?: readonly string[];
 };
+
+/** Whether `kept` is of this format: only then is it handed out. */
+const ofThisFormat = (kept: StoredResult): kept is PreviewResult =>
+  kept.format === previewResultFormat;
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
 interface Failed {
@@ -134,10 +143,7 @@ export class PreviewResults<Said> {
   /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
     const kept = this.#stored();
-    // One of this format names its packages' files, none or some.
-    return kept?.format === previewResultFormat
-      ? { ...kept, packages: kept.packages ?? [], format: previewResultFormat }
-      : undefined;
+    return kept !== undefined && ofThisFormat(kept) ? kept : undefined;
   }
 
   /**

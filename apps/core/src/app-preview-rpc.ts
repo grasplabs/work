@@ -24,6 +24,7 @@ import { z } from "zod";
 
 import { appDraftedAt } from "./app-drafted.ts";
 import { openFrame } from "./app-hosts.ts";
+import { withPackagesKept } from "./app-inspection.ts";
 import { pictureOf } from "./app-pictures.ts";
 import type { PreviewOpened } from "./app-preview.ts";
 import {
@@ -44,7 +45,11 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
-import { previewBuild, stagedPreview } from "./preview-build.ts";
+import {
+  previewBuild,
+  stagedPreview,
+  withPackageFilesAgain,
+} from "./preview-build.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -382,13 +387,18 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   ): Promise<PreviewBundle> {
     const draft = await this.#readOnlyDraft(id, asked);
     const files = await filesOf(this.#env, appKind, id, draft);
-    const built = await previewBuild(this.#env, id, {
-      files,
-      references: async () => await draftReferences(this.#env, id, draft),
-    });
-    const { artifact, staged } = await stagedPreview(this.#env, id, built, {
-      updates: false,
-    });
+    // A file of its packages gone again: unchecked for now, in plain words.
+    const { artifact, staged } = await withPackagesKept(
+      this.#env,
+      async () =>
+        await withPackageFilesAgain(this.#env, async () => {
+          const built = await previewBuild(this.#env, id, {
+            files,
+            references: async () => await draftReferences(this.#env, id, draft),
+          });
+          return await stagedPreview(this.#env, id, built, { updates: false });
+        })
+    );
     return {
       app: id,
       name,

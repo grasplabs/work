@@ -34,6 +34,10 @@ const isBare = (specifier: string): boolean =>
   !specifier.startsWith("/") &&
   !specifier.startsWith("#");
 
+/** Why `who` may not import `source`: it is outside what it may reach. */
+const outside = (who: string, source: string): string =>
+  `${who} imports ${source}, which is outside its package and the packages it depends on.`;
+
 /** Whether `manifest` (a package.json) lets its package do without `name`. */
 const isOptional = (manifest: unknown, name: string): boolean => {
   const named = (field: unknown): unknown =>
@@ -169,6 +173,30 @@ export const graspPlugin = (
       ? `${who} imports ${source}, which the kit's React doesn't have.`
       : undefined;
   };
+  /**
+   * Whether path `source`, imported by `importer` (of version `from`),
+   * leaves its package: an absolute path always, a relative one that
+   * climbs out of its package's folder. Told before anything resolves it,
+   * so no answer says whether a file outside the packages exists.
+   */
+  const leaves = (
+    source: string,
+    importer: string | undefined,
+    from: ReturnType<typeof versionOf>
+  ): boolean => {
+    if (path.isAbsolute(source) || source.startsWith("file:")) {
+      return true;
+    }
+    if (
+      !source.startsWith(".") ||
+      importer === undefined ||
+      from === undefined
+    ) {
+      return false;
+    }
+    const at = path.resolve(path.dirname(importer), source);
+    return at !== from.root && !at.startsWith(from.root + path.sep);
+  };
   /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React is left outside a build, and nothing resolves outside the lock's layout. */
   const refusedResolved = (
     source: string,
@@ -202,7 +230,7 @@ export const graspPlugin = (
       resolved.id.startsWith(root + path.sep)
     )
       ? undefined
-      : `${who} imports ${source}, which is outside its package and the packages it depends on.`;
+      : outside(who, source);
   };
   /** What `from` gets for a `source` nothing resolves: an optional dependency fails where it loads, anything else is refused. */
   const unresolved = (
@@ -247,6 +275,9 @@ export const graspPlugin = (
         const outright = refusedOutright(source, who);
         if (outright !== undefined) {
           return refuse(outright);
+        }
+        if (leaves(source, importer, from)) {
+          return refuse(outside(who, source));
         }
         const resolved = await this.resolve(source, importer, {
           kind: extra.kind,

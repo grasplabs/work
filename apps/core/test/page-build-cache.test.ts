@@ -479,10 +479,10 @@ describe("the inspection cache", { timeout: 120_000 }, () => {
       { customMetadata: kept?.customMetadata }
     );
 
-    const sidebar = await cachedFilesManifest(env, files.files);
+    const sidebar = await cachedFilesManifest(env, files.files, "app-test");
     const inspectedAgain = await filesManifest(env, files.files, "app-test");
     const restored = await vi.waitFor(async () => {
-      const shown = await cachedFilesManifest(env, files.files);
+      const shown = await cachedFilesManifest(env, files.files, "app-test");
       expect(shown).toBeDefined();
       return shown;
     }, landing);
@@ -503,7 +503,7 @@ describe("the inspection cache", { timeout: 120_000 }, () => {
     const files = ownNotes();
     const preview = await keptInspection(files.files, "preview");
     // A draft's inspection is no version's: the sidebar has none to show.
-    const sidebar = await cachedFilesManifest(env, files.files);
+    const sidebar = await cachedFilesManifest(env, files.files, "app-test");
     const production = await keptInspection(files.files, "production");
 
     expect({

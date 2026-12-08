@@ -283,20 +283,20 @@ export type ArtifactReader = (
   bytes: number
 ) => Promise<ArrayBuffer | Uint8Array | undefined>;
 
-/**
- * `manifest`'s artifacts, as stored: in R2, under each artifact's live
- * generation. One whose size isn't the manifest's is never read, so an
- * object grown in R2 costs no memory before it is refused.
- */
-const storedArtifacts = async (
+/** The live generation of each of `manifest`'s artifacts that has one, by its SHA-256: one read of D1 for all of them. */
+const artifactGenerations = async (
   env: Env,
   manifest: ReleaseManifest
-): Promise<ArtifactReader> => {
-  const generations = await generationsOf(
+): Promise<Map<string, string>> =>
+  await generationsOf(
     env,
     manifest.artifacts.map(({ sha256 }) => sha256)
   );
-  return async (sha256, bytes) => {
+
+/** The artifacts stored under `generations` (`storedArtifacts`). */
+const artifactsAt =
+  (env: Env, generations: ReadonlyMap<string, string>): ArtifactReader =>
+  async (sha256, bytes) => {
     const generation = generations.get(sha256);
     const object =
       generation === undefined
@@ -307,7 +307,17 @@ const storedArtifacts = async (
     }
     return object?.size === bytes ? await object.arrayBuffer() : undefined;
   };
-};
+
+/**
+ * `manifest`'s artifacts, as stored: in R2, under each artifact's live
+ * generation. One whose size isn't the manifest's is never read, so an
+ * object grown in R2 costs no memory before it is refused.
+ */
+const storedArtifacts = async (
+  env: Env,
+  manifest: ReleaseManifest
+): Promise<ArtifactReader> =>
+  artifactsAt(env, await artifactGenerations(env, manifest));
 
 /**
  * The SHA-256 of `manifest`'s artifacts as stored (`storedArtifacts`),
@@ -1041,7 +1051,12 @@ export const sealedPages = async (
   if (entry === undefined || artifact === undefined) {
     return undefined;
   }
-  const stored = lazyPromise(async () => await storedArtifacts(env, manifest));
+  // One read of the artifacts' generations, for the pages, each kit file
+  // and each package file a cold frame stages.
+  const generations = lazyPromise(
+    async () => await artifactGenerations(env, manifest)
+  );
+  const stored = lazyPromise(async () => artifactsAt(env, await generations()));
   const read = async (): Promise<SealedCode> => {
     const text = await artifactText(await stored(), entry);
     try {
@@ -1081,9 +1096,8 @@ export const sealedPages = async (
         each.sha256 === sha256 &&
         packagePattern.exec(each.path)?.groups?.kind === "page-packages"
     );
-    const generations =
-      named === undefined ? undefined : await generationsOf(env, [sha256]);
-    const generation = generations?.get(sha256);
+    const known = named === undefined ? undefined : await generations();
+    const generation = known?.get(sha256);
     if (named === undefined || generation === undefined) {
       log.error("release.artifact_corrupt", { path: named?.path, sha256 });
       throw versionErrors.create("version.artifact_corrupt", {
@@ -1243,7 +1257,7 @@ export const heldManifest = async (
   if (await isSealed(env, app, version)) {
     return await sealedAppManifest(env, app, version);
   }
-  return await cachedFilesManifest(env, files);
+  return await cachedFilesManifest(env, files, app);
 };
 
 /**

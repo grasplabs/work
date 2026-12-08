@@ -18,7 +18,7 @@ import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { cacheKeyOf, inOrder, readCache, throughCache } from "./build-cache.ts";
 import { callModule, callModules } from "./call-modules.ts";
 import { hostModules } from "./host-modules.ts";
-import { forgetManifests } from "./packages/build.ts";
+import { currentApproval, forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
 import { buildAppCode, checkAppCode } from "./pages.ts";
 import type { BuildOptions, BuildProfile } from "./pages.ts";
@@ -357,14 +357,24 @@ const symbolicCode = (
 /**
  * Where the manifest inspected from `code` with SDK `sdkVersion` for
  * `profile` is cached: by what decides it, as builds are, so the same
- * code, compiler and SDK register the same.
+ * code, compiler and SDK register the same. With App `app`'s approved
+ * packages as they are now (packages/build.ts `currentApproval`), which
+ * its code is built with: the same code with other packages, or none, or
+ * after a revocation, is inspected again, never answered another's.
  */
 const inspectionKey = async (
+  env: Env,
+  app: string,
   profile: BuildProfile,
   code: Record<string, string>,
   sdkVersion: string
 ): Promise<string> =>
-  await cacheKeyOf("inspection", [profile, sdkVersion, inOrder(code)]);
+  await cacheKeyOf("inspection", [
+    profile,
+    sdkVersion,
+    inOrder(code),
+    await currentApproval(env, app),
+  ]);
 
 /**
  * The manifest `filesManifest` keeps for `files`, if it kept one: undefined
@@ -374,12 +384,20 @@ const inspectionKey = async (
  */
 export const cachedFilesManifest = async (
   env: Env,
-  files: Readonly<Record<string, string>>
+  files: Readonly<Record<string, string>>,
+  /** Whose code it is: the App's ID. */
+  app: string
 ): Promise<AppManifest | undefined> => {
   const sdk = await serverSdkModules(env.ASSETS);
   const kept = await readCache(
     env,
-    await inspectionKey("production", symbolicCode(files), sdk.version)
+    await inspectionKey(
+      env,
+      app,
+      "production",
+      symbolicCode(files),
+      sdk.version
+    )
   );
   return kept === undefined ? undefined : readManifest(kept);
 };
@@ -426,7 +444,7 @@ export const filesManifest = async (
   // failure inspects again next time.
   const { text } = await throughCache(
     env,
-    await inspectionKey(profile, code, sdk.version),
+    await inspectionKey(env, app, profile, code, sdk.version),
     async () => {
       const symbolic = await builtCode(env, code, app, { profile });
       const inspection = await withPackagesKept(

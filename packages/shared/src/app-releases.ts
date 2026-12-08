@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { releaseArtifacts } from "./packages.ts";
 
 // A sealed release of an App (spec 16): the immutable manifest that pins
 // everything one version runs with, and the content-addressed artifacts it
@@ -136,7 +137,7 @@ export const releaseManifestSchema = z.strictObject({
   artifacts: z
     .array(releaseArtifactSchema)
     .min(1)
-    .max(1024)
+    .max(releaseArtifacts)
     // One artifact per path: a load keeps one text per path, so a second
     // entry would be verified and then never be what runs.
     .refine(

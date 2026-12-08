@@ -1,5 +1,4 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
-import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 
@@ -145,9 +144,38 @@ export const stagedPreview = async (
       throw error;
     }
     // A file of its packages gone from where core keeps them: the manifest
-    // its build read it by goes too, so the next build asks the builder
-    // again, which puts it again. Not staged now.
-    await forgetManifests(env, [built.packagesManifest]);
-    throw dependencyErrors.create("dependency.unchecked");
+    // its build read it by goes too (`withPackageFilesAgain`).
+    throw new PackageFileGoneError(error.sha256, [built.packagesManifest]);
+  }
+};
+
+/**
+ * What `attempt` (a build of the preview, and its staging) answers, made
+ * once more where a file of the App's packages was gone as it was staged
+ * (`PackageFileGoneError`): the manifest that named it forgotten first
+ * (packages/build.ts `forgetManifests`), so the build asks the builder
+ * again, which puts the file again. A file gone again is thrown as it
+ * is, its manifest forgotten too: the preview couldn't be staged now,
+ * which is never the App's own doing (save-builds.ts `savedBuild`: not
+ * finished, built again at the next ask).
+ */
+export const withPackageFilesAgain = async <T>(
+  env: Env,
+  attempt: () => Promise<T>
+): Promise<T> => {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- once more at most, after the first failed
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof PackageFileGoneError)) {
+        throw error;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await forgetManifests(env, error.manifests);
+      if (tries === 2) {
+        throw error;
+      }
+    }
   }
 };
