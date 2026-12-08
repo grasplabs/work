@@ -113,14 +113,12 @@ const rules: readonly ScopeRule[] = [
 
 /**
  * What a person's own Google connection holds once the sync runs: what it
- * is asked for by the classes on by default, and the sync's own read of
- * their Drive (`drive.readonly`), which core's sync run adds (GRA-1758,
- * PR I).
+ * is asked for by the classes on by default, the read of their Drive
+ * (`drive.readonly`, Read own's) among them.
  */
-export const syncGrant = [
-  ...(rightsFor("google", classesOnByDefault) ?? []),
-  scope("drive.readonly"),
-].join(" ");
+export const syncGrant = (rightsFor("google", classesOnByDefault) ?? []).join(
+  " "
+);
 
 /**
  * Google's 403 for a call whose token holds none of the scopes it needs;

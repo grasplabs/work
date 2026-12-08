@@ -397,6 +397,7 @@ describe("the native tools on by default", () => {
       classes: ["change-own", "read-own"],
       tools: [
         "google calendar.calendars.events.create",
+        "google drive.changes.list",
         "google gmail.users.drafts.create",
         "google gmail.users.labels.list",
         "google gmail.users.messages.attachments.get",

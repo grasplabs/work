@@ -25,6 +25,9 @@ export const gmailHost = "gmail.googleapis.com";
 export const apisHost = "www.googleapis.com";
 export const sheetsHost = "sheets.googleapis.com";
 
+/** Where Google's OpenID userinfo endpoint is (its discovery document). */
+export const userinfoHost = "openidconnect.googleapis.com";
+
 /**
  * An address as `v.string().email()` holds one: an RFC 5321 mailbox,
  * ASCII and unquoted. A path argument's one format is `segment`, so the

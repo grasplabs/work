@@ -13,6 +13,7 @@ export const nativeToolClasses: Readonly<
     "calendar.calendars.events.create": "change-own",
     "calendar.calendars.events.get": "read-company",
     "calendar.calendars.events.list": "read-company",
+    "drive.changes.list": "read-own",
     "drive.files.get": "read-company",
     "drive.files.list": "read-company",
     "gmail.users.drafts.create": "change-own",

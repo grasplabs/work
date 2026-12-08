@@ -197,12 +197,18 @@ describe("the Google Workspace connector's scoping", () => {
     );
     // Drive and Sheets have no path per drive: their tools hold a call to
     // the drive themselves (tested below). Drafts name no resource: they go
-    // in the person's own Drive, under `drive.file` (tested below).
+    // in the person's own Drive, under `drive.file` (tested below). The
+    // own Drive's change feed names none either: its path can't hold it
+    // to the person's own files, so its handler does
+    // (google-drive-own-items.test.ts).
     const unbound = routes
       .filter(
         ({ name, resource, path }) =>
           !(
             (name === "upload.drive.files.create" && resource === null) ||
+            (name === "drive.changes.list" &&
+              resource === null &&
+              path === "/drive/v3/changes") ||
             (resource === "userId" &&
               path.startsWith("/gmail/v1/users/{userId}/")) ||
             (resource === "calendarId" &&
@@ -225,6 +231,7 @@ describe("the Google Workspace connector's scoping", () => {
         ...Object.keys(calendarInputs),
         ...Object.keys(driveInputs),
         "upload.drive.files.create",
+        "drive.changes.list",
       ].toSorted()
     );
     expect(manifest.hosts).toStrictEqual([

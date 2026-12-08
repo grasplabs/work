@@ -11,12 +11,16 @@ import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
 import { gmailSync } from "./gmail-sync.ts";
 import { gmailTools } from "./gmail.ts";
-import { apisHost, gmailHost, googleScope, sheetsHost } from "./google.ts";
+import {
+  apisHost,
+  gmailHost,
+  googleScope,
+  sheetsHost,
+  userinfoHost,
+} from "./google.ts";
+import { ownDriveItems } from "./own-drive-items.ts";
 import { sharedDriveSync } from "./shared-drive-sync.ts";
 import { sheetsTools } from "./sheets.ts";
-
-/** Where Google's OpenID userinfo endpoint is (its discovery document). */
-const userinfoHost = "openidconnect.googleapis.com";
 
 /** The addresses the signed-in account may send as. */
 const sendAsRoute = `${gmailHost}/gmail/v1/users/me/settings/sendAs`;
@@ -49,7 +53,11 @@ const SendAsList = v.object({
  * Asked by class (connect's provider-rights.ts):
  * - Always: the sign-in, and the groups the account is in, which core
  *   counts the person in a copied reader list's group by.
- * - Read own: reading their mailbox.
+ * - Read own: reading their mailbox, and the files they own in their own
+ *   Drive (`drive.readonly`: Google has no narrower scope that reads a
+ *   file's content and not every file the account can open, so the
+ *   person's own files are held there by the code that reads them, as
+ *   own-drive-items.ts says).
  * - Change own: labelling and drafting mail (`gmail.modify`), putting an
  *   event in their own calendar (`calendar.events`, and the calendar list
  *   that says which is theirs) and drafts in their own Drive (`drive.file`:
@@ -141,7 +149,13 @@ const googleAuth = auth.oauth2({
       googleScope("cloud-identity.groups.readonly"),
     ],
     classes: {
-      "read-own": [googleScope("gmail.readonly")],
+      // The Brain's sync of the person's own Drive reads it through a Read
+      // own tool (drive.changes.list), so read own holds what that takes,
+      // beside read company, whose shared drives' tools take it too.
+      "read-own": [
+        googleScope("gmail.readonly"),
+        googleScope("drive.readonly"),
+      ],
       "change-own": [
         googleScope("gmail.modify"),
         googleScope("calendar.events"),
@@ -216,7 +230,8 @@ const googleAuth = auth.oauth2({
 /**
  * Native Google Workspace connector, on Google's APIs: Gmail of one
  * mailbox, one calendar, and the files and spreadsheets of one shared
- * drive, per call, and drafts in the person's own Drive.
+ * drive, per call, drafts in the person's own Drive, and the change feed
+ * of the files they own there.
  *
  * Scopes, the least each tool needs (its `scopes`): reading mail on
  * `gmail.readonly`, labelling and drafting it on `gmail.modify` (applying
@@ -229,7 +244,9 @@ const googleAuth = auth.oauth2({
  * read a spreadsheet's cells) and `drive.file` for drafts (only the files
  * this app made).
  *
- * It syncs the person's own Drive (drive-sync.ts), on `drive.readonly`,
+ * It syncs the person's own Drive (drive-sync.ts, and on the declared
+ * sync own-drive-items.ts, carried by `drive.changes.list`), on
+ * `drive.readonly`,
  * mailbox (gmail-sync.ts), on `gmail.modify`, and primary calendar
  * (calendar-sync.ts), on `calendar.events`, for the Brain; and, on a
  * shared connection, the shared drives an admin picked
@@ -261,6 +278,10 @@ export default withNativeSyncs(
       // The person's own calendar on the declared sync, beside its native
       // sync of the same name until GRA-2311's cutover (calendar-items.ts).
       calendar: calendarItems,
+      // The files the person owns in their own Drive on the declared sync,
+      // beside its native sync of the same name until GRA-2311's cutover
+      // (own-drive-items.ts).
+      drive: ownDriveItems,
       // The picked shared drives on the declared sync, beside their native
       // sync until GRA-2311's cutover (drive-items.ts).
       "shared-drives-declared": sharedDriveItems,

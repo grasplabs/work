@@ -2,19 +2,19 @@
   "sources": [
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/gmail/v1/rest",
-      "sha256": "236808d5026cb7cbbc1597267cf8ff5802d83488a0fe7be37334579d98fd1113"
+      "sha256": "53a712105ec5f2b2f91b6e267ea9473fc03cbbbce94eb836b8fccac54fb051cc"
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest",
-      "sha256": "96d4f5ec3a02394bb9fcd77560107daec8b6471e3996ad1bc812a4960fffd29d"
+      "sha256": "4757ca50f31d8fd6be7b07641398e268b84478bfc75563e34163a651b97e1669"
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest",
-      "sha256": "1f856063f5f62e618fe7217e17225396b702cd349359020623f2da98f958d632"
+      "sha256": "45f66adb1e0260fcd16c1b97bf6334b1ea657753c8a4689112bcf084882d88f6"
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/sheets/v4/rest",
-      "sha256": "9831746ac3be934e9dbd53ea213c1320ddb2f8a1d9251c9b44edd12f7d48aae3"
+      "sha256": "d1c2c1f4fbaac3f3f192758c063bfa2ff5220494389b9fd02792bcbdec446a27"
     }
   ],
   "operations": {
@@ -25,6 +25,7 @@
     "GET sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}": "sheets.spreadsheets.get",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.list",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",
+    "GET www.googleapis.com/drive/v3/changes": "drive.changes.list",
     "GET www.googleapis.com/drive/v3/files": "drive.files.list",
     "GET www.googleapis.com/drive/v3/files/{fileId}": "drive.files.get",
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/drafts": "gmail.users.drafts.create",
