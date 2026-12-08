@@ -13,7 +13,7 @@ import type { Lookup } from "./increments.ts";
 import { buildFiles } from "./inputs.ts";
 import {
   bundledPackagesOf,
-  packageModulesByName,
+  packageModuleNames,
   packageModulesFile,
   pageDataModel,
 } from "./kit.ts";
@@ -122,15 +122,38 @@ const withPackages = (
   files: Readonly<Record<string, string>>,
   graphHash: string,
   entries: readonly string[],
-  code = "export default 1;"
-): Record<string, string> => ({
-  ...files,
-  [packageModulesFile]: JSON.stringify({
-    graphHash,
-    modules: Object.fromEntries(entries.map((entry) => [entry, code])),
-    commonJs: [],
-  }),
-});
+  /** Which build of the entries' files: another gives each another address. */
+  build = "1"
+): Record<string, string> => {
+  // A stand-in for an address the builder names a file by its content.
+  const addressOf = (entry: string): string =>
+    [...new TextEncoder().encode(`${entry}:${build}`)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("")
+      .padEnd(64, "0");
+  return {
+    ...files,
+    [packageModulesFile]: JSON.stringify({
+      graphHash,
+      manifest: {
+        files: entries.map((entry) => ({
+          address: addressOf(entry),
+          sha256: "0".repeat(64),
+          size: 0,
+          imports: [],
+          kit: [],
+        })),
+        entries: Object.fromEntries(
+          entries.map((entry) => [
+            entry,
+            { file: addressOf(entry), exports: ["default"], commonJs: false },
+          ])
+        ),
+        refused: {},
+      },
+    }),
+  };
+};
 
 /** Each build's module keys, by path, for `files` as a preview's or not. */
 const keysOf = async (
@@ -192,63 +215,62 @@ describe("a module's key", () => {
 });
 
 /** The lookups of a pages build of `files`, as the compiler works them out. */
-const lookupsFor = async (files: Readonly<Record<string, string>>) => {
+const lookupsFor = (files: Readonly<Record<string, string>>) => {
   const { [packageModulesFile]: bundled, ...given } = files;
   const approved = bundledPackagesOf(bundled);
   const { known, typeFiles } = pageSources(
     buildFiles(given),
-    packageModulesByName(approved).keys()
+    packageModuleNames(approved)
   );
   return lookupsOf(
     new Set(known),
     new Set(typeFiles),
     approved,
-    await entryDigests(approved)
+    entryDigests(approved)
   );
 };
 
 /** What each of `looked` resolves to from `path` in a build of `files`, each as its text. */
-const answersOf = async (
+const answersOf = (
   files: Readonly<Record<string, string>>,
   path: string,
   looked: readonly Lookup[]
-): Promise<string[]> =>
-  resolutionsOf(path, looked, await lookupsFor(files)).map((each) =>
+): string[] =>
+  resolutionsOf(path, looked, lookupsFor(files)).map((each) =>
     JSON.stringify(each)
   );
 
 /** What each of `looked` resolves to from `path` in a build of `files`, as one text. */
-const resolved = async (
+const resolved = (
   files: Readonly<Record<string, string>>,
   path: string,
   looked: readonly Lookup[]
-): Promise<string> =>
-  JSON.stringify(resolutionsOf(path, looked, await lookupsFor(files)));
+): string => JSON.stringify(resolutionsOf(path, looked, lookupsFor(files)));
 
 describe("what a module's lookups resolve to", () => {
   const page = "src/routes/index.tsx";
 
-  it("changes with the file a relative import resolves to, and only then", async () => {
+  it("changes with the file a relative import resolves to, and only then", () => {
     const util = [["import", "../lib/util"]] as const;
     const withIndex = { ...base, "src/lib/util/index.ts": "export {};\n" };
-    const before = await resolved(withIndex, page, util);
+    const before = resolved(withIndex, page, util);
 
     expect({
-      unrelated: await resolved(
+      unrelated: resolved(
         { ...withIndex, "src/lib/other.ts": "export {};\n" },
         page,
         util
       ),
       // `util.ts` before `util/index.ts`, as the compile resolves it.
-      shadowed: await resolved(
+      shadowed: resolved(
         { ...withIndex, "src/lib/util.ts": "export {};\n" },
         page,
         util
       ),
-      removed: await resolved(base, page, util),
+      removed: resolved(base, page, util),
       // A declaration: what a type import, or a value import refused as
       // one, resolves to.
-      declared: await resolved(
+      declared: resolved(
         { ...base, "src/lib/util.d.ts": "export {};\n" },
         page,
         util
@@ -268,43 +290,36 @@ describe("what a module's lookups resolve to", () => {
     );
   });
 
-  it("changes with an approved package's module, and only for its own entry", async () => {
+  it("changes with an approved package's file, and only for its own entry: never with the approval alone, as a file is named by its content", () => {
     const looked = [
       ["import", "dayjs"],
       ["import", "zod"],
     ] as const;
     const approved = withPackages(base, "a".repeat(64), ["dayjs", "zod"]);
-    const before = await answersOf(approved, page, looked);
-    const changedOf = async (files: Readonly<Record<string, string>>) => {
-      const answers = await answersOf(files, page, looked);
+    const before = answersOf(approved, page, looked);
+    const changedOf = (files: Readonly<Record<string, string>>) => {
+      const answers = answersOf(files, page, looked);
       return answers.map((each, at) => each !== before[at]);
     };
 
     expect({
-      same: await changedOf(
-        withPackages(base, "a".repeat(64), ["zod", "dayjs"])
-      ),
-      revoked: await changedOf(withPackages(base, "a".repeat(64), ["zod"])),
-      otherApproval: await changedOf(
+      same: changedOf(withPackages(base, "a".repeat(64), ["zod", "dayjs"])),
+      revoked: changedOf(withPackages(base, "a".repeat(64), ["zod"])),
+      otherApproval: changedOf(
         withPackages(base, "b".repeat(64), ["dayjs", "zod"])
       ),
-      rebuilt: await changedOf(
-        withPackages(
-          base,
-          "a".repeat(64),
-          ["dayjs", "zod"],
-          "export const a = 1;"
-        )
+      rebuilt: changedOf(
+        withPackages(base, "a".repeat(64), ["dayjs", "zod"], "2")
       ),
     }).toStrictEqual({
       same: [false, false],
       revoked: [true, false],
-      otherApproval: [true, true],
+      otherApproval: [false, false],
       rebuilt: [true, true],
     });
   });
 
-  it("changes with whether the build has the data model a type names, and the file a reference names", async () => {
+  it("changes with whether the build has the data model a type names, and the file a reference names", () => {
     const looked = [
       ["import", pageDataModel.specifier],
       ["reference", "src/money.d.ts"],
@@ -314,23 +329,23 @@ describe("what a module's lookups resolve to", () => {
       ...base,
       "src/lib/rows.ts": `import type { Doc } from "${pageDataModel.specifier}";\nexport type Row = Doc<"rows">;\n`,
     };
-    const before = await resolved(typed, page, looked);
+    const before = resolved(typed, page, looked);
     const { "src/money.d.ts": _money, ...withoutMoney } = typed;
 
     expect({
       dataModel:
-        (await resolved(
+        resolved(
           { ...typed, [pageDataModel.path]: "export type Doc<T> = T;\n" },
           page,
           looked
-        )) === before,
-      reference: (await resolved(withoutMoney, page, looked)) === before,
+        ) === before,
+      reference: resolved(withoutMoney, page, looked) === before,
       unrelated:
-        (await resolved(
+        resolved(
           { ...typed, "src/components/note.tsx": "export {};\n" },
           page,
           looked
-        )) === before,
+        ) === before,
     }).toStrictEqual({ dataModel: false, reference: false, unrelated: true });
   });
 });

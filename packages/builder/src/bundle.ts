@@ -9,31 +9,36 @@
  * tree shaking cuts the entry down; one taken whole is the entry itself,
  * or for a CommonJS one, its namespace as `"*"`.
  *
+ * Each file Rolldown makes is then named by its address (shared's
+ * module-addresses.ts), importing the others by theirs, so the same file
+ * is the same name for every App; a page's imports of the kit's React by
+ * its flat name (`kitModuleName`), which the page's import map resolves.
+ *
  * An entry that turns out not to export a name the App takes is built
  * again without it, for the App's own check to refuse the import. A build
  * that fails is told apart entry by entry, each alone, so only the
  * entries that can't build are refused and the rest build together.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { addressModules } from "@grasp-os/shared/module-addresses";
 import {
   entryLoads,
   entryPackage,
+  kitModuleName,
   kitPeers,
-  packageChunkPrefix,
   packageFileName,
   tooLargeSentence,
-  tooLargeTogetherSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
-import type { PackageBuildAnswer } from "@grasp-os/shared/packages";
+import type { PackageFile, PackageManifest } from "@grasp-os/shared/packages";
 import { build } from "rolldown";
-import type { Plugin } from "rolldown";
+import type { OutputChunk, Plugin } from "rolldown";
 import { esmExternalRequirePlugin } from "rolldown/plugins";
 import { parseSync } from "rolldown/utils";
 
-import { asciiJson } from "./ascii-json.ts";
 import { graspPlugin } from "./plugin.ts";
 import { conditionsOf } from "./settings.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
@@ -166,9 +171,90 @@ const plain = (text: string): string =>
   // oxlint-disable-next-line no-control-regex -- the escape that starts each colour
   text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
 
+/** A file of a build, at its address: its manifest line and its bytes. */
+interface BuiltFile {
+  file: PackageFile;
+  bytes: Uint8Array;
+}
+
+/** A build's files, in the order a manifest lists them, and each entry's. */
+interface Built {
+  files: BuiltFile[];
+  entries: PackageManifest["entries"];
+}
+
+/** The kit's modules by the flat name a page's file imports them by. */
+const kitNames = new Set(kitPeers.map(kitModuleName));
+
+const encoder = new TextEncoder();
+
+/**
+ * Rolldown's `chunks` at their addresses: each one's bytes, what it
+ * imports of the others and of the kit, and each of `entries`' file and
+ * exports, CommonJS where `commonJs` says.
+ */
+const addressed = async (
+  chunks: readonly OutputChunk[],
+  entries: readonly string[],
+  commonJs: ReadonlySet<string>
+): Promise<Built> => {
+  // Each by the specifier the others import it by.
+  const { modules, addresses } = await addressModules(
+    Object.fromEntries(
+      chunks.map((chunk) => [`./${chunk.fileName}`, chunk.code])
+    )
+  );
+  const addressOf = (fileName: string): string | undefined =>
+    addresses[`./${fileName}`];
+  const files = chunks.map((chunk): BuiltFile => {
+    const bytes = encoder.encode(modules[`./${chunk.fileName}`] ?? "");
+    const imported = [...chunk.imports, ...chunk.dynamicImports];
+    return {
+      file: {
+        address: addressOf(chunk.fileName) ?? "",
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        size: bytes.byteLength,
+        imports: [
+          ...new Set(
+            imported.flatMap((name) => {
+              const address = addressOf(name);
+              return address === undefined ? [] : [address];
+            })
+          ),
+        ].toSorted(),
+        kit: [
+          ...new Set(imported.filter((name) => kitNames.has(name))),
+        ].toSorted(),
+      },
+      bytes,
+    };
+  });
+  const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  return {
+    files: files.toSorted(({ file: a }, { file: b }) =>
+      a.address < b.address ? -1 : 1
+    ),
+    entries: Object.fromEntries(
+      entries.flatMap((entry) => {
+        const chunk = byFile.get(packageFileName(entry));
+        const file =
+          chunk === undefined ? undefined : addressOf(chunk.fileName);
+        return chunk === undefined || file === undefined
+          ? []
+          : [
+              [
+                entry,
+                { file, exports: chunk.exports, commonJs: commonJs.has(entry) },
+              ],
+            ];
+      })
+    ),
+  };
+};
+
 /** What one bundle came to. */
 type Bundled =
-  | { ok: true; files: Map<string, string>; commonJs: string[] }
+  | ({ ok: true } & Built)
   | { ok: false; tooLarge: true }
   | { ok: false; missing: [string, string][] }
   | { ok: false; refusal: string };
@@ -274,22 +360,27 @@ const bundleOnce = async (
         chunkFileNames: "~[hash].js",
         hashCharacters: "base36",
         minify: true,
+        // The kit's React by the flat name a page imports it by.
+        paths: Object.fromEntries(
+          kitPeers.map((peer) => [peer, kitModuleName(peer)])
+        ),
       },
-      // Kept in memory: the answer is these files.
+      // Kept in memory, then addressed.
       write: false,
     });
-    const files = new Map<string, string>();
-    for (const chunk of output) {
-      if (chunk.type === "chunk") {
-        // As the answer carries it, in JSON; the whole answer is measured
-        // once, as it is printed (process.ts).
-        if (asciiJson(chunk.code).length > limits.moduleBytes) {
-          return { ok: false, tooLarge: true };
-        }
-        files.set(chunk.fileName, chunk.code);
-      }
+    const built = await addressed(
+      output.filter((chunk) => chunk.type === "chunk"),
+      entries.map(([entry]) => entry),
+      commonJs
+    );
+    // A page's file past what one may be: its entry refused (`bundled`).
+    if (
+      target === "browser" &&
+      built.files.some(({ file }) => file.size > limits.fileBytes)
+    ) {
+      return { ok: false, tooLarge: true };
     }
-    return { ok: true, files, commonJs: [...commonJs].toSorted() };
+    return { ok: true, ...built };
   } catch (error) {
     // The machine's (a full disk, too many open files): the build's
     // process answers for it, never as the package's refusal.
@@ -354,56 +445,24 @@ const bundleOnce = async (
   }
 };
 
-/** The answer for the built `todo`, from the files the bundle made. */
-const answered = (
-  todo: readonly string[],
-  files: ReadonlyMap<string, string>,
-  commonJs: string[],
-  refused: Record<string, string[]>
-): PackageBuildAnswer => {
-  const modules: Record<string, string> = {};
-  const chunks: Record<string, string> = {};
-  const byFile = new Map(todo.map((entry) => [packageFileName(entry), entry]));
-  for (const [file, text] of files) {
-    const entry = byFile.get(file);
-    if (entry !== undefined) {
-      modules[entry] = text;
-    } else if (file.startsWith(packageChunkPrefix)) {
-      chunks[file] = text;
-    }
-  }
-  return { ok: true, modules, chunks, refused, commonJs };
-};
-
-/** What `answer`'s modules and chunks come to, as the answer carries them. */
-const answerSize = (answer: PackageBuildAnswer): number =>
-  [...Object.values(answer.modules), ...Object.values(answer.chunks)].reduce(
-    (sum, text) => sum + asciiJson(text).length,
-    0
-  );
-
-/** The packages of the three largest entries of `sizes`, largest first. */
-export const largestOf = (sizes: ReadonlyMap<string, number>): string[] =>
-  [
-    ...new Set(
-      [...sizes]
-        .toSorted(([, a], [, b]) => b - a)
-        .map(([entry]) => entryPackage(entry))
-    ),
-  ].slice(0, 3);
+/** What `entries` built come to: a build's manifest, its files' bytes by address, and whether they are too large together. */
+export interface BuildOutcome {
+  manifest: PackageManifest;
+  files: Map<string, Uint8Array>;
+  tooLarge: boolean;
+}
 
 /**
- * `entries` built for `target` from the App's packages at `appDir`, each
- * with the names taken of it: each entry's module, the chunks they share,
- * why each one that can't build doesn't, and which stand in for a
- * CommonJS module.
+ * `entries` built for `target`, each with the names taken of it, until
+ * each that builds does: its files and entries, and why each one that
+ * can't build doesn't.
  */
-export const bundled = async (
+const builtEach = async (
   appDir: string,
   target: BuildTarget,
   entries: readonly (readonly [string, readonly string[]])[],
   limits: BuilderLimits
-): Promise<PackageBuildAnswer> => {
+): Promise<Built & { refused: Record<string, string[]> }> => {
   const refused: Record<string, string[]> = {};
   const namesOf = new Map(
     entries.map(([entry, names]) => [entry, new Set(names)])
@@ -417,7 +476,7 @@ export const bundled = async (
     // oxlint-disable-next-line no-await-in-loop -- built again only after the last build says why
     const ran = await bundleOnce(appDir, target, taken, limits);
     if (ran.ok) {
-      return answered(todo, ran.files, ran.commonJs, refused);
+      return { files: ran.files, entries: ran.entries, refused };
     }
     if ("missing" in ran) {
       for (const [entry, name] of ran.missing) {
@@ -426,37 +485,72 @@ export const bundled = async (
       continue;
     }
     const failing = new Map<string, string[]>();
-    // What each entry built alone comes to: the largest named where they
-    // are too large together.
-    const sizes = new Map<string, number>();
     if (todo.length > 1) {
       for (const [entry, names] of taken) {
         // oxlint-disable-next-line no-await-in-loop -- one entry at a time
-        const alone = await bundled(appDir, target, [[entry, names]], limits);
-        const reasons = alone.ok ? alone.refused[entry] : undefined;
+        const alone = await builtEach(appDir, target, [[entry, names]], limits);
+        const reasons = alone.refused[entry];
         if (reasons !== undefined) {
           failing.set(entry, reasons);
-        } else if (alone.ok) {
-          sizes.set(entry, answerSize(alone));
         }
       }
     }
-    // Each builds alone and not all together: refused together. A module
-    // past its size (`tooLarge`) refuses the entry it is alone, named, the
-    // others building; past it together, each, naming the largest.
-    const together =
-      todo.length === 1
-        ? undefined
-        : tooLargeTogetherSentence(largestOf(sizes));
+    // Each builds alone and not all together: refused together. A file
+    // past its size (`tooLarge`) refuses the entry it is of alone, named,
+    // the others building.
     for (const entry of failing.size === 0 ? todo : failing.keys()) {
       refused[entry] = failing.get(entry) ?? [
-        "refusal" in ran
-          ? ran.refusal
-          : (together ?? tooLargeSentence(entryPackage(entry))),
+        "refusal" in ran ? ran.refusal : tooLargeSentence(entryPackage(entry)),
       ];
     }
     todo =
       failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));
   }
-  return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
+  return { files: [], entries: {}, refused };
+};
+
+/**
+ * `entries` built for `target` from the App's packages at `appDir`, each
+ * with the names taken of it: its manifest (each file at its address,
+ * each entry's file and exports, why each one that can't build doesn't)
+ * and its files. An App's server build whose files together are past
+ * what its server takes (`serverBytes`) refuses each entry it built,
+ * naming its package, for good.
+ */
+export const bundled = async (
+  appDir: string,
+  target: BuildTarget,
+  entries: readonly (readonly [string, readonly string[]])[],
+  limits: BuilderLimits
+): Promise<BuildOutcome> => {
+  const built = await builtEach(appDir, target, entries, limits);
+  const total = built.files.reduce((sum, { file }) => sum + file.size, 0);
+  if (target === "worker" && total > limits.serverBytes) {
+    return {
+      manifest: {
+        files: [],
+        entries: {},
+        refused: {
+          ...built.refused,
+          ...Object.fromEntries(
+            Object.keys(built.entries).map((entry) => [
+              entry,
+              [tooLargeSentence(entryPackage(entry))],
+            ])
+          ),
+        },
+      },
+      files: new Map(),
+      tooLarge: true,
+    };
+  }
+  return {
+    manifest: {
+      files: built.files.map(({ file }) => file),
+      entries: built.entries,
+      refused: built.refused,
+    },
+    files: new Map(built.files.map(({ file, bytes }) => [file.address, bytes])),
+    tooLarge: false,
+  };
 };

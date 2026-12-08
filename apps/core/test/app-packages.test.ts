@@ -1,9 +1,5 @@
-import {
-  compilerVersion,
-  kitModuleName,
-  packageModuleName,
-} from "@grasp-os/compiler";
-import { checkTypesBytes, packageErrors } from "@grasp-os/shared/packages";
+import { compilerVersion, kitModuleName } from "@grasp-os/compiler";
+import { packageErrors } from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -14,9 +10,11 @@ import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
+  newPackageWork,
   packageTypesKept,
   preparePackageTypes,
 } from "../src/packages/build.ts";
+import { packageFilesPrefix } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -27,6 +25,7 @@ import {
   appFiles,
   approved,
   chart,
+  crowdedOut,
   checkedAs,
   common,
   copiesIn,
@@ -34,6 +33,9 @@ import {
   definitelyTyped,
   heavyTypes,
   maths,
+  mathsOf,
+  packageFilesSwept,
+  packageModuleOf,
   packagesLoaded,
   pageOnlyFiles,
   pagesSaved,
@@ -55,7 +57,6 @@ import { countingRequests } from "./database-requests.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { makeLive } from "./live-version.ts";
 import {
-  manifestEntry,
   named,
   plain as plainOf,
   publish,
@@ -87,17 +88,19 @@ const forgetCachedBundles = async (): Promise<void> => {
   );
 };
 
-/** What R2 key `key` holds of a graph's kept package types: their small entry, or their object. */
+/** What R2 key `key` holds of a graph's kept package types: their small entry (their head), or their object (the blob it names). */
 const keptTypesAs = (key: string): "entry" | "object" | undefined => {
-  if (!key.startsWith(buildCachePrefix) || !key.includes("/package-types/")) {
-    return undefined;
+  if (key.startsWith(packageFilesPrefix) && key.endsWith(".types")) {
+    return "object";
   }
-  return key.endsWith(".blob") ? "object" : "entry";
+  return key.startsWith(buildCachePrefix) && key.includes("/package-types/")
+    ? "entry"
+    : undefined;
 };
 
 /** The R2 keys of every graph's kept package types' objects. */
 const keptTypeObjects = async (): Promise<string[]> => {
-  const listed = await env.FILES.list({ prefix: buildCachePrefix });
+  const listed = await env.FILES.list({ prefix: packageFilesPrefix });
   return listed.objects
     .map(({ key }) => key)
     .filter((key) => keptTypesAs(key) === "object");
@@ -126,7 +129,7 @@ describe("an App's approved packages", () => {
     const [page, server] = [await chart(), await maths()];
     const files = appFiles(page, server);
     const fixture = await appWith(files, "Charts");
-    const request = await approved(fixture, [page, server]);
+    await approved(fixture, [page, server]);
 
     const pages = await buildPages(env, files.files, fixture.app);
     await seal(fixture);
@@ -137,19 +140,12 @@ describe("an App's approved packages", () => {
       { name: "points.doubled", kind: "query" },
       { n: 21 }
     );
-    const module =
-      pages.ok && "modules" in pages
-        ? Object.entries(pages.modules).find(([name]) =>
-            name.startsWith(
-              packageModuleName(page, request.graphHash).slice(0, -3)
-            )
-          )
-        : undefined;
+    const module = await packageModuleOf(pages, fixture.app, files.files, page);
 
     expect({
       built: pages.ok,
       // On the kit's React module, by name: never a copy of React.
-      onKitReact: module?.[1].includes(kitModuleName("react")),
+      onKitReact: module?.includes(kitModuleName("react")),
       doubled,
     }).toMatchObject({
       built: true,
@@ -351,10 +347,12 @@ const shown = double("2");`),
     const madeWith = async (version: string, controls: BuilderControls) => {
       await setBuilder({ version, ...controls });
       const { types: before } = await builderAsked();
+      // As the App's object makes them: two asks at once share one call.
+      const work = newPackageWork();
       const made = await Promise.allSettled(
         [1, 2].map(
           async () =>
-            await preparePackageTypes(env, fixture.app, request.graphHash)
+            await preparePackageTypes(env, work, fixture.app, request.graphHash)
         )
       );
       const { types: after } = await builderAsked();
@@ -383,13 +381,40 @@ const shown = double("2");`),
       refused: failed,
       busy: failed,
       unreadable: failed,
-      otherBuilder: {
-        asked: 1,
-        made: ["fulfilled", "fulfilled"],
-        kept: false,
-      },
+      otherBuilder: failed,
       made: { asked: 1, made: ["fulfilled", "fulfilled"], kept: true },
     });
+  });
+
+  it("hold a refusal of the App's package types in its object, as a build's: asked again, the builder is asked nothing, until the builder changes, then once", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await setBuilder({
+      typesAnswer: { status: 422, body: { refusal: "Not these types." } },
+    });
+    // Its approval makes them, here, to its end: refused.
+    const request = await withTypes(fixture, [name]);
+    /** How many times the builder is asked for types as the App's object makes them again. */
+    const asked = async (): Promise<number> => {
+      const { types: before } = await builderAsked();
+      await appPreview(env, fixture.app).prepareTypes(request.graphHash);
+      const { types: after } = await builderAsked();
+      return after - before;
+    };
+    const again = await asked();
+    await setBuilder({ version: "another" });
+    const changed = await asked();
+    const changedAgain = await asked();
+
+    expect({
+      again,
+      changed,
+      changedAgain,
+      kept: await packageTypesKept(env, request.graphHash),
+    }).toStrictEqual({ again: 0, changed: 1, changedAgain: 0, kept: false });
   });
 
   it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs", async () => {
@@ -473,8 +498,16 @@ const shown = double(2);`)
       await release();
       return await building;
     });
+    // The App's new object holds nothing of the old one's: it asks at once.
+    const { builds: before } = await builderAsked();
+    const next = await outcome(buildPages(env, files.files, fixture.app));
+    const { builds: after } = await builderAsked();
 
-    expect(said).toBe("dependency.unchecked");
+    expect({ said, next, asks: after - before }).toStrictEqual({
+      said: "dependency.unchecked",
+      next: "ok",
+      asks: 1,
+    });
   });
 
   it("find a build of the App's code in the build cache without its object: nothing is asked of it", async () => {
@@ -616,6 +649,55 @@ const shown = double(2);`),
     });
   });
 
+  it("publish a draft written as its packages were just approved, their types still being made: publishing waits for them and checks with them", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    // The types the approval starts making, held until let go.
+    await setBuilder({ holdTypes: true });
+    await approved(fixture, [name]);
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      revision,
+      {
+        changes: {
+          "src/routes/index.tsx":
+            showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double(2);`),
+        },
+      },
+      await agentWriting(fixture.owner, chatId)
+    );
+    const before = await latestVersion(env, fixture.app);
+    const published = (async () => {
+      try {
+        await publishDraft(
+          env,
+          appKind,
+          fixture.owner,
+          fixture.app,
+          written.revision
+        );
+        return "published";
+      } catch (error) {
+        return error instanceof Error ? error.message : "failed";
+      }
+    })();
+    await builderAsked({ heldTypes: 1 });
+    await setBuilder({ holdTypes: false });
+
+    expect({
+      published: await published,
+      version: await latestVersion(env, fixture.app),
+    }).toStrictEqual({ published: "published", version: (before ?? 0) + 1 });
+  });
+
   it("make the App's package types again where their head is kept but their object is gone: the next check after it has them", async () => {
     const name = await typed();
     const files = withPage(
@@ -660,11 +742,20 @@ const shown = double("2");`)
       "Charts"
     );
     await withTypes(fixture, [name]);
-    // Storage failing on the types' blob alone.
+    // Storage failing on the types' blob alone, whether asked for it or
+    // only what it holds.
     const failing = {
       ...env,
       FILES: new Proxy(env.FILES, {
         get: (target, property): unknown => {
+          if (property === "head") {
+            return async (key: string) => {
+              if (keptTypesAs(key) === "object") {
+                throw new Error("R2 timed out.");
+              }
+              return await target.head(key);
+            };
+          }
           if (property === "get") {
             return async (...args: Parameters<typeof target.get>) => {
               if (keptTypesAs(args[0]) === "object") {
@@ -788,10 +879,16 @@ const shown = triple("3");`)
     await appPreview(env, fixture.app).prepareTypes(request.graphHash);
     await forget(true);
     await expect(
-      preparePackageTypes(down, fixture.app, request.graphHash)
+      preparePackageTypes(
+        down,
+        newPackageWork(),
+        fixture.app,
+        request.graphHash
+      )
     ).rejects.toMatchObject({ code: "package.registry_unavailable" });
     const pinned = await preparePackageTypes(
       env,
+      newPackageWork(),
       fixture.app,
       request.graphHash
     );
@@ -808,6 +905,7 @@ const shown = triple("3");`)
     await forget(false);
     const again = await preparePackageTypes(
       env,
+      newPackageWork(),
       fixture.app,
       request.graphHash
     );
@@ -820,8 +918,8 @@ const shown = triple("3");`)
           (keys) => keys.includes("files") && !keys.includes("packages")
         ),
       checked,
-      pinned: pinned.direct,
-      again: again.direct,
+      pinned: pinned.list.direct,
+      again: again.list.direct,
     }).toStrictEqual({
       loose: [],
       handed: true,
@@ -873,14 +971,19 @@ const shown = triple("3");`)
     let types: Awaited<ReturnType<typeof preparePackageTypes>> | undefined;
     const events = await auditedDuring(async () => {
       request = await approved(fixture, [untyped, harmful]);
-      types = await preparePackageTypes(env, fixture.app, request.graphHash);
+      types = await preparePackageTypes(
+        env,
+        newPackageWork(),
+        fixture.app,
+        request.graphHash
+      );
     });
 
     expect({
       code: Object.keys(request?.lock.packages ?? {}).toSorted(),
-      direct: types?.direct,
-      typesOf: types?.edges[`@types/${untyped}@1.0.0`],
-      loose: types?.loose,
+      direct: types?.list.direct,
+      typesOf: types?.list.edges[`@types/${untyped}@1.0.0`],
+      loose: types?.list.loose,
       audited: events.some(
         ({ action, detail }) =>
           action === "dependency.malware_refused" &&
@@ -904,56 +1007,6 @@ const shown = triple("3");`)
     });
   });
 
-  it("type loosely the largest package's entries, one package at a time, until the others' types fit what one check is handed, before the check, never refusing the App: a warning where it imports each", async () => {
-    const [large, larger] = [named("large-types"), named("larger-types")];
-    for (const [name, extra] of [
-      [large, 0],
-      [larger, 256 * 1024],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one publish at a time
-      await publish({
-        name,
-        version: "1.0.0",
-        entries: [
-          manifestEntry(name, {
-            type: "module",
-            main: "index.js",
-            types: "index.d.ts",
-          }),
-          { path: "package/index.js", content: "export const answer = 42;" },
-          {
-            path: "package/index.d.ts",
-            content: "export declare const answer: number;",
-          },
-          // Each package's within what a version stores of them; the two
-          // together more than one check is handed.
-          {
-            path: "package/more.d.ts",
-            zeros: checkTypesBytes / 2 + 512 * 1024 + extra,
-          },
-        ],
-      });
-    }
-    const files = withPage(
-      showing(`import { answer } from ${JSON.stringify(larger)};
-import { answer as again } from ${JSON.stringify(large)};
-
-const unchecked: string = answer;
-const checked: string = again;
-const shown = unchecked + checked;`)
-    );
-    const fixture = await appWith(files, "Charts");
-    await withTypes(fixture, [large, larger]);
-
-    expect(
-      checkedAs(await buildPages(env, files.files, fixture.app))
-    ).toStrictEqual([
-      // The smaller one's types are checked.
-      "src/routes/index.tsx:6:7 TS2322",
-      `src/routes/index.tsx:2:24 package-types ${larger}'s types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.`,
-    ]);
-  });
-
   it("type a check past its memory ceiling with their types loosely instead, never refusing the App for them, the same on a write and at publishing", async () => {
     const heavy = await heavyTypes();
     const taken = `import { ${Array.from({ length: 8 }, (_, at) => `keys${at}`).join(", ")} } from `;
@@ -965,7 +1018,7 @@ const shown = [${Array.from({ length: 8 }, (_, at) => `keys${at}.k${at}_00001`).
     const fixture = await appWith(files, "Charts");
     await withTypes(fixture, [heavy]);
     const warned = [
-      `src/routes/index.tsx:2:${taken.length + 1} package-types ${heavy}'s types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.`,
+      `src/routes/index.tsx:2:${taken.length + 1} package-types ${heavy}'s types are too large to check, so what this file uses from it isn't type-checked.`,
     ];
 
     expect({
@@ -1132,7 +1185,7 @@ export const Route = createFileRoute("/")({
       built: pages.ok,
       // The store's code once, in a chunk both entries import, which the
       // page loads with them.
-      copies: copiesIn(pages, "a copy of the store"),
+      copies: await copiesIn(pages, "a copy of the store"),
       loaded: packagesLoaded(pages).length,
       called,
     }).toMatchObject({
@@ -1206,7 +1259,7 @@ export const Route = createFileRoute("/")({
 
     expect({
       built: pages.ok,
-      copies: copiesIn(pages, "a copy of the store"),
+      copies: await copiesIn(pages, "a copy of the store"),
       called,
     }).toMatchObject({
       built: true,
@@ -1474,6 +1527,32 @@ export default appTest(schema, {
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
     expect(published.version).toBe(1);
+  });
+
+  it("run a held preview's calls again once the files of its packages were swept: its draft is built again, which asks the builder again, never a dead end", async () => {
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    // Its approval's own build run to its end here: nothing of it lands
+    // after.
+    await withTypes(fixture, [page, server]);
+    const before = await previewed(fixture);
+    await packageFilesSwept();
+    // Their texts no longer held by core either: its next call reads them.
+    await crowdedOut(page);
+    // Builds that ask for its server code's package alone.
+    const { entryBuilds: asked } = await builderAsked({ entry: server });
+    const after = await previewed(fixture);
+    const { entryBuilds: askedAfter } = await builderAsked({ entry: server });
+
+    expect({
+      before,
+      after,
+      askedAgain: askedAfter > asked,
+    }).toStrictEqual({
+      before: { ok: true, value: 42 },
+      after: { ok: true, value: 42 },
+      askedAgain: true,
+    });
   });
 
   it("refuse a preview's calls once a package its shown build bundles is revoked as malware", async () => {

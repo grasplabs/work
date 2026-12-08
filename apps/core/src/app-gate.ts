@@ -665,6 +665,7 @@ const gatePages = async (
             const { artifact, staged } = await stagedPreview(env, app, page, {
               updates: true,
               staging,
+              files: withReferences,
             });
             frame = { page, artifact, staged };
           })

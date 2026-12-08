@@ -384,12 +384,14 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     kind: "draft" | "picture" = "draft"
   ): Promise<PreviewBundle> {
     const draft = await this.#readOnlyDraft(id, asked);
+    const files = await filesOf(this.#env, appKind, id, draft);
     const built = await previewBuild(this.#env, id, {
-      files: await filesOf(this.#env, appKind, id, draft),
+      files,
       references: async () => await draftReferences(this.#env, id, draft),
     });
     const { artifact, staged } = await stagedPreview(this.#env, id, built, {
       updates: false,
+      files: Object.fromEntries(files),
     });
     return {
       app: id,

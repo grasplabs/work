@@ -203,7 +203,7 @@ const releaseFromPreview = async (
   seal: DraftSeal,
   sealer: Sealer
 ): Promise<Release> => {
-  const release = await releaseOfEntry(seal, await sealer(env, seal));
+  const release = await releaseOfEntry(env, seal, await sealer(env, seal));
   if (release === undefined) {
     throw new Error("The draft's preview sealed a release that doesn't load.");
   }

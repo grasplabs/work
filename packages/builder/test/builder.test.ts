@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
-  chmodSync,
+  existsSync,
   lstatSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,13 +16,14 @@ import { gzipSync } from "node:zlib";
 
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import {
+  kitModuleName,
   needsNode,
   npmTarballPath,
-  packageBuildAnswerSchema,
   packageBuilderContract,
-  packageFileName,
+  packageFileOf,
+  packageManifestSchema,
+  packageTypesHeadSchema,
   tooLargeSentence,
-  tooLargeTogetherSentence,
 } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
 import { packTar } from "modern-tar";
@@ -51,11 +53,13 @@ import type { FixtureApp, FixturePackage } from "./cases.ts";
 // 3. A hostile tarball (paths that leave the package, links, an archive
 //    that can't be written) writes outside its package, or a real package
 //    of any size or depth is refused.
-// 4. A build that runs past its time, its heap or what core takes of an
-//    answer is answered anything but its refusal.
+// 4. A build that runs past its time, its heap, what a page's file or an
+//    App's server takes is answered anything but its refusal, or its
+//    answer's files aren't what its manifest says.
 // 5. A registry that stalls, a download cut short or a disk that can't be
 //    written becomes a refusal kept for good.
-// 6. A build's folder outlives its answer, or its log names whose it was.
+// 6. A build's folder outlives its answer, or the next build waits on an
+//    answer nobody reads, or its log names whose it was.
 
 const work = mkdtempSync(path.join(tmpdir(), "grasp-builder-test-"));
 /** Tarballs the stand-in serves, by path. */
@@ -270,6 +274,9 @@ const askToRead = async (
   pathname: string
 ): Promise<Response> => await handle(new Request(`http://builder${pathname}`));
 
+/** By code unit, never a locale's collation. */
+const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
+
 /** `value` as JSON with every object's keys sorted. */
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, item: unknown) =>
@@ -279,6 +286,61 @@ const canonical = (value: unknown): string =>
         )
       : item
   );
+
+const decoder = new TextDecoder();
+
+/** `response`'s body: its first line as JSON, and the bytes after it. */
+const framed = async (
+  response: Response
+): Promise<{ head: unknown; rest: Uint8Array }> => {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const end = bytes.indexOf(10);
+  return {
+    head: JSON.parse(decoder.decode(bytes.subarray(0, end))),
+    rest: bytes.subarray(end + 1),
+  };
+};
+
+/**
+ * A build's answer read: its manifest, each file's code by address (each
+ * file's bytes checked against the manifest's size and SHA-256, and no
+ * byte past them), each entry's module and which stand in for CommonJS.
+ */
+const readBuild = async (response: Response) => {
+  const { head, rest } = await framed(response);
+  const manifest = packageManifestSchema.parse(head);
+  const code = new Map<string, string>();
+  let at = 0;
+  for (const file of manifest.files) {
+    const bytes = rest.subarray(at, at + file.size);
+    at += file.size;
+    if (
+      bytes.byteLength !== file.size ||
+      createHash("sha256").update(bytes).digest("hex") !== file.sha256
+    ) {
+      throw new Error(`${file.address} isn't what the manifest says`);
+    }
+    code.set(file.address, decoder.decode(bytes));
+  }
+  if (at !== rest.byteLength) {
+    throw new Error("The answer has bytes past its manifest's files");
+  }
+  const { entries, refused } = manifest;
+  return {
+    manifest,
+    code,
+    modules: Object.fromEntries(
+      Object.entries(entries).map(([entry, { file }]) => [
+        entry,
+        code.get(file) ?? "",
+      ])
+    ),
+    refused,
+    commonJs: Object.keys(entries)
+      .filter((entry) => entries[entry]?.commonJs === true)
+      .toSorted(),
+  };
+};
 
 const built = async (
   app: FixtureApp,
@@ -293,29 +355,31 @@ const built = async (
   if (response.status !== 200) {
     throw new Error(`${response.status} ${await response.text()}`);
   }
-  return packageBuildAnswerSchema.parse(await response.json());
+  return await readBuild(response);
+};
+
+/** `answer`'s files written to a new folder under their addresses: the folder. */
+const writtenOut = (answer: Awaited<ReturnType<typeof built>>): string => {
+  const dir = mkdtempSync(path.join(work, "run-"));
+  for (const [address, code] of answer.code) {
+    writeFileSync(path.join(dir, packageFileOf(address)), code);
+  }
+  return dir;
 };
 
 /** What `app`'s code answers, run in Node against its build. */
 const runOf = async (app: FixtureApp): Promise<unknown> => {
   const answer = await built(app);
-  if (!answer.ok) {
-    throw new Error("not built");
-  }
-  const dir = mkdtempSync(path.join(work, "run-"));
-  for (const [entry, code] of Object.entries(answer.modules)) {
-    writeFileSync(path.join(dir, packageFileName(entry)), code);
-  }
-  for (const [chunk, code] of Object.entries(answer.chunks)) {
-    writeFileSync(path.join(dir, chunk), code);
-  }
+  const dir = writtenOut(answer);
   let { code } = app;
   for (const entry of Object.keys(app.imports).toSorted(
     (a, b) => b.length - a.length
   )) {
     code = code.replaceAll(
       JSON.stringify(entry),
-      JSON.stringify(`./${packageFileName(entry)}`)
+      JSON.stringify(
+        `./${packageFileOf(answer.manifest.entries[entry]?.file ?? "")}`
+      )
     );
   }
   writeFileSync(path.join(dir, "app.mjs"), code);
@@ -430,14 +494,23 @@ const aliased = (data: string) =>
     }
   );
 
-/** `app` asked of a builder held to `limits`: its status, what it says, and how its record is found. */
-const askedOf = async (app: FixtureApp, limits: Partial<BuilderLimits>) => {
+/** `app` asked of a builder held to `limits`: its status, what it says (a build's manifest), and how its record is found. */
+const askedOf = async (
+  app: FixtureApp,
+  limits: Partial<BuilderLimits>,
+  target: "browser" | "worker" = "browser"
+) => {
   const response = await ask(builder(limits), "/build", {
     lock: await lockOf(app),
-    target: "browser",
+    target,
     imports: app.imports,
   });
-  const body: unknown = await response.json();
+  let body: unknown;
+  if (response.status === 200) {
+    ({ manifest: body } = await readBuild(response));
+  } else {
+    body = await response.json();
+  }
   const record = recordOf(response);
   return {
     status: response.status,
@@ -475,6 +548,12 @@ const buildRequestOf = async (name: string) => {
   return { lock: await lockOf(app), target: "browser", imports: app.imports };
 };
 
+/** `response`'s status, once its body has been read: a build's turn ends only then. */
+const statusOf = async (response: Response): Promise<number> => {
+  await response.arrayBuffer();
+  return response.status;
+};
+
 /** What `response` says: its status and its JSON. */
 const said = async (response: Response) => {
   const body: unknown = await response.json();
@@ -500,43 +579,46 @@ describe("the package builder", () => {
     // are pinned, entries sorted, chunks named by their content.
     const golden: Record<string, string> = {
       "a star re-export from a module that runs setup":
-        "8e5852d1c749bab4ca2d42c3a6e836d58e5f0436184fc7e35bad95d390c45441",
+        "9771ac7ce64fc4d356533384b72945e73b284ca70339a146ebff2c4f7fa04b9b",
       "two side-effect-free entries importing different packages with side effects":
-        "02d5edafcf6c77dad4b49704948f8868fb16c1b92f1cac8fd2aa5b051ef6ef2b",
+        "d1bd5f556b525d26f81e06c89675e07bc87c6af48a435f11a21d882d8a980b4f",
       "entries with side effects, in the order imported, one only another page takes":
-        "0de1804fb55b052d159fcc31dde6fb8947feca0d1e2f07bd17267d0d2a871ac0",
+        "4a4e245bf96bad5fbfe1104451d82f15e962a80929564e14eaa445336c14f9f9",
       "a CommonJS package requiring an ES module one, inside a function":
-        "9204f298d11c5c4c10ed52db0b04de57424c61223c038971024fb6bbb4de2cca",
+        "745e3154d494aebdcedccf1ab9c88a7b60b33c855167c5d83ad040841f48fd4b",
       "a guarded require of a package that throws as it loads":
-        "ae07e12216145454c3f7aae8bbe927b6b43eccd895dccd550e4174c0cd6e7cd9",
+        "3404fa4d34ae468fb1ee9d5b321ac74e40d8c9b47698427da2aed69aeafe9538",
       "two CommonJS packages requiring each other as they load":
-        "40e3ffec5d4338b20c193334983321a090696de88469a349ce4dc30c9815a5c4",
+        "c9905ad4a433a963e96b99c060c39d2082f1a80fd4e2b69686fa169f91fa0efb",
       "two ES module packages importing each other":
-        "9035163c140c91830ab6aa4c3e65a6dd229bf8aaa655836ae9cd3d4209273fbb",
+        "cbd45fd1c26fd81a37049b33da4ce1ba6739d2fe6cd821963c5ea20d43687f93",
       "a CommonJS default read by a .mjs module and by a plain ES module":
-        "4e0cca3c55e4192e78f496f2996686022775b0fb4a3284a79feb67f9fdee3022",
+        "072d1252d8ed7071e7b56a4aa49bf935364f0d9a86240990e613502629a4c472",
       "a live binding through another package's export *":
-        "f1534d9af3ffba96e5ed3bfbb8e810f9b17fd729fef9ed369f265836b8a56d8c",
+        "75bf41902c75c8fea9593c751e295fe68567886ffb5e59fc5139f609156a5fe1",
       "a namespace read by name":
-        "77fee1c33b01ea697223e6b4ccc72ccbe364b839378c355f20c4614c2037b7a7",
+        "8c247efdd8ecb63698358574250bd8aedd89150bf334bfa8cd0b7b2b38fbadd5",
       "an entry reaching a module its package lists with side effects, and a CommonJS entry":
-        "a7f5799258a6b4f8571528404308064ceac95c61e1ea370215a505ee2b4e7266",
+        "0dc184e5c919b70224ad4560bef6b7c5d895ab1d7a7166c852d256d959e9a39a",
       "two versions of one package, two instances":
-        "6a250e93acb690b33f9ac10983aa61548e39d63dcd8a91249a63c9b60c503abf",
+        "de7b3a9c8082e956605f9c06bc3d65432481e4d422aead1c042c3cb3fe85cc6c",
       "a dual package required by CommonJS and imported by an ES module":
-        "71840b3ba5a728a4f8e9f0afddf055a868a28052a2b9167d2c2b9688b1c90268",
+        "8a2f6dd260bad76f5750344148ab216217c5b0e6a7f0513337ddfb8fe8ec2f83",
       "an import() of another package":
-        "15cfaff362df43e20042641c79c12ad9e81f75de31f126b108890a241d5f6045",
+        "6d78e6a8dff11b17366f941d9d5cb1c8f7698c2beda4147d0befeb00d469fe2d",
       "a package's JSON files, a set imported whole and by property, and its package.json":
-        "689c35741c1756a01e1f23d6a1e7ad6f3a52e6b107f9a39b01a848d116d599f2",
+        "2ebdd59cd2767971b93ab1e463cea77e237e62ddeb681b875645759ea355eadd",
     };
 
     it.each(cases)("builds $name to the same bytes every time", async (app) => {
       const first = await built(app);
       const again = await built(app);
 
-      expect(canonical(again)).toBe(canonical(first));
-      expect(createHash("sha256").update(canonical(first)).digest("hex")).toBe(
+      const bytesOf = (answer: typeof first): string =>
+        canonical([answer.manifest, [...answer.code]]);
+
+      expect(bytesOf(again)).toBe(bytesOf(first));
+      expect(createHash("sha256").update(bytesOf(first)).digest("hex")).toBe(
         golden[app.name]
       );
     });
@@ -701,10 +783,82 @@ describe("the package builder", () => {
         code: "",
       });
 
-      expect(answer.ok && answer.commonJs).toStrictEqual([
-        "by-cjs",
-        "by-cts",
-        "by-syntax",
+      expect(answer.commonJs).toStrictEqual(["by-cjs", "by-cts", "by-syntax"]);
+    });
+
+    it("names each file by its address, importing the others as ./<address>.js, even where they import each other in a cycle, and runs them written under their addresses", async () => {
+      // `a` loads `c` as it runs, `c` imports `b`, `b` imports `a`: each
+      // in a chunk of its own, importing each other in a cycle.
+      const app: FixtureApp = {
+        name: "cyclic",
+        packages: [
+          {
+            name: "cyclic",
+            version: "1.0.0",
+            files: {
+              "package.json": manifest("cyclic", "a.js", "module"),
+              "a.js":
+                'export const a = () => "a";\nexport const lazy = () => import("./c.js");',
+              "b.js":
+                'import { a } from "./a.js";\nexport const b = () => "b of " + a();',
+              "c.js":
+                'import { b } from "./b.js";\nexport const c = () => "c of " + b();',
+            },
+          },
+        ],
+        direct: { cyclic: "1.0.0" },
+        imports: { "cyclic/a.js": ["a", "lazy"], "cyclic/b.js": ["b"] },
+        code: 'import { lazy } from "cyclic/a.js";\nimport { b } from "cyclic/b.js";\nexport const run = async () => [(await lazy()).c(), b()];',
+      };
+      const answer = await built(app);
+      const { files, entries } = answer.manifest;
+      const importsOf = new Map(
+        files.map((file) => [file.address, file.imports])
+      );
+      /** Whether `from` reaches `to` through the files' imports. */
+      const reaches = (
+        from: string,
+        to: string,
+        seen = new Set<string>()
+      ): boolean =>
+        (importsOf.get(from) ?? []).some(
+          (next) =>
+            next === to ||
+            (!seen.has(next) && reaches(next, to, seen.add(next)))
+        );
+
+      expect({
+        exports: Object.values(entries).map(({ exports }) =>
+          exports.toSorted()
+        ),
+        cycle: files.some(({ address }) => reaches(address, address)),
+        // Each sibling import in its code, by address, and only those its
+        // manifest line lists.
+        pointed: files.every(({ address, imports }) => {
+          const named = [
+            ...(answer.code.get(address) ?? "").matchAll(
+              /["`]\.\/(?<name>[^"`]+)["`]/gu
+            ),
+          ].map((found) => found.groups?.name ?? "");
+          return (
+            canonical([...new Set(named)].toSorted(byCode)) ===
+            canonical(imports.map(packageFileOf))
+          );
+        }),
+        addresses: files.every(
+          ({ address }) =>
+            /^[0-9a-f]{64}$/u.test(address) &&
+            !(answer.code.get(address) ?? "").includes("./~")
+        ),
+      }).toStrictEqual({
+        exports: [["a", "lazy"], ["b"]],
+        cycle: true,
+        pointed: true,
+        addresses: true,
+      });
+      await expect(runOf(app)).resolves.toStrictEqual([
+        "c of b of a",
+        "b of a",
       ]);
     });
 
@@ -742,10 +896,7 @@ describe("the package builder", () => {
       };
       const answer = await built(app);
 
-      expect(answer.ok && [answer.refused, answer.commonJs]).toStrictEqual([
-        {},
-        [],
-      ]);
+      expect([answer.refused, answer.commonJs]).toStrictEqual([{}, []]);
       await expect(runOf(app)).resolves.toStrictEqual(["mdi", "mdi", "hello"]);
     });
   });
@@ -759,14 +910,12 @@ describe("the package builder", () => {
         )
       );
 
-      expect(answer.ok && answer.refused).toStrictEqual({
+      expect(answer.refused).toStrictEqual({
         "subject/data.json": [
           "subject/data.json isn't valid JSON, so an App can't import it.",
         ],
       });
-      expect(answer.ok && Object.keys(answer.modules)).toStrictEqual([
-        "subject",
-      ]);
+      expect(Object.keys(answer.modules)).toStrictEqual(["subject"]);
     });
 
     it("tells an entry's kind by the file its package's exports map it to, never by its name: valid JSON builds, invalid JSON and a stylesheet or image are refused in their sentences", async () => {
@@ -782,8 +931,8 @@ describe("the package builder", () => {
       };
 
       expect({
-        valid: valid.ok && [valid.refused, Object.keys(valid.modules)],
-        invalid: invalid.ok && [invalid.refused, Object.keys(invalid.modules)],
+        valid: [valid.refused, Object.keys(valid.modules)],
+        invalid: [invalid.refused, Object.keys(invalid.modules)],
       }).toStrictEqual({
         valid: [sentences, ["subject", "subject/data"]],
         invalid: [
@@ -820,14 +969,12 @@ describe("the package builder", () => {
           )
         );
 
-        expect(answer.ok && answer.refused).toStrictEqual({
+        expect(answer.refused).toStrictEqual({
           [`subject/${file}`]: [
             `subject/${file} is ${kind}, which an App can't import from a package.`,
           ],
         });
-        expect(answer.ok && Object.keys(answer.modules)).toStrictEqual([
-          "subject",
-        ]);
+        expect(Object.keys(answer.modules)).toStrictEqual(["subject"]);
       }
     );
 
@@ -838,7 +985,7 @@ describe("the package builder", () => {
         })
       );
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         needsNode("subject@1.0.0", "fs"),
       ]);
     });
@@ -850,7 +997,7 @@ describe("the package builder", () => {
         })
       );
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports https://example.com/x.js, which is never fetched.",
       ]);
     });
@@ -860,7 +1007,7 @@ describe("the package builder", () => {
       const answer = await built(
         refusalApp({ "index.js": `export { value } from "${url}";` })
       );
-      const [reason = ""] = (answer.ok ? answer.refused.subject : []) ?? [];
+      const [reason = ""] = answer.refused.subject ?? [];
 
       expect(reason).toHaveLength(500);
     });
@@ -873,12 +1020,12 @@ describe("the package builder", () => {
         })
       );
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports react-dom/server, which the kit's React doesn't have.",
       ]);
     });
 
-    it("lets a CommonJS package require the kit's React on a page, as an import of it", async () => {
+    it("lets a CommonJS package require the kit's React on a page, as an import of it by the kit's flat name", async () => {
       const answer = await built(
         refusalApp({
           "package.json": manifest("subject", "index.js", "commonjs"),
@@ -887,10 +1034,34 @@ describe("the package builder", () => {
         })
       );
 
-      expect(answer.ok && answer.refused).toStrictEqual({});
-      expect(answer.ok && answer.modules.subject).toMatch(
-        /from"react"|from "react"/u
+      expect(answer.refused).toStrictEqual({});
+      expect(answer.modules.subject).toMatch(/from\s*"react\.js"/u);
+      expect(answer.manifest.files.map(({ kit }) => kit)).toStrictEqual([
+        [kitModuleName("react")],
+      ]);
+    });
+
+    it("imports the kit's React on a page by its flat names, never by a package's, and names each in its file's manifest line", async () => {
+      const answer = await built(
+        refusalApp({
+          "package.json": manifest("subject", "index.js", "module"),
+          "index.js":
+            'import { jsx } from "react/jsx-runtime";\nimport { createRoot } from "react-dom/client";\nexport const value = [jsx, createRoot];',
+        })
       );
+      const imported = [
+        ...(answer.modules.subject ?? "").matchAll(/from\s*"(?<name>[^"]+)"/gu),
+      ].map((found) => found.groups?.name ?? "");
+
+      expect({
+        refused: answer.refused,
+        imported: imported.toSorted(byCode),
+        kit: answer.manifest.files.map(({ kit }) => kit),
+      }).toStrictEqual({
+        refused: {},
+        imported: ["react-dom~client.js", "react~jsx-runtime.js"],
+        kit: [["react-dom~client.js", "react~jsx-runtime.js"]],
+      });
     });
 
     it("refuses a relative import that leaves the importing package, which reaches packages only through its own lock edges", async () => {
@@ -913,7 +1084,7 @@ describe("the package builder", () => {
         )
       );
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports ../../../app/node_modules/elsewhere/index.js, which is outside its package and the packages it depends on.",
       ]);
     });
@@ -947,7 +1118,7 @@ describe("the package builder", () => {
         code: "",
       });
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports b/../../../c@1.0.0/node_modules/c/index.js, which is outside its package and the packages it depends on.",
       ]);
     });
@@ -976,7 +1147,7 @@ describe("the package builder", () => {
         code: "",
       });
 
-      expect(answer.ok && answer.refused).toStrictEqual({});
+      expect(answer.refused).toStrictEqual({});
     });
 
     it("lets a package's own import map name one of its dependencies", async () => {
@@ -1008,7 +1179,7 @@ describe("the package builder", () => {
         code: "",
       });
 
-      expect(answer.ok && answer.refused).toStrictEqual({});
+      expect(answer.refused).toStrictEqual({});
     });
 
     it("refuses a package the importing version doesn't depend on in the lock", async () => {
@@ -1028,7 +1199,7 @@ describe("the package builder", () => {
         )
       );
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports elsewhere, which it doesn't depend on in the lock.",
       ]);
     });
@@ -1051,10 +1222,8 @@ describe("the package builder", () => {
         )
       );
 
-      expect(answer.ok && Object.keys(answer.refused)).toStrictEqual([
-        "subject",
-      ]);
-      expect(answer.ok && Object.keys(answer.modules)).toStrictEqual(["fine"]);
+      expect(Object.keys(answer.refused)).toStrictEqual(["subject"]);
+      expect(Object.keys(answer.modules)).toStrictEqual(["fine"]);
     });
 
     it("refuses a tarball that doesn't match the lock's integrity twice for now, never for good: a mirror may serve it right later", async () => {
@@ -1373,12 +1542,10 @@ describe("the package builder", () => {
       dripping.add(npmTarballPath("subject", "1.0.0"));
       const response = await build(tarball, { progressMs: 200 });
       dripping.clear();
-      const answer = packageBuildAnswerSchema.parse(await response.json());
+      const answer = await readBuild(response);
 
-      expect(answer.ok && answer.refused).toStrictEqual({});
-      expect(answer.ok && Object.keys(answer.modules)).toStrictEqual([
-        "subject",
-      ]);
+      expect(answer.refused).toStrictEqual({});
+      expect(Object.keys(answer.modules)).toStrictEqual(["subject"]);
     });
 
     it("builds a package whose declarations, read past, come before a large module", async () => {
@@ -1525,15 +1692,15 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses an entry whose module is past its size", async () => {
-      const answer = await built(fixture, builder({ moduleBytes: 10 }));
+    it("refuses an entry whose page file is past what one may be", async () => {
+      const answer = await built(fixture, builder({ fileBytes: 10 }));
 
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
+      expect(answer.refused.subject).toStrictEqual([
         tooLargeSentence("subject"),
       ]);
     });
 
-    it("refuses only the entry whose module is past its size, naming its package, and builds the others", async () => {
+    it("refuses only the entry whose page file is past what one may be, naming its package, and builds the others", async () => {
       const two = refusalApp(
         { "index.js": `export const value = "${"x".repeat(20_000)}";` },
         {
@@ -1548,7 +1715,7 @@ describe("the package builder", () => {
           imports: { subject: ["value"], small: ["value"] },
         }
       );
-      const answer = await built(two, builder({ moduleBytes: 10_000 }));
+      const answer = await built(two, builder({ fileBytes: 10_000 }));
 
       expect({
         refused: answer.refused,
@@ -1556,6 +1723,23 @@ describe("the package builder", () => {
       }).toStrictEqual({
         refused: { subject: [tooLargeSentence("subject")] },
         built: ["small"],
+      });
+    });
+
+    it("measures a page file in bytes, never characters", async () => {
+      // 10,000 characters of two bytes each.
+      const wide = refusalApp({
+        "index.js": `export const value = "${"é".repeat(10_000)}";`,
+      });
+      const fits = await built(wide, builder({ fileBytes: 30_000 }));
+      const past = await built(wide, builder({ fileBytes: 15_000 }));
+
+      expect({
+        fits: [fits.refused, Object.keys(fits.modules)],
+        past: past.refused,
+      }).toStrictEqual({
+        fits: [{}, ["subject"]],
+        past: { subject: [tooLargeSentence("subject")] },
       });
     });
 
@@ -1580,7 +1764,7 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses each entry of an answer past what core takes of one where they are too large together, naming the largest", async () => {
+    it("refuses each entry of an App's server build whose files together are past what its server takes, naming its package, for good, logged as too large", async () => {
       const two = refusalApp(
         { "index.js": `export const value = "${"x".repeat(2000)}";` },
         {
@@ -1595,40 +1779,35 @@ describe("the package builder", () => {
           imports: { subject: ["value"], small: ["value"] },
         }
       );
-      const together = tooLargeTogetherSentence(["subject", "small"]);
+      // Each file alone is below it; together they are past it.
+      const answer = await built(two, builder(), "worker");
+      const largest = Math.max(
+        ...answer.manifest.files.map(({ size }) => size)
+      );
+      const total = answer.manifest.files.reduce(
+        (sum, { size }) => sum + size,
+        0
+      );
 
-      await expect(askedOf(two, { outputBytes: 1000 })).resolves.toMatchObject({
-        status: 200,
-        body: { refused: { subject: [together], small: [together] } },
-      });
-    });
-
-    it("refuses each entry asked of an answer past what core takes of one, naming its package, for good, logged as a time-out is, with its reason", async () => {
+      expect(largest).toBeLessThan(total - 1);
       await expect(
-        askedOf(fixture, { outputBytes: 10 })
+        askedOf(two, { serverBytes: total - 1 }, "worker")
       ).resolves.toStrictEqual({
         status: 200,
         body: {
-          ok: true,
-          modules: {},
-          chunks: {},
-          refused: { subject: [tooLargeSentence("subject")] },
-          commonJs: [],
+          files: [],
+          entries: {},
+          refused: {
+            subject: [tooLargeSentence("subject")],
+            small: [tooLargeSentence("small")],
+          },
         },
-        found: ["warn", "too large", "answer"],
+        found: ["warn", "too large", "server"],
       });
-    });
-
-    it("refuses an entry whose module fits its size but not as the answer carries it, never stopping the build", async () => {
-      // 20,000 double quotes: each takes two bytes in JSON.
-      const quoted = refusalApp({
-        "index.js": `export const value = '${'"'.repeat(20_000)}';`,
-      });
-      const answer = await built(quoted, builder({ moduleBytes: 30_000 }));
-
-      expect(answer.ok && answer.refused.subject).toStrictEqual([
-        tooLargeSentence("subject"),
-      ]);
+      // A page's build is held to its files one by one, never together.
+      await expect(
+        askedOf(two, { serverBytes: total - 1 }, "browser")
+      ).resolves.toMatchObject({ status: 200, body: { refused: {} } });
     });
 
     it("answers a disk it can't write unavailable, never a refusal", async () => {
@@ -1714,14 +1893,16 @@ describe("the package builder", () => {
       }
       mostSending = 0;
       const statuses = await Promise.all(
-        apps.map(async (app, at) => {
-          const response = await ask(handle, "/build", {
-            lock: locks[at],
-            target: "browser",
-            imports: app.imports,
-          });
-          return response.status;
-        })
+        apps.map(
+          async (app, at) =>
+            await statusOf(
+              await ask(handle, "/build", {
+                lock: locks[at],
+                target: "browser",
+                imports: app.imports,
+              })
+            )
+        )
       );
       dripping.clear();
 
@@ -1811,6 +1992,42 @@ describe("the package builder", () => {
       }
     });
 
+    it("holds the next build until an answer's reader is done with it, and frees it, its folder deleted, once the reader cancels it part-way", async () => {
+      const workDir = mkdtempSync(path.join(work, "builds-"));
+      const handle = builder({}, workDir);
+      const [first, second] = await Promise.all([
+        buildRequestOf("cancelled-first"),
+        buildRequestOf("cancelled-next"),
+      ]);
+      const answer = await ask(handle, "/build", first);
+      const [folder = ""] = readdirSync(workDir);
+      const reader = answer.body?.getReader();
+      const part = await reader?.read();
+      // Asked while the first's answer is still being read: it waits.
+      const next = ask(handle, "/build", second);
+      const nextFetched =
+        asked.get(npmTarballPath("cancelled-next", "1.0.0")) ?? 0;
+      await reader?.cancel();
+      const nextStatus = await statusOf(await next);
+
+      expect({
+        status: answer.status,
+        line: decoder.decode(part?.value).endsWith("\n"),
+        folder: folder.startsWith("build-"),
+        nextFetched,
+        nextStatus,
+        // The next build's turn came only once the first's folder was gone.
+        left: existsSync(path.join(workDir, folder)),
+      }).toStrictEqual({
+        status: 200,
+        line: true,
+        folder: true,
+        nextFetched: 0,
+        nextStatus: 200,
+        left: false,
+      });
+    });
+
     it("stops the build under way when it is stopped, and the one waiting, starting none after, leaving no folder", async () => {
       const workDir = mkdtempSync(path.join(work, "builds-"));
       const handle = builder({ waitingBuilds: 1, progressMs: 30_000 }, workDir);
@@ -1867,33 +2084,37 @@ describe("the package builder", () => {
       const builds = await Promise.all(
         contracts.map(
           async (contract) =>
-            await ask(handle, "/build", {
-              contract,
-              lock,
-              target: "browser",
-              imports: app.imports,
-            })
+            await statusOf(
+              await ask(handle, "/build", {
+                contract,
+                lock,
+                target: "browser",
+                imports: app.imports,
+              })
+            )
         )
       );
       const types = await Promise.all(
         contracts.map(
           async (contract) =>
-            await ask(handle, "/types", {
-              contract,
-              lock,
-              types: { direct: {}, packages: {} },
-            })
+            await statusOf(
+              await ask(handle, "/types", {
+                contract,
+                lock,
+                types: { direct: {}, packages: {} },
+              })
+            )
         )
       );
 
-      expect(
-        [health, read, elsewhere, unlocked, ...builds, ...types].map(
-          ({ status }) => status
-        )
-      ).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
+      expect([
+        ...[health, read, elsewhere, unlocked].map(({ status }) => status),
+        ...builds,
+        ...types,
+      ]).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
     });
 
-    it("leaves out a package whose declarations are more than a check is handed, reading only what it gives, and gives the others", async () => {
+    it("types every package however large their types together, none left out, writing their object one part at a time as its head says", async () => {
       const fixture: FixtureApp = {
         name: "huge-types",
         packages: [
@@ -1902,7 +2123,7 @@ describe("the package builder", () => {
             version: "1.0.0",
             files: {
               "index.js": "export const value = 1;",
-              // More than a check is handed (8 MB), compressing to little.
+              // More than a check used to be handed (7 MiB), compressing to little.
               "index.d.ts": `export declare const value: number;\n${" ".repeat(9 * 1024 * 1024)}`,
             },
           },
@@ -1919,40 +2140,34 @@ describe("the package builder", () => {
         imports: { huge: ["value"], small: ["value"] },
         code: "",
       };
-      // The store alone, its lock fetched, the large package's
-      // declarations then made unreadable: only reading them could fail.
       const dir = mkdtempSync(path.join(work, "store-"));
       const lock = await lockOf(fixture);
       const store = storeAt(dir, registryUrl, builderLimits, "types");
       await store.fetchedAll(lock);
-      for (const at of pathsUnder(dir).filter(
-        (each) => each.includes("huge") && each.endsWith("index.d.ts")
-      )) {
-        chmodSync(path.join(dir, at), 0o000);
-      }
-      const blob = await packageTypes(
+      const file = path.join(dir, "types");
+      const head = await packageTypes(
         store,
         lock,
         { direct: {}, packages: {} },
-        builderLimits.typesBytes
+        file
       );
-      const length =
-        blob.byteLength >= 4
-          ? new DataView(blob.buffer, blob.byteOffset).getUint32(0, true)
-          : 0;
-      const list: unknown = JSON.parse(
-        new TextDecoder().decode(blob.subarray(4, 4 + length))
-      );
+      const object = readFileSync(file);
 
       expect({
-        tooLarge: field(list, "tooLarge"),
-        files: field(list, "files"),
+        loose: head.list.loose,
+        files: head.list.files,
+        size: head.size,
+        sha256: head.sha256,
       }).toStrictEqual({
-        tooLarge: ["huge"],
+        loose: [],
         files: [
+          ["huge@1.0.0/package.json", expect.any(Number)],
+          ["huge@1.0.0/index.d.ts", 36 + 9 * 1024 * 1024],
           ["small@1.0.0/package.json", expect.any(Number)],
           ["small@1.0.0/index.d.ts", 35],
         ],
+        size: object.byteLength,
+        sha256: createHash("sha256").update(object).digest("hex"),
       });
     });
 
@@ -2002,19 +2217,30 @@ describe("the package builder", () => {
         lock: await lockOf(fixture),
         types: { direct: {}, packages: {} },
       });
-      const blob = new Uint8Array(await response.arrayBuffer());
-      const length = new DataView(blob.buffer, blob.byteOffset).getUint32(
-        0,
-        true
-      );
-      const list: unknown = JSON.parse(
-        new TextDecoder().decode(blob.subarray(4, 4 + length))
-      );
+      const { head, rest } = await framed(response);
+      const { size, sha256, list } = packageTypesHeadSchema.parse(head);
+      const manifestSize = list.files[0]?.[1] ?? 0;
 
-      expect(field(list, "files")).toStrictEqual([
-        ["typed@1.0.0/package.json", expect.any(Number)],
-        ["typed@1.0.0/index.d.ts", 35],
-      ]);
+      expect({
+        files: list.files,
+        size,
+        sha256,
+        object: decoder.decode(rest.subarray(manifestSize)),
+      }).toStrictEqual({
+        files: [
+          ["typed@1.0.0/package.json", expect.any(Number)],
+          ["typed@1.0.0/index.d.ts", 35],
+        ],
+        size: rest.byteLength,
+        sha256: createHash("sha256").update(rest).digest("hex"),
+        // Each file back to back, its package.json first.
+        object: "export declare const value: number;",
+      });
+      expect(
+        JSON.parse(decoder.decode(rest.subarray(0, manifestSize)))
+      ).toMatchObject({
+        name: "typed",
+      });
     });
 
     it("leaves out a types-only version the registry refuses, for now or for good, giving the others", async () => {

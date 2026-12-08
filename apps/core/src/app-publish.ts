@@ -226,6 +226,24 @@ export const appSteps: PublishSteps = {
       draft.revision,
       true
     );
+    // Checked without the App's package types, which couldn't be had now:
+    // not passed, as publishing it would be refused (`build`), in the same
+    // plain words.
+    if (
+      checked.passed &&
+      (checked.pages.typesLater === true || checked.server.typesLater === true)
+    ) {
+      return {
+        passed: false,
+        problems: [
+          {
+            at: null,
+            line: null,
+            message: dependencyErrors.create("dependency.unchecked").message,
+          },
+        ],
+      };
+    }
     return { passed: checked.passed, problems: problemsOf(checked) };
   },
   // Checked as it is built, once the number its version takes is read:

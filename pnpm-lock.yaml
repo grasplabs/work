@@ -1620,6 +1620,9 @@ importers:
       entities:
         specifier: 'catalog:'
         version: 9.0.0
+      es-module-lexer:
+        specifier: 'catalog:'
+        version: 3.0.4
       jose:
         specifier: 'catalog:'
         version: 6.2.12

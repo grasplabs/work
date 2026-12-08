@@ -1,4 +1,4 @@
-import { compilerVersion, graphsOfModules } from "@grasp-os/compiler";
+import { compilerVersion } from "@grasp-os/compiler";
 import { definitionText } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
 import { versionErrors } from "@grasp-os/shared/app-releases";
@@ -24,8 +24,13 @@ import {
 } from "./build-cache.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
-import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
+import { appPreview } from "./durable-objects.ts";
+import { bundlesRevoked } from "./packages/approvals.ts";
+import { appPackageModules } from "./packages/build.ts";
+import { PackageFileGoneError } from "./packages/files.ts";
 import { appCodeAndTestFiles } from "./pages.ts";
+import { packageFilesReader } from "./server-packages.ts";
+import type { PackageReader } from "./server-packages.ts";
 
 // A draft App sealed (app-releases.ts `sealDraftRelease`): its code and
 // tests built, inspected and checked into the release the version it
@@ -47,7 +52,9 @@ import { appCodeAndTestFiles } from "./pages.ts";
 // it, build-seal-code.ts), the toolchain (`compilerVersion`: the
 // compiler, the kit and the SDKs), the App, the
 // version it would become, its code and tests, its definition, and the
-// App's approved packages (`latestApproval`), which its builds bundle. Not
+// files of the App's approved packages its server code imports (`packagesOf`:
+// their manifest's key, which names the graph, what it imports and the
+// package builder's version, so a new builder seals anew). Not
 // the deploy: core deploys many times a day, and a deploy that changes
 // none of these seals the same bytes. An entry a release can't load all
 // the same (`loadDraftRelease` refuses it) is a miss, and sealed again.
@@ -55,7 +62,12 @@ import { appCodeAndTestFiles } from "./pages.ts";
 // out: a seal reads none, so a write of a page seals nothing again. A
 // package approval revoked as malware since stops a sealed draft that
 // bundles it from loading (`requireApprovedPackages`), as it stops a
-// version (`loadRelease`).
+// version (`loadRelease`). A sealed draft names its packages' files but
+// holds none: its preview reads them where the builder keeps them
+// (server-packages.ts `packageFilesReader`), before a call. Kept there as
+// a cache, they may be swept: a call that finds one gone has the preview
+// build its draft again, which asks the builder again and seals again
+// (`draftPackagesReader`).
 //
 // Threat model, on top of the preview's (draft-runs.ts):
 //
@@ -152,17 +164,30 @@ export const sealOfSource = (
   definition,
 });
 
-/** The graph of App `app`'s current package approval, if any (`latestApproval`). */
-const approvalOf = async (
-  env: Pick<Env, "DB">,
-  app: AppId
-): Promise<string | null> =>
-  (await latestApproval(env, { type: "app", id: app })) ?? null;
+/**
+ * The approved packages `seal`'s server code is built with: the graph of
+ * its App's current approval, and the key of the manifest of the files it
+ * imports of them (packages/build.ts `appPackageModules`); both null for an
+ * App with no approval.
+ */
+interface SealPackages {
+  readonly graph: string | null;
+  readonly manifestKey: string | null;
+}
+
+/** `seal`'s approved packages (`SealPackages`). */
+const packagesOf = async (env: Env, seal: DraftSeal): Promise<SealPackages> => {
+  const built = await appPackageModules(env, seal.app, "worker", seal.files);
+  return {
+    graph: built?.graphHash ?? null,
+    manifestKey: built?.manifestKey ?? null,
+  };
+};
 
 /** `draftSealKey`, with the App's approved packages as given. */
 const keyOf = async (
   seal: DraftSeal,
-  packages: string | null
+  packages: SealPackages
 ): Promise<string> => {
   const parts = [
     sealedBy,
@@ -170,7 +195,8 @@ const keyOf = async (
     seal.version,
     inOrder(seal.files),
     definitionText(seal.definition),
-    packages,
+    packages.graph,
+    packages.manifestKey,
   ];
   return `${sealsPrefix(seal.app)}${await sha256Hex(JSON.stringify(parts))}.json`;
 };
@@ -180,9 +206,9 @@ const keyOf = async (
  * header), so any change to one of them is another key.
  */
 export const draftSealKey = async (
-  env: Pick<Env, "DB">,
+  env: Env,
   seal: DraftSeal
-): Promise<string> => await keyOf(seal, await approvalOf(env, seal.app));
+): Promise<string> => await keyOf(seal, await packagesOf(env, seal));
 
 /** A sealed draft as its entry holds it: the manifest, and each artifact's text by hash. */
 const entrySchema = z.strictObject({
@@ -197,19 +223,21 @@ const manifestPathsSchema = z.object({
   artifacts: z.array(z.object({ path: z.string() })),
 });
 
+/** Where a release names its server code's package files: `packages/<graph>/<address>.js` (app-releases.ts). */
+const packagePathGraph = /^packages\/(?<graph>[0-9a-f]{64})\//u;
+
 /**
- * Whether the entry `text` bundles no approved packages but those of
+ * Whether the entry `text` names no approved packages' files but those of
  * graph `packages`: its builds read the App's approval themselves, which
  * may change while they run.
  */
 const bundlesOnly = (text: string, packages: string | null): boolean => {
   const { manifest } = entrySchema.parse(JSON.parse(text));
   const { artifacts } = manifestPathsSchema.parse(JSON.parse(manifest));
-  return graphsOfModules(
-    artifacts.flatMap(({ path }) =>
-      path.startsWith("modules/") ? [path.slice("modules/".length)] : []
-    )
-  ).every((graph) => graph === packages);
+  return artifacts.every(
+    ({ path }) =>
+      (packagePathGraph.exec(path)?.groups?.graph ?? packages) === packages
+  );
 };
 
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -244,11 +272,44 @@ const sealedEntry = async (
 };
 
 /**
+ * Reads App `app`'s sealed draft's package files where core keeps the
+ * builder's (`packageFilesReader`). One gone (swept, as that is a cache)
+ * has its preview build the draft again (app-preview.ts
+ * `packageFilesGone`), which asks the builder again and seals again; the
+ * read fails all the same, its call told the App is still being prepared.
+ * A failure to have it built again is logged, never thrown.
+ */
+const draftPackagesReader = (
+  env: Pick<Env, "FILES" | "APP_PREVIEWS" | "DURABLE_OBJECT_JURISDICTION">,
+  app: AppId
+): PackageReader => {
+  const read = packageFilesReader(env);
+  return async (sha256, bytes) => {
+    try {
+      return await read(sha256, bytes);
+    } catch (error) {
+      if (error instanceof PackageFileGoneError) {
+        try {
+          await appPreview(env, app).packageFilesGone();
+        } catch (error_) {
+          log.warn("preview.not_built_again", {
+            appId: app,
+            ...errorFields(error_),
+          });
+        }
+      }
+      throw error;
+    }
+  };
+};
+
+/**
  * The release `text`, an entry of `seal`'s, holds, every byte checked
  * against its manifest (`loadDraftRelease`); undefined, logged, for one
  * of another format or that doesn't check.
  */
 export const releaseOfEntry = async (
+  env: Pick<Env, "FILES" | "APP_PREVIEWS" | "DURABLE_OBJECT_JURISDICTION">,
   seal: Pick<DraftSeal, "app" | "version">,
   text: string
 ): Promise<Release | undefined> => {
@@ -269,7 +330,8 @@ export const releaseOfEntry = async (
           Object.hasOwn(artifacts, sha256)
             ? encoder.encode(artifacts[sha256])
             : undefined
-        )
+        ),
+      draftPackagesReader(env, seal.app)
     );
   } catch (error) {
     if (versionErrors.codeOf(error) === undefined) {
@@ -291,7 +353,7 @@ export const keptRelease = async (
   if (text === undefined) {
     return undefined;
   }
-  const release = await releaseOfEntry(seal, text);
+  const release = await releaseOfEntry(env, seal, text);
   return release === undefined ? undefined : { text, release };
 };
 
@@ -326,7 +388,8 @@ export const requireApprovedPackages = async (
   release: Release
 ): Promise<void> => {
   if (
-    await bundlesRevoked(env, graphsOfModules(Object.keys(release.modules)))
+    release.packageGraph !== null &&
+    (await bundlesRevoked(env, [release.packageGraph]))
   ) {
     throw dependencyErrors.create("dependency.revoked");
   }
@@ -362,7 +425,7 @@ export class DraftSeals {
 
   /** The entry of `seal`, kept or made now (see above). */
   async seal(env: Env, seal: DraftSeal): Promise<string> {
-    const packages = await approvalOf(env, seal.app);
+    const packages = await packagesOf(env, seal);
     const key = await keyOf(seal, packages);
     const now = Date.now();
     for (const [failedKey, { until }] of this.#failed) {
@@ -406,7 +469,7 @@ export class DraftSeals {
     key: string,
     seal: DraftSeal,
     /** The approved packages `key` names. */
-    packages: string | null
+    packages: SealPackages
   ): Promise<string> {
     const work = (async (): Promise<string> => {
       const started = Date.now();
@@ -424,7 +487,7 @@ export class DraftSeals {
           // other packages than its key names. Kept nowhere, and answered
           // as still under way: the next ask seals under the key of the
           // approval as it is then (a change of approval prepares it too).
-          if (!bundlesOnly(text, packages)) {
+          if (!bundlesOnly(text, packages.graph)) {
             throw versionErrors.create("version.seal_slow");
           }
         } catch (error) {

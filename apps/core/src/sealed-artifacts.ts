@@ -108,21 +108,26 @@ const referenced = async (
 };
 
 /**
- * References artifact `sha256` from seal `seal` (`referenced`), and
- * answers where its bytes go: for a caller that uploads them itself, as
- * they stream, to that key, with `sha256` for storage to check.
+ * References each of `hashes` from seal `seal` (`referenced`), and
+ * answers where each one's bytes go, by its SHA-256: for a caller that
+ * uploads them itself, as they stream, to that key, with the SHA-256 for
+ * storage to check (app-releases.ts, the files of an App's packages).
  */
-export const referencedArtifactKey = async (
+export const referencedArtifactKeys = async (
   env: { DB: D1Database },
   seal: string,
-  sha256: string
-): Promise<string> => {
-  const generations = await referenced(env, seal, [sha256]);
-  const generation = generations.get(sha256);
-  if (generation === undefined) {
-    throw new Error(`Artifact ${sha256} has no row`);
-  }
-  return artifactKey(sha256, generation);
+  hashes: readonly string[]
+): Promise<Map<string, string>> => {
+  const generations = await referenced(env, seal, hashes);
+  return new Map(
+    hashes.map((sha256) => {
+      const generation = generations.get(sha256);
+      if (generation === undefined) {
+        throw new Error(`Artifact ${sha256} has no row`);
+      }
+      return [sha256, artifactKey(sha256, generation)] as const;
+    })
+  );
 };
 
 /**

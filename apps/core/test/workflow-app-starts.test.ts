@@ -496,6 +496,10 @@ const fixture = async (
       fingerprints: {},
       modules: {},
       sdk: {},
+      packages: [],
+      packageGraph: null,
+      readPackages: async () =>
+        await Promise.reject(new Error("The stand-in imports no packages")),
       store: {
         alias: "requests",
         storeId,

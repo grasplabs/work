@@ -24,9 +24,11 @@ import type { StoreFields } from "@grasp-os/shared/stores";
 
 import type { Release } from "./app-releases.ts";
 import type { OpenStore } from "./data-stores.ts";
+import { PackageFileGoneError } from "./packages/files.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv, SandboxedWorker } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
+import { withPackageTexts } from "./server-packages.ts";
 import type { HeldTable } from "./store-host.ts";
 import { audienceKey, audienceOf } from "./store-rules.ts";
 import type { Audience } from "./store-rules.ts";
@@ -181,8 +183,11 @@ export type TransformOutcome =
   | { readonly ok: true; readonly rows: readonly TransformRow[] }
   | { readonly ok: false; readonly failure: TransformFailure };
 
-/** What a transform needs of a sealed release. */
-export type TransformRelease = Pick<Release, "app" | "modules" | "sdk">;
+/** What a transform needs of a sealed release: its packages' files too, read before each batch runs. */
+export type TransformRelease = Pick<
+  Release,
+  "app" | "modules" | "sdk" | "packages" | "readPackages"
+>;
 
 /** A table of a release's schema, as a transform's checks read it. */
 type TransformTable = TransformRelease["app"]["schema"]["tables"][string];
@@ -280,11 +285,14 @@ export const transformIsolate = (
   request: {
     readonly name: string;
     readonly rows: readonly { id: string; fields: StoreFields }[];
-  }
+  },
+  /** The text of the release's packages' files, by name, read as it starts (server-packages.ts). */
+  packages: Readonly<Record<string, string>>
 ): SandboxedWorker => ({
   mainModule: migrateModule,
   // The platform's modules last: no App module takes one's name.
   modules: {
+    ...packages,
     ...release.modules,
     ...release.sdk,
     // JSON is a JavaScript expression: the request as data.
@@ -293,6 +301,16 @@ export const transformIsolate = (
     [migrateModule]: migrateMain,
   },
 });
+
+/**
+ * Whether `error`, as a transform's isolate ran, is nothing of the App's
+ * code: the sandbox away, or a file of its packages gone or changed where
+ * it is kept (server-packages.ts).
+ */
+const notTheApps = (error: unknown): boolean =>
+  error instanceof SandboxUnavailableError ||
+  error instanceof PackageFileGoneError ||
+  versionErrors.codeOf(error) === "version.artifact_corrupt";
 
 /** Issues as a failure says them: `path: message`, never a value. */
 const issuesOf = (
@@ -589,17 +607,26 @@ const transformRows = async (
 
   let text: unknown;
   try {
-    text = await callSandboxed(
-      env,
-      transformIsolate(release, {
-        name,
-        rows: handed.rows.map(({ id, fields }) => ({ id, fields })),
-      }),
-      "Migrate",
-      "run"
+    text = await withPackageTexts(
+      release.readPackages,
+      release.packages,
+      async (packages) =>
+        await callSandboxed(
+          env,
+          transformIsolate(
+            release,
+            {
+              name,
+              rows: handed.rows.map(({ id, fields }) => ({ id, fields })),
+            },
+            packages
+          ),
+          "Migrate",
+          "run"
+        )
     );
   } catch (error) {
-    if (error instanceof SandboxUnavailableError) {
+    if (notTheApps(error)) {
       throw error;
     }
     // The App's code failed outside a handler (its modules threw as they

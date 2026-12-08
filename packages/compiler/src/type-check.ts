@@ -244,7 +244,7 @@ export interface TypeCheckRequest {
    */
   readonly connector?: true;
   /** The types of the App's approved packages, which core adds to a check of its pages or server code. */
-  readonly packages?: PackageTypes;
+  readonly packages?: PackageTypesRequest;
 }
 
 /**
@@ -252,21 +252,27 @@ export interface TypeCheckRequest {
  * (the package builder's `src/types.ts`): its approved entries, how the
  * packages link (the App's own and their DefinitelyTyped types,
  * `direct`; each package's, `edges`), the entries typed loosely, as
- * modules of no declared types: their package has no types among the
- * App's approved packages (`loose`), or its types are too large to check
- * with the others' (`tooLarge`), and each package's declaration files
- * and package.json, one after another in `blob`, as `files` lists them by
- * `<name@version>/<path>` and size, the blob's SHA-256 beside it.
+ * modules of no declared types, as their package has no types among the
+ * App's approved packages (`loose`), or as a check with their types ran
+ * past its memory ceiling (`tooLarge`, pages.ts `loosely`), and where
+ * each package's declaration files and package.json are in the stored blob: one after
+ * another, as `files` lists them by `<name@version>/<path>` and size,
+ * the blob's size and SHA-256 beside it. The blob itself is never in the
+ * request: the checker reads it from core in ranges (checker.ts).
  */
-export interface PackageTypes {
+export interface PackageTypesRequest {
   readonly entries: readonly string[];
   readonly direct: Readonly<Record<string, string>>;
   readonly edges: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly loose: readonly string[];
-  readonly tooLarge: readonly string[];
+  readonly tooLarge?: readonly string[];
   readonly files: readonly (readonly [file: string, size: number])[];
   readonly size: number;
   readonly sha256: string;
+}
+
+/** `PackageTypesRequest` with its blob, as the checker read it. */
+export interface PackageTypes extends PackageTypesRequest {
   readonly blob: Uint8Array;
 }
 
@@ -684,20 +690,20 @@ const placedPackages = ({
 /** The warning that what a file uses from `name` isn't type-checked, as it has no types (`tooLarge`: as they are too large to check). */
 const untypedMessage = (name: string, tooLarge: boolean): string =>
   tooLarge
-    ? `${name}'s types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.`
+    ? `${name}'s types are too large to check, so what this file uses from it isn't type-checked.`
     : `${name} has no types among the App's approved packages, so what this file uses from it isn't type-checked.`;
 
 /**
  * A warning in each of `reported` (App files, by path) for each entry
  * typed loosely it imports: what it uses of that package isn't
  * type-checked, as its package has no types among the App's approved
- * packages (`loose`), or as its types are too large to check with the
- * others' (`tooLarge`).
+ * packages (`loose`), or as its types are too large to check
+ * (`tooLarge`).
  */
 const looseWarnings = (
   files: Readonly<Record<string, Uint8Array>>,
   reported: readonly string[],
-  { loose, tooLarge }: Pick<PackageTypes, "loose" | "tooLarge">
+  { loose, tooLarge = [] }: Pick<PackageTypes, "loose" | "tooLarge">
 ): Diagnostic[] =>
   reported.flatMap((path) => {
     const bytes = files[path];
@@ -746,7 +752,9 @@ const coveredOrWarned = (
   typed: PackageTypes
 ): Diagnostic[] => {
   const loose = new Set(
-    [...typed.loose, ...typed.tooLarge].map((entry) => entryPackage(entry))
+    [...typed.loose, ...(typed.tooLarge ?? [])].map((entry) =>
+      entryPackage(entry)
+    )
   );
   const packages = new Set(
     typed.entries
@@ -788,7 +796,10 @@ const withPackages = (
   const typed = typesRead ? packages : undefined;
   if (typed !== undefined) {
     Object.assign(memory, placedPackages(typed));
-    memory[`/${looseDeclarations}`] = [...typed.loose, ...typed.tooLarge]
+    memory[`/${looseDeclarations}`] = [
+      ...typed.loose,
+      ...(typed.tooLarge ?? []),
+    ]
       .map((entry) => `declare module ${JSON.stringify(entry)};`)
       .join("\n");
   }
@@ -945,6 +956,20 @@ export interface TypeCheckRun {
   readonly memoryBytes: number;
 }
 
+/** `head` with the blob the checker read of it; none for a check without packages. */
+const withBlob = (
+  head: PackageTypesRequest | undefined,
+  blob: Uint8Array | undefined
+): PackageTypes | undefined => {
+  if (head === undefined) {
+    return undefined;
+  }
+  if (blob === undefined) {
+    throw new TypeError("A check of package types needs their blob.");
+  }
+  return { ...head, blob };
+};
+
 /**
  * Type-checks the App files of `request` (paths relative to the App, e.g.
  * `src/routes/index.tsx`) against `kit`, with tsrs's `module`, and the App's
@@ -962,10 +987,13 @@ export const typeCheck = (
     allowed,
     unreported,
     part,
-    packages,
+    packages: head,
     connector,
-  }: TypeCheckRequest
+  }: TypeCheckRequest,
+  /** The blob of the request's package types, as the checker read it (checker.ts). */
+  packagesBlob?: Uint8Array
 ): TypeCheckRun => {
+  const packages = withBlob(head, packagesBlob);
   const app = Object.keys(files);
   const strays = app.filter(
     (path) => !checkedFile.test(path) || reservedSegment.test(path)

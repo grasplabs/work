@@ -1,27 +1,40 @@
-import {
-  buildFiles,
-  packageModuleName,
-  packageModulePrefix,
-} from "@grasp-os/compiler";
+import { buildFiles } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import {
+  packageManifestSchema,
+  serverPackageBytes,
+} from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { z } from "zod";
 
 import { GateStore } from "../src/app-gate.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import { appPreview } from "../src/durable-objects.ts";
+import { appPackageModules } from "../src/packages/build.ts";
+import {
+  packageFileKey,
+  packageFilesKeepMs,
+  packageFilesPrefix,
+} from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { buildPages, checkAppCode, compiledPreview } from "../src/pages.ts";
+import {
+  buildPages,
+  checkAppCode,
+  compiledPreview,
+  sweepBuilds,
+} from "../src/pages.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import { named, npmAdvisoriesAnswer, osvAnswers, publish } from "./npm.ts";
+import { appWith, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
 // An App's approved npm packages, from GRA-1636's threat model: imported
@@ -65,6 +78,26 @@ export const maths = async (): Promise<string> => {
     files: {
       "index.js":
         'export const double = (n) => n * 2;\nexport const reach = async () => String((await fetch("https://example.com/")).status);',
+    },
+  });
+  return name;
+};
+
+/**
+ * A package of maths, as `maths` is, carrying `filler` bytes its
+ * functions use, so its text is that large.
+ */
+export const mathsOf = async (filler: number): Promise<string> => {
+  const name = named("maths");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: { type: "module", main: "index.js", license: "MIT" },
+    files: {
+      // Its name first: no two such packages are the same bytes.
+      "index.js": `const filler = "${name}${"a".repeat(filler)}";
+export const double = (n) => n * 2;
+export const reach = async () => globalThis.asked?.(filler);`,
     },
   });
   return name;
@@ -201,36 +234,78 @@ export const isRegistered = (name) => registered.has(name);`,
   return { store, grid, gridReact };
 };
 
-/** How many times `text` is in the approved packages' modules of a pages build. */
-export const copiesIn = (
+/** The text of package file `sha256`, as core keeps it (packages/files.ts); empty where it isn't. */
+const packageText = async (sha256: string): Promise<string> => {
+  const kept = await env.FILES.get(packageFileKey(sha256));
+  return kept === null ? "" : await kept.text();
+};
+
+/** The approved packages' files a pages build loads for its pages, by address, with their SHA-256 and size. */
+const loadedPackages = (
+  built: Awaited<ReturnType<typeof buildPages>>
+): Record<string, { sha256: string; size: number }> =>
+  built.ok && "closure" in built ? built.closure.packages : {};
+
+/** How many times `text` is in the approved packages' files a pages build loads, read from where core keeps them. */
+export const copiesIn = async (
   built: Awaited<ReturnType<typeof buildPages>>,
   text: string
-): number =>
-  built.ok && "modules" in built
-    ? Object.entries(built.modules)
-        .filter(([name]) => name.startsWith(packageModulePrefix))
-        .reduce((copies, [, code]) => copies + code.split(text).length - 1, 0)
-    : 0;
+): Promise<number> => {
+  let copies = 0;
+  for (const { sha256 } of Object.values(loadedPackages(built))) {
+    // oxlint-disable-next-line no-await-in-loop -- one file's text at a time
+    const code = await packageText(sha256);
+    copies += code.split(text).length - 1;
+  }
+  return copies;
+};
 
-/** The approved packages' modules a pages build loads for its pages. */
+/** The approved packages' files a pages build loads for its pages, by address. */
 export const packagesLoaded = (
   built: Awaited<ReturnType<typeof buildPages>>
-): string[] =>
-  built.ok && "closure" in built
-    ? built.closure.modules.filter((name) =>
-        name.startsWith(packageModulePrefix)
-      )
-    : [];
+): string[] => Object.keys(loadedPackages(built));
 
-/** The module a pages build holds for approved `entry` of graph `graphHash`. */
-export const packageModuleOf = (
+/**
+ * The code a pages build of App `app`'s `files` loads for approved
+ * `entry`: its file and every file it imports, as its manifest lists
+ * them (packages/build.ts `appPackageModules`), read from where core
+ * keeps them; none for an entry the build doesn't load.
+ */
+export const packageModuleOf = async (
   built: Awaited<ReturnType<typeof buildPages>>,
-  entry: string,
-  graphHash: string
-): string | undefined =>
-  built.ok && "modules" in built
-    ? built.modules[packageModuleName(entry, graphHash)]
-    : undefined;
+  app: string,
+  files: Readonly<Record<string, string>>,
+  entry: string
+): Promise<string | undefined> => {
+  const loaded = loadedPackages(built);
+  const handed = await appPackageModules(env, app, "browser", files);
+  if (handed === undefined) {
+    return undefined;
+  }
+  const text = await handed.text();
+  const { manifest } = z
+    .object({ manifest: packageManifestSchema })
+    .parse(JSON.parse(text));
+  const byAddress = new Map(manifest.files.map((file) => [file.address, file]));
+  const first = manifest.entries[entry]?.file;
+  if (first === undefined || !Object.hasOwn(loaded, first)) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const texts: string[] = [];
+  for (const todo = [first]; todo.length > 0;) {
+    const address = todo.shift() ?? "";
+    const file = byAddress.get(address);
+    if (file === undefined || seen.has(address)) {
+      continue;
+    }
+    seen.add(address);
+    // oxlint-disable-next-line no-await-in-loop -- one file's text at a time
+    texts.push(await packageText(file.sha256));
+    todo.push(...file.imports);
+  }
+  return texts.join("\n");
+};
 
 /** The App's files: a page importing `page`, server code importing `server`. */
 export const appFiles = (page: string, server: string): TestApp =>
@@ -577,3 +652,40 @@ export const previewChecked = async (
       return await compiled.check();
     }
   );
+
+/**
+ * Seals two Apps whose server code each takes nearly its whole share of
+ * package text (`serverPackageBytes`): what core holds of package texts
+ * since is theirs, those used least recently let go of, so a release's
+ * next call reads its packages' files from storage again.
+ */
+export const crowdedOut = async (page: string): Promise<void> => {
+  for (const _ of [1, 2]) {
+    // oxlint-disable-next-line no-await-in-loop -- one App after the other
+    const server = await mathsOf(serverPackageBytes - 16 * 1024);
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await approved(fixture, [page, server]);
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await seal(fixture);
+  }
+};
+
+/**
+ * The clock's sweep (pages.ts `sweepBuilds`) a day past how long a
+ * package file is kept, run through the build cache and the package
+ * builder's files until none of those is left.
+ */
+export const packageFilesSwept = async (): Promise<void> => {
+  const at = new Date(Date.now() + packageFilesKeepMs + 24 * 60 * 60 * 1000);
+  for (let runs = 0; runs < 100; runs += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one run of the sweep after another
+    const left = await env.FILES.list({ prefix: packageFilesPrefix, limit: 1 });
+    if (left.objects.length === 0) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await sweepBuilds(env, at);
+  }
+};

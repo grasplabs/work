@@ -1,13 +1,17 @@
 import { kitPeerVersions } from "@grasp-os/compiler";
 import type { AgentProposer } from "@grasp-os/shared/apps";
-import { actorOf } from "@grasp-os/shared/audit";
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import type {
   DependencyRequest,
   ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { packageAnswerBytes, wholeEntry } from "@grasp-os/shared/packages";
+import {
+  packageManifestBytes,
+  packageManifestSchema,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   NpmAdvisories,
@@ -15,6 +19,7 @@ import type {
 } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   tookTooLong,
@@ -26,9 +31,13 @@ import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
-import { buildPackages } from "../src/packages/build.ts";
-import { builtByBuilder, oneAtATime } from "../src/packages/builder.ts";
-import type { BuilderEnv } from "../src/packages/builder.ts";
+import { appPackageModules } from "../src/packages/build.ts";
+import { builtByBuilder } from "../src/packages/builder.ts";
+import type {
+  BuilderFilesEnv,
+  PackageTarget,
+} from "../src/packages/builder.ts";
+import { packageFileKey } from "../src/packages/files.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -109,18 +118,94 @@ const removing = async (
 const whole = (entries: readonly string[]): PackageImports =>
   Object.fromEntries(entries.map((entry) => [entry, [wholeEntry]]));
 
-/** What building App `app`'s graph `graphHash` comes to. */
-const builds = async (by: Acting, app: string, graphHash: string) =>
-  await outcome(
-    buildPackages(
-      env,
-      actorOf(by),
-      { type: "app", id: app },
-      graphHash,
-      "worker",
-      whole
-    )
+/** App code for `target` importing each of `entries` whole, as `import * as` does. */
+const importing = (
+  target: PackageTarget,
+  entries: readonly string[]
+): Record<string, string> => ({
+  [target === "worker" ? "server/uses.ts" : "src/lib/uses.ts"]: `${entries
+    .map((entry, at) => `import * as p${at} from ${JSON.stringify(entry)};`)
+    .join(
+      "\n"
+    )}\nexport const used = [${entries.map((_, at) => `p${at}`).join(", ")}];\n`,
+});
+
+/** The text of package file `sha256`, as core keeps it (packages/files.ts); empty where it isn't. */
+const packageText = async (sha256: string): Promise<string> => {
+  const kept = await env.FILES.get(packageFileKey(sha256));
+  return kept === null ? "" : await kept.text();
+};
+
+/** What a build is handed of its packages (`text`), each file's code read from where core keeps it (`builtFor`). */
+const readHanded = async (text: string) => {
+  const { manifest } = z
+    .object({ manifest: packageManifestSchema })
+    .parse(JSON.parse(text));
+  const entryFiles = new Set(
+    Object.values(manifest.entries).map(({ file }) => file)
   );
+  const texts = new Map<string, string>();
+  for (const { address, sha256 } of manifest.files) {
+    // oxlint-disable-next-line no-await-in-loop -- one file's text at a time
+    texts.set(address, await packageText(sha256));
+  }
+  return {
+    modules: Object.fromEntries(
+      Object.entries(manifest.entries).map(([entry, { file }]) => [
+        entry,
+        texts.get(file) ?? "",
+      ])
+    ),
+    chunks: Object.fromEntries(
+      manifest.files
+        .filter(({ address }) => !entryFiles.has(address))
+        .map(({ address }) => [`${address}.js`, texts.get(address) ?? ""])
+    ),
+    refused: manifest.refused,
+  };
+};
+
+/**
+ * What App `app`'s build for `target` of code importing each of
+ * `entries` whole is handed of its approved packages (packages/build.ts
+ * `appPackageModules`), read: each entry's file's code (`modules`), the
+ * code of every other file, by its name in the build (`chunks`), each
+ * read from where core keeps it, and why each entry that didn't build
+ * didn't; none for an App with no approval.
+ */
+const builtFor = async (
+  app: string,
+  target: PackageTarget,
+  entries: readonly string[]
+) => {
+  const handed = await appPackageModules(
+    env,
+    app,
+    target,
+    importing(target, entries)
+  );
+  return handed === undefined
+    ? undefined
+    : await readHanded(await handed.text());
+};
+
+/**
+ * What building App `app`'s `entries` for its server comes to: the
+ * refusal's code, `ok`, or `none` where the App has no approval, so
+ * nothing of npm is handed to its build.
+ */
+const builds = async (
+  app: string,
+  entries: readonly string[]
+): Promise<string> => {
+  let built: Awaited<ReturnType<typeof builtFor>>;
+  const said = await outcome(
+    (async () => {
+      built = await builtFor(app, "worker", entries);
+    })()
+  );
+  return said === "ok" && built === undefined ? "none" : said;
+};
 
 /** How many builds the builder was asked for while `run` ran. */
 const buildsDuring = async (run: () => Promise<unknown>): Promise<number> => {
@@ -928,6 +1013,7 @@ describe("one current approval", () => {
     const removal = await removing(builder, app, [b]);
     const waiting = removal.status;
     await decided(builder, removal);
+    const onlyA = await builtFor(app, "worker", [a, b]);
 
     expect({
       // The same graph as the first approval, asked for again: a new
@@ -935,14 +1021,13 @@ describe("one current approval", () => {
       sameGraph: removal.graphHash === first.graphHash,
       waiting,
       current: await approvedOf(builder, app),
-      onlyA: await builds(builder, app, removal.graphHash),
-      both: await builds(builder, app, both.graphHash),
+      onlyA: Object.keys(onlyA?.modules ?? {}),
     }).toStrictEqual({
       sameGraph: true,
       waiting: "pending",
       current: removal.id,
-      onlyA: "ok",
-      both: "dependency.approval_required",
+      // What the replaced approval had is built for no build.
+      onlyA: [a],
     });
   });
 
@@ -964,7 +1049,7 @@ describe("one current approval", () => {
       sameGraph: again.graphHash === both.graphHash,
       waiting,
       current: await approvedOf(builder, app),
-      built: await builds(builder, app, again.graphHash),
+      built: await builds(app, [a, b]),
     }).toStrictEqual({
       sameGraph: true,
       waiting: "pending",
@@ -986,12 +1071,11 @@ describe("one current approval", () => {
 
     expect({
       current: await approvedOf(builder, app),
-      before: await builds(builder, app, first.graphHash),
-      revoked: await builds(builder, app, both.graphHash),
+      built: await builds(app, [a, b]),
     }).toStrictEqual({
       current: null,
-      before: "dependency.approval_required",
-      revoked: "dependency.revoked",
+      // Neither the approval before nor the one revoked.
+      built: "none",
     });
   });
 });
@@ -1000,36 +1084,22 @@ describe("building approved packages", () => {
   it("builds nothing nobody approved", async () => {
     const name = await published();
     const { builder, app } = await appOfBuilder();
-    const request = await asked(builder, app, { [name]: "1" });
+    await asked(builder, app, { [name]: "1" });
 
-    await expect(
-      outcome(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      )
-    ).resolves.toBe("dependency.approval_required");
+    const asks = await buildsDuring(async () => {
+      await expect(builds(app, [name])).resolves.toBe("none");
+    });
+
+    expect(asks).toBe(0);
   });
 
   it("builds each entry of an approved graph into one module, audited as installed", async () => {
     const name = await published();
-    const { builder, app, request } = await approvedPackage(name);
+    const { app } = await approvedPackage(name);
 
     let modules: Record<string, string> = {};
     const events = await auditedDuring(async () => {
-      ({ modules } = await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "worker",
-        whole
-      ));
+      ({ modules } = (await builtFor(app, "worker", [name])) ?? { modules });
     });
 
     expect({
@@ -1062,16 +1132,13 @@ describe("building approved packages", () => {
       },
     });
     const entries = [`${name}/a`, `${name}/b`];
-    const { builder, app, request } = await approvedPackage(name, entries);
+    const { app } = await approvedPackage(name, entries);
     const build = async () =>
-      await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "browser",
-        whole
-      );
+      (await builtFor(app, "browser", entries)) ?? {
+        modules: {},
+        chunks: {},
+        refused: {},
+      };
 
     const first = await build();
     const second = await build();
@@ -1110,17 +1177,10 @@ describe("building approved packages", () => {
 
     const said: unknown[] = [];
     const asks = await buildsDuring(async () => {
-      for (const { builder, app, request } of apps) {
+      for (const { app, request } of apps) {
         // oxlint-disable-next-line no-await-in-loop -- one build after another
         const { code, details } = await failure(
-          buildPackages(
-            env,
-            actorOf(builder),
-            { type: "app", id: app },
-            request.graphHash,
-            "worker",
-            whole
-          )
+          builtFor(app, "worker", request.lock.entries)
         );
         said.push({ code, details });
       }
@@ -1161,19 +1221,15 @@ describe("building approved packages", () => {
         "now.js": `export * from ${JSON.stringify(peer)};`,
       },
     });
-    const { builder, app, request } = await approvedPackage(name, [
+    const { builder, app } = await approvedPackage(name, [
       `${name}/later`,
       `${name}/now`,
     ]);
 
-    const { modules, chunks, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
-    );
+    const { modules, chunks, refused } = (await builtFor(app, "browser", [
+      `${name}/later`,
+      `${name}/now`,
+    ])) ?? { modules: {}, chunks: {}, refused: {} };
     // What it imports as it runs is a chunk of its own, loaded only then.
     const later = modules[`${name}/later`] ?? "";
     const loaded = Object.entries(chunks)
@@ -1207,14 +1263,10 @@ describe("building approved packages", () => {
       [`${name}/later`, `${name}/now`]
     );
     await decided(builder, both);
-    const linked = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      both.graphHash,
-      "browser",
-      whole
-    );
+    const linked = (await builtFor(app, "browser", [
+      `${name}/later`,
+      `${name}/now`,
+    ])) ?? { modules: {}, refused: {} };
 
     expect({
       built: Object.keys(linked.modules).toSorted(),
@@ -1314,9 +1366,9 @@ const buildsTwice = async (
   await setBuilder({ version, ...controls });
   const said: string[] = [];
   const asks = await buildsDuring(async () => {
-    for (const { builder, app, request } of apps) {
+    for (const { app, request } of apps) {
       // oxlint-disable-next-line no-await-in-loop -- one App after the other
-      said.push(await builds(builder, app, request.graphHash));
+      said.push(await builds(app, request.lock.entries));
     }
   });
   await setBuilder({ versionStatus: null, build: null, madeBy: null });
@@ -1368,23 +1420,19 @@ describe("the package builder", () => {
 
     const asks = [
       await buildsDuring(
-        async () =>
-          await builds(first.builder, first.app, first.request.graphHash)
+        async () => await builds(first.app, first.request.lock.entries)
       ),
       await buildsDuring(
-        async () =>
-          await builds(first.builder, first.app, first.request.graphHash)
+        async () => await builds(first.app, first.request.lock.entries)
       ),
       await buildsDuring(
-        async () =>
-          await builds(second.builder, second.app, second.request.graphHash)
+        async () => await builds(second.app, second.request.lock.entries)
       ),
     ];
     await setBuilder({ version: "another" });
     asks.push(
       await buildsDuring(
-        async () =>
-          await builds(first.builder, first.app, first.request.graphHash)
+        async () => await builds(first.app, first.request.lock.entries)
       )
     );
 
@@ -1444,7 +1492,12 @@ describe("the package builder", () => {
         asks: 2,
         kept: false,
       },
-      deployedBetween: { said: ["ok", "ok"], asks: 2, kept: false },
+      // Made by another version than asked under: nothing used or filed.
+      deployedBetween: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
       tooLarge: {
         said: ["package.refused", "package.refused"],
         asks: 1,
@@ -1454,61 +1507,117 @@ describe("the package builder", () => {
     });
   });
 
-  it("keeps nothing of an answer it can't take whole, and asks again: past what it reads of one, not JSON, cut short, not a build, a refusal answered as a build, or leaving out an entry asked for", async () => {
+  it("keeps nothing of an answer it can't take whole, and asks again: a manifest past what it reads of one, not JSON, not a build, a refusal answered as a build, leaving out an entry asked for, a file cut short, bytes after the last, or a file other than its SHA-256", async () => {
     const name = await published();
     const apps = [
       await approvedPackage(name),
       await approvedPackage(name),
     ] as const;
-    const twice = async (version: string, body: unknown) =>
+    const twice = async (version: string, body: string) =>
       await buildsTwice(apps, version, { build: { status: 200, body } });
     const unchecked = {
       said: ["dependency.unchecked", "dependency.unchecked"],
       asks: 2,
       kept: false,
     };
-    const leftOut = {
-      ok: true,
-      modules: {},
-      chunks: {},
-      refused: {},
-      commonJs: [],
-    };
+    const code = "export const a = 1;\n";
+    const sha256 = await sha256Hex(code);
+    /** A manifest of one file, `code`, said to be `size` bytes with SHA-256 `named`, the entry's: its line. */
+    const manifest = (size: number, stated = sha256): string =>
+      `${JSON.stringify({
+        files: [
+          { address: sha256, sha256: stated, size, imports: [], kit: [] },
+        ],
+        entries: { [name]: { file: sha256, exports: ["a"], commonJs: false } },
+        refused: {},
+      })}\n`;
+    const leftOut = `${JSON.stringify({ files: [], entries: {}, refused: {} })}\n`;
 
     expect({
-      pastBytes: await twice("past-bytes", "x".repeat(packageAnswerBytes + 1)),
-      notJson: await twice("not-json", "{ not JSON"),
-      cutShort: await twice("cut-short", JSON.stringify(leftOut).slice(0, 20)),
-      notBuild: await twice("not-a-build", { ok: true }),
-      refusal: await twice("refusal", { refusal: tooLargeToBuild }),
+      pastBytes: await twice(
+        "past-bytes",
+        "x".repeat(packageManifestBytes + 1)
+      ),
+      notJson: await twice("not-json", "{ not JSON\n"),
+      notBuild: await twice("not-a-build", '{"ok":true}\n'),
+      refusal: await twice(
+        "refusal",
+        `${JSON.stringify({ refusal: tooLargeToBuild })}\n`
+      ),
       leftOut: await twice("left-out", leftOut),
+      cutShort: await twice(
+        "cut-short",
+        manifest(code.length) + code.slice(0, 5)
+      ),
+      bytesAfter: await twice(
+        "bytes-after",
+        `${manifest(code.length)}${code}more`
+      ),
+      otherBytes: await twice(
+        "other-bytes",
+        manifest(code.length, "0".repeat(64)) + code
+      ),
+      whole: await twice("whole", manifest(code.length) + code),
     }).toStrictEqual({
       pastBytes: unchecked,
       notJson: unchecked,
-      cutShort: unchecked,
       notBuild: unchecked,
       refusal: unchecked,
       leftOut: unchecked,
+      cutShort: unchecked,
+      bytesAfter: unchecked,
+      otherBytes: unchecked,
+      whole: { said: ["ok", "ok"], asks: 1, kept: true },
+    });
+  });
+
+  it("keeps no manifest of an answer whose stream is cut midway, and the next ask builds it", async () => {
+    const name = await published();
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
+
+    // Past its manifest line, into its files: the builder gone midway.
+    const cut = await buildsTwice(apps, "cut", { cutAt: 10 });
+    // The next ask, of objects that hold nothing of the cut (the Apps
+    // that asked hold it a minute, as any answer for now).
+    const next = await buildsTwice(
+      [await approvedPackage(name), await approvedPackage(name)],
+      "cut",
+      { cutAt: null }
+    );
+
+    expect({ cut, next }).toStrictEqual({
+      cut: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
+      next: { said: ["ok", "ok"], asks: 1, kept: true },
     });
   });
 
   it("asks the builder once for two of the same build at once, though it keeps neither", async () => {
     const name = await published();
-    const { builder, app, request } = await approvedPackage(name);
-    // Made as another version than asked for, so nothing is kept: only
-    // sharing the call explains one build.
+    const { app, request } = await approvedPackage(name);
+    // Made as another version than asked for, so nothing is used or
+    // kept: only sharing the call explains one build.
     await setBuilder({ version: "shared", madeBy: "rolled-back", hold: true });
 
     const asks = await buildsDuring(async () => {
       const both = Promise.all([
-        builds(builder, app, request.graphHash),
-        builds(builder, app, request.graphHash),
+        builds(app, request.lock.entries),
+        builds(app, request.lock.entries),
       ]);
       // The first build held, and the second asked the builder's version
       // after it, on its way to the build under way.
       await builderAsked({ held: 1, asked: 2 });
       await setBuilder({ hold: false });
-      await expect(both).resolves.toStrictEqual(["ok", "ok"]);
+      await expect(both).resolves.toStrictEqual([
+        "dependency.unchecked",
+        "dependency.unchecked",
+      ]);
     });
 
     expect(asks).toBe(1);
@@ -1529,142 +1638,94 @@ const entryRequest = {
   target: "browser" as const,
   imports: { a: ["x"] },
 };
-/** The builder `answer` stands in for: each request answered by it, as a fetch would. */
-const builderOf = (answer: () => Promise<Response>): BuilderEnv => ({
+
+/** The builder `answer` stands in for, each request answered by it, and core's storage. */
+const builderOf = (answer: () => Promise<Response>): BuilderFilesEnv => ({
+  FILES: env.FILES,
   PACKAGE_BUILDER: {
     ...env.PACKAGE_BUILDER,
     fetch: answer,
     connect: env.PACKAGE_BUILDER.connect.bind(env.PACKAGE_BUILDER),
   },
 });
-const built = new TextEncoder().encode(
-  JSON.stringify({
-    ok: true,
-    modules: { a: "export const x = 1;" },
-    chunks: {},
-    refused: {},
-    commonJs: [],
-  })
-);
-
-/** Keeps nothing: an answer read with nowhere to keep it. */
-const keepNothing = async (): Promise<void> => {
-  await Promise.resolve();
-};
-
-/** What builder version `now` answered `body` with (200) was kept as, and what came of it. */
-const keptOf = async (body: string) => {
-  const said: string[] = [];
-  // Kept by the call alone, whatever the shape it is handed.
-  const keep = Object.assign(
-    async () => {
-      said.push("kept");
-      await Promise.resolve();
-    },
-    {
-      keep: async () => {
-        said.push("kept");
-        await Promise.resolve();
-      },
-      forget: async () => {
-        said.push("forgotten");
-        await Promise.resolve();
-      },
-    }
-  );
-  const builder = builderOf(
-    async () =>
-      await Promise.resolve(
-        new Response(body, {
-          status: 200,
-          headers: { "x-builder-version": "now" },
-        })
-      )
-  );
-  const answered = await outcome(
-    builtByBuilder(builder, entryRequest, "now", keep, oneAtATime())
-  );
-  return { answered, said };
-};
 
 describe("core's reading of the package builder's answers", () => {
-  it("reads an App's answers one at a time, from their first byte to their check: a second answer's body is read only once the first's ended", async () => {
-    const bodies: { read: boolean; end: () => void }[] = [];
-    const firstRead = Promise.withResolvers<null>();
-    const secondAnswered = Promise.withResolvers<null>();
-    const builder = builderOf(async () => {
-      const ended = Promise.withResolvers<null>();
-      const body = {
-        read: false,
-        end: () => {
-          ended.resolve(null);
-        },
-      };
-      bodies.push(body);
-      if (bodies.length === 2) {
-        secondAnswered.resolve(null);
-      }
-      const stream = new ReadableStream<Uint8Array>(
-        {
-          pull: async (controller) => {
-            if (body.read) {
-              await ended.promise;
-              controller.close();
-              return;
-            }
-            body.read = true;
-            if (bodies[0] === body) {
-              firstRead.resolve(null);
-            }
-            controller.enqueue(built);
-          },
-        },
-        { highWaterMark: 0 }
-      );
-      return await Promise.resolve(new Response(stream, { status: 200 }));
-    });
-    const inTurn = oneAtATime();
-
-    const reading = [1, 2].map(
+  it("streams each file into storage as it comes, a piece at a time: a file is kept once all of it came, and none before", async () => {
+    const pieces = ["export const x = ", '"', "b".repeat(64 * 1024), '";\n'];
+    const code = pieces.join("");
+    const sha256 = await sha256Hex(code);
+    const head = `${JSON.stringify({
+      files: [
+        { address: sha256, sha256, size: code.length, imports: [], kit: [] },
+      ],
+      entries: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      refused: {},
+    })}\n`;
+    const sent = [head, ...pieces];
+    const pulled: number[] = [];
+    let at = 0;
+    const builder = builderOf(
       async () =>
-        await builtByBuilder(builder, entryRequest, "now", keepNothing, inTurn)
+        await Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>(
+              {
+                pull: (controller) => {
+                  const piece = sent[at];
+                  at += 1;
+                  pulled.push(at);
+                  if (piece === undefined) {
+                    controller.close();
+                    return;
+                  }
+                  controller.enqueue(new TextEncoder().encode(piece));
+                },
+              },
+              { highWaterMark: 0 }
+            ),
+            { headers: { "x-builder-version": "now" } }
+          )
+        )
     );
-    await Promise.all([firstRead.promise, secondAnswered.promise]);
-    // A turn for whatever the second answer's reading does once answered.
-    await scheduler.wait(0);
-    const secondReadEarly = bodies[1]?.read === true;
-    bodies[0]?.end();
-    bodies[1]?.end();
-    const answers = await Promise.all(reading);
+    const before = await env.FILES.head(packageFileKey(sha256));
+
+    const answered = await builtByBuilder(builder, entryRequest, "now");
+    const kept = await env.FILES.get(packageFileKey(sha256));
 
     expect({
-      secondReadEarly,
-      answers: answers.map((answer) => "text" in answer),
-    }).toStrictEqual({ secondReadEarly: false, answers: [true, true] });
+      before: before === null,
+      manifest: "line" in answered ? answered.manifest.entries : undefined,
+      kept: await kept?.text(),
+      // Every piece pulled, once, and the end.
+      pulled: pulled.length,
+    }).toStrictEqual({
+      before: true,
+      manifest: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      kept: code,
+      pulled: sent.length + 1,
+    });
   });
 
-  it("keeps an answer only once it is read whole and found a build: one that isn't is never written, and none is deleted after", async () => {
-    const text = new TextDecoder().decode(built);
+  it("uses an answer only where the builder version it names is the one asked under: another is unchecked, its files never read", async () => {
+    let cancelled = false;
+    const builder = builderOf(
+      async () =>
+        await Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              cancel: () => {
+                cancelled = true;
+              },
+            }),
+            { headers: { "x-builder-version": "rolled-back" } }
+          )
+        )
+    );
 
     expect({
-      refusal: await keptOf(JSON.stringify({ refusal: "No." })),
-      leftOut: await keptOf(
-        JSON.stringify({
-          ok: true,
-          modules: {},
-          chunks: {},
-          refused: {},
-          commonJs: [],
-        })
-      ),
-      cutShort: await keptOf(text.slice(0, 20)),
-      whole: await keptOf(text),
-    }).toStrictEqual({
-      refusal: { answered: "dependency.unchecked", said: [] },
-      leftOut: { answered: "dependency.unchecked", said: [] },
-      cutShort: { answered: "dependency.unchecked", said: [] },
-      whole: { answered: "ok", said: ["kept"] },
-    });
+      answered: await outcome(builtByBuilder(builder, entryRequest, "now")),
+      cancelled,
+    }).toStrictEqual({ answered: "dependency.unchecked", cancelled: true });
   });
 });
 
@@ -1684,21 +1745,12 @@ describe("rescanning approved packages", () => {
         .map(({ action }) => action),
       told: await noticesOf(builder.userId, "package_revoked"),
       status: await approvedOf(builder, app),
-      build: await outcome(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      ),
+      build: await builds(app, [name]),
     }).toStrictEqual({
       audited: ["dependency.revoked", "dependency.malware_refused"],
       told: [{ name, advisory: "MAL-2026-40003" }],
       status: null,
-      build: "dependency.revoked",
+      build: "none",
     });
   });
 

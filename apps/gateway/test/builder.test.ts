@@ -111,13 +111,14 @@ const standIn = (build: () => Promise<Response>) => {
  * The entrypoint as a core's binding naming `organization` reaches it,
  * held to `limiter`, its builder objects answering at once, the
  * organization of each request they take listed in `reached`, deployed
- * with `version`.
+ * with `version`, each answer `answer`.
  */
 const builderFor = (
   organization: string,
   limiter: ReturnType<typeof rateLimiter>,
   reached: string[],
-  version = "the builder's version"
+  version = "the builder's version",
+  answer = (): Response => new Response("built")
 ): Builder => {
   const answering = new Proxy(env.BUILDERS, {
     get: (target, key): unknown => {
@@ -125,7 +126,7 @@ const builderFor = (
         return () => ({
           fetch: async (request: Request) => {
             reached.push(request.headers.get("x-grasp-organization") ?? "");
-            return await Promise.resolve(new Response("built"));
+            return await Promise.resolve(answer());
           },
         });
       }
@@ -350,6 +351,56 @@ describe("the gateway's package builder", () => {
           }),
         ],
       ]);
+    });
+
+    it("passes a build's streamed answer on byte for byte, its manifest line and the files' raw bytes after it, naming its version", async () => {
+      const encoder = new TextEncoder();
+      // A manifest line, then a file's bytes past ASCII, sent in parts.
+      const parts = [
+        encoder.encode('{"files":[],"entries":{},"refused":{}}\n'),
+        encoder.encode('export const v = "é€😀";'),
+        new Uint8Array([0xe2, 0x82]),
+        new Uint8Array([0xac]),
+      ];
+      const streaming = builderFor(
+        "acme",
+        rateLimiter(20),
+        [],
+        "the builder's version",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                for (const part of parts) {
+                  controller.enqueue(part);
+                }
+                controller.close();
+              },
+            }),
+            { headers: { "content-type": "application/octet-stream" } }
+          )
+      );
+      const answer = await streaming.fetch(buildRequest());
+      const sent = new Uint8Array(
+        parts.reduce((sum, part) => sum + part.byteLength, 0)
+      );
+      let at = 0;
+      for (const part of parts) {
+        sent.set(part, at);
+        at += part.byteLength;
+      }
+
+      expect({
+        status: answer.status,
+        type: answer.headers.get("content-type"),
+        version: answer.headers.get("x-builder-version"),
+        bytes: [...new Uint8Array(await answer.arrayBuffer())],
+      }).toStrictEqual({
+        status: 200,
+        type: "application/octet-stream",
+        version: "the builder's version",
+        bytes: [...sent],
+      });
     });
 
     it("holds an organization to twenty builds and types requests a minute together, refusing the next as unavailable, and no other organization", async () => {

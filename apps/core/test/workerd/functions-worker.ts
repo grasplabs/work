@@ -195,6 +195,9 @@ export default {
       {
         modules: { [appModuleName(serverEntryPath)]: appModule },
         sdk: { [kitModuleName(serverRunner)]: runner },
+        packages: [],
+        readPackages: async () =>
+          await Promise.reject(new Error("The stand-in imports no packages")),
       },
       searchParams.get("owner") ?? "app-stand-in",
       "live"

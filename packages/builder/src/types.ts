@@ -3,34 +3,33 @@
  * imports them: each package the App's own packages and their
  * DefinitelyTyped types reach, its package.json and its declaration
  * files, read from the store (store.ts), written as one object, their
- * list and then their files (`packageTypesSchema`), which core keeps and
- * hands its checks. The kit's types for React and React DOM stand in for
- * any copy a package has (`kitTyped`).
+ * files back to back, beside their list (`packageTypesSchema`) and the
+ * object's size and SHA-256 (`packageTypesHeadSchema`), which core keeps
+ * and hands its checks. The kit's types for React and React DOM stand in
+ * for any copy a package has (`kitTyped`).
  *
  * An entry is typed loosely (`loose`) where its package has no types
- * among the App's approved packages, and the largest packages' entries are
- * left out (`tooLarge`) while the types together are more than one check
- * is handed (`checkTypesBytes`): never a refusal. A types-only version
- * that can't be fetched has no types here.
+ * among the App's approved packages: never a refusal. A types-only
+ * version that can't be fetched has no types here.
  */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { open, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
   definitelyTyped,
   entryPackage,
   kitTyped,
-  megabytes,
-  checkTypesBytes,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   LockedPackage,
+  PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
 
-import { isDeclaration, StoreError } from "./store.ts";
+import { isDeclaration } from "./store.ts";
 import type { Store } from "./store.ts";
 
 const encoder = new TextEncoder();
@@ -80,45 +79,6 @@ const declarationsIn = async (dir: string, inner = ""): Promise<string[]> => {
 };
 
 /**
- * Of the App's own packages (`names`), those whose types one check is
- * handed: all, or, while what they reach together is more than one check
- * is handed, all but the largest, one at a time, by what each reaches,
- * then by name.
- */
-const fitting = (
-  names: readonly string[],
-  reachedOf: (name: string) => readonly string[],
-  sizes: ReadonlyMap<string, number>
-): Set<string> => {
-  const bytesOf = (kept: Iterable<string>): number =>
-    [...new Set([...kept].flatMap((name) => reachedOf(name)))].reduce(
-      (total, key) => total + (sizes.get(key) ?? 0),
-      0
-    );
-  const kept = new Set(names);
-  const largestFirst = names.toSorted(
-    (a, b) => bytesOf([b]) - bytesOf([a]) || byCode(a, b)
-  );
-  for (const name of largestFirst) {
-    if (bytesOf(kept) <= checkTypesBytes) {
-      break;
-    }
-    kept.delete(name);
-  }
-  return kept;
-};
-
-/** The size of file `file` on disk, 0 where there is none. */
-const sizeOf = async (file: string): Promise<number> => {
-  try {
-    const info = await stat(file);
-    return info.size;
-  } catch {
-    return 0;
-  }
-};
-
-/**
  * A version's package.json, as compact JSON: none, or one that isn't
  * JSON, as an empty one, the same every time; a package is never refused
  * for its types.
@@ -137,13 +97,16 @@ const manifestOf = async (file: string): Promise<string> => {
   }
 };
 
-/** The types of `lock` and its types-only part `types`, as one object (above). */
+/**
+ * The types of `lock` and its types-only part `types`, their object
+ * written to `file` one part at a time, never held whole: its head.
+ */
 export const packageTypes = async (
   store: Store,
   lock: GraspLock,
   types: PackageTypesLock,
-  limit: number
-): Promise<Uint8Array<ArrayBuffer>> => {
+  file: string
+): Promise<PackageTypesHead> => {
   const direct = { ...lock.direct, ...types.direct };
   const packages = { ...types.packages, ...lock.packages };
   // Each version the store holds: one a types-only part's couldn't be fetched counts as missing.
@@ -160,29 +123,16 @@ export const packageTypes = async (
   const reachedOf = (name: string): string[] =>
     reached(packages, rootsOf(name)).filter((key) => stored.has(key));
   const names = Object.keys(lock.direct).filter((name) => !kitTyped(name));
-  // Measured first, by the sizes the disk gives: which packages a check is
-  // handed is decided before any file is read, and only those are read,
-  // so this process never holds more than the answer.
+  const handed = new Set(names.flatMap((name) => reachedOf(name)));
   const declared = new Map<string, { dir: string; files: string[] }>();
-  const sizes = new Map<string, number>();
-  for (const key of new Set(names.flatMap((name) => reachedOf(name)))) {
+  for (const key of handed) {
     const locked = packages[key];
-    if (locked === undefined) {
-      continue;
+    if (locked !== undefined) {
+      const dir = store.filesOf(locked);
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      declared.set(key, { dir, files: await declarationsIn(dir) });
     }
-    const dir = store.filesOf(locked);
-    // oxlint-disable-next-line no-await-in-loop -- one package after another
-    const files = await declarationsIn(dir);
-    let size = 0;
-    for (const file of ["package.json", ...files]) {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      size += await sizeOf(path.join(dir, file));
-    }
-    declared.set(key, { dir, files });
-    sizes.set(key, size);
   }
-  const kept = fitting(names, reachedOf, sizes);
-  const handed = new Set([...kept].flatMap((name) => reachedOf(name)));
   const declares = (key: string): boolean =>
     (declared.get(key)?.files ?? []).length > 0;
   const typed = (name: string): boolean =>
@@ -191,49 +141,57 @@ export const packageTypes = async (
   const entries = lock.entries.filter(
     (entry) => !kitTyped(entryPackage(entry))
   );
-  const tooLarge = entries.filter((entry) => !kept.has(entryPackage(entry)));
-  const loose = entries.filter(
-    (entry) => kept.has(entryPackage(entry)) && !typed(entryPackage(entry))
-  );
+  const loose = entries.filter((entry) => !typed(entryPackage(entry)));
   const listed: [string, number][] = [];
-  const parts: Uint8Array[] = [];
-  for (const key of [...declared.keys()].toSorted(byCode)) {
-    const each = declared.get(key);
-    if (handed.has(key) && each !== undefined) {
-      const manifest = encoder.encode(
-        // oxlint-disable-next-line no-await-in-loop -- one package after another
-        await manifestOf(path.join(each.dir, "package.json"))
-      );
-      listed.push([`${key}/package.json`, manifest.byteLength]);
-      parts.push(manifest);
-      for (const file of each.files) {
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        const bytes = new Uint8Array(await readFile(path.join(each.dir, file)));
-        listed.push([`${key}/${file}`, bytes.byteLength]);
-        parts.push(bytes);
+  const hash = createHash("sha256");
+  let size = 0;
+  const out = await open(file, "w");
+  try {
+    const written = async (bytes: Uint8Array): Promise<number> => {
+      hash.update(bytes);
+      size += bytes.byteLength;
+      await out.write(bytes);
+      return bytes.byteLength;
+    };
+    for (const key of [...declared.keys()].toSorted(byCode)) {
+      const each = declared.get(key);
+      if (each !== undefined) {
+        listed.push([
+          `${key}/package.json`,
+          // oxlint-disable-next-line no-await-in-loop -- one file after another
+          await written(
+            encoder.encode(
+              // oxlint-disable-next-line no-await-in-loop -- as above
+              await manifestOf(path.join(each.dir, "package.json"))
+            )
+          ),
+        ]);
+        for (const declaration of each.files) {
+          listed.push([
+            `${key}/${declaration}`,
+            // oxlint-disable-next-line no-await-in-loop -- as above
+            await written(
+              // oxlint-disable-next-line no-await-in-loop -- as above
+              new Uint8Array(await readFile(path.join(each.dir, declaration)))
+            ),
+          ]);
+        }
       }
     }
+  } finally {
+    await out.close();
   }
-  const list = encoder.encode(
-    JSON.stringify({
+  return {
+    size,
+    sha256: hash.digest("hex"),
+    list: {
       entries,
-      direct: Object.fromEntries([...kept].flatMap((name) => rootsOf(name))),
+      direct: Object.fromEntries(names.flatMap((name) => rootsOf(name))),
       edges: Object.fromEntries(
         [...handed].map((key) => [key, packages[key]?.dependencies ?? {}])
       ),
       loose,
-      tooLarge,
       files: listed,
-    })
-  );
-  const length = new Uint8Array(4);
-  new DataView(length.buffer).setUint32(0, list.byteLength, true);
-  const blob = new Uint8Array(Buffer.concat([length, list, ...parts]));
-  if (blob.byteLength > limit) {
-    throw new StoreError(
-      `The App's packages' types are more than ${megabytes(limit)}, more than a check is handed.`,
-      "refused"
-    );
-  }
-  return blob;
+    },
+  };
 };

@@ -23,6 +23,12 @@ export interface BuilderControls {
   madeBy?: string | null;
   /** Each build held until this is set false again. */
   hold?: boolean;
+  /** Each types request held until this is set false again. */
+  holdTypes?: boolean;
+  /** Each answer the builder makes (200) cut this many bytes into its files, past its manifest's line, its stream failing there: the builder gone midway. */
+  cutAt?: number | null;
+  /** Each build answered with a page bundle of this many bytes in all: two halves and an entry importing both, which exports their `size`. */
+  large?: { bytes: number } | null;
 }
 
 const isFetcher = (value: unknown): value is Fetcher =>
@@ -56,20 +62,27 @@ export const setBuilder = async (controls: BuilderControls): Promise<void> => {
  * How many builds and types the builder was asked for since it was reset,
  * and of them those that asked for entry `entry` (`entryBuilds`) and
  * those of an App depending on package `entry` (`entryTypes`), once it holds
- * `held` builds and was asked its version `asked` times.
+ * `held` builds and `heldTypes` types requests and was asked its version
+ * `asked` times.
  */
 export const builderAsked = async ({
   held = 0,
+  heldTypes = 0,
   asked = 0,
   entry = "",
-}: { held?: number; asked?: number; entry?: string } = {}): Promise<{
+}: {
+  held?: number;
+  heldTypes?: number;
+  asked?: number;
+  entry?: string;
+} = {}): Promise<{
   builds: number;
   types: number;
   entryBuilds: number;
   entryTypes: number;
 }> => {
   const answer = await control().fetch(
-    `${controlUrl}?${new URLSearchParams({ held: String(held), asked: String(asked), entry }).toString()}`
+    `${controlUrl}?${new URLSearchParams({ held: String(held), heldTypes: String(heldTypes), asked: String(asked), entry }).toString()}`
   );
   return z
     .object({

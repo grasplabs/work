@@ -1,11 +1,11 @@
 import {
-  graphsOfModules,
   kitFileBrotli,
   kitFileCode,
   kitFiles,
   kitPreviewFiles,
   unbrotli,
 } from "@grasp-os/compiler";
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import {
   fromBase64Url,
   fromHex,
@@ -13,6 +13,7 @@ import {
   sha256HexOfBytes,
   toBase64,
   toBase64Url,
+  toHex,
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -47,6 +48,7 @@ import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
+import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import { jsonOf } from "./request-body.ts";
 import { inertAppPolicy, pageFramePolicy } from "./security-headers.ts";
 
@@ -143,6 +145,15 @@ export interface FrameCode {
   modules: Record<string, string>;
   /** Each of `modules`' address, by flat name. */
   addresses: Record<string, string>;
+  /**
+   * The files of the App's approved packages the modules load, by
+   * address, with the SHA-256 and size of their bytes: never their code,
+   * which is kept apart by that SHA-256 (packages/files.ts), staged into
+   * the frame's scope by stream, and checked by the browser against it.
+   */
+  packages: Record<string, { sha256: string; size: number }>;
+  /** The approved graph `packages` are of: what a revocation of it stops. */
+  packageGraph?: string;
   /**
    * The kit's files the App's modules need (@grasp-os/compiler's
    * `KitFiles`): each kit module's flat name its frame's import map names,
@@ -321,6 +332,17 @@ const frameManifestSchema = z
     app: z.record(z.string(), z.string().regex(hashPattern)),
     /** Each App module's Subresource Integrity, by its address. */
     integrity: z.record(z.string(), z.string().startsWith("sha384-")),
+    /**
+     * The files of the App's approved packages it loads, kept in its
+     * scope beside its modules: the SHA-256 of each one's bytes, by its
+     * address, which the browser checks it against (`packageIntegrity`).
+     */
+    packages: z.record(
+      z.string().regex(hashPattern),
+      z.string().regex(hashPattern)
+    ),
+    /** The approved graph its packages are of: what a revocation of it stops. */
+    packageGraph: z.string().regex(hashPattern).optional(),
     /** A frame of the App's preview, whose policy takes its updates (`previewScripts`). */
     preview: z.boolean(),
   })
@@ -420,6 +442,23 @@ const oversizedBuild = (): Error =>
     reason: "The page's build has a module larger than one may be.",
   });
 
+/** A package file's Subresource Integrity: the SHA-256 its manifest gives its bytes. */
+const packageIntegrity = (sha256: string): string =>
+  `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`;
+
+/**
+ * What a staged package file's MAC covers: as a module's
+ * (`moduleSubject`), its bytes by the SHA-256 its manifest gives them,
+ * so it is made without reading them; storage holds them to it as they
+ * are put (packages/files.ts `copyPackageFile`).
+ */
+const packageSubject = (
+  { app, draft }: ModuleOwner,
+  scope: string,
+  address: string,
+  sha256: string
+): Json => [app, draft, scope, address, sha256];
+
 /** A module's Subresource Integrity: the sha384 of the bytes served. */
 const moduleIntegrity = async (bytes: Uint8Array): Promise<string> =>
   `sha384-${toBase64(
@@ -462,11 +501,13 @@ const modulesPrefix = "page-modules/";
  * by the set a build loads, `5` names the kit's files
  * (`kitFileResponse`), `6` keeps a published build per App
  * (`publishedFrame`) with each module's MAC over its App, `7` binds each
- * module and manifest to the App's published or draft address. What is left
+ * module and manifest to the App's published or draft address, `8` stages
+ * the files of the App's packages beside its modules, by stream, each
+ * checked by its SHA-256 (`stagePackageFiles`). What is left
  * under an older key goes with the sweep (`sweepPageFrames`), which reads
  * the whole prefix.
  */
-const frameManifestFormat = 7;
+const frameManifestFormat = 8;
 
 export const frameKey = (artifact: string): string =>
   `${framesPrefix}${artifact}.v${frameManifestFormat}.json`;
@@ -631,6 +672,90 @@ export const appModules = (
     hash: addresses[name] ?? "",
     bytes: encoder.encode(code),
   }));
+
+/** How many package files one staging copies at once. */
+const packageCopiesAtOnce = 6;
+
+/**
+ * Where a frame's package file is copied from: by default where core
+ * keeps the package builder's files (packages/files.ts); a published
+ * build's, its release's artifact of it (app-releases.ts `sealedPages`),
+ * which no sweep of those takes.
+ */
+type PackageSource = (sha256: string) => Promise<string | undefined>;
+
+/**
+ * Keeps `packages`, the files of the App's approved packages a build
+ * loads, by address, in `scope` beside its modules, `held` or not: each
+ * copied by stream, storage to storage (packages/files.ts
+ * `copyPackageFile`), from `source`, never read here, with core's MAC
+ * over whose it is, where, and the SHA-256 of its bytes
+ * (`packageSubject`), and that SHA-256 beside it, which storage holds
+ * its bytes to as they are put, and serving checks again
+ * (`pageModuleResponse`). One kept so already, under that very MAC, and
+ * held or recent enough, isn't copied again (as `keep`). A few at a
+ * time; every copy of a group settled before the next starts or a
+ * failure is thrown, so none lands after the staging ended.
+ * `PackageFileGoneError` where a file isn't where it is copied from, or
+ * not its bytes.
+ */
+const stagePackageFiles = async (
+  env: Env,
+  packages: FrameCode["packages"],
+  owner: ModuleOwner,
+  scope: string,
+  {
+    now,
+    held,
+    source,
+  }: { now: Date; held: boolean; source: PackageSource | undefined }
+): Promise<void> => {
+  const files = Object.entries(packages);
+  if (files.some(([, { size }]) => size > frameObjectMaxBytes)) {
+    throw oversizedBuild();
+  }
+  for (let start = 0; start < files.length; start += packageCopiesAtOnce) {
+    // oxlint-disable-next-line no-await-in-loop -- a bounded group at a time
+    await allInOrder(
+      files
+        .slice(start, start + packageCopiesAtOnce)
+        .map(async ([address, { sha256, size }]) => {
+          const key = moduleKey(scope, address);
+          const mac = await stagedMac(
+            env,
+            modulePurpose,
+            packageSubject(owner, scope, address, sha256)
+          );
+          const kept = await env.FILES.head(key);
+          if (
+            kept !== null &&
+            kept.customMetadata?.mac === mac &&
+            (held
+              ? isHeld(kept)
+              : now.getTime() - kept.uploaded.getTime() < frameRefreshMs)
+          ) {
+            return;
+          }
+          const from = await source?.(sha256);
+          await copyPackageFile(
+            env,
+            { sha256, size },
+            key,
+            {
+              customMetadata: {
+                mac,
+                app: owner.app,
+                address: addressMark(owner.draft),
+                sha256,
+                ...(held ? { held: heldMark } : {}),
+              },
+            },
+            from
+          );
+        })
+    );
+  }
+};
 
 /** Where core serves each of the kit's files: `/_kit/<hash>.js`. */
 const kitFileAddress = new RegExp(
@@ -970,18 +1095,33 @@ const stageAll = async (
     scope = artifact,
     now,
     vouch,
+    packageSource,
   }: {
     app: string;
     preview?: boolean;
     scope?: string;
     now: Date;
     vouch: string;
+    packageSource?: PackageSource;
   }
 ): Promise<void> => {
   const held = scope !== artifact;
   // A preview's build is the draft's, served on its address alone.
   const app = appModules(code, { app: owner, draft: preview }, scope);
-  await stageModules(env, app, { now, held });
+  await allInOrder([
+    stageModules(env, app, { now, held }),
+    stagePackageFiles(
+      env,
+      code.packages,
+      { app: owner, draft: preview },
+      scope,
+      {
+        now,
+        held,
+        source: packageSource,
+      }
+    ),
+  ]);
   const manifest: FrameManifest = {
     entry: code.entry,
     runtime: code.runtime,
@@ -998,6 +1138,15 @@ const stageAll = async (
         )
       )
     ),
+    packages: Object.fromEntries(
+      Object.entries(code.packages).map(([address, { sha256 }]) => [
+        address,
+        sha256,
+      ])
+    ),
+    ...(code.packageGraph === undefined
+      ? {}
+      : { packageGraph: code.packageGraph }),
     preview,
   };
   const text = JSON.stringify(manifest);
@@ -1057,7 +1206,13 @@ const stageBuild = async (
   env: Env,
   artifact: string,
   load: () => Promise<{ code: SealedCode; kit: KitSource }>,
-  options: { app: string; preview?: boolean; scope?: string; now?: Date }
+  options: {
+    app: string;
+    preview?: boolean;
+    scope?: string;
+    now?: Date;
+    packageSource?: PackageSource;
+  }
 ): Promise<boolean> =>
   await sharedRun(stagingsRunning, artifact, stagingMs, async () => {
     const now = options.now ?? new Date();
@@ -1213,8 +1368,8 @@ const refused = (status: 403 | 404): Response =>
   });
 
 /**
- * Deletes the manifest at `key` when it lists the module `hash` and is
- * `owner`'s, so the next open of its build stages it again: a module it
+ * Deletes the manifest at `key` when it lists the module `hash` (one of
+ * its App modules, or a file of its packages) and is `owner`'s, so the next open of its build stages it again: a module it
  * doesn't list, or another App's manifest, is left as it is, so nobody
  * asking for a module that was never there takes a build away from
  * anyone. Whether it did.
@@ -1239,9 +1394,18 @@ export const dropManifestListing = async (
     return false;
   }
   const listed = z
-    .object({ app: z.record(z.string(), z.string()) })
+    .object({
+      app: z.record(z.string(), z.string()),
+      packages: z.record(z.string(), z.string()).default({}),
+    })
     .safeParse(jsonOf(await manifest.text()));
-  if (!listed.success || !Object.values(listed.data.app).includes(hash)) {
+  if (
+    !listed.success ||
+    !(
+      Object.values(listed.data.app).includes(hash) ||
+      Object.hasOwn(listed.data.packages, hash)
+    )
+  ) {
     return false;
   }
   await env.FILES.delete(key);
@@ -1284,6 +1448,20 @@ const dropCorrupt = async (
   await env.FILES.delete(key);
   await dropManifestOf(env, owner, scope, hash);
 };
+
+/** How a module is served. */
+const moduleHeaders = {
+  "content-type": "text/javascript; charset=utf-8",
+  // Its address is its content, which never changes: kept a year, in
+  // the browser's cache alone, never a shared one, so a second open of
+  // the build asks for none of its modules again.
+  "cache-control": "private, max-age=31536000, immutable",
+};
+
+/** Whether storage recorded `kept`'s bytes, as they were put, as those of SHA-256 `sha256`. */
+const recordedAs = (kept: R2Object, sha256: string): boolean =>
+  kept.checksums.sha256 !== undefined &&
+  toHex(new Uint8Array(kept.checksums.sha256)) === sha256;
 
 /**
  * App `app`'s module at `url`, as its frame imports it on the App's own
@@ -1333,6 +1511,29 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, owner, { scope, hash, key });
     return refused(404);
   }
+  const { sha256 } = module.customMetadata;
+  if (sha256 !== undefined) {
+    // A package file (`stagePackageFiles`): served as it streams, never
+    // read here. Core's MAC names its bytes by their SHA-256, and storage
+    // recorded the SHA-256 of the bytes it holds as they were put: the
+    // two agree, or it isn't what core staged. The browser checks the
+    // bytes against the same SHA-256 as they come (`packageIntegrity`).
+    if (
+      !recordedAs(module, sha256) ||
+      !(await isStagedMac(
+        env,
+        modulePurpose,
+        packageSubject(owner, scope, hash, sha256),
+        module.customMetadata.mac
+      ))
+    ) {
+      await module.body.cancel();
+      log.error("page_frame.module_corrupt", { hash });
+      await dropCorrupt(env, owner, { scope, hash, key });
+      return refused(404);
+    }
+    return new Response(module.body, { headers: moduleHeaders });
+  }
   const bytes = new Uint8Array(await module.arrayBuffer());
   if (
     !(await isStagedMac(
@@ -1348,15 +1549,7 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, owner, { scope, hash, key });
     return refused(404);
   }
-  return new Response(bytes, {
-    headers: {
-      "content-type": "text/javascript; charset=utf-8",
-      // Its address is its content, which never changes: kept a year, in
-      // the browser's cache alone, never a shared one, so a second open of
-      // the build asks for none of its modules again.
-      "cache-control": "private, max-age=31536000, immutable",
-    },
-  });
+  return new Response(bytes, { headers: moduleHeaders });
 };
 
 // The bootstrap also tells the page each time the person acts in this
@@ -2446,6 +2639,8 @@ export const stageSealedFrame = async (
   sealed: {
     read: () => Promise<SealedCode>;
     kitFile: (file: string) => Promise<ArrayBuffer | Uint8Array>;
+    /** Where its release keeps the package file of `sha256`: its artifact of it. */
+    packageFile: (sha256: string) => Promise<string>;
   }
 ): Promise<string> => {
   const now = new Date();
@@ -2455,16 +2650,25 @@ export const stageSealedFrame = async (
     await archiveKitFiles(env, { files: staged, bytesOf: sealed.kitFile });
     return frame;
   }
-  await stageBuild(
-    env,
-    frame,
-    async () => {
-      const code = await sealed.read();
-      const files = [...new Set(Object.values(code.kit))];
-      return { code, kit: { files, bytesOf: sealed.kitFile } };
-    },
-    { app, now }
-  );
+  try {
+    await stageBuild(
+      env,
+      frame,
+      async () => {
+        const code = await sealed.read();
+        const files = [...new Set(Object.values(code.kit))];
+        return { code, kit: { files, bytesOf: sealed.kitFile } };
+      },
+      { app, now, packageSource: sealed.packageFile }
+    );
+  } catch (error) {
+    // A file of its packages not as its release sealed it: the release's
+    // artifact is what is wrong, never a build made again.
+    if (error instanceof PackageFileGoneError) {
+      throw versionErrors.create("version.artifact_corrupt");
+    }
+    throw error;
+  }
   return frame;
 };
 
@@ -2603,7 +2807,12 @@ export const pageFrameResponse = async (
   }
   // A build that bundles approved packages revoked as malware since runs
   // nothing, and isn't served.
-  if (await bundlesRevoked(env, graphsOfModules(Object.keys(manifest.app)))) {
+  if (
+    await bundlesRevoked(
+      env,
+      manifest.packageGraph === undefined ? [] : [manifest.packageGraph]
+    )
+  ) {
     return refused(403);
   }
   const kit = kitOf(origin, manifest);
@@ -2612,10 +2821,19 @@ export const pageFrameResponse = async (
     address: `${appDirectory}${hash}.js`,
     integrity: manifest.integrity[hash] ?? "",
   }));
+  // Loaded as the App's modules import them, never preloaded: a package's
+  // files its pages never reach (a chart type, a language) stay unasked.
+  const packages = Object.entries(manifest.packages).map(
+    ([address, sha256]) => ({
+      address: `${appDirectory}${address}.js`,
+      integrity: packageIntegrity(sha256),
+    })
+  );
   // Keyed by the address a module resolves to, as the browser matches it:
-  // the App's modules import each other relative to their own.
+  // the App's modules import each other relative to their own, and its
+  // packages' files too, which the browser checks against their SHA-256.
   const integrity: Record<string, string> = Object.fromEntries(
-    [...kit.files, ...app].map(({ address, integrity: hash }) => [
+    [...kit.files, ...app, ...packages].map(({ address, integrity: hash }) => [
       address,
       hash,
     ])

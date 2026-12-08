@@ -11,7 +11,7 @@ import {
 } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { heldRefusalMs, preparePackageTypes } from "../src/packages/build.ts";
+import { heldRefusalMs } from "../src/packages/build.ts";
 import {
   answer,
   approvedFor,
@@ -620,7 +620,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more until the draft changes", async () => {
+  it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more on reloads, checks or a change of the draft, until an explicit ask a minute on", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -636,7 +640,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const first = await previewOf(app).checked(revision);
     // Whatever asked for the types meanwhile, done: the approval's and the
     // check's own, shared, or one of this test's.
-    await preparePackageTypes(env, app, request.graphHash).catch(() => null);
+    await previewOf(app).prepareTypes(request.graphHash);
     const before = await builderAsked({ entry: chart });
     for (let at = 0; at < 3; at += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after another, as a person reloads and the agent checks
@@ -644,23 +648,25 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- see above
       await previewOf(app).checked(revision);
     }
-    const after = await builderAsked({ entry: chart });
     const changed = await writeDraft(builder, app, {
       "src/routes/index.tsx": `${deskCharting(chart)}// changed\n`,
     });
     await previewOf(app).checked(changed);
-    await preparePackageTypes(env, app, request.graphHash).catch(() => null);
-    const afterChange = await builderAsked({ entry: chart });
+    await previewOf(app).prepareTypes(request.graphHash);
+    const after = await builderAsked({ entry: chart });
+    // Asked explicitly within a minute: answered as held.
+    await previewOf(app).checked(changed, true);
+    const held = await builderAsked({ entry: chart });
+    vi.setSystemTime(Date.now() + heldRefusalMs);
+    await previewOf(app).checked(changed, true);
+    const asked = await builderAsked({ entry: chart });
 
     expect({
       first: first.outcome,
       types: after.entryTypes - before.entryTypes,
-      typesAfterChange: afterChange.entryTypes - after.entryTypes > 0,
-    }).toStrictEqual({
-      first: "passed",
-      types: 0,
-      typesAfterChange: true,
-    });
+      held: held.entryTypes - after.entryTypes,
+      asked: asked.entryTypes - held.entryTypes,
+    }).toStrictEqual({ first: "passed", types: 0, held: 0, asked: 1 });
   });
 
   it("keeps nothing of a build under way as the App's approved packages change: the build after it builds again, with the packages approved now", async () => {
@@ -1210,6 +1216,70 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           "failed" in preview ? preview.failed : preview.refresh.revision,
         ]),
     }).toStrictEqual({ pushed: newer, since: [[newer, newer]] });
+  });
+
+  it("opens a draft whose page takes a package bundle of 40 MiB: each of its files served from the App's address as the builder made it, its route importing the entry there, the App's object the same one throughout", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const large = await chartPackage();
+    const bytes = 40 * 1024 * 1024;
+    // Every build answered with a bundle this large: two files of half of
+    // it, and the entry's, which exports their length.
+    await setBuilder({ large: { bytes } });
+    const object = await runInDurableObject(
+      previewOf(app),
+      (instance) => instance
+    );
+    await approvedFor(builder, app, [large]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import size from ${JSON.stringify(large)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
+`,
+    });
+    const frame = await loadFrame(await apps.preview.open(app));
+    const packages = Object.entries(frame?.packages ?? {});
+    /** Whether the code served at `at` is the bytes the import map's SHA-256 for it names. */
+    const asNamed = async ([at, code]: [string, string]): Promise<boolean> => {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(code)
+      );
+      const named = Object.entries(frame?.integrity ?? {}).find(
+        ([address]) => new URL(address, at).href === at
+      )?.[1];
+      return (
+        named ===
+        `sha256-${btoa(String.fromCodePoint(...new Uint8Array(digest)))}`
+      );
+    };
+    const entry = packages.find(([, code]) =>
+      code.includes("export const size")
+    );
+    const entryAddress = entry?.[0].split("/").at(-1) ?? "none";
+    const same = await runInDurableObject(
+      previewOf(app),
+      (instance) => instance === object
+    );
+
+    expect({
+      whole: packages.reduce((sum, [, code]) => sum + code.length, 0) > bytes,
+      files: packages.length,
+      asNamed: await Promise.all(packages.map(asNamed)),
+      // The page's route imports the entry beside it, by its address.
+      pageImportsEntry: Object.values(frame?.modules ?? {}).some((code) =>
+        code.includes(`./${entryAddress}`)
+      ),
+      sameObject: same,
+    }).toStrictEqual({
+      whole: true,
+      files: 3,
+      asNamed: [true, true, true],
+      pageImportsEntry: true,
+      sameObject: true,
+    });
   });
 
   it("is removed with its App without waiting long for a build under way, which keeps nothing and leaves none of its code staged once the clock tried again", async () => {

@@ -2,7 +2,6 @@ import { compilerVersion } from "@grasp-os/compiler";
 import {
   fromBase64Url,
   sha256Hex,
-  sha256HexOfBytes,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -34,7 +33,7 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // bytes grant nothing: an App's approved packages are kept here by their
 // graph's hash, but every build checks the App's approval and its last
 // clean scan's age first, and is audited (packages/build.ts
-// `buildPackages`).
+// `appPackageModules`).
 //
 // What a build made is answered at once and kept in the background
 // (`keepInCache`): a put takes 175 to 425 ms, and nothing waits on it.
@@ -95,14 +94,6 @@ const encoder = new TextEncoder();
 const signed = (key: string, text: string) =>
   encoder.encode(JSON.stringify([key, text]));
 
-/**
- * What an entry kept as bytes (`writeCacheBytes`) is signed by: its key,
- * the status it was answered with and its bytes' SHA-256, so its MAC is
- * made and checked without a second copy of them.
- */
-const signedBytes = async (key: string, status: string, bytes: Uint8Array) =>
-  encoder.encode(JSON.stringify([key, status, await sha256HexOfBytes(bytes)]));
-
 const macOf = async (env: CacheEnv, covered: Uint8Array): Promise<string> =>
   toBase64Url(
     new Uint8Array(
@@ -156,29 +147,6 @@ export const writeCache = async (
     });
   } catch (error) {
     // What it made stands: it is made again at its next use.
-    log.warn("build.cache_write_failed", { key, ...errorFields(error) });
-  }
-};
-
-/**
- * Keeps `bytes` under `key` as they are, answered with `status` (a
- * package builder's 200 or 422), with the MAC of the three
- * (`signedBytes`), and waits until they are kept; logged, never thrown,
- * when they can't be. For what is large and kept as it came: never
- * written out again, so it is held once.
- */
-export const writeCacheBytes = async (
-  env: CacheEnv,
-  key: string,
-  bytes: Uint8Array,
-  status: 200 | 422
-): Promise<void> => {
-  try {
-    const mac = await macOf(env, await signedBytes(key, String(status), bytes));
-    await env.FILES.put(key, bytes, {
-      customMetadata: { mac, status: String(status) },
-    });
-  } catch (error) {
     log.warn("build.cache_write_failed", { key, ...errorFields(error) });
   }
 };
@@ -239,7 +207,8 @@ const refreshAfterMs = 7 * 24 * 60 * 60 * 1000;
  * past {@link refreshAfterMs} is written again, its age reset, unless
  * `refresh` is false: for an entry that only its maker may write (a
  * sealed draft, which its App's removal must leave none of), or one that
- * lives its age and is made again (a package build's).
+ * lives its age and is made again (a package build's manifest, which is
+ * a miss once older than `maxAgeMs`: packages/files.ts).
  */
 export const readCache = async (
   env: CacheEnv,
@@ -247,13 +216,18 @@ export const readCache = async (
   {
     refresh = true,
     maxBytes = Number.POSITIVE_INFINITY,
-  }: { refresh?: boolean; maxBytes?: number } = {}
+    maxAgeMs = Number.POSITIVE_INFINITY,
+  }: { refresh?: boolean; maxBytes?: number; maxAgeMs?: number } = {}
 ): Promise<string | undefined> => {
   let object: R2ObjectBody | null;
   let text: string;
   try {
     object = await env.FILES.get(key);
     if (object === null) {
+      return undefined;
+    }
+    if (Date.now() - object.uploaded.getTime() > maxAgeMs) {
+      await object.body.cancel();
       return undefined;
     }
     if (object.size > maxBytes) {
@@ -275,49 +249,6 @@ export const readCache = async (
     keepInCache(env, [[key, text]]);
   }
   return text;
-};
-
-/**
- * The bytes kept under `key` by `writeCacheBytes` and the status they
- * were answered with, if core kept them, as `readCache` reads text: none
- * past `maxBytes`, their body never read. Never written again: such an
- * entry lives its age (pages.ts `buildKeepMs`) and is made again.
- */
-export const readCacheBytes = async (
-  env: CacheEnv,
-  key: string,
-  maxBytes: number
-): Promise<{ bytes: Uint8Array; status: 200 | 422 } | undefined> => {
-  let object: R2ObjectBody | null;
-  let bytes: Uint8Array;
-  try {
-    object = await env.FILES.get(key);
-    if (object === null) {
-      return undefined;
-    }
-    if (object.size > maxBytes) {
-      await object.body.cancel();
-      log.error("build.cache_too_large", { key, bytes: object.size });
-      return undefined;
-    }
-    bytes = new Uint8Array(await object.arrayBuffer());
-  } catch (error) {
-    log.warn("build.cache_read_failed", { key, ...errorFields(error) });
-    return undefined;
-  }
-  const status = object.customMetadata?.status;
-  if (
-    (status !== "200" && status !== "422") ||
-    !(await macHolds(
-      env,
-      await signedBytes(key, status, bytes),
-      object.customMetadata?.mac
-    ))
-  ) {
-    log.error("build.cache_untrusted", { key });
-    return undefined;
-  }
-  return { bytes, status: status === "200" ? 200 : 422 };
 };
 
 /** How an entry came about, for its metrics. */

@@ -37,11 +37,7 @@ import { InboxIcon } from ${JSON.stringify(icon)};
 const shown = [format(1), add(2), InboxIcon()];`)
     );
     const fixture = await appWith(narrowed, "Charts");
-    const request = await approved(
-      fixture,
-      [date, icon],
-      [date, `${date}/add`, icon]
-    );
+    await approved(fixture, [date, icon], [date, `${date}/add`, icon]);
     const whole = withPage(
       showing(`import * as all from ${JSON.stringify(date)};
 
@@ -52,12 +48,22 @@ const shown = all;`)
     const wholly = await buildPages(env, whole.files, fixture.app);
 
     expect({
-      dates: textsIn(packageModuleOf(built, date, request.graphHash)),
-      add: textsIn(packageModuleOf(built, `${date}/add`, request.graphHash)),
-      icons: textsIn(packageModuleOf(built, icon, request.graphHash)),
-      whole: textsIn(packageModuleOf(wholly, date, request.graphHash)),
+      dates: textsIn(
+        await packageModuleOf(built, fixture.app, narrowed.files, date)
+      ),
+      add: textsIn(
+        await packageModuleOf(built, fixture.app, narrowed.files, `${date}/add`)
+      ),
+      icons: textsIn(
+        await packageModuleOf(built, fixture.app, narrowed.files, icon)
+      ),
+      whole: textsIn(
+        await packageModuleOf(wholly, fixture.app, whole.files, date)
+      ),
       // An entry the page doesn't import is nothing to build.
-      unimported: textsIn(packageModuleOf(wholly, icon, request.graphHash)),
+      unimported: textsIn(
+        await packageModuleOf(wholly, fixture.app, whole.files, icon)
+      ),
     }).toStrictEqual({
       dates: ["formatted", "polyfill kept"],
       add: ["added"],
@@ -152,11 +158,12 @@ export const setUp = query({
 const shown = ${taken}();`)
       );
     const fixture = await appWith(page("y"), "Charts");
-    const request = await approved(fixture, [name]);
+    await approved(fixture, [name]);
 
     const unique = await buildPages(env, page("y").files, fixture.app);
     const ambiguous = await buildPages(env, page("x").files, fixture.app);
-    const code = packageModuleOf(unique, name, request.graphHash) ?? "";
+    const code =
+      (await packageModuleOf(unique, fixture.app, page("y").files, name)) ?? "";
 
     expect({
       unique: ["y of c", "x of c", "x of d"].filter((text) =>

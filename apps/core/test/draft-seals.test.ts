@@ -21,6 +21,7 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import { setBuilder } from "./package-builder.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   outcome,
@@ -432,6 +433,27 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
       inspections: 1,
       unapproved: "version.build_failed",
       revoked: "dependency.revoked",
+    });
+  });
+
+  it("is made again for another package builder, the approval the same", async () => {
+    const server = await maths();
+    const fixture = await appWith(packagedFiles(server), "Sums");
+    await approved(fixture, [server]);
+    const { app } = fixture;
+    const draft = await previewOf(app).draft();
+    const keyNow = async (): Promise<string> =>
+      await draftSealKey(env, { app, ...(await sealOf(app, draft)) });
+    const before = await keyNow();
+    const same = await keyNow();
+    await setBuilder({ version: "another" });
+    const after = await keyNow();
+
+    // Its packages' files are another builder's: a seal of the one before
+    // names files this one never made.
+    expect({ same: same === before, another: after === before }).toStrictEqual({
+      same: true,
+      another: false,
     });
   });
 });

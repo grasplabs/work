@@ -343,7 +343,7 @@ export const releaseGraphsRevokedRead = (
 
 /**
  * Whether any of `graphs`, the approved package graphs a build of a draft
- * or a release's pages bundles (@grasp-os/compiler's `graphsOfModules`),
+ * or a release's pages import (their builds' `packageGraph`),
  * is no longer in force for anyone (`inForce`), read now in one
  * statement. Nothing of such a build is served, loaded or handed to a
  * frame: checked at every use, never only when the revocation is told.

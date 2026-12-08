@@ -46,6 +46,7 @@ import {
 import type { NestedRun, SessionCall } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
+import { packageFilesFailure, withPackageTexts } from "./server-packages.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
 // 16, 32.6): the App's server code runs in one isolate per App, kind and
@@ -644,9 +645,15 @@ const deploymentOf = (
 /** Each release's server code's hash, by its modules, frozen once hashed. */
 const serverHashes = new WeakMap<object, string>();
 
-/** The hash of `release`'s server code: its modules and the SDK sealed with them. */
+/** What of a release its server code is: its modules, its packages' files by hash, and the SDK sealed with them. */
+type ServerCode = Pick<
+  Release,
+  "modules" | "sdk" | "packages" | "readPackages"
+>;
+
+/** The hash of `release`'s server code: its modules, its packages' files by their hashes, and the SDK sealed with them. */
 const serverHashOf = async (
-  release: Pick<Release, "modules" | "sdk">
+  release: Omit<ServerCode, "readPackages">
 ): Promise<string> => {
   const known = serverHashes.get(release.modules);
   if (known !== undefined) {
@@ -655,7 +662,11 @@ const serverHashOf = async (
   Object.freeze(release.modules);
   Object.freeze(release.sdk);
   const hash = await sha256Hex(
-    JSON.stringify([inOrder(release.modules), inOrder(release.sdk)])
+    JSON.stringify([
+      inOrder(release.modules),
+      inOrder(release.sdk),
+      release.packages.map(({ name, sha256 }) => [name, sha256]),
+    ])
   );
   serverHashes.set(release.modules, hash);
   return hash;
@@ -672,7 +683,7 @@ const isolateOf = async (
   env: Pick<Env, "CLIENT_ID" | "RUNTIME_PROFILE">,
   app: string,
   kind: IsolateKind,
-  release: Pick<Release, "modules" | "sdk">
+  release: Omit<ServerCode, "readPackages">
 ): Promise<{ name: string; contentHash: string }> => {
   if (runModulesDigest === undefined) {
     const digest = await sha256Hex(
@@ -724,7 +735,7 @@ export const releaseRunner =
       | "RUNTIME_PROFILE"
       | "APP_CALL_TIMEOUT_MS"
     >,
-    release: Pick<Release, "modules" | "sdk">,
+    release: ServerCode,
     /**
      * Whose release it is: the App, whose isolates are named by it, and
      * which the sandbox caps per owner.
@@ -744,7 +755,10 @@ export const releaseRunner =
     // failure under the isolate's name for every later call: a failed read
     // fails this call alone. The App's modules can still fail as they load,
     // which sealing refuses (call-modules.ts). The platform's modules
-    // last: no App module takes one's name.
+    // last: no App module takes one's name. Its packages' files too, on
+    // every call, from what this core isolate holds of them where it does
+    // (server-packages.ts), checked against their hashes as they are read:
+    // `getModules` only hands over what is in hand, and never fails.
     const modules: Record<string, string> = {
       ...release.modules,
       ...release.sdk,
@@ -756,45 +770,50 @@ export const releaseRunner =
     // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
     // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
-    let answered: unknown;
-    if (host === undefined) {
-      const { name, contentHash } = await isolateOf(env, owner, kind, release);
-      const entrypoint = quietLoader(env.LOADER)
-        .kept(
-          name,
-          contentHash,
-          functionSandbox,
-          async () =>
-            // Nothing awaited that can fail: see `modules`.
-            await Promise.resolve({ mainModule: runModule, modules })
-        )
-        .getEntrypoint<RunEntrypoint>("Run");
-      answered = await Promise.race([
-        (async () => {
-          try {
-            return await entrypoint.run(
-              path,
-              args,
-              isolateChannel,
-              start ?? null
-            );
-          } catch (error) {
-            // `Run` answers everything as data: a throw is the runtime
-            // ending its isolate (a neighbour's memory or CPU, an
-            // eviction), which the host runs once more where it may.
-            throw new IsolateLostError(error);
-          }
-        })(),
-        // Given up on: settled at once, its call left to the runtime, as
-        // nothing of core's is held for it.
-        ...(signal === undefined ? [] : [whenAborted(signal)]),
-      ]);
-    } else {
-      answered = await inSession(
+    const called = async (all: Record<string, string>): Promise<unknown> => {
+      if (host === undefined) {
+        const { name, contentHash } = await isolateOf(
+          env,
+          owner,
+          kind,
+          release
+        );
+        const entrypoint = quietLoader(env.LOADER)
+          .kept(
+            name,
+            contentHash,
+            functionSandbox,
+            async () =>
+              // Nothing awaited that can fail: see `modules`.
+              await Promise.resolve({ mainModule: runModule, modules: all })
+          )
+          .getEntrypoint<RunEntrypoint>("Run");
+        return await Promise.race([
+          (async () => {
+            try {
+              return await entrypoint.run(
+                path,
+                args,
+                isolateChannel,
+                start ?? null
+              );
+            } catch (error) {
+              // `Run` answers everything as data: a throw is the runtime
+              // ending its isolate (a neighbour's memory or CPU, an
+              // eviction), which the host runs once more where it may.
+              throw new IsolateLostError(error);
+            }
+          })(),
+          // Given up on: settled at once, its call left to the runtime, as
+          // nothing of core's is held for it.
+          ...(signal === undefined ? [] : [whenAborted(signal)]),
+        ]);
+      }
+      return await inSession(
         host,
         {
           mainModule: runModule,
-          modules,
+          modules: all,
           entrypoint: "Run",
           method: "run",
           args: [
@@ -815,6 +834,25 @@ export const releaseRunner =
         },
         { signal, call }
       );
+    };
+    let inHand = false;
+    let answered: unknown;
+    try {
+      answered = await withPackageTexts(
+        release.readPackages,
+        release.packages,
+        async (packages) => {
+          inHand = true;
+          return await called({ ...packages, ...modules });
+        }
+      );
+    } catch (error) {
+      // Only what reading its packages' files threw is core's: a file gone
+      // or changed, or too much of them in use at once.
+      if (inHand) {
+        throw error;
+      }
+      throw packageFilesFailure(error);
     }
     const answer = settledSchema.safeParse(answered);
     if (!answer.success) {

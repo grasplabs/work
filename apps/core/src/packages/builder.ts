@@ -1,16 +1,21 @@
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  packageAnswerBytes,
-  packageBuildAnswerSchema,
   packageBuilderContract,
+  packageManifestBytes,
+  packageManifestSchema,
+  packageTypesHeadSchema,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageImports,
+  PackageManifest,
+  PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
 import { z } from "zod";
+
+import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 
 // Core's one way to the package builder (packages/builder), the same on
 // every topology: `PACKAGE_BUILDER`, a service binding. On Cloudflare the
@@ -21,18 +26,22 @@ import { z } from "zod";
 // end-to-end tests and core's tests to the same program as a Node
 // process. What could go wrong, and what stops it:
 //
-// - A builder that answers past what core holds: every answer is read as
-//   it streams, its bytes counted, and dropped past `packageAnswerBytes`
-//   (its version's past `versionAnswerBytes`); an answer is ASCII alone,
-//   decoded and parsed once, and kept as it came, never written out
-//   again.
-// - An answer that isn't whole (not JSON, not a build, a refusal answered
-//   200, an entry asked for left out, a types object whose lengths don't
-//   add up): unavailable, and never kept: an answer is read and checked
-//   whole before anything of it is kept.
-// - Answers held at once: an App's object reads its answers one at a
-//   time (`OneAtATime`), from their first byte to their check, so what
-//   one holds as it is read (`builtByBuilder`) is never held twice.
+// - A builder that answers more than core holds: an answer is one short
+//   line, its manifest (a build's files and entries, or a types head),
+//   read up to `packageManifestBytes`, then the files it lists back to
+//   back. Core streams each file into storage as it comes, a piece at a
+//   time (`askBuilder`), never holding a file, so what an App's object
+//   holds of an answer is its manifest and one piece, whatever the size
+//   of its packages.
+// - Bytes other than the manifest says: storage checks each file against
+//   the SHA-256 the manifest gives it as it is put, and refuses it
+//   otherwise; a file shorter or longer than its size, or bytes after
+//   the last, is an answer that isn't whole.
+// - An answer that isn't whole (cut midway, not a manifest, an entry
+//   asked for left out): unavailable, and its manifest never kept, as
+//   it is kept last, once every file it names is (build.ts). What files
+//   were put before it are what a later answer puts again, or the sweep
+//   takes (files.ts).
 // - A builder that never answers: core gives up on it after
 //   `builderWaitMs`, the builder's own five minutes and a margin; on
 //   Cloudflare the gateway then destroys its container.
@@ -40,19 +49,24 @@ import { z } from "zod";
 //   release): each request names the contract it speaks
 //   (`packageBuilderContract`), which the builder refuses unless it is its
 //   own; and what core keeps is keyed by the builder's version
-//   (`builderVersion`), kept only where the answer says it was made by
-//   that version (`x-builder-version`), so a deploy or a rollback of the
-//   builder between the two never files one builder's answer under
-//   another's key.
+//   (`builderVersion`), and an answer used only where it says it was made
+//   by that version (`x-builder-version`), so a deploy or a rollback of
+//   the builder between the two never files one builder's answer under
+//   another's key: it is the packages unchecked for now, nothing kept.
 // - A builder that can't answer now (busy, its limit per organization
 //   reached, a container that didn't start, a registry down): never a
 //   verdict on the packages. It is `dependency.unchecked`, nothing is
 //   kept, and the next need asks again; an App keeps its last working
 //   build meanwhile.
 
-/** What core reads of the package builder: its binding. */
+/** What core reads of the package builder: its binding, and where it keeps the builder's files. */
 export interface BuilderEnv {
   PACKAGE_BUILDER: Fetcher;
+}
+
+/** Where core keeps the files of the builder's answers (files.ts). */
+export interface BuilderFilesEnv extends BuilderEnv {
+  FILES: Pick<R2Bucket, "put">;
 }
 
 /**
@@ -74,8 +88,8 @@ export const builderRunMs = builderWaitMs + 60 * 1000;
 /** How long core waits for the builder's version, which no build is behind. */
 const versionWaitMs = 30_000;
 
-/** The most core reads of the builder's version: `{ "version": … }`, 128 characters at most. */
-const versionAnswerBytes = 1024;
+/** The most core reads of a small answer: the builder's version (`{ "version": … }`), or a refusal. */
+const smallAnswerBytes = 4096;
 
 /** The header each answer names the version of the builder that made it in. */
 const versionHeader = "x-builder-version";
@@ -102,9 +116,6 @@ const refusalSchema = z.object({
   final: z.literal(false).optional(),
 });
 
-/** A build's answer as kept: its 200's body, or its final 422's. */
-const keptAnswerSchema = z.union([packageBuildAnswerSchema, refusalSchema]);
-
 /**
  * The builder couldn't answer now: logged (`why`, and the answer's status
  * where there was one), and `dependency.unchecked`, which says to try
@@ -124,52 +135,161 @@ const unavailable = (
 };
 
 /**
- * `response`'s body, read as it streams, at most `limit` bytes: past it,
- * or should the stream fail (core gave up on it, the builder went), the
- * builder is unavailable.
+ * An answer's body as core reads it: a piece at a time, what is left of
+ * the last piece read (`#left`) the only bytes held between reads.
  */
-const bodyOf = async (
-  response: Response,
-  limit = packageAnswerBytes
-): Promise<Uint8Array> => {
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  const reader = response.body?.getReader();
-  try {
+class AnswerReader {
+  readonly #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  #left: Uint8Array = new Uint8Array();
+
+  constructor(body: ReadableStream<Uint8Array> | null) {
+    this.#reader = body?.getReader();
+  }
+
+  /** The next piece: what was left first, then the stream's; none at its end. */
+  async #next(): Promise<Uint8Array | undefined> {
+    if (this.#left.byteLength > 0) {
+      const left = this.#left;
+      this.#left = new Uint8Array();
+      return left;
+    }
+    const read = await this.#reader?.read();
+    if (read === undefined || read.done) {
+      return undefined;
+    }
+    const piece: unknown = read.value;
+    if (!(piece instanceof Uint8Array)) {
+      throw new TypeError("A piece of the answer isn't bytes.");
+    }
+    return piece;
+  }
+
+  /**
+   * The answer's first line, its manifest, at most `limit` bytes before
+   * its newline: past it, or at the stream's end before it, `undefined`.
+   */
+  async line(limit: number): Promise<string | undefined> {
+    const pieces: Uint8Array[] = [];
+    let bytes = 0;
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one piece after another
-      const read = await reader?.read();
-      if (read === undefined || read.done) {
-        break;
+      const piece = await this.#next();
+      if (piece === undefined) {
+        return undefined;
       }
-      const piece: unknown = read.value;
-      if (!(piece instanceof Uint8Array)) {
-        throw new TypeError("A piece of the answer isn't bytes.");
+      const end = piece.indexOf(0x0a);
+      const taken = end === -1 ? piece : piece.subarray(0, end);
+      bytes += taken.byteLength;
+      if (bytes > limit) {
+        return undefined;
+      }
+      pieces.push(taken);
+      if (end !== -1) {
+        this.#left = piece.subarray(end + 1);
+        const whole = new Uint8Array(bytes);
+        let at = 0;
+        for (const each of pieces) {
+          whole.set(each, at);
+          at += each.byteLength;
+        }
+        return new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: false,
+        }).decode(whole);
+      }
+    }
+  }
+
+  /**
+   * The next `size` bytes, written to `writable` a piece at a time, each
+   * written before the next is read; thrown at the stream's end before
+   * them.
+   */
+  async pipe(
+    size: number,
+    writable: WritableStream<Uint8Array>
+  ): Promise<void> {
+    const writer = writable.getWriter();
+    try {
+      let left = size;
+      while (left > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- one piece after another
+        const piece = await this.#next();
+        if (piece === undefined) {
+          throw new TypeError("The answer ended before its files did.");
+        }
+        const taken = piece.byteLength > left ? piece.subarray(0, left) : piece;
+        if (taken !== piece) {
+          this.#left = piece.subarray(left);
+        }
+        left -= taken.byteLength;
+        // oxlint-disable-next-line no-await-in-loop -- written before the next is read
+        await writer.write(taken);
+      }
+      await writer.close();
+    } catch (error) {
+      await writer.abort(error);
+      throw error;
+    }
+  }
+
+  /** All that is left, as text, at most `limit` bytes: past it, `undefined`. */
+  async rest(limit: number): Promise<string | undefined> {
+    const pieces: Uint8Array[] = [];
+    let bytes = 0;
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- one piece after another
+      const piece = await this.#next();
+      if (piece === undefined) {
+        break;
       }
       bytes += piece.byteLength;
       if (bytes > limit) {
-        // oxlint-disable-next-line no-await-in-loop -- the last of the loop
-        await reader?.cancel();
-        throw unavailable("too large", { status: response.status, bytes });
+        return undefined;
       }
-      chunks.push(piece);
+      pieces.push(piece);
     }
+    const whole = new Uint8Array(bytes);
+    let at = 0;
+    for (const each of pieces) {
+      whole.set(each, at);
+      at += each.byteLength;
+    }
+    return new TextDecoder().decode(whole);
+  }
+
+  /** Whether the stream ends here, nothing after what was read. */
+  async ended(): Promise<boolean> {
+    return (await this.#next()) === undefined;
+  }
+
+  /** Lets go of what is left of the answer. */
+  async cancel(): Promise<void> {
+    await this.#reader?.cancel();
+  }
+}
+
+/**
+ * `response`'s body, at most `smallAnswerBytes`, as text: a version or a
+ * refusal. Past it, or should the stream fail, the builder is
+ * unavailable.
+ */
+const smallBodyOf = async (response: Response): Promise<string> => {
+  const reader = new AnswerReader(response.body);
+  let text: string | undefined;
+  try {
+    text = await reader.rest(smallAnswerBytes);
   } catch (error) {
-    if (dependencyErrors.codeOf(error) !== undefined) {
-      throw error;
-    }
     throw unavailable("cut", {
       status: response.status,
       ...errorFields(error),
     });
   }
-  const whole = new Uint8Array(bytes);
-  let at = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, at);
-    at += chunk.byteLength;
+  if (text === undefined) {
+    await reader.cancel();
+    throw unavailable("too large", { status: response.status });
   }
-  return whole;
+  return text;
 };
 
 /** `env`'s builder's answer to `path` (`/build`, `/types`), asked with `body`. */
@@ -207,9 +327,7 @@ export const builderVersion = async (env: BuilderEnv): Promise<string> => {
       ...errorFields(error),
     });
   }
-  const text = new TextDecoder().decode(
-    await bodyOf(response, versionAnswerBytes)
-  );
+  const text = await smallBodyOf(response);
   let parsed: z.ZodSafeParseResult<z.infer<typeof versionSchema>> | undefined;
   try {
     parsed = versionSchema.safeParse(JSON.parse(text));
@@ -225,196 +343,202 @@ export const builderVersion = async (env: BuilderEnv): Promise<string> => {
   return parsed.data.version;
 };
 
-/**
- * Whether `response` was made by builder version `version`: what core
- * keys it by, so it may be kept under that key.
- */
-const madeBy = (response: Response, version: string): boolean =>
-  response.headers.get(versionHeader) === version;
+/** A file an answer streams after its manifest: where it is kept, its SHA-256 and size. */
+interface AnswerFile {
+  readonly key: string;
+  readonly sha256: string;
+  readonly size: number;
+}
 
 /**
- * A build as core holds it (`answerOf`): its answer's text as it came,
- * every entry asked for among its modules or refused; or why none of it
- * builds, for good (`final`) or for now.
+ * What the builder answered: its manifest's line as it came, every file
+ * it lists kept; or why none of it builds, for good (`final`) or for now.
  */
-export type BuildAnswered =
-  | { text: string }
-  | { refusal: string; final: boolean };
+export type Answered<T> =
+  | { readonly line: string; readonly manifest: T }
+  | { readonly refusal: string; readonly final: boolean };
 
 /**
- * `bytes`, an answer, as text: one byte a character, as the builder
- * escapes every character past ASCII (packages/builder's
- * src/ascii-json.ts), so its text is held in N bytes, never two a
- * character. Anything else is unavailable, never read.
+ * What `env`'s builder answers `request` (`/build` or `/types`), core
+ * having keyed it by builder version `version`: a 422's refusal; or a
+ * 200's manifest line, read as `read` reads it (`undefined` for one not
+ * in its shape), and the files it lists (`filesOf`) streamed into storage
+ * as they come, each checked against its SHA-256 as it is put, one after
+ * another, a piece at a time. Used only where the answer says builder
+ * version `version` made it; `dependency.unchecked` for any other, and
+ * for an answer that isn't whole (cut, not a manifest, a file short,
+ * bytes after the last), none of it used.
  */
-export const asciiText = (bytes: Uint8Array): string => {
-  for (const byte of bytes) {
-    if (byte > 0x7f) {
-      throw unavailable("not ASCII");
+const askBuilder = async <T>(
+  env: BuilderFilesEnv,
+  request: BuildRequest,
+  version: string,
+  read: (line: string) => T | undefined,
+  filesOf: (manifest: T) => readonly AnswerFile[]
+): Promise<Answered<T>> => {
+  const path = "target" in request ? "/build" : "/types";
+  const response = await asked(env, path, request);
+  const { status } = response;
+  if (status === 422) {
+    const text = await smallBodyOf(response);
+    let refused: z.ZodSafeParseResult<z.infer<typeof refusalSchema>>;
+    try {
+      refused = refusalSchema.safeParse(JSON.parse(text));
+    } catch {
+      throw unavailable("not JSON", { path, status });
     }
+    if (!refused.success) {
+      throw unavailable("other shape", { path, status });
+    }
+    return {
+      refusal: refused.data.refusal,
+      final: refused.data.final === undefined,
+    };
   }
-  return new TextDecoder().decode(bytes);
+  if (status !== 200) {
+    await response.body?.cancel();
+    throw unavailable("refused the request", { path, status });
+  }
+  if (response.headers.get(versionHeader) !== version) {
+    // Made by another version than the one it would be kept under.
+    await response.body?.cancel();
+    throw unavailable("other version", { path, status });
+  }
+  const reader = new AnswerReader(response.body);
+  try {
+    const line = await reader.line(packageManifestBytes);
+    const manifest = line === undefined ? undefined : read(line);
+    if (line === undefined || manifest === undefined) {
+      throw unavailable("other shape", { path, status });
+    }
+    for (const file of filesOf(manifest)) {
+      const body = new FixedLengthStream(file.size);
+      // oxlint-disable-next-line no-await-in-loop -- one file after another, as they come
+      const [piped, put] = await Promise.allSettled([
+        reader.pipe(file.size, body.writable),
+        env.FILES.put(file.key, body.readable, { sha256: file.sha256 }),
+      ]);
+      if (piped.status === "rejected") {
+        throw unavailable("cut", { path, ...errorFields(piped.reason) });
+      }
+      if (put.status === "rejected") {
+        // Storage refuses bytes other than the manifest's SHA-256.
+        throw unavailable("other bytes", { path, ...errorFields(put.reason) });
+      }
+    }
+    if (!(await reader.ended())) {
+      throw unavailable("bytes after its files", { path });
+    }
+    return { line, manifest };
+  } catch (error) {
+    await reader.cancel().catch(() => null);
+    if (dependencyErrors.codeOf(error) !== undefined) {
+      throw error;
+    }
+    throw unavailable("cut", { path, ...errorFields(error) });
+  }
 };
 
 /**
- * `text`, a build's answer for `request` with `status` (as the builder
- * answered it, or as it was kept with it), read: a 422's refusal; or the
- * text itself, a 200's build with every entry asked for among its
- * modules or refused, its parse let go of. `dependency.unchecked` for
- * anything else (not JSON, not a build, a refusal answered 200, an entry
- * left out), which is never used.
+ * `line`, a build's manifest for `request`, read: every entry asked for
+ * among its entries or refused, each entry's file among its files, and
+ * every file each imports too; `undefined` for anything else.
  */
-export const answerOf = (
-  text: string,
-  request: Extract<BuildRequest, { target: unknown }>,
-  status: 200 | 422
-): BuildAnswered => {
-  let parsed: z.ZodSafeParseResult<z.infer<typeof keptAnswerSchema>>;
+export const manifestOf = (
+  line: string,
+  request: Extract<BuildRequest, { target: unknown }>
+): PackageManifest | undefined => {
+  let parsed: z.ZodSafeParseResult<PackageManifest>;
   try {
-    parsed = keptAnswerSchema.safeParse(JSON.parse(text));
+    parsed = packageManifestSchema.safeParse(JSON.parse(line));
   } catch {
-    throw unavailable("not JSON", { status });
+    return undefined;
   }
-  const answer = parsed.success ? parsed.data : undefined;
-  if (answer !== undefined && "refusal" in answer && status === 422) {
-    return { refusal: answer.refusal, final: answer.final === undefined };
+  if (!parsed.success) {
+    return undefined;
   }
-  if (
-    answer === undefined ||
-    "refusal" in answer ||
-    status === 422 ||
-    !Object.keys(request.imports)
+  const manifest = parsed.data;
+  const addresses = new Set(manifest.files.map(({ address }) => address));
+  const whole =
+    addresses.size === manifest.files.length &&
+    Object.keys(request.imports)
       .filter((entry) => request.lock.entries.includes(entry))
       .every(
         (entry) =>
-          Object.hasOwn(answer.modules, entry) ||
-          Object.hasOwn(answer.refused, entry)
-      )
-  ) {
-    throw unavailable("other shape", { status });
-  }
-  return { text };
+          Object.hasOwn(manifest.entries, entry) ||
+          Object.hasOwn(manifest.refused, entry)
+      ) &&
+    Object.values(manifest.entries).every(({ file }) => addresses.has(file)) &&
+    manifest.files.every(({ imports }) =>
+      imports.every((address) => addresses.has(address))
+    );
+  return whole ? manifest : undefined;
 };
-
-/**
- * Runs `work` once each `work` before it has ended: an App's object reads
- * its packages' answers so (app-preview.ts), one at a time from their
- * first byte to their check, so their bytes, text and parse are never
- * held for two answers at once. The builder's calls themselves run
- * apart, each waiting for its turn only to be read.
- */
-export type OneAtATime = <T>(work: () => Promise<T>) => Promise<T>;
-
-/** A `OneAtATime` of its own: each `work` once the one before it ended, however it ended. */
-export const oneAtATime = (): OneAtATime => {
-  let last: Promise<null> = Promise.resolve(null);
-  return async <T>(work: () => Promise<T>): Promise<T> => {
-    const before = last;
-    const { promise: ended, resolve } = Promise.withResolvers<null>();
-    last = ended;
-    try {
-      await before;
-      return await work();
-    } finally {
-      resolve(null);
-    }
-  };
-};
-
-/** Each `work` at once: where nothing else reads an answer beside it. */
-export const atOnce: OneAtATime = async (work) => await work();
 
 /**
  * What `env`'s builder makes of `request` (a lock, a target and what an
  * App imports of it), core having keyed it by builder version `version`
- * (`answerOf`), logged as `packages.built` with how long it took. Read in
- * its turn (`oneAtATime`): its bytes, as text, then checked whole; only
- * then kept (`keep`), where the builder of that version made it and it is
- * a build or a refusal for good, its bytes made again from its text (the
- * same bytes: it is ASCII), so the bytes it came in are let go of before
- * its text is parsed. So what is kept is only ever a build read whole or
- * a refusal for good, and an answer that isn't whole is never kept.
- * `dependency.unchecked` where the builder couldn't answer now, or
- * answered what isn't whole.
- *
- * Held at once, for an answer of N bytes: its pieces and the whole they
- * make (2N); then the whole and its text (2N); then the text and its
- * parse, a module past U+00FF two bytes a character (up to 3N, 4N with
- * the whole not yet collected); then the text and its bytes again, as
- * they are kept (2N); then the text alone (N), what the build is handed.
- * With what else its object holds: `packageAnswerBytes`.
+ * (`askBuilder`): its manifest, each file it lists kept by its SHA-256
+ * (files.ts `packageFileKey`); or why it doesn't build. Logged as
+ * `packages.built` with how long it took.
  */
 export const builtByBuilder = async (
-  env: BuilderEnv,
+  env: BuilderFilesEnv,
   request: Extract<BuildRequest, { target: unknown }>,
-  version: string,
-  keep: (bytes: Uint8Array, status: 200 | 422) => Promise<void>,
-  inTurn: OneAtATime
-): Promise<BuildAnswered> => {
+  version: string
+): Promise<Answered<PackageManifest>> => {
   const started = Date.now();
-  const response = await asked(env, "/build", request);
-  const { status } = response;
-  if (status !== 200 && status !== 422) {
-    await response.body?.cancel();
-    throw unavailable("refused the request", { status });
-  }
-  const made = madeBy(response, version);
-  const answered = await inTurn(async () => {
-    const text = asciiText(await bodyOf(response));
-    const answer = answerOf(text, request, status);
-    if (made && (!("refusal" in answer) || answer.final)) {
-      await keep(new TextEncoder().encode(text), status);
-    }
-    return answer;
-  });
+  const answered = await askBuilder(
+    env,
+    request,
+    version,
+    (line) => manifestOf(line, request),
+    ({ files }) =>
+      files.map(({ sha256, size }) => ({
+        key: packageFileKey(sha256),
+        sha256,
+        size,
+      }))
+  );
   log.info("packages.built", {
-    outcome: "text" in answered ? "built" : "refused",
+    outcome: "line" in answered ? "built" : "refused",
     final: String(!("refusal" in answered) || answered.final),
+    files: "line" in answered ? answered.manifest.files.length : 0,
+    bytes:
+      "line" in answered
+        ? answered.manifest.files.reduce((sum, { size }) => sum + size, 0)
+        : 0,
     ms: Date.now() - started,
   });
   return answered;
 };
 
+/** `line`, a types head (`packageTypesHeadSchema`), read: its files' sizes adding up to its size; `undefined` otherwise. */
+export const typesHeadOf = (line: string): PackageTypesHead | undefined => {
+  let parsed: z.ZodSafeParseResult<PackageTypesHead>;
+  try {
+    parsed = packageTypesHeadSchema.safeParse(JSON.parse(line));
+  } catch {
+    return undefined;
+  }
+  return parsed.success &&
+    parsed.data.list.files.reduce((sum, [, size]) => sum + size, 0) ===
+      parsed.data.size
+    ? parsed.data
+    : undefined;
+};
+
 /**
  * The types of `request`'s lock and its types-only part, as `env`'s
- * builder gathers them into one object (`packageTypesSchema` and the
- * files after it), handed to `use` in their turn (`OneAtATime`) with
- * whether they were made by builder version `version`, which core keys
- * them by (`keep`). `dependency.unchecked` where the builder couldn't
- * answer now; an Error for a types request it refused (a version that
- * isn't the one approved).
+ * builder gathers them (`askBuilder`): their head, the blob of their
+ * files kept by its SHA-256 (files.ts `packageTypesBlobKey`); or why
+ * they can't be had.
  */
-export const typesByBuilder = async <T>(
-  env: BuilderEnv,
+export const typesByBuilder = async (
+  env: BuilderFilesEnv,
   request: Extract<BuildRequest, { types: unknown }>,
-  version: string,
-  inTurn: OneAtATime,
-  use: (bytes: Uint8Array, keep: boolean) => Promise<T>
-): Promise<T> => {
-  const response = await asked(env, "/types", request);
-  const { status } = response;
-  if (status !== 200 && status !== 422) {
-    await response.body?.cancel();
-    throw unavailable("refused the request", { status });
-  }
-  return await inTurn(async () => {
-    const bytes = await bodyOf(response);
-    if (status === 200) {
-      return await use(bytes, madeBy(response, version));
-    }
-    let refused: z.ZodSafeParseResult<z.infer<typeof refusalSchema>>;
-    try {
-      refused = refusalSchema.safeParse(
-        JSON.parse(new TextDecoder().decode(bytes))
-      );
-    } catch {
-      throw unavailable("not JSON", { status: 422 });
-    }
-    if (!refused.success) {
-      throw unavailable("other shape", { status: 422 });
-    }
-    throw new Error(
-      `The package builder refused the types: ${refused.data.refusal}`
-    );
-  });
-};
+  version: string
+): Promise<Answered<PackageTypesHead>> =>
+  await askBuilder(env, request, version, typesHeadOf, ({ size, sha256 }) => [
+    { key: packageTypesBlobKey(sha256), sha256, size },
+  ]);

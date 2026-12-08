@@ -16,6 +16,8 @@
  * loads.
  */
 import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
+import { addressModules } from "@grasp-os/shared/module-addresses";
+import { packageFileOf } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { parse as parseImports } from "es-module-lexer/js";
 import { compile } from "tailwindcss";
@@ -60,7 +62,6 @@ import {
   iconsModuleCode,
   pageIconsModule,
   rewriteImports,
-  rewritePackageImports,
   pageTypeImportError,
   importSitesOf,
 } from "./imports.ts";
@@ -101,11 +102,15 @@ import {
 import {
   appModuleName,
   bundledPackagesOf,
+  entryAddresses,
   iconFactory,
   packageEntriesOf,
+  packageFilesFor,
+  packageKitModules,
+  packageModuleNames,
+  packageModulePrefix,
+  pointPackageModules,
   kitModuleName,
-  packageFilesOf,
-  packageModulesByName,
   packageModulesFile,
   kitStylesheet,
   ownEntry,
@@ -116,7 +121,6 @@ import {
   pageRuntime,
 } from "./kit.ts";
 import type { BundledPackages } from "./kit.ts";
-import { addressModules } from "./module-addresses.ts";
 import { startOxc } from "./oxc.ts";
 import type { Transformed } from "./oxc.ts";
 import oxcWasm from "./oxc.wasm";
@@ -142,6 +146,14 @@ startOxc(oxcWasm);
 export interface PageClosure {
   modules: string[];
   kitModules: string[];
+  /**
+   * The files of the App's approved packages it loads, by address, with
+   * their SHA-256 and size: never their code, which core stages from
+   * its package files and a frame checks by that SHA-256.
+   */
+  packages: Record<string, { sha256: string; size: number }>;
+  /** The approved graph `packages` are of: what a revocation of it stops. */
+  packageGraph?: string;
 }
 
 /**
@@ -535,15 +547,29 @@ const kitModulesFor = (imported: Iterable<string>, preview = false): string[] =>
 const pageClosure = (
   entry: string,
   imports: ReadonlyMap<string, ModuleImports>,
+  bundled: BundledPackages | undefined,
   preview = false
 ): PageClosure => {
-  const modules = closureOf([entry], (name) => imports.get(name)?.app ?? []);
+  const reached = closureOf([entry], (name) => imports.get(name)?.app ?? []);
+  // An approved package's entry is no module of the build: its files are
+  // the package builder's, loaded by address.
+  const packages = packageFilesFor(
+    bundled,
+    reached.filter((name) => name.startsWith(packageModulePrefix))
+  );
   return {
-    modules,
+    modules: reached.filter((name) => !name.startsWith(packageModulePrefix)),
     kitModules: kitModulesFor(
-      modules.flatMap((name) => [...(imports.get(name)?.kit ?? [])]),
+      [
+        ...reached.flatMap((name) => [...(imports.get(name)?.kit ?? [])]),
+        ...packageKitModules(bundled, Object.keys(packages)),
+      ],
       preview
     ),
+    packages,
+    ...(bundled === undefined || Object.keys(packages).length === 0
+      ? {}
+      : { packageGraph: bundled.graphHash }),
   };
 };
 
@@ -671,32 +697,6 @@ const keepFresh = (
     fresh.modules[key] = { path: record.path, text: recordText(record) };
   }
 };
-
-/**
- * Adds each approved package's module (`packages`), its entries' and
- * the chunks they share, to a pages build's `modules` and `imports`,
- * pointed at the kit's React and at each other: what a page imports of
- * them loads from the build's own directory. Answers what doesn't point.
- */
-const addPackageModules = (
-  { files, siblings }: ReturnType<typeof packageFilesOf>,
-  modules: Record<string, string>,
-  imports: Map<string, ModuleImports>
-): Diagnostic[] =>
-  [...files].flatMap(([name, code]) => {
-    const imported: ModuleImports = {
-      app: new Set(),
-      kit: new Set(),
-      icons: new Set(),
-    };
-    try {
-      modules[name] = rewritePackageImports(code, kit, imported, siblings);
-      imports.set(name, imported);
-      return [];
-    } catch (error) {
-      return [problem("imports", messageOf(error))];
-    }
-  });
 
 /**
  * Adds the build's icons module (`pageIcons`) to its `modules` and
@@ -847,7 +847,6 @@ export const buildPagesIncrementally = async (
   // never App files, so held to no App limit.
   const { [packageModulesFile]: bundled, ...given } = files;
   const approved = bundledPackagesOf(bundled);
-  const packages = packageFilesOf(approved);
   const app = buildFiles(given);
   const tooMuch = appCodeLimitErrors(app);
   if (tooMuch.length > 0) {
@@ -879,7 +878,7 @@ export const buildPagesIncrementally = async (
     sources,
     known: paths,
     typeFiles: typed,
-  } = pageSources(app, packages.files.keys());
+  } = pageSources(app, packageModuleNames(approved));
   const known = new Set(paths);
   // What a type may name: the build's files and its declarations.
   const typeFiles = new Set(typed);
@@ -892,7 +891,7 @@ export const buildPagesIncrementally = async (
   const unparsed = new Set<string>();
   // The files whose JSX runtime was refused, whose types are its guesses.
   const untyped = new Set<string>();
-  const entries = await entryDigests(approved);
+  const entries = entryDigests(approved);
   const lookups = lookupsOf(known, typeFiles, approved, entries);
   const keyed = await moduleKeys(sources, preview);
   const take = (record: ModuleRecord): void => {
@@ -989,7 +988,6 @@ export const buildPagesIncrementally = async (
         },
         { found: errors, unparsed, untyped }
       );
-  errors.push(...addPackageModules(packages, modules, imports));
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }
@@ -1007,9 +1005,9 @@ export const buildPagesIncrementally = async (
   return done(
     {
       ok: true,
-      ...(await addressModules(modules)),
+      ...(await addressModules(modules, entryAddresses(approved))),
       entry,
-      closure: pageClosure(entry, imports, preview),
+      closure: pageClosure(entry, imports, approved, preview),
       css,
       calls,
       diagnostics: errors,
@@ -1139,7 +1137,16 @@ export const buildGeneratedWorkflow = (
 export type AppCodeBuild =
   | {
       ok: true;
+      /** Each importing an approved package's entry by its file's name (`packageFileOf`). */
       modules: Record<string, string>;
+      /**
+       * The files of the App's approved packages its modules load, by
+       * address, with their SHA-256 and size: never their code, which
+       * core reads from its package files as an isolate starts.
+       */
+      packages: Record<string, { sha256: string; size: number }>;
+      /** The approved graph `packages` are of: what a revocation of it stops. */
+      packageGraph?: string;
       /**
        * Each of its own modules' source map, as a `data:` URL, by flat
        * name: kept beside the modules, never in them, so the isolates that
@@ -1266,6 +1273,43 @@ const compileAppCodeFile = (
   }
 };
 
+/**
+ * Compiled server `modules`, each import of an approved package's entry
+ * (`packageModuleName`) pointed at its file's name in the isolate
+ * (`packageFileOf`), with the files of `bundled` they load
+ * (`packageFilesFor`).
+ */
+const withPackageFiles = (
+  modules: Record<string, string>,
+  bundled: BundledPackages | undefined
+): {
+  modules: Record<string, string>;
+  packages: Record<string, { sha256: string; size: number }>;
+  packageGraph?: string;
+} => {
+  const names = Object.fromEntries(
+    Object.entries(entryAddresses(bundled)).map(([name, address]) => [
+      name,
+      packageFileOf(address),
+    ])
+  );
+  const imported = new Set<string>();
+  const pointed = Object.fromEntries(
+    Object.entries(modules).map(([name, code]) => [
+      name,
+      pointPackageModules(code, names, imported),
+    ])
+  );
+  const packages = packageFilesFor(bundled, imported);
+  return {
+    modules: pointed,
+    packages,
+    ...(bundled === undefined || Object.keys(packages).length === 0
+      ? {}
+      : { packageGraph: bundled.graphHash }),
+  };
+};
+
 /** `buildAppCode` (below), adding each file the parser refuses to `unparsed`. */
 const buildAppCodeNoting = (
   files: Record<string, string>,
@@ -1298,12 +1342,15 @@ const buildAppCodeNoting = (
   // every migration. Built as the
   // host's own code, never type-checked as the App's.
   code[serverEntryPath] = serverEntrySource(Object.keys(code));
-  // The App's approved packages, bundled by core for its isolate, which
-  // has no network: each loads as a module of the build, by flat name.
+  // The App's approved packages, built by the package builder for its
+  // isolate, which has no network: each entry imported by its flat name
+  // (`packageModuleName`), pointed at its file once compiled.
   const approved = bundledPackagesOf(files[packageModulesFile]);
-  const packages = packageModulesByName(approved);
-  const known = new Set([...Object.keys(code), ...packages.keys()]);
-  const modules: Record<string, string> = Object.fromEntries(packages);
+  const known = new Set([
+    ...Object.keys(code),
+    ...packageModuleNames(approved),
+  ]);
+  const modules: Record<string, string> = {};
   const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   // Only server code becomes a module, whatever else is passed: what isn't
@@ -1350,7 +1397,7 @@ const buildAppCodeNoting = (
   if (errors.length === 0) {
     return {
       ok: true,
-      modules,
+      ...withPackageFiles(modules, approved),
       maps,
       indexReads,
       functions: functions.toSorted(),
@@ -1416,12 +1463,13 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   // every migration. Built as the
   // host's own code, never type-checked as the App's.
   code[serverEntryPath] = serverEntrySource(Object.keys(code));
-  // The App's approved packages, bundled by core for its isolate, which
-  // has no network: each loads as a module of the build, by flat name.
+  // The App's approved packages, as its server code has them (`buildAppCode`).
   const approved = bundledPackagesOf(files[packageModulesFile]);
-  const packages = packageModulesByName(approved);
-  const known = new Set([...Object.keys(code), ...packages.keys()]);
-  const modules: Record<string, string> = Object.fromEntries(packages);
+  const known = new Set([
+    ...Object.keys(code),
+    ...packageModuleNames(approved),
+  ]);
+  const modules: Record<string, string> = {};
   const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   for (const [path, source] of Object.entries(code)) {
@@ -1448,7 +1496,7 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   }
   return errors.length > 0
     ? { ok: false, diagnostics: errors }
-    : { ok: true, modules, maps };
+    : { ok: true, ...withPackageFiles(modules, approved), maps };
 };
 
 /**

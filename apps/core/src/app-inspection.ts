@@ -11,16 +11,25 @@ import { readAppManifest, symbolicModules } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
 import { appManifestMaxBytes } from "@grasp-os/shared/app-limits";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 
 import { cacheKeyOf, inOrder, readCache, throughCache } from "./build-cache.ts";
 import { callModule, callModules } from "./call-modules.ts";
 import { hostModules } from "./host-modules.ts";
+import { forgetPackageModules } from "./packages/build.ts";
+import { PackageFileGoneError } from "./packages/files.ts";
 import { buildAppCode, checkAppCode } from "./pages.ts";
 import type { BuildOptions, BuildProfile } from "./pages.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv } from "./sandboxed.ts";
+import {
+  packageFilesReader,
+  serverPackagesOf,
+  withPackageTexts,
+} from "./server-packages.ts";
+import type { ServerPackage } from "./server-packages.ts";
 
 // Inspecting an App's code of spec 8's layout (spec 8, 16): building it
 // and reading its registration in an isolate of its own, never in core.
@@ -172,10 +181,16 @@ const buildDetails = (diagnostics: readonly Diagnostic[]) => ({
     })),
 });
 
-/** App code built: its modules by flat name, and their source maps beside them. */
+/**
+ * App code built: its modules by flat name, and their source maps beside
+ * them; the files of its approved packages its modules load, by name
+ * (server-packages.ts), never their code, and the graph they are of.
+ */
 export interface BuiltCode {
   modules: Record<string, string>;
   maps: Readonly<Record<string, string>>;
+  packages: readonly ServerPackage[];
+  packageGraph: string | null;
 }
 
 /**
@@ -196,7 +211,12 @@ export const builtCode = async (
       buildDetails(build.diagnostics)
     );
   }
-  return { modules: build.modules, maps: build.maps };
+  return {
+    modules: build.modules,
+    maps: build.maps,
+    packages: serverPackagesOf(build.packages),
+    packageGraph: build.packageGraph ?? null,
+  };
 };
 
 /**
@@ -211,7 +231,7 @@ export const checkedCode = async (
   /** Whose code it is: the App's ID. */
   app: string,
   profile: BuildProfile
-): Promise<Record<string, string>> => {
+): Promise<Omit<BuiltCode, "maps">> => {
   // A release's seal: checked with the App's package types, or not at
   // all. A draft's preview's may go without them for now.
   const build = await checkAppCode(env, { ...files }, app, {
@@ -224,7 +244,11 @@ export const checkedCode = async (
       buildDetails(build.diagnostics)
     );
   }
-  return build.modules;
+  return {
+    modules: build.modules,
+    packages: serverPackagesOf(build.packages),
+    packageGraph: build.packageGraph ?? null,
+  };
 };
 
 /**
@@ -234,7 +258,7 @@ export const checkedCode = async (
  * (`thrownAt`), or for running past the sandbox's deadline.
  */
 export const inspected = async (
-  env: SandboxedEnv & Pick<Env, "ASSETS">,
+  env: SandboxedEnv & Pick<Env, "ASSETS"> & { FILES: Pick<R2Bucket, "get"> },
   code: BuiltCode,
   sdk: Readonly<Record<string, string>>
 ): Promise<string> => {
@@ -242,25 +266,41 @@ export const inspected = async (
   const platform = await callModules(env.ASSETS);
   let text: unknown;
   try {
-    // In the sandbox, which bounds its time on either profile (sandboxed.ts).
-    text = await callSandboxed(
-      env,
-      {
-        mainModule: inspectModule,
-        // The platform's modules last: no App module takes one's name.
-        modules: {
-          ...code.modules,
-          ...sdk,
-          ...platform,
-          [inspectModule]: inspectMain,
-        },
-        // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
-        asyncContext: true,
-      },
-      "Inspect",
-      "manifest"
+    // In the sandbox, which bounds its time on either profile
+    // (sandboxed.ts), its packages' files read as it starts, checked, and
+    // let go of once it answered (server-packages.ts).
+    text = await withPackageTexts(
+      packageFilesReader(env),
+      code.packages,
+      async (packages) =>
+        await callSandboxed(
+          env,
+          {
+            mainModule: inspectModule,
+            // The platform's modules last: no App module takes one's name.
+            modules: {
+              ...packages,
+              ...code.modules,
+              ...sdk,
+              ...platform,
+              [inspectModule]: inspectMain,
+            },
+            // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
+            asyncContext: true,
+          },
+          "Inspect",
+          "manifest"
+        )
     );
   } catch (error) {
+    // A package file gone or changed isn't the App's failure either:
+    // whoever built with it forgets its manifest (`withPackagesKept`).
+    if (
+      error instanceof PackageFileGoneError ||
+      versionErrors.codeOf(error) === "version.artifact_corrupt"
+    ) {
+      throw error;
+    }
     // The sandbox host down isn't the App's failure.
     if (error instanceof SandboxUnavailableError) {
       throw error;
@@ -341,6 +381,30 @@ export const cachedFilesManifest = async (
 };
 
 /**
+ * What `work` answers for App `app`'s server code `files`; where a file of
+ * its approved packages was gone as it read them (`PackageFileGoneError`),
+ * the manifest that named it forgotten (packages/build.ts
+ * `forgetPackageModules`), so the next build asks the builder again, and
+ * the packages unchecked for now.
+ */
+export const withPackagesKept = async <T>(
+  env: Env,
+  app: string,
+  files: Readonly<Record<string, string>>,
+  work: () => Promise<T>
+): Promise<T> => {
+  try {
+    return await work();
+  } catch (error) {
+    if (!(error instanceof PackageFileGoneError)) {
+      throw error;
+    }
+    await forgetPackageModules(env, app, "worker", files);
+    throw dependencyErrors.create("dependency.unchecked");
+  }
+};
+
+/**
  * The manifest of the App whose code `files` holds, inspected with the
  * symbolic references the host lends a first inspection: what it
  * registers, for files no release sealed (a draft, a version not yet
@@ -364,7 +428,12 @@ export const filesManifest = async (
     await inspectionKey(profile, code, sdk.version),
     async () => {
       const symbolic = await builtCode(env, code, app, { profile });
-      const inspection = await inspected(env, symbolic, sdk.modules);
+      const inspection = await withPackagesKept(
+        env,
+        app,
+        code,
+        async () => await inspected(env, symbolic, sdk.modules)
+      );
       readManifest(inspection);
       return { text: inspection, cache: true };
     }

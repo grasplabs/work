@@ -4,16 +4,22 @@
  * `Builder` entrypoint) and as a process on-prem.
  *
  * - `POST /build` `{ contract, lock, target, imports }`: the entries
- *   `imports` takes of the lock, built, as `packageBuildAnswerSchema` says.
+ *   `imports` takes of the lock, built: its manifest
+ *   (`packageManifestSchema`) as one line of JSON, then each file's bytes
+ *   back to back, in the order the manifest lists them.
  * - `POST /types` `{ contract, lock, types }`: the lock's types for the
- *   App's type check, as one object, at most `typesBytes`.
+ *   App's type check: their head (`packageTypesHeadSchema`) as one line
+ *   of JSON, then their object.
  * - `GET /health`: 200 once it serves.
+ *
+ * Refusals and unavailable are small JSON bodies.
  *
  * Every request names the contract it speaks (`packageBuilderContract`):
  * one naming another is refused, as a request that can't be read is.
  *
  * Each request is built by a process of its own (process.ts) in a folder
- * of its own, deleted after the answer, one at a time, at most
+ * of its own, deleted once its answer has been read to its end, or its
+ * reader went, one at a time, at most
  * `waitingBuilds` waiting: like a build on a person's own computer, it
  * has the machine, its heap and Rolldown's threads pinned. What is past
  * the builder's own limits is refused as too large (`tooLargeToBuild`),
@@ -35,17 +41,24 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, open, rm } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+import {
+  packageFileOf,
+  packageManifestBytes,
+  packageManifestSchema,
+  packageTypesHeadSchema,
+} from "@grasp-os/shared/packages";
 import { z } from "zod";
 
-import { asciiJson } from "./ascii-json.ts";
 import {
   buildAnswerSchema,
   buildRequestSchema,
+  filesDir,
   typesFile,
   typesRequestSchema,
 } from "./build.ts";
@@ -92,10 +105,129 @@ const logged = (record: LogRecord): [string, string] => {
 };
 
 const json = (status: number, body: unknown, record: LogRecord): Response =>
-  new Response(asciiJson(body), {
-    status,
-    headers: [["content-type", "application/json"], logged(record)],
-  });
+  Response.json(body, { status, headers: [logged(record)] });
+
+/** What the answer's stream reads of a file at a time. */
+const partBytes = 256 * 1024;
+
+const encoder = new TextEncoder();
+
+/**
+ * An answer's body: `head` as one line, then each of `files` read from
+ * disk in turn, a part at a time, only as its reader takes them. `done`
+ * once, as it has been read to its end, its reader cancelled it, it
+ * failed, or `stopping` aborted, which fails it.
+ */
+const streamed = (
+  head: unknown,
+  files: readonly string[],
+  stopping: AbortSignal,
+  done: () => void
+): ReadableStream<Uint8Array> => {
+  /** The file being read: -1 for the head. */
+  let at = -1;
+  let file: FileHandle | undefined;
+  let finished = false;
+  /** Aborted once it is finished: no longer stopped with the builder. */
+  const unheard = new AbortController();
+  const finish = async (): Promise<void> => {
+    if (!finished) {
+      finished = true;
+      unheard.abort();
+      const closing = file;
+      file = undefined;
+      await closing?.close().catch(() => null);
+      done();
+    }
+  };
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        const stop = (): void => {
+          controller.error(new Error("The builder stopped."));
+          void finish();
+        };
+        if (stopping.aborted) {
+          stop();
+        } else {
+          stopping.addEventListener("abort", stop, {
+            once: true,
+            signal: unheard.signal,
+          });
+        }
+      },
+      async pull(controller) {
+        try {
+          if (at === -1) {
+            at = 0;
+            controller.enqueue(encoder.encode(`${JSON.stringify(head)}\n`));
+            return;
+          }
+          for (; at < files.length; at += 1) {
+            if (file === undefined) {
+              // oxlint-disable-next-line no-await-in-loop -- one file after another
+              const opened = await open(files[at] ?? "", "r");
+              if (finished) {
+                // Its reader went as it opened.
+                // oxlint-disable-next-line no-await-in-loop -- as above
+                await opened.close();
+                return;
+              }
+              file = opened;
+            }
+            const part = new Uint8Array(partBytes);
+            // oxlint-disable-next-line no-await-in-loop -- as above
+            const { bytesRead } = await file.read(part, 0, partBytes, null);
+            if (bytesRead > 0) {
+              controller.enqueue(part.subarray(0, bytesRead));
+              return;
+            }
+            // oxlint-disable-next-line no-await-in-loop -- as above
+            await file.close();
+            file = undefined;
+          }
+          controller.close();
+          await finish();
+        } catch (error) {
+          // A file gone, or the stream ended under it: its reader sees it.
+          controller.error(error);
+          await finish();
+        }
+      },
+      async cancel() {
+        await finish();
+      },
+    },
+    // Nothing read before its reader asks.
+    { highWaterMark: 0 }
+  );
+};
+
+/**
+ * The head of a build's answer of `kind` its process printed (`body`), and
+ * the files in its folder `dir` that follow it: a build's manifest and
+ * each file it lists, or a types head and their object. No head where
+ * `body` isn't one.
+ */
+const headOf = (
+  kind: BuildTask["request"]["kind"],
+  body: unknown,
+  dir: string
+): { head?: unknown; files: string[] } => {
+  if (kind === "types") {
+    return {
+      head: packageTypesHeadSchema.safeParse(body).data,
+      files: [typesFile(dir)],
+    };
+  }
+  const manifest = packageManifestSchema.safeParse(body).data;
+  return {
+    head: manifest,
+    files: (manifest?.files ?? []).map(({ address }) =>
+      path.join(filesDir(dir), packageFileOf(address))
+    ),
+  };
+};
 
 /** Why a build's process has no answer. */
 type NoAnswer = "time" | "memory" | "killed" | "stopped";
@@ -151,9 +283,10 @@ const ran = async (
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
     out += text;
-    // Its answer is one line of at most `outputBytes`, or its short
-    // refusal past it (process.ts): more is not an answer, never held.
-    if (out.length > limits.outputBytes + 64 * 1024) {
+    // Its answer is one line: a manifest or a types head of at most
+    // `packageManifestBytes`, or a short refusal; its files are on disk.
+    // More is not an answer, never held.
+    if (out.length > packageManifestBytes + 64 * 1024) {
       out = "";
       stop();
     }
@@ -257,7 +390,8 @@ const noAnswer: Record<
  * time: on-prem, where it runs for good, no build's disk or memory is
  * another's, so a build too large for the machine is too large alone
  * (`WORK_DIR` on a volume of its own). Each build's folder is deleted
- * after its answer, before the next build starts.
+ * once its answer has been read, or its reader went, before the next
+ * build starts.
  */
 export const builderServer = (place: BuilderPlace) => {
   /** Whether a build runs now, and the turns of those waiting behind it, first first. */
@@ -347,6 +481,28 @@ export const builderServer = (place: BuilderPlace) => {
     }
     const started = Date.now();
     let dir: string | undefined;
+    /** The build's folder deleted, then the next build's turn: once. */
+    let released = false;
+    const release = (): void => {
+      if (released) {
+        return;
+      }
+      released = true;
+      void (async () => {
+        try {
+          if (dir !== undefined) {
+            await rm(dir, { recursive: true, force: true });
+          }
+        } catch {
+          // Left for the next start (main.ts).
+        }
+        const ending = ended;
+        nextTurn();
+        ending.resolve(null);
+      })();
+    };
+    /** Whether the answer's stream releases the build, as it ends. */
+    let streaming = false;
     try {
       if (gone.aborted) {
         return unavailable("gone");
@@ -393,28 +549,30 @@ export const builderServer = (place: BuilderPlace) => {
             : "info",
         ...(answer.status === 503 ? { level: "error" } : {}),
       };
-      if (answer.status === 200 && request.kind === "types") {
-        return new Response(await readFile(typesFile(dir)), {
-          headers: [
-            ["content-type", "application/octet-stream"],
-            logged(record),
-          ],
-        });
+      if (answer.status !== 200) {
+        return json(answer.status, answer.body, record);
       }
-      return json(answer.status, answer.body, record);
-    } finally {
-      void (async () => {
-        try {
-          if (dir !== undefined) {
-            await rm(dir, { recursive: true, force: true });
+      const { head, files } = headOf(request.kind, answer.body, dir);
+      if (head === undefined) {
+        return json(
+          503,
+          { unavailable: true },
+          {
+            ...record,
+            level: "error",
+            outcome: "unavailable",
+            why: "answer",
           }
-        } catch {
-          // Left for the next start (main.ts).
-        }
-        const ending = ended;
-        nextTurn();
-        ending.resolve(null);
-      })();
+        );
+      }
+      streaming = true;
+      return new Response(streamed(head, files, stopping.signal, release), {
+        headers: [["content-type", "application/octet-stream"], logged(record)],
+      });
+    } finally {
+      if (!streaming) {
+        release();
+      }
     }
   };
 

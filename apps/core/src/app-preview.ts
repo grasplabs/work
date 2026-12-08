@@ -1,4 +1,4 @@
-import { graphsOfModules } from "@grasp-os/compiler";
+import { buildFiles } from "@grasp-os/compiler";
 import { manifestText } from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
@@ -42,6 +42,7 @@ import type { BuildRun } from "./draft-runs.ts";
 import {
   DraftSeals,
   draftSealKey,
+  draftSource,
   holdSeal,
   keptRelease,
 } from "./draft-seals.ts";
@@ -66,17 +67,17 @@ import {
 } from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
-import { bundlesRevoked } from "./packages/approvals.ts";
+import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import {
   askedAgain,
   bundleHeld,
-  heldRefusalMs,
+  forgetPackageModules,
+  newPackageWork,
   packageTypesKept,
   preparePackageTypes,
   preparedInBackground,
 } from "./packages/build.ts";
 import type { PackageWork } from "./packages/build.ts";
-import { oneAtATime } from "./packages/builder.ts";
 import type { PackageTarget } from "./packages/builder.ts";
 import {
   deletePreviewBuilds,
@@ -137,8 +138,8 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // its data model, a release, a test), through this object's
 // `packageModules` (packages/build.ts `bundleInObject`), so a build
 // outlives a call that ends first; a call whose build is found in the
-// build cache never wakes it. Their answers are read here one at a time,
-// from their first byte to their check (`#packageWork`). What the
+// build cache never wakes it. Their answers stream through here into
+// storage, a piece at a time (`#packageWork`). What the
 // package builder answers of them is never kept with the gate's verdict
 // (app-gate.ts `concluded`): a build is kept in the build cache under the
 // builder's version, and so is a refusal for good; and a refusal, for
@@ -342,16 +343,11 @@ export class AppPreview extends CoreObject {
    */
   readonly #env = withOwnObject(this.env, this.ctx, this);
   /**
-   * What the App's packages' builds left here (`packageModules`): what
-   * didn't build, held; and the one turn their answers are read in, from
-   * their first byte to their check, so no two are held at once.
+   * What the App's packages' builds and types left here
+   * (`packageModules`, `prepareTypes`): what didn't come, held, and the
+   * runs under way, so two that ask the same share one ask.
    */
-  readonly #packageWork: PackageWork = {
-    refused: new Map(),
-    inTurn: oneAtATime(),
-  };
-  /** When an explicit check last checked again a verdict made without the App's package types (`checked`). */
-  #typesAskedAt: number | undefined;
+  readonly #packageWork: PackageWork = newPackageWork();
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1258,9 +1254,9 @@ export class AppPreview extends CoreObject {
     try {
       await preparePackageTypes(
         this.#env,
+        this.#packageWork,
         this.#app,
-        graphHash,
-        this.#packageWork.inTurn
+        graphHash
       );
     } catch (error) {
       log.warn("packages.types_not_ready", {
@@ -1270,7 +1266,80 @@ export class AppPreview extends CoreObject {
       });
       return;
     }
-    await this.prepare({ packages: true });
+    // Their verdicts again, with the types: what the builder answered of
+    // the builds a moment ago, refusals too, stays held.
+    await this.prepare({ types: true });
+  }
+
+  /**
+   * Builds what the preview shows again once a file of its packages was
+   * found gone from where core keeps the builder's (packages/files.ts):
+   * that cache swept it. The manifests its builds read are forgotten
+   * (packages/build.ts `forgetPackageModules`), so its build asks the
+   * builder again, which puts the files again, and it seals again. Its
+   * frame keeps showing the last build meanwhile. Answers once that build
+   * is under way, which an ask of `prepare` then waits for.
+   */
+  async packageFilesGone(): Promise<void> {
+    const source = await draftSource(
+      this.#env,
+      this.#app,
+      await this.#shownOf(this.#stored())
+    );
+    if (source !== null) {
+      const files = Object.fromEntries(source.files);
+      await forgetPackageModules(this.#env, this.#app, "worker", files);
+      await forgetPackageModules(
+        this.#env,
+        this.#app,
+        "browser",
+        buildFiles(files)
+      );
+    }
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          await this.prepare({ packages: true });
+        } catch (error) {
+          log.warn("preview.not_built_again", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        }
+      })()
+    );
+  }
+
+  /**
+   * Whether the types of the App's approved packages are kept, once made
+   * here (packages/build.ts `preparedInBackground`): the making under way
+   * waited for, else one started, a failure held under a minute answered
+   * as held, never asking the builder. False where it has none, or they
+   * can't be had or read now (logged).
+   */
+  async #typesMade(): Promise<boolean> {
+    try {
+      const graphHash = await latestApproval(this.#env, {
+        type: "app",
+        id: this.#app,
+      });
+      if (graphHash === undefined) {
+        return false;
+      }
+      await preparedInBackground(
+        this.#env,
+        this.#packageWork,
+        this.#app,
+        graphHash
+      );
+      return await packageTypesKept(this.#env, graphHash);
+    } catch (error) {
+      log.warn("packages.types_unread", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      return false;
+    }
   }
 
   /**
@@ -1302,17 +1371,20 @@ export class AppPreview extends CoreObject {
   async prepareTypes(graphHash: string): Promise<void> {
     await preparedInBackground(
       this.#env,
+      this.#packageWork,
       this.#app,
-      graphHash,
-      this.#packageWork.inTurn
+      graphHash
     );
   }
 
-  async prepare({ packages }: { packages?: true } = {}): Promise<
-    Prepared | undefined
-  > {
+  async prepare({
+    packages,
+    types,
+  }: { packages?: true; types?: true } = {}): Promise<Prepared | undefined> {
     if (packages === true) {
       this.#dropBuilt();
+    } else if (types === true) {
+      this.#dropVerdicts();
     }
     return await this.#results.prepare(async () => {
       let prepared = await this.#buildNow();
@@ -1762,7 +1834,11 @@ export class AppPreview extends CoreObject {
         revision,
         artifact: frame.artifact,
         refresh: refreshOf(revision, frame.page, shows),
-        graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
+        graphs:
+          frame.page.code.packageGraph === undefined
+            ? []
+            : [frame.page.code.packageGraph],
+        packages: Object.keys(frame.page.code.packages),
         ...(frame.run === undefined ? {} : { run: frame.run }),
         // The changelog as the last build that passed saw it: a refused
         // build kept in its place (the App's version, or a draft that
@@ -1796,25 +1872,28 @@ export class AppPreview extends CoreObject {
    * publishing, never a write's own check or the turn's: a refusal of
    * the App's packages held a minute or more is asked again
    * (packages/build.ts `askedAgain`), and a verdict checked without the
-   * App's package types, which couldn't be had then, is checked again, at
-   * most once a minute.
+   * App's package types is checked again once they are made, as making
+   * them is waited for, within the build wait (`#typesMade`).
    */
   async checked(revision: number, asked?: true): Promise<GateAnswer> {
     if (asked === true) {
       askedAgain(this.#packageWork.refused);
-      const now = Date.now();
-      if (
-        this.#gate.typesLater(revision) &&
-        now - (this.#typesAskedAt ?? 0) >= heldRefusalMs
-      ) {
-        this.#typesAskedAt = now;
-        this.#dropVerdicts();
-      }
     }
-    const answered = await withinBuildWait(
-      this.#env,
-      async () => await this.#checked(revision)
-    );
+    const answered = await withinBuildWait(this.#env, async () => {
+      const first = await this.#checked(revision);
+      // Checked without the App's package types, which weren't made yet
+      // (just approved, say): asked explicitly, they are made first, and
+      // the draft checked again with them, where they are kept now.
+      if (
+        asked !== true ||
+        !this.#gate.typesLater(revision) ||
+        !(await this.#typesMade())
+      ) {
+        return first;
+      }
+      this.#dropVerdicts();
+      return await this.#checked(revision);
+    });
     if (answered === "late") {
       return { revision, outcome: "pending" };
     }

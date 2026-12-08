@@ -66,6 +66,9 @@ const release = {
     [kitModuleName(serverRunner)]:
       "export const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);",
   },
+  packages: [],
+  readPackages: async () =>
+    await Promise.reject(new Error("The stand-in imports no packages")),
 };
 
 /** An action has no store: any use of it is a fault. */

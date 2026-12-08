@@ -1,10 +1,10 @@
-import { packageModuleName } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildCachePrefix } from "../../src/build-cache.ts";
 import { builderVersion } from "../../src/packages/builder.ts";
-import { buildPages } from "../../src/pages.ts";
+import { packageFileKey } from "../../src/packages/files.ts";
+import { buildAppCode, buildPages } from "../../src/pages.ts";
 import { appFiles, approved, chart, maths } from "../app-packages-harness.ts";
 import { appWith } from "../sealed-apps.ts";
 import { onPrem } from "./builds-harness.ts";
@@ -19,21 +19,26 @@ describe("an App's approved packages on-prem", () => {
     const [page, server] = [await chart(), await maths()];
     const files = appFiles(page, server);
     const fixture = await appWith(files, "Charts");
-    const request = await approved(fixture, [page, server]);
+    await approved(fixture, [page, server]);
 
     const pages = await buildPages(onPrem, files.files, fixture.app);
+    const code = await buildAppCode(onPrem, files.files, fixture.app);
     const version = await builderVersion(onPrem);
     const kept = await env.FILES.list({
       prefix: `${buildCachePrefix}builder-${version}/package-modules/`,
     });
-    const pageModule = packageModuleName(page, request.graphHash).slice(0, -3);
+    const loaded = pages.ok ? Object.values(pages.closure.packages) : [];
+    const stored = await Promise.all(
+      loaded.map(
+        async ({ sha256 }) =>
+          (await env.FILES.head(packageFileKey(sha256))) !== null
+      )
+    );
 
     expect({
-      built: pages.ok,
-      bundled:
-        pages.ok &&
-        "modules" in pages &&
-        Object.keys(pages.modules).some((name) => name.startsWith(pageModule)),
+      built: pages.ok && code.ok,
+      // Its files kept apart, by their bytes' SHA-256, never in the build.
+      bundled: loaded.length > 0 && stored.every(Boolean),
       // The pages' build and the server code's.
       kept: kept.objects.length,
     }).toStrictEqual({ built: true, bundled: true, kept: 2 });

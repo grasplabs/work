@@ -1,8 +1,4 @@
-import {
-  appModuleName,
-  packageModulePrefix,
-  pageIcons,
-} from "@grasp-os/compiler";
+import { appModuleName, pageIcons } from "@grasp-os/compiler";
 import {
   sha256Hex,
   sha256HexOfBytes,
@@ -37,6 +33,13 @@ import {
 } from "../src/page-frame.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import {
+  appFiles,
+  chart,
+  crowdedOut,
+  mathsOf,
+  packageFilesSwept,
+} from "./app-packages-harness.ts";
 import {
   rewritePages,
   sealedPagesOf,
@@ -498,9 +501,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
 
     const frame = await loadFrame(await builder.api.pages.open(app));
-    const packaged = Object.entries(frame?.modules ?? {}).filter(([name]) =>
-      name.startsWith(packageModulePrefix)
-    );
+    // Its packages' files, as the frame serves them from the release's own.
+    const packaged = Object.entries(frame?.packages ?? {});
     const [chunk = ""] = packaged
       .filter(([, code]) => code.includes("loaded only when asked for"))
       .map(([name]) => name);
@@ -514,6 +516,53 @@ export const Route = createFileRoute("/")({ component: Desk });
         ([name, code]) => name !== chunk && code.includes("import(")
       ),
     }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
+  });
+
+  it("opens a published App whose packages' files were swept from where core keeps the builder's, and runs its server function: a release rests on its own copies", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Charts" });
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const by = await memberOf(env, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Chart the points.",
+      dependencies: [page, server].map((name) => ({ name, range: "^1.0.0" })),
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await release(builder, app, appFiles(page, server));
+    await packageFilesSwept();
+    // What core held of their texts let go of too: a call reads them.
+    await crowdedOut(page);
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const called = await callAppFunction(
+      env,
+      await builder.api.whoami(),
+      app,
+      JSON.stringify({
+        reference: { name: "points.doubled", kind: "query" },
+        args: { n: 21 },
+      }),
+      "workflow"
+    );
+
+    expect({
+      loaded: frame?.status,
+      packages: Object.values(frame?.packages ?? {}).some((code) =>
+        code.includes("aria-label")
+      ),
+      called: called.result,
+    }).toStrictEqual({
+      loaded: 200,
+      packages: true,
+      called: { ok: true, value: 42 },
+    });
   });
 
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {
@@ -912,6 +961,7 @@ export const Route = createFileRoute("/")({ component: Desk });
           runtime: "app~huge",
           modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
           addresses: { "app~huge": "d".repeat(64) },
+          packages: {},
           ...noKit,
           css: "",
         },
@@ -942,6 +992,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       runtime: "app~bom",
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
+      packages: {},
       ...noKit,
       css: "",
     };

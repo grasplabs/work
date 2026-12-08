@@ -101,6 +101,7 @@
     "./decisions": "./src/decisions.ts",
     "./definition-packages": "./src/definition-packages.ts",
     "./dependencies": "./src/dependencies.ts",
+    "./module-addresses": "./src/module-addresses.ts",
     "./deployer": "./src/deployer/deployer.ts",
     "./deployer/access-token": "./src/deployer/access-token.ts",
     "./deployer/client-domain": "./src/deployer/client-domain.ts",
@@ -245,6 +246,7 @@
     "capnweb": "catalog:",
     "croner": "catalog:",
     "entities": "catalog:",
+    "es-module-lexer": "catalog:",
     "jose": "catalog:",
     "zod": "catalog:"
   }

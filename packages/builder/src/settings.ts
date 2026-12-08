@@ -4,14 +4,19 @@
  *
  * None is a size of one package: a build's packages together are held
  * to what fits the container's disk with room (`downloadBytes`,
- * `unpackedBytes`, `entries`), its heap to `buildHeapMb`, its answer to
- * what core takes whole: each measured by the builder itself, so past it
- * the packages are too large (`tooLargeToBuild`), for good. What the
+ * `unpackedBytes`, `entries`), its heap to `buildHeapMb`, its files to
+ * what a page and an App's server take (`fileBytes`, `serverBytes`):
+ * each measured by the builder itself, so past it the packages are too
+ * large (`tooLargeToBuild`, or `tooLargeSentence` naming a package), for
+ * good. What the
  * machine does to a build (its disk full, its memory taken by the
  * kernel) is no verdict on the packages: too large for now. Time is held
  * too, so no build runs (or bills) for ever, and Rolldown's threads.
  */
-import { packageAnswerBytes } from "@grasp-os/shared/packages";
+import {
+  pagePackageFileBytes,
+  serverPackageBytes,
+} from "@grasp-os/shared/packages";
 
 /** The builder's limits: `builderLimits` in use, smaller ones in its tests. */
 export interface BuilderLimits {
@@ -74,24 +79,17 @@ export interface BuilderLimits {
    */
   waitingBuilds: number;
   /**
-   * One whole answer, modules and refusals together, as JSON
-   * (`asciiJson`): what core reads of one (`packageAnswerBytes`, which
-   * says what core holds of it). Past it, each entry asked for is refused
-   * as too large, naming its package, for good (process.ts).
+   * One file of a page's build (`pagePackageFileBytes`): past it, the
+   * entry it is of is refused alone as too large, naming its package, the
+   * others building (bundle.ts).
    */
-  outputBytes: number;
+  fileBytes: number;
   /**
-   * One module of an answer, as JSON (`asciiJson`): past it, its entry is
-   * refused alone as too large, naming its package, the others building
-   * (bundle.ts). The answer's own size: no smaller module could pass one.
+   * An App's server build's files together (`serverPackageBytes`): past
+   * it, each entry asked for is refused as too large, naming its package
+   * (bundle.ts).
    */
-  moduleBytes: number;
-  /**
-   * One lock's types object, a backstop behind what core's check is
-   * handed (`checkTypesBytes`, 7 MiB, which types.ts keeps to): what core
-   * reads of one (`packageAnswerBytes`).
-   */
-  typesBytes: number;
+  serverBytes: number;
   /** One request's body: a lock and what an App imports of it (250 versions are about 100 KB). */
   requestBytes: number;
 }
@@ -110,9 +108,8 @@ export const builderLimits: BuilderLimits = {
   unpackedBytes: 1536 * 1024 * 1024,
   entries: 200_000,
   waitingBuilds: 32,
-  outputBytes: packageAnswerBytes,
-  moduleBytes: packageAnswerBytes,
-  typesBytes: packageAnswerBytes,
+  fileBytes: pagePackageFileBytes,
+  serverBytes: serverPackageBytes,
   requestBytes: 4 * 1024 * 1024,
 };
 

@@ -1,4 +1,3 @@
-import { once } from "node:events";
 /**
  * The npm registry and the package builder in core's tests, in Node:
  *
@@ -21,6 +20,8 @@ import { once } from "node:events";
  * own builder instead (test/sandbox-setup.ts), which reads the same
  * registry. Imported by vite.config.ts and the setups (Node) alone.
  */
+import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -143,6 +144,12 @@ const controlsSchema = z.object({
     .optional(),
   madeBy: z.string().nullable().optional(),
   hold: z.boolean().optional(),
+  holdTypes: z.boolean().optional(),
+  cutAt: z.number().int().min(0).nullable().optional(),
+  large: z
+    .object({ bytes: z.number().int().min(3) })
+    .nullable()
+    .optional(),
 });
 
 /** An answer a test sets: its status and its body, as JSON, or as it is where it is text. */
@@ -159,6 +166,126 @@ const answerOf = (fixed: Fixed, version: string): Response => {
     : Response.json(fixed.body, { status: fixed.status, headers });
 };
 
+/**
+ * `response`, its body cut `at` bytes into its files, past its manifest's
+ * line: the stream fails there, as one whose builder went away midway
+ * does.
+ */
+const cut = (response: Response, at: number): Response => {
+  let line = true;
+  let left = at;
+  const body = response.body?.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform: (piece, controller) => {
+        let rest = piece;
+        if (line) {
+          const end = piece.indexOf(0x0a);
+          if (end === -1) {
+            controller.enqueue(piece);
+            return;
+          }
+          line = false;
+          controller.enqueue(piece.subarray(0, end + 1));
+          rest = piece.subarray(end + 1);
+        }
+        if (rest.byteLength >= left) {
+          controller.enqueue(rest.subarray(0, left));
+          left = 0;
+          controller.error(new Error("The builder went away."));
+          return;
+        }
+        left -= rest.byteLength;
+        controller.enqueue(rest);
+      },
+    })
+  );
+  return new Response(body, {
+    status: response.status,
+    headers: response.headers,
+  });
+};
+
+/** A piece of a large file's text: what it repeats. */
+const largePiece = "a".repeat(1024 * 1024);
+
+/**
+ * A file of `bytes` bytes: `export const <name> = "aaa…";`, as the pieces
+ * it streams in, never one string of it.
+ */
+const largeFile = (name: string, bytes: number): string[] => {
+  const head = `export const ${name} = "`;
+  const tail = '";\n';
+  let left = bytes - head.length - tail.length;
+  const pieces = [head];
+  while (left > 0) {
+    const size = Math.min(left, largePiece.length);
+    pieces.push(size === largePiece.length ? largePiece : "a".repeat(size));
+    left -= size;
+  }
+  pieces.push(tail);
+  return pieces;
+};
+
+/** The SHA-256 of `pieces`, one after another, as hex. */
+const sha256Of = (pieces: readonly string[]): string => {
+  const hash = createHash("sha256");
+  for (const piece of pieces) {
+    hash.update(piece);
+  }
+  return hash.digest("hex");
+};
+
+/**
+ * A page build of `entry` that comes to `bytes` bytes in all, as the
+ * builder answers one (contract 2): two files of half of it each, and
+ * the entry's file importing both, which exports their length. Streamed
+ * a piece at a time.
+ */
+const largeBuild = (
+  entry: string,
+  bytes: number,
+  version: string
+): Response => {
+  const half = Math.floor(bytes / 2);
+  const parts = [largeFile("part1", half), largeFile("part2", half)];
+  const [first = "", second = ""] = parts.map(sha256Of);
+  const main = [
+    `import { part1 } from "./${first}.js";\nimport { part2 } from "./${second}.js";\nexport const size = part1.length + part2.length;\nexport default size;\n`,
+  ];
+  const mainSha = sha256Of(main);
+  const files = [...parts, main];
+  const manifest = {
+    files: files.map((pieces, at) => ({
+      address: at === 2 ? mainSha : sha256Of(pieces),
+      sha256: sha256Of(pieces),
+      size: pieces.reduce((sum, piece) => sum + piece.length, 0),
+      imports: at === 2 ? [first, second] : [],
+      kit: [],
+    })),
+    entries: {
+      [entry]: { file: mainSha, exports: ["size", "default"], commonJs: false },
+    },
+    refused: {},
+  };
+  const encoder = new TextEncoder();
+  const all = [[`${JSON.stringify(manifest)}\n`], ...files].flat();
+  let at = 0;
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        const piece = all[at];
+        at += 1;
+        if (piece === undefined) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(encoder.encode(piece));
+      },
+    }),
+    { status: 200, headers: { "x-builder-version": version } }
+  );
+};
+
 /** What one runtime's builder answers and counts. */
 interface BuilderState {
   version: string;
@@ -172,6 +299,12 @@ interface BuilderState {
   madeBy: string | null;
   /** Each build held until this is set false again. */
   hold: boolean;
+  /** Each types request held until this is set false again. */
+  holdTypes: boolean;
+  /** Each 200 answer cut this many bytes into its files, past its manifest's line, its stream failing there. */
+  cutAt: number | null;
+  /** Each build answered with a page bundle of this many bytes in all (`largeBuild`). */
+  large: { bytes: number } | null;
   /** How many times the version was asked for, and builds and types. */
   asked: number;
   builds: number;
@@ -182,6 +315,8 @@ interface BuilderState {
   typed: Map<string, number>;
   /** The builds held, each let go by its function. */
   held: (() => void)[];
+  /** The types requests held, each let go by its function. */
+  heldTypes: (() => void)[];
   /** What waits for the counts to reach what it waits for (`waited`). */
   waiting: (() => void)[];
 }
@@ -216,12 +351,16 @@ const fresh = (): BuilderState => ({
   typesAnswer: null,
   madeBy: null,
   hold: false,
+  holdTypes: false,
+  cutAt: null,
+  large: null,
   asked: 0,
   builds: 0,
   types: 0,
   entries: new Map(),
   typed: new Map(),
   held: [],
+  heldTypes: [],
   waiting: [],
 });
 
@@ -234,10 +373,15 @@ const stateOf = (runtime: object): BuilderState => {
   return state;
 };
 
-/** Tells what waits on `state` that it changed; lets the held builds go unless held. */
+/** Tells what waits on `state` that it changed; lets the held builds and types requests go unless held. */
 const changed = (state: BuilderState): void => {
   if (!state.hold) {
     for (const release of state.held.splice(0)) {
+      release();
+    }
+  }
+  if (!state.holdTypes) {
+    for (const release of state.heldTypes.splice(0)) {
       release();
     }
   }
@@ -246,12 +390,16 @@ const changed = (state: BuilderState): void => {
   }
 };
 
-/** Once `state`'s builds held and version asks reach `held` and `asked`. */
+/** Once `state`'s builds held, types requests held and version asks reach `held`, `heldTypes` and `asked`. */
 const waited = async (
   state: BuilderState,
-  { held, asked }: { held: number; asked: number }
+  { held, heldTypes, asked }: { held: number; heldTypes: number; asked: number }
 ): Promise<void> => {
-  while (state.held.length < held || state.asked < asked) {
+  while (
+    state.held.length < held ||
+    state.heldTypes.length < heldTypes ||
+    state.asked < asked
+  ) {
     const { promise, resolve } = Promise.withResolvers<true>();
     state.waiting.push(() => {
       resolve(true);
@@ -259,6 +407,24 @@ const waited = async (
     // oxlint-disable-next-line no-await-in-loop -- until the next change
     await promise;
   }
+};
+
+/** What a build is answered with in place of building, where a test set one: a fixed answer, or a large page bundle of the first of `entries`. */
+const setAnswer = async (
+  state: BuilderState,
+  request: Request,
+  entries: readonly string[]
+): Promise<Response | undefined> => {
+  if (state.build === null && state.large === null) {
+    return undefined;
+  }
+  await request.body?.cancel();
+  const version = state.madeBy ?? state.version;
+  if (state.build !== null) {
+    return answerOf(state.build, version);
+  }
+  const [entry = ""] = entries;
+  return largeBuild(entry, state.large?.bytes ?? 0, version);
 };
 
 /** Core's `PACKAGE_BUILDER`, for the runtime `runtime` (its Miniflare). */
@@ -283,6 +449,12 @@ export const packageBuilderService = async (
     for (const name of Object.keys(lock.direct)) {
       state.typed.set(name, (state.typed.get(name) ?? 0) + 1);
     }
+    const { promise, resolve } = Promise.withResolvers<true>();
+    state.heldTypes.push(() => {
+      resolve(true);
+    });
+    changed(state);
+    await promise;
     if (state.typesAnswer !== null) {
       await request.body?.cancel();
       return answerOf(state.typesAnswer, state.madeBy ?? state.version);
@@ -302,15 +474,18 @@ export const packageBuilderService = async (
     });
     changed(state);
     await promise;
-    if (state.build !== null) {
-      await request.body?.cancel();
-      return answerOf(state.build, state.madeBy ?? state.version);
+    const instead = await setAnswer(state, request, Object.keys(imports));
+    if (instead !== undefined) {
+      return instead;
     }
   }
-  return await versioned(
+  const answer = await versioned(
     await builderOf(),
     state.madeBy ?? state.version
   )(request);
+  return state.cutAt !== null && answer.status === 200
+    ? cut(answer, state.cutAt)
+    : answer;
 };
 
 /**
@@ -318,8 +493,9 @@ export const packageBuilderService = async (
  * (`controlsSchema`, `null` undoing one), DELETE undoes them all, GET
  * reads `{ builds, types, entryBuilds, entryTypes }` (the builds that
  * asked for entry `?entry=`, and the types requests whose App depends on
- * the package of that name), once as many builds are held and the version was
- * asked for as often as `?held=` and `?asked=` say.
+ * the package of that name), once as many builds and types requests are
+ * held and the version was asked for as often as `?held=`, `?heldTypes=`
+ * and `?asked=` say.
  */
 export const packageBuilderControl = async (
   request: Request,
@@ -348,6 +524,7 @@ export const packageBuilderControl = async (
   const { searchParams } = new URL(request.url);
   await waited(state, {
     held: Number(searchParams.get("held") ?? 0),
+    heldTypes: Number(searchParams.get("heldTypes") ?? 0),
     asked: Number(searchParams.get("asked") ?? 0),
   });
   return Response.json({

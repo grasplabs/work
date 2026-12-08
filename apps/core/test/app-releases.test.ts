@@ -26,6 +26,14 @@ import {
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import {
+  appFiles,
+  approved,
+  chart,
+  crowdedOut,
+  mathsOf,
+} from "./app-packages-harness.ts";
+import { withR2 } from "./app-preview-harness.ts";
+import {
   artifactAt,
   evidencePath,
   inSection,
@@ -43,13 +51,19 @@ import type { Rewrite } from "./app-releases-harness.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import {
   appWith,
   artifactKey,
+  calledAs,
   putArtifact,
   failure,
   seal,
 } from "./sealed-apps.ts";
+
+/** A draft's packages' files, for one that imports none: never read. */
+const noPackages = async (): Promise<never> =>
+  await Promise.reject(new Error("The draft imports no packages"));
 
 // Sealing an App's release (spec 8, 16) through the real compiler, Loader
 // isolates, R2 and D1: what a seal pins, that what it pins can't change
@@ -293,6 +307,109 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
     await expect(
       failure(async () => await loadRelease(env, fixture.app, 1))
     ).resolves.toBe("version.artifact_corrupt");
+  });
+
+  it("answers a call corrupt once a file of its packages changed, never running the changed code, and runs the next call once its bytes are right again", async () => {
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    await approved(fixture, [page, server]);
+    const release = await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    // Its packages' texts no longer held: its next call reads them.
+    await crowdedOut(page);
+    // The files of the packages its server code imports, each an artifact
+    // of the release's own, under the graph they were approved in.
+    const packaged = release.manifest.artifacts.filter(({ path }) =>
+      path.startsWith("packages/")
+    );
+    const texts = await Promise.all(
+      packaged.map(async ({ sha256 }) => {
+        const stored = await env.FILES.get(await artifactKey(sha256));
+        return { sha256, code: (await stored?.text()) ?? "" };
+      })
+    );
+    // The same number of bytes, doubling turned into tripling: only the
+    // hash tells.
+    const doubling = texts.find(({ code }) => /\*\s*2\b/u.test(code));
+    const forged = doubling?.code.replace(/(?<times>\*\s*)2\b/u, "$<times>3");
+    if (doubling !== undefined && forged !== undefined) {
+      await putArtifact(doubling.sha256, forged);
+    }
+    const doubled = async (): Promise<unknown> =>
+      await calledAs(
+        fixture.owner,
+        fixture.app,
+        { name: "points.doubled", kind: "query" },
+        { n: 21 }
+      );
+    const called = await doubled();
+    // Its bytes as they were: nothing of the refusal is kept.
+    if (doubling !== undefined) {
+      await putArtifact(doubling.sha256, doubling.code);
+    }
+    const again = await doubled();
+
+    expect({
+      packaged:
+        packaged.length > 0 &&
+        packaged.every(({ path }) =>
+          /^packages\/[0-9a-f]{64}\/[0-9a-f]{64}\.js$/u.test(path)
+        ),
+      forged: forged !== undefined && forged.length === doubling?.code.length,
+      called,
+      again,
+    }).toMatchObject({
+      packaged: true,
+      forged: true,
+      // Never 63: the changed file is refused before the isolate loads it.
+      called: { ok: false, error: { code: "version.artifact_corrupt" } },
+      again: { ok: true, value: 42 },
+    });
+  });
+
+  it("answers a call whose package file couldn't be read as couldn't be run now, and runs the next call: nothing of the failure kept", async () => {
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    await approved(fixture, [page, server]);
+    const release = await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    // Its packages' texts no longer held: its next call reads them.
+    await crowdedOut(page);
+    const packaged = new Set(
+      await Promise.all(
+        release.manifest.artifacts
+          .filter(({ path }) => path.startsWith("packages/"))
+          .map(async ({ sha256 }) => await artifactKey(sha256))
+      )
+    );
+    const doubled = async (): Promise<unknown> =>
+      await calledAs(
+        fixture.owner,
+        fixture.app,
+        { name: "points.doubled", kind: "query" },
+        { n: 21 }
+      );
+    // Storage failing once on a file of its packages.
+    let failed = false;
+    const called = await withR2(
+      {
+        get: async (key, done) => {
+          if (!failed && packaged.has(key)) {
+            failed = true;
+            throw new Error("R2 timed out.");
+          }
+          return await done();
+        },
+      },
+      doubled
+    );
+    const again = await doubled();
+
+    expect({ failed, called, again }).toMatchObject({
+      failed: true,
+      called: { ok: false, error: { code: "function.sandbox_unavailable" } },
+      again: { ok: true, value: 42 },
+    });
   });
 
   it("is refused when it vouches for itself, even rewritten with every hash", async () => {
@@ -740,11 +857,17 @@ describe(
       const kept = await loadDraftRelease(
         key,
         await withSource(sealedTree),
-        read
+        read,
+        noPackages
       );
       const refused = await failure(
         async () =>
-          await loadDraftRelease(key, await withSource(otherHash), read)
+          await loadDraftRelease(
+            key,
+            await withSource(otherHash),
+            read,
+            noPackages
+          )
       );
       expect([kept.manifest.resourceVersion, refused]).toStrictEqual([
         2,

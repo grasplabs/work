@@ -1,8 +1,10 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { fromHex, sha256HexOfBytes, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { packageFileKey } from "../src/packages/files.ts";
 import { frameKey, stageFrame } from "../src/page-frame.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -291,6 +293,7 @@ describe(
         runtime: "kit~runtime",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "b".repeat(64) },
+        packages: {},
         ...(await kitOf({
           "kit~runtime": `export const run = "${artifact}";\n`,
         })),
@@ -399,6 +402,7 @@ describe(
         runtime: "app~desk",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "f".repeat(64) },
+        packages: {},
         ...noKit,
         css: "",
       };
@@ -416,6 +420,68 @@ describe(
         await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       expect(frame?.modules["app~desk"]).toBe(code.modules["app~desk"]);
+    });
+
+    it("loads a package's file beside the build's modules, by stream, as the SHA-256 its manifest gives it; one changed in storage is refused, its build staged again, and served as it was", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      // As the package builder's answer leaves it (packages/builder.ts):
+      // kept by the SHA-256 of its bytes, which storage records.
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(63)}e`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: {
+          "app~desk": `import { greeting } from "./${address}.js";\nexport default greeting;\n`,
+        },
+        addresses: { "app~desk": "9".repeat(64) },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      const opened = async (): Promise<LoadedFrame> =>
+        await framed(
+          await openedStaged(await sessionOf(builder.session), app, artifact)
+        );
+      await stageFrame(env, artifact, code, { app });
+      const frame = await opened();
+      // Beside the page's module, as it imports it.
+      const at = new URL(`${address}.js`, frame.page.entry).href;
+      const key = moduleKeyOf(at);
+      const kept = await env.FILES.head(key);
+      // Other bytes, as storage would record them, under what core kept.
+      const other = new TextEncoder().encode("export const greeting = 1;\n");
+      await env.FILES.put(key, other, {
+        sha256: await sha256HexOfBytes(other),
+        ...(kept?.customMetadata === undefined
+          ? {}
+          : { customMetadata: kept.customMetadata }),
+      });
+      const changed = await fromFrame(at, frame.cookie);
+      await changed.body?.cancel();
+      const manifestAfter = await env.FILES.head(frameKey(artifact));
+      const stagedAgain = await stageFrame(env, artifact, code, { app });
+      const again = await opened();
+      expect({
+        served: frame.packages,
+        integrity: frame.integrity[at],
+        changed: changed.status,
+        manifestDropped: manifestAfter === null,
+        stagedAgain,
+        servedAgain: again.packages[at],
+      }).toStrictEqual({
+        served: { [at]: text },
+        integrity: `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`,
+        changed: 404,
+        manifestDropped: true,
+        stagedAgain: true,
+        servedAgain: text,
+      });
     });
 
     it("opens a page's frame or a preview's for Grasp staff as for an admin, each ask on record", async () => {

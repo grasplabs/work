@@ -44,6 +44,7 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
+import { withPackagesKept } from "./app-inspection.ts";
 import { fixturePeople } from "./app-people.ts";
 import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
@@ -55,7 +56,7 @@ import type { OpenStore } from "./data-stores.ts";
 import { appTestFixtures } from "./db/core/schema.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation } from "./function-host.ts";
-import { buildAppTests } from "./pages.ts";
+import { appCodeAndTestFiles, buildAppTests } from "./pages.ts";
 import { platformPlaceWaitMs } from "./platform-sandbox.ts";
 import { QuerySubscriptions } from "./query-subscriptions.ts";
 import type {
@@ -83,6 +84,12 @@ import {
   sessionHost,
 } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
+import {
+  packageFilesReader,
+  serverPackagesOf,
+  withPackageTexts,
+} from "./server-packages.ts";
+import type { PackageReader } from "./server-packages.ts";
 import { Subscription } from "./subscription.ts";
 import { openTestTransaction } from "./test-transactions.ts";
 import type { TestTransaction } from "./test-transactions.ts";
@@ -2210,6 +2217,23 @@ export const appTestFailures = async (
     ...release.sdk,
     ...sdk.modules,
   };
+  // The files of the approved packages its tests and its server code
+  // import: the release's from its own artifacts, those only its tests
+  // import from where the builder keeps them. In hand for each suite
+  // before it runs, read and checked where core doesn't hold them
+  // already (server-packages.ts).
+  const packages = [
+    ...new Map(
+      [...release.packages, ...serverPackagesOf(build.packages)].map((file) => [
+        file.name,
+        file,
+      ])
+    ).values(),
+  ];
+  const builtFiles = packageFilesReader(env);
+  const readPackages: PackageReader = async (sha256, bytes) =>
+    (await release.readPackages(sha256, bytes)) ??
+    (await builtFiles(sha256, bytes));
   const failures: string[] = [];
   // The suites' time: the build is the compiler's, bounded on its own, its
   // waits for a place by {@link placeWaitMs}.
@@ -2233,15 +2257,26 @@ export const appTestFailures = async (
             { started: false }
           );
         }
-        return await suiteFailures(
+        return await withPackagesKept(
           env,
-          sandboxHost,
-          release,
-          files,
-          ids,
-          path,
-          modules,
-          { ...limits, runEndsAt: started + limits.runMs }
+          app,
+          appCodeAndTestFiles({ ...files }),
+          async () =>
+            await withPackageTexts(
+              readPackages,
+              packages,
+              async (texts) =>
+                await suiteFailures(
+                  env,
+                  sandboxHost,
+                  release,
+                  files,
+                  ids,
+                  path,
+                  { ...texts, ...modules },
+                  { ...limits, runEndsAt: started + limits.runMs }
+                )
+            )
         );
       };
       failures.push(

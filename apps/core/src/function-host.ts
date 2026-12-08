@@ -108,6 +108,7 @@ import type { OpenChannel } from "./function-channel.ts";
 import type { InvocationOrigin } from "./resource-adapter.ts";
 import { sandboxVerdictOf } from "./sandbox-session.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
+import { PackageFilesUnreadError } from "./server-packages.ts";
 import { readConsistently, StoreReader } from "./store-reader.ts";
 import { valueFiles } from "./store-references.ts";
 import type { WorkflowEventSends } from "./workflow-event-sends.ts";
@@ -1263,8 +1264,10 @@ const isSandboxVerdict = (
  * What a function the on-prem sandbox ended fails with, or undefined for
  * any other failure: the App's (CPU time, memory, deadline, what its code
  * sent) or the platform's, to try again (its share of the sandbox in use,
- * the sandbox down). A crash stays `internal.unexpected`. Only what core
- * made: never a property App code may set on an error it throws.
+ * the sandbox down), or its release's package files not read before
+ * the call (server-packages.ts `PackageFilesUnreadError`). A crash
+ * stays `internal.unexpected`. Only what core made: never a property App
+ * code may set on an error it throws.
  */
 const sandboxFailureOf = (
   thrown: unknown,
@@ -1286,6 +1289,17 @@ const sandboxFailureOf = (
           : "function.sandbox_unavailable"
       )
     );
+  }
+  if (thrown instanceof PackageFilesUnreadError) {
+    // Its release's package files, read by core before the call: the
+    // App's code never ran.
+    log.error("function.packages_unread", {
+      requestId,
+      path,
+      depth,
+      ...errorFields(thrown.failure),
+    });
+    return hostError(thrown.failure);
   }
   const verdict = sandboxVerdictOf(thrown);
   if (!isSandboxVerdict(verdict)) {

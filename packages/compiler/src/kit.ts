@@ -1,5 +1,11 @@
-import { isTooLargeSentence, packageFileName } from "@grasp-os/shared/packages";
+import {
+  isTooLargeSentence,
+  packageFileName,
+  packageManifestSchema,
+} from "@grasp-os/shared/packages";
+import type { PackageFile } from "@grasp-os/shared/packages";
 import { parse } from "es-module-lexer/js";
+import { z } from "zod";
 
 /**
  * The kit: what App pages can import. `build.ts` builds it once per
@@ -294,50 +300,31 @@ export const routerSpecifier = "@tanstack/react-router";
 /** The kit's stylesheet, by the id its content is filed under in `stylesheets`. */
 export const kitStylesheet = "@grasp-os/app-kit/styles.css";
 
-/** The flat name of the kit module a specifier names, e.g. `react/jsx-runtime`. */
-export const kitModuleName = (specifier: string): string =>
-  `${specifier.replaceAll("/", "~")}.js`;
+export { kitModuleName } from "@grasp-os/shared/packages";
 
 const typescriptExtension = /\.tsx?$/u;
 
-/** The prefix of every approved package's module (`packageModuleName`). */
+/** The prefix of every approved package's entry's module (`packageModuleName`). */
 export const packageModulePrefix = "pkg~";
 
 /**
- * The flat name a file of an approved package's build is loaded under,
- * an entry's (`packageFileName`) or a chunk's, e.g.
- * `pkg~<graph>~date-fns~format.js`: a namespace of its own, so no package
- * module is ever an SDK, runner or workflow module (GRA-665). It carries
- * its graph's hash, so what serves or loads a build can tell whose
- * approval it stands on (`graphsOfModules`); without one it is the
- * suffix every graph's module of the file ends in.
+ * The flat name an approved package's entry is imported by in an App's
+ * build, e.g. `pkg~date-fns~format.js`: a namespace of its own, so no
+ * package module is ever an SDK, runner or workflow module (GRA-665).
+ * A build points it at the entry's file (`packageFileOf`): a page's by its
+ * address (module-addresses.ts), the server's by its name.
  */
-const packageFileModule = (file: string, graphHash?: string): string =>
-  `${packageModulePrefix}${graphHash === undefined ? "" : `${graphHash}~`}${file}`;
-
-/** The flat name an approved package's entry is loaded under (`packageFileModule`). */
-export const packageModuleName = (entry: string, graphHash?: string): string =>
-  packageFileModule(packageFileName(entry), graphHash);
-
-const appPackageModule = /^pkg~(?<graph>[0-9a-f]{64})~/u;
-
-/** The graphs an App build's modules (`names`) bundle approved packages of. */
-export const graphsOfModules = (names: Iterable<string>): string[] => [
-  ...new Set(
-    [...names].flatMap((name) => {
-      const graph = appPackageModule.exec(name)?.groups?.graph;
-      return graph === undefined ? [] : [graph];
-    })
-  ),
-];
+export const packageModuleName = (entry: string): string =>
+  `${packageModulePrefix}${packageFileName(entry)}`;
 
 /**
  * Where core hands an App's page or server build its approved packages,
- * each entry already bundled for where it runs by the package builder
- * (packages/builder, through core's packages/build.ts), as JSON `{ graphHash, modules: { [entry]: code }, chunks: {
- * [file]: code }, refused: { [entry]: reasons }, commonJs: [entry] }`:
- * never an App file, and part of what the build is cached by, as every
- * file is.
+ * each entry already built for where it runs by the package builder
+ * (packages/builder, through core's packages/build.ts), as JSON
+ * `{ graphHash, manifest }` (`packageManifestSchema`): what each entry
+ * exports and which file it is, never their code, which a page loads
+ * from its address and a server isolate from the release. Never an App
+ * file, and part of what the build is cached by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
 
@@ -347,33 +334,26 @@ export const packageModulesFile = ".grasp/package-modules.json";
  */
 export { kitPeers } from "@grasp-os/shared/packages";
 
+/** An approved package's entry, as its build made it. */
+export interface PackageEntry {
+  /** The address of its file (`packageFileOf`). */
+  address: string;
+  /** The names its module exports. */
+  exports: ReadonlySet<string>;
+  /** Whether it stands in for a CommonJS module: its `"*"` export is the entry's namespace. */
+  commonJs: boolean;
+}
+
 /** An App build's approved packages, read from `packageModulesFile`. */
 export interface BundledPackages {
   graphHash: string;
-  /** Each entry's module code. */
-  modules: Record<string, string>;
-  /** The chunks the entries share, by file (`./<file>`, as they import each other). */
-  chunks: Record<string, string>;
+  /** Each entry that built, by specifier. */
+  entries: ReadonlyMap<string, PackageEntry>;
+  /** Each file of the build, by address. */
+  files: ReadonlyMap<string, PackageFile>;
   /** Why each entry that can't run where the build is for doesn't, as the package builder said. */
   refused: Record<string, string[]>;
-  /**
-   * The entries whose module stands in for a CommonJS one, as the
-   * package builder said: its `"*"` export is the entry's namespace.
-   */
-  commonJs: ReadonlySet<string>;
 }
-
-/** Why approved entries didn't build, by entry: none when none or unreadable. */
-const refusedOf = (value: unknown): Record<string, string[]> =>
-  typeof value === "object" && value !== null
-    ? Object.fromEntries(
-        Object.entries(value).filter(
-          (entry): entry is [string, string[]] =>
-            Array.isArray(entry[1]) &&
-            entry[1].every((reason) => typeof reason === "string")
-        )
-      )
-    : {};
 
 /**
  * Why an import of `specifier`, an approved package's entry, can't build
@@ -401,15 +381,10 @@ export const packageRefusal = (
     : `"${specifier}" is approved, but it can't run ${where}. The package builder said: ${reasons.map((reason) => JSON.stringify(reason)).join(" ")}`;
 };
 
-/** The texts of `record`, by key: none when it isn't one. */
-const textsOf = (record: unknown): Record<string, string> =>
-  typeof record === "object" && record !== null
-    ? Object.fromEntries(
-        Object.entries(record).filter(
-          (entry): entry is [string, string] => typeof entry[1] === "string"
-        )
-      )
-    : {};
+const handedSchema = z.object({
+  graphHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  manifest: packageManifestSchema,
+});
 
 /**
  * The approved packages `text` (`packageModulesFile`) hands a build;
@@ -427,107 +402,123 @@ export const bundledPackagesOf = (
   } catch {
     return undefined;
   }
-  if (typeof value !== "object" || value === null) {
+  const handed = handedSchema.safeParse(value);
+  if (!handed.success) {
     return undefined;
   }
-  const graphHash: unknown = Reflect.get(value, "graphHash");
-  const modules: unknown = Reflect.get(value, "modules");
-  if (
-    typeof graphHash !== "string" ||
-    !/^[0-9a-f]{64}$/u.test(graphHash) ||
-    typeof modules !== "object" ||
-    modules === null
-  ) {
-    return undefined;
-  }
-  const commonJs: unknown = Reflect.get(value, "commonJs");
+  const { graphHash, manifest } = handed.data;
   return {
     graphHash,
-    modules: textsOf(modules),
-    chunks: textsOf(Reflect.get(value, "chunks")),
-    refused: refusedOf(Reflect.get(value, "refused")),
-    commonJs: new Set(
-      Array.isArray(commonJs)
-        ? commonJs.filter((entry) => typeof entry === "string")
-        : []
+    entries: new Map(
+      Object.entries(manifest.entries).map(([entry, built]) => [
+        entry,
+        {
+          address: built.file,
+          exports: new Set(built.exports),
+          commonJs: built.commonJs,
+        },
+      ])
     ),
+    files: new Map(manifest.files.map((file) => [file.address, file])),
+    refused: manifest.refused,
   };
 };
 
 /** The entries `text` (`packageModulesFile`) hands a build, by name. */
-export const packageEntriesOf = (text: string | undefined): string[] =>
-  Object.keys(bundledPackagesOf(text)?.modules ?? {});
+export const packageEntriesOf = (text: string | undefined): string[] => [
+  ...(bundledPackagesOf(text)?.entries.keys() ?? []),
+];
 
-/**
- * Each file of the build `bundled`, its entries' modules and the chunks
- * they share, as the package builder made them, by the flat name it is
- * loaded under (`files`), and that flat name by the specifier the other
- * files import it by (`./<file>`, `siblings`).
- */
-export const packageFilesOf = (
+/** The flat names `bundled`'s entries are imported by (`packageModuleName`). */
+export const packageModuleNames = (
   bundled: BundledPackages | undefined
-): {
-  files: Map<string, string>;
-  siblings: Map<string, string>;
-} => {
-  if (bundled === undefined) {
-    return { files: new Map(), siblings: new Map() };
-  }
-  const built = [
-    ...Object.entries(bundled.modules).map(
-      ([entry, code]): [string, string] => [packageFileName(entry), code]
-    ),
-    ...Object.entries(bundled.chunks),
-  ];
-  const flat = (file: string) => packageFileModule(file, bundled.graphHash);
-  return {
-    files: new Map(built.map(([file, code]) => [flat(file), code])),
-    siblings: new Map(built.map(([file]) => [`./${file}`, flat(file)])),
-  };
-};
+): string[] => [...(bundled?.entries.keys() ?? [])].map(packageModuleName);
 
-/**
- * Each file of the build `bundled` (`packageFilesOf`) by its flat name,
- * each importing the others by theirs, as every module of an App's build
- * imports another: what an App's server code and tests load. A page's
- * build points them at each other as it points them at the kit
- * (`rewritePackageImports`), reading each once.
- */
-export const packageModulesByName = (
+/** Each of `bundled`'s entries' flat name, with the address of its file. */
+export const entryAddresses = (
   bundled: BundledPackages | undefined
-): Map<string, string> => {
-  const { files, siblings } = packageFilesOf(bundled);
-  return new Map(
-    [...files].map(([name, code]) => {
-      let text = "";
-      let at = 0;
-      for (const { specifier, start, end, type } of parse(code)[0]) {
-        const sibling =
-          typeof specifier === "string" ? siblings.get(specifier) : undefined;
-        if (sibling !== undefined) {
-          // An `import()`'s span is its argument, quotes and all; a static
-          // import's, the specifier's text alone.
-          text += code.slice(at, start);
-          text += type === "dynamic" ? JSON.stringify(sibling) : sibling;
-          at = end;
-        }
-      }
-      return [name, text + code.slice(at)];
-    })
+): Record<string, string> =>
+  Object.fromEntries(
+    [...(bundled?.entries ?? [])].map(([entry, { address }]) => [
+      packageModuleName(entry),
+      address,
+    ])
   );
+
+/**
+ * The files of `bundled` a build loads, by address, with their SHA-256
+ * and size: those of the entries `imported` names (`packageModuleName`),
+ * and every file they import in turn, as they run too.
+ */
+export const packageFilesFor = (
+  bundled: BundledPackages | undefined,
+  imported: Iterable<string>
+): Record<string, { sha256: string; size: number }> => {
+  const found: Record<string, { sha256: string; size: number }> = {};
+  if (bundled === undefined) {
+    return found;
+  }
+  const addresses = entryAddresses(bundled);
+  const todo = [...imported].flatMap((name) =>
+    Object.hasOwn(addresses, name) ? [addresses[name] ?? ""] : []
+  );
+  for (let address = todo.pop(); address !== undefined; address = todo.pop()) {
+    const file = bundled.files.get(address);
+    if (file === undefined || Object.hasOwn(found, address)) {
+      continue;
+    }
+    found[address] = { sha256: file.sha256, size: file.size };
+    todo.push(...file.imports);
+  }
+  return found;
 };
 
-/** The flat name of `specifier`'s module among `known`, if it is an approved package's. */
+/** The kit's modules the files `addresses` of `bundled` import, by flat name. */
+export const packageKitModules = (
+  bundled: BundledPackages | undefined,
+  addresses: Iterable<string>
+): string[] => [
+  ...new Set(
+    [...addresses].flatMap((address) => bundled?.files.get(address)?.kit ?? [])
+  ),
+];
+
+/**
+ * `code` with each import of an approved package's entry by its flat
+ * name (`names`, `packageModuleName`) pointed at the module the build
+ * holds it under: what an App's server code and tests load, each entry's
+ * file by its name in the isolate (`packageFileOf`).
+ */
+export const pointPackageModules = (
+  code: string,
+  names: Readonly<Record<string, string>>,
+  /** Takes the flat names it points. */
+  found?: Set<string>
+): string => {
+  let text = "";
+  let at = 0;
+  for (const { specifier, start, end, type } of parse(code)[0]) {
+    if (typeof specifier !== "string" || !Object.hasOwn(names, specifier)) {
+      continue;
+    }
+    const pointed = names[specifier] ?? specifier;
+    found?.add(specifier);
+    // An `import()`'s span is its argument, quotes and all; a static
+    // import's, the specifier's text alone.
+    text += code.slice(at, start);
+    text += type === "dynamic" ? JSON.stringify(pointed) : pointed;
+    at = end;
+  }
+  return text + code.slice(at);
+};
+
+/** The flat name of `specifier`'s module among `known`, if it is an approved package's entry. */
 export const packageModuleIn = (
   known: ReadonlySet<string>,
   specifier: string
 ): string | undefined => {
-  const suffix = packageModuleName(specifier).slice(packageModulePrefix.length);
-  return [...known].find(
-    (name) =>
-      appPackageModule.test(name) &&
-      name.slice(packageModulePrefix.length + 65) === suffix
-  );
+  const name = packageModuleName(specifier);
+  return known.has(name) ? name : undefined;
 };
 
 /** The flat name of an App file's module, e.g. `app~src~routes~desk.js`. */

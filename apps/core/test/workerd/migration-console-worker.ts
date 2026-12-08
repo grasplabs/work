@@ -79,7 +79,8 @@ export default {
         {
           name: "derive-category",
           rows: [{ id: "note-1", fields: { title: recordValue } }],
-        }
+        },
+        {}
       ),
       "Migrate",
       "run"

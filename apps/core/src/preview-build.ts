@@ -1,9 +1,13 @@
+import { buildFiles } from "@grasp-os/compiler";
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 
 import { withReferencesText } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
+import { forgetPackageModules } from "./packages/build.ts";
+import { PackageFileGoneError } from "./packages/files.ts";
 import { previewFrame, stageFrame } from "./page-frame.ts";
 import { versionPages } from "./pages.ts";
 import type { BuiltPage } from "./pages.ts";
@@ -107,24 +111,39 @@ export const stagedPreview = async (
   {
     updates,
     staging,
+    files,
   }: {
     updates: boolean;
     staging?: (artifact: string, modules: readonly string[]) => void;
+    /** The App's files it was built of: what names the manifest of its packages (packages/build.ts `forgetPackageModules`). */
+    files: Readonly<Record<string, string>>;
   }
 ): Promise<{ artifact: string; staged: boolean }> => {
   const { scope, artifact } = await previewFrame(id, built.artifact, {
     updates,
   });
-  staging?.(
-    artifact,
-    Object.keys(built.code.modules).map(
+  staging?.(artifact, [
+    ...Object.keys(built.code.modules).map(
       (name) => built.code.addresses[name] ?? ""
-    )
-  );
-  const staged = await stageFrame(env, artifact, built.code, {
-    app: id,
-    preview: true,
-    scope,
-  });
-  return { artifact, staged };
+    ),
+    // Its packages' files, staged beside its modules in its scope.
+    ...Object.keys(built.code.packages),
+  ]);
+  try {
+    const staged = await stageFrame(env, artifact, built.code, {
+      app: id,
+      preview: true,
+      scope,
+    });
+    return { artifact, staged };
+  } catch (error) {
+    if (!(error instanceof PackageFileGoneError)) {
+      throw error;
+    }
+    // A file of its packages gone from where core keeps them: the manifest
+    // that names it goes too, so the next build asks the builder again,
+    // which puts it again. Not staged now.
+    await forgetPackageModules(env, id, "browser", buildFiles({ ...files }));
+    throw dependencyErrors.create("dependency.unchecked");
+  }
 };

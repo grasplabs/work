@@ -39,6 +39,7 @@ import type {
   PreviewProblem,
 } from "@grasp-os/shared/chat";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { ResolvedDependencyRequest } from "@grasp-os/shared/dependencies";
 import { diagnosticCategories } from "@grasp-os/shared/diagnostics";
 import { draftErrors } from "@grasp-os/shared/drafts";
@@ -110,7 +111,7 @@ import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
-import { appPreview, callObject, conversation } from "./durable-objects.ts";
+import { appPreview, brokeOnTheWay, conversation } from "./durable-objects.ts";
 import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { countedRequest } from "./pages-rpc.ts";
@@ -568,9 +569,20 @@ export const checkedDraft = async (
   /** An explicit ask (`AppPreview.checked`): the agent's check, or publishing. */
   asked?: true
 ): Promise<DraftCheck> => {
-  const gate = await callObject(
-    async () => await appPreview(env, app).checked(revision, asked)
-  );
+  // One call, never again on its own: an object that reset or went under
+  // the check (`brokeOnTheWay`) is the draft not checked now, in the
+  // plain words of the packages it was building, and the next ask checks
+  // it in the object as it is then.
+  let gate: GateAnswer;
+  try {
+    gate = await appPreview(env, app).checked(revision, asked);
+  } catch (error) {
+    if (!brokeOnTheWay(error)) {
+      throw error;
+    }
+    log.warn("draft.check_reset", { app, ...errorFields(error) });
+    throw dependencyErrors.create("dependency.unchecked");
+  }
   if (gate.outcome === "pending") {
     throw pageErrors.create("page.build_slow");
   }
