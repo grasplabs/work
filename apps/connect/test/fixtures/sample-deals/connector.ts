@@ -12,7 +12,8 @@
  * the pipeline out of its path, and a sync of Brain items whose content
  * connect holds to the items asked for; and a sync that reads on from its
  * change feed's token and starts over when the app answers that the token
- * is gone.
+ * is gone; and a pipeline's files, listed with its notes through the app's
+ * feed of them, by IDs as long as Microsoft Graph's.
  */
 import {
   auth,
@@ -277,6 +278,70 @@ const probed = async (
   return { records, checkpoint: "probed", hasMore: false };
 };
 
+/**
+ * An item of a pipeline's files or notes, as the app answers it, by the
+ * long IDs it gives them, as Microsoft Graph's run: its version, when it
+ * changed, and for a note's attachment the note it belongs to (`of`).
+ */
+const FeedItem = v.object({
+  id: v.string(),
+  title: v.string(),
+  version: v.string(),
+  updated: v.string(),
+  of: v.string().nullable(),
+});
+type FeedEntry = Infer<typeof FeedItem>;
+
+/** A pipeline's file, as its sync reads it. */
+const FileRecord = v.object({
+  id: v.string(),
+  title: v.string(),
+  version: v.string(),
+});
+
+/**
+ * A page of the pipeline's files or notes at `path`, from `checkpoint`:
+ * in a listing every item there is, in changes those changed since it
+ * and the IDs deleted since, with where the app then stands.
+ */
+const feedPage = async (
+  api: Api,
+  path: "/pipelines/{pipeline}/files" | "/pipelines/{pipeline}/notes",
+  place: string,
+  mode: "listing" | "changes",
+  checkpoint: string | null
+) => {
+  const { items, deleted, at } = await api.get(path, {
+    path: { pipeline: place },
+    query: {
+      since: mode === "changes" ? (checkpoint ?? undefined) : undefined,
+    },
+    returns: v.object({
+      items: v.array(FeedItem),
+      deleted: v.array(v.string()),
+      at: v.string(),
+    }),
+  });
+  return {
+    items,
+    deleted: mode === "changes" ? deleted : [],
+    checkpoint: at,
+    hasMore: false,
+  };
+};
+
+/** A note or its attachment as the Brain's item: readable by nobody named. */
+const noteItem = ({ id, title, version, updated, of }: FeedEntry) => ({
+  id,
+  kind: "file" as const,
+  version,
+  changedAt: updated,
+  title,
+  readers: [],
+  changedBy: null,
+  partOf: of,
+});
+
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
@@ -528,7 +593,34 @@ export default defineConnector({
           ? { records: [], checkpoint: "first", hasMore: false }
           : await feedAfter(api, place, checkpoint),
     }),
-    // A pipeline's notes, as the Brain's items, and their attachments,
+    // A pipeline's files, read through the app's feed of them, by its long
+    // IDs: how long a record's ID may be (test/declared-sync-ids.test.ts).
+    "pipeline.files": sync({
+      description: "A pipeline's files",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/files"],
+      record: FileRecord,
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        const { items, ...rest } = await feedPage(
+          api,
+          "/pipelines/{pipeline}/files",
+          place,
+          mode,
+          checkpoint
+        );
+        return {
+          ...rest,
+          records: items.map(({ id, title, version }) => ({
+            id,
+            title,
+            version,
+          })),
+        };
+      },
+    }),
+    // A pipeline's notes, as the Brain's items, listed through the app's
+    // feed of them, and their attachments,
     // `<note>/<attachment>`: content read by item in the pipeline, as a
     // file the app redirects to its storage for, or as an attachment by
     // its note's and its own ID. Some reach past what they were asked for,
@@ -546,6 +638,7 @@ export default defineConnector({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",
       place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/notes"],
       choices: {
         routes: ["GET /pipelines"],
         list: async (_, api) => {
@@ -567,12 +660,16 @@ export default defineConnector({
         },
       },
       record: brainItem,
-      read: async () =>
-        await Promise.resolve({
-          records: [],
-          checkpoint: "read",
-          hasMore: false,
-        }),
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        const { items, ...rest } = await feedPage(
+          api,
+          "/pipelines/{pipeline}/notes",
+          place,
+          mode,
+          checkpoint
+        );
+        return { ...rest, records: items.map(noteItem) };
+      },
       content: {
         routes: [
           "GET /pipelines/{pipeline}/notes/{item}",

@@ -4,7 +4,7 @@ import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 
 import type { AnySchema } from "../common/value-schema.ts";
 import { v } from "../common/values.ts";
-import { maxEventDataBytes, maxEventIdLength, utf8Bytes } from "./protocol.ts";
+import { maxEventDataBytes, utf8Bytes } from "./protocol.ts";
 
 // The Brain's record type (GRA-2452): what one item a sync of Brain items
 // keeps is, whichever system it comes from. Today's `SyncItem` of the
@@ -47,7 +47,7 @@ export const brainItemReader = v.union(
 );
 
 /** An item's ID, as a sync's page names a record by it. */
-const itemId = v.string().min(1).max(maxEventIdLength);
+const itemId = v.string().min(1).max(syncItemLimits.idLength);
 
 /**
  * One item of the Brain's, as a sync of Brain items reads it
