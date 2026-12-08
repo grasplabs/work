@@ -1269,8 +1269,8 @@ describe("a person's own mailbox, declared as the native sync is", () => {
     });
   });
 
-  // Needs connect's index to take a record's parts with it
-  // (fix/sync-index-removes-parts): the history names the message alone.
+  // The history names the message alone: connect's index takes its parts
+  // with it, so they are told again when it comes back.
   it("tells core of a message's attachments again when it comes back out of the bin, through connect's index", async () => {
     const { connectionId } = await connected();
     mail.listed = ["m1", "m2"];
