@@ -16,17 +16,18 @@
  *
  * No package is held to a size, a file count or a depth of its own; a
  * build's packages together are held to what it may download, unpack and
- * hold in files (settings.ts), counted as they stream, past which they
- * are too large, for good. A registry that stalls or drips
- * (`progressBytes` every `progressMs`), or a download short of or past its
- * stated length, may pass: unavailable.
+ * hold in files and folders (settings.ts), counted as they stream. A
+ * registry that stalls or drips (`progressBytes` every `progressMs`), or
+ * a download short of or past its stated length, may pass: unavailable.
  *
  * What is final: only what the builder finds in bytes that match the
- * lock's integrity (an archive it can't unpack, one past its limits).
- * Whatever the registry answers about fetching a version (a status, bytes
- * that don't match) may be a mirror behind or a fault on the way in, so
- * it is refused for now (`refusedForNow`), told to the agent and never
- * kept.
+ * lock's integrity: an archive it can't unpack, verified tarballs past
+ * `downloadBytes` together, or what they unpack to past `unpackedBytes`
+ * or `entries` (each archive is unpacked only once it matched). Whatever
+ * comes before a match (a status, bytes that don't match, a download
+ * running past what is left of `downloadBytes`) may be a mirror behind or
+ * a fault on the way in, so it is refused for now (`refusedForNow`), told
+ * to the agent and never kept.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -166,8 +167,10 @@ const eachAtMost = async <T>(
 
 /**
  * `response`'s body written to `file` as it comes, its SHA-512 (base64)
- * taken on the way, each part told to `moved`; undefined where it ended
- * short of, or past, the length it stated (the way it came, now). The
+ * taken on the way, each part told to `moved`, which says whether to write
+ * it (past the build's bytes, the rest is hashed alone, never written);
+ * undefined where it ended short of, or past, the length it stated (the
+ * way it came, now). The
  * gateway's package store states it in `x-length`, as a body it streams
  * reaches the container chunked, without its `content-length`; a
  * registry or mirror reached directly states it in `content-length`.
@@ -175,7 +178,7 @@ const eachAtMost = async <T>(
 const downloaded = async (
   response: Response,
   file: string,
-  moved: (bytes: number) => void
+  moved: (bytes: number) => boolean
 ): Promise<string | undefined> => {
   const hash = createHash("sha512");
   const handle = await open(file, "w");
@@ -183,9 +186,10 @@ const downloaded = async (
   try {
     for await (const part of response.body ?? []) {
       received += part.byteLength;
-      moved(part.byteLength);
       hash.update(part);
-      await handle.write(part);
+      if (moved(part.byteLength)) {
+        await handle.write(part);
+      }
     }
   } finally {
     await handle.close();
@@ -213,11 +217,16 @@ export const storeAt = (
       ? !isDeclaration(inner)
       : isDeclaration(inner) || inner === "package.json";
   const tree = path.join(dir, "tree");
-  /** What the build's versions came to so far, together, against `limits`. */
-  const held = { downloaded: 0, unpacked: 0, entries: 0 };
-  /** Counts `amount` more of `what`: past its limit, the packages are too large, for good. */
+  /**
+   * What the build's verified versions came to so far, together, against
+   * `limits`; and the bytes of downloads under way, not yet verified,
+   * which with the verified ones may never pass `downloadBytes` either
+   * (`downloading`), so the disk holds no more than it at once.
+   */
+  const held = { downloaded: 0, unpacked: 0, entries: 0, downloading: 0 };
+  /** Counts `amount` more of `what` of verified bytes: past its limit, the packages are too large, for good. */
   const count = (
-    what: keyof typeof held,
+    what: "downloaded" | "unpacked" | "entries",
     amount: number,
     limit: number
   ): void => {
@@ -284,6 +293,26 @@ export const storeAt = (
       }
     };
     const fed = feeding();
+    /**
+     * Each folder made in `into`: an entry as each of the archive's is
+     * (`entries`), whether written or read past.
+     */
+    const folders = new Set<string>();
+    const folderOf = async (file: string): Promise<void> => {
+      const made: string[] = [];
+      for (
+        let folder = path.dirname(file);
+        folder !== into && !folders.has(folder);
+        folder = path.dirname(folder)
+      ) {
+        made.push(folder);
+      }
+      for (const folder of made) {
+        folders.add(folder);
+        count("entries", 1, limits.entries);
+      }
+      await mkdir(path.dirname(file), { recursive: true });
+    };
     try {
       for await (const { header, body } of decoder.readable) {
         count("entries", 1, limits.entries);
@@ -301,7 +330,7 @@ export const storeAt = (
           continue;
         }
         const file = path.join(into, inner);
-        await mkdir(path.dirname(file), { recursive: true });
+        await folderOf(file);
         const handle = await open(file, "wx");
         try {
           for await (const part of body) {
@@ -359,8 +388,18 @@ export const storeAt = (
     /** May pass: the registry stalled or failed, or a body came short or long (a log's code, naming no package). */
     const unavailable = (why = "registry"): StoreError =>
       new StoreError(stop.signal.aborted ? "stalled" : why, "unavailable");
-    /** The version downloaded once to `tarball`: its SHA-512 (base64). */
-    const downloadedOnce = async (): Promise<string> => {
+    /**
+     * The version downloaded once to `tarball`: its SHA-512 (base64), its
+     * bytes, and whether they were more than the build had left (`over`),
+     * which are then hashed alone. Counted under way with every other
+     * download not yet verified (`held.downloading`), and let go of as it
+     * ends.
+     */
+    const downloadedOnce = async (): Promise<{
+      sha: string;
+      bytes: number;
+      over: boolean;
+    }> => {
       let response: Response;
       try {
         response = await fetch(
@@ -388,10 +427,20 @@ export const storeAt = (
           : unavailable();
       }
       let sha: string | undefined;
+      let bytes = 0;
+      let written = 0;
+      let over = false;
       try {
-        sha = await downloaded(response, tarball, (bytes) => {
-          moved += bytes;
-          count("downloaded", bytes, limits.downloadBytes);
+        sha = await downloaded(response, tarball, (part) => {
+          moved += part;
+          bytes += part;
+          over ||=
+            held.downloaded + held.downloading + part > limits.downloadBytes;
+          if (!over) {
+            written += part;
+            held.downloading += part;
+          }
+          return !over;
         });
       } catch (error) {
         // Past the build's bytes, or the disk's own (full: build.ts), else
@@ -402,6 +451,8 @@ export const storeAt = (
         throw isSystemError(error) && !stop.signal.aborted
           ? error
           : unavailable();
+      } finally {
+        held.downloading -= written;
       }
       // Short of or past what it said: may pass, never a mismatch kept
       // for good.
@@ -409,17 +460,27 @@ export const storeAt = (
         downloads.wrongLength += 1;
         throw unavailable("wrong length");
       }
-      return sha;
+      return { sha, bytes, over };
     };
     try {
       // Bytes that don't match, though as many as were stated, may be the
       // way in's fault, which a second download doesn't repeat: the
-      // version is refused only when it doesn't match twice.
-      if ((await downloadedOnce()) !== sha512) {
+      // version is refused only when it doesn't match twice. Only the
+      // download that matched counts toward the build's bytes.
+      let got = await downloadedOnce();
+      if (got.sha !== sha512) {
         downloads.refetched += 1;
-        if ((await downloadedOnce()) !== sha512) {
+        got = await downloadedOnce();
+        if (got.sha !== sha512) {
           throw notApproved();
         }
+      }
+      // Verified: past the build's bytes with the others verified, too
+      // large for good (`count`); past them only with downloads still
+      // under way, which may not match, for now.
+      count("downloaded", got.bytes, limits.downloadBytes);
+      if (got.over) {
+        throw new StoreError(tooLargeToBuild, "refusedForNow");
       }
       await unpack(tarball, into, who);
       await rm(tarball);
@@ -429,7 +490,8 @@ export const storeAt = (
   };
   /**
    * Each of `lock`'s versions fetched; one of `optional` (a types-only
-   * version) that is refused is left out rather than failing them all.
+   * version) refused, for good or for now, is left out rather than
+   * failing them all, unless the build's packages are too large.
    */
   const fetchedAll = async (
     lock: GraspLock,
@@ -446,7 +508,8 @@ export const storeAt = (
           if (
             !optional.has(key) ||
             !(error instanceof StoreError) ||
-            error.kind !== "refused"
+            error.kind === "unavailable" ||
+            error.message === tooLargeToBuild
           ) {
             throw error;
           }

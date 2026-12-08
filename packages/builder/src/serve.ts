@@ -16,10 +16,11 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { parseAst } from "rolldown/parseAst";
 import { z } from "zod";
 
 import { createBuilderHttpServer } from "./main.ts";
-import { builderServer } from "./server.ts";
+import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
 import { readyWorkDir } from "./work-dir.ts";
 
@@ -28,34 +29,68 @@ export const versionHeader = "x-builder-version";
 
 const required = createRequire(import.meta.url);
 
-/** A module's own imports of the shared package, and of files beside it. */
-const importsPattern =
-  /from "(?<imported>@grasp-os\/shared\/[\w-]+|\.\.?\/[\w./-]+)"/gu;
+/** The modules a module's syntax names: what it imports or exports from, static or dynamic, as Rolldown parses it (comments and strings aside). */
+const importedBy = (file: string): string[] => {
+  const named: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node !== "object" || node === null) {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item);
+      }
+      return;
+    }
+    const source: unknown = Reflect.get(node, "source");
+    if (
+      typeof source === "object" &&
+      source !== null &&
+      typeof Reflect.get(source, "value") === "string" &&
+      [
+        "ImportDeclaration",
+        "ExportAllDeclaration",
+        "ExportNamedDeclaration",
+        "ImportExpression",
+      ].includes(String(Reflect.get(node, "type")))
+    ) {
+      named.push(String(Reflect.get(source, "value")));
+    }
+    for (const value of Object.values(node)) {
+      walk(value);
+    }
+  };
+  walk(parseAst(readFileSync(file, "utf-8"), { lang: "ts" }, file));
+  return named;
+};
 
 /**
- * Every file of this program (its own folder: files only), and each
- * module of the shared package it reaches, their own imports followed:
- * what it makes depends on these alone, beside the versions of what it
- * builds with. Each by a name that doesn't say where it is installed:
- * on-prem runs this folder as it is in the release's source, never
- * bundled, and the shared package is found as Node resolves it.
+ * Every file of the program in `own` (its folder: files only), and each
+ * module of the shared package or beside them it reaches, their own
+ * imports followed: what it makes depends on these alone, beside the
+ * versions of what it builds with and runs on. Each by a name that
+ * doesn't say where it is installed (`builder/…`, `shared/…`), its
+ * folders split by `/` on every system: on-prem runs this folder as it
+ * is in the release's source, never bundled, and the shared package is
+ * found as Node resolves it.
  */
-export const ownSources = (): (readonly [name: string, file: string])[] => {
-  const own = import.meta.dirname;
+export const sourcesOf = (
+  own: string
+): (readonly [name: string, file: string])[] => {
   const shared = path.dirname(required.resolve("@grasp-os/shared/packages"));
   const files = readdirSync(own, { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(own, entry.name));
   const seen = new Set(files);
   for (const file of files) {
-    for (const { groups } of readFileSync(file, "utf-8").matchAll(
-      importsPattern
-    )) {
-      const spec = groups?.imported ?? "";
-      const reached = spec.startsWith("@")
-        ? required.resolve(spec)
-        : path.resolve(path.dirname(file), spec);
-      if (!seen.has(reached)) {
+    for (const spec of importedBy(file)) {
+      let reached: string | undefined;
+      if (spec.startsWith("@grasp-os/shared/")) {
+        reached = required.resolve(spec);
+      } else if (spec.startsWith(".")) {
+        reached = path.resolve(path.dirname(file), spec);
+      }
+      if (reached !== undefined && !seen.has(reached)) {
         seen.add(reached);
         files.push(reached);
       }
@@ -66,21 +101,32 @@ export const ownSources = (): (readonly [name: string, file: string])[] => {
       const [where, root] = file.startsWith(`${own}${path.sep}`)
         ? ["builder", own]
         : ["shared", shared];
-      return [`${where}/${path.relative(root, file)}`, file] as const;
+      return [
+        `${where}/${path.relative(root, file).split(path.sep).join("/")}`,
+        file,
+      ] as const;
     })
     .toSorted(([a], [b]) => (a < b ? -1 : 1));
 };
 
-/** The hash of `sources` (each by its name and bytes) and of `packages`' installed versions. */
+/** This program's own sources (`sourcesOf` its folder). */
+export const ownSources = () => sourcesOf(import.meta.dirname);
+
+/**
+ * The hash of `sources` (each by its name and text, its line ends as
+ * `\n` whatever the checkout made them), of `packages`' installed
+ * versions and of Node's.
+ */
 const versionOf = (
   sources: readonly (readonly [name: string, file: string])[],
   packages: readonly string[]
 ): string => {
   const hash = createHash("sha256");
   for (const [name, file] of sources) {
-    const bytes = readFileSync(file);
-    hash.update(`${name}\0${bytes.byteLength}\0`).update(bytes);
+    const text = readFileSync(file, "utf-8").replaceAll("\r\n", "\n");
+    hash.update(`${name}\0${text.length}\0`).update(text);
   }
+  hash.update(`node@${process.version}\0`);
   for (const name of packages) {
     const { version } = z
       .object({ version: z.string() })
@@ -126,6 +172,8 @@ export interface ServedBuilder {
   server: Server;
   /** Stops the build under way and every one waiting (server.ts `stop`). */
   stop: () => Promise<void>;
+  /** Kills the build's process under way at once (server.ts `kill`). */
+  kill: () => void;
 }
 
 /**
@@ -150,14 +198,27 @@ export const serveBuilder = ({
       builderLimits.requestBytes
     ),
     stop: builder.stop,
+    kill: builder.kill,
   };
 };
 
 if (import.meta.main) {
   const workDir =
     process.env.WORK_DIR ?? mkdtempSync(path.join(tmpdir(), "grasp-builder-"));
-  serveBuilder({
+  const served = serveBuilder({
     workDir,
     packagesUrl: process.env.PACKAGES_URL ?? npmRegistry,
-  }).server.listen(Number(process.env.PORT ?? "8080"), "127.0.0.1");
+  });
+  killOnExit(served.kill);
+  // The port it took said once it listens, `PORT=0` any that is free.
+  served.server.listen(Number(process.env.PORT ?? "8080"), "127.0.0.1", () => {
+    const address = served.server.address();
+    process.stdout.write(
+      `${JSON.stringify({
+        event: "builder.listening",
+        port:
+          typeof address === "object" && address !== null ? address.port : 0,
+      })}\n`
+    );
+  });
 }

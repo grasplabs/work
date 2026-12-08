@@ -8,6 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { tookTooLong } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
+import { preparePackageTypes } from "../src/packages/build.ts";
 import {
   answer,
   approvedFor,
@@ -33,7 +34,11 @@ import {
 } from "./app-preview-harness.ts";
 import { mockIdpWith } from "./idp.ts";
 import { reportToOsv, rescanDue, rescannedUntil } from "./npm.ts";
-import { setBuilder, withBuilderHeld } from "./package-builder.ts";
+import {
+  builderAsked,
+  setBuilder,
+  withBuilderHeld,
+} from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
 import { loadFrame, modulePartsOf } from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
@@ -52,6 +57,39 @@ import { signedInApi } from "./sign-in.ts";
 // it, and a build a limit stopped or a restart lost.
 
 mockIdpWith(idp);
+
+/**
+ * `packages` approved for `app` (`approvedFor`), the approval's own work
+ * on its preview in the background (packages/requests.ts) reaching
+ * nothing (`previewsNoBuildReaches`): the test runs it itself, awaited,
+ * so none of it lands while the test counts what the builder is asked.
+ */
+const approvedQuietly = async (
+  ...args: Parameters<typeof approvedFor>
+): Promise<DependencyRequest> => {
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+  try {
+    return await approvedFor(...args);
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
+};
+
+/** What a check of the draft's pages said: its findings' messages, or its error, together. */
+const saidOf = (
+  checked: Awaited<ReturnType<ReturnType<typeof previewOf>["checked"]>>
+) =>
+  "builds" in checked
+    ? [
+        ...checked.builds.pages.diagnostics.flatMap(({ message, severity }) =>
+          severity === "error" ? [message] : []
+        ),
+        ...(checked.builds.pages.error === undefined
+          ? []
+          : [checked.builds.pages.error]),
+      ].join(" ") || undefined
+    : undefined;
 
 /**
  * Holds the preview's next pass until `release`: once it read the draft,
@@ -282,7 +320,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const checked = await previewOf(app).checked(revision);
       const opened = await apps.preview.open(app);
       return {
-        said: "builds" in checked ? checked.builds.pages.error : undefined,
+        said: saidOf(checked),
         shown: opened.artifact === good.artifact ? "good" : "changed",
       };
     };
@@ -299,15 +337,148 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
 
     expect({
       slow: { ...slow, said: slow.said?.includes(tookTooLong) },
-      busy,
+      busy: {
+        ...busy,
+        said: busy.said?.includes(
+          dependencyErrors.create("dependency.unchecked").message
+        ),
+      },
       built,
     }).toStrictEqual({
       slow: { said: true, shown: "good" },
-      busy: {
-        said: dependencyErrors.create("dependency.unchecked").message,
-        shown: "good",
-      },
+      busy: { said: true, shown: "good" },
       built: { said: undefined, shown: "changed" },
+    });
+  });
+
+  it("asks the package builder once for a change it refuses for now, a version gone from the registry or too many requests: opening and checking it ask nothing more, the preview keeps its last build, and the agent is told the packages' sentence every time", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    const request = await approvedQuietly(builder, app, [chart, more]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const good = await apps.preview.open(app);
+    /**
+     * A change drawing `more`'s bars while the builder answers its build
+     * with `build`: how often the builder was asked as it was checked,
+     * and after five opens and a check more, what they showed, and what
+     * the checks said.
+     */
+    const refusedFor = async (
+      marker: string,
+      build: BuilderControls["build"]
+    ) => {
+      await setBuilder({ build });
+      const before = await builderAsked({ entry: more });
+      const revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
+      });
+      const first = await previewOf(app).checked(revision);
+      const checkedNow = await builderAsked({ entry: more });
+      const opened: string[] = [];
+      for (let at = 0; at < 5; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one open after another, as a person reloads
+        const open = await apps.preview.open(app);
+        opened.push(
+          open.artifact === good.artifact && open.fallback === true
+            ? "good, fixing"
+            : "other"
+        );
+      }
+      const again = await previewOf(app).checked(revision);
+      const after = await builderAsked({ entry: more });
+      return {
+        checkedAsks: checkedNow.entryBuilds - before.entryBuilds,
+        asks: after.entryBuilds - before.entryBuilds,
+        opened,
+        said: saidOf(first),
+        again: saidOf(again),
+      };
+    };
+
+    const gone = await refusedFor("gone", {
+      status: 422,
+      body: { refusal: `${more}@1.0.0 is no longer available.`, final: false },
+    });
+    const limited = await refusedFor("limited", {
+      status: 429,
+      body: "Too many requests.",
+    });
+
+    // Its pages alone import a package: one target, one build.
+    expect({
+      gone: {
+        ...gone,
+        said: gone.said?.includes(`${more}@1.0.0 is no longer available.`),
+      },
+      limited: {
+        ...limited,
+        said: limited.said?.includes(
+          dependencyErrors.create("dependency.unchecked").message
+        ),
+      },
+    }).toStrictEqual({
+      gone: {
+        checkedAsks: 1,
+        asks: 1,
+        opened: Array.from({ length: 5 }, () => "good, fixing"),
+        said: true,
+        again: gone.said,
+      },
+      limited: {
+        checkedAsks: 1,
+        asks: 1,
+        opened: Array.from({ length: 5 }, () => "good, fixing"),
+        said: true,
+        again: limited.said,
+      },
+    });
+  });
+
+  it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more until the draft changes", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await setBuilder({
+      typesAnswer: { status: 503, body: { unavailable: true } },
+    });
+    const chart = await chartPackage();
+    const request = await approvedQuietly(builder, app, [chart]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const first = await previewOf(app).checked(revision);
+    // Whatever asked for the types meanwhile, done: the approval's and the
+    // check's own, shared, or one of this test's.
+    await preparePackageTypes(env, app, request.graphHash).catch(() => null);
+    const before = await builderAsked({ entry: chart });
+    for (let at = 0; at < 3; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as a person reloads and the agent checks
+      await apps.preview.open(app);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await previewOf(app).checked(revision);
+    }
+    const after = await builderAsked({ entry: chart });
+    const changed = await writeDraft(builder, app, {
+      "src/routes/index.tsx": `${deskCharting(chart)}// changed\n`,
+    });
+    await previewOf(app).checked(changed);
+    await preparePackageTypes(env, app, request.graphHash).catch(() => null);
+    const afterChange = await builderAsked({ entry: chart });
+
+    expect({
+      first: first.outcome,
+      types: after.entryTypes - before.entryTypes,
+      typesAfterChange: afterChange.entryTypes - after.entryTypes > 0,
+    }).toStrictEqual({
+      first: "passed",
+      types: 0,
+      typesAfterChange: true,
     });
   });
 

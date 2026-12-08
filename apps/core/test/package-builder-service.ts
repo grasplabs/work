@@ -176,6 +176,10 @@ interface BuilderState {
   asked: number;
   builds: number;
   types: number;
+  /** How many builds asked for each entry, by its name. */
+  entries: Map<string, number>;
+  /** How many types requests named each package the App depends on, by its name. */
+  typed: Map<string, number>;
   /** The builds held, each let go by its function. */
   held: (() => void)[];
   /** What waits for the counts to reach what it waits for (`waited`). */
@@ -215,6 +219,8 @@ const fresh = (): BuilderState => ({
   asked: 0,
   builds: 0,
   types: 0,
+  entries: new Map(),
+  typed: new Map(),
   held: [],
   waiting: [],
 });
@@ -271,6 +277,12 @@ export const packageBuilderService = async (
   }
   if (pathname === "/types") {
     state.types += 1;
+    const { lock } = z
+      .object({ lock: z.object({ direct: z.record(z.string(), z.string()) }) })
+      .parse(await request.clone().json());
+    for (const name of Object.keys(lock.direct)) {
+      state.typed.set(name, (state.typed.get(name) ?? 0) + 1);
+    }
     if (state.typesAnswer !== null) {
       await request.body?.cancel();
       return answerOf(state.typesAnswer, state.madeBy ?? state.version);
@@ -278,6 +290,12 @@ export const packageBuilderService = async (
   }
   if (pathname === "/build") {
     state.builds += 1;
+    const { imports } = z
+      .object({ imports: z.record(z.string(), z.unknown()) })
+      .parse(await request.clone().json());
+    for (const entry of Object.keys(imports)) {
+      state.entries.set(entry, (state.entries.get(entry) ?? 0) + 1);
+    }
     const { promise, resolve } = Promise.withResolvers<true>();
     state.held.push(() => {
       resolve(true);
@@ -298,8 +316,10 @@ export const packageBuilderService = async (
 /**
  * `PACKAGE_BUILDER_CONTROL`: POST sets a runtime's controls
  * (`controlsSchema`, `null` undoing one), DELETE undoes them all, GET
- * reads `{ builds, types }`, once as many builds are held and the
- * version was asked for as often as `?held=` and `?asked=` say.
+ * reads `{ builds, types, entryBuilds, entryTypes }` (the builds that
+ * asked for entry `?entry=`, and the types requests whose App depends on
+ * the package of that name), once as many builds are held and the version was
+ * asked for as often as `?held=` and `?asked=` say.
  */
 export const packageBuilderControl = async (
   request: Request,
@@ -330,5 +350,10 @@ export const packageBuilderControl = async (
     held: Number(searchParams.get("held") ?? 0),
     asked: Number(searchParams.get("asked") ?? 0),
   });
-  return Response.json({ builds: state.builds, types: state.types });
+  return Response.json({
+    builds: state.builds,
+    types: state.types,
+    entryBuilds: state.entries.get(searchParams.get("entry") ?? "") ?? 0,
+    entryTypes: state.typed.get(searchParams.get("entry") ?? "") ?? 0,
+  });
 };

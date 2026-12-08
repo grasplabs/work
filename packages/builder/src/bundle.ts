@@ -32,6 +32,7 @@ import type { Plugin } from "rolldown";
 import { esmExternalRequirePlugin } from "rolldown/plugins";
 import { parseSync } from "rolldown/utils";
 
+import { asciiJson } from "./ascii-json.ts";
 import { graspPlugin } from "./plugin.ts";
 import { conditionsOf } from "./settings.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
@@ -281,9 +282,7 @@ const bundleOnce = async (
       if (chunk.type === "chunk") {
         // As the answer carries it, in JSON; the whole answer is measured
         // once, as it is printed (process.ts).
-        if (
-          Buffer.byteLength(JSON.stringify(chunk.code)) > limits.moduleBytes
-        ) {
+        if (asciiJson(chunk.code).length > limits.moduleBytes) {
           return { ok: false, output: true };
         }
         files.set(chunk.fileName, chunk.code);

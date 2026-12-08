@@ -277,13 +277,23 @@ export const checkTypesBytes = 8 * 1024 * 1024;
  * The most the package builder answers one request with, and core reads
  * of it: a build's modules and refusals as JSON (250 versions came to
  * about 3.5 MB), or a lock's types object (`checkTypesBytes` of files
- * and their list). Core holds a build's answer about five times at its
- * peak, in a Worker of 128 MiB: its text, the text parsed, and as it
- * keeps it the MAC's JSON and bytes and the copy it stores
- * (apps/core's src/packages/builder.ts, src/build-cache.ts). 12 MiB is
- * 60 MiB at that peak; 32 would be 160, past the Worker.
+ * and their list). Past it, each entry asked for is refused as too large,
+ * naming its package (`tooLargeSentence`), for good.
+ *
+ * What core holds of a build's answer of N bytes, in a Worker of 128 MiB
+ * (apps/core's src/packages/builder.ts, src/build-cache.ts): its pieces
+ * and the bytes they make, 2N for a moment; the bytes kept as they came,
+ * then decoded, one byte a character, as the builder escapes every
+ * character past ASCII (packages/builder's src/ascii-json.ts), the bytes
+ * let go of: N; read in turn, one answer at a time in an isolate, its
+ * modules' code dropped as it is parsed, so the text and one module at
+ * most beside it: N and at most twice `moduleBytes` (16 MiB, a module
+ * with one character past Latin-1 parsed two bytes a character). At 24
+ * MiB that is 48 MiB as it arrives and 56 MiB as it is read, past which
+ * the text alone is held for the build, 24 MiB, beside the other
+ * target's; the measured answers (3.5 MB) come to a tenth of that.
  */
-export const packageAnswerBytes = 12 * 1024 * 1024;
+export const packageAnswerBytes = 24 * 1024 * 1024;
 
 /** What to do instead of a package, or a set of them, too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";

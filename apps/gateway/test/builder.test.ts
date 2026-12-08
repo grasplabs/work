@@ -670,6 +670,51 @@ describe("the gateway's package builder", () => {
   });
 
   describe("its container", () => {
+    it("stops the build in its container once its asker goes", async () => {
+      const reached = Promise.withResolvers<null>();
+      const stopped = Promise.withResolvers<true>();
+      const container = {
+        ...standIn(async () => await Promise.resolve(new Response("never"))),
+        getTcpPort: () => ({
+          fetch: async (url: string | Request) => {
+            if (
+              typeof url === "string" ||
+              new URL(url.url).pathname === "/health"
+            ) {
+              return new Response("ok");
+            }
+            reached.resolve(null);
+            const { signal } = url;
+            // The builder's answer, never: only its asker's going ends it.
+            const never = Promise.withResolvers<Response>();
+            signal.addEventListener("abort", () => {
+              stopped.resolve(true);
+              never.reject(new Error("The asker went."));
+            });
+            return await never.promise;
+          },
+        }),
+      };
+      const asker = new AbortController();
+      const stub = env.BUILDERS.get(env.BUILDERS.idFromName("gone"));
+      await runInDurableObject(stub, async (instance, state) => {
+        Object.defineProperty(state, "container", { value: container });
+        const answering = instance.fetch(
+          new Request("http://builder/build", {
+            method: "POST",
+            headers: { "x-grasp-organization": "acme" },
+            body: "{}",
+            signal: asker.signal,
+          })
+        );
+        await reached.promise;
+        asker.abort();
+        await answering;
+      });
+
+      await expect(stopped.promise).resolves.toBeTruthy();
+    });
+
     it("starts a container for one build, passes its answer on and destroys it once, its log logged with the organization", async () => {
       const info = vi.spyOn(console, "info");
       const container = standIn(

@@ -9,6 +9,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -18,7 +19,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { IncomingMessage, request } from "node:http";
+import { createServer, IncomingMessage, request } from "node:http";
+import type { ServerResponse } from "node:http";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,6 +29,8 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { isolateSettings } from "../apps/core/src/on-prem/sandbox-settings.ts";
+import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
+import { packageBuilderContract } from "../packages/shared/src/packages.ts";
 import { platformLimits } from "../packages/shared/src/platform-limits.ts";
 import { isolateBase } from "../packages/shared/src/runtime.ts";
 import {
@@ -967,6 +971,8 @@ process.stdout.write("stopped\\n");
           path.join(import.meta.dirname, "workerd-sandbox.ts"),
           "--processes",
           "1",
+          "--builder-dir",
+          tempDir(),
         ],
         { stdio: ["ignore", "ignore", "pipe"] }
       )
@@ -989,10 +995,109 @@ process.stdout.write("stopped\\n");
         break;
       }
     }
+    expect(pid).toBeGreaterThan(0);
     expect(isRunning(pid)).toBeTruthy();
     supervisor.kill("SIGTERM");
     await once(supervisor, "exit");
     expect(isRunning(pid)).toBeFalsy();
+  });
+
+  it("ends its package builder's build under way on a signal it leaves to end it (SIGHUP) when run on its own, leaving nothing fetching", async () => {
+    // A registry that sends a version for ever, never so slowly that the
+    // build cuts it: only the build's end ends it.
+    const fetching = Promise.withResolvers<ServerResponse>();
+    const registry = createServer((_asked, response) => {
+      fetching.resolve(response);
+      response.writeHead(200, { "content-length": String(1024 ** 4) });
+      const drip = setInterval(() => {
+        response.write(new Uint8Array(64 * 1024));
+      }, 100);
+      response.on("close", () => {
+        clearInterval(drip);
+      });
+    });
+    registry.listen(0, "127.0.0.1");
+    await once(registry, "listening");
+    const address = registry.address();
+    const supervisor = tracked(
+      spawn(
+        process.execPath,
+        [
+          path.join(import.meta.dirname, "workerd-sandbox.ts"),
+          "--processes",
+          "1",
+          "--packages-url",
+          `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`,
+          "--builder-dir",
+          tempDir(),
+        ],
+        { stdio: ["ignore", "ignore", "pipe"] }
+      )
+    );
+    try {
+      const listening = z.object({
+        event: z.literal("sandbox.listening"),
+        builderSocket: z.string(),
+      });
+      let builderSocket = "";
+      for await (const line of createInterface({ input: supervisor.stderr })) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const heard = listening.safeParse(parsed);
+        if (heard.success) {
+          ({ builderSocket } = heard.data);
+          break;
+        }
+      }
+      const integrity = `sha512-${createHash("sha512").update("never").digest("base64")}`;
+      // Answered never: its supervisor ends first.
+      const asking = request({
+        socketPath: builderSocket,
+        path: "/build",
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      asking.on("error", () => {
+        // Its supervisor ended.
+      });
+      asking.end(
+        JSON.stringify({
+          contract: packageBuilderContract,
+          lock: {
+            lockfileVersion: 2,
+            registry: npmRegistryOrigin,
+            requested: { endless: "1.0.0" },
+            direct: { endless: "1.0.0" },
+            entries: ["endless"],
+            packages: {
+              "endless@1.0.0": {
+                name: "endless",
+                version: "1.0.0",
+                integrity,
+                license: "MIT",
+                publishedAt: "2026-01-01T00:00:00.000Z",
+                dependencies: {},
+              },
+            },
+          },
+          target: "browser",
+          imports: { endless: ["value"] },
+        })
+      );
+      const ended = once(await fetching.promise, "close");
+      supervisor.kill("SIGHUP");
+      await once(supervisor, "exit");
+      await ended;
+
+      expect(supervisor.signalCode).toBe("SIGHUP");
+    } finally {
+      registry.closeAllConnections();
+      registry.close();
+    }
   });
 });
 

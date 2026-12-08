@@ -228,6 +228,19 @@ export const currentApproval = async (
 export class GateStore {
   readonly #ctx: DurableObjectState;
   readonly #db;
+  /**
+   * The verdict of a gate that concluded but for the App's packages
+   * refused for now (`holdVerdict`), in memory alone: a restart builds the
+   * draft again, once.
+   */
+  #held:
+    | {
+        revision: number;
+        base: number | null;
+        approval: string | null;
+        builds: GateBuilds;
+      }
+    | undefined;
 
   constructor(ctx: DurableObjectState) {
     migrateOnWake(ctx, migrations);
@@ -335,9 +348,32 @@ export class GateStore {
       row.approval !== approval ||
       (base !== undefined && row.base !== base)
     ) {
-      return undefined;
+      const held = this.#held;
+      return held !== undefined &&
+        held.revision === revision &&
+        held.approval === approval &&
+        (base === undefined || held.base === base)
+        ? { revision, outcome: "refused", builds: held.builds }
+        : undefined;
     }
     return { revision, outcome: row.outcome, builds: row.builds };
+  }
+
+  /**
+   * Holds the refusal of the draft at `revision` over `base`, against the
+   * approvals `approval`, on the App's packages refused for now
+   * (`GateRun.forNow`), in memory alone, until the next verdict, a change
+   * of what decides it (`dropVerdicts`) or a restart: what every check of
+   * that revision answers meanwhile, the builder asked nothing again
+   * (app-preview.ts).
+   */
+  holdVerdict(
+    revision: number,
+    base: number | null,
+    approval: string | null,
+    builds: GateBuilds
+  ): void {
+    this.#held = { revision, base, approval, builds };
   }
 
   /**
@@ -352,6 +388,7 @@ export class GateStore {
     outcome: "passed" | "refused",
     builds: GateBuilds
   ): void {
+    this.#held = undefined;
     this.#ctx.storage.transactionSync(() => {
       if (draftErased(this.#ctx.storage)) {
         return;
@@ -389,11 +426,13 @@ export class GateStore {
    * revision (the App's approved packages), so the draft is built again.
    */
   dropVerdicts(): void {
+    this.#held = undefined;
     this.#db.delete(gateResults).run();
   }
 
   /** Erases everything the gate kept: the App went. */
   erase(): void {
+    this.#held = undefined;
     this.#ctx.storage.transactionSync(() => {
       this.#db.delete(buildRecords).run();
       this.#db.delete(gateResults).run();
@@ -664,6 +703,12 @@ export interface GateRun {
   frame?: GateFrame;
   /** Whether its verdict may be kept (`concluded`). */
   lasting: boolean;
+  /**
+   * Whether it concluded but for the App's packages refused for now
+   * (`forNow`): its verdict held in the App's object alone, until the
+   * next change (`GateStore.holdVerdict`).
+   */
+  forNow: boolean;
 }
 
 /**
@@ -689,11 +734,19 @@ export interface GateRun {
  * | server check | `version.inspection_failed`, stopped, `rule: "check"`, threw | no |
  * | lint | ok, none, failed (Ultracite's findings) | yes |
  * | lint | a file stopped at its bounds alone (`unlinted`), a batch thrown (deadline, crash) | no |
+ * | packages | refused for good (save-builds.ts), checked against their types or loosely without them | yes |
+ * | packages | refused for now (`forNow`: the builder or the registry now) | no, held by the App's object until the next change |
  */
-const concluded = (builds: GateBuilds, registered: boolean): boolean =>
+const settled = (builds: GateBuilds, registered: boolean): boolean =>
   registered &&
   [builds.pages, builds.server, builds.lint].every(
     ({ status, standIn }) => status !== "error" || standIn === true
+  );
+
+const concluded = (builds: GateBuilds, registered: boolean): boolean =>
+  settled(builds, registered) &&
+  [builds.pages, builds.server, builds.lint].every(
+    ({ forNow }) => forNow !== true
   );
 
 /**
@@ -719,8 +772,7 @@ export const gate = async (
   sealer: Sealer,
   staging: Staging
 ): Promise<GateRun> => {
-  // Read once as it starts, for every check of it: whether the App's
-  // package types are ready decides whether its verdict may be kept.
+  // Read once as it starts, for every check of it.
   const packageTypes = await packageTypesNow(env, app);
   const files = Object.fromEntries(
     await timedStage(
@@ -815,15 +867,17 @@ export const gate = async (
     frame === undefined || sealed === undefined || sealed === "unsealed"
       ? undefined
       : { ...frame, ...(sealed === null ? {} : { run: sealed.run }) };
+  // One checked without the App's package types, which weren't ready
+  // (or can't be made here, air-gapped), is kept all the same: checked
+  // loosely, a conclusion until the next change, so no check asks for
+  // them again (packages/build.ts); they are checked again with them
+  // once they are made after an approval (app-preview.ts
+  // `packagesApproved`).
   return {
     outcome: verdictOf(builds),
     builds,
     ...(kept === undefined ? {} : { frame: kept }),
-    // Nor one whose checks were handed none of the App's pinned package
-    // types, which it has: not kept as it started, or their blob unread.
-    lasting:
-      concluded(builds, registered) &&
-      (packageTypes === undefined ||
-        (packageTypes.entry !== undefined && !packageTypes.missed())),
+    lasting: concluded(builds, registered),
+    forNow: settled(builds, registered) && !concluded(builds, registered),
   };
 };

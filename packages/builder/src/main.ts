@@ -19,7 +19,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 
-import { builderServer } from "./server.ts";
+import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
 import { readyWorkDir } from "./work-dir.ts";
 
@@ -38,6 +38,10 @@ const answer = async (
   outgoing: ServerResponse,
   body: Buffer
 ): Promise<void> => {
+  // Its asker gone while its body came: nothing to build for.
+  if (!open(outgoing)) {
+    return;
+  }
   const asker = new AbortController();
   outgoing.on("close", () => {
     if (!outgoing.writableFinished) {
@@ -131,12 +135,18 @@ const required = (name: string): string => {
 };
 
 if (import.meta.main) {
-  createBuilderHttpServer(
-    builderServer({
-      workDir: readyWorkDir(required("WORK_DIR")),
-      packagesUrl: required("PACKAGES_URL"),
-      limits: builderLimits,
-    }),
-    builderLimits.requestBytes
-  ).listen(Number(process.env.PORT ?? "8080"), "0.0.0.0");
+  const builder = builderServer({
+    workDir: readyWorkDir(required("WORK_DIR")),
+    packagesUrl: required("PACKAGES_URL"),
+    limits: builderLimits,
+  });
+  killOnExit(builder.kill);
+  const server = createBuilderHttpServer(builder, builderLimits.requestBytes);
+  // As the sandbox's own server is held (scripts/workerd-sandbox.ts):
+  // a request's headers and body within these, and a connection idle
+  // between requests closed after a second.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 1000;
+  server.listen(Number(process.env.PORT ?? "8080"), "0.0.0.0");
 }

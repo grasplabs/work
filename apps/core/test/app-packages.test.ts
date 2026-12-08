@@ -1212,13 +1212,19 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       return {
         build,
         saved: pages.status,
-        said: pages.error?.includes("safety check for code packages is behind"),
+        forNow: pages.forNow,
+        said: pages.diagnostics.some(({ message }) =>
+          message.includes("safety check for code packages is behind")
+        ),
       };
     });
 
+    // The draft refused in the packages' words, for now: a scan may
+    // catch up.
     expect(built).toStrictEqual({
       build: "package.scan_overdue",
-      saved: "error",
+      saved: "failed",
+      forNow: true,
       said: true,
     });
   });

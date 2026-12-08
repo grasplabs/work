@@ -47,9 +47,9 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * What one build may download, its versions' tarballs together: each is
-   * deleted once unpacked, so with `unpackedBytes` within the container's
-   * 4,000 MB disk, with room for the build's own output.
+   * What one build may download, its verified tarballs together, and at
+   * any moment with the downloads under way (store.ts). Each tarball is
+   * checked before it is unpacked and deleted once it is.
    */
   downloadBytes: number;
   /**
@@ -58,7 +58,12 @@ export interface BuilderLimits {
    * archive that gunzips to far more than it is stops at it.
    */
   unpackedBytes: number;
-  /** The files and folders one build's archives may hold together: the heaviest lock tried held 160,000. */
+  /**
+   * The files and folders one build writes: the heaviest lock tried held
+   * 160,000 files, its declarations among them, which a build never
+   * writes. Each takes an inode, and up to a 4 KiB block more than its
+   * bytes.
+   */
   entries: number;
   /**
    * Builds that may wait behind the one running, as many as the sandbox's
@@ -69,12 +74,16 @@ export interface BuilderLimits {
    */
   waitingBuilds: number;
   /**
-   * One whole answer, modules and refusals together, as JSON: what core
-   * reads of one (`packageAnswerBytes`), which it takes whole, in a
-   * Worker of 128 MB (250 versions came to about 3.5 MB).
+   * One whole answer, modules and refusals together, as JSON
+   * (`asciiJson`): what core reads of one (`packageAnswerBytes`, which
+   * says what core holds of it). Past it, each entry asked for is refused
+   * as too large, naming its package, for good (process.ts).
    */
   outputBytes: number;
-  /** One module of an answer, as JSON. */
+  /**
+   * One module of an answer, as JSON (`asciiJson`): past it, its entry is
+   * refused as too large, naming its package (bundle.ts).
+   */
   moduleBytes: number;
   /**
    * One lock's types object, a backstop behind what core's check is
@@ -93,12 +102,15 @@ export const builderLimits: BuilderLimits = {
   progressBytes: 64 * 1024,
   progressMs: 10_000,
   fetchesAtOnce: 8,
-  downloadBytes: 1024 * 1024 * 1024,
-  unpackedBytes: 2 * 1024 * 1024 * 1024,
-  entries: 400_000,
+  // On the container's 4,000 MB (3,815 MiB) disk at most 512 MiB of
+  // tarballs, 1,536 MiB unpacked and 200,000 entries' blocks (781 MiB):
+  // 2,829 MiB, about 1 GiB left for the image and the build's output.
+  downloadBytes: 512 * 1024 * 1024,
+  unpackedBytes: 1536 * 1024 * 1024,
+  entries: 200_000,
   waitingBuilds: 32,
   outputBytes: packageAnswerBytes,
-  moduleBytes: 8 * 1024 * 1024,
+  moduleBytes: 16 * 1024 * 1024,
   typesBytes: packageAnswerBytes,
   requestBytes: 4 * 1024 * 1024,
 };

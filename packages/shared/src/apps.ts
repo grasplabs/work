@@ -398,6 +398,13 @@ export interface SavedBuild {
    * `error`. Check again once the server code registers.
    */
   standIn?: true;
+  /**
+   * `failed` on the App's packages for now (the builder busy or
+   * unavailable, the registry not answering, a build that ran out of
+   * time): told as a refusal of the draft, never kept past the App's
+   * object, and built again at the draft's next change.
+   */
+  forNow?: true;
 }
 
 /** Why an admin revokes a release or holds it: kept in the audit log. */

@@ -23,8 +23,9 @@ import { propose } from "./requests.ts";
 import { builtSubject } from "./subjects.ts";
 
 // Resolving what a source asks for into one exact graph (`graph.ts`), scanning
-// it for malware/advisories/lookalikes, verifying the bundle (`build.ts`), and
-// proposing it for its builder's approval (`requests.ts`).
+// it for malware/advisories/lookalikes, and proposing it for its builder's
+// approval (`requests.ts`): nothing is fetched or built before it is
+// approved.
 
 /**
  * Resolves what an App's source asks for (`input`) into

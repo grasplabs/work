@@ -116,6 +116,20 @@ import { watcherHandlers } from "./socket-watchers.ts";
 //   (`#tellBuilt`).
 //
 // A restart loses its reports, which a page's next call makes again.
+//
+// The package builder is asked once per change. What it answers of the
+// App's packages (built, refused for good, refused for now, or no answer
+// at all) is the outcome of their graph under that builder: refused, the
+// draft at that revision is refused in the packages' own words
+// (save-builds.ts), its frames keep their last working build, and the
+// agent is told the same sentence at every ask. Nothing builds that
+// revision again: not an open, a call, a check nor a restored page
+// (`#readThenBuild`), and no pause retries it (`slowRetryMs` is for the
+// compiler alone). The next write, a change of the App's approved
+// packages (`drop`) or a restart of this object builds it again, once.
+// A refusal for good is kept with the gate's verdict; one for now only
+// here, in memory. A check without the packages' types, which couldn't
+// be made, is kept as its verdict all the same (app-gate.ts).
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
@@ -313,6 +327,12 @@ export class AppPreview extends CoreObject {
    * it, rather than ask another pass of the same draft (`#buildOf`).
    */
   #reading: { revision: number; decided: Promise<null> } | undefined;
+  /**
+   * The App's approved packages the latest build began against
+   * (`currentApproval`): the draft's own failure stands for its revision
+   * under them alone (`#readThenBuild`).
+   */
+  #builtUnder: string | null | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
 
@@ -1442,14 +1462,20 @@ export class AppPreview extends CoreObject {
     // the draft.
     const kept = await this.#kept();
     if (
-      verdict !== undefined &&
-      kept !== undefined &&
-      // Built already: a change refused is "fixing" on an earlier build,
-      // whichever release built this one (below).
-      ((kept.revision === revision &&
+      // The draft's own failure at this revision under these approved
+      // packages, kept or not (its packages refused for now among them,
+      // save-builds.ts): never built again before the draft or what
+      // decides its build changes, so the builder is asked once per
+      // change (a write, `drop`, another approval).
+      (this.#results.failure(revision)?.own === true &&
+        this.#builtUnder === approval) ||
+      (verdict !== undefined &&
+        kept !== undefined &&
+        // Built already: a change refused is "fixing" on an earlier build,
+        // whichever release built this one (below).
+        kept.revision === revision &&
         (verdict.outcome === "passed" || !changesAnything(draft)) &&
-        (await this.#builtFor(kept, revision))) ||
-        this.#results.failure(revision)?.own === true)
+        (await this.#builtFor(kept, revision)))
     ) {
       return undefined;
     }
@@ -1457,6 +1483,7 @@ export class AppPreview extends CoreObject {
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.
     const generation = this.#results.begin();
+    this.#builtUnder = approval;
     // A refused draft, as a restart found it: "fixing" on its last good
     // build again, or, with none, on the App's version (`#keepVersion`), or
     // why it doesn't build; the draft built nothing again. A draft that
@@ -1533,12 +1560,14 @@ export class AppPreview extends CoreObject {
     const run = await this.#gateOf(shown);
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
-    if (
-      outcome !== "unchecked" &&
-      run.lasting &&
-      this.#results.holds(generation)
-    ) {
-      this.#gate.keepVerdict(revision, base, approval, outcome, builds);
+    if (outcome !== "unchecked" && this.#results.holds(generation)) {
+      if (run.lasting) {
+        this.#gate.keepVerdict(revision, base, approval, outcome, builds);
+      } else if (run.forNow) {
+        // The App's packages refused for now: the same answer at every
+        // check of this revision, the builder asked nothing again.
+        this.#gate.holdVerdict(revision, base, approval, builds);
+      }
     }
     if (
       frame !== undefined &&

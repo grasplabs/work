@@ -6,6 +6,9 @@
 import { writeFileSync } from "node:fs";
 import { text as textFrom } from "node:stream/consumers";
 
+import { entryPackage, tooLargeSentence } from "@grasp-os/shared/packages";
+
+import { asciiJson } from "./ascii-json.ts";
 import { buildTaskSchema, builtFor } from "./build.ts";
 import { tooLargeToBuild } from "./settings.ts";
 
@@ -19,13 +22,37 @@ try {
 
 const task = buildTaskSchema.parse(JSON.parse(await textFrom(process.stdin)));
 const answer = await builtFor(task);
-let line = JSON.stringify(answer);
+
+let line = asciiJson(answer);
 // The whole answer, modules and refusals together, at most what core
-// takes of one: past it, the packages are too large, the same every time.
-if (Buffer.byteLength(line) > task.limits.outputBytes) {
-  line = JSON.stringify({
-    status: 422,
-    body: { refusal: tooLargeToBuild },
+// takes of one: past it, each entry asked for is refused as too large,
+// naming its package, the same every time; types past theirs, too large.
+if (line.length > task.limits.outputBytes) {
+  const { request } = task;
+  const asked =
+    request.kind === "build"
+      ? Object.keys(request.imports).filter((entry) =>
+          request.lock.entries.includes(entry)
+        )
+      : [];
+  line = asciiJson({
+    ...(asked.length === 0
+      ? { status: 422, body: { refusal: tooLargeToBuild } }
+      : {
+          status: 200,
+          body: {
+            ok: true,
+            modules: {},
+            chunks: {},
+            refused: Object.fromEntries(
+              asked.map((entry) => [
+                entry,
+                [tooLargeSentence(entryPackage(entry), asked.length === 1)],
+              ])
+            ),
+            commonJs: [],
+          },
+        }),
     outcome: "too large",
     why: "answer",
     downloads: answer.downloads,

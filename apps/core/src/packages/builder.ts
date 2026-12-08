@@ -7,10 +7,11 @@ import {
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
-  PackageBuildAnswer,
   PackageImports,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
+import { inTurn } from "@grasp-os/shared/shared-runs";
+import type { Turns } from "@grasp-os/shared/shared-runs";
 import { z } from "zod";
 
 // Core's one way to the package builder (packages/builder), the same on
@@ -92,16 +93,6 @@ export type BuildRequest =
   | { lock: GraspLock; target: PackageTarget; imports: PackageImports }
   | { lock: GraspLock; types: PackageTypesLock };
 
-/**
- * What the builder answers a build with: its modules and why each entry
- * that doesn't build doesn't (`built`), or why none of it builds
- * (`refusal`), for good or, where a busier moment may have caused it
- * (`final: false`, the build ran out of time), for now.
- */
-export type BuildOutcome =
-  | { built: PackageBuildAnswer }
-  | { refusal: string; final: boolean };
-
 /** A refusal of a whole build, as the builder answers it (422). */
 const refusalSchema = z.object({
   refusal: z.string().min(1).max(500),
@@ -110,16 +101,6 @@ const refusalSchema = z.object({
 
 /** A build's answer as kept: its 200's body, or its final 422's. */
 const keptAnswerSchema = z.union([packageBuildAnswerSchema, refusalSchema]);
-
-/** What `answer` (`keptAnswerSchema`) says. */
-const outcomeOf = (answer: z.infer<typeof keptAnswerSchema>): BuildOutcome =>
-  "refusal" in answer
-    ? { refusal: answer.refusal, final: answer.final === undefined }
-    : { built: answer };
-
-/** A build's outcome from what was kept of its answer (`builtByBuilder`'s `text`). */
-export const keptOutcomeOf = (text: string): BuildOutcome =>
-  outcomeOf(keptAnswerSchema.parse(JSON.parse(text)));
 
 /**
  * The builder couldn't answer now: logged (`why`, and the answer's status
@@ -249,57 +230,114 @@ const madeBy = (response: Response, version: string): boolean =>
   response.headers.get(versionHeader) === version;
 
 /**
+ * A build as core holds it (`answerOf`): its answer's text as it came,
+ * every entry asked for among its modules or refused; or why none of it
+ * builds, for good (`final`) or for now.
+ */
+export type BuildAnswered =
+  | { text: string }
+  | { refusal: string; final: boolean };
+
+/**
+ * The large answers this isolate reads now, one at a time (`answerOf`):
+ * a page's, a server's and a types build's answers never parsed at once.
+ */
+const reading: Turns = {};
+
+/** A JSON reviver that drops each long string (a module's code) as it is parsed: a refusal or a name is far shorter. */
+const codeReadPast = (_key: string, value: unknown): unknown =>
+  typeof value === "string" && value.length > 64 * 1024 ? "" : value;
+
+/** The longest a read of one answer may take before the next is let through (shared-runs.ts `inTurn`). */
+const readingMs = 30_000;
+
+/**
+ * `text`, a build's answer for `request` (as the builder answered it with
+ * `status`, or as it was kept), read once, in turn with the other large
+ * answers this isolate reads (`reading`): its refusal; or the text itself,
+ * once it is a build with every entry asked for among its modules or
+ * refused, its parse let go of. `dependency.unchecked` for anything else
+ * (not JSON, not a build, an entry left out), which is never used.
+ */
+export const answerOf = async (
+  text: string,
+  request: Extract<BuildRequest, { target: unknown }>,
+  status?: 200 | 422
+): Promise<BuildAnswered> =>
+  await inTurn(reading, readingMs, async () => {
+    let parsed: z.ZodSafeParseResult<z.infer<typeof keptAnswerSchema>>;
+    try {
+      // Its modules' code read past, each let go of as it is parsed: what
+      // is checked is its shape and its entries, and the text is what is
+      // used.
+      parsed = keptAnswerSchema.safeParse(JSON.parse(text, codeReadPast));
+    } catch {
+      throw unavailable("not JSON", status === undefined ? {} : { status });
+    }
+    const answer = parsed.success ? parsed.data : undefined;
+    if (answer !== undefined && "refusal" in answer && status !== 200) {
+      return { refusal: answer.refusal, final: answer.final === undefined };
+    }
+    if (
+      answer === undefined ||
+      "refusal" in answer ||
+      status === 422 ||
+      !Object.keys(request.imports)
+        .filter((entry) => request.lock.entries.includes(entry))
+        .every(
+          (entry) =>
+            Object.hasOwn(answer.modules, entry) ||
+            Object.hasOwn(answer.refused, entry)
+        )
+    ) {
+      throw unavailable("other shape", status === undefined ? {} : { status });
+    }
+    return await Promise.resolve({ text });
+  });
+
+/**
  * What `env`'s builder makes of `request` (a lock, a target and what an
- * App imports of it), core having keyed it by builder version `version`:
- * the outcome; its answer's text as it came (`text`, what is kept); and
- * whether it may be kept, for as long as the builder is that version
- * (`keep`): its modules, every entry asked for among them or refused, and
- * a refusal for good, made by that version. Logged as `packages.built`,
- * with how long it took. `dependency.unchecked` where the builder
- * couldn't answer now, or answered what isn't whole.
+ * App imports of it), core having keyed it by builder version `version`
+ * (`answerOf`), logged as `packages.built` with how long it took. Kept by
+ * `keep` where the builder of that version made it: a build's bytes as
+ * they came, before they are read, so they are let go of before its text
+ * is parsed (a reader reads what is kept as this does, so one that isn't
+ * whole is never used); a refusal once read final. `dependency.unchecked`
+ * where the builder couldn't answer now, or answered what isn't whole.
  */
 export const builtByBuilder = async (
   env: BuilderEnv,
   request: Extract<BuildRequest, { target: unknown }>,
-  version: string
-): Promise<{ outcome: BuildOutcome; text: string; keep: boolean }> => {
+  version: string,
+  keep: (bytes: Uint8Array) => Promise<void>
+): Promise<BuildAnswered> => {
   const started = Date.now();
   const response = await asked(env, "/build", request);
-  if (response.status !== 200 && response.status !== 422) {
+  const { status } = response;
+  if (status !== 200 && status !== 422) {
     await response.body?.cancel();
-    throw unavailable("refused the request", { status: response.status });
+    throw unavailable("refused the request", { status });
   }
-  const text = new TextDecoder().decode(await bodyOf(response));
+  const made = madeBy(response, version);
+  let bytes: Uint8Array | undefined = await bodyOf(response);
   const ms = Date.now() - started;
-  let parsed: z.ZodSafeParseResult<z.infer<typeof keptAnswerSchema>>;
-  try {
-    parsed = keptAnswerSchema.safeParse(JSON.parse(text));
-  } catch {
-    throw unavailable("not JSON", { status: response.status, ms });
+  if (status === 200 && made) {
+    await keep(bytes);
   }
-  const outcome = parsed.success ? outcomeOf(parsed.data) : undefined;
-  const whole =
-    outcome !== undefined &&
-    (response.status === 200
-      ? "built" in outcome &&
-        Object.keys(request.imports)
-          .filter((entry) => request.lock.entries.includes(entry))
-          .every(
-            (entry) =>
-              Object.hasOwn(outcome.built.modules, entry) ||
-              Object.hasOwn(outcome.built.refused, entry)
-          )
-      : "refusal" in outcome);
-  if (!whole) {
-    throw unavailable("other shape", { status: response.status, ms });
+  const text = new TextDecoder().decode(bytes);
+  const refusal = status === 422 ? bytes : undefined;
+  bytes = undefined;
+  const answered = await answerOf(text, request, status);
+  const final = !("refusal" in answered) || answered.final;
+  if (refusal !== undefined && final && made) {
+    await keep(refusal);
   }
-  const final = "built" in outcome || outcome.final;
   log.info("packages.built", {
-    outcome: "built" in outcome ? "built" : "refused",
+    outcome: "text" in answered ? "built" : "refused",
     final: String(final),
     ms,
   });
-  return { outcome, text, keep: final && madeBy(response, version) };
+  return answered;
 };
 
 /**

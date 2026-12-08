@@ -2,6 +2,7 @@ import { compilerVersion } from "@grasp-os/compiler";
 import {
   fromBase64Url,
   sha256Hex,
+  sha256HexOfBytes,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -94,25 +95,28 @@ const encoder = new TextEncoder();
 const signed = (key: string, text: string) =>
   encoder.encode(JSON.stringify([key, text]));
 
-const macOf = async (
-  env: CacheEnv,
-  key: string,
-  text: string
-): Promise<string> =>
+/**
+ * What an entry kept as bytes (`writeCacheBytes`) is signed by: its key
+ * and its bytes' SHA-256, so its MAC is made and checked without a
+ * second copy of them.
+ */
+const signedBytes = async (key: string, bytes: Uint8Array) =>
+  encoder.encode(JSON.stringify([key, await sha256HexOfBytes(bytes)]));
+
+const macOf = async (env: CacheEnv, covered: Uint8Array): Promise<string> =>
   toBase64Url(
     new Uint8Array(
       await crypto.subtle.sign(
         "HMAC",
         await derivedHmacKey(env, macPurpose, ["sign", "verify"]),
-        signed(key, text)
+        covered
       )
     )
   );
 
 const macHolds = async (
   env: CacheEnv,
-  key: string,
-  text: string,
+  covered: Uint8Array,
   stated: string | undefined
 ): Promise<boolean> => {
   if (stated === undefined) {
@@ -128,7 +132,7 @@ const macHolds = async (
     "HMAC",
     await derivedHmacKey(env, macPurpose, ["sign", "verify"]),
     mac,
-    signed(key, text)
+    covered
   );
 };
 
@@ -146,12 +150,31 @@ export const writeCache = async (
   { held = false }: { held?: boolean } = {}
 ): Promise<void> => {
   try {
-    const mac = await macOf(env, key, text);
+    const mac = await macOf(env, signed(key, text));
     await env.FILES.put(key, text, {
       customMetadata: held ? { mac, held: heldMark } : { mac },
     });
   } catch (error) {
     // What it made stands: it is made again at its next use.
+    log.warn("build.cache_write_failed", { key, ...errorFields(error) });
+  }
+};
+
+/**
+ * Keeps `bytes` under `key` as they are, with the MAC of their SHA-256
+ * (`signedBytes`), and waits until they are kept; logged, never thrown,
+ * when they can't be. For what is large and kept as it came (a package
+ * builder's answer): never written out again, so it is held once.
+ */
+export const writeCacheBytes = async (
+  env: CacheEnv,
+  key: string,
+  bytes: Uint8Array
+): Promise<void> => {
+  try {
+    const mac = await macOf(env, await signedBytes(key, bytes));
+    await env.FILES.put(key, bytes, { customMetadata: { mac } });
+  } catch (error) {
     log.warn("build.cache_write_failed", { key, ...errorFields(error) });
   }
 };
@@ -217,7 +240,7 @@ export const readCache = async (
     log.warn("build.cache_read_failed", { key, ...errorFields(error) });
     return undefined;
   }
-  if (!(await macHolds(env, key, text, object.customMetadata?.mac))) {
+  if (!(await macHolds(env, signed(key, text), object.customMetadata?.mac))) {
     // The alert: nothing but core writes there.
     log.error("build.cache_untrusted", { key });
     return undefined;
@@ -226,6 +249,43 @@ export const readCache = async (
     keepInCache(env, [[key, text]]);
   }
   return text;
+};
+
+/**
+ * The text of the bytes kept under `key` by `writeCacheBytes`, if core
+ * kept them, as `readCache` reads text: their bytes let go of once
+ * decoded; written again in the background past `refreshAfterMs`.
+ */
+export const readCacheBytes = async (
+  env: CacheEnv,
+  key: string
+): Promise<string | undefined> => {
+  let object: R2ObjectBody | null;
+  let bytes: Uint8Array;
+  try {
+    object = await env.FILES.get(key);
+    if (object === null) {
+      return undefined;
+    }
+    bytes = new Uint8Array(await object.arrayBuffer());
+  } catch (error) {
+    log.warn("build.cache_read_failed", { key, ...errorFields(error) });
+    return undefined;
+  }
+  if (
+    !(await macHolds(
+      env,
+      await signedBytes(key, bytes),
+      object.customMetadata?.mac
+    ))
+  ) {
+    log.error("build.cache_untrusted", { key });
+    return undefined;
+  }
+  if (Date.now() - object.uploaded.getTime() > refreshAfterMs) {
+    waitUntil(writeCacheBytes(env, key, bytes));
+  }
+  return new TextDecoder().decode(bytes);
 };
 
 /** How an entry came about, for its metrics. */

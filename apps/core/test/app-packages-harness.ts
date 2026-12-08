@@ -9,20 +9,18 @@ import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
 
-import { draftOf } from "../src/app-drafted.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { packageTypesKept } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildPages, checkAppCode, compiledPreview } from "../src/pages.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
+import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import { named, npmAdvisoriesAnswer, osvAnswers, publish } from "./npm.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
@@ -331,27 +329,23 @@ export const approved = async (
 
 /**
  * `packages` approved for App `fixture` (`approved`), and their types made
- * ready for its checks by what the approval starts in the background
- * (app-preview.ts `packagesApproved`): waited for to its end, the types
- * kept and the draft's verdict against them stored by the build after
- * them, never made beside it, so nothing of it lands after the test goes
- * on.
+ * ready for its checks by what the approval starts (app-preview.ts
+ * `packagesApproved`): run here, to its end, in place of the approval's
+ * own in the background, which reaches nothing (`previewsNoBuildReaches`),
+ * so the types are kept and the draft's verdict against them stored, and
+ * nothing of it lands after the test goes on.
  */
 export const withTypes = async (fixture: Fixture, packages: string[]) => {
-  const request = await approved(fixture, packages);
-  const { revision } = await draftOf(env, fixture.app);
-  await vi.waitFor(
-    async () => {
-      expect(await packageTypesKept(env, request.graphHash)).toBeTruthy();
-      const verdict = await runInDurableObject(
-        appPreview(env, appIdSchema.parse(fixture.app)),
-        (_object, state) =>
-          new GateStore(state).verdict(revision, request.graphHash)
-      );
-      expect(verdict).toBeDefined();
-    },
-    { timeout: 60_000, interval: 50 }
-  );
+  const preview = appPreview(env, appIdSchema.parse(fixture.app));
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+  let request: Awaited<ReturnType<typeof approved>>;
+  try {
+    request = await approved(fixture, packages);
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
+  await preview.packagesApproved(request.graphHash);
   return request;
 };
 

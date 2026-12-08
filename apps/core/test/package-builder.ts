@@ -54,20 +54,30 @@ export const setBuilder = async (controls: BuilderControls): Promise<void> => {
 
 /**
  * How many builds and types the builder was asked for since it was reset,
- * once it holds `held` builds and was asked its version `asked` times.
+ * and of them those that asked for entry `entry` (`entryBuilds`) and
+ * those of an App depending on package `entry` (`entryTypes`), once it holds
+ * `held` builds and was asked its version `asked` times.
  */
 export const builderAsked = async ({
   held = 0,
   asked = 0,
-}: { held?: number; asked?: number } = {}): Promise<{
+  entry = "",
+}: { held?: number; asked?: number; entry?: string } = {}): Promise<{
   builds: number;
   types: number;
+  entryBuilds: number;
+  entryTypes: number;
 }> => {
   const answer = await control().fetch(
-    `${controlUrl}?held=${held}&asked=${asked}`
+    `${controlUrl}?${new URLSearchParams({ held: String(held), asked: String(asked), entry }).toString()}`
   );
   return z
-    .object({ builds: z.number(), types: z.number() })
+    .object({
+      builds: z.number(),
+      types: z.number(),
+      entryBuilds: z.number(),
+      entryTypes: z.number(),
+    })
     .parse(await answer.json());
 };
 

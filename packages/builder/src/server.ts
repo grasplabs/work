@@ -25,20 +25,24 @@
  * (`unavailable`) answers only what may pass (the registry failed or
  * stalled, the waiting room full, a process stopped by the host), asked
  * again later. A build whose asker went (`request.signal`) is stopped, or
- * never started, as is every build once the builder stops (`stop`).
+ * leaves the line at once, as is every build once the builder stops
+ * (`stop`).
  *
  * Each answer carries its log record in `logHeader`, which the gateway
  * logs as its own (a container's own output doesn't reach Workers Logs);
  * the same line goes to the builder's output, its log on-prem.
  */
 import { spawn } from "node:child_process";
+import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
+import { asciiJson } from "./ascii-json.ts";
 import {
   buildAnswerSchema,
   buildRequestSchema,
@@ -86,7 +90,10 @@ const logged = (record: LogRecord): [string, string] => {
 };
 
 const json = (status: number, body: unknown, record: LogRecord): Response =>
-  Response.json(body, { status, headers: [logged(record)] });
+  new Response(asciiJson(body), {
+    status,
+    headers: [["content-type", "application/json"], logged(record)],
+  });
 
 /** Why a build's process has no answer. */
 type NoAnswer = "time" | "memory" | "killed" | "stopped";
@@ -98,13 +105,9 @@ interface Ran {
   stderrBytes: number;
 }
 
-/** `task` built by a process of its own, within `limits`, killed once `signal` aborts. */
-const run = async (
-  task: BuildTask,
-  limits: BuilderLimits,
-  signal: AbortSignal
-): Promise<Ran> => {
-  const child = spawn(
+/** A build's process, started within `limits`. */
+const spawned = (limits: BuilderLimits) =>
+  spawn(
     process.execPath,
     [
       // Its heap pinned, as V8 otherwise sizes it by the machine's memory.
@@ -125,6 +128,14 @@ const run = async (
       },
     }
   );
+
+/** What `child`, handed `task`, came to (`run`). */
+const ran = async (
+  child: ChildProcessByStdio<Writable, Readable, Readable>,
+  task: BuildTask,
+  limits: BuilderLimits,
+  signal: AbortSignal
+): Promise<Ran> => {
   let out = "";
   let stderrBytes = 0;
   let heapFull = false;
@@ -161,11 +172,15 @@ const run = async (
   child.stdin.on("error", () => {
     // Its exit says what came of it.
   });
-  child.stdin.end(JSON.stringify(task));
-  const closed: unknown[] = await once(child, "close");
+  let closed: unknown[];
+  try {
+    child.stdin.end(JSON.stringify(task));
+    closed = await once(child, "close");
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
   const [code, endedBy] = closed;
-  clearTimeout(timer);
-  signal.removeEventListener("abort", stop);
   if (timedOut) {
     return { why: "time", stderrBytes };
   }
@@ -193,6 +208,36 @@ const run = async (
     : { why: "stopped", stderrBytes };
 };
 
+/**
+ * `task` built by a process of its own, within `limits`, killed once
+ * `signal` aborts; `started` is told the process, so it can be killed
+ * with the server's own (`killOnExit`). A process that can't be started
+ * is `stopped`: may pass.
+ */
+const run = async (
+  task: BuildTask,
+  limits: BuilderLimits,
+  signal: AbortSignal,
+  started: (child?: ChildProcess) => void
+): Promise<Ran> => {
+  let child: ReturnType<typeof spawned>;
+  try {
+    child = spawned(limits);
+  } catch {
+    return { why: "stopped", stderrBytes: 0 };
+  }
+  started(child);
+  try {
+    return await ran(child, task, limits, signal);
+  } catch {
+    // It couldn't be started after all (its `error`), or its pipes failed.
+    child.kill("SIGKILL");
+    return { why: "stopped", stderrBytes: 0 };
+  } finally {
+    started();
+  }
+};
+
 /** What a build without an answer is answered: its status, body and outcome. */
 const noAnswer: Record<
   NoAnswer,
@@ -213,11 +258,58 @@ const noAnswer: Record<
  * after its answer, before the next build starts.
  */
 export const builderServer = (place: BuilderPlace) => {
-  let turn: Promise<unknown> = Promise.resolve();
-  /** The builds waiting or running. */
-  let inLine = 0;
+  /** Whether a build runs now, and the turns of those waiting behind it, first first. */
+  let running = false;
+  const waiting: (() => void)[] = [];
+  /** Settles once the build running now has ended and its folder is gone (`stop`). */
+  let ended = Promise.withResolvers<null>();
+  ended.resolve(null);
+  /** Marks a build as running from its turn on, until `ended` is resolved. */
+  const begin = (): void => {
+    ended = Promise.withResolvers<null>();
+  };
+  /** The process of the build running now, if any (`kill`). */
+  let child: ChildProcess | undefined;
   /** Aborted once the builder stops (`stop`). */
   const stopping = new AbortController();
+  /**
+   * The turn of a build whose asker may go (`gone`): at once, with none
+   * running; else once the builds before it ended, or never, as its asker
+   * went first, which leaves the line at once, its place freed.
+   */
+  const turnOf = async (gone: AbortSignal): Promise<boolean> => {
+    if (!running) {
+      running = true;
+      begin();
+      return true;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const taken = new AbortController();
+    const go = (): void => {
+      taken.abort();
+      begin();
+      resolve(true);
+    };
+    const leave = (): void => {
+      waiting.splice(waiting.indexOf(go), 1);
+      resolve(false);
+    };
+    waiting.push(go);
+    gone.addEventListener("abort", leave, {
+      once: true,
+      signal: taken.signal,
+    });
+    return await promise;
+  };
+  /** The next build's turn, once one ended: the first waiting, else none runs. */
+  const nextTurn = (): void => {
+    const go = waiting.shift();
+    if (go === undefined) {
+      running = false;
+    } else {
+      go();
+    }
+  };
   /** `request` built in a folder of its own, in its turn, unless `asker` went first. */
   const answered = async (
     request: BuildTask["request"],
@@ -230,47 +322,48 @@ export const builderServer = (place: BuilderPlace) => {
       versions: Object.keys(request.lock.packages).length,
       ms: 0,
     };
+    const unavailable = (why: string, level: LogRecord["level"] = "warn") =>
+      json(
+        503,
+        { unavailable: true },
+        {
+          ...log,
+          level,
+          outcome: "unavailable",
+          why,
+        }
+      );
     const gone = AbortSignal.any([asker, stopping.signal]);
-    if (inLine > place.limits.waitingBuilds || gone.aborted) {
-      return json(
-        503,
-        { unavailable: true },
-        { ...log, level: "warn", outcome: "unavailable", why: "full" }
-      );
+    if (
+      gone.aborted ||
+      (running && waiting.length >= place.limits.waitingBuilds)
+    ) {
+      return unavailable("full");
     }
-    inLine += 1;
-    const before = turn;
-    const { promise: done, resolve: next } = Promise.withResolvers<boolean>();
-    turn = done;
-    await before;
+    if (!(await turnOf(gone))) {
+      return unavailable("gone");
+    }
     const started = Date.now();
-    if (gone.aborted) {
-      inLine -= 1;
-      next(true);
-      return json(
-        503,
-        { unavailable: true },
-        { ...log, level: "warn", outcome: "unavailable", why: "gone" }
-      );
-    }
-    let dir: string;
+    let dir: string | undefined;
     try {
       dir = await mkdtemp(path.join(place.workDir, "build-"));
     } catch {
-      inLine -= 1;
-      next(true);
       // A disk it can't write now: may pass.
-      return json(
-        503,
-        { unavailable: true },
-        { ...log, level: "error", outcome: "unavailable", why: "no folder" }
-      );
     }
     try {
+      if (gone.aborted) {
+        return unavailable("gone");
+      }
+      if (dir === undefined) {
+        return unavailable("no folder", "error");
+      }
       const { answer, why, stderrBytes } = await run(
         { dir, packagesUrl: place.packagesUrl, limits: place.limits, request },
         place.limits,
-        gone
+        gone,
+        (now) => {
+          child = now;
+        }
       );
       log.ms = Date.now() - started;
       log.stderrBytes = stderrBytes;
@@ -310,12 +403,15 @@ export const builderServer = (place: BuilderPlace) => {
     } finally {
       void (async () => {
         try {
-          await rm(dir, { recursive: true, force: true });
+          if (dir !== undefined) {
+            await rm(dir, { recursive: true, force: true });
+          }
         } catch {
           // Left for the next start (main.ts).
         }
-        inLine -= 1;
-        next(true);
+        const ending = ended;
+        nextTurn();
+        ending.resolve(null);
       })();
     }
   };
@@ -365,7 +461,36 @@ export const builderServer = (place: BuilderPlace) => {
     /** Stops the build under way and every one waiting, once each folder is gone. */
     stop: async (): Promise<void> => {
       stopping.abort();
-      await turn;
+      // oxlint-disable-next-line no-unmodified-loop-condition -- each build's end changes it
+      while (running) {
+        // oxlint-disable-next-line no-await-in-loop -- one build after another, each stopped
+        await ended.promise;
+      }
+    },
+    /** Kills the build's process under way at once, as its server ends (`killOnExit`). */
+    kill: (): void => {
+      child?.kill("SIGKILL");
     },
   });
+};
+
+/** The signals that end a process unless it handles them. */
+const endingSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/**
+ * Kills what `kill` kills (a builder's build under way, `builderServer`'s
+ * `kill`) when this process ends: as it exits, and on a signal that ends
+ * it, which then ends it as it would have. A build's process is never
+ * left running without its server. The sandbox supervisor, which has a
+ * way of its own for its pool, adds the builder to it instead
+ * (scripts/workerd-sandbox.ts).
+ */
+export const killOnExit = (kill: () => void): void => {
+  process.on("exit", kill);
+  for (const signal of endingSignals) {
+    process.once(signal, () => {
+      kill();
+      process.kill(process.pid, signal);
+    });
+  }
 };

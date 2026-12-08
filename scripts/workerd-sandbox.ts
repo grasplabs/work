@@ -83,12 +83,15 @@
  * It serves core's package builder too (packages/builder, core's
  * `PACKAGE_BUILDER`), on a socket of its own in the same directory
  * (`builderSocket`), each build a Node process of its own in a folder
- * inside it, its packages fetched from npm's registry or, air-gapped, the
- * mirror `--packages-url` names. It runs Grasp's code alone, never an
- * App's: what it bounds is its own (packages/builder/src/server.ts: its
- * builds' bytes and time, its waiting room, a build whose asker went);
- * its socket is held to the same timeouts as the sandbox's, and stopping
- * stops its build under way before its folder goes.
+ * of `--builder-dir` (`/var/lib/grasp-builder` by default: on a disk, as
+ * a build may write about 2.8 GiB), its packages fetched from npm's
+ * registry or, air-gapped, the mirror `--packages-url` names. It runs
+ * Grasp's code alone, never an App's: what it bounds is its own
+ * (packages/builder/src/server.ts: its builds' bytes and time, its
+ * waiting room, a build whose asker went); its socket is held to the
+ * same timeouts as the sandbox's, and stopping stops its build under way
+ * before its folder goes, as this process ending kills it, as it kills
+ * the pool's workerd.
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -253,6 +256,14 @@ export interface SandboxSupervisorOptions {
   log?: (event: Record<string, unknown>) => void;
   /** Where the package builder fetches packages: npm's registry by default, or a mirror. */
   packagesUrl?: string;
+  /**
+   * The folder on disk the package builder builds in (`--builder-dir`,
+   * `/var/lib/grasp-builder` when run on its own): a build's packages
+   * take up to about 2.8 GiB there (packages/builder's settings.ts), so a
+   * disk, never a temporary folder in memory. A folder of its own in the
+   * supervisor's by default, for its tests.
+   */
+  builderDir?: string;
 }
 
 /** What the supervisor has done, for its tests and logs. */
@@ -372,6 +383,7 @@ type Settings = typeof defaults & {
   maxPerSubOwner?: number;
   log: (event: Record<string, unknown>) => void;
   packagesUrl?: string;
+  builderDir?: string;
 };
 
 /** The first and the longest wait before starting a process again after one failed to. */
@@ -2750,8 +2762,11 @@ const maxSocketPathBytes = process.platform === "linux" ? 107 : 103;
 
 const wholeNumber = /^\d+$/u;
 
-/** The pools running in this process, whose workerd dies with it. */
-const runningPools = new Set<SandboxPool>();
+/**
+ * What runs in this process's pools and its package builder, which dies
+ * with it: each pool's workerd, and the builder's build under way.
+ */
+const runningPools = new Set<Pick<SandboxPool, "killAll">>();
 const fatalSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 const killRunning = (): void => {
@@ -2780,8 +2795,8 @@ const onFatalSignal = (signal: NodeJS.Signals): void => {
   }
 };
 
-/** Kills `pool`'s workerd when this process exits or is signalled to end. */
-const watchProcess = (pool: SandboxPool): void => {
+/** Kills what `pool` runs when this process exits or is signalled to end. */
+const watchProcess = (pool: Pick<SandboxPool, "killAll">): void => {
   if (runningPools.size === 0) {
     process.on("exit", killRunning);
     for (const signal of fatalSignals) {
@@ -2791,7 +2806,7 @@ const watchProcess = (pool: SandboxPool): void => {
   runningPools.add(pool);
 };
 
-const unwatchProcess = (pool: SandboxPool): void => {
+const unwatchProcess = (pool: Pick<SandboxPool, "killAll">): void => {
   runningPools.delete(pool);
   if (runningPools.size === 0) {
     process.off("exit", killRunning);
@@ -2802,16 +2817,16 @@ const unwatchProcess = (pool: SandboxPool): void => {
 };
 
 /**
- * The package builder, in a folder of its own in `dir`, fetching from
- * `packagesUrl` (npm's registry unless named), its socket held to the
- * sandbox's timeouts.
+ * The package builder, building in `builderDir` (a folder of its own in
+ * `dir` unless named), fetching from `packagesUrl` (npm's registry unless
+ * named), its socket held to the sandbox's timeouts.
  */
 const servedBuilder = (
   dir: string,
-  packagesUrl = npmRegistry
+  { packagesUrl = npmRegistry, builderDir }: Partial<Settings>
 ): ServedBuilder => {
-  const workDir = path.join(dir, "builder");
-  mkdirSync(workDir);
+  const workDir = builderDir ?? path.join(dir, "builder");
+  mkdirSync(workDir, { recursive: true });
   const builder = serveBuilder({ workDir, packagesUrl });
   // Its builds, running and waiting, each one connection, and `/version`
   // and slack: 8.
@@ -2917,7 +2932,7 @@ export const startSandboxSupervisor = async (
   const builderSocket = path.join(dir, builderSocketName);
   let builder: ServedBuilder;
   try {
-    builder = servedBuilder(dir, settings.packagesUrl);
+    builder = servedBuilder(dir, settings);
   } catch (error) {
     rmSync(dir, { force: true, recursive: true });
     throw error;
@@ -2962,6 +2977,8 @@ export const startSandboxSupervisor = async (
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   watchProcess(pool);
+  const building = { killAll: builder.kill };
+  watchProcess(building);
   let stopped = false;
   const stop = async (): Promise<void> => {
     if (stopped) {
@@ -2969,6 +2986,7 @@ export const startSandboxSupervisor = async (
     }
     stopped = true;
     unwatchProcess(pool);
+    unwatchProcess(building);
     if (server.listening) {
       server.close();
     }
@@ -3016,13 +3034,14 @@ if (import.meta.main) {
         parent: { type: "string" },
         processes: { type: "string" },
         "packages-url": { type: "string" },
+        "builder-dir": { type: "string", default: "/var/lib/grasp-builder" },
       },
     });
   } catch (error) {
     process.stderr.write(
       `${JSON.stringify({
         event: "sandbox.failed_to_start",
-        error: `${String(error)} The supervisor takes only --workerd, --parent, --processes and --packages-url: its workerd command line is fixed.`,
+        error: `${String(error)} The supervisor takes only --workerd, --parent, --processes, --packages-url and --builder-dir: its workerd command line is fixed.`,
       })}\n`
     );
     process.exit(1);
@@ -3043,6 +3062,7 @@ if (import.meta.main) {
       ...(values["packages-url"] === undefined
         ? {}
         : { packagesUrl: values["packages-url"] }),
+      builderDir: values["builder-dir"],
     });
   } catch (error) {
     process.stderr.write(

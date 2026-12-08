@@ -1119,8 +1119,10 @@ describe("building approved packages", () => {
     expect({ said, asks }).toStrictEqual({
       said: Array.from({ length: 2 }, () => ({
         code: "package.refused",
+        // For now: a mirror may serve it right later.
         details: {
           refusals: [`${name}@1.0.0 doesn't match its approved version.`],
+          final: false,
         },
       })),
       asks: 2,

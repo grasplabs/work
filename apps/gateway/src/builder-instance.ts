@@ -97,6 +97,8 @@ export class BuilderInstance extends DurableObject {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: request.body,
+          // Its asker gone, so is the build: the builder stops it.
+          signal: request.signal,
         })
       );
       let header: unknown = null;
