@@ -49,7 +49,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { fromOwnFrame, pathOf } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
-import { callAuth } from "./sign-in.ts";
+import { callAuth, openRpc, signedIn } from "./sign-in.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5) from the threat model (core's
 // file-host.ts and app-file-route.ts): a cancellation that lost to
@@ -58,7 +58,8 @@ import { callAuth } from "./sign-in.ts";
 // rest of a download after its file was deleted, a person's and a store's
 // budgets, and a chunk's write that settled late or not at all.
 
-const { openedApp, colleagueOf, releasedApp } = appsOf(mockIdp());
+const idp = mockIdp();
+const { openedApp, colleagueOf, releasedApp } = appsOf(idp);
 
 /** Grasp's own address, which alone may frame what an App's address answers. */
 const graspOrigin = signInConfig(env)?.origin ?? "";
@@ -136,10 +137,10 @@ describe("an App's files", { timeout: 120_000 }, () => {
       const statuses = Object.fromEntries(
         await Promise.all(
           Object.entries(outcomes).map(
-            async ([why, response]): Promise<[string, [number, number]]> => {
-              const body = await response.bytes();
-              return [why, [response.status, body.byteLength]];
-            }
+            async ([why, response]): Promise<[string, [number, string]]> => [
+              why,
+              [response.status, await response.text()],
+            ]
           )
         )
       );
@@ -156,19 +157,46 @@ describe("an App's files", { timeout: 120_000 }, () => {
         pastItsTime: pastItsTime.status,
       }).toStrictEqual({
         colleagueOwn: 200,
-        otherFile: [204, 0],
-        otherPerson: [204, 0],
-        otherAddress: [204, 0],
-        noCookie: [204, 0],
-        ownFetch: [403, expect.any(Number)],
-        ownNavigation: [403, expect.any(Number)],
-        fetch: [403, expect.any(Number)],
+        // What a host no App has answers: a document, which the page's
+        // hidden frame loads, so the page tells the person.
+        otherFile: [404, "Not found"],
+        otherPerson: [404, "Not found"],
+        otherAddress: [404, "Not found"],
+        noCookie: [404, "Not found"],
+        ownFetch: [403, expect.any(String)],
+        ownNavigation: [403, expect.any(String)],
+        fetch: [403, expect.any(String)],
         asTab: [303, true],
-        pastItsTime: 204,
+        pastItsTime: 404,
       });
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("saves through an address the page asked for after its person signed in again elsewhere, though the frame's cookie is still of the session before", async () => {
+    const { builder, app, page } = await openedApp();
+    const bytes = png(64);
+    const id = await upload(page.channel, blobOf(bytes, "image/png"));
+    // The page's connection now runs on the person's new session; the
+    // frame keeps the cookie it entered with.
+    const again = await signedIn(idp, "microsoft", builder.person);
+    const { core } = await openRpc(again);
+    const api = core.authenticate();
+    const { artifact, version } = await api.pages.open(app);
+    const address = await api.pages.saveFile(
+      app,
+      { artifact, version },
+      "files",
+      id
+    );
+
+    const saved = await savedFrom(page.own, address);
+
+    expect({
+      status: saved.status,
+      bytes: new Uint8Array(await saved.arrayBuffer()),
+    }).toStrictEqual({ status: 200, bytes });
   });
 
   it("signs no address for a file the person can't read, nor for a name that isn't core's", async () => {

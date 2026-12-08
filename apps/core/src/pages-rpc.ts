@@ -9,6 +9,7 @@ import type {
   DecisionView,
 } from "@grasp-os/shared/decisions";
 import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -106,33 +107,6 @@ import {
 const maxVersionSubscriptions = 20;
 
 /**
- * The App `app` names, for the person, once the App's host has counted
- * this request of theirs: `page.rate_limited` past what one person's
- * pages of an App may ask (`pageLimits.requests`).
- */
-const admittedApp = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<App> => {
-  const found = await usableApp(env, by, app);
-  if (!(await appHost(env, found.id).admitRequest(by.userId))) {
-    throw rateLimited();
-  }
-  return found;
-};
-
-/** `admittedApp`, for its ID. */
-export const admitted = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<AppId> => {
-  const { id } = await admittedApp(env, by, app);
-  return id;
-};
-
-/**
  * Counts one request of the person's of App `app`'s pages (`admitted`),
  * for an App whose role core checks already, or checks beside it: a
  * page's call (`PageFrameRpc.call`), a call of a draft's preview.
@@ -146,6 +120,35 @@ export const countedRequest = async (
   if (!(await appHost(env, app).admitRequest(by.userId))) {
     throw rateLimited();
   }
+};
+
+/**
+ * The App `app` names, for the person, once the App's host has counted
+ * this request of theirs, before anything is read: `page.rate_limited`
+ * past what one person's pages of an App may ask
+ * (`pageLimits.requests`), `app.not_found` for what names no App.
+ */
+const admittedApp = async (
+  env: Env,
+  by: Identity,
+  app: unknown
+): Promise<App> => {
+  const named = appIdSchema.safeParse(app);
+  if (!named.success) {
+    throw appErrors.create("app.not_found");
+  }
+  await countedRequest(env, by, named.data);
+  return await usableApp(env, by, named.data);
+};
+
+/** `admittedApp`, for its ID. */
+export const admitted = async (
+  env: Env,
+  by: Identity,
+  app: unknown
+): Promise<AppId> => {
+  const { id } = await admittedApp(env, by, app);
+  return id;
 };
 
 /** `answer`, if it is no more than a page takes in one call. */
@@ -457,10 +460,10 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
 
   async delivery(app: string, build: PageBuild): Promise<PageDelivery> {
     return await withPerson(this.#open("pages.delivery"), async (by) => {
-      // The person's role in the App first, as every call's: someone who
-      // lost it hears that, never how the App's build stands. Nobody's
-      // frame of an archived App is delivered anything.
-      const { id } = await usableApp(this.#env, by, app);
+      // Counted first, then the person's role in the App, as every call's:
+      // someone who lost it hears that, never how the App's build stands.
+      // Nobody's frame of an archived App is delivered anything.
+      const id = await admitted(this.#env, by, app);
       const named = pageErrors.parse("page.invalid", pageBuildSchema, build);
       return deliveryOf(await standingOf(this.#env, id, named));
     });
@@ -609,7 +612,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
         return await saveAddressOf(
           this.#env,
           id,
-          { userId: by.userId, sessionId: this.#sessionId },
+          by.userId,
           named,
           await requireSaveable(this.#env, by, id, { resource, file })
         );

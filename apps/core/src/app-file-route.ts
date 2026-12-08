@@ -119,10 +119,10 @@ import { routeMember } from "./staff-audit.ts";
 //   (pages-rpc.ts `saveFile`), which checks the person may read the file
 //   now, from the build the page opened (`requireSaveable`), and signs a
 //   link to it for 30 s (app-hosts.ts `saveAddressOf`), bound to the
-//   App's published host, the person, the session, the build, the
-//   resource and the file. The page's own hidden frame follows it; core
-//   answers it only to a frame's navigation from another origin, with
-//   the address's cookie of that same person and session, with the file
+//   App's published host, the person, the build, the resource and the
+//   file. The page's own hidden frame follows it; core answers it only
+//   to a frame's navigation from another origin, with the address's
+//   cookie of a session of that same person signed in now, with the file
 //   as an attachment under core's name (app-hosts.ts `saveResponse`), and
 //   reads the file again as any download does.
 
@@ -205,10 +205,13 @@ const fileRequestOf = (
 };
 
 /**
- * The file channel request `url` (under `appFilesPath`) names with
- * `method`; undefined when it names none.
+ * The file channel request `url` names with `method`; undefined when
+ * it names none, or isn't under `appFilesPath`.
  */
 const fileRouteOf = (url: URL, method: string): FileRoute | undefined => {
+  if (!url.pathname.startsWith(`${appFilesPath}/`)) {
+    return undefined;
+  }
   const [resource = "", kind, file, part, index, ...more] = url.pathname
     .slice(appFilesPath.length + 1)
     .split("/");

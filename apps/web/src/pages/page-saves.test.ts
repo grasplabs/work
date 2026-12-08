@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { fileErrors } from "@grasp-os/shared/app-files";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { toast } from "@grasp-os/ui/components/toast";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { fileSaves } from "./page-saves.ts";
 
@@ -110,5 +111,32 @@ describe("a running App's saves, as the page makes them", () => {
       refused: "file.not_found",
       frames: [],
     });
+  });
+
+  it("tells the person of a save core refused at its address, which its hidden frame loaded, and takes that frame away", async () => {
+    const told = vi.spyOn(toast, "error").mockReturnValue("told");
+    const saves = fileSaves({
+      take: () => true,
+      address: async () => await Promise.resolve("https://app.example/save"),
+    });
+    try {
+      await saves.save("attachments", file);
+      const before = told.mock.calls.length;
+      // Core's refusal is a document: the hidden frame loads it.
+      document.querySelector("iframe")?.dispatchEvent(new Event("load"));
+
+      expect({
+        before,
+        told: told.mock.calls.map(([words]): unknown => words),
+        frames: hiddenFrames(),
+      }).toStrictEqual({
+        before: 0,
+        told: ["The file wasn't saved. Try again."],
+        frames: [],
+      });
+    } finally {
+      saves.close();
+      told.mockRestore();
+    }
   });
 });

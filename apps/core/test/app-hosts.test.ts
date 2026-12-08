@@ -153,6 +153,29 @@ const keyAt = async (bundle: Framed, address: string): Promise<Response> =>
     }
   );
 
+/**
+ * A frame sent to an address from elsewhere (`site`, null: not said):
+ * a navigation, with the cookie the browser keeps for that address.
+ */
+const sentFrom = (
+  cookie: string,
+  site: string | null = "cross-site"
+): Record<string, string> => ({
+  "sec-fetch-dest": "iframe",
+  "sec-fetch-mode": "navigate",
+  ...(site === null ? {} : { "sec-fetch-site": site }),
+  cookie,
+});
+
+/** The status and text `address` answers with `headers`. */
+const answeredTo = async (
+  address: string,
+  headers: Record<string, string>
+): Promise<[number, string]> => {
+  const response = await routedTo(address, headers);
+  return [response.status, await response.text()];
+};
+
 /** An address's page that forgets, framed with no cookie of its own. */
 const forgetAt = async (address: string): Promise<Response> =>
   await routedTo(`${address}${pageSignedOutPath}`, {
@@ -546,6 +569,61 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       to: `${clientOrigin}/apps/${app}`,
       unknown: 404,
     });
+  });
+
+  it("answers a frame sent to an App's address from elsewhere as a host no App has, unless it follows a save's own address from Grasp's page, and logs nothing under the App for it", async () => {
+    const { builder, app } = await published();
+    const live = await loadFrame(await builder.api.pages.open(app));
+    const draft = await loadFrame(await builder.api.apps.preview.open(app));
+    const { origin } = new URL(live?.page.entry ?? "");
+    const draftOrigin = new URL(draft?.page.entry ?? "").origin;
+    const savePath = `/_grasp/files/files/files/${crypto.randomUUID()}/save`;
+    const logged = vi.spyOn(console, "info");
+    try {
+      const answers = {
+        noApp: await answeredTo(
+          testAppsOrigin.replace("*", "abcdefghijklmnop") + savePath,
+          sentFrom("")
+        ),
+        root: await answeredTo(`${origin}/`, sentFrom(live?.cookie ?? "")),
+        elsewhere: await answeredTo(
+          `${origin}/anything`,
+          sentFrom(live?.cookie ?? "", "same-site")
+        ),
+        saveFromNoSite: await answeredTo(
+          `${origin}${savePath}`,
+          sentFrom(live?.cookie ?? "", "none")
+        ),
+        saveNoSiteSaid: await answeredTo(
+          `${origin}${savePath}`,
+          sentFrom(live?.cookie ?? "", null)
+        ),
+        draftSave: await answeredTo(
+          `${draftOrigin}${savePath}`,
+          sentFrom(draft?.cookie ?? "")
+        ),
+      };
+      const refusedSaves = logged.mock.calls.filter(
+        ([fields]: unknown[]) =>
+          typeof fields === "object" &&
+          fields !== null &&
+          Reflect.get(fields, "event") === "app_host.save_refused"
+      );
+
+      expect({ answers, refusedSaves }).toStrictEqual({
+        answers: {
+          noApp: [404, "Not found"],
+          root: [404, "Not found"],
+          elsewhere: [404, "Not found"],
+          saveFromNoSite: [404, "Not found"],
+          saveNoSiteSaid: [404, "Not found"],
+          draftSave: [404, "Not found"],
+        },
+        refusedSaves: [],
+      });
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("answers no script to a service worker's request, which could go on serving code after the App changed", async () => {

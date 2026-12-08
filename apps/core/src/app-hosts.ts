@@ -226,6 +226,9 @@ const cookiePurpose = "grasp-os app address cookie";
 
 const encoder = new TextEncoder();
 
+/** What a save's address's MAC key is for (`saveAddressOf`). */
+const savePurpose = "grasp-os app address save";
+
 /** What a tab's mark's MAC key is for (`tabMarkOf`). */
 const tabMarkPurpose = "grasp-os app address tab mark";
 
@@ -252,13 +255,18 @@ const tabMarkOf = async (
 };
 
 /**
- * Core's MAC over `parts` with the cookie's key, in base64url: what only
- * core makes, of the cookie (an address, a person and a session) and of a
- * build's mark (an address, a build and its version, and a word of its
- * own: `frameMarkOf`), so neither ever passes for the other.
+ * Core's MAC over `parts` with the key for `purpose`, in base64url: what
+ * only core makes. The cookie's key makes the cookie (an address, a
+ * person and a session) and a build's mark (an address, a build and its
+ * version, and a word of its own: `frameMarkOf`), so neither ever passes
+ * for the other; a save's address has a key of its own (`savePurpose`).
  */
-const macOf = async (env: Env, parts: readonly Json[]): Promise<string> => {
-  const key = await derivedHmacKey(env, cookiePurpose, ["sign"]);
+const macOf = async (
+  env: Env,
+  purpose: string,
+  parts: readonly Json[]
+): Promise<string> => {
+  const key = await derivedHmacKey(env, purpose, ["sign"]);
   const mac = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -267,14 +275,15 @@ const macOf = async (env: Env, parts: readonly Json[]): Promise<string> => {
   return toBase64Url(new Uint8Array(mac));
 };
 
-/** Whether `mac` is core's over `parts` (`macOf`). */
+/** Whether `mac` is core's over `parts` with the key for `purpose` (`macOf`). */
 const macHolds = async (
   env: Env,
+  purpose: string,
   mac: string,
   parts: readonly Json[]
 ): Promise<boolean> => {
   try {
-    const key = await derivedHmacKey(env, cookiePurpose, ["verify"]);
+    const key = await derivedHmacKey(env, purpose, ["verify"]);
     return await crypto.subtle.verify(
       "HMAC",
       key,
@@ -292,7 +301,7 @@ const cookieValue = async (
   host: string,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
 ): Promise<string> =>
-  `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${await macOf(env, [host, userId, sessionId])}`;
+  `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${await macOf(env, cookiePurpose, [host, userId, sessionId])}`;
 
 /** What the cookie names: the person, and their session. */
 const cookieNamed = z.tuple([z.string(), z.string()]);
@@ -322,7 +331,7 @@ const cookieSession = async (
     return undefined;
   }
   const [userId, sessionId] = named;
-  return (await macHolds(env, mac, [host, userId, sessionId]))
+  return (await macHolds(env, cookiePurpose, mac, [host, userId, sessionId]))
     ? { userId, sessionId }
     : undefined;
 };
@@ -354,7 +363,7 @@ const markParts = (host: string, run: FrameRun): Json[] =>
  * the same App at the same address, for the same person the cookie
  * names, and every call is checked on that build's standing anyway.
  */
-export const frameMarkOf = async (
+const frameMarkOf = async (
   env: Env,
   host: string,
   run: FrameRun
@@ -363,7 +372,7 @@ export const frameMarkOf = async (
     run.kind === "release"
       ? [run.build.artifact, String(run.build.version)]
       : [run.artifact, draftMark];
-  return `${artifact}.${target}.${await macOf(env, markParts(host, run))}`;
+  return `${artifact}.${target}.${await macOf(env, cookiePurpose, markParts(host, run))}`;
 };
 
 /** What the mark `mark` names (`frameMarkOf`), unless core didn't make it for `host`. */
@@ -391,7 +400,8 @@ const frameRunOf = async (
   } else if (target === draftMark) {
     run = { kind: "draft", artifact };
   }
-  return run !== undefined && (await macHolds(env, mac, markParts(host, run)))
+  return run !== undefined &&
+    (await macHolds(env, cookiePurpose, mac, markParts(host, run)))
     ? run
     : undefined;
 };
@@ -856,7 +866,7 @@ const forgetResponse = async (
   env: Env,
   request: Request,
   url: URL,
-  host: string
+  { app, host }: AppAt
 ): Promise<Response> => {
   const session = await cookieSession(env, request, url.host);
   if (session === undefined) {
@@ -864,6 +874,11 @@ const forgetResponse = async (
       `parent.postMessage("${pageFrameForgotten}", ${JSON.stringify(host)});`,
       host
     );
+  }
+  // Counted before the session is read: another App's frame sent here
+  // over and over reads nothing past what the person may ask.
+  if (!(await appHost(env, app).admitRequest(session.userId))) {
+    return refusal(429);
   }
   if (await sessionStands(env, session)) {
     return refusal(403);
@@ -880,7 +895,8 @@ const forgetResponse = async (
  * addresses, the cookie of their session now, in place of one of theirs
  * from before (`renewResponse`): `app.not_found` unless they may use the
  * App there now, `page.rate_limited` past their requests of its pages,
- * counted beside who may. Kept a minute, once (frame-codes.ts).
+ * counted before who may is read. Which App has the address is read
+ * first: the count is the App's. Kept a minute, once (frame-codes.ts).
  */
 export const renewalFor = async (
   env: Env,
@@ -889,21 +905,19 @@ export const renewalFor = async (
 ): Promise<string> => {
   const host = URL.parse(address)?.host ?? "";
   const found = host === "" ? undefined : await appAtHost(env, host);
-  const [may, admitted] =
-    found === undefined
-      ? [false, false]
-      : await Promise.all([
-          mayUse(env, by, {
-            app: found.app,
-            draft: found.kind !== "published",
-          }),
-          appHost(env, found.app).admitRequest(by.userId),
-        ]);
-  if (found === undefined || !may) {
+  if (found === undefined) {
     throw appErrors.create("app.not_found");
   }
-  if (!admitted) {
+  if (!(await appHost(env, found.app).admitRequest(by.userId))) {
     throw rateLimited();
+  }
+  if (
+    !(await mayUse(env, by, {
+      app: found.app,
+      draft: found.kind !== "published",
+    }))
+  ) {
+    throw appErrors.create("app.not_found");
   }
   const key = frameSecret();
   await keepFrameRenewal(env, found.app, await sha256Hex(key), {
@@ -991,7 +1005,7 @@ const admitRequest: Admit = async (host, userId) =>
  * session isn't signed in; `rate-limited` past what they may ask;
  * `refused` when its person may not use the App here (`callerAt`).
  */
-export const frameCaller = async (
+const frameCaller = async (
   env: Env,
   request: Request,
   url: URL,
@@ -1216,40 +1230,41 @@ interface NamedFile {
 }
 
 /**
- * What the address that saves `named` signs (`macOf`), with a word of its
- * own, so neither a cookie's nor a build's mark passes for one.
+ * What the address that saves `named` signs (`macOf`, with a key of its
+ * own), so neither a cookie nor a build's mark passes for one.
  */
 const saveParts = (
   host: string,
-  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">,
+  userId: string,
   build: FrameBuild,
   { resource, file }: NamedFile,
   until: number
 ): Json[] => [
   host,
   userId,
-  sessionId,
   build.artifact,
   build.version,
   resource,
   file,
   until,
-  "save",
 ];
 
 /**
- * Where Grasp's page saves `named`, a file of App `app` the person may
- * read now (pages-rpc.ts `saveFile`), for `session`, from the build the
+ * Where Grasp's page saves `named`, a file of App `app` the person
+ * `userId` may read now (pages-rpc.ts `saveFile`), from the build the
  * page opened: the file's own address on the App's published address
  * (`saveResponse`), with the build, until when it holds (`saveMs`), and
- * core's MAC over those, the host, the person and the session. Stored
- * nowhere: it saves nothing without that person's cookie of that session
- * at that address, and nothing after its time.
+ * core's MAC over those, the host and the person. The person, not a
+ * session: what follows it presents the frame's cookie, whose session
+ * needn't be the one the page asked on (the person signed in again
+ * elsewhere), so it saves for any session of theirs signed in now at
+ * that address. Stored nowhere: it saves nothing without that person's
+ * cookie there, and nothing after its time.
  */
 export const saveAddressOf = async (
   env: Env,
   app: AppId,
-  session: Pick<FrameGrant, "userId" | "sessionId">,
+  userId: string,
   build: FrameBuild,
   named: NamedFile
 ): Promise<string> => {
@@ -1263,7 +1278,11 @@ export const saveAddressOf = async (
     artifact: build.artifact,
     version: String(build.version),
     until: String(until),
-    mac: await macOf(env, saveParts(host, session, build, named, until)),
+    mac: await macOf(
+      env,
+      savePurpose,
+      saveParts(host, userId, build, named, until)
+    ),
   }).toString();
   return address.href;
 };
@@ -1273,12 +1292,12 @@ const savedUntil = /^[1-9]\d{0,15}$/u;
 
 /**
  * The build the address `url` saves `named` from (`saveAddressOf`), when
- * core signed it for this host and `session`, and its time hasn't passed.
+ * core signed it for this host and `userId`, and its time hasn't passed.
  */
 const savedBuildOf = async (
   env: Env,
   url: URL,
-  session: Pick<FrameGrant, "userId" | "sessionId">,
+  userId: string,
   named: NamedFile
 ): Promise<FrameBuild | undefined> => {
   const artifact = url.searchParams.get("artifact") ?? "";
@@ -1296,8 +1315,9 @@ const savedBuildOf = async (
   const build = { artifact, version: Number(version) };
   return (await macHolds(
     env,
+    savePurpose,
     mac,
-    saveParts(url.host, session, build, named, Number(until))
+    saveParts(url.host, userId, build, named, Number(until))
   ))
     ? build
     : undefined;
@@ -1311,50 +1331,46 @@ interface AppAt {
   requestId: string;
 }
 
-/** No save: an answer with nothing in it, which the page's hidden frame shows nothing of. */
-const noSave = (): Response =>
-  new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
-
 /**
- * A file Grasp's page saves (`saveAddressOf`), at the App's published
- * address alone: only for a frame's navigation from another origin (the
- * page's hidden frame: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest:
- * iframe`, never `same-origin`, which `frameNavigationAnswer` checked), with the
- * address's cookie of the person and session the address was signed
- * for, within its time. The answer is the file as an attachment, read as
- * any download is (app-file-route.ts), which only Grasp's page may frame
+ * File `named`, which Grasp's page saves (`saveAddressOf`), at the App's
+ * published address alone: only for a frame's navigation from another
+ * site's or this site's other origin (the page's hidden frame, which
+ * `frameNavigationAnswer` checked) that is one (`Sec-Fetch-Mode:
+ * navigate`), with the address's cookie of a session signed in now of
+ * the person the address was signed for, within its time: the cookie
+ * read once, and the request counted before anything is read. The answer
+ * is the file as an attachment, read as any download is
+ * (app-file-route.ts), which only Grasp's page may frame
  * (`savedFilePolicy`: WebKit saves no attachment whose policy refuses
- * the frame's ancestors); anything else is no answer at all (`noSave`).
+ * the frame's ancestors). Anything else is what an address no App has
+ * answers, a document, which the hidden frame loads: an attachment
+ * loads nothing, so the page knows the save was refused (page-saves.ts).
  */
 const saveResponse = async (
   env: Env,
   request: Request,
   url: URL,
+  named: NamedFile,
   { app, draft, host, requestId }: AppAt
 ): Promise<Response> => {
-  const { appFileResponse, savedFileOf } = await import("./app-file-route.ts");
-  const named = savedFileOf(url, request.method);
-  const session = await cookieSession(env, request, url.host);
-  const build =
-    draft ||
-    named === undefined ||
-    session === undefined ||
-    request.headers.get("sec-fetch-mode") !== "navigate"
-      ? undefined
-      : await savedBuildOf(env, url, session, named);
-  const caller =
-    build === undefined
-      ? undefined
-      : await frameCaller(env, request, url, {
-          app,
-          draft,
-          mark: null,
-          admit: admitRequest,
-        });
-  if (build === undefined || typeof caller !== "object") {
-    log.info("app_host.save_refused", { appId: app });
-    return noSave();
+  if (draft || request.headers.get("sec-fetch-mode") !== "navigate") {
+    return refusal(404);
   }
+  const caller = await frameCaller(env, request, url, {
+    app,
+    draft,
+    mark: null,
+    admit: admitRequest,
+  });
+  const build =
+    typeof caller === "object"
+      ? await savedBuildOf(env, url, caller.session.userId, named)
+      : undefined;
+  if (typeof caller !== "object" || build === undefined) {
+    log.info("app_host.save_refused", { appId: app });
+    return refusal(404);
+  }
+  const { appFileResponse } = await import("./app-file-route.ts");
   const answered = await appFileResponse(
     request,
     env,
@@ -1364,7 +1380,7 @@ const saveResponse = async (
   );
   if (!answered.ok) {
     await answered.body?.cancel();
-    return noSave();
+    return refusal(404);
   }
   const attachment = new Response(answered.body, answered);
   attachment.headers.set("content-security-policy", savedFilePolicy(host));
@@ -1417,12 +1433,19 @@ const moduleResponse = async (
   return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
 };
 
+/** The sites a save's navigation comes from: Grasp's page's (`Sec-Fetch-Site`), never none. */
+const savingSites = new Set(["cross-site", "same-site"]);
+
 /**
  * What App `app`'s address answers a frame's navigation (`Sec-Fetch-Dest:
  * iframe`): the document a frame opens with its code, the forgetting at
  * sign-out, and a file Grasp's page saves through its hidden frame, the
- * one navigation from another origin answered. Undefined for anything
- * else, which is the frame's own.
+ * one navigation from another origin answered, and only at a save's own
+ * address. Every other navigation from another origin (an App's frame
+ * sent to another App's address) gets what an address no App has gets,
+ * so whether an App is there can't be read, and the frame, loaded,
+ * stops as one that left. Undefined for anything else, which is the
+ * frame's own.
  */
 const frameNavigationAnswer = async (
   env: Env,
@@ -1442,9 +1465,17 @@ const frameNavigationAnswer = async (
     return undefined;
   }
   if (url.pathname === pageSignedOutPath) {
-    return await forgetResponse(env, request, url, at.host);
+    return await forgetResponse(env, request, url, at);
   }
-  return isOwn(request) ? undefined : await saveResponse(env, request, url, at);
+  if (isOwn(request)) {
+    return undefined;
+  }
+  const { savedFileOf } = await import("./app-file-route.ts");
+  const named = savedFileOf(url, request.method);
+  return named !== undefined &&
+    savingSites.has(request.headers.get("sec-fetch-site") ?? "")
+    ? await saveResponse(env, request, url, named, at)
+    : refusal(404);
 };
 
 /**

@@ -18592,6 +18592,10 @@ msgstr "Les événements que son contrat admet"
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 msgstr "Le plus simple est d’utiliser notre système intégré, prêt immédiatement. Si votre entreprise préfère son propre fournisseur, vous pouvez saisir votre clé API ici."
 
+#: src/pages/page-saves.ts
+msgid "The file wasn't saved. Try again."
+msgstr "Le fichier n’a pas été enregistré. Réessayez."
+
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "Le texte du fichier n’a pas pu être lu pour le moment. Joignez-le de nouveau dans un instant."

@@ -1,11 +1,14 @@
 import { fileErrors } from "@grasp-os/shared/app-files";
+import { toast } from "@grasp-os/ui/components/toast";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 import { inWords } from "../error-words.ts";
 
 // The page's side of a running App's saves (core's app-file-route.ts says
 // why): the App's frame can't download anything (its sandbox has no
 // `allow-downloads`), so the page saves for it, on the person's click in
-// the frame (`take`, page-links.ts `frameGesture`), taken as the frame's
+// the frame (`take`, frame-acts.ts `gesture`), taken as the frame's
 // ask arrives, before anything is awaited. Core then checks the person
 // may read the file now and answers an address signed for 30 s
 // (`address`: `PagesApi.saveFile`), which a hidden frame of the page's
@@ -17,6 +20,14 @@ import { inWords } from "../error-words.ts";
 // the download, an attachment fires no `load` to remove it on, and a
 // second save in the same frame would cancel a first whose answer hadn't
 // begun. One for each of the person's clicks, as `take` allows no more.
+//
+// Core answers a save it refuses at its address (a session that ended,
+// an address past its time) with a document, which the hidden frame
+// loads; an attachment loads nothing. So a hidden frame's `load` is a
+// refusal, which the person is told of, and its frame goes. The App
+// heard its save handed on already: no browser says a download began.
+
+const notSaved = msg`The file wasn't saved. Try again.`;
 
 /** What a running App's frame's saves take: the person's click, and core's address. */
 export interface SaveSource {
@@ -38,14 +49,26 @@ export interface FileSaves {
   readonly close: () => void;
 }
 
-/** A hidden frame of the page's own that may download, and nothing else. */
-const savingFrame = (): HTMLIFrameElement => {
+/**
+ * A hidden frame of the page's own that may download, and nothing else,
+ * at `at` before it is in the page (no first `about:blank` of its own).
+ */
+const savingFrame = (at: string): HTMLIFrameElement => {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-downloads");
   frame.referrerPolicy = "no-referrer";
   frame.hidden = true;
   frame.tabIndex = -1;
   frame.setAttribute("aria-hidden", "true");
+  frame.src = at;
+  frame.addEventListener(
+    "load",
+    () => {
+      frame.remove();
+      toast.error(i18n._(notSaved));
+    },
+    { once: true }
+  );
   document.body.append(frame);
   return frame;
 };
@@ -63,9 +86,7 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
       if (closed) {
         return;
       }
-      const frame = savingFrame();
-      frames.push(frame);
-      frame.src = at;
+      frames.push(savingFrame(at));
     },
     close: () => {
       closed = true;

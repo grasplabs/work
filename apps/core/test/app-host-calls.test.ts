@@ -7,6 +7,7 @@ import {
   pageErrors,
   pageProblemsPath,
   pageRenewPath,
+  pageSignedOutPath,
 } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -523,11 +524,11 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
       }
     });
 
-    it("counts a frame's request before reading whether its person may use the App: past their requests, someone the App was unshared from is told to wait, as anyone is", async () => {
+    it("counts a frame's request, and each of its page's for it, before reading whether its person may use the App: past their requests, someone the App was unshared from is told to wait, as anyone is", async () => {
       vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
       try {
         const opened = await openedApp();
-        const { them, frame } = await memberOf(opened);
+        const { member, them, frame } = await memberOf(opened);
         const { api } = await frameSocket(frame);
         const list = listRequest(opened);
         for (let spent = 0; spent <= pageLimits.requests.burst; spent += 1) {
@@ -538,6 +539,8 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
         }
         await opened.builder.api.apps.members.remove(opened.app, them);
         const json = { "content-type": "application/json" };
+        // Any build: nothing of it is read past the count.
+        const build = { artifact: "a".repeat(64), version: 1 };
 
         expect({
           socket: await closedWith(frame),
@@ -552,10 +555,30 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
           file: await answered(
             await fromOwnFrame(frame, `${appFilesPath}/notes/files/f1`)
           ),
+          // What their page asks for the frame, over their connection.
+          page: await Promise.all([
+            outcome(member.api.pages.open(opened.app)),
+            outcome(member.api.pages.delivery(opened.app, build)),
+            outcome(
+              member.api.pages.saveFile(opened.app, build, "notes", "f1")
+            ),
+            outcome(member.api.pages.renew(frame.address)),
+          ]),
+          // The address's page that forgets at sign-out, sent there.
+          forget: await answered(
+            await fromOwnFrame(
+              frame,
+              pageSignedOutPath,
+              {},
+              { "sec-fetch-dest": "iframe", "sec-fetch-site": "cross-site" }
+            )
+          ),
         }).toStrictEqual({
           socket: 4429,
           stream: { status: 429, code: "page.rate_limited" },
           file: { status: 429, code: "page.rate_limited" },
+          page: Array.from({ length: 4 }, () => "page.rate_limited"),
+          forget: { status: 429 },
         });
       } finally {
         vi.useRealTimers();
