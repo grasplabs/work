@@ -28,6 +28,7 @@ import {
   until,
   withSecrets,
 } from "./page-client.ts";
+import { enteredFrame, frameWatch } from "./page-frames.ts";
 
 // Optimistic updates (client-optimistic.ts): a mutation call's update
 // shows on the person's own page at once, over core's results, through
@@ -108,7 +109,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("shows a new note at once and keeps it until core answers, which it does once the page took the push that includes it, never showing the list without it", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const { client, list } = await listedOver(opened, network);
     network.holdPushes();
 
@@ -150,7 +151,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("shows core's results again when the mutation is refused, and its caller gets the refusal as without an update", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const { client, list } = await listedOver(opened, network);
 
     const plain = await client
@@ -176,7 +177,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("waits for the answer when the push that includes the change comes first, never adding it twice", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const { client, list } = await listedOver(opened, network);
     const entry = clientInternals(client).entry(api.list, pageArgs);
     network.holdAnswers();
@@ -208,9 +209,9 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("sends two quick edits of one field in the order made, so the last is kept, though the page moved on", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const id = await writer.mutation(api.create, { title: "Draft" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const note = reading(client, api.get, { id });
     await eventually(() => {
@@ -254,9 +255,9 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("sends an edit queued behind one that fails, and shows it", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const id = await writer.mutation(api.create, { title: "Draft" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const note = reading(client, api.get, { id });
     await eventually(() => {
@@ -295,7 +296,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("never sends a mutation cancelled while it waits its turn, and says it wasn't sent", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const { client, list } = await listedOver(opened, network);
     network.holdAnswers();
     const cancel = new AbortController();
@@ -355,7 +356,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("runs an update again with what was sent, though the page changed its arguments since", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const { client, list } = await listedOver(opened, network);
     network.holdAnswers();
 
@@ -384,7 +385,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("shows three new notes at once, keeps all three through every answer, and sends them one after another in the order made", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const { client, list } = await listedOver(opened, network);
     network.holdAnswers();
 
@@ -427,10 +428,10 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("drops a guess core doesn't agree with as its mutation settles, though the result stays the same, and tells nobody else", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const kept = await writer.mutation(api.create, { title: "Kept" });
     const other = await writer.mutation(api.create, { title: "Other" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const note = reading(client, api.get, { id: kept });
     await eventually(() => {
@@ -438,11 +439,13 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     });
     // Someone else's page follows their own list: the write below changes
     // nothing they read, and must not reach them.
-    const { member, lease, client: theirs } = await memberOf(opened);
+    const { frame, client: theirs } = await memberOf(opened);
     const follower = pageFollower();
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(api.list, { pagination: {} }), follower.callback);
+    await frameWatch(
+      frame,
+      requestOf(api.list, { pagination: {} }),
+      follower.callback
+    );
     await eventually(() => {
       expect(follower.received.map(titlesOf)).toStrictEqual([[]]);
     });
@@ -478,9 +481,9 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("follows edits of a paginated list's pages, through `getAllQueries`", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const id = await writer.mutation(api.create, { title: "Draft" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const internals = clientInternals(client);
     const pager = internals.pager(api.list, {}, 10);
@@ -530,10 +533,10 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("leaves a query nobody shows alone: a page that shows it again sees core's result, never a guess", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const kept = await writer.mutation(api.create, { title: "Kept" });
     const other = await writer.mutation(api.create, { title: "Other" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const note = reading(client, api.get, { id: kept });
     await eventually(() => {
@@ -588,7 +591,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       Record<never, never>,
       { name: string }
     > = { name: "people.user" };
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const user = reading(client, whoCalls, {});
     await eventually(() => {
@@ -622,7 +625,9 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       ...them,
       role: "builder",
     });
-    const { lease } = await member.api.pages.open(opened.app);
+    const memberFrame = await enteredFrame(
+      await member.api.pages.open(opened.app)
+    );
     const secrets = referenceTo<
       Record<never, never>,
       { text: string }[],
@@ -632,9 +637,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       opened.release,
       "notes.tell"
     );
-    const network = slowNetwork(
-      pageTransport({ ...opened, lease }, member.api.pages)
-    );
+    const network = slowNetwork(pageTransport(memberFrame));
     const client = new GraspClient(network.transport);
     const list = reading(client, secrets, {});
     await eventually(() => {
@@ -678,7 +681,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("refuses a resend whose receipt is from a release before, as one whose outcome can't be told", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(
       api.create,
       { title: "Once" },
@@ -701,10 +704,8 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("drops every guess when the person's access ends while the mutation is in flight", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { member, them, lease } = await memberOf(opened);
-    const network = slowNetwork(
-      pageTransport({ ...opened, lease }, member.api.pages)
-    );
+    const { them, frame } = await memberOf(opened);
+    const network = slowNetwork(pageTransport(frame));
     const { client, list } = await listedOver(opened, network);
     network.holdAnswers();
 
@@ -736,7 +737,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("takes no optimistic update on an action, whose writes it can't follow", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
 
     await expect(
       client.action(

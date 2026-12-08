@@ -40,6 +40,7 @@ import type { TestSource } from "./app-definitions.ts";
 import {
   rewritePages,
   sealedPagesOf,
+  olderPageFormats,
   sealInOlderFormat,
 } from "./app-releases-harness.ts";
 import { commitApp, release } from "./apps.ts";
@@ -343,7 +344,7 @@ const openedAsStaged = async (
 const sealedPagesKey = async (app: AppId): Promise<string> => {
   const sealed = await loadRelease(env, app, 1);
   const entry = sealed.manifest.artifacts.find(({ path }) =>
-    path.startsWith("pages/")
+    path.startsWith("addressed-pages/")
   );
   return await artifactKey(entry?.sha256 ?? "");
 };
@@ -1085,23 +1086,25 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ rewrote: true, read: false, held: false });
   });
 
-  it("refuses a version sealed in the older format as outdated, not corrupt, even with a frame of its pages staged, and still runs its server functions", async () => {
-    const { builder, app, id } = await published(withHello);
-    const { artifact } = await builder.api.pages.open(app);
-    // The same pages, kept as releases kept them before their build was
-    // named in their manifest.
-    await sealInOlderFormat(id);
+  it.each(olderPageFormats)(
+    "refuses a version sealed in an older format (%s) as outdated, not corrupt, even with a frame of its pages staged, and still runs its server functions",
+    async (format) => {
+      const { builder, app, id } = await published(withHello);
+      const { artifact } = await builder.api.pages.open(app);
+      // The same pages, kept as releases of that format kept them.
+      await sealInOlderFormat(id, format);
 
-    expect({
-      staged: await frameStaged(env, await publishedFrame(app, artifact)),
-      open: await failure(async () => await builder.api.pages.open(app)),
-      hello: await hello(await builder.api.whoami(), app),
-    }).toStrictEqual({
-      staged: true,
-      open: "version.format_unsupported",
-      hello: { ok: true, value: "hello" },
-    });
-  });
+      expect({
+        staged: await frameStaged(env, await publishedFrame(app, artifact)),
+        open: await failure(async () => await builder.api.pages.open(app)),
+        hello: await hello(await builder.api.whoami(), app),
+      }).toStrictEqual({
+        staged: true,
+        open: "version.format_unsupported",
+        hello: { ok: true, value: "hello" },
+      });
+    }
+  );
 
   it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft", async () => {
     const { builder, app, id } = await published(withHello);

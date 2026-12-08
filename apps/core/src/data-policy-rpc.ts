@@ -58,7 +58,7 @@ const reviewedUnder = (
 /**
  * Says what the App's data is to code Grasp didn't serve: `ordinary` is
  * an admin accepting that it goes to code Grasp didn't serve, and out in
- * its pages' declared links on a click (app-link-route.ts), `sensitive` takes
+ * its pages' declared links on a click (page-links.ts), `sensitive` takes
  * that back. One write, only while `by` is still an admin, that moves the
  * App's policy generation on and is recorded on its own
  * (`app.output.classified`). Saying `sensitive` again tells the App's open

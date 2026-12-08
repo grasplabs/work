@@ -1,25 +1,36 @@
+import {
+  fileLimits,
+  fitsPreview,
+  isPreviewable,
+} from "@grasp-os/shared/app-file-limits";
 import type { FileDescription } from "@grasp-os/shared/app-file-limits";
 
 import { readDescription } from "./file-answers.ts";
 import { bodyOf, fileRequests } from "./file-requests.ts";
-import type { FileRequestsOptions } from "./file-requests.ts";
+import type { CoreFetch } from "./file-requests.ts";
+import type { FileTransport } from "./file-transport.ts";
 import { upload } from "./file-upload.ts";
 import type { UploadHooks } from "./file-upload.ts";
 
-// The page's side of core's file channel (core's app-file-route.ts): what
-// the trusted page around a page's frame does with the files the frame
-// hands it, and what a host's own bootstrap would do. It speaks to core
-// for one App's page, under that page's lease (file-requests.ts), and
-// never hands the frame anything but the outcome: no URL, no lease, no
-// request. An upload is file-upload.ts's.
+// A frame's side of core's file channel (core's app-file-route.ts), at its
+// App's own address: how the session client in the frame moves files, each
+// request over the frame's own link (frame-link.ts), with the mark of the
+// build it runs, for the person the address's cookie names. An upload is
+// file-upload.ts's.
 
 /** A file's body, as core's response: its reader's to stream. */
 const unread = async (response: Response): Promise<Response> =>
   await Promise.resolve(response);
 
-/** The file channel of one App's page (see the header). */
-export const fileChannel = (options: FileRequestsOptions) => {
-  const requests = fileRequests(options);
+/**
+ * The file channel of a frame whose requests `fetch` sends (see the
+ * header), each given up on after `chunkMs` (`fileLimits.chunkSendMs`
+ * unless given) without its answer.
+ */
+export const fileChannel = (fetch: CoreFetch, chunkMs?: number) => {
+  const requests = fileRequests(
+    chunkMs === undefined ? { fetch } : { fetch, chunkMs }
+  );
   const { base, sendAgain } = requests;
   /** The path of file `file` of `resource`. */
   const fileAt = (resource: string, file: string): string =>
@@ -49,21 +60,8 @@ export const fileChannel = (options: FileRequestsOptions) => {
         { cancel: signal, bounded: true }
       ),
     /**
-     * File `file`'s bytes, as core's attachment response, its body unread:
-     * a download streams it, given up on only once its bytes stop coming.
-     */
-    content: async (
-      resource: string,
-      file: string,
-      signal?: AbortSignal
-    ): Promise<Response> =>
-      await sendAgain(`${fileAt(resource, file)}/content`, {}, unread, {
-        cancel: signal,
-        bounded: "progress",
-      }),
-    /**
-     * The bytes of file `file`, a previewable image, for the page to show
-     * in its frame: audited as a preview, never as a download.
+     * The bytes of file `file`, a previewable image, for the frame to
+     * show: audited as a preview, never as a download.
      */
     preview: async (
       resource: string,
@@ -96,5 +94,38 @@ export const fileChannel = (options: FileRequestsOptions) => {
   };
 };
 
-/** One App's page's file channel. */
+/** One frame's file channel. */
 export type FileChannel = ReturnType<typeof fileChannel>;
+
+/**
+ * The session client's file transport over `channel`: a preview read only
+ * for a type that may be previewed, within the preview's bound; a
+ * download Grasp's page's alone (`save`, page-bridge.ts), which the frame
+ * only asks for: the page decides whether the person asked, and saves
+ * the file where nothing of the frame's reaches it.
+ */
+export const channelFiles = (
+  channel: FileChannel,
+  save: (resource: string, file: string) => Promise<void>
+): FileTransport => ({
+  upload: channel.upload,
+  read: async (resource, file, signal) => {
+    const description = await channel.describe(resource, file, signal);
+    if (!isPreviewable(description.mimeType, description.size)) {
+      return { description, preview: null };
+    }
+    const response = await channel.preview(resource, file, signal);
+    const preview = await response.blob();
+    // Within the bound in bytes, and in pixels as its header declares
+    // them: a small file can decode to an image too large for the tab.
+    const fits =
+      preview.size <= fileLimits.previewBytes &&
+      fitsPreview(
+        description.mimeType,
+        new Uint8Array(await preview.arrayBuffer())
+      );
+    return { description, preview: fits ? preview : null };
+  },
+  download: save,
+  delete: channel.delete,
+});
