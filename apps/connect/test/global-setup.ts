@@ -54,9 +54,10 @@ declare module "vite-plus/test" {
  * syncs (`sample-sync`), three apps
  * that sign in with their own records (OAuth 2.0, an API key, and OAuth
  * 2.0 pinned to a tenant as a suite's, `sample-tenant`), a built-in
- * serving its vendor's MCP server with a key (`sample-tracker`), two on a
- * host of each client's own (`sample-host`, given with the key, and
- * `sample-company`, named by the token response), one named
+ * serving its vendor's MCP server with a key (`sample-tracker`), three on
+ * a host of each client's own (`sample-host`, a whole host given with the
+ * key, `sample-books`, the company's name under the vendor's, given with
+ * the key, and `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
  * `sample-relay` (`withRelayConnector`), the same app's connector run on
@@ -401,6 +402,7 @@ const buildTestConnectors = async (): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-tenant-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-mcp-key-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-host-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-books-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-company-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-host-connector.ts"),

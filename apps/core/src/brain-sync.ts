@@ -3374,9 +3374,10 @@ const completeSyncErasures = async (
 //   person's own store is erased at once and closed to later adds, and no
 //   place of it is taken or added after (`closeSyncOfDisconnect`,
 //   `closed`).
-// - Two places of one person's sync on a connection (an account renamed,
-//   whose address is the place): a page at a new place drops the others,
-//   and its place is added once they are erased (`addBrainSource`).
+// - A person's own sync read at a place, which could be another's (a
+//   calendar shared with them): it reads their connection whole, at no
+//   place, as connect allows alone (its brain-places.ts); a page of
+//   theirs at any place is refused all the same (`addBrainSource`).
 // - Workflows and Apps: they read the Brain as no person, so never a
 //   person's own store (brain-recall.ts); connect never hands a workflow a
 //   page of the Brain's (its events.ts `laneOf`).
@@ -3630,11 +3631,9 @@ const takeBrainSource = async (
  * place is among the picks core hid by last (`brainSyncPicks`), no
  * disconnect closed it and it has an audience: a page read before an
  * un-pick never brings the place back. On a person's own, as theirs,
- * where no disconnect closed it and their erasure hasn't begun: a sync of
- * a person's own reads one place of theirs, so a page at a new place
- * drops the sync's other places on the connection (a renamed account
- * whose address is the place), and its row is added once those are
- * erased (`completeDroppedPlaces`), as their items' rows name their IDs.
+ * where no disconnect closed it and their erasure hasn't begun, and only
+ * for the whole connection (place `''`): a sync of a person's own takes
+ * no place (connect's brain-places.ts), so a page at one is refused.
  * One there already, a dropped one too, stays as it is.
  */
 const addBrainSource = async (
@@ -3664,26 +3663,18 @@ const addBrainSource = async (
       .onConflictDoNothing();
     return "added";
   }
+  if (page.place !== "") {
+    return "refused";
+  }
   const person = owner.ownerUserId;
-  const others = sql`${brainSyncSources.connectionId} = ${page.connectionId} AND ${brainSyncSources.feed} = ${page.feed} AND ${brainSyncSources.place} <> ${page.place}`;
   spend(budget, 1);
-  await db.batch([
-    db
-      .update(brainSyncSources)
-      .set({ dropped: true, leaseId: null, leaseUntil: null })
-      .where(
-        sql`${others} AND ${brainSyncSources.dropped} = 0
-          AND NOT EXISTS (SELECT 1 FROM ${brainSyncSources} AS here WHERE here.connection_id = ${page.connectionId} AND here.feed = ${page.feed} AND here.place = ${page.place})`
-      ),
-    db
-      .insert(brainSyncSources)
-      .select(
-        sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
-          WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)}
-            AND NOT EXISTS (SELECT 1 FROM ${brainSyncSources} WHERE ${others})`
-      )
-      .onConflictDoNothing(),
-  ]);
+  await db
+    .insert(brainSyncSources)
+    .select(
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
+        WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)}`
+    )
+    .onConflictDoNothing();
   return "added";
 };
 

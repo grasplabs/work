@@ -482,6 +482,13 @@ const googleAskedFor = async (classes?: CompanyToolClass[]) => {
   return url.searchParams.get("scope")?.split(" ").toSorted();
 };
 
+/** Read own's rights at Google: the mailbox and the own primary calendar. */
+const googleReadOwn = [
+  googleScope("gmail.readonly"),
+  googleScope("calendar.events.readonly"),
+  googleScope("calendar.calendarlist.readonly"),
+];
+
 /** The defaults' rights at Google: Read own and Change own. */
 const googleDefaults = [
   ...googleSignIn,
@@ -528,20 +535,15 @@ describe("Google Workspace", () => {
     await expect(googleAskedFor()).resolves.toStrictEqual(
       rights(...googleDefaults)
     );
+    // Read own reads the mailbox and the person's own primary calendar,
+    // with the calendar list that says which is theirs.
     await expect(googleAskedFor(["read-own"])).resolves.toStrictEqual(
-      rights(...googleSignIn, googleScope("gmail.readonly"))
+      rights(...googleSignIn, ...googleReadOwn)
     );
     await expect(
       googleAskedFor(["read-own", "read-company"])
     ).resolves.toStrictEqual(
-      rights(
-        ...googleSignIn,
-        googleScope("gmail.readonly"),
-        googleScope("calendar.events.readonly"),
-        // The calendar sync's read of the person's entry for it.
-        googleScope("calendar.calendarlist.readonly"),
-        googleScope("drive.readonly")
-      )
+      rights(...googleSignIn, ...googleReadOwn, googleScope("drive.readonly"))
     );
     // Writing events takes in reading them: asked once, the wider.
     await expect(
@@ -563,11 +565,7 @@ describe("Google Workspace", () => {
     await expect(
       googleAskedFor(["read-own", "reach-others"])
     ).resolves.toStrictEqual(
-      rights(
-        ...googleSignIn,
-        googleScope("gmail.readonly"),
-        googleScope("gmail.send")
-      )
+      rights(...googleSignIn, ...googleReadOwn, googleScope("gmail.send"))
     );
     // Change own's labelling and drafting need gmail.modify, which sends
     // too: Gmail has no right that modifies but can't send. So the consent
@@ -580,7 +578,7 @@ describe("Google Workspace", () => {
     // So turning Reach others on asks again only a grant that can't send.
     const modifying = await connectGoogle(googleDefaultGrant);
     const reading = await connectGoogle(
-      `openid ${googleScope("userinfo.email")} ${googleScope("gmail.readonly")}`,
+      ["openid", googleScope("userinfo.email"), ...googleReadOwn].join(" "),
       ["read-own"]
     );
     await exports.default.requireClassRights({ classes: ["reach-others"] });
@@ -764,10 +762,16 @@ describe("a consent coming back", () => {
           googleScope("drive.readonly"),
         ].join(" "),
       },
-      // Modifying mail takes in reading it, which Read own asks for.
+      // Modifying mail takes in reading it, and writing events reading
+      // them, which Read own asks for.
       "google, Read own on, granted the wider right": {
         provider: "google",
-        granted: `openid ${googleScope("gmail.modify")}`,
+        granted: [
+          "openid",
+          googleScope("gmail.modify"),
+          googleScope("calendar.events"),
+          googleScope("calendar.calendarlist.readonly"),
+        ].join(" "),
         classes: ["read-own"],
       },
       "microsoft, in lower case, by full URIs": {

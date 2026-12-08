@@ -395,6 +395,9 @@ describe("the native tools on by default", () => {
       classes: ["change-own", "read-own"],
       tools: [
         "google calendar.calendars.events.create",
+        // The person's own primary calendar, by Google's keyword: the read
+        // action of the Brain's calendar sync.
+        "google calendar.calendars.primary.events.list",
         "google gmail.users.drafts.create",
         "google gmail.users.labels.list",
         "google gmail.users.messages.attachments.get",
@@ -403,6 +406,7 @@ describe("the native tools on by default", () => {
         "google gmail.users.messages.modify",
         "google upload.drive.files.create",
         "microsoft me.calendarView.list",
+        "microsoft me.drive.items.content.download",
         "microsoft me.drive.root.content.upload",
         "microsoft me.onenote.pages.get",
         "microsoft me.onenote.sections.list",

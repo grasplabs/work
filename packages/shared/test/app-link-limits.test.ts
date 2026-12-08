@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
 
 import {
-  isPrivateHost,
   linkLimits,
   linkTargetOf,
   originRefusal,
 } from "../src/app-link-limits.ts";
+import { isPrivateHost } from "../src/private-hosts.ts";
 
 // Which URL a links declaration lets a page open (app-link-limits.ts),
 // as pure logic: the same decision core makes for every open, starting

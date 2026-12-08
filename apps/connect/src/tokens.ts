@@ -502,15 +502,16 @@ const addressAt = async (
  * once no tokens of the connection are held any more: they went (marked,
  * or disconnected), so nobody holds the grant. Not while another renewal
  * or a reconnect stored tokens meanwhile: where the grant is the
- * account's (Google's), revoking what was minted would revoke theirs.
+ * account's (`grant: "account"`), revoking what was minted would revoke
+ * theirs.
  */
 const discardIfUnheld = async (
   { env, provider, client }: RefreshContext,
   row: TokenRow,
   minted: TokenSet
 ): Promise<void> => {
-  // A window remains between this read and the revoke: a reconnect of a
-  // Google account that stores its tokens in those milliseconds has its
+  // A window remains between this read and the revoke: a reconnect of
+  // such an account that stores its tokens in those milliseconds has its
   // fresh grant revoked with these. The owed-revoke path waits for open
   // sign-ins (src/revocations.ts), but owing a copy of what was minted
   // would take a second sealed copy in `markDead`'s batch; storeRefreshed
@@ -1274,10 +1275,15 @@ const freshAccessToken = async (
   env: Env,
   { connection, provider, row, vault }: Active
 ): Promise<string> => {
-  // A suite's connection is pinned to its tenant; an app's has none.
+  // A suite's connection is pinned to its tenant; an app's has none. One
+  // the release refuses, kept before it did, renews no more.
   const tenant =
     provider.kind === "oauth" && provider.pinned ? connection.tenant : "";
-  if (provider.kind !== "oauth" || tenant === null) {
+  if (
+    provider.kind !== "oauth" ||
+    tenant === null ||
+    !provider.isTenant(tenant)
+  ) {
     throw connectErrors.create("connect.connection_inactive");
   }
   const client = provider.client(env);

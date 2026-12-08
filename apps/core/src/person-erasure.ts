@@ -758,12 +758,12 @@ const connect: ErasureStep = {
     await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
     // What sync read through their connections from (brain-sync.ts): whose
-    // they were and the account's address, which a declared sync's place
-    // may be (Google's calendar), so the last page applied at each of their
-    // places and the rows of what their own store held go first, in the
-    // same batch. Rows of what a connection of theirs put in the shared
-    // store stay for its disconnect's drain, which erases those keys by
-    // them and then deletes every row of the connection.
+    // they were and the account's address; and with them, in the same
+    // batch, the last page applied at each of their places and the rows of
+    // what their own store held, which is erased whole: nothing kept of
+    // their own outlives them. Rows of what a connection of theirs put in
+    // the shared store stay for its disconnect's drain, which erases those
+    // keys by them and then deletes every row of the connection.
     const theirs = sql`SELECT ${brainSyncSources.connectionId} FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}`;
     await db.batch([
       db.delete(brainSyncSequences).where(

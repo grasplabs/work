@@ -224,14 +224,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Sync (brain-sync.ts): a source names its connection's person and their
   // own account (`account`), deleted by the connect area (and by each
   // disconnect's drain). Its items name keys, the provider's IDs, the
-  // Brain's versions and their place, never a reader; but a person's own
-  // declared sync may take their address as its place (Google's
-  // calendar), so the connect area deletes the rows of what their own
-  // store held, and the last page applied at each of their places, with
-  // their sources. Rows of what their connections put in the shared store
-  // go with each disconnect's drain, which erases those keys by them. A
-  // disconnect's record names who disconnected only until the erasure it
-  // owed ends, its event written.
+  // Brain's versions and their place, never a reader; the connect area
+  // deletes the rows of what their own store held, which is erased whole,
+  // and the last page applied at each of their places, with their
+  // sources, so no row of what was theirs alone outlives them. Rows of
+  // what their connections put in the shared store go with each
+  // disconnect's drain, which erases those keys by them. A disconnect's
+  // record names who disconnected only until the erasure it owed ends,
+  // its event written.
   "core.brain_sync_sources": { erased: "connect" },
   "core.brain_sync_items": { erased: "connect" },
   "core.brain_sync_catch_ups": noPerson,

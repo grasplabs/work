@@ -44,8 +44,9 @@ mockIdpWith(idp);
 // goes to its person's own store. The ways it can go wrong come first:
 // one person's events reaching another person, the company's store, an
 // App or a workflow; a page applied for a person whose erasure began, who
-// may not act, or whose connection a disconnect closed; two places of one
-// person's calendar at once; and the cut-over from the native calendar
+// may not act, or whose connection a disconnect closed; a person's own
+// sync read at a place, such as a calendar shared with them; and the
+// cut-over from the native calendar
 // syncs losing or doubling an event. Through core's clock, with connect's
 // pages and content reads answered at its RPC boundary, on a person's own
 // connection connect really holds (test/sample-sync-fake.ts).
@@ -630,78 +631,33 @@ describe("a person's own calendar in the Brain", () => {
   );
 
   it(
-    "keeps one place of a person's calendar: a page at a new place drops the old one, and is applied once its events are erased",
+    "rejects unread a page of a person's own sync at a place, such as a calendar shared with them",
     setUpTime,
     async () => {
       const at = await ownEvent();
-      const [was, now] = [
-        `was-${unique()}@acme.test`,
-        `now-${unique()}@acme.test`,
-      ];
-      at.box.offer(
-        pageEvent(
-          {
-            connectionId: at.connectionId,
-            place: was,
-            sequence: 1,
-            source: at.source,
-          },
-          { owner: at.owner.userId },
-          [at.record]
-        )
-      );
-      await run(at.box);
-      const moved = markerOf();
-      const movedId = `moved-${unique()}`;
-      at.box.texts[movedId] = `Moved ${moved}`;
-      const renamed = pageEvent(
+      const shared = pageEvent(
         {
           connectionId: at.connectionId,
-          place: now,
+          place: String(at.colleague.person.email),
           sequence: 1,
-          source: crypto.randomUUID(),
+          source: at.source,
         },
         { owner: at.owner.userId },
-        [eventRecord(movedId)]
+        [at.record]
       );
-      at.box.offer(renamed);
-      await run(at.box);
-      const dropped = await rowsOf(at.connectionId);
-      const waiting = {
-        rows: dropped.sources,
-        done: at.box.acks.done.includes(renamed.id),
-      };
+      at.box.offer(shared);
       await run(at.box);
 
       expect({
-        waiting,
+        rejected: at.box.acks.rejected,
         rows: await rowsOf(at.connectionId),
-        found: [
-          await finds(at.owner.userId, at.marker),
-          await finds(at.owner.userId, moved),
-        ],
+        contentReads: at.box.contentReads(),
+        found: await finds(at.owner.userId, at.marker),
       }).toStrictEqual({
-        waiting: {
-          rows: [
-            { place: was, personId: at.owner.userId, kind: null, dropped: 1 },
-          ],
-          done: false,
-        },
-        rows: {
-          sources: [
-            { place: now, personId: at.owner.userId, kind: null, dropped: 0 },
-          ],
-          items: [
-            {
-              itemId: movedId,
-              place: now,
-              key: await firstKeyOf(at.connectionId, movedId),
-              store: "own",
-            },
-          ],
-          sequences: [{ place: now, sequence: 1 }],
-        },
-        found: [false, true],
+        rejected: [shared.id],
+        rows: { sources: [], items: [], sequences: [] },
+        contentReads: 0,
+        found: false,
       });
     }
   );
@@ -817,9 +773,8 @@ describe("a person's own calendar in the Brain", () => {
       const { items: keys } = await rowsOf(at.connectionId);
       // As the native sync kept them before the cut-over: the account's
       // own place, a kind, a cursor and a relist's catch-up; no page of
-      // connect's applied. Beside it, Google's, one with the account's
-      // address and one with none.
-      const google = [`g-${unique()}`, `g-${unique()}`];
+      // connect's applied. Beside it, a Google one's.
+      const google = `g-${unique()}`;
       await env.DB.batch([
         env.DB.prepare(
           "UPDATE brain_sync_sources SET place = 'own', kind = 'event', cursor = 'delta-1', provider = 'microsoft', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE connection_id = ? AND feed = ?"
@@ -833,21 +788,12 @@ describe("a person's own calendar in the Brain", () => {
         env.DB.prepare(
           "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, ?, 'own', ?)"
         ).bind(at.connectionId, feed, leftId),
-        ...google.map((connectionId, index) =>
-          env.DB.prepare(
-            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled) SELECT ?1, feed, place, person_id, 'google', tenant, ?2, cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled FROM brain_sync_sources WHERE connection_id = ?3 AND feed = ?4"
-          ).bind(
-            connectionId,
-            index === 0 ? "owner@acme.test" : null,
-            at.connectionId,
-            feed
-          )
-        ),
-        ...google.map((connectionId) =>
-          env.DB.prepare(
-            "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) VALUES (?, ?, 'e', 'own', ?, 0, 'own', 1)"
-          ).bind(connectionId, feed, `${connectionId}/0/e`)
-        ),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled) SELECT ?1, feed, place, person_id, 'google', tenant, 'owner@acme.test', cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled FROM brain_sync_sources WHERE connection_id = ?2 AND feed = ?3"
+        ).bind(google, at.connectionId, feed),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) VALUES (?, ?, 'e', 'own', ?, 0, 'own', 1)"
+        ).bind(google, feed, `${google}/0/e`),
       ]);
       await cutOver();
       const [moved, googleRows, catchUps] = await env.DB.batch([
@@ -855,23 +801,21 @@ describe("a person's own calendar in the Brain", () => {
           "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
         ).bind(at.connectionId, feed),
         env.DB.prepare(
-          "SELECT s.place, s.kind, s.dropped, i.place AS itemPlace FROM brain_sync_sources AS s JOIN brain_sync_items AS i ON i.connection_id = s.connection_id AND i.feed = s.feed WHERE s.connection_id IN (?, ?) ORDER BY s.connection_id = ? DESC"
-        ).bind(google[0], google[1], google[0]),
+          "SELECT s.place, s.kind, s.dropped, i.place AS itemPlace, i.key FROM brain_sync_sources AS s JOIN brain_sync_items AS i ON i.connection_id = s.connection_id AND i.feed = s.feed WHERE s.connection_id = ?"
+        ).bind(google),
         env.DB.prepare(
           "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
         ).bind(at.connectionId),
       ]);
-      // The made-up Google connections leave with what the test read.
-      await env.DB.batch(
-        google.flatMap((connectionId) => [
-          env.DB.prepare(
-            "DELETE FROM brain_sync_sources WHERE connection_id = ?"
-          ).bind(connectionId),
-          env.DB.prepare(
-            "DELETE FROM brain_sync_items WHERE connection_id = ?"
-          ).bind(connectionId),
-        ])
-      );
+      // The made-up Google connection leaves with what the test read.
+      await env.DB.batch([
+        env.DB.prepare(
+          "DELETE FROM brain_sync_sources WHERE connection_id = ?"
+        ).bind(google),
+        env.DB.prepare(
+          "DELETE FROM brain_sync_items WHERE connection_id = ?"
+        ).bind(google),
+      ]);
       // A first listing of connect's source of it that names nothing, as
       // an outage answers one: nothing taken out.
       const after = crypto.randomUUID();
@@ -938,12 +882,12 @@ describe("a person's own calendar in the Brain", () => {
         ],
         google: [
           {
-            place: "owner@acme.test",
+            place: "",
             kind: null,
             dropped: 0,
-            itemPlace: "owner@acme.test",
+            itemPlace: "",
+            key: `${google}/0/e`,
           },
-          { place: "own", kind: null, dropped: 1, itemPlace: "own" },
         ],
         catchUps: [{ count: 0 }],
         afterEmpty: true,

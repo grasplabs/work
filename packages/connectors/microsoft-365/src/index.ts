@@ -14,6 +14,7 @@ import { mailSortingTools } from "./mail-sorting.ts";
 import { mailSync } from "./mail-sync.ts";
 import { mailTools } from "./mail.ts";
 import { meetingTools } from "./meetings.ts";
+import { onedriveItems } from "./onedrive-items.ts";
 import { onedriveSync } from "./onedrive-sync.ts";
 import { onenoteTools } from "./onenote.ts";
 import { plannerTools } from "./planner.ts";
@@ -34,12 +35,14 @@ import { workbookTools } from "./workbook.ts";
  * `Files.ReadWrite.All`, which covers the sync's reads (driveItem delta,
  * permissions and content all take `Files.Read`), their own mailbox
  * (mail-sync.ts), on `Mail.ReadWrite`, which covers listing messages, their
- * attachments and folders (`Mail.Read` at least). Their own calendar is
- * the Brain's items on its declared sync (calendar-items.ts), on
- * `Calendars.ReadWrite`, which covers calendarView delta
- * (`Calendars.Read`). On a shared connection it reads the SharePoint
- * document libraries an admin picked as the Brain's items
- * (library-items.ts), carried by `drives.items.content.download`, on
+ * attachments and folders (`Mail.Read` at least). The same OneDrive as
+ * the Brain's items (onedrive-items.ts), carried by
+ * `me.drive.items.content.download` on `Files.Read`, until the cutover
+ * deletes the native sync. Their own calendar is the Brain's items on its
+ * declared sync (calendar-items.ts), on `Calendars.ReadWrite`, which
+ * covers calendarView delta (`Calendars.Read`). On a shared connection it
+ * reads the SharePoint document libraries an admin picked as the Brain's
+ * items (library-items.ts), carried by `drives.items.content.download`, on
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
  * `Files.ReadWrite.All` for a library's drive, delta and content.
  */
@@ -77,6 +80,9 @@ export default withNativeSyncs(
     events: {
       // The person's own calendar as the Brain's items (calendar-items.ts).
       calendar: calendarItems,
+      // The person's own OneDrive on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (onedrive-items.ts).
+      drive: onedriveItems,
       // The picked SharePoint libraries as the Brain's items, under the
       // name the admins' picks are kept by (library-items.ts).
       libraries: libraryItems,

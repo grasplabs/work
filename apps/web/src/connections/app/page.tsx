@@ -769,7 +769,7 @@ const MainAction = ({
   actions: AppActions;
   words: AppIntegrationWords;
 }) => {
-  if (!asksConnect(app)) {
+  if (!asksConnect(app, actions)) {
     return (
       <ManageMenu app={app} actions={actions} words={words} size="sm" asState />
     );
