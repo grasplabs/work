@@ -218,6 +218,9 @@ export const withHostedHarness = async <T>(
           ({ running } = now);
         }
       },
+      ending: () => {
+        // Nothing Build it made is kept here.
+      },
       parked: (step) => {
         parked.push(step);
       },

@@ -1326,10 +1326,8 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
-  const { running, busy, built, stopped, unreachable, worked } = useChatAbout(
-    { kind: "app", id: app.id },
-    app.name
-  );
+  const { running, busy, waiting, built, stopped, unreachable, worked } =
+    useChatAbout({ kind: "app", id: app.id }, app.name);
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.
   const { draft, revision, told, reread } = useDraft(
@@ -1356,6 +1354,7 @@ const Building = ({
     fresh: app.currentVersion === null && shown === undefined,
     chat: {
       busy,
+      waiting,
       built,
       // A first build stopped before anything was written asks what the
       // App should do instead (app-start.tsx).

@@ -6,6 +6,7 @@ import type {
   ChatQuestion,
   ChatSummary,
   ChatUpdate,
+  ChatWaits,
   ChatWork,
 } from "@grasp-os/shared/chat";
 import type { DraftRead } from "@grasp-os/shared/drafts";
@@ -223,6 +224,19 @@ const afterwards = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
 /** Grasp's turn after Build it over, as a later update of the watch says it. */
 const answeredAfter = (): ChatUpdate =>
   afterwards({ messages: [answer(2)], worked: made("answered") });
+
+/** The step that holds a change, its one call as `state`. */
+const stepWith = (state: "waiting" | "sending"): ChatWaits => ({
+  at: state === "waiting" ? 1 : 2,
+  waiting: [
+    {
+      kind: "step",
+      item: { step: "call-1", calls: [{ id: "held-1", state }] },
+    },
+  ],
+  more: {},
+  refused: [],
+});
 
 /** Core's `chats.watch`: what it sends, through `received`. */
 type Watch = (
@@ -646,6 +660,24 @@ describe("a new workflow's page while Grasp builds it", () => {
     expect({ ...shownAs(), again: retryOffered() }).toStrictEqual({
       ...notReady,
       again: true,
+    });
+  });
+
+  it("keeps it being set up while Grasp's answer waits on the person's decision on a change, and says where it stands once Grasp answered", async () => {
+    const { watch, send } = watchSending(update({ running: true }));
+    await opened({ watch });
+    // Grasp's run parks on the change: no longer working, not ended.
+    await send(afterwards({ waits: stepWith("waiting") }));
+    const waiting = shownAs();
+    // Approved: the run goes on.
+    await send(afterwards({ running: true, waits: stepWith("sending") }));
+    const goingOn = shownAs();
+    await send(answeredAfter());
+
+    expect({ waiting, goingOn, answered: shownAs() }).toStrictEqual({
+      waiting: settingUp,
+      goingOn: settingUp,
+      answered: notReady,
     });
   });
 

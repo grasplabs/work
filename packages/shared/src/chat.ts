@@ -358,9 +358,9 @@ export interface ChatWork {
   callId: string | null;
   /**
    * For what a Build it made in this chat, the last time: whether Grasp
-   * answered after it, as the chat shows it. Set "unanswered" as Build it
-   * makes it, and "answered" once a turn ended with an answer after it,
-   * never back. Left out for what no Build it made here.
+   * answered it. Set "unanswered" as Build it makes it, and "answered" as
+   * a turn ends with Grasp's answer since, never back. Left out for what
+   * no Build it made here.
    */
   built?: "unanswered" | "answered";
 }
@@ -1212,12 +1212,6 @@ export interface ChatQueued {
   id: string;
   /** The person's own words. */
   text: string;
-}
-
-/** What a Build it made: an App or a workflow, by ID. */
-export interface ChatMade {
-  kind: "app" | "workflow";
-  id: string;
 }
 
 /**

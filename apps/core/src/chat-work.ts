@@ -1,11 +1,9 @@
-import type { Message } from "@earendil-works/pi-ai";
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { ChatSubject } from "@grasp-os/shared/subject";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
-import { entryOfMessage } from "./chat-transcript.ts";
-import type { ChatTranscript } from "./chat-transcript.ts";
+import type { TurnEnd } from "./chat-harness.ts";
 import { work } from "./db/chat/schema.ts";
 
 // What a chat worked on, kept in the chat's own object (db/chat/schema.ts
@@ -35,45 +33,17 @@ import { work } from "./db/chat/schema.ts";
 //   (`ChatWork.built`), the one fact a new App's or workflow's page needs
 //   of the chat (web's frame/setting-up.tsx): a latch, and nothing else.
 //   Set "unanswered" as Build it makes it (`made`), flipped to "answered"
-//   once a turn ends with an answer after it (`answer`), never back; a
+//   as a turn ends with Grasp's answer (`ended`): its outcome, never a
+//   message read back, so a step it called, a turn parked on its person,
+//   or one stopped, failed or cut off leaves it as it is. Never back; a
 //   Build it of it again sets it anew. Kept in this table alone, carried
-//   as its row moves. A flip that is missed (the read after a turn failed)
-//   leaves it "unanswered", which the page reads as ready, or as not set
-//   up only where the chat stopped or was cut off: a fault shows the page
-//   as it is, never stuck. Nothing repairs it: the next turn's end flips it.
+//   as its row moves. A flip that is missed (its write failed) leaves it
+//   "unanswered", which the page reads as ready, or as not set up only
+//   where the chat stopped or was cut off: a fault shows the page as it
+//   is, never stuck. Nothing repairs it: the next turn's end flips it.
 
 /** How many subjects a chat's work keeps: those it worked on last. */
 export const chatWorkKept = 100;
-
-/**
- * Whether `message` answers: the agent's, not a response that failed or
- * was stopped, whose words count for none (chat-transcript.ts
- * `answersAfter`).
- */
-const answers = (message: Message): boolean =>
-  message.role === "assistant" &&
-  message.stopReason !== "error" &&
-  message.stopReason !== "aborted";
-
-/**
- * The last answer among `shown` (`answers`), oldest first: one of the
- * agent's own entries, never the recall a question's entry shows beside
- * it (chat-transcript.ts `messageIdOf`).
- */
-const lastAnswerIn = (
-  shown: Awaited<ReturnType<ChatTranscript["between"]>>
-): number | undefined => {
-  let asked: number | undefined;
-  let last: number | undefined;
-  for (const { id, shown: each } of shown) {
-    if (each.message.role === "user") {
-      asked = entryOfMessage(id);
-    } else if (entryOfMessage(id) !== asked && answers(each.message)) {
-      last = id;
-    }
-  }
-  return last;
-};
 
 /** The turn and code step (or plan) a subject was worked on in. */
 export interface WorkedIn {
@@ -99,8 +69,8 @@ export class ChatWorkRecord {
   keep(
     { kind, id }: ChatSubject,
     { turnId, callId }: WorkedIn,
-    /** Build it made it now, after message `after` (`made`). */
-    madeAfter?: number
+    /** Build it made it now (`made`). */
+    made = false
   ): void {
     this.#storage.transactionSync(() => {
       const [last] = this.#db
@@ -113,17 +83,11 @@ export class ChatWorkRecord {
       const ofSubject = and(eq(work.subjectKind, kind), eq(work.subjectId, id));
       // Whether Grasp answered its Build it: carried as the row moves.
       const kept = this.#db
-        .select({ built: work.built, builtAfter: work.builtAfter })
+        .select({ built: work.built })
         .from(work)
         .where(ofSubject)
         .get();
-      const built =
-        madeAfter === undefined
-          ? {
-              built: kept?.built ?? null,
-              builtAfter: kept?.builtAfter ?? null,
-            }
-          : { built: "unanswered" as const, builtAfter: madeAfter };
+      const built = made ? "unanswered" : (kept?.built ?? null);
       // Again as the latest: a new row, ordered after every other.
       this.#db.delete(work).where(ofSubject).run();
       this.#db
@@ -134,7 +98,7 @@ export class ChatWorkRecord {
           turnId,
           callId,
           at,
-          ...built,
+          built,
         })
         .run();
       this.#db
@@ -172,39 +136,26 @@ export class ChatWorkRecord {
   }
 
   /**
-   * Keeps `subject`, which Build it made from plan `callId` after message
-   * `after` (the last the chat showed), as the latest the chat worked on,
-   * its Build it not answered yet.
+   * Keeps `subject`, which Build it made from plan `callId`, as the latest
+   * the chat worked on, its Build it not answered yet.
    */
-  made(subject: ChatSubject, callId: string, after: number): void {
-    this.keep(subject, { turnId: null, callId }, after);
+  made(subject: ChatSubject, callId: string): void {
+    this.keep(subject, { turnId: null, callId }, true);
   }
 
   /**
-   * Flips what Build it made to answered where the chat (`transcript`)
-   * shows an answer after it: read as a turn ended, however it ended.
-   * Reads only while one waits on it, from the oldest such. Whether any
-   * flipped.
+   * The chat's turn ends with `end`: what Build it made is answered where
+   * Grasp answered (`outcome`), as the turn's question, or one queued
+   * into it, is that Build it. Whether any flipped.
    */
-  async answer(transcript: ChatTranscript): Promise<boolean> {
-    const [waiting] = this.#db
-      .select({ after: work.builtAfter })
-      .from(work)
-      .where(eq(work.built, "unanswered"))
-      .orderBy(work.builtAfter)
-      .limit(1)
-      .all();
-    if (waiting?.after === null || waiting === undefined) {
-      return false;
-    }
-    const last = lastAnswerIn(await transcript.between(waiting.after));
-    if (last === undefined) {
+  ended(end: TurnEnd | undefined): boolean {
+    if (end?.outcome !== "answered") {
       return false;
     }
     const flipped = this.#db
       .update(work)
       .set({ built: "answered" })
-      .where(and(eq(work.built, "unanswered"), lt(work.builtAfter, last)))
+      .where(eq(work.built, "unanswered"))
       .returning({ id: work.id })
       .all();
     return flipped.length > 0;

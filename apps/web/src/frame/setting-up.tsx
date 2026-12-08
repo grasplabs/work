@@ -65,6 +65,11 @@ export type SetUp = "ready" | "setting-up" | "failed";
 export interface SetUpChat {
   /** Whether its agent works on it, or checks it, as the chat last said. */
   busy: boolean;
+  /**
+   * Whether its agent's answer waits on the person's decision on a
+   * change: under way still, as the chat last said.
+   */
+  waiting: boolean;
   /** What the chat says of the Build it that made it (`BuildAnswer`). */
   built: BuildAnswer;
   /** Whether the chat's last question stopped short of an answer, or its last turn was cut off. */
@@ -89,7 +94,8 @@ export type Shows = "something" | "nothing" | "unread" | "unknown";
  * Ready where it isn't new (`fresh`: a version, or not theirs to build),
  * once it `shows` something, and for good after on this page, as a later
  * change that breaks it shows as any change does. Otherwise being set up
- * while Grasp works on it, or while the chat hasn't said yet what came of
+ * while Grasp works on it, or waits on its person's decision on a change
+ * (its answer not ended), or while the chat hasn't said yet what came of
  * its Build it (a failure said before that would be a false alarm), unless
  * the chat is out of reach, which says no more: then what it said last
  * decides. Anything not made by a Build it is ready, whatever its chat
@@ -120,7 +126,10 @@ export const useSetUp = ({
   if (!fresh || shows === "something" || shown === id) {
     return "ready";
   }
-  if (!chat.unreachable && (chat.busy || chat.built === "unknown")) {
+  if (
+    !chat.unreachable &&
+    (chat.busy || chat.waiting || chat.built === "unknown")
+  ) {
     return "setting-up";
   }
   const built =

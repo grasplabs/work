@@ -200,6 +200,13 @@ export interface ChatHost {
    */
   show: (now: Partial<TurnShown>) => void;
   /**
+   * The chat's turn ends with `end` (none for one that asked nothing), in
+   * the step that ends it, before that is kept: what Build it made is
+   * answered once a turn ends with an answer (chat-work.ts `ended`). Never
+   * throws: the turn ends whatever it keeps.
+   */
+  ending: (end: TurnEnd | undefined) => void;
+  /**
    * The chat now waits on its person's decision on the write its turn's
    * code step `step` held (held-steps.ts), its run parked on it: told once
    * a step, after what it said before it waits is kept.
@@ -2233,6 +2240,9 @@ export class ChatHarness {
       }
       turn.ended = true;
       turn.request = JSON.stringify({ ...settling, context: { skills: [] } });
+      // Before its end is kept: no one reads it ended before what it
+      // answered (`ChatHost.ending`).
+      this.#host.ending(end);
       if (end !== undefined && end.stopped === undefined) {
         const owed: TurnCapture = {
           outcome: end.outcome,
@@ -4184,11 +4194,7 @@ export class ChatHarness {
       !(before.ended && turn.ended && requestOf(turn)?.turnId === turnId) &&
       !this.#parked();
     // Its person's list is told by the chat's object (`ChatHost.show`).
-    if (running !== this.#told.running) {
-      this.#host.show({ running });
-      this.#told.running = running;
-    }
-    await this.#showCutOff(running);
+    await this.#showRunning(running);
     for (const key of owed) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await this.#deliver(key);
@@ -4198,16 +4204,25 @@ export class ChatHarness {
   }
 
   /**
-   * Tells the chat's object whether its last turn ended cut off (`cutOff`),
-   * once that changed: read only while no turn runs (`running`), as none
-   * is cut off while one does.
+   * Tells the chat's object whether a turn runs (`running`) and whether
+   * its last turn ended cut off (`cutOff`), each once it changed, in one
+   * show: its pages never read a turn over before they read how it ended.
+   * Cut off is read only while no turn runs, as none is while one does.
    */
-  async #showCutOff(running: boolean): Promise<void> {
+  async #showRunning(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
-    if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff });
-      this.#told.cutOff = cutOff;
+    const now: Partial<TurnShown> = {};
+    if (running !== this.#told.running) {
+      now.running = running;
     }
+    if (cutOff !== this.#told.cutOff) {
+      now.cutOff = cutOff;
+    }
+    if (now.running === undefined && now.cutOff === undefined) {
+      return;
+    }
+    this.#host.show(now);
+    Object.assign(this.#told, now);
   }
 
   /**

@@ -595,20 +595,17 @@ export class AgentConversation {
         // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
           this.#surface.settled?.();
-          // However the turn ended, as every end, a restart's included,
-          // shows the chat not running: what Build it made is answered
-          // once an answer follows it (chat-work.ts `answer`). A read that
-          // fails leaves it for the next turn's end.
-          void (async () => {
-            try {
-              if (await this.#worked.answer(this.transcript)) {
-                this.#shownWorked = undefined;
-                this.#surface.changed();
-              }
-            } catch (error) {
-              log.warn("chat.build_answer_unread", errorFields(error));
-            }
-          })();
+        }
+      },
+      ending: (end) => {
+        try {
+          if (this.#worked.ended(end)) {
+            this.#shownWorked = undefined;
+            this.#surface.changed();
+          }
+        } catch (error) {
+          // Left unanswered: the page reads it as ready (chat-work.ts).
+          log.warn("chat.build_answer_unkept", errorFields(error));
         }
       },
       parked: (step) => {
@@ -1390,7 +1387,7 @@ export class AgentConversation {
     callId: string
   ): Promise<void> {
     await this.ownedBy(personId);
-    this.#worked.made(subject, callId, await this.transcript.lastId());
+    this.#worked.made(subject, callId);
     this.#shownWorked = undefined;
     this.#surface.changed();
   }

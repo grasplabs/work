@@ -194,8 +194,7 @@ export const toolEvents = sqliteTable("tool_events", {
  * `turn_id` (null for Build it), in the code step or plan `call_id` the
  * chat's thread shows it in, at `at`. `id` is the order it last did so
  * in, the latest highest. For what a Build it made here, whether Grasp
- * answered after it (`built`), an answer being a message after message
- * `built_after`, the last the chat showed as Build it made it.
+ * answered it (`built`): a turn ended with its answer since.
  */
 export const work = sqliteTable(
   "work",
@@ -207,7 +206,6 @@ export const work = sqliteTable(
     callId: text("call_id"),
     at: integer({ mode: "timestamp_ms" }).notNull(),
     built: text({ enum: ["unanswered", "answered"] }),
-    builtAfter: integer("built_after"),
   },
   (table) => [
     uniqueIndex("work_subject").on(table.subjectKind, table.subjectId),

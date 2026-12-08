@@ -39,6 +39,7 @@ import {
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
 import { startOf } from "./chat-starts.ts";
+import { answerUnderWay } from "./chat-states.ts";
 import {
   slotOf,
   subjectOf,
@@ -444,6 +445,9 @@ export const useChatAbout = (
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
+    // Its answer under way, its run parked on the person's decision on a
+    // change: not working, and not ended either.
+    waiting: ours && answerUnderWay(chat.view) === "waiting",
     built: builtOf({
       subject,
       ours,
