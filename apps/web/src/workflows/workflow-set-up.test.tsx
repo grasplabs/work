@@ -269,7 +269,9 @@ const opened = async ({
   shared = () => sharedAt(0),
   definition = () => definitionAt(0, false),
   earlier = async () => await Promise.withResolvers<never>().promise,
-  sends = true,
+  taken = async () => {
+    await Promise.resolve();
+  },
 }: {
   role?: WorkflowResource["role"];
   forSubject?: () => Promise<ChatSummary | null>;
@@ -277,8 +279,8 @@ const opened = async ({
   shared?: () => DraftRead;
   definition?: () => WorkflowDraft;
   earlier?: (before: number) => Promise<ChatHistoryPage>;
-  /** Whether core takes a question asked; else it refuses each. */
-  sends?: boolean;
+  /** Core's answer to each question asked: taken once it resolves, refused if it throws. */
+  taken?: () => Promise<void>;
 }): Promise<{ asked: ChatQuestion[] }> => {
   const asked: ChatQuestion[] = [];
   const known = {
@@ -301,13 +303,8 @@ const opened = async ({
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
       send: async (_chatId: string, question: ChatQuestion) => {
-        await Promise.resolve();
         asked.push(question);
-        if (!sends) {
-          throw Object.assign(new Error("Grasp couldn't send that."), {
-            code: "agent.invalid_request",
-          });
-        }
+        await taken();
       },
     },
   };
@@ -422,6 +419,14 @@ const notFound = async (): Promise<never> => {
   });
 };
 
+/** Core's refusal of a question: not one it takes, sent again or not. */
+const refusedQuestion = async (): Promise<never> => {
+  await Promise.resolve();
+  throw Object.assign(new Error("Grasp couldn't send that."), {
+    code: "agent.invalid_request",
+  });
+};
+
 /** Core's copy of `question`, as the chat's watch sends it once taken. */
 const copyOf = (id: number, question: ChatQuestion): ChatMessage => ({
   id,
@@ -435,6 +440,17 @@ const copyOf = (id: number, question: ChatQuestion): ChatMessage => ({
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => wordsOf(each) === name
+  );
+
+/** Try again where the page says it isn't ready, if it offers it: not one of another part's. */
+const retryOffered = (): boolean =>
+  [...document.querySelectorAll("[data-slot='empty']")].some(
+    (place) =>
+      wordsOf(place.querySelector("[data-slot='empty-title']") ?? place) ===
+        "Invoices isn't ready yet" &&
+      [...place.querySelectorAll("button")].some(
+        (each) => wordsOf(each) === "Try again"
+      )
   );
 
 /** Presses the button named `name`. */
@@ -529,8 +545,12 @@ describe("a new workflow's page while Grasp builds it", () => {
         earlier: update({ messages: later, older: true }),
       }[how];
       const { watch, send } = watchSending(first);
+      const taking = Promise.withResolvers<boolean>();
       const { asked } = await opened({
         watch,
+        taken: async () => {
+          await taking.promise;
+        },
         definition: () => definitionAt(1, false),
         shared: () => sharedAt(how === "here" ? 0 : 1),
         // The chat's start, Build it and its answer, read back to.
@@ -545,9 +565,16 @@ describe("a new workflow's page while Grasp builds it", () => {
       }
       const shown = shownAs();
       await press("Try again");
-      // Pressed again before Grasp took it up: nothing more is asked.
-      const pressedOff = buttonNamed("Try again")?.disabled;
+      // Pressed again while it is on its way: nothing more is asked.
+      const onItsWay = buttonNamed("Try again")?.disabled;
       await press("Try again");
+      // Core took it, its chat not told yet: still off.
+      await act(async () => {
+        taking.resolve(true);
+        await Promise.resolve();
+      });
+      await settled();
+      const takenOff = buttonNamed("Try again")?.disabled;
       // Core's copy of the question, and Grasp at work on it.
       const [question] = asked;
       if (question === undefined) {
@@ -559,12 +586,14 @@ describe("a new workflow's page while Grasp builds it", () => {
 
       expect({
         shown,
-        pressedOff,
+        onItsWay,
+        takenOff,
         asked: asked.map(({ text }) => text),
         after: shownAs(),
       }).toStrictEqual({
         shown: notReady,
-        pressedOff: true,
+        onItsWay: true,
+        takenOff: true,
         asked: ["Try again to set up Invoices."],
         after: settingUp,
       });
@@ -583,6 +612,87 @@ describe("a new workflow's page while Grasp builds it", () => {
     await opened({ watch });
 
     expect(shownAs()).toStrictEqual(notReady);
+  });
+
+  it("offers Try again again once its question couldn't be sent", async () => {
+    const { watch } = watchSending(update({ messages: [buildIt, answer(2)] }));
+    const { asked } = await opened({ watch, taken: refusedQuestion });
+    await press("Try again");
+    const refusedOff = buttonNamed("Try again")?.disabled;
+    await press("Try again");
+
+    expect({
+      ...shownAs(),
+      refusedOff,
+      asked: asked.map(({ text }) => text),
+    }).toStrictEqual({
+      ...notReady,
+      refusedOff: false,
+      asked: ["Try again to set up Invoices.", "Try again to set up Invoices."],
+    });
+  });
+
+  it("hides Try again once the chat's watch can't be reached after it answered, the chat saying why", async () => {
+    let dropped: (() => void) | undefined;
+    let watches = 0;
+    await opened({
+      watch: async (_chat, _after, to) => {
+        watches += 1;
+        if (watches > 1) {
+          return await tooMany();
+        }
+        // It ends by itself later: followed again, which core refuses.
+        dropped = () => {
+          const ends: unknown = Reflect.get(to, Symbol.dispose);
+          if (typeof ends === "function") {
+            ends.call(to);
+          }
+        };
+        to(update({ messages: [buildIt, answer(2)] }));
+        return await Promise.resolve(watching());
+      },
+    });
+    const answered = { ...shownAs(), again: retryOffered() };
+    await act(async () => {
+      dropped?.();
+      // Followed again after its pause, at most a second the first time.
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await settled();
+
+    expect({
+      answered,
+      lost: {
+        ...shownAs(),
+        again: retryOffered(),
+        chatSays: says(
+          "Too much is open on this page at once. Reload the page."
+        ),
+      },
+    }).toStrictEqual({
+      answered: { ...notReady, again: true },
+      lost: { ...notReady, again: false, chatSays: true },
+    });
+  });
+
+  it("never says it isn't ready where its draft couldn't be read: the page says so instead", async () => {
+    const { watch } = watchSending(update({ messages: [buildIt, answer(2)] }));
+    await opened({
+      watch,
+      definition: () => {
+        throw roleErrors.create("role.forbidden");
+      },
+    });
+
+    expect({
+      ...shownAs(),
+      pageSays: says("This page didn't load"),
+    }).toStrictEqual({
+      settingUp: false,
+      notReady: false,
+      canvas: false,
+      pageSays: true,
+    });
   });
 
   it("shows it as being set up, never as not ready, until the chat's own watch answers, and then where it stands", async () => {
@@ -657,7 +767,7 @@ describe("a new workflow's page while Grasp builds it", () => {
     const { asked } = await opened({
       forSubject: async () => await Promise.resolve(null),
       watch: notFound,
-      sends: false,
+      taken: refusedQuestion,
     });
     const box = document.querySelector("[role='textbox']");
     if (box === null) {

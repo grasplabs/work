@@ -1315,18 +1315,21 @@ describe(AppWorkspace, () => {
 
   it.each([
     // Grasp answered after its Build it and wrote nothing: not ready,
-    // whichever of the chat and the draft answers first.
-    ["answered, the chat first", "answered", "chat", "notReady"],
-    ["answered, the draft first", "answered", "draft", "notReady"],
+    // whichever of the chat and the draft answers first, being set up
+    // until both did, never ready for a moment in between.
+    ["answered, the chat first", "answered", "chat", "notReady", true],
+    ["answered, the draft first", "answered", "draft", "notReady", true],
     // Its first build stopped before anything was written: what the App
-    // should do is asked instead.
-    ["stopped, the chat first", "stopped", "chat", "asks"],
+    // should do is asked instead, nothing set up while its draft is read.
+    ["stopped, the chat first", "stopped", "chat", "asks", false],
   ] as const)(
     "shows a new App with nothing written where its Build it left it, on a reload too, never trying a preview (%s)",
-    async (_name, ended, first, expected) => {
+    async (_name, ended, first, expected, settingUpBetween) => {
       onTestFinished(() => {
         forgetActiveChats();
       });
+      // Whether the bar said it was being set up once the first answered.
+      const between: boolean[] = [];
       const untouched = new PreviewingCore();
       socketsTo(untouched);
       const draftRead = Promise.withResolvers<boolean>();
@@ -1386,14 +1389,17 @@ describe(AppWorkspace, () => {
         });
         // oxlint-disable-next-line no-await-in-loop -- one answer after the other
         await settled();
+        between.push(says("Setting up"));
       }
       const shown = {
+        between: between[0],
         notReady: says("Invoices isn't ready yet"),
         asks: says("What should this App do?"),
         previews: untouched.asked.length,
       };
 
       expect(shown).toStrictEqual({
+        between: settingUpBetween,
         notReady: expected === "notReady",
         asks: expected === "asks",
         previews: 0,
@@ -3772,15 +3778,6 @@ describe(AppWorkspace, () => {
         await core.reached;
       });
       await settled();
-      if (state === "failsNotBuiltHere") {
-        // Not ready while it reads back, until the chat's start shows no
-        // Build it of it.
-        await vi.waitFor(() => {
-          if (says("Invoices isn't ready yet")) {
-            throw new Error("Not decided yet");
-          }
-        });
-      }
       const notReady = says("Invoices isn't ready yet");
       if (notReady) {
         const again = reachable("Try again");

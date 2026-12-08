@@ -50,7 +50,7 @@ import {
   PageNotLoaded,
 } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar, useSetUp } from "../frame/setting-up.tsx";
-import type { SetUp, SetUpChat } from "../frame/setting-up.tsx";
+import type { SetUp, SetUpChat, Shows } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -182,11 +182,20 @@ const testableOf = (draft: WorkflowDraft | undefined): number | null =>
     ? draft.revision
     : null;
 
+/** Whether its draft has something to show (`Shows`): unknown where it couldn't be read. */
+const showsOf = (latest: WorkflowDraft | undefined): Shows => {
+  if (latest === undefined) {
+    return "unknown";
+  }
+  return testableOf(latest) === null ? "nothing" : "something";
+};
+
 /**
  * Where a new workflow Build it made stands, for its builders
  * (frame/setting-up.tsx): being set up while Grasp's agent draws its first
  * draft in the chat beside it, ready once a draft passes, not set up once
- * the agent is done without one.
+ * the agent is done without one. A draft the page couldn't read shows
+ * nothing either way: the page says why itself.
  */
 const useWorkflowSetUp = (
   resource: WorkflowResource,
@@ -197,7 +206,7 @@ const useWorkflowSetUp = (
     id: resource.id,
     fresh: resource.role === "builder" && resource.currentVersion === null,
     chat,
-    shows: testableOf(latest) !== null,
+    shows: showsOf(latest),
   });
 
 /**

@@ -60,7 +60,7 @@ import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar, useSetUp } from "../frame/setting-up.tsx";
-import type { SetUp } from "../frame/setting-up.tsx";
+import type { SetUp, Shows } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { pageHref } from "../pages/app-address.ts";
@@ -1135,18 +1135,19 @@ interface FrameAt {
 }
 
 /**
- * Whether a new App has something to show (`useSetUp`'s `shows`): not
- * known before its draft is read; nothing where it has no page yet, known
+ * Whether a new App has something to show (`useSetUp`'s `shows`): unread
+ * before its draft is read; nothing where it has no page yet, known
  * without starting a frame; else whether its preview ran on this page, or,
- * nothing, failed at the draft's revision, and not known before either.
- * `onFrame` is told each time its frame ran, or failed to.
+ * nothing, failed at the draft's revision, and not known before either,
+ * which only its preview tells. `onFrame` is told each time its frame ran,
+ * or failed to.
  */
 const useFrameShows = (
   app: App,
   draft: Draft | undefined,
   revision: number
 ): {
-  shows: boolean | undefined;
+  shows: Shows;
   onFrame: (state: "running" | "failed", at: number) => void;
 } => {
   const [frame, setFrame] = useState<FrameAt>();
@@ -1155,16 +1156,17 @@ const useFrameShows = (
     setFrame({ app: app.id, state, at });
   };
   if (draft === undefined) {
-    return { shows: undefined, onFrame };
+    return { shows: "unread", onFrame };
   }
   if (hasNoPage(app, draft)) {
-    return { shows: false, onFrame };
+    return { shows: "nothing", onFrame };
   }
   if (ours?.state === "running") {
-    return { shows: true, onFrame };
+    return { shows: "something", onFrame };
   }
   return {
-    shows: ours?.state === "failed" && ours.at === revision ? false : undefined,
+    shows:
+      ours?.state === "failed" && ours.at === revision ? "nothing" : "unknown",
     onFrame,
   };
 };

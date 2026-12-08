@@ -16,8 +16,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import type { BuildAnswer } from "../chat/build-answered.ts";
+import type { ChatView } from "../chat/follow-chat.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import { usePending } from "../chat/pending-question.ts";
 import { ItemBar } from "./item-shell.tsx";
 import type { Crumb } from "./site-header.tsx";
 
@@ -74,6 +74,16 @@ export interface SetUpChat {
 }
 
 /**
+ * Whether something new has anything to show, as its page tells:
+ * - `something`: it shows (the App's preview ran, the workflow's draft passes);
+ * - `nothing`: nothing to show (no page yet, its preview failed, no draft that passes);
+ * - `unread`: what it has isn't read yet, and will be;
+ * - `unknown`: not known, and only showing it tells (the App's preview
+ *   starts), or its read failed, which the page says itself.
+ */
+export type Shows = "something" | "nothing" | "unread" | "unknown";
+
+/**
  * Where something new stands (`SetUp`), for one who builds it, from what
  * the page sees now, so a reload, or another device, lands where it was.
  * Ready where it isn't new (`fresh`: a version, or not theirs to build),
@@ -82,10 +92,11 @@ export interface SetUpChat {
  * while Grasp works on it, or while the chat hasn't said yet what came of
  * its Build it (a failure said before that would be a false alarm), unless
  * the chat is out of reach, which says no more: then what it said last
- * decides. Not set up only where a Build it made it and there is nothing
- * to show (`shows` false): Grasp answered after it, or the chat stopped
- * short of an answer. Anything not made by a Build it is ready, whatever
- * its chat did: a builder's own first steps are theirs to go on with.
+ * decides. Anything not made by a Build it is ready, whatever its chat
+ * did: a builder's own first steps are theirs to go on with. Made by one
+ * that Grasp answered, or that stopped short of an answer: being set up
+ * while what it has is read, not set up where there is nothing to show,
+ * and ready where only showing it tells, or the page says why it can't.
  */
 export const useSetUp = ({
   id,
@@ -98,15 +109,15 @@ export const useSetUp = ({
   /** Whether it is new: theirs to build, with no version yet. */
   fresh: boolean;
   chat: SetUpChat;
-  /** Whether it has something to show now; unset while that isn't known. */
-  shows: boolean | undefined;
+  /** Whether it has something to show now (`Shows`). */
+  shows: Shows;
 }): SetUp => {
   // The new one seen with something to show on this page.
   const [shown, setShown] = useState<string>();
-  if (fresh && shows === true && shown !== id) {
+  if (fresh && shows === "something" && shown !== id) {
     setShown(id);
   }
-  if (!fresh || shows === true || shown === id) {
+  if (!fresh || shows === "something" || shown === id) {
     return "ready";
   }
   if (!chat.unreachable && (chat.busy || chat.built === "unknown")) {
@@ -114,7 +125,13 @@ export const useSetUp = ({
   }
   const built =
     chat.built === "answered" || (chat.built === "unanswered" && chat.stopped);
-  return built && shows === false ? "failed" : "ready";
+  if (!built) {
+    return "ready";
+  }
+  if (shows === "unread") {
+    return "setting-up";
+  }
+  return shows === "nothing" ? "failed" : "ready";
 };
 
 /**
@@ -155,24 +172,36 @@ export const SettingUpBar = ({ back, name }: { back: Crumb; name: string }) => {
   );
 };
 
+/** Try again's press: the chat as it was then, and whether core took the question. */
+interface Pressed {
+  on: ChatView;
+  taken: boolean;
+}
+
 /**
  * Try again, which asks the chat to set `name` up again: off from the
- * press while the question is on its way, and while the chat has it,
- * until Grasp works on it, so a second press never queues a second turn.
+ * press while the question is on its way, and once core took it, until
+ * the chat's watch sends anything after the press, which is Grasp at
+ * work on it (the page is set up again then), or what stopped it. A
+ * question that wasn't sent lets it go at once. A second press never
+ * queues a second turn, and it is never off for good: a watch that
+ * drops sends the whole chat again, and one out of reach hides it.
  */
 const TryAgain = ({ name }: { name: string }) => {
   const { t } = useLingui();
   const chat = useGlobalChat();
-  const pending = usePending(chat.chatId);
-  const [asking, setAsking] = useState(false);
+  const [pressed, setPressed] = useState<Pressed>();
+  const off =
+    pressed !== undefined && (!pressed.taken || chat.view === pressed.on);
   return (
     <Button
-      disabled={asking || pending !== undefined}
+      disabled={off}
       onClick={() => {
-        setAsking(true);
+        const on = chat.view;
+        setPressed({ on, taken: false });
         void (async () => {
-          await chat.ask(t`Try again to set up ${name}.`);
-          setAsking(false);
+          const taken = await chat.ask(t`Try again to set up ${name}.`);
+          setPressed(taken ? { on, taken } : undefined);
         })();
       }}
     >
