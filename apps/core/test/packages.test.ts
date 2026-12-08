@@ -1560,6 +1560,73 @@ describe("the package builder", () => {
     });
   });
 
+  it("asks the builder once for an App when its minute's hold ends: another build the App asks for meanwhile answered as held, the builder not asked again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { app, request } = await approvedPackage(await published());
+    const { entries } = request.lock;
+    await setBuilder({
+      version: `back-${unique()}`,
+      build: { status: 503, body: { unavailable: true } },
+    });
+    const down = await builds(app, entries);
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null, hold: true });
+    const first = builds(app, entries);
+    await builderAsked({ held: 1 });
+    // The App's page asks while its server's build is with the builder.
+    const askedAgain = new AbortController();
+    const second = await Promise.race([
+      outcome(builtFor(app, "browser", entries)),
+      builderAsked({ held: 2, signal: askedAgain.signal }).then(
+        () => "asked the builder again"
+      ),
+    ]);
+    askedAgain.abort();
+    await setBuilder({ hold: false });
+
+    expect({ down, first: await first, second }).toStrictEqual({
+      down: "dependency.unchecked",
+      first: "ok",
+      second: "dependency.unchecked",
+    });
+  });
+
+  it("asks the builder its version once for an App when its minute's hold ends: another build the App asks for meanwhile answered as held", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const { APP_PREVIEWS: previews } = env;
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+    onTestFinished(() => {
+      env.APP_PREVIEWS = previews;
+      vi.useRealTimers();
+    });
+    const { app, request } = await approvedPackage(await published());
+    const { entries } = request.lock;
+    await setBuilder({ versionStatus: 503 });
+    const down = await builds(app, entries);
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ versionStatus: null, holdVersions: true });
+    const first = builds(app, entries);
+    await builderAsked({ heldVersions: 1 });
+    const askedAgain = new AbortController();
+    const second = await Promise.race([
+      outcome(builtFor(app, "browser", entries)),
+      builderAsked({ heldVersions: 2, signal: askedAgain.signal }).then(
+        () => "asked the builder again"
+      ),
+    ]);
+    askedAgain.abort();
+    await setBuilder({ holdVersions: false });
+
+    expect({ down, first: await first, second }).toStrictEqual({
+      down: "dependency.unchecked",
+      first: "ok",
+      second: "dependency.unchecked",
+    });
+  });
+
   it("asks the builder its version once a minute while it can't answer it: an App's builds between answered as held, the builder asked nothing", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     const { APP_PREVIEWS: previews } = env;

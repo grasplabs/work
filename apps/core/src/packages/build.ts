@@ -163,6 +163,14 @@ interface NotNow {
   readonly at: number;
 }
 
+/**
+ * A "not now" `held` that ran out, held again from now while the one ask
+ * past it is under way (`unlessHeld`, `versionFor`); none where there
+ * was none, so asks of a builder that answered go on at once.
+ */
+const probing = (held: NotNow | undefined): NotNow | undefined =>
+  held === undefined ? undefined : { error: held.error, at: Date.now() };
+
 /** Where an App's "not now" of its builds, or of its types, is held: in its object's `PackageWork`. */
 interface NotNowHold {
   notNow: NotNow | undefined;
@@ -171,10 +179,14 @@ interface NotNowHold {
 /**
  * `ask` of the builder for the App whose hold `hold` is, unless its
  * "not now" is held under `builderHoldMs`: that thrown again instead,
- * the builder asked nothing. Past it, `ask` asks. The builder unavailable
- * (`dependency.unchecked`), or what `notNowOf` makes of a refusal for
- * now, held from then: a "not now" of the builder, never of what was
- * asked, so asking anything else of it within the minute asks nothing.
+ * the builder asked nothing. Past it, `ask` asks, its "not now" held
+ * again from then until it answers (`probing`): every other ask of the
+ * App meanwhile gets that, so a builder just back is asked once, not by
+ * all that waited. The builder unavailable (`dependency.unchecked`), or
+ * what `notNowOf` makes of a refusal for now, held from then: a "not now"
+ * of the builder, never of what was asked, so asking anything else of it
+ * within the minute asks nothing. An ask that never answers (its object
+ * reset) leaves the hold to end by itself.
  */
 const unlessHeld = async <T>(
   hold: NotNowHold,
@@ -185,21 +197,18 @@ const unlessHeld = async <T>(
   if (held !== undefined && Date.now() - held.at < builderHoldMs) {
     throw held.error;
   }
-  hold.notNow = undefined;
+  hold.notNow = probing(held);
   try {
     const answer = await ask();
     const error = notNowOf(answer);
-    if (error !== undefined) {
-      hold.notNow = { error, at: Date.now() };
-    }
+    hold.notNow = error === undefined ? undefined : { error, at: Date.now() };
     return answer;
   } catch (error) {
-    if (
+    hold.notNow =
       error instanceof Error &&
       dependencyErrors.codeOf(error) === "dependency.unchecked"
-    ) {
-      hold.notNow = { error, at: Date.now() };
-    }
+        ? { error, at: Date.now() }
+        : undefined;
     throw error;
   }
 };
@@ -222,7 +231,14 @@ const versionHoldsMax = 1024;
  */
 const versionHolds = new Map<string, NotNow>();
 
-/** The builder's version, as App `app` asks it: a failure to read it held (`versionHolds`). */
+/**
+ * The builder's version, as App `app` asks it: a failure to read it held
+ * for the App (`versionHolds`), and held again while the one read past
+ * that hold is under way (`probing`). Never one read shared by asks at
+ * the same time: an ask made after the builder was deployed would take
+ * the version a read started before it, and its build be refused as made
+ * by another version.
+ */
 const versionFor = async (
   env: PackageBuildEnv,
   app: string
@@ -231,9 +247,16 @@ const versionFor = async (
   if (held !== undefined && Date.now() - held.at < builderHoldMs) {
     throw held.error;
   }
-  versionHolds.delete(app);
+  const again = probing(held);
+  if (again === undefined) {
+    versionHolds.delete(app);
+  } else {
+    versionHolds.set(app, again);
+  }
   try {
-    return await builderVersion(env);
+    const version = await builderVersion(env);
+    versionHolds.delete(app);
+    return version;
   } catch (error) {
     if (error instanceof Error) {
       const [oldest] = versionHolds.keys();

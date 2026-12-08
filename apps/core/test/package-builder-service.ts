@@ -145,6 +145,7 @@ const controlsSchema = z.object({
   madeBy: z.string().nullable().optional(),
   hold: z.boolean().optional(),
   holdTypes: z.boolean().optional(),
+  holdVersions: z.boolean().optional(),
   cutAt: z.number().int().min(0).nullable().optional(),
   large: z
     .object({ bytes: z.number().int().min(3) })
@@ -301,6 +302,8 @@ interface BuilderState {
   hold: boolean;
   /** Each types request held until this is set false again. */
   holdTypes: boolean;
+  /** Each ask of its version held until this is set false again. */
+  holdVersions: boolean;
   /** Each 200 answer cut this many bytes into its files, past its manifest's line, its stream failing there. */
   cutAt: number | null;
   /** Each build answered with a page bundle of this many bytes in all (`largeBuild`). */
@@ -317,6 +320,8 @@ interface BuilderState {
   held: (() => void)[];
   /** The types requests held, each let go by its function. */
   heldTypes: (() => void)[];
+  /** The asks of its version held, each let go by its function. */
+  heldVersions: (() => void)[];
   /** What waits for the counts to reach what it waits for (`waited`). */
   waiting: (() => void)[];
 }
@@ -371,6 +376,7 @@ const fresh = (): BuilderState => ({
   madeBy: null,
   hold: false,
   holdTypes: false,
+  holdVersions: false,
   cutAt: null,
   large: null,
   asked: 0,
@@ -380,6 +386,7 @@ const fresh = (): BuilderState => ({
   typed: new Map(),
   held: [],
   heldTypes: [],
+  heldVersions: [],
   waiting: [],
 });
 
@@ -392,7 +399,7 @@ const stateOf = (runtime: object): BuilderState => {
   return state;
 };
 
-/** Tells what waits on `state` that it changed; lets the held builds and types requests go unless held. */
+/** Tells what waits on `state` that it changed; lets the held builds, types requests and version asks go unless held. */
 const changed = (state: BuilderState): void => {
   if (!state.hold) {
     for (const release of state.held.splice(0)) {
@@ -404,19 +411,30 @@ const changed = (state: BuilderState): void => {
       release();
     }
   }
+  if (!state.holdVersions) {
+    for (const release of state.heldVersions.splice(0)) {
+      release();
+    }
+  }
   for (const check of state.waiting.splice(0)) {
     check();
   }
 };
 
-/** Once `state`'s builds held, types requests held and version asks reach `held`, `heldTypes` and `asked`. */
+/** Once `state`'s builds held, types requests held, version asks held and version asks reach `held`, `heldTypes`, `heldVersions` and `asked`. */
 const waited = async (
   state: BuilderState,
-  { held, heldTypes, asked }: { held: number; heldTypes: number; asked: number }
+  {
+    held,
+    heldTypes,
+    heldVersions,
+    asked,
+  }: { held: number; heldTypes: number; heldVersions: number; asked: number }
 ): Promise<void> => {
   while (
     state.held.length < held ||
     state.heldTypes.length < heldTypes ||
+    state.heldVersions.length < heldVersions ||
     state.asked < asked
   ) {
     const { promise, resolve } = Promise.withResolvers<true>();
@@ -455,7 +473,12 @@ export const packageBuilderService = async (
   const { pathname } = new URL(request.url);
   if (pathname === "/version") {
     state.asked += 1;
+    const { promise, resolve } = Promise.withResolvers<true>();
+    state.heldVersions.push(() => {
+      resolve(true);
+    });
     changed(state);
+    await promise;
     return state.versionStatus === null
       ? Response.json({ version: state.version })
       : Response.json({ unavailable: true }, { status: state.versionStatus });
@@ -513,8 +536,8 @@ export const packageBuilderService = async (
  * reads `{ builds, types, versions, entryBuilds, entryTypes }` (the builds that
  * asked for entry `?entry=`, and the types requests whose App depends on
  * the package of that name), once as many builds and types requests are
- * held and the version was asked for as often as `?held=`, `?heldTypes=`
- * and `?asked=` say.
+ * held, as many asks of its version held, and the version was asked for
+ * as often as `?held=`, `?heldTypes=`, `?heldVersions=` and `?asked=` say.
  */
 export const packageBuilderControl = async (
   request: Request,
@@ -525,6 +548,7 @@ export const packageBuilderControl = async (
     states.set(runtime, fresh());
     // What a test before held goes on, as the builder it is now.
     state.hold = false;
+    state.holdVersions = false;
     changed(state);
     return new Response(null, { status: 204 });
   }
@@ -544,6 +568,7 @@ export const packageBuilderControl = async (
   await waited(state, {
     held: Number(searchParams.get("held") ?? 0),
     heldTypes: Number(searchParams.get("heldTypes") ?? 0),
+    heldVersions: Number(searchParams.get("heldVersions") ?? 0),
     asked: Number(searchParams.get("asked") ?? 0),
   });
   return Response.json({
