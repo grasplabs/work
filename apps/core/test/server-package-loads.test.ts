@@ -965,7 +965,7 @@ export default { "jobs.echo": async (channel, args) => args };`
     });
   });
 
-  it("holds a start's slot until its first call returned, so a third App's start waits and is told the App is busy, then runs once the slots are over", async () => {
+  it("gives a start's slot back once its isolate started, before its first call runs: a third App's start runs while two Apps' first calls still run", async () => {
     const run = crypto.randomUUID();
     const small = await packageOf("export const small = 1;\n");
     const { promise: nested, resolve: letGo } = Promise.withResolvers<null>();
@@ -990,20 +990,25 @@ export default { "jobs.echo": async (channel, args) => args };`
         )
     );
     await bothRunning;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const third = appOf(`app-third-${run}`, [small.file], readerOf([small]));
-    const waiting = called(third, "jobs.echo", { within: 30_000 });
-    await vi.advanceTimersByTimeAsync(packageRoomWaitMs + lookAgainMs);
-    const busy = said(await waiting);
-    await vi.advanceTimersByTimeAsync(slotMs);
-    const ran = said(await called(third, "jobs.echo", { within: 30_000 }));
+    const heldWhileRunning = packageLoadSlots.held;
+    const third = said(
+      await called(
+        appOf(`app-third-${run}`, [small.file], readerOf([small])),
+        "jobs.echo"
+      )
+    );
     letGo(null);
     const longAnswers = await Promise.all(longCalls);
     const long = longAnswers.map(said);
 
-    expect({ busy, ran, long, held: packageLoadSlots.held }).toStrictEqual({
-      busy: functionErrors.create("function.sandbox_busy").message,
-      ran: { n: 1 },
+    expect({
+      heldWhileRunning,
+      third,
+      long,
+      held: packageLoadSlots.held,
+    }).toStrictEqual({
+      heldWhileRunning: 0,
+      third: { n: 1 },
       long: [{ n: 1 }, { n: 1 }],
       held: 0,
     });

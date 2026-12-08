@@ -64,7 +64,7 @@ export const slotMs = 5000;
  * no deadline nearer: an isolate's start, an inspection, a migration's
  * transform, a suite of the App's tests; no taker waits longer. Past it,
  * the App is busy. Half a slot's most: a load holds its slot about half a
- * second and its isolate's first call, so a wait this long means others'
+ * second and its isolate's start, so a wait this long means others'
  * loads held every slot meanwhile.
  */
 export const packageRoomWaitMs = slotMs / 2;

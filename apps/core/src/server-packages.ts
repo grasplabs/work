@@ -31,8 +31,9 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // (sandboxed.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
 // slots (`packageLoadSlots`), taken in the order loads came, until the
-// caller's deadline, and held until the isolate's first call returned,
-// as the Loader holds its copy of the texts until then (load-slots.ts).
+// caller's deadline, and held until the isolate's first call (a short
+// one, `started`, before App code runs) returned, as the Loader holds its
+// copy of the texts until then (load-slots.ts).
 // Its texts are held in one place (`PackageLoad`), emptied as they are
 // handed over.
 

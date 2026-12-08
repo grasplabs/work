@@ -318,8 +318,12 @@ const answered = async (path, args, remote) => {
 };
 
 // Answers whatever happens in it, so a call the runtime itself ends is
-// all that ever throws to core (\`IsolateLostError\`).
+// all that ever throws to core (\`IsolateLostError\`). \`started\` is a
+// call's first: it returns once the isolate started, App code untouched.
 export class Run extends WorkerEntrypoint {
+  async started() {
+    return null;
+  }
   async run(path, args, remote, start) {
     try {
       const { answer, lines } = await runCall(start, async () => await answered(path, args, remote));
@@ -332,6 +336,7 @@ export class Run extends WorkerEntrypoint {
 `;
 
 interface RunEntrypoint extends Rpc.WorkerEntrypointBranded {
+  started: () => Promise<null>;
   run: (
     path: string,
     args: Json,
@@ -804,6 +809,9 @@ const standIn = (generation: number, tag: string) => ({
   modules: {
     [runModule]: `import { WorkerEntrypoint } from "cloudflare:workers";
 export class Run extends WorkerEntrypoint {
+  started() {
+    return null;
+  }
   run() {
     return { unloaded: ${generation}, tag: ${JSON.stringify(tag)} };
   }
@@ -898,7 +906,7 @@ const inLoader = async (
   ): Promise<unknown> => {
     let failed: { failure: unknown } | undefined;
     // Its packages' texts, should this call start the isolate: their slot
-    // held until the call returned, as the Loader holds its copy until then.
+    // held until it started, as the Loader holds its copy until then.
     let load: PackageLoad | undefined;
     const entrypoint = quietLoader(env.LOADER)
       .kept(
@@ -916,7 +924,7 @@ const inLoader = async (
             );
             // The Loader's own copy: answered to it, the texts are its,
             // and the load lets go of its own (`handOver`), keeping its
-            // slot until the call returned (`giveBack`).
+            // slot until the isolate started (`giveBack`).
             return {
               mainModule: runModule,
               modules: { ...load.modulesWith(modules) },
@@ -937,6 +945,11 @@ const inLoader = async (
       .getEntrypoint<RunEntrypoint>("Run");
     let answer: unknown;
     try {
+      // First the short call that starts the isolate, should the Loader
+      // not keep one: its texts are the Loader's once it started, so its
+      // slot is given back before the App's code runs.
+      await entrypoint.started();
+      load?.giveBack();
       answer = await entrypoint.run(path, args, isolateChannel, start ?? null);
     } catch (error) {
       // `Run` answers everything as data: a throw is the runtime ending
