@@ -21,13 +21,28 @@ import { inWords } from "../error-words.ts";
 // second save in the same frame would cancel a first whose answer hadn't
 // begun. One for each of the person's clicks, as `take` allows no more.
 //
-// Core answers a save it refuses at its address (a session that ended,
-// an address past its time) with a document, which the hidden frame
-// loads; an attachment loads nothing. So a hidden frame's `load` is a
-// refusal, which the person is told of, and its frame goes. The App
-// heard its save handed on already: no browser says a download began.
+// Core answers a save it refuses at its address (the session the frame's
+// cookie names ended, an address past its time) with a document, which
+// the hidden frame loads; an attachment loads nothing. So a hidden
+// frame's `load` is a refusal: the page knows it, the frame can't (its
+// socket may have been closed as the session ended, or never open). So
+// the page has the frame renew its cookie (`Renewal`) and follows the
+// same address once more: it names the person, not a session, and is the
+// same save of the same click. Refused again, its frame goes and the
+// person is told. One more try, never a loop; the App's code can't make
+// one, as only a load of core's refusal does. The App heard its save
+// handed on already: no browser says a download began.
 
 const notSaved = msg`The file wasn't saved. Try again.`;
+
+/**
+ * What the frame does once core refused its save at its address: renews
+ * its cookie (`renew`), and lets go of the page's hold on it (`release`).
+ */
+export interface Renewal {
+  readonly renew: () => Promise<void>;
+  readonly release: () => void;
+}
 
 /** What a running App's frame's saves take: the person's click, and core's address. */
 export interface SaveSource {
@@ -42,9 +57,15 @@ export interface FileSaves {
   /**
    * Saves file `file` of `resource` for the person's click in the frame:
    * resolves once the hidden frame follows core's address; refused, in
-   * the person's words, without a click or with core's refusal.
+   * the person's words, without a click or with core's refusal. Refused
+   * at the address, the frame's `renewal` renews its cookie first, and
+   * the address is followed once more.
    */
-  readonly save: (resource: string, file: string) => Promise<void>;
+  readonly save: (
+    resource: string,
+    file: string,
+    renewal: Renewal
+  ) => Promise<void>;
   /** Removes the hidden frames: nothing more is saved. */
   readonly close: () => void;
 }
@@ -79,32 +100,70 @@ const savingFrame = (
 /** The saves of one running App's frame (see the header). */
 export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
   const frames: HTMLIFrameElement[] = [];
+  /** The frame's renewals the page holds: each until its save is done with. */
+  const renewals = new Set<Renewal>();
   let closed = false;
-  const refused = (frame: HTMLIFrameElement): void => {
+  const remove = (frame: HTMLIFrameElement): void => {
     const index = frames.indexOf(frame);
     if (index !== -1) {
       frames.splice(index, 1);
     }
     frame.remove();
+  };
+  const release = (renewal: Renewal): void => {
+    if (renewals.delete(renewal)) {
+      renewal.release();
+    }
+  };
+  /** Refused again, after the renewal: the person is told. */
+  const told = (frame: HTMLIFrameElement): void => {
+    remove(frame);
     if (!closed) {
       toast.error(i18n._(notSaved));
     }
   };
+  /** Refused at `at`: the frame renews its cookie, and `at` is followed once more. */
+  const renewing =
+    (at: string, renewal: Renewal) =>
+    (frame: HTMLIFrameElement): void => {
+      remove(frame);
+      void (async () => {
+        try {
+          await renewal.renew();
+        } catch {
+          // Not renewed: the address is refused again, and the person told.
+        } finally {
+          release(renewal);
+        }
+        if (!closed) {
+          frames.push(savingFrame(at, told));
+        }
+      })();
+    };
   return {
-    save: async (resource, file) => {
-      if (!take()) {
-        throw inWords(fileErrors.create("file.gesture_required"));
+    save: async (resource, file, renewal) => {
+      renewals.add(renewal);
+      try {
+        if (!take()) {
+          throw inWords(fileErrors.create("file.gesture_required"));
+        }
+        const at = await address(resource, file);
+        // Closed meanwhile: `close` let go of the renewal too.
+        if (!closed) {
+          frames.push(savingFrame(at, renewing(at, renewal)));
+        }
+      } catch (error) {
+        release(renewal);
+        throw error;
       }
-      const at = await address(resource, file);
-      if (closed) {
-        return;
-      }
-      frames.push(savingFrame(at, refused));
     },
     close: () => {
       closed = true;
       for (const frame of frames.splice(0)) {
         frame.remove();
+      }
+      for (const renewal of renewals) {
+        release(renewal);
       }
     },
   };

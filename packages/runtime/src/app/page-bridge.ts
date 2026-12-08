@@ -35,9 +35,15 @@ export interface PageBridge {
    * person's device, once the person asked for it with a click in the
    * frame: one save for each click. Resolves once the page handed it to
    * the browser; refused with core's refusal or the page's, in the
-   * person's words.
+   * person's words. Once core refused it at its address, which the
+   * page's hidden frame follows with the frame's cookie, the page calls
+   * `renew` to renew that cookie, then follows the address once more.
    */
-  save: (resource: string, file: string) => Promise<void>;
+  save: (
+    resource: string,
+    file: string,
+    renew: () => Promise<void>
+  ) => Promise<void>;
   /**
    * A key that renews the frame's cookie at its App's address for the
    * person signed in on the page now (core's app-hosts.ts

@@ -75,10 +75,11 @@ export interface FrameLink {
    */
   readonly fetch: CoreFetch;
   /**
-   * Starts renewing the cookie if the session it named ended, for what
-   * the page does with it: a save, whose hidden frame presents it.
+   * Renews the cookie, once however many ask together: what Grasp's page
+   * asks once core refused a save at its address, which the page's hidden
+   * frame follows with the cookie (`PageBridge.save`).
    */
-  readonly renewIfEnded: () => void;
+  readonly renew: () => Promise<void>;
   /** Reports a problem of the page at `path`, a draft's preview's at `at`. */
   readonly report: (problem: PageProblem, path: string, at?: PreviewAt) => void;
 }
@@ -177,11 +178,6 @@ export const frameLink = (
   let current: Promise<Live> | undefined;
   /** Whether the session the cookie named ended: renewed before the next connection. */
   let ended = false;
-  /** Renews the cookie of a session that ended: `ended` holds until it did. */
-  const renewEnded = async (): Promise<void> => {
-    await renew();
-    ended = false;
-  };
   /** Core's refusal for good, once it closed a socket with one. */
   let refused: Error | undefined;
   /** Each connection's refusal, once core closed its socket for one. */
@@ -195,20 +191,25 @@ export const frameLink = (
   /**
    * The socket to the App, connection `mine`: renewing first once the
    * session ended. `forget` lets the next call connect again: once it
-   * closed, or failed to open. Superseded while it renewed (`again`, a
-   * newer connection, a refusal for good), it opens none: its calls are
-   * lost, and sent again on the current one.
+   * closed, or failed to open. Refused for good while it renewed, it
+   * fails with the refusal; superseded (`again`, a newer connection), it
+   * opens none: its calls are lost, and sent again on the current one.
    */
   const connect = async (mine: number, forget: () => void): Promise<Live> => {
     try {
       if (ended) {
-        await renewEnded();
+        await renew();
+        ended = false;
       }
     } catch {
       forget();
       throw lostError();
     }
-    if (generation !== mine || refused !== undefined) {
+    if (refused !== undefined) {
+      forget();
+      throw refused;
+    }
+    if (generation !== mine) {
       throw lostError();
     }
     // Its mark offered beside core's own subprotocol, which alone core
@@ -299,10 +300,8 @@ export const frameLink = (
     },
     again,
     fetch: ownFetch,
-    renewIfEnded: () => {
-      if (ended) {
-        void quietly(renewEnded);
-      }
+    renew: async () => {
+      await renew();
     },
     report: (problem, path, at) => {
       void quietly(async () => {
@@ -679,11 +678,10 @@ export const frameTransport = (
     files: filesInWords(
       page,
       channelFiles(fileChannel(link.fetch), async (resource, file) => {
-        const saving = page().save(resource, file);
-        // The page's hidden frame presents the frame's cookie: renewed now
-        // if its session ended, so the person's next try saves.
-        link.renewIfEnded();
-        await saving;
+        // The page's hidden frame presents the frame's cookie: once core
+        // refused the save there, the page has it renewed and follows the
+        // address once more.
+        await page().save(resource, file, link.renew);
       })
     ),
     links: {

@@ -1925,13 +1925,51 @@ test("a save whose answer is slow still saves, with the page standing all the wh
   await page.unroute(isSave);
 });
 
-test("a save core refuses at its address tells the person so, saves nothing, and leaves no refused frame behind", async ({
+test("a save core refuses at its address is followed once more after the frame renewed its cookie, and saves, with no word to the person", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const { appPage, saves, followed } = await uploadedIn(page);
-  // The address followed as core didn't sign it: core refuses it there.
+  // The first follow as core didn't sign it: core refuses it there, as it
+  // does once the session the frame's cookie names ended.
+  let refused = 0;
+  await page.route(isSave, async (route) => {
+    if (refused > 0) {
+      await route.continue();
+      return;
+    }
+    refused += 1;
+    const unsigned = new URL(route.request().url());
+    unsigned.searchParams.set("mac", "A".repeat(43));
+    await route.continue({ url: unsigned.href });
+  });
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+    refused,
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 2,
+    refused: 1,
+  });
+  await expect(page.getByText("The file wasn't saved. Try again.")).toHaveCount(
+    0
+  );
+  await page.unroute(isSave);
+});
+
+test("a save core refuses again after the renewal tells the person so, saves nothing, follows no more, and leaves no refused frame behind", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // Every follow as core didn't sign it: refused each time, as an address
+  // past its time or a file gone is.
   await page.route(isSave, async (route) => {
     const unsigned = new URL(route.request().url());
     unsigned.searchParams.set("mac", "A".repeat(43));
@@ -1948,7 +1986,7 @@ test("a save core refuses at its address tells the person so, saves nothing, and
   );
   expect({ saves: saves.length, followed: followed() }).toStrictEqual({
     saves: 0,
-    followed: 1,
+    followed: 2,
   });
   await page.unroute(isSave);
 });

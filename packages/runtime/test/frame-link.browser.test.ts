@@ -22,18 +22,23 @@ const { CONNECTING, OPEN, CLOSING, CLOSED } = WebSocket;
 
 /**
  * What core does with each socket the frame opens: closes it as it opens,
- * with the code `codes` names for it in turn; and what was asked: each
- * socket and request, and each socket's protocols.
+ * with the code `codes` names for it in turn, or keeps it open (`held`,
+ * in `open`) until the test closes it; and what was asked: each socket
+ * and request, and each socket's protocols.
  */
 const core: {
   codes: readonly number[];
   asked: string[];
   offered: string[][];
-} = { codes: [], asked: [], offered: [] };
+  open: ClosedAtOnce[];
+} = { codes: [], asked: [], offered: [], open: [] };
+
+/** A code in `core.codes` for a socket core keeps open until the test closes it. */
+const held = 0;
 
 /**
  * A socket core closes as it opens (`core`): what a browser sees of a
- * refused upgrade (core's app-frame-rpc.ts).
+ * refused upgrade (core's app-frame-rpc.ts); or one it keeps open.
  */
 class ClosedAtOnce extends EventTarget {
   static readonly CONNECTING = CONNECTING;
@@ -51,9 +56,18 @@ class ClosedAtOnce extends EventTarget {
     queueMicrotask(() => {
       this.readyState = OPEN;
       this.dispatchEvent(new Event("open"));
-      this.readyState = CLOSED;
-      this.dispatchEvent(new CloseEvent("close", { code, reason: "Closed." }));
+      if (code === held) {
+        core.open.push(this);
+        return;
+      }
+      this.closeWith(code);
     });
+  }
+
+  /** Core closes it, with `code`. */
+  closeWith(code: number): void {
+    this.readyState = CLOSED;
+    this.dispatchEvent(new CloseEvent("close", { code, reason: "Closed." }));
   }
 
   // oxlint-disable-next-line class-methods-use-this -- a socket's own method
@@ -86,6 +100,7 @@ const closingSockets = (
   core.codes = codes;
   core.asked = asked;
   core.offered = offered;
+  core.open = [];
   vi.stubGlobal("WebSocket", ClosedAtOnce);
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     asked.push(`${path} ${typeof init.body === "string" ? init.body : ""}`);
@@ -108,9 +123,10 @@ const closingSockets = (
       asked.push("key");
       return await (key?.() ?? Promise.resolve(`key-${keys}`));
     },
-    save: async () => {
+    // Core refused the save at its address: the page has the frame renew.
+    save: async (_resource, _file, renew) => {
       asked.push("save");
-      await Promise.resolve();
+      await renew();
     },
   };
   // SAFETY: the link asks the page for these five methods alone.
@@ -364,23 +380,47 @@ describe("a frame's own link to its App", () => {
     });
   });
 
-  it("starts renewing the cookie as a save is asked once its session ended, so the next save presents a live one", async () => {
-    const { transport, asked } = closingSockets([
-      frameSocketClosed.sessionEnded,
-    ]);
-    // The session ends, and no call follows.
-    await failure(transport.call("{}"));
+  it("renews the cookie once the page finds a save refused at its address, though no socket of the frame's saw its session end", async () => {
+    const { transport, asked } = closingSockets([]);
 
     await transport.files?.download("files", "file-1");
-    await vi.waitFor(() => {
-      expect(asked).toHaveLength(4);
-    });
 
     expect(asked).toStrictEqual([
-      "socket",
       "save",
       "key",
       `${pageRenewPath} ${JSON.stringify({ key: "key-1" })}`,
     ]);
+  });
+
+  it("fails a call with the refusal for good that came while its connection renewed, connecting no more", async () => {
+    const key = Promise.withResolvers<string>();
+    const { link, transport, asked } = closingSockets(
+      [held, frameSocketClosed.sessionEnded],
+      async () => await key.promise
+    );
+    // A socket still open as the frame moves on (a preview's new code),
+    // then one whose session ended: the next call renews first.
+    await link.live();
+    link.again();
+    await failure(transport.call("{}"));
+    const renewing = failure(transport.call("{}"));
+    await vi.waitFor(() => {
+      expect(asked).toContain("key");
+    });
+
+    core.open[0]?.closeWith(frameSocketClosed.refused);
+    key.resolve("key-1");
+    const call = await renewing;
+    const next = await failure(transport.call("{}"));
+
+    expect({
+      call,
+      next,
+      sockets: asked.filter((one) => one === "socket"),
+    }).toStrictEqual({
+      call: "request.forbidden",
+      next: "request.forbidden",
+      sockets: ["socket", "socket"],
+    });
   });
 });

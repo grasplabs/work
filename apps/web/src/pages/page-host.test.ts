@@ -270,7 +270,14 @@ describe("what a running page asks core for its frame", () => {
     const file = "00000000-0000-4000-8000-000000000001";
     const outcome = async (): Promise<string> => {
       try {
-        await target.save?.("attachments", file);
+        await target.save?.("attachments", file, {
+          renew: async () => {
+            await Promise.resolve();
+          },
+          release: () => {
+            // Nothing held.
+          },
+        });
         return "saved";
       } catch (error) {
         return error instanceof Error ? error.message : "refused";
