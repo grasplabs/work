@@ -117,10 +117,14 @@ export const frameLink = (
   /** `renewOnce`, once however many ask together. */
   const renew = async (): Promise<void> => {
     renewing ??= renewOnce();
+    const current = renewing;
     try {
-      await renewing;
+      await current;
     } finally {
-      renewing = undefined;
+      // A newer renewal, begun once this one ended, stays for its askers.
+      if (renewing === current) {
+        renewing = undefined;
+      }
     }
   };
   const ownFetch: CoreFetch = async (path, init) => {

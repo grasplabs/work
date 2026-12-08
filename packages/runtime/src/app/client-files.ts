@@ -14,10 +14,11 @@ import type { FileTransport, TransferProgress } from "./file-transport.ts";
 // The session client's files: what `useUpload`, `useFile`
 // and `client.files` do with a files resource the App declared, over the
 // transport the platform gives the client (`FileTransport`). Bytes never
-// travel in a JSON call: the transport hands the file itself to the
-// trusted page, which moves its bytes over core's file channel, and
-// hands back a file's preview as a `Blob`. Nothing here ever holds a URL
-// to a file's bytes elsewhere, or anything that would let one be fetched.
+// travel in a JSON call: the transport moves them over core's file
+// channel at the App's own address (file-channel.ts), hands back a file's
+// preview as a `Blob`, and has Grasp's page save a download. Nothing here
+// ever holds a URL to a file's bytes elsewhere, or anything that would
+// let one be fetched.
 // Failure modes, and how each is closed:
 //
 // - A page names a resource or operation its App didn't declare: the

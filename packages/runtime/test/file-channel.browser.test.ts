@@ -4,9 +4,9 @@ import { channelFiles, fileChannel } from "../src/app/file-channel.ts";
 
 // A frame's own file channel, at its App's address (file-channel.ts): a
 // preview only within its bound, and a stalled body given up on, on a
-// clock the test moves. A download is the frame's start-up script's
-// (core's page-frame.ts), tried in e2e/page-attacks.e2e.ts; core's side
-// is app-files-*.test.ts's in core.
+// clock the test moves. A download is Grasp's page's (web's
+// page-saves.ts), tried in e2e/page-attacks.e2e.ts; core's side is
+// app-files-*.test.ts's in core.
 
 /** How long a transfer waits for bytes in these tests, in ms. */
 const stallMs = 100;
@@ -55,7 +55,7 @@ const settled = async (
 /** A file ID as core mints them. */
 const fileId = "00000000-0000-4000-8000-000000000001";
 
-/** A save the frame's start-up script refuses: what a read needs none of. */
+/** A save Grasp's page refuses: what a read needs none of. */
 const unasked = async (): Promise<void> => {
   await Promise.resolve();
   throw new Error("Nobody asked.");

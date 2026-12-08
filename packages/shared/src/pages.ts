@@ -86,7 +86,6 @@ export {
   pageFrameForgotten,
   pageFramePing,
   pageFramePong,
-  pageFrameRenewal,
   pageFrameReady,
   pageKitPath,
   pageLanguageOf,

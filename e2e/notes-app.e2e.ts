@@ -424,7 +424,7 @@ test("a page opens its declared help site on a click, with no opener or referrer
   const { builder } = peopleIn("notesApp");
   const app = await notesApp(builder, undefined, linksFiles());
   // An admin judged its data fine to go out in a link: a click opens one
-  // at once (core's app-link-route.ts; otherwise each link is confirmed).
+  // at once (core's page-links.ts; otherwise each link is confirmed).
   await ordinaryData(app);
   const page = await pageOf(builder);
   // The help site, as the browser reaches it: what each visit sent.

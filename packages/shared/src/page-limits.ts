@@ -112,10 +112,10 @@ export const pageBuildHeader = "x-grasp-build";
 /**
  * The subprotocol a frame's socket asks for (`pageLivePath`), which core
  * answers with. A browser sends no header of its own with a socket, so
- * the frame's start-up script offers core's mark of its build as a second
- * subprotocol (core's page-frame.ts), which core reads and never answers
- * with: the socket's `protocol` says only this one and its address holds
- * no mark, so nothing of the socket the App's code can reach shows it.
+ * the frame's runtime offers core's mark of its build as a second
+ * subprotocol (@grasp-os/runtime's frame-link.ts), which core reads and
+ * never answers with. The mark is no secret: it names a build, and
+ * nobody (core's app-hosts.ts).
  */
 export const pageLiveProtocol = "grasp-frame";
 
@@ -375,13 +375,6 @@ export const pageFramePing = "grasp:page-ping";
 
 /** The frame's answer to `pageFramePing`: `{ type, load }`. */
 export const pageFramePong = "grasp:page-pong";
-
-/**
- * What the frame's start-up script posts on its acts port (the page's
- * frame-acts.ts) to ask for a key that renews its cookie: the page
- * answers the key on the same port, or `""` when it has none.
- */
-export const pageFrameRenewal = "grasp:page-renewal";
 
 /**
  * What a frame's runtime tells the page, `{ type, load }`, when its own
