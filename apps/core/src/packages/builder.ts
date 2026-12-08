@@ -381,12 +381,72 @@ export type Answered<T> =
   | { readonly refusal: string; readonly final: boolean };
 
 /**
+ * How many of an answer's files are put at once: each put finishes, its
+ * bytes already handed over a piece at a time, while the next are read.
+ */
+const storesAtOnce = 6;
+
+/**
+ * `answered`, the files of an answer, read from `reader` one after
+ * another as they come and put into `files`, each checked against its
+ * SHA-256, a piece at a time; up to `storesAtOnce` puts finishing at
+ * once. Every put has settled when it returns or throws, so none lands
+ * after: the first failure, the answer cut or a file not its bytes,
+ * stops the reading and is thrown.
+ */
+const storedAsRead = async (
+  files: BuilderFilesEnv["FILES"],
+  reader: AnswerReader,
+  answered: readonly AnswerFile[],
+  path: string
+): Promise<void> => {
+  const failures: Error[] = [];
+  const putOf = async (
+    file: AnswerFile,
+    readable: ReadableStream<Uint8Array>
+  ): Promise<void> => {
+    try {
+      await files.put(file.key, readable, { sha256: file.sha256 });
+    } catch (error) {
+      // Storage refuses bytes other than the manifest's SHA-256.
+      failures.push(
+        unavailable("other bytes", { path, ...errorFields(error) })
+      );
+    }
+  };
+  const putting: Promise<void>[] = [];
+  for (const file of answered) {
+    if (putting.length >= storesAtOnce) {
+      // oxlint-disable-next-line no-await-in-loop -- a place among the few
+      await putting.shift();
+    }
+    if (failures.length > 0) {
+      break;
+    }
+    const body = new FixedLengthStream(file.size);
+    putting.push(putOf(file, body.readable));
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- the answer's bytes, in order
+      await reader.pipe(file.size, body.writable);
+    } catch (error) {
+      failures.push(unavailable("cut", { path, ...errorFields(error) }));
+      break;
+    }
+  }
+  await Promise.all(putting);
+  const [first] = failures;
+  if (first !== undefined) {
+    throw first;
+  }
+};
+
+/**
  * What `env`'s builder answers `request` (`/build` or `/types`), core
  * having keyed it by builder version `version`: a 422's refusal; or a
  * 200's manifest line, read as `read` reads it (`undefined` for one not
  * in its shape), and the files it lists (`filesOf`) streamed into storage
- * as they come, each checked against its SHA-256 as it is put, one after
- * another, a piece at a time. Used only where the answer says builder
+ * as they come, each checked against its SHA-256 as it is put, a piece
+ * at a time, a few puts finishing at once (`storedAsRead`). Used only where the answer says builder
  * version `version` made it; `dependency.unchecked` for any other, and
  * for an answer that isn't whole (cut, not a manifest, a file short,
  * bytes after the last), none of it used.
@@ -437,21 +497,7 @@ const askBuilder = async <T>(
     if (line === undefined || manifest === undefined) {
       throw unavailable("other shape", { path, status });
     }
-    for (const file of filesOf(manifest)) {
-      const body = new FixedLengthStream(file.size);
-      // oxlint-disable-next-line no-await-in-loop -- one file after another, as they come
-      const [piped, put] = await Promise.allSettled([
-        reader.pipe(file.size, body.writable),
-        env.FILES.put(file.key, body.readable, { sha256: file.sha256 }),
-      ]);
-      if (piped.status === "rejected") {
-        throw unavailable("cut", { path, ...errorFields(piped.reason) });
-      }
-      if (put.status === "rejected") {
-        // Storage refuses bytes other than the manifest's SHA-256.
-        throw unavailable("other bytes", { path, ...errorFields(put.reason) });
-      }
-    }
+    await storedAsRead(env.FILES, reader, filesOf(manifest), path);
     if (!(await reader.ended())) {
       throw unavailable("bytes after its files", { path });
     }
