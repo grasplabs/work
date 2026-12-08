@@ -616,7 +616,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The files of `personId`'s chat, as its agent lists them
-   * (`env.chatFiles()`): never what they hold.
+   * (`tools.chatFiles()`): never what they hold.
    */
   async files(
     personId: string
@@ -627,7 +627,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * One of the files of `personId`'s chat with its text, for its agent
-   * (`env.chatReadFile`); `undefined` for none the chat has.
+   * (`tools.chatReadFile`); `undefined` for none the chat has.
    */
   async file(
     personId: string,
@@ -840,15 +840,17 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
-   * under way (`#turn`) to its end in pi. None before the chat knows what
-   * it is (`#factsOrNone`).
+   * under way (`#turn`) to its end in pi, but for while its run only waits
+   * on its person's decision (`AgentConversation.waitsOnPerson`). None
+   * before the chat knows what it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
     return this.conversation.transcript.facts === undefined
       ? undefined
       : {
           running:
-            this.conversation.live?.started === true ||
+            (this.conversation.live?.started === true &&
+              !this.conversation.waitsOnPerson()) ||
             this.conversation.shown.running,
         };
   }
@@ -1057,10 +1059,10 @@ export class ChatSession extends ConversationObject {
     // as it is claimed.
     const turnId =
       (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
-    if (turnId === undefined) {
-      return false;
+    if (turnId !== undefined) {
+      return { dropped: await this.abort(turnId) };
     }
-    return { dropped: await this.abort(turnId) };
+    return false;
   }
 
   /**
@@ -1388,6 +1390,15 @@ export class ChatSession extends ConversationObject {
         if (ids.size === 0) {
           return [];
         }
+        // Never listed with what the run that held it may no longer
+        // read: declined then, and refused unchecked. One decided already
+        // shows as its step says, unchecked.
+        for (const call of step?.calls ?? []) {
+          if (call.state === "waiting") {
+            // oxlint-disable-next-line no-await-in-loop -- one write waits
+            await conversation.heldChecked(userId, call.id);
+          }
+        }
         const actions = await heldInGrasp(env, await identity());
         return actions.flatMap((action) =>
           ids.has(action.id) ? [{ kind: "action", item: action }] : []
@@ -1631,8 +1642,8 @@ export class ChatSession extends ConversationObject {
     await this.conversation.note(...args);
   }
 
-  async decide(...args: Parameters<AgentConversation["decide"]>) {
-    return await this.conversation.decide(...args);
+  async heldAt(...args: Parameters<AgentConversation["heldAt"]>) {
+    return await this.conversation.heldAt(...args);
   }
 
   async turnUnderWay(...args: Parameters<AgentConversation["turnUnderWay"]>) {

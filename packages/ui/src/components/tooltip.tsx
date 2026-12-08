@@ -11,8 +11,9 @@
 //     <TooltipContent>Download as PDF <Kbd>⌘D</Kbd></TooltipContent>
 //   </Tooltip>
 //
-// ControlTooltip is what a Button, Toggle and ToggleGroupItem draw themselves in for their
-// `tooltip` prop: an icon-only one shows its name by default, so no caller wraps it by hand.
+// ControlTooltip is what a Button, Toggle, ToggleGroupItem, SelectTrigger and ThemeToggle's icon
+// button draw themselves in for their `tooltip` prop: an icon-only one shows its name by default,
+// so no caller wraps it by hand.
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
@@ -420,6 +421,10 @@ const TooltipControl = ({
   return <Element {...merged} ref={both} />;
 };
 
+/** Words as a name is compared: trimmed, each run of spaces one, in lower case. */
+const plainWords = (words: string) =>
+  words.trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
 /** Whether a `tooltip` prop gives words of its own. */
 const given = (tooltip: ReactNode) =>
   tooltip !== undefined &&
@@ -429,10 +434,14 @@ const given = (tooltip: ReactNode) =>
   tooltip !== "";
 
 /**
- * The tooltip a Button, Toggle or ToggleGroupItem draws itself in, for its `tooltip` prop, as
- * SidebarMenuButton's. Left out, a control that is an icon alone shows its name (`aria-label`),
- * marked `data-tooltip-trigger="name"`, and a control with words shows none; `false` shows none;
- * words or a node show those, and describe the control. Inside a Tooltip of the caller's it shows
+ * The tooltip a Button, Toggle, ToggleGroupItem, SelectTrigger or ThemeToggle's icon button draws
+ * itself in, for its `tooltip` prop, as SidebarMenuButton's. Left out, a control that is an icon
+ * alone shows its name (`aria-label`), marked `data-tooltip-trigger="name"`, and a control with
+ * words shows none; `false` shows none; words or a node show those, and describe the control,
+ * unless the words are the control's own name (its `aria-label`, or else its own words), whatever
+ * their case and spacing: then they show it as an icon's name is shown, and describe nothing. A
+ * control named by `aria-labelledby` is always described by its tooltip's words.
+ * Inside a Tooltip of the caller's it shows
  * nothing of its own: that one speaks. At rest it draws the control alone: the tooltip's element is
  * there only while it shows, and a moment after for its fade.
  */
@@ -460,8 +469,32 @@ export const ControlTooltip = ({
     []
   );
   const label = children.props["aria-label"];
-  const named =
-    tooltip === undefined && iconOnly && typeof label === "string" ? label : "";
+  const words = children.props.children;
+  const labelledBy = children.props["aria-labelledby"];
+  // The control's name: its `aria-label`, or else its own words when they are words alone. Named
+  // by another element (`aria-labelledby`, which outranks both), its name is not known here, so
+  // no words are taken as repeating it: they describe it.
+  let name: string | undefined;
+  if (typeof labelledBy === "string" && labelledBy.trim() !== "") {
+    name = undefined;
+  } else if (typeof label === "string") {
+    name = label;
+  } else if (typeof words === "string") {
+    name = words;
+  }
+  // Words that only repeat the control's name show it, as an icon's name does: they describe
+  // nothing, so a screen reader is not told the name twice.
+  const repeats =
+    typeof tooltip === "string" &&
+    name !== undefined &&
+    plainWords(name) !== "" &&
+    plainWords(tooltip) === plainWords(name);
+  let named = "";
+  if (repeats) {
+    named = tooltip;
+  } else if (tooltip === undefined && iconOnly && typeof label === "string") {
+    named = label;
+  }
   if (inside || (!given(tooltip) && named === "")) {
     return children;
   }

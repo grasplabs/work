@@ -52,7 +52,7 @@ import {
 } from "./permissions.ts";
 
 // Connections a chat's agent asks for, each granted in that chat alone.
-// The agent asks (`env.requestConnection`); the chat's person grants or
+// The agent asks (`tools.requestConnection`); the chat's person grants or
 // denies a request for their own personal connection (a mailbox, a drive)
 // on a card in the chat, and nobody else sees it. A shared connection is
 // never asked for: its one audience, which an admin chose, decides who

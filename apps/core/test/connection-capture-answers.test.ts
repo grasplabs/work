@@ -50,16 +50,16 @@ const markerOf = (): string => `ans${crypto.randomUUID().replaceAll("-", "")}`;
 
 /** Code that calls `action` on `binding` with `input`, giving its output. */
 const calling = (binding: string, action: string, input: unknown) =>
-  `(await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output`;
+  `(await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output`;
 
 /** As `calling`, giving what the call threw instead of throwing it. */
 const tryCalling = (binding: string, action: string, input: unknown) =>
-  `(await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} }).then((answer) => answer.output, (error) => String(error)))`;
+  `(await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} }).then((answer) => answer.output, (error) => String(error)))`;
 
 /** A code step running `calls` in order, returning what the last gave. */
 const step = (...calls: string[]) =>
   codeStep(
-    `export default async (self, env) => { let last; ${calls.map((call) => `last = ${call};`).join(" ")} return last; };`
+    `let last; ${calls.map((call) => `last = ${call};`).join(" ")} return last;`
   );
 
 /** The toolkit's tools as its server lists them: a write and three reads. */

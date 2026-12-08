@@ -9,13 +9,13 @@ import {
   RouterProvider,
   useRouterState,
 } from "@tanstack/react-router";
-import { act, useState } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { useOrganizationName } from "../frame/organization-name.tsx";
-import { tabOn } from "../test-core.ts";
+import { useCore } from "../use-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
 // Settings › Workspace's card, its name against core's organization as the page
@@ -67,11 +67,38 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The sidebar's line: the name it shows, read once from core. */
-const Sidebar = ({ read }: { read: () => Promise<Organization> }) => {
-  // oxlint-disable-next-line react/hook-use-state -- one tab for the line's life, never set
-  const [tab] = useState(() => tabOn({ organization: { get: read } }));
-  return <p data-testid="sidebar">{useOrganizationName(tab)}</p>;
+/** The sidebar's line: the name it shows, over the page's connection. */
+const Sidebar = () => (
+  <p data-testid="sidebar">{useOrganizationName(useCore())}</p>
+);
+
+/** The card, and the sidebar beside it, on the name as the page last read it. */
+const Page = () => {
+  // The name as the page last read it: what core keeps.
+  const name = useRouterState({
+    select: (state) => {
+      const data: unknown = state.matches[0]?.loaderData;
+      return typeof data === "object" && data !== null && "name" in data
+        ? String(data.name)
+        : "";
+    },
+  });
+  return (
+    <>
+      <Sidebar />
+      <OrgCard
+        canChange
+        organization={{
+          name,
+          timeZone: "UTC",
+          dataRegion: "eu",
+          signInDomains: [],
+          inbox: null,
+          logo: null,
+        }}
+      />
+    </>
+  );
 };
 
 /** The name field, and the sidebar beside it, on what `organization` holds. */
@@ -83,37 +110,9 @@ const shown = async (
       action: (session: { organization: typeof organization }) => Promise<T>
     ): Promise<T> => await action({ organization }),
   };
-  const read = organization.get;
   const rootRoute = createRootRoute({
     loader: async () => await organization.get(),
   });
-  const Page = () => {
-    // The name as the page last read it: what core keeps.
-    const name = useRouterState({
-      select: (state) => {
-        const data: unknown = state.matches[0]?.loaderData;
-        return typeof data === "object" && data !== null && "name" in data
-          ? String(data.name)
-          : "";
-      },
-    });
-    return (
-      <>
-        <Sidebar read={read} />
-        <OrgCard
-          canChange
-          organization={{
-            name,
-            timeZone: "UTC",
-            dataRegion: "eu",
-            signInDomains: [],
-            inbox: null,
-            logo: null,
-          }}
-        />
-      </>
-    );
-  };
   rootRoute.update({ component: Page });
   const router = createRouter({
     routeTree: rootRoute,

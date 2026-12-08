@@ -42,8 +42,10 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  activeTurnIn,
   askIn,
   chatObjectOf,
+  declinedByPerson,
   heldStepIn,
   model,
   setObjectEnv,
@@ -901,9 +903,10 @@ const recalledIn = async (
 
 /**
  * Declines, as its person, what each code step of chat `chatId` waits on,
- * once its card is seen, until the turn ends: nothing of a case is made
- * or left waiting, and its turn ends while the run's provider still
- * answers for it.
+ * once its card is seen, until the turn ends (its run waits on each in
+ * turn, and its object then holds no turn): nothing of a case is made or
+ * left waiting, and its turn ends while the run's provider still answers
+ * for it.
  */
 const settled = async (
   stub: ReturnType<typeof workspace>,
@@ -915,18 +918,23 @@ const settled = async (
   await vi.waitFor(
     async () => {
       const step = await heldStepIn(object, personId);
-      if (step !== null && !decided.has(step.step)) {
+      // A decided step shows until the next question: only one that waits.
+      if (
+        step !== null &&
+        !decided.has(step.step) &&
+        step.calls.some(({ state }) => state === "waiting")
+      ) {
         decided.add(step.step);
-        await object.decide(
+        await declinedByPerson(
           personId,
-          step.step,
-          step.calls.map(({ id }) => ({ id, decision: "decline" }))
+          step.calls.map(({ id }) => id)
         );
       }
       const running = await runInDurableObject(stub, (_instance, state) =>
         state.storage.kv.get(`running:${chatId}`)
       );
       expect(running).toBeUndefined();
+      await expect(activeTurnIn(object)).resolves.toBeUndefined();
     },
     { timeout: 60_000, interval: 50 }
   );

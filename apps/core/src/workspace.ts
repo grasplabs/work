@@ -2221,10 +2221,10 @@ export class Workspace extends CoreObject {
 
   /**
    * Tells `personId`'s own chat that connect decided a call it had held
-   * for them (pending-actions.ts), so the code step that waits on it reads
-   * how it ended and goes on (`ChatSession.heldDecided`): from connect,
-   * but for a call that ended with its day, which connect keeps as
-   * declined. Told twice, the step reads it once. No turn starts here.
+   * for them (pending-actions.ts), so it reads how it ended and stops
+   * waiting on it (`ChatSession.heldDecided`): `outcome`, as connect told
+   * it. Told twice, the chat reacts once: its run, which waited on it, goes
+   * on.
    */
   async heldDecided(
     chatId: unknown,
@@ -2238,7 +2238,7 @@ export class Workspace extends CoreObject {
       throw agentErrors.create("agent.chat_not_found");
     }
     await this.#toSession(chat.id, async (session) => {
-      await session.heldDecided(personId, id, outcome === "expired");
+      await session.heldDecided(personId, id, outcome);
     });
   }
 
@@ -2289,7 +2289,7 @@ export class Workspace extends CoreObject {
     await this.#note(
       chat.id,
       decision === "granted"
-        ? `The connection you asked for as "${name}" was granted, in this chat only: \`env.connectionsCall({ connection: "${name}", … })\` works now.`
+        ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
         : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
     );
   }

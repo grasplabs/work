@@ -1,10 +1,5 @@
 [
   {
-    "path": "src/blocks/connect-api-key-01/connect-api-key-01.tsx",
-    "reason": "A columns prop, the most tiles in a row, so four providers stand two and two and not three and one; and bare, without its card, for a page whose own title says what the card's would. And formId, so a page's own button (a setup's Continue) sends the key form too; Connect sits inside the key's field at its end, not in a row under it; and Change always goes back to every provider, also while a key is replaced. And onRefused, for a page that says every error in one place of its own: a refused key goes there, not under the field.",
-    "since": "2026-11-26"
-  },
-  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"
@@ -16,27 +11,12 @@
   },
   {
     "path": "src/components/command.tsx",
-    "reason": "CommandDialog takes size=\"large\": wider, on the window's middle, its list one height whatever it shows, so the panel holds still while someone types. The onboarding's app search is the step's one question, not a quick jump. And in a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box.",
+    "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding.",
     "since": "2026-11-26"
   },
   {
-    "path": "src/components/data-table-skeleton.tsx",
-    "reason": "DataTable's loading state (its placeholder rows, and for a page its head's names over them) as a part with no table library under it: a route's pending state comes with the app's first code, which must not carry TanStack Table, and draws the table's own placeholders rather than a copy (Settings › Members).",
-    "since": "2026-12-05"
-  },
-  {
-    "path": "src/components/data-table/data-table.tsx",
-    "reason": "A row with no actions shows no actions button: its menu would open empty (Settings › Interviews lists people whose link isn't out yet, with nothing to do on them). And its placeholder rows and its box come from data-table-skeleton.tsx, so a page waiting for the table's own code draws the table's loading state without the table library.",
-    "since": "2026-11-29"
-  },
-  {
-    "path": "src/components/file-upload.tsx",
-    "reason": "In the dropzone, Choose files is underlined words in its line, as a link in a sentence, not an outline button: the dropzone is already the place to act. Made taller by a minHeight on the upload, its icon and line stay together in its middle. The whole dropzone opens the picker on a press, and answers a hover with the deeper tint and edge, as anything pressable does. Its ground stays solid under those tints, laid over it.",
-    "since": "2026-11-28"
-  },
-  {
     "path": "src/components/item.tsx",
-    "reason": "A one-line description is cut at the row's edge: in Connect API key a long region ran out of its tile. And ItemGrid's columns, so many tiles a row from a small window up: seven places stand three, three and one. And a pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
+    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
     "since": "2026-11-28"
   },
   {
@@ -53,27 +33,6 @@
     "path": "src/components/prompt-input.tsx",
     "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X.",
     "since": "2026-11-25"
-  },
-  {
-    "path": "src/components/select.tsx",
-    "reason": "A tooltip prop on the trigger, drawn as Button's, for a select among a bar's tools: a Tooltip wrapped round it never opened.",
-    "since": "2026-11-24"
-  },
-  {
-    "path": "src/components/sidebar.tsx",
-    "reason": "Folded away, the sidebar is inert from the press, in React and in sidebarStateScript: during the fold Tab no longer lands in it and focus is no longer lost as the fold ends, and no empty Sidebar landmark stays once folded. Folded to its icons under reduced motion, no row's box moves (it moved in 150 ms); its colours still ease.",
-    "since": "2026-12-07",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/126"
-  },
-  {
-    "path": "src/components/theme-toggle.tsx",
-    "reason": "The icon button's sizes under Button's names and at Button's heights (its sm was Button's xs), and a tooltip as Button's, its name by default.",
-    "since": "2026-11-24"
-  },
-  {
-    "path": "src/components/trace.tsx",
-    "reason": "The trigger's chevron points to the words' end while closed and down once open, as a disclosure does; and a size: sm, the small text, steps a little closer, a trigger as tall as its words and grey when open too, for the small line over an answer's words in Grasp's chat.",
-    "since": "2026-12-04"
   },
   {
     "path": "src/lib/i18n.tsx",

@@ -372,13 +372,21 @@ const styles = stylex.create({
     // its full touch target across.
     "--tap-room-inline": size.tapTarget,
     boxSizing: "border-box",
-    // A large palette sets both (see paletteLarge): a list of one height, so the panel holds still as results change.
-    height: "var(--command-list-height, auto)",
-    maxHeight: `var(--command-list-max-height, ${size.popupHeight})`,
+    maxHeight: size.popupHeight,
     overflowY: "auto",
     overscrollBehavior: "auto",
     padding: space.popupPadding,
     outline: "none",
+  },
+  // In a panel of a fixed height (a large CommandDialog's): the Command fills it, its search and
+  // its status rows keep their height, and the list takes the rest, scrolling within it; on a
+  // phone, where the panel fits what it holds, the list scrolls past popup-height as anywhere.
+  fills: { flexGrow: 1, minHeight: 0 },
+  kept: { flexShrink: 0 },
+  listFills: {
+    flexGrow: 1,
+    minHeight: 0,
+    maxHeight: { default: "none", [PHONE]: size.popupHeight },
   },
   // Nothing matches: one line where the list was, as far from the edge as an item's words.
   empty: {
@@ -518,21 +526,25 @@ const styles = stylex.create({
       [PHONE]: `calc(var(--visual-viewport-height, 100dvh) - ${size.dialogGutter})`,
     },
   },
-  // A large palette: wider, on the window's middle, its list one height whatever it shows, so
-  // nothing moves while someone types. A sheet on a phone, as any palette.
-  paletteLarge: {
+  // A large palette (`size="lg"`), a picker that is a page's one question: wider, on the window's
+  // middle, and of a fixed height whatever its list shows, so nothing moves while someone types,
+  // finds nothing or waits. Less high where the window has less room. A sheet on a phone, fitting
+  // what it holds, as any palette.
+  paletteLg: {
+    display: "flex",
+    flexDirection: "column",
     marginBlockStart: { default: "auto", [PHONE]: 0 },
     width: {
-      default: `min(40rem, 100% - 2 * ${size.dialogGutter})`,
+      default: `min(${size.commandWidthLg}, 100% - 2 * ${size.dialogGutter})`,
       [PHONE]: "100%",
     },
-    "--command-list-height": {
-      default: "min(28rem, var(--visual-viewport-height, 100dvh) - 12rem)",
-      [PHONE]: "auto",
+    height: {
+      default: `min(${size.commandHeightLg}, var(--visual-viewport-height, 100dvh) - 2 * ${size.dialogGutter})`,
+      [PHONE]: "fit-content",
     },
-    "--command-list-max-height": {
-      default: "none",
-      [PHONE]: size.popupHeight,
+    maxHeight: {
+      default: `calc(var(--visual-viewport-height, 100dvh) - 2 * ${size.dialogGutter})`,
+      [PHONE]: `calc(var(--visual-viewport-height, 100dvh) - ${size.dialogGutter})`,
     },
   },
 });
@@ -782,6 +794,8 @@ const RowActionsMenu = ({
 
 /** What the parts read from their Command: its state, and the one menu of row actions. */
 interface Scope {
+  /** In a panel of a fixed height: the list takes the room its search and status rows leave. */
+  fills: boolean;
   dialogLabel: string | undefined;
   placeholder: string | undefined;
   loading: boolean;
@@ -831,7 +845,7 @@ export const CommandInput = ({
   const words = useI18n().command;
   return (
     <>
-      <div {...stylex.props(styles.search, style)}>
+      <div {...stylex.props(styles.search, styles.kept, style)}>
         <span aria-hidden="true" {...stylex.props(styles.searchIcon)}>
           <Icon icon={SearchIcon} />
         </span>
@@ -843,7 +857,10 @@ export const CommandInput = ({
         />
       </div>
       <CommandStatus
-        {...stylex.props(scope.loading ? styles.loading : visuallyHidden)}
+        {...stylex.props(
+          scope.loading ? styles.loading : visuallyHidden,
+          styles.kept
+        )}
       >
         {scope.loading && (
           <>
@@ -878,6 +895,7 @@ export const CommandEmpty = ({ children, style }: CommandEmptyProps) => {
       {...stylex.props(
         listStyles.empty,
         styles.empty,
+        styles.kept,
         loading && visuallyHidden,
         style
       )}
@@ -1218,9 +1236,16 @@ export interface CommandListProps {
 
 /** The commands, under the field; it scrolls past a popup's height. */
 export const CommandList = ({ children, style }: CommandListProps) => {
-  const { byValue } = useScope();
+  const { byValue, fills } = useScope();
   return (
-    <ListPrimitive {...stylex.props(styles.list, scrollbarHidden, style)}>
+    <ListPrimitive
+      {...stylex.props(
+        styles.list,
+        fills && styles.listFills,
+        scrollbarHidden,
+        style
+      )}
+    >
       {children ??
         ((state: CommandListState) => (
           <Entries items={state.items} byValue={byValue} />
@@ -1255,6 +1280,8 @@ const NO_ITEMS: CommandItems = [];
 /** What CommandDialog adds to a Command's own props, to draw it bare in its panel. */
 interface RootProps extends CommandProps {
   bare?: boolean;
+  /** Fills a panel of a fixed height (a large CommandDialog's). */
+  fills?: boolean;
   dialogLabel?: string;
   placeholder?: string;
 }
@@ -1279,6 +1306,7 @@ const CommandRoot = ({
   onItemAction,
   style,
   bare: inDialog = false,
+  fills = false,
   dialogLabel,
   placeholder,
 }: RootProps) => {
@@ -1306,6 +1334,7 @@ const CommandRoot = ({
       () => failAloud(find(value)?.errorText ?? errorText)
     );
   const scope: Scope = {
+    fills,
     dialogLabel,
     placeholder,
     loading,
@@ -1336,7 +1365,13 @@ const CommandRoot = ({
       onAction={run}
       pendingAnnouncement={catalog.action.loading}
       data-slot="command"
-      {...stylex.props(commandMarker, styles.root, bare && styles.bare, style)}
+      {...stylex.props(
+        commandMarker,
+        styles.root,
+        bare && styles.bare,
+        fills && styles.fills,
+        style
+      )}
     >
       {/* A function, so UI SDK does not look for its own CommandList among the children: not finding
           it (this file wraps it), it would mount a second list for `items` first. */}
@@ -1404,11 +1439,13 @@ export interface CommandDialogProps extends Omit<CommandProps, "style"> {
    */
   shortcut?: string | null;
   /**
-   * `large`: wider, on the window's middle, its list one height as results change. For a palette
-   * that is the step's one question (the onboarding's app search), not a quick jump.
+   * `lg`: a picker-sized palette, for a page's one question rather than a quick jump: wider, of a
+   * fixed height, and centred, together, as a centred panel must not change height and a tall
+   * fixed one at the top looks wrong. Few, many or no results, and loading, leave it and its
+   * search field where they are. On a phone a sheet, as `default`.
    * @default "default"
    */
-  size?: "default" | "large";
+  size?: "default" | "lg";
 }
 
 /** A command palette over the page: its trigger, and the Command in a dialog's panel. */
@@ -1493,13 +1530,14 @@ export const CommandDialog = ({
           dialogStyles.placed,
           styles.fade,
           styles.palette,
-          paletteSize === "large" && styles.paletteLarge
+          paletteSize === "lg" && styles.paletteLg
         )}
       >
         <DialogTitle {...stylex.props(visuallyHidden)}>{ariaLabel}</DialogTitle>
         <CommandRoot
           {...passed}
           bare
+          fills={paletteSize === "lg"}
           onAction={run}
           dialogLabel={ariaLabel}
           placeholder={words.dialogPlaceholder}

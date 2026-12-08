@@ -1853,6 +1853,10 @@ msgstr "Ein gesperrtes Tool kann auf keiner Verbindung erlaubt werden, auch nich
 msgid "A change applies to runs that start after it."
 msgstr "Eine Änderung gilt für Ausführungen, die danach starten."
 
+#: src/error-words.ts
+msgid "A change is waiting for your OK. Decide on it first, then send your message again."
+msgstr "Eine Änderung wartet auf Ihr OK. Entscheiden Sie zuerst darüber und senden Sie Ihre Nachricht dann noch einmal."
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"
@@ -6523,6 +6527,11 @@ msgstr "Nicht erlauben, solange dieser Datensatz darauf verweist"
 #: src/onboarding/setup-steps.tsx
 msgid "Don’t let it hold you up, you can set it up later in Settings."
 msgstr "Lass dich davon nicht aufhalten, du kannst es auch später in den Einstellungen einrichten."
+
+#: src/frame/ui-words.tsx
+msgctxt "a row's status, after its name"
+msgid "done"
+msgstr "erledigt"
 
 #: src/frame/ui-words.tsx
 msgctxt "a step's state"
@@ -13672,6 +13681,10 @@ msgstr "Sonst"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Unser erstes Gespräch ist gelöscht. Ich entferne noch die restlichen Daten – das schließe ich automatisch ab."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Ergebnis unbekannt"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook-E-Mails und -Kalender sowie Dateien in OneDrive und SharePoint."
@@ -17141,6 +17154,10 @@ msgstr "Während der Name freigegeben wurde, hat sich ständig etwas geändert. 
 msgid "Something to fix first"
 msgstr "Erst etwas beheben"
 
+#: src/error-words.ts
+msgid "Something went wrong, so the answer stopped."
+msgstr "Etwas ist schiefgelaufen, deshalb wurde die Antwort beendet."
+
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -18433,6 +18450,10 @@ msgstr "Der Katalog der Konnektoren konnte nicht gelesen werden, deshalb zeigt d
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "Die Änderung kommt in den Entwurf der App, der deklariert, was die Live-Version des Workflows hat. Sobald du den Entwurf veröffentlichst, startet die App die Live-Version dieses Workflows unter diesem Namen. Zum Starten braucht die App weiterhin ihre eigene Berechtigung für den Workflow, die ein Admin erteilt."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "Die Änderung, die gewartet hat, konnte nicht abgebrochen werden. Versuchen Sie es noch einmal."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "Die Änderung an {tables} konnte die Testdaten nicht behalten, deshalb sind sie wieder leer. Die Live-Daten bleiben unberührt."
@@ -19511,6 +19532,10 @@ msgid "This change couldn't be saved. Try again, and contact Grasp support if it
 msgstr "Diese Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut, und wenden Sie sich an den Grasp-Support, wenn es wieder passiert."
 
 #: src/error-words.ts
+msgid "This change may or may not have been made. Check before you ask for it again."
+msgstr "Diese Änderung wurde möglicherweise vorgenommen oder auch nicht. Prüfen Sie das, bevor Sie erneut danach fragen."
+
+#: src/error-words.ts
 msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
 msgstr "Für diese Änderung an den Daten der App müssen zuerst vorhandene Einträge aktualisiert werden. Bitten Sie Grasp im Chat, das zu erledigen, und veröffentlichen Sie dann."
 
@@ -19798,6 +19823,10 @@ msgstr "Jetzt ist ein guter Moment, mir etwas Kontext zu geben. Eine Prozessbesc
 #: src/error-words.ts
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "Das ist eine alte Office-Datei. Speichern Sie sie als .docx, .xlsx oder PDF und fügen Sie sie erneut hinzu."
+
+#: src/chat/thread.tsx
+msgid "This is answered once you decide on the change."
+msgstr "Dies wird beantwortet, sobald Sie über die Änderung entschieden haben."
 
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
@@ -21096,6 +21125,11 @@ msgstr "Nutze das Arbeitskonto, an das dein Link geschickt wurde."
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Eigenen API-Schlüssel nutzen"
+
+#. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
+#: src/chat/thread.tsx
+msgid "Used {name}"
+msgstr "{name} verwendet"
 
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"

@@ -322,14 +322,17 @@ export const confirmHeldAppCall = async (
 
 /**
  * Declines held App call `id` of `identity`'s chat `chatId`, through the
- * channel it came through (`via`): it never runs. Throws
- * `agent.held_call_not_found` for one that doesn't wait for them.
+ * channel it came through (`via`): it never runs. Its agent is told it was
+ * declined, or `skipped`, left unrun as an earlier write on its chat app
+ * card failed. Throws `agent.held_call_not_found` for one that doesn't wait
+ * for them.
  */
 export const declineHeldAppCall = async (
   env: Env,
   identity: Pick<Identity, "userId" | "staff">,
   { chatId, via }: { chatId: string; via: ChatChannel },
-  id: string
+  id: string,
+  outcome: "declined" | "skipped" = "declined"
 ): Promise<void> => {
   const chat = ownChat(env, identity.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
@@ -339,5 +342,5 @@ export const declineHeldAppCall = async (
     { confirm: false },
     Date.now()
   );
-  await chat.heldAppCallDecided(identity.userId, row, "declined");
+  await chat.heldAppCallDecided(identity.userId, row, outcome);
 };

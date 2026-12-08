@@ -15,14 +15,20 @@ const workflowsFolder = "workflows/";
 /** Most paths the refusal names: enough to find them, bounded to send. */
 const namedPathsMax = 20;
 
-/** Refuses with `app.no_workflows` paths under `workflows/`, naming them. */
+/**
+ * Refuses with `app.no_workflows` paths under `workflows/`, naming them:
+ * in its details, and in its message too, which is all a chat's script
+ * hears of an error, so the agent knows which files to take out.
+ */
 export const refuseAppWorkflows = (paths: Iterable<string>): void => {
   const workflows = [...paths]
     .filter((path) => path.startsWith(workflowsFolder))
     .toSorted();
   if (workflows.length > 0) {
-    throw appErrors.create("app.no_workflows", {
-      issues: workflows.slice(0, namedPathsMax),
-    });
+    const named = workflows.slice(0, namedPathsMax);
+    const refusal = appErrors.create("app.no_workflows", { issues: named });
+    const more = workflows.length - named.length;
+    refusal.message = `${refusal.message} Take out: ${named.map((path) => JSON.stringify(path)).join(", ")}${more > 0 ? ` and ${String(more)} more` : ""}.`;
+    throw refusal;
   }
 };
