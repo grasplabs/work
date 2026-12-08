@@ -68,12 +68,7 @@ const InterviewError = ({ error }: ErrorComponentProps) => {
 
 const router = createRouter({
   routeTree,
-  // As the app's router has it (app-routes.tsx): no route here asks for
-  // the workspace, so its file never loads.
-  context: {
-    core,
-    appWorkspace: async () => await import("./apps/app-workspace.tsx"),
-  },
+  context: { core },
   defaultErrorComponent: InterviewError,
 });
 

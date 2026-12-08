@@ -44,9 +44,6 @@ const router = createRouter({
     readAhead: (identity) => {
       readAheadFor(router, identity);
     },
-    // The builders' workspace, a file of its own, loaded by an App's route
-    // for one who builds it.
-    appWorkspace: async () => await import("./apps/app-workspace.tsx"),
   },
   ...navigation(),
   // The page's card scrolls on its own (frame/app-frame.tsx), so a new

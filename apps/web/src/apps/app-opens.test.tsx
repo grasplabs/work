@@ -37,7 +37,6 @@ import {
 import { RouteError } from "../route-error.tsx";
 import { Route as appRoute } from "../routes/_shell.apps.$app.tsx";
 import { coreStandIn } from "../test-core.ts";
-import { untilShown } from "../test-dom.ts";
 import { AppWorkspace } from "./app-workspace.tsx";
 
 // Opening an App one builds, from a link, through the App's own route as
@@ -47,7 +46,8 @@ import { AppWorkspace } from "./app-workspace.tsx";
 // page's fade (navigation.ts) is taken of: a loading view drawn there is
 // what the fade lands on, and the workspace then pops in after it. Code
 // that didn't come is never kept for the click, and the page says so with
-// Try again, which loads it anew.
+// Try again, which loads it anew. Someone who only uses the App gets the
+// live App, and none of the workspace's code.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -97,15 +97,36 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** Time passing by `ms` on the router's clock, and all that follows it. */
+const pass = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+// The router's clock, from before the pointer or the click, until the
+// page's least time on its loading view has long passed: never a real
+// wait (navigation.ts: links read ahead after 50 ms, a slow page shows
+// its loading view after 250 ms, for at least 150 ms).
+const onRoutersClock = (): void => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+};
+const offRoutersClock = async (): Promise<void> => {
+  await pass(1000);
+  vi.useRealTimers();
+  await settled();
+};
+
 /**
- * Core as the App's page reaches it: who is signed in, the App and its contents answered,
- * anything else the workspace asks of it (its draft, its chat) not yet,
- * so the page shows as it does the moment it opens.
+ * Core as the App's page reaches it: who is signed in, the App (with the
+ * person's `role` in it) and its contents answered, anything else the
+ * page asks of it (the workspace's draft, its chat; the live App's page)
+ * not yet, so the page shows as it does the moment it opens.
  */
-const session = (): unknown => {
+const session = (role: ViewedApp["role"]): unknown => {
   const answers: Record<string, () => unknown> = {
     whoami: () => builder,
-    "apps.get": () => invoices,
+    "apps.get": () => ({ ...invoices, role }),
     "apps.contents": () => ({ version: 1, pages: true }),
   };
   const at = (path: string[]): unknown =>
@@ -132,17 +153,16 @@ const session = (): unknown => {
 };
 
 /**
- * The workspace's code, not coming `failing` times before it does: how
- * often it was asked for, and when it first didn't come.
+ * The workspace's code, not coming `failing` times before it does, and
+ * how often it was asked for.
  */
 const workspaceCode = (failing: number) => {
-  const code = { failing, asked: 0, failed: Promise.withResolvers<boolean>() };
+  const code = { failing, asked: 0 };
   const load = async (): Promise<{ AppWorkspace: typeof AppWorkspace }> => {
     code.asked += 1;
     await Promise.resolve();
     if (code.failing > 0) {
       code.failing -= 1;
-      code.failed.resolve(true);
       throw new Error("The workspace's code didn't come.");
     }
     return { AppWorkspace };
@@ -152,21 +172,24 @@ const workspaceCode = (failing: number) => {
 
 /**
  * The App's address under a start page with a link to it, as the
- * sidebar's, with the app's router settings; its workspace's file loaded
- * by `appWorkspace`, by default as the app's router loads it.
+ * sidebar's, with the app's router settings: the person's `role` in the
+ * App, and its workspace's file as the shell hands it down
+ * (`appWorkspace`, routes/_shell.tsx).
  */
-const shown = async (
-  appWorkspace: () => Promise<{
-    AppWorkspace: typeof AppWorkspace;
-  }> = async () => await import("./app-workspace.tsx")
-) => {
+const shown = async ({
+  appWorkspace,
+  role = "builder",
+}: {
+  appWorkspace: () => Promise<{ AppWorkspace: typeof AppWorkspace }>;
+  role?: ViewedApp["role"];
+}) => {
   connection = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
     },
     connect: () =>
       coreStandIn({
-        authenticate: async () => await Promise.resolve(session()),
+        authenticate: async () => await Promise.resolve(session(role)),
       }).api,
     watchPage: () => {
       // The page never comes back to the tab here.
@@ -176,7 +199,7 @@ const shown = async (
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: builder }),
+    beforeLoad: () => ({ identity: builder, appWorkspace }),
     component: () => (
       <SidebarProvider>
         <GlobalChatProvider>
@@ -206,7 +229,7 @@ const shown = async (
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([start, app])]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
-    context: { core: connection, appWorkspace },
+    context: { core: connection },
     // As the app's router has them (app-routes.tsx).
     ...navigation(),
     defaultErrorComponent: RouteError,
@@ -248,7 +271,7 @@ const shown = async (
   return { host, link, drawn };
 };
 
-describe("opening an App one builds", () => {
+describe("opening an App", () => {
   // The route's own code, loaded before any test, never within a test's
   // time, however busy the machine; the workspace's file is this file's
   // own import.
@@ -279,33 +302,33 @@ describe("opening an App one builds", () => {
   });
 
   it("changes the page to the workspace itself, never to its loading view first", async () => {
-    const { link, drawn } = await shown();
+    const { code, load } = workspaceCode(0);
+    const { link, drawn } = await shown({ appWorkspace: load });
+    onRoutersClock();
     act(() => {
       link.click();
     });
-    // Until the App's name shows, then whatever comes right after it.
-    await untilShown("h1");
-    await settled();
+    await offRoutersClock();
 
-    expect(drawn).toStrictEqual(["Invoices"]);
+    expect({ drawn, asked: code.asked }).toStrictEqual({
+      drawn: ["Invoices"],
+      asked: 1,
+    });
   });
 
   it("loads the workspace's code again on the click after it didn't come as the link was pointed at, and shows the workspace at once", async () => {
     const { code, load } = workspaceCode(1);
-    const { link, drawn } = await shown(load);
+    const { link, drawn } = await shown({ appWorkspace: load });
+    onRoutersClock();
     act(() => {
       link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
-    // The read ahead's code didn't come; what follows of it, settled.
-    await act(async () => {
-      await code.failed.promise;
-    });
-    await settled();
+    // Past the router's delay before it reads ahead; the code doesn't come.
+    await pass(100);
     act(() => {
       link.click();
     });
-    await untilShown("h1");
-    await settled();
+    await offRoutersClock();
 
     expect({ drawn, asked: code.asked }).toStrictEqual({
       drawn: ["Invoices"],
@@ -315,31 +338,54 @@ describe("opening an App one builds", () => {
 
   it("says the page didn't load when the workspace's code didn't come as it opened, and Try again loads it", async () => {
     const { code, load } = workspaceCode(1);
-    const { host, link, drawn } = await shown(load);
+    const { host, link, drawn } = await shown({ appWorkspace: load });
+    onRoutersClock();
     act(() => {
       link.click();
     });
-    await untilShown("h1");
-    await settled();
+    await pass(1000);
     const tryAgain = [...host.querySelectorAll("button")].find((button) =>
       button.textContent.includes("Try again")
     );
-    // The router's clock from Try again until its loading view has stood
-    // its least time (navigation.ts): never a real wait.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     act(() => {
       tryAgain?.click();
     });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
-    vi.useRealTimers();
-    await settled();
+    await offRoutersClock();
 
     expect({ drawn, asked: code.asked }).toStrictEqual({
       // The page's loading view while Try again reads it again.
       drawn: ["This page didn't load", "loading", "Invoices"],
       asked: 2,
+    });
+  });
+
+  it("opens the live App for someone who only uses it, and loads none of the workspace", async () => {
+    const { code, load } = workspaceCode(0);
+    const { host, link, drawn } = await shown({
+      appWorkspace: load,
+      role: "user",
+    });
+    onRoutersClock();
+    act(() => {
+      link.click();
+    });
+    await offRoutersClock();
+    const controls = new Set(
+      [...host.querySelectorAll("a, button")].map(
+        (each) => each.getAttribute("aria-label") ?? each.textContent
+      )
+    );
+
+    expect({
+      drawn,
+      asked: code.asked,
+      fullPage: controls.has("Open full page"),
+      publish: controls.has("Publish"),
+    }).toStrictEqual({
+      drawn: ["Invoices"],
+      asked: 0,
+      fullPage: true,
+      publish: false,
     });
   });
 });
