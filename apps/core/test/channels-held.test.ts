@@ -2035,6 +2035,141 @@ const endShown = (edited: string | undefined, line: string) => ({
   ),
 });
 
+/**
+ * A member in Teams whose first turn never ends its step, and two messages
+ * queued into it, which its watchdog's stop drops; `replies` answer what
+ * comes after. Its conversation's object, and how to stop the turn as
+ * overdue.
+ */
+const stoppedWithTwoQueued = async (...replies: ProviderReply[]) => {
+  const never = Promise.withResolvers<boolean>();
+  onTestFinished(() => {
+    never.resolve(true);
+  });
+  const asking = Promise.withResolvers<null>();
+  const provider = await fakeProvider(
+    {
+      ...says("Never."),
+      pause: {
+        at: 0,
+        until: never.promise,
+        reached: () => {
+          asking.resolve(null);
+        },
+      },
+    },
+    ...replies
+  );
+  const person = await memberAnsweredBy(idp, provider);
+  await handOver(messageFrom(person.teams, { text: "Draft the board pack." }));
+  await asking.promise;
+  const object = await conversationObject(person);
+  const restore = await setObjectEnv(object, { CHAT_TURN_IDLE_MS: "1" });
+  onTestFinished(restore);
+  await handOver(
+    messageFrom(person.teams, { text: "Add the auditors' notes too." })
+  );
+  await handOver(
+    messageFrom(person.teams, { text: "And last year's minutes." })
+  );
+  await vi.waitFor(
+    async () => {
+      await expect(
+        runInDurableObject(
+          object,
+          (instance) => conversationIn(instance).shown.queued.length
+        )
+      ).resolves.toBe(2);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return {
+    person,
+    provider,
+    object,
+    /** The heartbeat's alarm, a millisecond past its 1 ms limit: overdue. */
+    stop: async () => {
+      await scheduler.wait(1);
+      await runDurableObjectAlarm(object);
+    },
+  };
+};
+
+/** Until something posted in `conversation` shows `text`. */
+const saidIn = async (conversation: string, text: string): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      await expect(postedWith(conversation, text)).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/** Which of `texts` each message posted in `conversation` shows, in order. */
+const postedInOrder = async (
+  conversation: string,
+  texts: readonly string[]
+): Promise<string[]> => {
+  const shown = await shownLast(conversation);
+  return shown.flatMap((each) => {
+    const found = texts.find((text) => each.includes(inJson(text)));
+    return found === undefined ? [] : [found];
+  });
+};
+
+describe("the line for what a stop dropped in Teams", setUpTime, () => {
+  // What the turn that stopped says of itself: it couldn't answer.
+  const stoppedSays = say("failed", "en");
+  const line = say("droppedUnanswered", "en");
+
+  it("comes after what the turn that stopped said", async () => {
+    const { person, object, stop } = await stoppedWithTwoQueued();
+    await stop();
+    await saidIn(person.teams.conversation, line);
+    await deliverySettled(object);
+
+    await expect(
+      postedInOrder(person.teams.conversation, [stoppedSays, line])
+    ).resolves.toStrictEqual([stoppedSays, line]);
+  });
+
+  it("comes before a newer turn's answer posted in the same pass", async () => {
+    const newer = `The minutes are attached. ${unique()}`;
+    const { person, provider, object, stop } = await stoppedWithTwoQueued(
+      says(newer)
+    );
+    const { conversation } = person.teams;
+    // Teams holds the stopped turn's words back, so nothing of the pass
+    // goes until the newer turn answered too.
+    const teams = await throttles(conversation, stoppedSays);
+    await stop();
+    await refusedIn(conversation, stoppedSays);
+    await handOver(
+      messageFrom(person.teams, { text: "Send last year's minutes." })
+    );
+    // The newer turn answered, and settled.
+    await vi.waitFor(
+      async () => {
+        expect(provider.requests).toHaveLength(2);
+        await expect(
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await teams.letGo();
+    await saidIn(conversation, newer);
+    await deliverySettled(object);
+
+    await expect(
+      postedInOrder(conversation, [stoppedSays, line, newer])
+    ).resolves.toStrictEqual([stoppedSays, line, newer]);
+  });
+});
+
 describe("a message sent in Teams while the agent works", setUpTime, () => {
   it("is said to have gone unanswered, and that sending it again is answered, in one line for all the turn's own stop dropped", async () => {
     const never = Promise.withResolvers<boolean>();

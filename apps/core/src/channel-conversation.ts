@@ -104,8 +104,18 @@ const postedKey = "posted";
 const heldShownKey = "heldShown";
 const heldCardsKey = "heldCards";
 const heldEndedKey = "heldEnded";
-/** The language of the line owed for what a stop dropped unanswered (`#droppedLine`). */
+/**
+ * The line owed for what a stop dropped unanswered (`#droppedLine`): its
+ * language, and the last message of the turn that stopped (`at`), once
+ * that turn settled. It goes after that turn's own words and before any
+ * newer turn's.
+ */
 const droppedLineKey = "droppedLine";
+
+const droppedLineSchema = z.strictObject({
+  locale: z.enum(channelLocales),
+  at: z.int().nonnegative().optional(),
+});
 const forgetKey = "forget";
 
 /** The thread as the object posts to it (`DeliveryMarks`). */
@@ -273,6 +283,15 @@ export class ChannelConversation extends ConversationObject {
     },
     settled: () => {
       this.#stopTyping();
+      // Where the turn that stopped ended, read as it settles: its own
+      // words go before the line owed for what it dropped.
+      const owed = this.#droppedOwed();
+      if (owed !== undefined && owed.at === undefined) {
+        this.ctx.storage.kv.put(droppedLineKey, {
+          ...owed,
+          at: this.conversation.shownUpTo(),
+        });
+      }
       this.#deliver();
     },
     parked: () => {
@@ -297,10 +316,9 @@ export class ChannelConversation extends ConversationObject {
     // unanswered: they are told so once, in the language they sent it in
     // (`#droppedLine`).
     dropped: (questions) => {
-      this.ctx.storage.kv.put(
-        droppedLineKey,
-        askedBy(questions[0]?.key ?? null).locale
-      );
+      this.ctx.storage.kv.put(droppedLineKey, {
+        locale: askedBy(questions[0]?.key ?? null).locale,
+      });
       this.#deliver();
     },
     factsOf: async (ref) => {
@@ -561,10 +579,14 @@ export class ChannelConversation extends ConversationObject {
       const upTo = this.conversation.shownUpTo();
       let more = false;
       if (state !== "running") {
-        // First: the line owed for what a stop dropped comes before a newer
-        // turn's answer that goes out in the same pass.
-        await this.#droppedLine(thread);
         const from = this.#posted().after;
+        // The line owed for what a stop dropped goes after the stopped
+        // turn's own words, and before a newer turn's answer in this pass.
+        const owed = this.#droppedOwed();
+        if (owed?.at !== undefined && owed.at < upTo) {
+          await this.#postSaid(true, owed.at, where, thread);
+          await this.#droppedLine(thread);
+        }
         await this.#postSaid(state === "settled", upTo, where, thread);
         // Moved on, short of all that was said (the rest of a long answer
         // cut short, or a failed question's line): what follows is due
@@ -583,6 +605,8 @@ export class ChannelConversation extends ConversationObject {
           held = { error };
         }
         await this.#afterAnswers(where, thread);
+        // Owed for the turn that ended last: after all it said.
+        await this.#droppedLine(thread);
         if (held !== undefined) {
           throw held.error;
         }
@@ -1084,9 +1108,7 @@ export class ChannelConversation extends ConversationObject {
    * the turn's stop dropped unanswered, once, best effort.
    */
   async #droppedLine(thread: ChannelPoster): Promise<void> {
-    const locale = channelLocales.find(
-      (each) => each === this.ctx.storage.kv.get(droppedLineKey)
-    );
+    const locale = this.#droppedOwed()?.locale;
     if (locale === undefined) {
       return;
     }
@@ -1098,6 +1120,12 @@ export class ChannelConversation extends ConversationObject {
     } catch (error) {
       log.warn("channel.dropped_line_refused", errorFields(error));
     }
+  }
+
+  /** The line owed for what a stop dropped (`droppedLineKey`), if one is. */
+  #droppedOwed(): z.infer<typeof droppedLineSchema> | undefined {
+    return droppedLineSchema.safeParse(this.ctx.storage.kv.get(droppedLineKey))
+      .data;
   }
 
   /** Posts Stephen's line that something went wrong, best effort. */

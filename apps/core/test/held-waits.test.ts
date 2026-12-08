@@ -1043,6 +1043,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
         const running = hosted.harness().run(asked);
         await hosted.parkedNow();
         await asleepNow(hosted);
+        // On the object's own clock: the wait under way from here at least.
+        const parkedAt = Date.now();
         // The object's alarm, as its heartbeat checks the turn.
         hosted.harness().resume();
         const during = {
@@ -1061,6 +1063,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           throw new Error("Expected a held change");
         }
         await decidedUntold(chat.personId, held, true);
+        // ...until here at least.
+        const decidedAt = Date.now();
         await hosted.harness().heldDecided(id, "confirmed");
         const end = await running;
         await hosted.settled();
@@ -1068,7 +1072,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           during,
           end: end.outcome,
           answer: end.answer,
-          waited: waitedIn(hosted),
+          waited: { ...waitedIn(hosted), seen: decidedAt - parkedAt },
           running: hosted.running(),
         };
       }
@@ -1077,8 +1081,14 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     const { waited, ...rest } = seen;
     expect({
       ...rest,
-      // Its record's time leaves out the wait: the task's whole life.
-      waited: waited.kept === waited.lived && waited.lived !== null,
+      // Its record's time leaves out the wait: from the task's start to the
+      // commit that read the decision, measured as that commit is made. So
+      // it covers all the test saw it wait, and none past the task's end,
+      // which pi stamps as it stores that commit, by a read of its own.
+      waited: {
+        coversTheWait: waited.kept >= waited.seen,
+        withinItsLife: waited.lived !== null && waited.kept <= waited.lived,
+      },
     }).toStrictEqual({
       during: {
         running: false,
@@ -1088,7 +1098,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       },
       end: "answered",
       answer: "Sent.",
-      waited: true,
+      waited: { coversTheWait: true, withinItsLife: true },
       running: false,
     });
   });
