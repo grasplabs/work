@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -378,6 +379,51 @@ describe("App package files on the on-prem sandbox", () => {
       }).toStrictEqual({ leftBehind: false, its: true });
     } finally {
       await next.stop();
+      rmSync(parent, { force: true, recursive: true });
+    }
+  }, 60_000);
+
+  it("starts beside a crashed supervisor's folder it can't clear, and leaves alone a folder of its name whose socket isn't one", async () => {
+    const parent = mkdtempSync(path.join(tmpdir(), "gs-"));
+    const crashedLeft = path.join(parent, "grasp-sandbox-locked");
+    const locked = path.join(crashedLeft, "files", "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(path.join(locked, "a".repeat(64)), "left behind");
+    const crashed = spawn(
+      process.execPath,
+      [
+        "-e",
+        'require("node:net").createServer().listen(process.argv[1], () => console.log("listening"))',
+        path.join(crashedLeft, "supervisor.sock"),
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] }
+    );
+    await once(crashed.stdout, "data");
+    crashed.kill("SIGKILL");
+    await once(crashed, "exit");
+    // Its files can't be removed: their folder can't be written.
+    chmodSync(locked, 0o500);
+    const notOne = path.join(parent, "grasp-sandbox-not-one");
+    mkdirSync(notOne);
+    writeFileSync(path.join(notOne, "supervisor.sock"), "a file");
+    const logged: unknown[] = [];
+    try {
+      const next = await startSandboxSupervisor({
+        workerd: nativeWorkerd,
+        processes: 1,
+        parent,
+        log: (event) => {
+          logged.push(event.event);
+        },
+      });
+      await next.stop();
+
+      expect({
+        notOne: existsSync(notOne),
+        kept: logged.includes("sandbox.leftover_kept"),
+      }).toStrictEqual({ notOne: true, kept: true });
+    } finally {
+      chmodSync(locked, 0o700);
       rmSync(parent, { force: true, recursive: true });
     }
   }, 60_000);

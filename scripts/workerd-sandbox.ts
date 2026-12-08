@@ -98,7 +98,7 @@ import type { ChildProcess } from "node:child_process";
 import { on, once, setMaxListeners } from "node:events";
 import {
   chmodSync,
-  existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -3132,18 +3132,44 @@ const answers = async (socket: string): Promise<boolean> => {
 /**
  * Removes what supervisors that ended without stopping (a crash, a kill)
  * left in `parent`: each directory of theirs whose socket answers no one,
- * its package files with it. One still starting, its socket not there
- * yet, is left alone, as is another user's, which this one can't read.
+ * its package files with it. Only a real directory this user owns, whose
+ * socket is a socket: one still starting, its socket not there yet, is
+ * left alone, as is anything else of their name. One it can't remove is
+ * logged and left, never stopping this one from starting.
  */
-const clearLeftovers = async (parent: string): Promise<void> => {
+const clearLeftovers = async (
+  parent: string,
+  log: Settings["log"]
+): Promise<void> => {
+  const uid = process.getuid?.();
   const sockets = readdirSync(parent)
     .filter((name) => name.startsWith(dirPrefix))
-    .map((name) => path.join(parent, name, supervisorSocket))
-    .filter((socket) => existsSync(socket));
+    .flatMap((name) => {
+      const dir = path.join(parent, name);
+      const socket = path.join(dir, supervisorSocket);
+      try {
+        const folder = lstatSync(dir);
+        return folder.isDirectory() &&
+          (uid === undefined || folder.uid === uid) &&
+          lstatSync(socket).isSocket()
+          ? [socket]
+          : [];
+      } catch {
+        return [];
+      }
+    });
   const answered = await Promise.all(sockets.map(answers));
   for (const [at, socket] of sockets.entries()) {
     if (answered[at] !== true) {
-      rmSync(path.dirname(socket), { force: true, recursive: true });
+      try {
+        rmSync(path.dirname(socket), { force: true, recursive: true });
+      } catch (error) {
+        log({
+          event: "sandbox.leftover_kept",
+          dir: path.dirname(socket),
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
 };
@@ -3236,7 +3262,7 @@ export const startSandboxSupervisor = async (
     );
   }
   // What supervisors before it left behind, should one have crashed.
-  await clearLeftovers(settings.parent);
+  await clearLeftovers(settings.parent, settings.log);
   // Its own directory, for its sockets, the host's files and the package
   // files: no other user may reach anything in it.
   const dir = mkdtempSync(path.join(settings.parent, dirPrefix));
