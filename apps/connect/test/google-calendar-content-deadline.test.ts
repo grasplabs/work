@@ -21,9 +21,10 @@ import {
 // .contentBytes`), holding events it can't answer; and one event too large
 // to read failing every other event of the read, on every retry.
 
-const place = "owner@acme.test";
-
-/** What Calendar was asked for, in order: the calendar's ID, then events'. */
+/**
+ * What Calendar was asked for, in order: each event's ID, read from the
+ * person's primary calendar by Google's keyword.
+ */
 let asked: string[] = [];
 
 /** How far each event's answer moves the clock, in ms. */
@@ -44,7 +45,7 @@ const contentRead = async (ids: readonly string[]): Promise<unknown> => {
         jsonrpc: "2.0",
         id: 1,
         method: syncContentMethod,
-        params: { name: "calendar", arguments: { calendarId: place }, ids },
+        params: { name: "calendar", arguments: {}, ids },
       }),
     })
   );
@@ -57,12 +58,10 @@ describe("reading the calendar's content for the Brain", () => {
     vi.setSystemTime(Date.parse("2026-12-07T09:00:00Z"));
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(new Request(input, init).url);
-      const id = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+      const id = decodeURIComponent(
+        url.pathname.replace("/calendar/v3/calendars/primary/events/", "")
+      );
       asked.push(id);
-      // The person's own entry for the calendar, read before any event.
-      if (url.pathname.includes("/calendarList/")) {
-        return await Promise.resolve(Response.json({ id, primary: true }));
-      }
       // Calendar takes the read's whole time to answer an event.
       vi.setSystemTime(Date.now() + slowness);
       return await Promise.resolve(
@@ -112,18 +111,18 @@ describe("reading the calendar's content for the Brain", () => {
           ],
         },
       },
-      asked: [place, "a"],
+      asked: ["a"],
     });
   });
 
-  it("reads at most 49 events a call, after the calendar's own entry, within the isolate's 50 requests", async () => {
+  it("reads as many events a call as it may ask for, the isolate's 50 requests, each from the person's primary calendar", async () => {
     const ids = Array.from({ length: 50 }, (_, index) => `e${index}`);
     const answer = await contentRead(ids);
     expect({ answer, asked }).toMatchObject({
       answer: {
-        result: { contents: ids.slice(0, 49).map((id) => ({ id })) },
+        result: { contents: ids.slice(0, 50).map((id) => ({ id })) },
       },
-      asked: [place, ...ids.slice(0, 49)],
+      asked: ids.slice(0, 50),
     });
   });
 
@@ -150,9 +149,9 @@ describe("reading the calendar's content for the Brain", () => {
       hugeAsked: asked,
     }).toMatchObject({
       filled: { result: { contents: [{ id: "a" }, { id: "b" }] } },
-      filledAsked: [place, "a", "b", "c"],
+      filledAsked: ["a", "b", "c"],
       huge: { result: { contents: [{ id: "huge", content: null }] } },
-      hugeAsked: [place, "huge"],
+      hugeAsked: ["huge"],
     });
   });
 
@@ -171,7 +170,7 @@ describe("reading the calendar's content for the Brain", () => {
     const answer = await contentRead(["a", "b"]);
     expect({ answer, asked }).toMatchObject({
       answer: { result: { contents: [{ id: "a" }] } },
-      asked: [place, "a"],
+      asked: ["a"],
     });
   });
 
