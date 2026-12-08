@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
-import { eq, inArray, is, sql } from "drizzle-orm";
+import { eq, is, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -911,28 +911,41 @@ export class SyncIndex extends DurableObject<Env> {
 
   /**
    * Those of `ids` core has for event source `source`, as committed pages
-   * told it: what the sync listed and hasn't since deleted, in the order of
-   * their IDs. A staged page's records aren't yet. `erased` for a source erased here, which
-   * holds nothing from then on, whatever a source picked again at the
-   * place since has listed: a read that found the source before its erase
-   * reads nothing of the next one's.
+   * told it: what the sync listed and hasn't since deleted; and those the
+   * staged page has, if it is one of `pages`, the pages the consumer holds
+   * taken and not yet settled (declared-syncs.ts `readSyncContent`): in
+   * the order of their IDs. Any other staged page's records aren't yet,
+   * nor are a page's once it is discarded or replaced. `erased` for a
+   * source erased here, which holds nothing from then on, whatever a
+   * source picked again at the place since has listed: a read that found
+   * the source before its erase reads nothing of the next one's.
    */
   async held(
     source: string,
-    ids: readonly string[]
+    ids: readonly string[],
+    pages: readonly string[]
   ): Promise<string[] | "erased"> {
     const db = await this.#open();
-    return db.transaction((tx) =>
-      erasedFor(tx, source)
-        ? "erased"
-        : tx
-            .select({ id: records.id })
-            .from(records)
-            .where(inArray(records.id, [...ids]))
-            .orderBy(records.id)
-            .all()
-            .map(({ id }) => id)
-    );
+    const asked = JSON.stringify(ids);
+    return db.transaction((tx) => {
+      if (erasedFor(tx, source)) {
+        return "erased";
+      }
+      const page = tx.select({ pageId: staged.pageId }).from(staged).get();
+      const taken = page !== undefined && pages.includes(page.pageId);
+      return tx
+        .all<{ id: string }>(
+          sql`
+          SELECT id FROM ${records}
+          WHERE id IN (SELECT value FROM json_each(${asked}))
+          UNION
+          SELECT id FROM ${stagedRecords}
+          WHERE ${taken ? 1 : 0} AND hash IS NOT NULL
+            AND id IN (SELECT value FROM json_each(${asked}))
+          ORDER BY id`
+        )
+        .map(({ id }) => id);
+    });
   }
 
   /** Where `stream` reads on from: the checkpoint and the `after` to read with. */

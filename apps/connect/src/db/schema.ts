@@ -1059,6 +1059,12 @@ export const callChanges = sqliteTable(
   ]
 );
 
+/** Who a source of `event_sources` reads for (its `consumer`). */
+export const sourceConsumers = ["workflows", "brain"] as const;
+
+/** One of `sourceConsumers`. */
+export type SourceConsumer = (typeof sourceConsumers)[number];
+
 /**
  * Where connect listens for events a workflow's trigger waits for
  * (src/events.ts): one row per connection, event type and resource,
@@ -1088,6 +1094,12 @@ export const callChanges = sqliteTable(
  * are told once each time it is set, as they listen (core's
  * connector-source-notices.ts, which names each notice by it).
  * Events are only of what the source got after `created_at`.
+ * `consumer` is who the source reads for, fixed when it starts: the
+ * workflows that listen there (`workflows`, by core's listeners), or the
+ * Brain (`brain`, a release's sync of Brain items on a connection core
+ * names for it). Each consumer starts and stops only its own sources, and
+ * takes and settles only their events (src/events.ts); the key leaves it
+ * out, so the two never hold one place at once, nor its index.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -1106,6 +1118,7 @@ export const eventSources = sqliteTable(
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
     failingToldAt: timestamp("failing_told_at"),
+    consumer: text({ enum: sourceConsumers }).notNull().default("workflows"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(
