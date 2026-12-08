@@ -30,7 +30,7 @@ import { z } from "zod";
 
 import { googleFailure, googleUrl } from "./google-sync.ts";
 import { gmailHost } from "./google.ts";
-import { attachmentsOf, headerOf, textOf } from "./mime.ts";
+import { attachmentsOf, bodyParts, headerOf, messageContent } from "./mime.ts";
 import type { Part } from "./mime.ts";
 
 // Native sync of a person's own mailbox (GRA-1758): every message in it,
@@ -245,71 +245,16 @@ const partBytes = async (
   return answer === "not-found" ? null : fromBase64(answer.data);
 };
 
-/** The headers a message's text starts with, as its people read them. */
-const headerLines = (payload: Part | undefined): string =>
-  ["From", "To", "Cc", "Date", "Subject"]
-    .flatMap((name) => {
-      const value = headerOf(payload?.headers, name);
-      return value === undefined ? [] : [`${name}: ${value}`];
-    })
-    .join("\n");
-
-/** Deepest part tree read: Gmail's are a handful of levels at most. */
-const maxDepth = 16;
-
-const typeOf = (part: Part): string => (part.mimeType ?? "").toLowerCase();
-
-/** Whether a part, or any under it, is plain text. */
-const hasPlain = (part: Part, depth = 0): boolean =>
-  typeOf(part) === "text/plain" ||
-  (depth < maxDepth &&
-    (part.parts ?? []).some((child) => hasPlain(child, depth + 1)));
-
 /**
- * The parts a message's body is, in order, in Gmail's parsed tree (Google
- * parses the MIME): every text part without a file name, and of each
- * `multipart/alternative` one alternative, its plain text when it has one
- * (RFC 2046: the alternatives say the same thing). So a second text part
- * after an inline picture is kept.
- */
-const bodyParts = (part: Part | undefined, depth = 0): Part[] => {
-  if (part === undefined || depth > maxDepth) {
-    return [];
-  }
-  const type = typeOf(part);
-  const children = part.parts ?? [];
-  if (type === "multipart/alternative") {
-    return bodyParts(
-      children.find((child) => hasPlain(child)) ?? children.at(-1),
-      depth + 1
-    );
-  }
-  if (type.startsWith("multipart/")) {
-    return children.flatMap((child) => bodyParts(child, depth + 1));
-  }
-  const named = (part.filename ?? "") !== "";
-  return !named && (type === "text/plain" || type === "text/html")
-    ? [part]
-    : [];
-};
-
-/** Text as HTML shows it, as written. */
-const escapeHtml = (text: string): string =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-
-/**
- * A message's content: its header lines, then every body part. All plain:
- * text. Any HTML: an HTML file for core's extractor, the header lines and
- * plain parts in it as preformatted text, so an HTML mail has its From,
- * To, Cc and Date too. Null past what a read takes; "late" when a part's
- * bytes couldn't be fetched in time.
+ * A message's content (mime.ts `messageContent`). Null past what a read
+ * takes; "late" when a part's bytes couldn't be fetched in time.
  */
 const bodyOf = async (
   room: SyncRoom,
   message: Message
 ): Promise<SyncContent | null | "late"> => {
   const payload = message.payload ?? undefined;
-  const pieces: { html: boolean; text: string }[] = [];
+  const bodies: { part: Part; bytes: Uint8Array }[] = [];
   let size = 0;
   for (const part of bodyParts(payload)) {
     // oxlint-disable-next-line no-await-in-loop -- one part after another, within the page's room
@@ -319,33 +264,13 @@ const bodyOf = async (
     }
     if (bytes !== null) {
       size += bytes.byteLength;
-      pieces.push({
-        html: typeOf(part) === "text/html",
-        text: textOf(part, bytes),
-      });
+      bodies.push({ part, bytes });
     }
   }
   if (size > maxReadBytes) {
     return null;
   }
-  const headers = headerLines(payload);
-  if (!pieces.some(({ html }) => html)) {
-    return {
-      type: "text",
-      text: [headers, ...pieces.map(({ text }) => text)].join("\n\n"),
-    };
-  }
-  const html = [
-    `<pre>${escapeHtml(headers)}</pre>`,
-    ...pieces.map(({ html: isHtml, text }) =>
-      isHtml ? text : `<pre>${escapeHtml(text)}</pre>`
-    ),
-  ].join("\n");
-  return {
-    type: "file",
-    contentType: "text/html",
-    base64: toBase64(new TextEncoder().encode(html)),
-  };
+  return messageContent(payload, bodies);
 };
 
 /** What a message's items share: all but what each one is. */

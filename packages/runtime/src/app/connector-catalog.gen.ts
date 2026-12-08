@@ -50,6 +50,12 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ id: string; name: string; type?: string }>; next: string | null };
     };
   };
+  readonly "google-workspace.gmail.users.me.messages@1": {
+    readonly list: {
+      readonly input: { labelIds?: Array<string>; maxResults?: number; pageToken?: string; q?: string };
+      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }>; next: string | null };
+    };
+  };
   readonly "google-workspace.gmail.users.messages.attachments@1": {
     readonly get: {
       readonly input: { as?: "text" | "base64"; messageId: string; partId: string; userId: string };
@@ -168,6 +174,12 @@ export interface ConnectorCatalog {
     readonly upload: {
       readonly input: { format: "word" | "text"; name: string; text: string };
       readonly output: { id: string; name: string; size?: number | null; webUrl?: string | null };
+    };
+  };
+  readonly "microsoft-365.me.mailFolders.messages@1": {
+    readonly list: {
+      readonly input: { flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; folder: string; isRead?: boolean; next?: string; receivedDateTime?: string; search?: string; top?: number };
+      readonly output: { items: Array<{ bodyPreview?: string | null; ccRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; conversationId?: string | null; flag?: { flagStatus?: string | null } | null; from?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; hasAttachments?: boolean | null; id: string; importance?: string | null; internetMessageId?: string | null; isDraft?: boolean | null; isRead?: boolean | null; parentFolderId?: string | null; receivedDateTime?: string | null; sentDateTime?: string | null; subject?: string | null; toRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; webLink?: string | null }>; next: string | null };
     };
   };
   readonly "microsoft-365.me.onenote.pages@1": {

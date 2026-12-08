@@ -123,6 +123,13 @@ const exactRoutes = [
   // A file of the person's own OneDrive is read only once the drive's ID
   // says the item is in it.
   ["me.drive.items.content.download", "GET", "/v1.0/me/drive"],
+  // The declared mail sync's read: one folder of the person's own mailbox,
+  // its folder bound (mail-items.ts).
+  [
+    "me.mailFolders.messages.list",
+    "GET",
+    "/v1.0/me/mailFolders/{folder}/messages",
+  ],
 ] as const;
 
 describe("the Microsoft 365 connector's scoping", () => {
@@ -167,7 +174,8 @@ describe("the Microsoft 365 connector's scoping", () => {
     // Do go to /me: the person's own calendar view, chats (whose messages
     // also ask whose the token is) and meetings, me.drive.root.content.upload
     // to write its draft, me.drive.items.content.download to read a file of
-    // their own OneDrive, and the To Do tools for the person's own lists.
+    // their own OneDrive, the To Do tools for the person's own lists, and
+    // me.mailFolders.messages.list for one folder of their own mailbox.
     // users.messages.update asks whose the token is, as it categorises only
     // in the person's own mailbox.
     const askWho = Object.entries(manifest.actions)
@@ -181,6 +189,7 @@ describe("the Microsoft 365 connector's scoping", () => {
       "me.chats.messages.list conversations",
       "me.drive.items.content.download own",
       "me.drive.root.content.upload own",
+      "me.mailFolders.messages.list own",
       "me.onenote.pages.get own",
       "me.onenote.sections.list own",
       "me.onenote.sections.pages.create own",
@@ -209,6 +218,8 @@ describe("the Microsoft 365 connector's scoping", () => {
         // sync it carries (onedrive-declared-sync.test.ts).
         "me.drive.items.content.download",
         "me.drive.root.content.upload",
+        // Scoped to its folder in outlook-mail-declared-sync.test.ts.
+        "me.mailFolders.messages.list",
         "me.onenote.pages.get",
         "me.onenote.sections.list",
         "me.onenote.sections.pages.create",
