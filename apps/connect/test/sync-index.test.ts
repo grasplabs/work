@@ -49,6 +49,13 @@ const record = async (id: string, version = 1): Promise<IndexedRecord> => ({
   hash: await recordHash({ id, version }),
 });
 
+/** Record `id` as part of record `of` (a message's attachment). */
+const part = async (
+  id: string,
+  of: string,
+  version = 1
+): Promise<IndexedRecord> => ({ ...(await record(id, version)), partOf: of });
+
 const records = async (
   ids: readonly string[],
   version = 1
@@ -593,6 +600,75 @@ describe("a sync source's index", () => {
         await changes(index, await records(["a"]), { checkpoint: "d2" })
       )
     ).resolves.toStrictEqual({ changed: ["a"], deleted: [] });
+  });
+
+  it("takes the records part of one a page of changes deletes with it, reporting only that one, and reports them again when they come back", async () => {
+    const index = freshSource();
+    const parts = [await part("m1/1", "m1"), await part("m1/2", "m1")];
+    await apply(
+      index,
+      await listing(index, [await record("m1"), ...parts, await record("m2")])
+    );
+    const gone = await apply(
+      index,
+      await changes(index, [], { deleted: ["m1"], checkpoint: "c1" })
+    );
+    const back = await apply(
+      index,
+      await changes(index, [await record("m1"), ...parts], {
+        checkpoint: "c2",
+      })
+    );
+    expect({ gone, back }).toStrictEqual({
+      gone: { changed: [], deleted: ["m1"] },
+      back: { changed: ["m1", "m1/1", "m1/2"], deleted: [] },
+    });
+  });
+
+  it("takes the records part of one a finished listing didn't see with it, handing out only that one's deletion", async () => {
+    const index = freshSource();
+    const parts = [await part("m1/1", "m1")];
+    await apply(
+      index,
+      await listing(index, [await record("m1"), ...parts, await record("m2")])
+    );
+    await apply(index, await listing(index, [await record("m2")]));
+    const deleted = await drainDeletions(index);
+    const back = await apply(
+      index,
+      await listing(index, [await record("m1"), ...parts, await record("m2")])
+    );
+    expect({ deleted, back }).toStrictEqual({
+      deleted: ["m1"],
+      back: { changed: ["m1", "m1/1"], deleted: [] },
+    });
+  });
+
+  it("learns what a record is part of when a listing sees it unchanged", async () => {
+    const index = freshSource();
+    // Written before the index kept what a record is part of.
+    await apply(
+      index,
+      await listing(index, [await record("m1"), await record("m1/1")])
+    );
+    const seen = await apply(
+      index,
+      await listing(index, [await record("m1"), await part("m1/1", "m1")])
+    );
+    await apply(
+      index,
+      await changes(index, [], { deleted: ["m1"], checkpoint: "c1" })
+    );
+    const back = await apply(
+      index,
+      await changes(index, [await record("m1"), await part("m1/1", "m1")], {
+        checkpoint: "c2",
+      })
+    );
+    expect({ seen, back }).toStrictEqual({
+      seen: { changed: [], deleted: [] },
+      back: { changed: ["m1", "m1/1"], deleted: [] },
+    });
   });
 
   it("tombstones exactly what a finished listing didn't see", async () => {
@@ -1565,6 +1641,28 @@ describe("a sync source's index", () => {
       seenAsItIs: { changed: [], deleted: [] },
       seenAsItWas: { changed: [], deleted: [] },
     });
+  });
+
+  it("[newer] leaves out of a later page of the relist the records part of one a change deleted since it began", async () => {
+    const index = freshSource();
+    await listAll(index, [
+      [await record("m1"), await part("m1/1", "m1"), await record("a")],
+    ]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await relist(index, await records(["a"]), { checkpoint: "r2" })
+    );
+    await apply(
+      index,
+      await changes(index, [], { deleted: ["m1"], checkpoint: "c2" })
+    );
+    // From an older snapshot: the message and its attachment as they were.
+    const listedAsItWas = await apply(
+      index,
+      await relist(index, [await record("m1"), await part("m1/1", "m1")])
+    );
+    expect(listedAsItWas).toStrictEqual({ changed: [], deleted: [] });
   });
 
   it("[newer] takes a relist's version of a record a change wrote only before the relist began", async () => {

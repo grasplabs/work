@@ -3,6 +3,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
 import { eq, inArray, is, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
@@ -297,10 +298,16 @@ const hashSchema = z.string().regex(/^[\da-f]{64}$/u);
 const indexedRecordSchema = z.strictObject({
   id: z.string().min(1),
   hash: hashSchema,
+  // The record it is part of (a Brain item's `partOf`): none for most.
+  partOf: z.string().min(1).nullable().default(null),
 });
 
-/** A record as the index knows it: its id and the hash of it (`recordHash`). */
-export type IndexedRecord = z.infer<typeof indexedRecordSchema>;
+/**
+ * A record as the index knows it: its id, the hash of it (`recordHash`),
+ * and the record it is part of, if any, which takes it with it when it
+ * goes.
+ */
+export type IndexedRecord = z.input<typeof indexedRecordSchema>;
 
 /**
  * One page a sync read: the event source that read it, the stream, where
@@ -644,8 +651,21 @@ const replaceStaged = (tx: Tx, page: typeof staged.$inferInsert): void => {
 };
 
 /**
+ * Deletes every record that is part of one of `parents` (a query of IDs),
+ * as it goes: a message's attachments with their message. Core removes a
+ * gone item's parts with it (shared's `syncItemSchema` `partOf`), so they
+ * are told it as no deletion of their own; a part that comes back is
+ * then told again as new. One level: a part has no parts.
+ */
+const goWithParents = (tx: Tx, parents: SQL): void => {
+  tx.run(sql`DELETE FROM ${records} WHERE part_of IN (${parents})`);
+};
+
+/**
  * Applies the staged page's records at `generation`: each it has, added or
- * changed and seen by it (no longer a tombstone), each it deletes, gone.
+ * changed and seen by it (no longer a tombstone), with the record it is
+ * part of written whether or not it changed; each it deletes, gone, and
+ * every record that is part of one it deletes with it (`goWithParents`).
  * A page of changes, `changedIn` its sequence, marks each it writes as
  * changed in it; a listing's or relist's (`null`) marks none ([changes]).
  */
@@ -655,22 +675,27 @@ const applyRecords = (
   changedIn: number | null
 ): void => {
   tx.run(sql`
-    INSERT INTO ${records} (id, hash, generation, changed_in)
-    SELECT id, hash, ${generation}, ${changedIn ?? 0} FROM ${stagedRecords}
+    INSERT INTO ${records} (id, hash, generation, changed_in, part_of)
+    SELECT id, hash, ${generation}, ${changedIn ?? 0}, part_of FROM ${stagedRecords}
     WHERE hash IS NOT NULL
     ON CONFLICT (id) DO UPDATE SET
       hash = excluded.hash, generation = excluded.generation,
+      part_of = excluded.part_of,
       changed_in = ${changedIn === null ? sql`${records.changedIn}` : sql`excluded.changed_in`}`);
   tx.run(sql`
     DELETE FROM ${tombstones}
     WHERE id IN (SELECT id FROM ${stagedRecords} WHERE hash IS NOT NULL)`);
-  tx.run(sql`
-    DELETE FROM ${records}
-    WHERE id IN (SELECT id FROM ${stagedRecords} WHERE hash IS NULL)`);
+  const deleted = sql`SELECT id FROM ${stagedRecords} WHERE hash IS NULL`;
+  goWithParents(tx, deleted);
+  tx.run(sql`DELETE FROM ${records} WHERE id IN (${deleted})`);
 };
 
 /** Turns every record a listing of `generation` didn't see into a tombstone. */
 const tombstoneUnseen = (tx: Tx, generation: number): void => {
+  goWithParents(
+    tx,
+    sql`SELECT id FROM ${records} WHERE generation < ${generation}`
+  );
   tx.run(sql`
     INSERT INTO ${tombstones} (id)
     SELECT id FROM ${records} WHERE generation < ${generation}
@@ -708,7 +733,7 @@ const keepNewer = (tx: Tx): void => {
       AND NOT ${newer}`);
   tx.run(sql`
     UPDATE ${stagedRecords}
-    SET hash = (SELECT r.hash FROM ${records} r WHERE r.id = ${stagedRecords.id})
+    SET (hash, part_of) = (SELECT r.hash, r.part_of FROM ${records} r WHERE r.id = ${stagedRecords.id})
     WHERE ${newer}`);
 };
 
@@ -779,14 +804,16 @@ const openFull = (tx: Tx, stream: "listing" | "relist"): void => {
 };
 
 /**
- * [newer]: the IDs the staged page of changes deletes, while a relist goes
- * on, stay gone for it.
+ * [newer]: the IDs the staged page of changes deletes, and the records
+ * part of them, while a relist goes on, stay gone for it.
  */
 const keepGone = (tx: Tx): void => {
   if (checkpointOf(tx, "relist") !== null) {
+    const deleted = sql`SELECT id FROM ${stagedRecords} WHERE hash IS NULL`;
     tx.run(sql`
       INSERT INTO ${relistGone} (id)
-      SELECT id FROM ${stagedRecords} WHERE hash IS NULL
+      SELECT id FROM (${deleted})
+      UNION SELECT id FROM ${records} WHERE part_of IN (${deleted})
       ON CONFLICT (id) DO NOTHING`);
   }
 };
@@ -981,19 +1008,21 @@ export class SyncIndex extends DurableObject<Env> {
       // The last of an id the page names twice counts; a deletion over
       // all.
       tx.run(sql`
-        INSERT INTO ${stagedRecords} (id, hash)
-        SELECT json_extract(value, '$.id'), json_extract(value, '$.hash')
+        INSERT INTO ${stagedRecords} (id, hash, part_of)
+        SELECT json_extract(value, '$.id'), json_extract(value, '$.hash'),
+          json_extract(value, '$.partOf')
         FROM json_each(${JSON.stringify(valid.records)}) WHERE true
-        ON CONFLICT (id) DO UPDATE SET hash = excluded.hash`);
+        ON CONFLICT (id) DO UPDATE SET
+          hash = excluded.hash, part_of = excluded.part_of`);
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash)
         SELECT value, NULL FROM json_each(${JSON.stringify(valid.deleted)})
         WHERE true
-        ON CONFLICT (id) DO UPDATE SET hash = NULL`);
+        ON CONFLICT (id) DO UPDATE SET hash = NULL, part_of = NULL`);
       // Each id left out that the index has, as it has it: seen, unchanged.
       tx.run(sql`
-        INSERT INTO ${stagedRecords} (id, hash)
-        SELECT id, hash FROM ${records}
+        INSERT INTO ${stagedRecords} (id, hash, part_of)
+        SELECT id, hash, part_of FROM ${records}
         WHERE id IN (SELECT value FROM json_each(${JSON.stringify(valid.kept)}))
         ON CONFLICT (id) DO NOTHING`);
       if (valid.stream === "relist" && valid.from !== null) {

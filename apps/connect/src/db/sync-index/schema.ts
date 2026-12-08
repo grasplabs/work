@@ -12,7 +12,10 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
  * listing generation that last saw it (a record a change brought counts
  * as seen by the listing or relist under way, or by the last one), and
  * the sequence of the page of changes that wrote it last (`changed_in`,
- * 0 for none), which a relist never writes over.
+ * 0 for none), which a relist never writes over, and the record it is
+ * part of (`part_of`: a message's attachment, its message), which takes
+ * it with it when it goes. Null for a record that is part of none, and
+ * for one written before this was kept until a listing sees it again.
  */
 export const records = sqliteTable(
   "records",
@@ -21,9 +24,14 @@ export const records = sqliteTable(
     hash: text().notNull(),
     generation: integer().notNull(),
     changedIn: integer("changed_in").notNull().default(0),
+    partOf: text("part_of"),
   },
-  // What a finished listing didn't see is found by generation, in SQL.
-  (table) => [index("records_generation").on(table.generation)]
+  // What a finished listing didn't see is found by generation, and the
+  // parts of a record that goes by `part_of`, in SQL.
+  (table) => [
+    index("records_generation").on(table.generation),
+    index("records_part_of").on(table.partOf),
+  ]
 );
 
 /**
@@ -129,12 +137,14 @@ export const staged = sqliteTable("staged", {
 
 /**
  * Every id of the staged page, changed or not: with its hash, a record
- * the page has; with none, one it deletes. Only the object writes a null
- * hash: a page's records are checked to carry one first.
+ * the page has, and the record it is part of; with none, one it deletes.
+ * Only the object writes a null hash: a page's records are checked to
+ * carry one first.
  */
 export const stagedRecords = sqliteTable("staged_records", {
   id: text().primaryKey(),
   hash: text(),
+  partOf: text("part_of"),
 });
 
 /** Ids a finished listing didn't see, until a page of them is committed. */

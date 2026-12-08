@@ -284,6 +284,16 @@ const idOf = (record: Record<string, Json>): string => {
   return id;
 };
 
+/**
+ * The record `record` is part of, as a Brain item names it (`partOf`: an
+ * attachment's message), for the index to take it with that one; null for
+ * one that names none.
+ */
+const partOfRecord = (record: Record<string, Json>): string | null => {
+  const { partOf } = record;
+  return typeof partOf === "string" && partOf !== "" ? partOf : null;
+};
+
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
   /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
@@ -832,6 +842,7 @@ export const readSyncPage = async (
     page.records.map(async (record) => ({
       id: idOf(record),
       hash: await recordHash(record),
+      partOf: partOfRecord(record),
     }))
   );
   const staged = await index.stage({
