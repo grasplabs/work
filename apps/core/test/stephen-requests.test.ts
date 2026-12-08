@@ -462,6 +462,72 @@ describe("the sweep of what sorting named", setUpTime, () => {
   });
 });
 
+/**
+ * The core database, with `between` run once just before the first
+ * statement matching `writes` goes, after the reads before it: another
+ * writer landing in that gap, as D1 runs no transaction across a read
+ * and a write.
+ */
+const writtenBetween = (
+  writes: RegExp,
+  between: () => Promise<unknown>
+): D1Database => {
+  let ran = false;
+  const statement = (
+    prepared: D1PreparedStatement,
+    query: string
+  ): D1PreparedStatement =>
+    writes.test(query)
+      ? new Proxy(prepared, {
+          get: (target, property): unknown => {
+            if (property === "bind") {
+              return (...values: unknown[]) =>
+                statement(target.bind(...values), query);
+            }
+            const value: unknown = Reflect.get(target, property);
+            if (typeof value !== "function") {
+              return value;
+            }
+            return async (...args: unknown[]): Promise<unknown> => {
+              if (!ran) {
+                ran = true;
+                await between();
+              }
+              return await Reflect.apply(value, target, args);
+            };
+          },
+        })
+      : prepared;
+  return new Proxy(env.DB, {
+    get: (target, property): unknown => {
+      if (property === "prepare") {
+        return (query: string) => statement(target.prepare(query), query);
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+};
+
+/** Ann's press on the card of change `write-1`, which failed to send its mail. */
+const pressFailed = async (db: D1Database): Promise<void> => {
+  await pressedChanges(
+    { ...env, DB: db },
+    { userId: "person-ann", writeId: "write-1", action: "send_mail" }
+  );
+};
+
+/** A connection's change a turn of Stephen's held, by its action. */
+const heldCall = (action: string) => ({
+  method: "connections.call",
+  target: null,
+  summary: { connection: "OUTLOOK", action, app: "microsoft" },
+  outcome: "pending" as const,
+  reason: null,
+});
+
 describe("a request a card's press belongs to", setUpTime, () => {
   afterEach(cleanUp);
 
@@ -510,7 +576,6 @@ describe("a request a card's press belongs to", setUpTime, () => {
       // oxlint-disable-next-line no-await-in-loop -- in the order a turn runs
       await settleRequest(env, id, {
         ended: "answered",
-        calls,
         sorted: { topicId: null, questionId: null, answered: true },
       });
     }
@@ -563,6 +628,48 @@ describe("a request a card's press belongs to", setUpTime, () => {
           { id: "workflow:wf-1", ok: true },
         ]),
       },
+    ]);
+  });
+
+  it.each([
+    [
+      "a later turn's calls are added while a press on an earlier card is kept",
+      "heard",
+    ],
+    [
+      "a press on an earlier card is kept while a later turn's calls are added",
+      "pressed",
+    ],
+  ] as const)("keeps both when %s", async (_, writer) => {
+    const id = "teams:race";
+    await env.DB.prepare(
+      "INSERT INTO stephen_requests (id, day, place, person_id, kind, outcome, tools, missing) VALUES (?, '2026-10-01', 'teams', 'person-ann', 'changed', 'stopped', ?, '[]')"
+    )
+      .bind(id, JSON.stringify([{ id: "microsoft.send_mail", ok: true }]))
+      .run();
+    await keepCardsOf(env, id, ["write:write-1"]);
+    const hear = async (db: D1Database) =>
+      await heardRequest({ ...env, DB: db }, id, {
+        calls: [heldCall("create_event")],
+      });
+    // The other writer lands between this one's read and its write.
+    const update = /^update "stephen_requests"/iu;
+    await (writer === "heard"
+      ? hear(
+          writtenBetween(update, async () => {
+            await pressFailed(env.DB);
+          })
+        )
+      : pressFailed(writtenBetween(update, async () => await hear(env.DB))));
+
+    const request = await env.DB.prepare(
+      "SELECT tools FROM stephen_requests WHERE id = ?"
+    )
+      .bind(id)
+      .first<{ tools: string }>();
+    expect(JSON.parse(request?.tools ?? "[]")).toStrictEqual([
+      { id: "microsoft.send_mail", ok: false },
+      { id: "microsoft.create_event", ok: true },
     ]);
   });
 

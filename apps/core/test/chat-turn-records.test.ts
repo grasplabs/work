@@ -114,7 +114,7 @@ describe("a chat turn's record", () => {
         outcome: "answered",
         code: null,
         stopReason: "stop",
-        tools: [{ name: "executeCode", calls: 1 }],
+        tools: [{ name: "codemode", calls: 1 }],
         retries: 0,
         fallbacks: 0,
         rateLimitWaits: 0,

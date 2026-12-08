@@ -50,7 +50,7 @@ const stepsOf = (runs: readonly number[]) => ({
     content: runs.map((run) => ({
       type: "toolCall",
       id: `call-${run}`,
-      name: "executeCode",
+      name: "codemode",
       arguments: { code: "export default () => 1;" },
     })),
     api: "grasp",
@@ -74,7 +74,7 @@ const resultOf = (run: number, text: string) => ({
   message: {
     role: "toolResult",
     toolCallId: `call-${run}`,
-    toolName: "executeCode",
+    toolName: "codemode",
     content: [{ type: "text", text }],
     details: { runId: `run-${run}` },
     isError: false,

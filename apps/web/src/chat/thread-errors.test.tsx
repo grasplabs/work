@@ -114,7 +114,7 @@ const showThread = async (
     path: "/",
     component: () => (
       <ChatThread
-        held={new Set()}
+        held={new Map()}
         sourceNames={new Map()}
         chatId="chat-1"
         loaded

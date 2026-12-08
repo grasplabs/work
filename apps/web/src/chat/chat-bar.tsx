@@ -143,7 +143,6 @@ export const ChatBar = () => {
           composer.onText(text);
         }}
         placeholder={words.placeholder}
-        running={false}
         stopNote={composer.stopNote}
         text={composer.text}
         {...(onAttach === undefined

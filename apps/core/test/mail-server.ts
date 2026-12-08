@@ -31,7 +31,8 @@ export const mailControlUrl = (name: string): string =>
  * look at its tools, before anything is sent); or, to the call itself,
  * `sent` (it sends the mail), `invalid` (the tool refuses the input and
  * says so in its result), `slow` (it holds the call, as a server that
- * takes its time does, until the test lets it go; then sends the mail) or
+ * takes its time does, until the test lets it go; then sends the mail, or
+ * answers as a tool's `answers` say) or
  * `lost` (it sends the mail, and its answer is a 502 a gateway made of it).
  */
 export type MailAnswer = "sent" | "unavailable" | "invalid" | "slow" | "lost";
@@ -119,6 +120,15 @@ const mailServer = async (request, url) => {
   }
   if (Object.hasOwn(server.answers, params.name)) {
     server.ran.push({ tool: params.name, arguments: params.arguments });
+    // A planned \`slow\` holds a tool \`answers\` set as it holds a send.
+    if (server.plan[0] === "slow") {
+      server.plan.shift();
+      server.holding = true;
+      while (!server.released) {
+        await scheduler.wait(20);
+      }
+      server.holding = false;
+    }
     return rpcResult(id, server.answers[params.name]);
   }
   if (params.name === "mail.search" || params.name === "MAIL_SEARCH") {

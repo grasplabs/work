@@ -58,7 +58,7 @@ export const recoveredSteps = (
           })),
         ...(code === undefined
           ? []
-          : [{ callId: code.callId, target: targetOf("executeCode", {}) }]),
+          : [{ callId: code.callId, target: targetOf("codemode", {}) }]),
       ])
     );
     for (const [at, step] of steps.entries()) {

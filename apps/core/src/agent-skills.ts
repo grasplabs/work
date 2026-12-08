@@ -29,7 +29,7 @@ import { heldNothing } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 
 // Skills for a chat's code (GRA-1826, GRA-1754, GRA-1844): `await
-// env.skillsSelect({ task })` and `await env.skillsRead({ skill })`,
+// tools.skillsSelect({ task })` and `await tools.skillsRead({ skill })`,
 // from the Brain (brain-skills.ts), as the chat's agent acting for its
 // person. Skills are guidance, so every chat gets this API, a shared one
 // too, with no grant; and none grants one: what the code does after
@@ -47,7 +47,7 @@ import type { HeldCapabilities } from "./skill-needs.ts";
  * What the chat's agent holds now, as a skill's needs are met against it
  * (skill-needs.ts): the providers of the active connections it may use
  * for its person here, granted or with no grant (`usableConnections`,
- * what `env.connectionsList()` lists), and the actions it may call on
+ * what `tools.connectionsList()` lists), and the actions it may call on
  * them. Holds nothing when that can't be read (connect out of reach): a
  * skill that needs anything is then left out, never given.
  */
@@ -224,7 +224,7 @@ const skillsCapabilities = (personal: boolean) => {
           {
             open: true,
             description:
-              "A skill as `env.skillsSelect` gave it, or as the chat's skills list it.",
+              "A skill as `tools.skillsSelect` gave it, or as the chat's skills list it.",
           }
         ),
       }),
@@ -244,7 +244,7 @@ const summary =
   "How things are done here: find the skills for a task and read one before you start. Guidance only: a skill grants no access.";
 
 /**
- * `env.skills*` in a person's own chat: their teams' skills too, and their
+ * `tools.skills*` in a person's own chat: their teams' skills too, and their
  * own in a turn they asked for there (`skillsReachOf`).
  */
 export const skillsApi: AgentApi = {
@@ -255,7 +255,7 @@ export const skillsApi: AgentApi = {
   capabilities: skillsCapabilities(true),
 };
 
-/** `env.skills*` in a chat others share: Grasp's and the company's alone. */
+/** `tools.skills*` in a chat others share: Grasp's and the company's alone. */
 export const sharedSkillsApi: AgentApi = {
   name: "skills",
   summary,

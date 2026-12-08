@@ -31,7 +31,7 @@ export const chatFileOf = async (
 };
 
 /**
- * One of the chat's files with its text, as data (`env.chatReadFile`):
+ * One of the chat's files with its text, as data (`tools.chatReadFile`):
  * only while the run is open (`chatFileOf`), audited as `chat.readFile`,
  * a refusal too. The person attached it for this chat's agent, so reading
  * it records no source.

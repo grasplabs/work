@@ -2,7 +2,7 @@ import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import { create, insertMultiple, search } from "@orama/orama";
 
-// Tool search for the chat's agent (`env.connectionsSearch` and
+// Tool search for the chat's agent (`tools.connectionsSearch` and
 // `describe`): one connector can bring hundreds of tools, too many to list.
 // The tools are filtered first, then ranked: the index holds only the tools
 // the agent may call for its person now, or ask for, each with its class on
@@ -15,7 +15,7 @@ import { create, insertMultiple, search } from "@orama/orama";
 // built for each search because it holds only the tools that person may
 // reach then; a connector of many thousands of tools may need it kept.
 // Search only decides what the model is shown: every call still names
-// the real tool through `env.connectionsCall`, checked as any.
+// the real tool through `tools.connectionsCall`, checked as any.
 
 /** A tool as search ranks and describes it. */
 export interface SearchableTool {
@@ -345,8 +345,9 @@ const declaredTypeOf = (schema: unknown): string =>
   });
 
 /**
- * A tool's full declaration, as `readApi` hands over an API's: what it
- * does, its class, and the exact call with its input's and output's types.
+ * A tool's full declaration, as pi's `describeTool` hands over a tool's:
+ * what it does, its class, and the exact call with its input's and
+ * output's types.
  */
 export const declarationOf = (tool: SearchableTool): string => {
   const said = (tool.description ?? "").trim();
