@@ -90,6 +90,11 @@ import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
+import {
+  releaseGraphsInForceSql,
+  releaseGraphsRevokedRead,
+  requireGraphsInForce,
+} from "./packages/approvals.ts";
 import { pathCollisions } from "./path-collisions.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
@@ -1343,6 +1348,7 @@ export const diffFiles = (
 const runnableReleaseSql = (app: AppId, version: number) =>
   sql`EXISTS (SELECT 1 FROM sdk_release_manifests
     WHERE app_id = ${app} AND version = ${version} AND revoked_at IS NULL)
+    AND ${releaseGraphsInForceSql(app, version)}
     AND NOT EXISTS (SELECT 1 FROM sdk_resource_bindings AS bound
       WHERE bound.resource_id = ${app} AND bound.resource_version = ${version}
         AND bound.kind = 'store'
@@ -1442,6 +1448,9 @@ const requireRunnableRelease = async (
   if (row.revokedAt !== null) {
     throw versionErrors.create("version.revoked");
   }
+  requireGraphsInForce(
+    await releaseGraphsRevokedRead(drizzle(env.DB), app, version).all()
+  );
   const goneStore = await drizzle(env.DB)
     .select({ store: sdkResourceBindings.targetId })
     .from(sdkResourceBindings)

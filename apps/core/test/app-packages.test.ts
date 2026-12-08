@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 
 import { compilerVersion, kitModuleName } from "@grasp-os/compiler";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { checkTypesBytes, packageErrors } from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
@@ -12,6 +15,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { filesManifest } from "../src/app-inspection.ts";
 import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
+import { appVersions } from "../src/db/core/schema.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
   builderHoldMs,
@@ -2453,6 +2457,45 @@ export const add = mutation({
       added: { ok: false, error: { code: "dependency.revoked" } },
       written: 0,
       revoked: 1,
+    });
+  });
+
+  it("are never made current in a version published before they were revoked as malware: refused, nothing of it run, the App's live version unchanged", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    const request = await approved(fixture, [page, server]);
+    const release = await seal(fixture);
+    // Published, as its build passed while its packages were in force.
+    await drizzle(env.DB)
+      .update(appVersions)
+      .set({
+        status: "published",
+        publishedManifestHash: release.manifestHash,
+      })
+      .where(
+        and(eq(appVersions.appId, fixture.app), eq(appVersions.version, 1))
+      );
+    await reportToOsv(server, "1.0.0", "MAL-2026-50005");
+    await rescannedUntil(request.id, rescanDue());
+    let refused: unknown;
+    try {
+      await makeLive(env, fixture.owner, fixture.app, 1);
+    } catch (error) {
+      refused = error instanceof Error ? error.message : error;
+    }
+    const live = await appKind.currentVersion(env, fixture.app);
+    // Never live: a version made live takes its label as it is.
+    const [{ label } = { label: "none read" }] = await drizzle(env.DB)
+      .select({ label: appVersions.label })
+      .from(appVersions)
+      .where(
+        and(eq(appVersions.appId, fixture.app), eq(appVersions.version, 1))
+      );
+
+    expect({ refused, live, label }).toStrictEqual({
+      refused: dependencyErrors.create("dependency.revoked").message,
+      live: null,
+      label: null,
     });
   });
 

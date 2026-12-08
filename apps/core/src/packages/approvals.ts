@@ -317,6 +317,13 @@ export const latestApproval = async (
   return approved?.graphHash;
 };
 
+/** The rows `releaseGraphsRevokedRead` reads from: each release's graphs. */
+const revokedGraphsFrom = sql`${sdkReleaseManifests}, json_each(${sdkReleaseManifests.packageGraphs}) AS graph`;
+
+/** The one test of a graph of `app`'s `version` no longer in force, over `revokedGraphsFrom`. */
+const revokedGraphOf = (app: string, version: number | SQL): SQL =>
+  sql`${sdkReleaseManifests.appId} = ${app} AND ${sdkReleaseManifests.version} = ${version} AND NOT EXISTS (SELECT 1 FROM ${dependencyRequests} WHERE ${dependencyRequests.graphHash} = graph.value AND ${inArray(dependencyRequests.status, [...inForce])})`;
+
 /**
  * The package graphs release `version` of `app` records (`package_graphs`,
  * its server's and its pages') that are no longer in force for anyone
@@ -334,12 +341,35 @@ export const releaseGraphsRevokedRead = (
 ) =>
   db
     .select({ graphHash: sql<string>`graph.value` })
-    .from(
-      sql`${sdkReleaseManifests}, json_each(${sdkReleaseManifests.packageGraphs}) AS graph`
-    )
-    .where(
-      sql`${sdkReleaseManifests.appId} = ${app} AND ${sdkReleaseManifests.version} = ${version} AND NOT EXISTS (SELECT 1 FROM ${dependencyRequests} WHERE ${dependencyRequests.graphHash} = graph.value AND ${inArray(dependencyRequests.status, [...inForce])})`
-    );
+    .from(revokedGraphsFrom)
+    .where(revokedGraphOf(app, version));
+
+/**
+ * Refuses a release one of whose package graphs `releaseGraphsRevokedRead`
+ * read as no longer in force (`dependency.revoked`): revoked as malware
+ * since, so it loads none of them. Every path that loads, runs, migrates
+ * or makes a release current decides on it: a load (app-releases.ts `releaseFrom`), a
+ * read-back (`readBackRelease`), and making it current (apps.ts
+ * `requireRunnableRelease`, and `releaseGraphsInForceSql` in the
+ * statement).
+ */
+export const requireGraphsInForce = (revoked: readonly unknown[]): void => {
+  if (revoked.length > 0) {
+    throw dependencyErrors.create("dependency.revoked");
+  }
+};
+
+/**
+ * Holds while every package graph release `version` of `app` records is
+ * in force, as the statement runs: `releaseGraphsRevokedRead`'s test, for
+ * a statement that makes the release current, so a revocation never lands
+ * between a check and the change.
+ */
+export const releaseGraphsInForceSql = (
+  app: string,
+  version: number | SQL
+): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${revokedGraphsFrom} WHERE ${revokedGraphOf(app, version)})`;
 
 /**
  * Whether any of `graphs`, the approved package graphs a build of a draft

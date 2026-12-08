@@ -93,7 +93,10 @@ import {
   migrationEvidence,
   requireMigrationsTarget,
 } from "./migration-run.ts";
-import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
+import {
+  releaseGraphsRevokedRead,
+  requireGraphsInForce,
+} from "./packages/approvals.ts";
 import { forgetManifests } from "./packages/build.ts";
 import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import type { SealedCode } from "./page-frame.ts";
@@ -992,9 +995,7 @@ export const releaseFrom = async (
           key.version
         ).all()
       : rows[2];
-  if (revokedGraphs.length > 0) {
-    throw dependencyErrors.create("dependency.revoked");
-  }
+  requireGraphsInForce(revokedGraphs);
   const release = {
     ...kept,
     manifestHash: hash,
@@ -1033,7 +1034,11 @@ export const readBackRelease = async (
   app: AppId,
   version: number
 ): Promise<Release> => {
-  const { manifest, hash } = await checkedManifest(env, app, version);
+  const rows = await manifestRowsOf(env, app, version);
+  const { manifest, hash } = await manifestFrom({ app, version }, rows);
+  // As every load decides: one of its package graphs revoked, nothing of
+  // it is read back, run or migrated.
+  requireGraphsInForce(rows[2]);
   const release = await verifiedRelease(
     await storedArtifacts(env, manifest),
     manifest,
