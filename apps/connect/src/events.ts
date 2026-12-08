@@ -1042,23 +1042,27 @@ const brainSourcesOf = async (
               }));
         })
   );
+  // Aliased, and its columns named by it: the rule's own subquery reads a
+  // `json_each` too (brain-places.ts `brainMayRead`).
   const candidate = sql`json_each(${JSON.stringify(
     candidates.map(({ connectionId, type, resource }) => [
       connectionId,
       type,
       resource,
     ])
-  )})`;
+  )}) AS brain_candidate`;
   const wanted: Wanted = new Map();
   if (candidates.length === 0) {
     return wanted;
   }
   const rows = await drizzle(env.DB).all<{ at: number }>(
-    sql`SELECT key AS at FROM ${candidate} WHERE ${brainMayRead({
-      connectionId: sql`json_extract(value, '$[0]')`,
-      type: sql`json_extract(value, '$[1]')`,
-      resource: sql`json_extract(value, '$[2]')`,
-    })}`
+    sql`SELECT brain_candidate.key AS at FROM ${candidate} WHERE ${brainMayRead(
+      {
+        connectionId: sql`json_extract(brain_candidate.value, '$[0]')`,
+        type: sql`json_extract(brain_candidate.value, '$[1]')`,
+        resource: sql`json_extract(brain_candidate.value, '$[2]')`,
+      }
+    )}`
   );
   const allowed = new Set(rows.map(({ at }) => at));
   for (const [
