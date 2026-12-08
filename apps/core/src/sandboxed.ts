@@ -3,6 +3,7 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
 import { sandboxDeadlineHeader, sandboxWaitHeader } from "./sandbox-headers.ts";
 import { sandbox } from "./sandbox.ts";
+import type { PackageLoad } from "./server-packages.ts";
 
 // Running an env-less untrusted isolate (an App's inspection, app-releases.ts)
 // with a bound on its time, on either profile. Threat model, and how each
@@ -63,8 +64,12 @@ export interface SandboxedWorker {
   modules: Record<string, string>;
   /** Whether it gets `AsyncLocalStorage` alone of Node.js (`nodejs_als`). */
   asyncContext?: boolean;
-  /** Told once `modules` have gone where the isolate runs: what held them may let them go. */
-  handedOver?: () => void;
+  /**
+   * Loads the package files the isolate takes with `modules`
+   * (server-packages.ts) right before they go where it runs, and hands
+   * them over once they have: what it throws, the call throws as it is.
+   */
+  packages?: () => Promise<PackageLoad>;
 }
 
 /** The sandbox didn't answer, or can't run here: nothing the App's code did. */
@@ -168,29 +173,40 @@ const onHost = async (
   entrypoint: string,
   method: string
 ): Promise<unknown> => {
+  // Only the code, and whether it gets `AsyncLocalStorage`: the sandbox
+  // host sets everything else itself. Its package files handed over as
+  // the request's body is made: the body is the request's.
+  const load = await worker.packages?.();
+  let request: string;
+  try {
+    request = JSON.stringify({
+      worker: {
+        mainModule: worker.mainModule,
+        modules:
+          load === undefined
+            ? worker.modules
+            : load.modulesWith(worker.modules),
+      },
+      entrypoint,
+      method,
+      args: [],
+      asyncContext: worker.asyncContext === true,
+    });
+  } finally {
+    load?.handOver();
+  }
   let response: Response;
   try {
-    const responding = host.fetch("http://sandbox/call", {
+    response = await host.fetch("http://sandbox/call", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         [sandboxDeadlineHeader]: String(deadlineMs),
         [sandboxWaitHeader]: String(sandboxWaitMs),
       },
-      // Only the code, and whether it gets `AsyncLocalStorage`: the
-      // sandbox host sets everything else itself.
-      body: JSON.stringify({
-        worker: { mainModule: worker.mainModule, modules: worker.modules },
-        entrypoint,
-        method,
-        args: [],
-        asyncContext: worker.asyncContext === true,
-      }),
+      body: request,
       signal: AbortSignal.timeout(sandboxWaitMs + deadlineMs + backstopMs),
     });
-    // The request, its modules with it, is the runtime's now.
-    worker.handedOver?.();
-    response = await responding;
   } catch (error) {
     throw new SandboxUnavailableError("The sandbox host didn't answer.", {
       cause: error,
@@ -293,22 +309,30 @@ export const callSandboxed = async (
     );
   }
   const { mainModule, modules, asyncContext } = worker;
-  const stub = quietLoader(env.LOADER)
-    .get(null, () => {
-      const started = {
-        ...sandbox,
-        compatibilityFlags: [
-          ...sandbox.compatibilityFlags,
-          ...(asyncContext === true ? ["nodejs_als"] : []),
-        ],
-        mainModule,
-        modules: { ...modules },
-        env: {},
-      };
-      // Answered to the Loader, they are its: nothing here holds them.
-      worker.handedOver?.();
-      return started;
-    })
-    .getEntrypoint(entrypoint);
-  return await callStub(stub, method);
+  const load = await worker.packages?.();
+  try {
+    const stub = quietLoader(env.LOADER)
+      .get(null, () => {
+        const started = {
+          ...sandbox,
+          compatibilityFlags: [
+            ...sandbox.compatibilityFlags,
+            ...(asyncContext === true ? ["nodejs_als"] : []),
+          ],
+          mainModule,
+          // The Loader's own copy: answered to it, the texts are its, and
+          // the load lets go of its own (`handOver`).
+          modules: {
+            ...(load === undefined ? modules : load.modulesWith(modules)),
+          },
+          env: {},
+        };
+        load?.handOver();
+        return started;
+      })
+      .getEntrypoint(entrypoint);
+    return await callStub(stub, method);
+  } finally {
+    load?.handOver();
+  }
 };

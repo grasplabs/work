@@ -27,10 +27,9 @@ import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv } from "./sandboxed.ts";
 import {
   packageFilesReader,
+  loadPackages,
   packageRoomWaitMs,
   serverPackagesOf,
-  textsHandedOver,
-  withPackageTexts,
 } from "./server-packages.ts";
 import type { ServerPackage } from "./server-packages.ts";
 
@@ -267,47 +266,47 @@ export const checkedCode = async (
 export const inspected = async (
   env: SandboxedEnv & Pick<Env, "ASSETS"> & { FILES: Pick<R2Bucket, "get"> },
   code: BuiltCode,
-  sdk: Readonly<Record<string, string>>
+  sdk: Readonly<Record<string, string>>,
+  /** Whose code it is: the App's ID, whose one slot its packages load in. */
+  app: string
 ): Promise<string> => {
   // Read before the sandbox is asked: a failed read is no failure of the App's.
   const platform = await callModules(env.ASSETS);
   let text: unknown;
   try {
     // In the sandbox, which bounds its time on either profile
-    // (sandboxed.ts), its packages' files read as it starts, checked, and
-    // let go of once it answered (server-packages.ts).
-    const room = deadline(packageRoomWaitMs);
-    try {
-      text = await withPackageTexts(
-        packageFilesReader(env, code.packagesManifest),
-        code.packages,
-        async (packages, givenBack) => {
-          // The platform's modules last: no App module takes one's name.
-          const modules = {
-            ...packages,
-            ...code.modules,
-            ...sdk,
-            ...platform,
-            [inspectModule]: inspectMain,
-          };
-          return await callSandboxed(
-            env,
-            {
-              mainModule: inspectModule,
-              modules,
-              // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
-              asyncContext: true,
-              handedOver: textsHandedOver(modules, packages, givenBack),
-            },
-            "Inspect",
-            "manifest"
-          );
+    // (sandboxed.ts), its packages' files loaded as it starts, checked,
+    // and let go of once they are where it runs (server-packages.ts).
+    // The platform's modules last: no App module takes one's name.
+    text = await callSandboxed(
+      env,
+      {
+        mainModule: inspectModule,
+        modules: {
+          ...code.modules,
+          ...sdk,
+          ...platform,
+          [inspectModule]: inspectMain,
         },
-        room.signal
-      );
-    } finally {
-      room.clear();
-    }
+        // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
+        asyncContext: true,
+        packages: async () => {
+          const room = deadline(packageRoomWaitMs);
+          try {
+            return await loadPackages(
+              packageFilesReader(env, code.packagesManifest),
+              code.packages,
+              app,
+              room.signal
+            );
+          } finally {
+            room.clear();
+          }
+        },
+      },
+      "Inspect",
+      "manifest"
+    );
   } catch (error) {
     // A package file gone or changed isn't the App's failure either:
     // whoever built with it forgets its manifest (`withPackagesKept`).
@@ -461,7 +460,7 @@ export const filesManifest = async (
       const symbolic = await builtCode(env, code, app, { profile });
       const inspection = await withPackagesKept(
         env,
-        async () => await inspected(env, symbolic, sdk.modules)
+        async () => await inspected(env, symbolic, sdk.modules, app)
       );
       readManifest(inspection);
       return { text: inspection, cache: true };

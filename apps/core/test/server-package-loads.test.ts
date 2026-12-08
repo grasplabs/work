@@ -4,27 +4,32 @@ import {
   serverEntryPath,
   serverRunner,
 } from "@grasp-os/compiler";
-import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
+import {
+  defineApp,
+  defineMigration,
+  defineSchema,
+  defineTable,
+  v,
+} from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 import { deadline } from "@grasp-os/shared/deadline";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
-import {
-  serverPackageBytes,
-  serverPackageTextCost,
-} from "@grasp-os/shared/packages";
+import { serverPackageBytes } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { leaseMs, lookAgainMs } from "../src/byte-budget.ts";
+import { inspected } from "../src/app-inspection.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
+import { lookAgainMs, packageLoadsAtOnce, slotMs } from "../src/load-slots.ts";
+import { transformBatch } from "../src/migration-run.ts";
 import { coldReadFailuresMax, releaseRunner } from "../src/release-runner.ts";
 import {
+  loadPackages,
+  packageLoadSlots,
   packageRoomWaitMs,
-  packageTextBudget,
-  withPackageTexts,
 } from "../src/server-packages.ts";
 import type { PackageReader, ServerPackage } from "../src/server-packages.ts";
 import { callRuntimeStandIn } from "./workerd/call-runtime-stand-in.ts";
@@ -214,6 +219,86 @@ const othersFail = async (count: number): Promise<void> => {
   }
 };
 
+/** Notes with one migration, `m`, as the SDK registers it. */
+const notesManifest = (() => {
+  const fields = { title: v.string(), category: v.string() };
+  return inspectApp(
+    registerApp({
+      config: defineApp({ name: "Notes" }),
+      schema: defineSchema({
+        notes: defineTable(fields).access({ read: "owner", write: "owner" }),
+      }),
+      modules: {},
+      migrations: [
+        defineMigration({
+          name: "m",
+          table: "notes",
+          fromSchema: "a".repeat(64),
+          toSchema: "b".repeat(64),
+          output: v.object(fields),
+          fixtures: [{ row: { title: "Note" } }],
+          handler: (_ctx, row) => ({
+            title: typeof row.title === "string" ? row.title : "",
+            category: "general",
+          }),
+        }),
+      ],
+    })
+  ).manifest;
+})();
+
+/**
+ * Two other Apps' starts, each holding a slot as its read hangs (the
+ * Apps named after `mark`), and what ends them.
+ */
+const holdingBoth = async (
+  mark: string
+): Promise<{ end: () => Promise<void> }> => {
+  const holder = await packageOf(
+    `export const holds = ${JSON.stringify(mark)};\n`
+  );
+  const { promise: hung, reject: fail } = Promise.withResolvers<never>();
+  const { promise: bothReading, resolve: readStarted } =
+    Promise.withResolvers<null>();
+  let reading = 0;
+  const read = async (): Promise<never> => {
+    reading += 1;
+    if (reading === packageLoadsAtOnce) {
+      readStarted(null);
+    }
+    return await hung;
+  };
+  const holding: Promise<FunctionResult>[] = [];
+  for (let at = 0; at < packageLoadsAtOnce; at += 1) {
+    holding.push(
+      called(
+        appOf(`app-holding-${mark}-${at}`, [holder.file], read),
+        "jobs.echo",
+        {
+          within: 60_000,
+        }
+      )
+    );
+  }
+  await bothReading;
+  return {
+    end: async () => {
+      fail(new Error("Storage timed out."));
+      await Promise.all(holding);
+    },
+  };
+};
+
+/** That `run` ran, or the message of what it threw. */
+const ranOrSaid = async (run: () => Promise<unknown>): Promise<string> => {
+  try {
+    await run();
+    return "ran";
+  } catch (error) {
+    return error instanceof Error ? error.message : "failed";
+  }
+};
+
 /** What a call answered, or the message a person reads of its failure. */
 const said = (result: FunctionResult): unknown =>
   result.ok ? result.value : result.error.message;
@@ -388,25 +473,11 @@ describe("an App's server package files as its isolate starts", () => {
     });
   });
 
-  it("tells a call whose wait for room to read its package files runs to its time that the App is busy, nothing of it run", async () => {
+  it("tells a call whose wait for a slot to load its package files in runs to its time that the App is busy, nothing of it run", async () => {
+    // Two other Apps' starts hold both slots as their reads hang.
+    const holders = await holdingBoth("busy");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    // Another App's start holds the most room one may as its read hangs.
-    const { promise: hung, reject: fail } = Promise.withResolvers<never>();
-    const { promise: reading, resolve: readStarted } =
-      Promise.withResolvers<null>();
-    const holder = await largeWide("holder");
-    const holding = called(
-      appOf("app-holding", [holder.file], async () => {
-        readStarted(null);
-        return await hung;
-      }),
-      "jobs.echo"
-    );
-    await reading;
-    const heldFree = packageTextBudget.free;
-    const waiter = await packageOf(
-      `export const text = "${"y".repeat(serverPackageBytes / 2)}";\n`
-    );
+    const waiter = await packageOf("export const waits = 1;\n");
     const waiting = called(
       appOf("app-waiting", [waiter.file], readerOf([waiter])),
       "jobs.echo",
@@ -414,36 +485,21 @@ describe("an App's server package files as its isolate starts", () => {
     );
     await vi.advanceTimersByTimeAsync(packageRoomWaitMs + lookAgainMs);
     const busy = said(await waiting);
-    fail(new Error("Storage timed out."));
-    await holding;
+    const { held } = packageLoadSlots;
+    await holders.end();
 
-    expect({ heldFree, busy, free: packageTextBudget.free }).toStrictEqual({
-      heldFree:
-        packageTextBudget.capacity - serverPackageTextCost * holder.file.bytes,
+    expect({ held, busy, after: packageLoadSlots.held }).toStrictEqual({
+      held: packageLoadsAtOnce,
       busy: functionErrors.create("function.sandbox_busy").message,
-      free: packageTextBudget.capacity,
+      after: 0,
     });
   });
 
-  it("lets another App's call run once the lease of a start whose read never ends is over, though that start never gave its room back", async () => {
+  it("lets another App's call run once the slots of starts whose reads never end are over, though those starts never gave them back", async () => {
+    const holders = await holdingBoth("hung");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    // A start whose read hangs for good, as one whose request ended does:
-    // it never gives its room back.
-    const { promise: reading, resolve: readStarted } =
-      Promise.withResolvers<null>();
-    const { promise: hung, reject: endHung } = Promise.withResolvers<never>();
-    const holder = await largeWide("hung");
-    const holding = called(
-      appOf("app-hung", [holder.file], async () => {
-        readStarted(null);
-        return await hung;
-      }),
-      "jobs.echo",
-      { within: 60_000 }
-    );
-    await reading;
-    const later = await largeWide("later");
-    await vi.advanceTimersByTimeAsync(leaseMs);
+    const later = await packageOf("export const later = 1;\n");
+    await vi.advanceTimersByTimeAsync(slotMs);
     const answered = said(
       await called(
         appOf("app-later", [later.file], readerOf([later])),
@@ -451,38 +507,128 @@ describe("an App's server package files as its isolate starts", () => {
         { within: 30_000 }
       )
     );
-    // The hung read ends at last, so nothing of the test runs on after it.
-    endHung(new Error("Storage timed out."));
-    await holding;
+    // The hung reads end at last, so nothing of the test runs on after them.
+    await holders.end();
 
     expect(answered).toStrictEqual({ n: 1 });
   });
 
-  it("starts an isolate for a call that joined its start though the first caller gave up while the start waited for room", async () => {
+  it("tells a start whose read outlasts its slot that the App is busy, nothing of it run, while the next App's start takes the slot meanwhile", async () => {
+    const slow = await packageOf("export const slow = 1;\n");
+    const other = await packageOf("export const other = 1;\n");
+    // Two Apps' reads answer only once their slots are over.
+    const reads = [
+      Promise.withResolvers<null>(),
+      Promise.withResolvers<null>(),
+    ];
+    const { promise: bothReading, resolve: readStarted } =
+      Promise.withResolvers<null>();
+    let reading = 0;
+    const slowApp = (at: number) =>
+      appOf(`app-slow-${at}`, [slow.file], async () => {
+        reading += 1;
+        if (reading === reads.length) {
+          readStarted(null);
+        }
+        await reads[at]?.promise;
+        return slow.bytes;
+      });
+    const slowCalls = [
+      called(slowApp(0), "jobs.echo", { within: 60_000 }),
+      called(slowApp(1), "jobs.echo", { within: 60_000 }),
+    ];
+    await bothReading;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    // Another App's start holds the most room one may as its read hangs.
-    const { promise: hung, reject: fail } = Promise.withResolvers<never>();
+    await vi.advanceTimersByTimeAsync(slotMs);
+    const next = said(
+      await called(
+        appOf("app-next", [other.file], readerOf([other])),
+        "jobs.echo",
+        { within: 30_000 }
+      )
+    );
+    for (const read of reads) {
+      read.resolve(null);
+    }
+    const slowAnswers = await Promise.all(slowCalls);
+    const outlasted = slowAnswers.map(said);
+
+    expect({ next, outlasted, held: packageLoadSlots.held }).toStrictEqual({
+      next: { n: 1 },
+      outlasted: [
+        functionErrors.create("function.sandbox_busy").message,
+        functionErrors.create("function.sandbox_busy").message,
+      ],
+      held: 0,
+    });
+  });
+
+  it("loads one App's starts one at a time, so another App's start runs while that App's first still reads, its second not yet read", async () => {
+    const [first, second, other] = [
+      await packageOf("export const first = 1;\n"),
+      await packageOf("export const second = 2;\n"),
+      await packageOf("export const other = 3;\n"),
+    ];
+    const { promise: hung, resolve: answer } = Promise.withResolvers<null>();
     const { promise: reading, resolve: readStarted } =
       Promise.withResolvers<null>();
-    const holder = await largeWide("holder of room");
-    const holding = called(
-      appOf("app-holding-room", [holder.file], async () => {
+    // Two releases of one App, each its own isolate: the first's read
+    // hangs until let go.
+    const app = `app-one-at-a-time-${crypto.randomUUID()}`;
+    const firstCall = called(
+      appOf(app, [first.file], async () => {
         readStarted(null);
-        return await hung;
+        await hung;
+        return first.bytes;
       }),
-      "jobs.echo"
+      "jobs.echo",
+      { within: 60_000 }
     );
     await reading;
-    const joined = await largeWide("joined");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const secondRead = readerOf([second]);
+    const secondCall = called(
+      appOf(app, [second.file], secondRead),
+      "jobs.echo",
+      { within: 60_000 }
+    );
+    await vi.advanceTimersByTimeAsync(lookAgainMs * 5);
+    const other_ = said(
+      await called(
+        appOf("app-other-meanwhile", [other.file], readerOf([other])),
+        "jobs.echo",
+        { within: 30_000 }
+      )
+    );
+    const secondReadsMeanwhile = secondRead.reads();
+    answer(null);
+    await vi.advanceTimersByTimeAsync(lookAgainMs * 5);
+
+    expect({
+      other: other_,
+      secondReadsMeanwhile,
+      first: said(await firstCall),
+      second: said(await secondCall),
+    }).toStrictEqual({
+      other: { n: 1 },
+      secondReadsMeanwhile: 0,
+      first: { n: 1 },
+      second: { n: 1 },
+    });
+  });
+
+  it("starts an isolate for a call that joined its start though the first caller gave up while the start waited for a slot", async () => {
+    const holders = await holdingBoth("joined");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const joined = await packageOf("export const joined = 1;\n");
     const app = appOf("app-joined", [joined.file], readerOf([joined]));
-    // The first caller gives up within two seconds; the second joins the
+    // The first caller gives up within a second; the second joins the
     // same start and waits on.
-    const first = called(app, "jobs.echo", { within: 2000 });
+    const first = called(app, "jobs.echo", { within: 1000 });
     const second = called(app, "jobs.echo", { within: 30_000 });
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(1500);
     const { ok: gaveUp } = await first;
-    fail(new Error("Storage timed out."));
-    await holding;
+    await holders.end();
     await vi.advanceTimersByTimeAsync(lookAgainMs);
 
     expect({ gaveUp, second: said(await second) }).toStrictEqual({
@@ -491,42 +637,103 @@ describe("an App's server package files as its isolate starts", () => {
     });
   });
 
-  it("gives back the room of a read that fails, of bytes that aren't what was sealed and of a use that fails: the whole room is free after each", async () => {
+  it("tells an inspection and a migration's run whose wait for a slot runs out that the App is busy, in the words a person reads", async () => {
+    const holders = await holdingBoth("inspection");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const mine = await largeWide("mine");
+    // Both wait at once, within the slots' time.
+    const outcomes = Promise.all([
+      ranOrSaid(
+        async () =>
+          await inspected(
+            { ...env, ASSETS: callRuntimeStandIn },
+            {
+              modules: { [appModuleName(serverEntryPath)]: appModule },
+              maps: {},
+              packages: [mine.file],
+              packageGraph: null,
+              packagesManifest: null,
+            },
+            { [kitModuleName(serverRunner)]: runner },
+            "app-inspected"
+          )
+      ),
+      ranOrSaid(
+        async () =>
+          await transformBatch(
+            env,
+            {
+              manifest: { resourceId: "app-migrated" },
+              app: notesManifest,
+              modules: { [appModuleName(serverEntryPath)]: appModule },
+              sdk: { [kitModuleName(serverRunner)]: runner },
+              packages: [mine.file],
+              readPackages: readerOf([mine]),
+            },
+            "m",
+            [
+              {
+                id: "note-1",
+                owner: "person-stand-in",
+                fields: { title: "Note" },
+              },
+            ]
+          )
+      ),
+    ]);
+    await vi.advanceTimersByTimeAsync(packageRoomWaitMs + lookAgainMs);
+    const [inspection, migration] = await outcomes;
+    await holders.end();
+
+    expect({ inspection, migration }).toStrictEqual({
+      inspection: functionErrors.create("function.sandbox_busy").message,
+      migration: functionErrors.create("function.sandbox_busy").message,
+    });
+  });
+
+  it("lets go of a load's texts as it is handed over: the modules it made hold none of them after, it makes none again, and its slot is free, as after a read that fails or bytes that aren't what was sealed", async () => {
     const small = await packageOf("export const four = 4;\n");
-    const outcome = async (
-      read: PackageReader,
-      use: () => Promise<unknown> = async () => {
-        await Promise.resolve();
-      }
-    ): Promise<string> => {
+    const outcome = async (read: PackageReader): Promise<string> => {
       const room = deadline(packageRoomWaitMs);
       try {
-        await withPackageTexts(read, [small.file], use, room.signal);
-        return "used";
+        const load = await loadPackages(
+          read,
+          [small.file],
+          "app-loads",
+          room.signal
+        );
+        const modules = load.modulesWith({ "app.js": "export {};" });
+        const before = Object.keys(modules).length;
+        load.handOver();
+        let again = "made";
+        try {
+          load.modulesWith({});
+        } catch (error) {
+          again = error instanceof Error ? error.message : "refused";
+        }
+        return `${before} ${Object.keys(modules).join(",")} ${again}`;
       } catch (error) {
-        return error instanceof Error ? error.message : "failed";
+        return error instanceof Error ? error.message.slice(0, 6) : "failed";
       } finally {
         room.clear();
       }
     };
     const outcomes = [
+      await outcome(async () => await Promise.resolve(small.bytes)),
       await outcome(async () => await Promise.reject(new Error("unread"))),
       await outcome(
         async () =>
           await Promise.resolve(encoder.encode("x".repeat(small.file.bytes)))
       ),
-      await outcome(
-        async () => await Promise.resolve(small.bytes),
-        async () => await Promise.reject(new Error("unsent"))
-      ),
     ];
 
-    expect({
-      outcomes: outcomes.map((text) => text.slice(0, 6)),
-      free: packageTextBudget.free,
-    }).toStrictEqual({
-      outcomes: ["unread", expect.any(String), "unsent"],
-      free: packageTextBudget.capacity,
+    expect({ outcomes, held: packageLoadSlots.held }).toStrictEqual({
+      outcomes: [
+        `2 app.js ${functionErrors.create("function.sandbox_busy").message}`,
+        "unread",
+        expect.any(String),
+      ],
+      held: 0,
     });
   });
 });

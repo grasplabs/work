@@ -1386,6 +1386,39 @@ const sealedSource = (
   ...definitionSources(definition),
 });
 
+/** The paths of the modules a seal generates for a release (`generateModules`), each among its artifacts. */
+const generatedArtifactPaths: ReadonlySet<string> = new Set(
+  Object.values(generatedPaths)
+);
+
+/**
+ * What `release`'s server code was compiled from as it was sealed: its
+ * version's `files` with its definition's sources (`sealedSource`), and
+ * the modules generated for it as they were sealed among its artifacts,
+ * each checked against its hash. Compiled again, it is the release's
+ * code byte for byte, but for the names of its packages' files, which
+ * are the package builder's (app-tests.ts).
+ */
+export const sealedSourceOf = async (
+  env: Env,
+  app: AppId,
+  release: Pick<Release, "manifest">,
+  files: Readonly<Record<string, string>>
+): Promise<Record<string, string>> => {
+  const { manifest } = release;
+  const row = await findVersion(env, app, manifest.resourceVersion);
+  const { definition } = await readStored(row);
+  const read = await storedArtifacts(env, manifest);
+  const generated: Record<string, string> = {};
+  for (const entry of manifest.artifacts) {
+    if (generatedArtifactPaths.has(entry.path)) {
+      // oxlint-disable-next-line no-await-in-loop -- a few small files, one after the other
+      generated[entry.path] = await artifactText(read, entry);
+    }
+  }
+  return { ...sealedSource(files, definition), ...generated };
+};
+
 /**
  * `files`, an App's code for release `key`, built and inspected as a seal
  * does (see the header): inspected with symbolic references, then built
@@ -1420,7 +1453,7 @@ const inspectForSeal = async (
       key.app,
       { profile }
     );
-    const inspection = await inspected(env, symbolic, sdk.modules);
+    const inspection = await inspected(env, symbolic, sdk.modules, key.app);
     const manifest = readManifest(inspection);
 
     // The real modules, then the same code built with them: the references
@@ -1449,6 +1482,7 @@ const inspectForSeal = async (
     // sealed into the manifest, passed or failed, and only a passed
     // migration runs on records or is published (migration-run.ts).
     const evidence = await migrationEvidence(env, {
+      manifest: { resourceId: key.app },
       app: manifest,
       modules: checked.modules,
       sdk: sdk.modules,

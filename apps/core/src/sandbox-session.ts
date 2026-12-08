@@ -1,3 +1,4 @@
+// oxlint-disable max-classes-per-file -- its own failure, and what loading a nested call's package files threw
 import { chunkBytes } from "@grasp-os/shared/chunks";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { pageLimits } from "@grasp-os/shared/pages";
@@ -29,6 +30,7 @@ import {
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
 import { sandboxWaitMs, SandboxUnavailableError } from "./sandboxed.ts";
+import type { PackageLoad } from "./server-packages.ts";
 
 // One call of an isolate that reaches back into core, on the on-prem
 // sandbox host (on-prem/sandbox-session.ts): an App function's
@@ -80,10 +82,14 @@ export interface SessionCall {
   readonly mainModule: string;
   readonly modules: Readonly<Record<string, string>>;
   /**
-   * Told once the call's message, its modules with it, has gone to the
-   * session: what held them for it may let them go.
+   * Loads the package files the call's isolate takes with `modules`
+   * (server-packages.ts): before its session opens, as a session waiting
+   * for the load would hold a process of its owner's share idle (a
+   * nested call's in the session open already), and handed over as the
+   * call's message has gone, so nothing holds them after. What it throws
+   * is what the call fails with, as it is: none of the call ran.
    */
-  readonly handedOver?: () => void;
+  readonly packages?: () => Promise<PackageLoad>;
   /**
    * Modules too large for the call's message, or of another type than
    * JavaScript: the release's platform code, never an App's. The sandbox
@@ -193,12 +199,19 @@ export type NestedCall = Pick<
   SessionCall,
   | "mainModule"
   | "modules"
-  | "handedOver"
+  | "packages"
   | "entrypoint"
   | "method"
   | "args"
   | "asyncContext"
 >;
+
+/** A call as it is sent in a session: its own, or one nested in it. */
+type SentCall = NestedCall &
+  Pick<
+    SessionCall,
+    "platformModules" | "nodejsCompat" | "asyncContext" | "program"
+  >;
 
 /**
  * Runs `call` in the open session it was given for, as the session's own
@@ -633,6 +646,17 @@ const openSession = async (
   return socket;
 };
 
+/** What loading a nested call's package files threw (`SessionCall.packages`), as the call fails with it. */
+class UnloadedError extends Error {
+  override name = "UnloadedError";
+  readonly failure: unknown;
+
+  constructor(failure: unknown) {
+    super("The call's package files weren't loaded.", { cause: failure });
+    this.failure = failure;
+  }
+}
+
 /**
  * What a call whose `run` never went out fails with, for `error`: the
  * sandbox unavailable, the call surely not started, whatever ended it (a
@@ -640,15 +664,17 @@ const openSession = async (
  * session carries).
  */
 const unsentError = (error: unknown): SandboxUnavailableError =>
-  new SandboxUnavailableError(
-    error instanceof Error ? error.message : String(error),
-    {
-      cause: error,
-      status:
-        error instanceof SandboxUnavailableError ? error.status : undefined,
-      started: false,
-    }
-  );
+  error instanceof SandboxUnavailableError && !error.started
+    ? error
+    : new SandboxUnavailableError(
+        error instanceof Error ? error.message : String(error),
+        {
+          cause: error,
+          status:
+            error instanceof SandboxUnavailableError ? error.status : undefined,
+          started: false,
+        }
+      );
 
 /**
  * What a session's call ended with, as `runInSession` throws it: the
@@ -761,6 +787,27 @@ const overOnceAnswered = (
 ): boolean => signal?.aborted === true && nesting?.idle() === true;
 
 /**
+ * `call`'s package files loaded (`SessionCall.packages`), then its
+ * session opened: loaded first, as a session open while they load would
+ * hold a process of its owner's share idle. The load is let go of should
+ * the session not open.
+ */
+const loadedAndOpened = async (
+  host: Fetcher,
+  call: SessionCall,
+  id: string,
+  signal: AbortSignal | undefined
+): Promise<{ load: PackageLoad | undefined; socket: WebSocket }> => {
+  const load = await call.packages?.();
+  try {
+    return { load, socket: await openSession(host, call, id, signal) };
+  } catch (error) {
+    load?.handOver();
+    throw error;
+  }
+};
+
+/**
  * What `call` answers, run on the sandbox host in a session of its own.
  * Throws what the isolate's entrypoint threw, an error saying why the
  * sandbox ended it (the App's), or {@link SandboxUnavailableError}.
@@ -773,10 +820,10 @@ export const runInSession = async (
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
   // Until the call's `run` has gone out on its socket, nothing of it ran:
-  // a stop before then (no socket, a session refused or ended, a transport
-  // that took nothing) is `started: false`. Once it went out the call may
-  // have run, so every failure from then on is one that may have.
-  const socket = await openSession(host, call, id, signal);
+  // a stop before then (no load, no socket, a session refused or ended, a
+  // transport that took nothing) is `started: false`. Once it went out the
+  // call may have run, so every failure from then on is one that may have.
+  const { load, socket } = await loadedAndOpened(host, call, id, signal);
   // Every capability by a name of the session's own: the isolate never
   // sees these, only what the sandbox host makes of them.
   let live = true;
@@ -860,14 +907,19 @@ export const runInSession = async (
   // A call in the session: each capability by a name of the call's own,
   // its forwarder live while `isLive` says; the isolate never sees these,
   // only what the sandbox host makes of them.
-  const callIn = (
-    given: NestedCall &
-      Pick<
-        SessionCall,
-        "platformModules" | "nodejsCompat" | "asyncContext" | "program"
-      >,
-    isCallLive: () => boolean
+  const sentIn = (
+    given: SentCall,
+    isCallLive: () => boolean,
+    taken: PackageLoad | undefined
   ): unknown => {
+    if (taken !== undefined && !isCallLive()) {
+      // Given up on while its packages loaded: nothing of it is sent.
+      throw new SandboxUnavailableError("The call ended before it was sent.");
+    }
+    // Busy should its load's slot have run out meanwhile
+    // (`PackageTextsBusyError`): none of it started.
+    const modules =
+      taken === undefined ? given.modules : taken.modulesWith(given.modules);
     const specs: Record<string, { methods: string[] } | { function: true }> =
       {};
     const stubs: Record<string, object> = {};
@@ -914,7 +966,7 @@ export const runInSession = async (
     const running: unknown = Reflect.apply(run, remote, [
       {
         mainModule: given.mainModule,
-        modules: given.modules,
+        modules,
         entrypoint: given.entrypoint,
         method: given.method,
         args,
@@ -927,9 +979,30 @@ export const runInSession = async (
       stubs,
     ]);
     // The call's message went as it was made: its modules are the
-    // session's now.
-    given.handedOver?.();
+    // session's now, handed over (`callIn`).
     return running;
+  };
+  // Its package files handed over once its message has gone, however
+  // the send went; a nested call's loaded now, in the open session.
+  const callIn = async (
+    given: SentCall,
+    isCallLive: () => boolean,
+    /** Its package files, loaded already: the session's own call's. */
+    loaded?: PackageLoad
+  ): Promise<unknown> => {
+    let taken = loaded;
+    if (taken === undefined && given.packages !== undefined) {
+      try {
+        taken = await given.packages();
+      } catch (error) {
+        throw new UnloadedError(error);
+      }
+    }
+    try {
+      return sentIn(given, isCallLive, taken);
+    } finally {
+      taken?.handOver();
+    }
   };
   const settled = new AbortController();
   const overdue = new SandboxUnavailableError(
@@ -963,6 +1036,9 @@ export const runInSession = async (
       ]);
     } catch (error) {
       nestedLive = false;
+      if (error instanceof UnloadedError) {
+        throw error.failure;
+      }
       if (signal?.aborted === true && nestedSignal?.aborted !== true) {
         // The call it runs in was given up on, at its deadline or by its
         // caller: so is this one, never through a fault of its own.
@@ -984,7 +1060,7 @@ export const runInSession = async (
   let answered: { answer: unknown } | undefined;
   try {
     const answer = await Promise.race([
-      callIn(call, () => topLive && live),
+      callIn(call, () => topLive && live, load),
       ...bounds,
     ]);
     topLive = false;

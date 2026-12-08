@@ -90,7 +90,8 @@ const inspect = async (
         packageGraph: null,
         packagesManifest: null,
       },
-      { [kitModuleName("@grasp-os/runtime/host")]: runner }
+      { [kitModuleName("@grasp-os/runtime/host")]: runner },
+      app
     );
     return { status: "inspected", text };
   } catch (error) {
@@ -156,6 +157,7 @@ const notesManifest = (() => {
 
 /** A release of Notes whose migration is `source`, as `transformBatch` reads it. */
 const releaseOf = (source: string): TransformRelease => ({
+  manifest: { resourceId: "app-notes" },
   app: notesManifest,
   modules: { [appModuleName(serverEntryPath)]: source },
   sdk: { [kitModuleName("@grasp-os/runtime/host")]: migrationRunner },

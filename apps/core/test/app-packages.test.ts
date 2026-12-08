@@ -10,6 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { filesManifest } from "../src/app-inspection.ts";
+import { notAsSealedMessage } from "../src/app-tests.ts";
 import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
@@ -152,6 +153,20 @@ const released = async (): Promise<void> => {
 /** The warning that what a file uses from `name` isn't type-checked, as the App's packages' types are too large together. */
 const together = (name: string): string =>
   `The App's packages' types are too large to check together, so what this file uses from ${name} isn't type-checked.`;
+
+/** An App test calling the App's server code, which doubles through its package. */
+const doublingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "doubles through its package": async (t) => {
+    const owner = t.withIdentity({ name: "Ada" });
+    expect(await owner.query(api.points.doubled, { n: 21 })).toBe(42);
+  },
+});
+`;
 
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
@@ -2066,18 +2081,7 @@ export default appTest(schema, {
   it("pass the App's own tests calling its server code that loads a 7 MiB package, as it is published: the suite and the function it calls each read the package's text only as their isolate starts, neither waiting on the other", async () => {
     const [page, server] = [await chart(), await mathsOf(7 * 1024 * 1024)];
     const files = withFiles(appFiles(page, server), {
-      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
-import { api } from "@server/_generated/api";
-import { expect } from "vitest";
-import schema from "../server/schema.ts";
-
-export default appTest(schema, {
-  "doubles through its package": async (t) => {
-    const owner = t.withIdentity({ name: "Ada" });
-    expect(await owner.query(api.points.doubled, { n: 21 })).toBe(42);
-  },
-});
-`,
+      "tests/maths.test.ts": doublingSuite,
     });
     const fixture = await appWith(files, "Charts");
     await approved(fixture, [page, server]);
@@ -2085,6 +2089,89 @@ export default appTest(schema, {
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
     expect(published.version).toBe(1);
+  });
+
+  it("pass the App's own tests once the package builder changed since the version was sealed, its server code and tests loading 5.5 MiB of package files then and 5.6 MiB now: its code built again with the builder as it is now, one set of files for its code and its tests", async () => {
+    const server = await maths();
+    // Every server build answered with files of these sizes, other bytes
+    // under each builder.
+    await setBuilder({ large: { bytes: 5.5 * 1024 * 1024 } });
+    const files = withFiles(appFiles(server, server), {
+      "src/routes/index.tsx": showing("const shown = 1;"),
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import size from ${JSON.stringify(server)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => args.n * 2 + (size > 0 ? 0 : 1),
+});
+`,
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import size from ${JSON.stringify(server)};
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "doubles, its package loaded here too": async (t) => {
+    const owner = t.withIdentity({ name: "Ada" });
+    expect([size > 0, await owner.query(api.points.doubled, { n: 21 })]).toStrictEqual([true, 42]);
+  },
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [server]);
+    await seal(fixture);
+    // A release of the platform since, with another package builder.
+    await released();
+    await setBuilder({
+      version: `after-seal-${crypto.randomUUID()}`,
+      large: { bytes: Math.round(5.6 * 1024 * 1024) },
+    });
+
+    const published = await makeLive(env, fixture.owner, fixture.app, 1);
+
+    expect(published.version).toBe(1);
+  });
+
+  it("refuse to publish a version whose code builds otherwise now than as it was sealed: its tests never run against other code than it runs", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const files = withFiles(appFiles(page, server), {
+      "tests/maths.test.ts": doublingSuite,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, server]);
+    await seal(fixture);
+    // Its version's files after the seal as another compiler would build
+    // them: the server code the same in what it does, not in its bytes.
+    const { version: other } = await commitDefined(
+      env,
+      fixture.owner,
+      fixture.app,
+      withFiles(files, {
+        "server/points.ts": `${files.files["server/points.ts"] ?? ""}\nexport const unused = 1;\n`,
+      })
+    );
+    await env.DB.prepare(
+      "UPDATE app_versions SET tree = (SELECT tree FROM app_versions WHERE app_id = ?1 AND version = ?2) WHERE app_id = ?1 AND version = 1"
+    )
+      .bind(fixture.app, other)
+      .run();
+
+    let refused: unknown = "published";
+    try {
+      await makeLive(env, fixture.owner, fixture.app, 1);
+    } catch (error) {
+      refused = error;
+    }
+
+    expect(refused).toMatchObject({
+      code: "version.tests_failed",
+      details: { failures: [`tests: ${notAsSealedMessage}`] },
+    });
   });
 
   it("seal again once the files its server code loads were lost, its tests importing a package its server code doesn't: the manifest that named them forgotten, the builder asked again, never stuck", async () => {

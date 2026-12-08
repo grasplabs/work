@@ -1,16 +1,13 @@
-// oxlint-disable max-classes-per-file -- the two ways a read of package files fails a call: busy, and unread
+// oxlint-disable max-classes-per-file -- a load, and the two ways it fails a call: busy, and unread
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { functionErrors } from "@grasp-os/shared/functions";
 import { log } from "@grasp-os/shared/log";
-import {
-  packageFileOf,
-  serverPackageTextCost,
-  serverPackageTextsBytes,
-} from "@grasp-os/shared/packages";
+import { packageFileOf } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 
-import { ByteBudget } from "./byte-budget.ts";
-import type { GiveBack } from "./byte-budget.ts";
+import { LoadSlots, packageLoadsAtOnce, slotMs } from "./load-slots.ts";
+import type { Slot } from "./load-slots.ts";
 import {
   PackageFileGoneError,
   packageFileKey,
@@ -26,10 +23,11 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // Worker Loader asks for the isolate's modules, which it then keeps under
 // the isolate's name, so a warm isolate's calls read nothing; on-prem for
 // each call, whose modules go to the sandbox with it (release-runner.ts).
-// Nothing is kept here after: what a read takes in memory is leased of
-// the isolate's `packageTextBudget`, taken at once or looked for until the
+// Nothing is kept here after: a load runs in one of the isolate's few
+// slots (`packageLoadSlots`), taken at once or looked for until the
 // caller's deadline, for as long as the texts are being read and handed
-// over (byte-budget.ts).
+// over (load-slots.ts), and its texts are held in one place
+// (`PackageLoad`), emptied as they are handed over.
 
 /** A package file an App's server code loads: its name in the isolate, and its bytes' SHA-256 and size. */
 export interface ServerPackage {
@@ -88,52 +86,32 @@ export const packageFilesReader =
   };
 
 /**
- * What this core isolate gives at once to reading server package files
- * and handing their texts over (`serverPackageTextsBytes`), as leases
- * (byte-budget.ts): a read without room looks again until its deadline.
+ * The slots this core isolate loads package files in, for every call and
+ * App together (load-slots.ts).
  */
-export const packageTextBudget = new ByteBudget(serverPackageTextsBytes);
+export const packageLoadSlots = new LoadSlots(packageLoadsAtOnce);
 
 /**
- * How long a read of package files looks for room where its caller has no
- * deadline nearer: an isolate's start, an inspection, a migration's
+ * How long a load of package files looks for a slot where its caller has
+ * no deadline nearer: an isolate's start, an inspection, a migration's
  * transform, a suite of the App's tests. Past it, the App is busy. Half
- * a lease's most (byte-budget.ts `leaseMs`): a read holds its room about
- * half a second, so a wait this long means many Apps starting at once.
+ * a slot's most (load-slots.ts `slotMs`): a load holds its slot about
+ * half a second, so a wait this long means others' loads held every
+ * slot meanwhile.
  */
-export const packageRoomWaitMs = 5000;
+export const packageRoomWaitMs = slotMs / 2;
 
 /**
- * What tells that `modules`, made with package `texts` among them, have
- * gone where they run: the texts leave `modules`, so nothing here holds
- * them, and `givenBack` gives their room back.
- */
-export const textsHandedOver =
-  (
-    modules: Record<string, string>,
-    texts: Readonly<Record<string, string>>,
-    givenBack: () => void
-  ): (() => void) =>
-  () => {
-    for (const [name, text] of Object.entries(texts)) {
-      if (modules[name] === text) {
-        Reflect.deleteProperty(modules, name);
-      }
-    }
-    givenBack();
-  };
-
-/**
- * Package texts can't be read before the deadline of the wait for room:
- * others' reads took the isolate's room meanwhile, or they are more than
- * it ever has. The App's code never started; its caller is told the App
- * is busy (function-host.ts).
+ * No slot to load package files in before the deadline of the wait for
+ * one, or the load's own slot ran out before it was handed over: the
+ * App's code never started; its caller, and whoever reads why, is told
+ * the App is busy (function-host.ts).
  */
 export class PackageTextsBusyError extends SandboxUnavailableError {
   override name = "PackageTextsBusyError";
 
   constructor(options?: ErrorOptions) {
-    super("Other calls are reading their package files.", {
+    super(functionErrors.create("function.sandbox_busy").message, {
       ...options,
       status: 503,
       started: false,
@@ -172,58 +150,102 @@ const textOf = async (
 };
 
 /**
- * What `withTexts` makes of `packages`' texts, each read by `read`, checked
- * and decoded, one after the other: an isolate's modules by name. Their
- * bytes at `serverPackageTextCost` are leased of `packageTextBudget` before
- * any is read, room looked for until `until` aborts
- * (`PackageTextsBusyError`). The lease is given back once `withTexts`
- * calls `handedOver`, as the texts have gone where they run, or once it
- * is done, however it ends; one whose caller never gets that far ends by
- * itself (byte-budget.ts `leaseMs`). Nothing of them is kept. A read that
- * fails, or finds the bytes changed, fails this call alone.
+ * Package files loaded for one isolate's start, in a slot of their own
+ * (`packageLoadSlots`), until handed over where they run: the one place
+ * their texts are held. `modulesWith` makes the isolate's modules with
+ * them, a record only it keeps; `handOver` deletes every text from that
+ * record and from itself and gives the slot back, so nothing here holds
+ * them once they have gone. A load never handed over (its holder's
+ * request ended) holds its slot no longer than the slot lasts.
  */
-export const withPackageTexts = async <T>(
+export class PackageLoad {
+  #texts: Map<string, string> | undefined;
+  #made: Record<string, string> | undefined;
+  readonly #slot: Slot | undefined;
+
+  constructor(texts: Map<string, string>, slot: Slot | undefined) {
+    this.#texts = texts;
+    this.#slot = slot;
+  }
+
+  /**
+   * `base` with the package texts among them, for the isolate to take
+   * now: the load busy (`PackageTextsBusyError`) and let go of if its
+   * slot ran out meanwhile, or once it was handed over.
+   */
+  modulesWith(base: Readonly<Record<string, string>>): Record<string, string> {
+    const texts = this.#texts;
+    if (texts === undefined || this.#slot?.over() === true) {
+      this.handOver();
+      throw new PackageTextsBusyError();
+    }
+    this.#made = { ...Object.fromEntries(texts), ...base };
+    return this.#made;
+  }
+
+  /** That the modules have gone where they run: nothing here holds a text after. */
+  handOver(): void {
+    const texts = this.#texts;
+    const made = this.#made;
+    this.#texts = undefined;
+    this.#made = undefined;
+    if (texts !== undefined && made !== undefined) {
+      for (const [name, text] of texts) {
+        if (made[name] === text) {
+          Reflect.deleteProperty(made, name);
+        }
+      }
+    }
+    this.#slot?.giveBack();
+  }
+}
+
+/**
+ * `packages`, each read by `read`, checked and decoded, one after the
+ * other, in a slot App `app` takes before any is read, looked for until
+ * `until` aborts (`PackageTextsBusyError`). A slot that runs out before
+ * the last file is read fails the load as busy, nothing kept. A read
+ * that fails, or finds the bytes changed, fails this load alone, its
+ * slot given back. None takes no slot.
+ */
+export const loadPackages = async (
   read: PackageReader,
   packages: readonly ServerPackage[],
-  withTexts: (
-    texts: Record<string, string>,
-    handedOver: () => void
-  ) => Promise<T>,
+  app: string,
   until: AbortSignal
-): Promise<T> => {
-  const files = [
-    ...new Map(packages.map((file) => [file.sha256, file])).values(),
-  ];
-  let giveBack: GiveBack | undefined;
+): Promise<PackageLoad> => {
+  if (packages.length === 0) {
+    return new PackageLoad(new Map(), undefined);
+  }
+  let slot: Slot;
   try {
-    giveBack = await packageTextBudget.take(
-      serverPackageTextCost * files.reduce((sum, { bytes }) => sum + bytes, 0),
-      until
-    );
+    slot = await packageLoadSlots.take(app, until);
   } catch (error) {
     if (until.aborted) {
       throw new PackageTextsBusyError({ cause: error });
     }
     throw error;
   }
-  if (giveBack === undefined) {
-    // Past the whole budget, which no server build is
-    // (`serverPackageBytes`): never read.
-    throw new PackageTextsBusyError();
-  }
   try {
     const bySha = new Map<string, string>();
-    for (const file of files) {
-      // oxlint-disable-next-line no-await-in-loop -- one file after another, what a failure stops is the rest
-      bySha.set(file.sha256, await textOf(read, file));
+    for (const file of packages) {
+      if (!bySha.has(file.sha256)) {
+        // oxlint-disable-next-line no-await-in-loop -- one file after another, what a failure stops is the rest
+        bySha.set(file.sha256, await textOf(read, file));
+        if (slot.over()) {
+          throw new PackageTextsBusyError();
+        }
+      }
     }
-    const texts: Record<string, string> = {};
-    for (const { name, sha256 } of packages) {
-      texts[name] = bySha.get(sha256) ?? "";
-    }
-    return await withTexts(texts, giveBack);
-  } finally {
-    giveBack();
+    return new PackageLoad(
+      new Map(
+        packages.map(({ name, sha256 }) => [name, bySha.get(sha256) ?? ""])
+      ),
+      slot
+    );
+  } catch (error) {
+    slot.giveBack();
+    throw error;
   }
 };
 

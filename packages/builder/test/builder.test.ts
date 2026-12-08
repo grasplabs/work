@@ -370,9 +370,12 @@ const writtenOut = (answer: Awaited<ReturnType<typeof built>>): string => {
   return dir;
 };
 
-/** What `app`'s code answers, run in Node against its build. */
-const runOf = async (app: FixtureApp): Promise<unknown> => {
-  const answer = await built(app);
+/** What `app`'s code answers, run in Node against its build for `target`. */
+const runOf = async (
+  app: FixtureApp,
+  target: "browser" | "worker" = "browser"
+): Promise<unknown> => {
+  const answer = await built(app, builder(), target);
   const dir = writtenOut(answer);
   let { code } = app;
   for (const entry of Object.keys(app.imports).toSorted(
@@ -522,6 +525,10 @@ const aliased = (data: string) =>
   );
 
 /** From a package's folder in the layout (store.ts) up to the builder's `workDir`. */
+/** How many bytes `files` are together. */
+const totalOf = (files: readonly { size: number }[]): number =>
+  files.reduce((sum, { size }) => sum + size, 0);
+
 const upToWorkDir = "./../../../../../";
 
 /** An App of package `subject`, of `index` and its package.json's `own` fields, depending on package `b` of package.json fields `b` and files `bFiles` besides. */
@@ -753,6 +760,56 @@ describe("the package builder", () => {
           )
         )
       ).resolves.toStrictEqual(["require", "import"]);
+    });
+
+    it("builds a server's packages into one file, each entry's own file only re-exporting from it: its bindings live, its default, a CommonJS entry and a module it imports as it runs", async () => {
+      const app: FixtureApp = {
+        name: "one-file",
+        packages: [
+          {
+            name: "counter",
+            version: "1.0.0",
+            files: {
+              "index.js":
+                'export let count = 0;\nexport const bump = () => { count += 1; };\nexport default "counter";\nexport const later = async () => (await import("./later.js")).said;',
+              "later.js": 'export const said = "later";',
+            },
+          },
+          {
+            name: "legacy",
+            version: "1.0.0",
+            files: { "index.js": "exports.value = 7;" },
+          },
+        ],
+        direct: { counter: "1.0.0", legacy: "1.0.0" },
+        imports: {
+          counter: ["count", "bump", "default", "later"],
+          legacy: ["value"],
+        },
+        code: 'import named, { count, bump, later } from "counter";\nimport { value } from "legacy";\nexport const run = async () => { bump(); return [named, count, value, await later()]; };',
+      };
+      const answer = await built(app, builder(), "worker");
+      const entryFiles = new Set(
+        Object.values(answer.manifest.entries).map(({ file }) => file)
+      );
+      const [shared, ...others] = answer.manifest.files.filter(
+        ({ address }) => !entryFiles.has(address)
+      );
+
+      expect({
+        files: answer.manifest.files.length,
+        others: others.length,
+        // Each entry's own file imports the one file and nothing else.
+        entriesImport: answer.manifest.files
+          .filter(({ address }) => entryFiles.has(address))
+          .map(({ imports }) => imports),
+        ran: await runOf(app, "worker"),
+      }).toStrictEqual({
+        files: 3,
+        others: 0,
+        entriesImport: [[shared?.address], [shared?.address]],
+        ran: ["counter", 1, 7, "later"],
+      });
     });
 
     it("makes an optional dependency the lock lacks fail where the code loads it, as where it isn't installed", async () => {
@@ -2276,15 +2333,15 @@ describe("the package builder", () => {
           imports: { subject: ["value"], small: ["value"] },
         }
       );
-      // Each file alone is below it; together they are past it.
-      const answer = await built(two, builder(), "worker");
-      const largest = Math.max(
-        ...answer.manifest.files.map(({ size }) => size)
-      );
-      const total = answer.manifest.files.reduce(
-        (sum, { size }) => sum + size,
-        0
-      );
+      // Each entry alone is below it; together they are past it. A
+      // server build is one file of both, each entry's own only
+      // re-exporting it: what each takes alone is as a page's build
+      // splits them.
+      const server = await built(two, builder(), "worker");
+      const page = await built(two, builder(), "browser");
+      const total = totalOf(server.manifest.files);
+      const pageTotal = totalOf(page.manifest.files);
+      const largest = Math.max(...page.manifest.files.map(({ size }) => size));
 
       expect(largest).toBeLessThan(total - 1);
       await expect(
@@ -2304,7 +2361,7 @@ describe("the package builder", () => {
       });
       // A page's build to its own total, past which the same.
       await expect(
-        askedOf(two, { pageBytes: total - 1 }, "browser")
+        askedOf(two, { pageBytes: pageTotal - 1 }, "browser")
       ).resolves.toStrictEqual({
         status: 200,
         body: {
@@ -2319,9 +2376,9 @@ describe("the package builder", () => {
       });
       // One whose files alone are past it named as the cause, the other
       // too large together.
-      const subjectFile = answer.manifest.entries.subject?.file;
+      const subjectFile = page.manifest.entries.subject?.file;
       const own =
-        answer.manifest.files.find(({ address }) => address === subjectFile)
+        page.manifest.files.find(({ address }) => address === subjectFile)
           ?.size ?? 0;
       await expect(
         askedOf(two, { serverBytes: own - 1 }, "worker")

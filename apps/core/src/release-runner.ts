@@ -47,11 +47,11 @@ import type { NestedRun, SessionCall } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
 import {
+  loadPackages,
   packageFilesFailure,
   packageRoomWaitMs,
-  textsHandedOver,
-  withPackageTexts,
 } from "./server-packages.ts";
+import type { PackageLoad } from "./server-packages.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
 // 16, 32.6): the App's server code runs in one isolate per App, kind and
@@ -703,16 +703,16 @@ const isolateOf = async (
 };
 
 /**
- * How long before a call's time is up its wait for room to read its
- * packages' files ends on-prem: its caller is then told the App is busy
+ * How long before a call's time is up its wait for a slot to load its
+ * packages' files in ends on-prem: its caller is then told the App is busy
  * (server-packages.ts `PackageTextsBusyError`), before the call's own
  * deadline answers for it.
  */
 const busyAnswerMs = 1000;
 
 /**
- * How long an isolate's start waits for room to read its packages' files
- * (server-packages.ts `withPackageTexts`): its own deadline, never the
+ * How long an isolate's start waits for a slot to load its packages'
+ * files in (server-packages.ts `loadPackages`): its own deadline, never the
  * first caller's, as every call that waits on that start shares it. Past
  * it the start is told the App is busy.
  */
@@ -869,7 +869,7 @@ interface IsolateCall {
 /**
  * Runs `call` in the isolate the Loader keeps for `release`'s server code
  * and `kind`, its packages' texts read and handed over only inside the
- * Loader's start of it (`withPackageTexts`, room looked for until
+ * Loader's start of it (`loadPackages`, a slot looked for until
  * `coldStartWaitMs`: every call waiting on that start shares it, so no
  * caller's own signal ends it). A start whose read failed fails every
  * call that waited on it as core's failure, and the next call starts it
@@ -917,21 +917,25 @@ const inLoader = async (
         async () => {
           startedHere = true;
           const coldStart = deadline(coldStartWaitMs);
+          let load: PackageLoad | undefined;
           try {
-            return await withPackageTexts(
+            load = await loadPackages(
               release.readPackages,
               release.packages,
-              async (texts) =>
-                await Promise.resolve({
-                  mainModule: runModule,
-                  modules: { ...texts, ...modules },
-                }),
+              owner,
               coldStart.signal
             );
+            // The Loader's own copy: answered to it, the texts are its,
+            // and the load lets go of its own (`handOver`).
+            return {
+              mainModule: runModule,
+              modules: { ...load.modulesWith(modules) },
+            };
           } catch (error) {
             coldReadFailed(kind, loaded, generation, error);
             throw new Error(coldReadMessage, { cause: error });
           } finally {
+            load?.handOver();
             coldStart.clear();
           }
         }
@@ -980,11 +984,12 @@ const inLoader = async (
 
 /**
  * Runs `call` in a sandbox session on-prem, whose modules go with each
- * call: its packages' texts read, checked and decoded for it
- * (`withPackageTexts`, room looked for until `waitFor` aborts), and let
- * go of, their room with them, once the call's message has gone to the
- * session (`handedOver`): never held across the session, so a call
- * nested in it reads its own.
+ * call: its packages' files loaded for it before its session opens
+ * (`loadPackages`, a slot looked for until `waitFor` aborts), and let go
+ * of, their slot with them, once the call's message has gone to the
+ * session (sandbox-session.ts): never held across the session, so a call
+ * nested in it loads its own. What loading them threw is core's: a file
+ * gone or changed, or no slot in time (`packageFilesFailure`).
  */
 const inSessionWithPackages = async (
   host: Fetcher,
@@ -1007,53 +1012,44 @@ const inSessionWithPackages = async (
     call: RunnerCall | undefined;
     waitFor: AbortSignal;
   }
-): Promise<unknown> => {
-  let inHand = false;
-  try {
-    return await withPackageTexts(
-      release.readPackages,
-      release.packages,
-      async (texts, givenBack) => {
-        inHand = true;
-        const handed: Record<string, string> = { ...texts, ...modules };
-        return await inSession(
-          host,
-          {
-            mainModule: runModule,
-            modules: handed,
-            handedOver: textsHandedOver(handed, texts, givenBack),
-            entrypoint: "Run",
-            method: "run",
-            args: [
-              { value: path },
-              { value: args },
-              { capability: capability(isolateChannel) },
-              { value: start ?? null },
-            ],
+): Promise<unknown> =>
+  await inSession(
+    host,
+    {
+      mainModule: runModule,
+      modules,
+      packages: async () => {
+        try {
+          return await loadPackages(
+            release.readPackages,
+            release.packages,
             owner,
-            // Each call's own clock, randomness and console, as
-            // `functionSandbox` gives it.
-            asyncContext: true,
-            cpuMs: sandbox.limits.cpuMs,
-            // The host's own deadline ends the invocation before this
-            // (function-host.ts), and frees the process (`signal`); this
-            // only bounds the session.
-            wallMs,
-          },
-          { signal, call }
-        );
+            waitFor
+          );
+        } catch (error) {
+          throw packageFilesFailure(error);
+        }
       },
-      waitFor
-    );
-  } catch (error) {
-    // Only what reading its packages' files threw is core's: a file gone
-    // or changed, or no room to read them in time.
-    if (inHand) {
-      throw error;
-    }
-    throw packageFilesFailure(error);
-  }
-};
+      entrypoint: "Run",
+      method: "run",
+      args: [
+        { value: path },
+        { value: args },
+        { capability: capability(isolateChannel) },
+        { value: start ?? null },
+      ],
+      owner,
+      // Each call's own clock, randomness and console, as
+      // `functionSandbox` gives it.
+      asyncContext: true,
+      cpuMs: sandbox.limits.cpuMs,
+      // The host's own deadline ends the invocation before this
+      // (function-host.ts), and frees the process (`signal`); this
+      // only bounds the session.
+      wallMs,
+    },
+    { signal, call }
+  );
 
 /**
  * `given`, what a call of `method` wrote as its isolate handed it back, as
@@ -1112,8 +1108,8 @@ export const releaseRunner =
     // The platform's modules last: no App module takes one's name. The
     // App's modules can still fail as they load, which sealing refuses
     // (call-modules.ts). Its packages' files are read, checked and decoded
-    // only as an isolate of them starts (server-packages.ts), when this
-    // isolate has room for them.
+    // only as an isolate of them starts (server-packages.ts), in a slot
+    // of this isolate's.
     const modules: Record<string, string> = {
       ...release.modules,
       ...release.sdk,
@@ -1125,7 +1121,7 @@ export const releaseRunner =
     // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
     // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
-    // On-prem, room for the call's packages is looked for until a moment
+    // On-prem, a slot for the call's packages is looked for until a moment
     // before its time is up, or a start's wait where it has no deadline.
     const turn = deadline(
       call?.deadline === undefined

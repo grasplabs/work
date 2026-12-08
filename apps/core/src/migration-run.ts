@@ -29,11 +29,7 @@ import { PackageFileGoneError } from "./packages/files.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv, SandboxedWorker } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
-import {
-  packageRoomWaitMs,
-  textsHandedOver,
-  withPackageTexts,
-} from "./server-packages.ts";
+import { loadPackages, packageRoomWaitMs } from "./server-packages.ts";
 import type { HeldTable } from "./store-host.ts";
 import { audienceKey, audienceOf } from "./store-rules.ts";
 import type { Audience } from "./store-rules.ts";
@@ -192,7 +188,10 @@ export type TransformOutcome =
 export type TransformRelease = Pick<
   Release,
   "app" | "modules" | "sdk" | "packages" | "readPackages"
->;
+> & {
+  /** Whose release it is: the App whose one slot its packages load in. */
+  readonly manifest: Pick<Release["manifest"], "resourceId">;
+};
 
 /** A table of a release's schema, as a transform's checks read it. */
 type TransformTable = TransformRelease["app"]["schema"]["tables"][string];
@@ -290,14 +289,11 @@ export const transformIsolate = (
   request: {
     readonly name: string;
     readonly rows: readonly { id: string; fields: StoreFields }[];
-  },
-  /** The text of the release's packages' files, by name, read as it starts (server-packages.ts). */
-  packages: Readonly<Record<string, string>>
+  }
 ): SandboxedWorker => ({
   mainModule: migrateModule,
   // The platform's modules last: no App module takes one's name.
   modules: {
-    ...packages,
     ...release.modules,
     ...release.sdk,
     // JSON is a JavaScript expression: the request as data.
@@ -612,35 +608,32 @@ const transformRows = async (
 
   let text: unknown;
   try {
-    const room = deadline(packageRoomWaitMs);
-    try {
-      text = await withPackageTexts(
-        release.readPackages,
-        release.packages,
-        async (packages, givenBack) => {
-          const worker = transformIsolate(
-            release,
-            {
-              name,
-              rows: handed.rows.map(({ id, fields }) => ({ id, fields })),
-            },
-            packages
-          );
-          return await callSandboxed(
-            env,
-            {
-              ...worker,
-              handedOver: textsHandedOver(worker.modules, packages, givenBack),
-            },
-            "Migrate",
-            "run"
-          );
+    // Its packages' files loaded as its isolate starts, and let go of
+    // once they are where it runs (server-packages.ts).
+    text = await callSandboxed(
+      env,
+      {
+        ...transformIsolate(release, {
+          name,
+          rows: handed.rows.map(({ id, fields }) => ({ id, fields })),
+        }),
+        packages: async () => {
+          const room = deadline(packageRoomWaitMs);
+          try {
+            return await loadPackages(
+              release.readPackages,
+              release.packages,
+              release.manifest.resourceId,
+              room.signal
+            );
+          } finally {
+            room.clear();
+          }
         },
-        room.signal
-      );
-    } finally {
-      room.clear();
-    }
+      },
+      "Migrate",
+      "run"
+    );
   } catch (error) {
     if (notTheApps(error)) {
       throw error;
