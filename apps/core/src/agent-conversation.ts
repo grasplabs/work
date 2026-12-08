@@ -58,6 +58,7 @@ import { piTablePrefix } from "./chat-entries.ts";
 import type {
   ChatHarness,
   ChatHost,
+  ChatStart,
   DroppedQuestion,
   HeldCheck,
   openViewer,
@@ -2403,69 +2404,66 @@ export class AgentConversation {
         // A viewer that failed to open holds nothing.
       }
     }
-    const block = this.#ctx.blockConcurrencyWhile(
-      async (): Promise<{ harness: ChatHarness } | { error: unknown }> => {
-        // Erased, or marked deleted, while the viewers before it opened:
-        // nothing is opened, counted or armed for a chat that is gone.
-        if (this.erased()) {
-          return { error: agentErrors.create("agent.chat_not_found") };
-        }
-        // Counted before it can fail, by a throw or by a reset; and a
-        // fallback set first, at the backoff should this open fail too: an
-        // object whose open resets it is woken again, later each time.
-        const failed = this.#failedOpens() + 1;
-        const fallback = Date.now() + backoffMs(failed);
-        const current = await this.#ctx.storage.getAlarm();
-        if (current === null || current > fallback) {
-          await this.#ctx.storage.setAlarm(fallback);
-        }
-        this.#ctx.storage.kv.put(failedOpensKey, failed);
-        let harness: ChatHarness | undefined;
-        try {
-          if (harnessClass === undefined) {
-            throw loadFailure;
+    const name = this.#ctx.id.name ?? this.#ctx.id.toString();
+    // The one way a chat's Harness opens (`ChatHarness.start`): pi opened
+    // and armed in the block; the turn a restart left set up after it; then
+    // resumed.
+    const steps: ChatStart = {
+      alone: async (open) => {
+        const block = this.#ctx.blockConcurrencyWhile(
+          async (): Promise<{ harness: ChatHarness } | { error: unknown }> => {
+            // Erased, or marked deleted, while the viewers before it
+            // opened: nothing is opened, counted or armed for a chat that
+            // is gone.
+            if (this.erased()) {
+              return { error: agentErrors.create("agent.chat_not_found") };
+            }
+            // Counted before it can fail, by a throw or by a reset; and a
+            // fallback set first, at the backoff should this open fail
+            // too: an object whose open resets it is woken again, later
+            // each time.
+            const failed = this.#failedOpens() + 1;
+            const fallback = Date.now() + backoffMs(failed);
+            const current = await this.#ctx.storage.getAlarm();
+            if (current === null || current > fallback) {
+              await this.#ctx.storage.setAlarm(fallback);
+            }
+            this.#ctx.storage.kv.put(failedOpensKey, failed);
+            try {
+              return { harness: await open() };
+            } catch (error) {
+              return { error };
+            }
           }
-          harness = await harnessClass.open(
-            this.#host,
-            this.#ctx.id.name ?? this.#ctx.id.toString(),
-            this.#env
-          );
-          const opening = harness;
-          this.#current = opening;
-          // pi reads from here on, its transcript up to date.
-          this.#retireViewer();
-          opening.onClose(() => {
-            this.#drop(opening);
-          });
-          // Armed before anything runs, as for any call that can start work.
-          await this.#arm(opening.nextWake());
-        } catch (error) {
-          if (harness !== undefined) {
-            await this.#closeOpening(harness);
+        );
+        this.#inBlock = (async () => {
+          try {
+            await block;
+          } catch {
+            // The open's own to answer, below.
           }
-          return { error };
+        })();
+        const opened = await block;
+        if ("error" in opened) {
+          throw opened.error;
         }
-        return { harness };
-      }
-    );
-    this.#inBlock = (async () => {
-      try {
-        await block;
-      } catch {
-        // The open's own to answer, below.
-      }
-    })();
-    const opened = await block;
-    try {
-      if ("error" in opened) {
-        throw opened.error;
-      }
-      const { harness } = opened;
-      try {
-        // A turn given up on meanwhile (`#giveUp`) is settled as lost: no
-        // give-up comes while this open is under way.
-        await harness.setUpStored(this.#ctx.storage.kv.get(lostKey) === true);
-        if (this.#current !== harness) {
+        return opened.harness;
+      },
+      opened: async (opening) => {
+        this.#current = opening;
+        // pi reads from here on, its transcript up to date.
+        this.#retireViewer();
+        opening.onClose(() => {
+          this.#drop(opening);
+        });
+        // Armed before anything runs, as for any call that can start work.
+        await this.#arm(opening.nextWake());
+      },
+      // A turn given up on meanwhile (`#giveUp`) is settled as lost: no
+      // give-up comes while this open is under way.
+      lost: () => this.#ctx.storage.kv.get(lostKey) === true,
+      setUp: (opening) => {
+        if (this.#current !== opening) {
           throw new Error("pi closed as it opened");
         }
         // Erased, or marked deleted, as the turn was set up: nothing of it
@@ -2473,14 +2471,23 @@ export class AgentConversation {
         if (this.erased()) {
           throw agentErrors.create("agent.chat_not_found");
         }
-      } catch (error) {
-        await this.#closeOpening(harness);
-        throw error;
-      }
-      // Before pi runs anything: only pi writes this storage meanwhile.
-      this.#ctx.storage.kv.delete(failedOpensKey);
-      this.#ctx.storage.kv.delete(lostKey);
-      harness.resume();
+        // Before pi runs anything: only pi writes this storage meanwhile.
+        this.#ctx.storage.kv.delete(failedOpensKey);
+        this.#ctx.storage.kv.delete(lostKey);
+      },
+      failed: async (opening) => {
+        await this.#closeOpening(opening);
+      },
+    };
+    try {
+      // Counted as an open that failed, should pi's code not have loaded.
+      const harness =
+        harnessClass === undefined
+          ? await steps.alone(async () => {
+              await Promise.resolve();
+              throw loadFailure;
+            })
+          : await harnessClass.start(this.#host, name, this.#env, steps);
       // Only once open: a failure while it opens is the backoff's.
       void this.#onFailed(harness);
       return harness;
@@ -3209,11 +3216,13 @@ export class AgentConversation {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
       const [, role] = await allInOrder([
-        // Refused while pi has a turn under way: one a restart left there,
-        // which pi refuses again as it claims the turn. A continue only of
-        // a turn cut off, which pi checks again as it claims it.
+        // Refused while pi has a turn under way, which pi refuses again as
+        // it claims the turn; not one a restart left that takes no more and
+        // runs nothing, which this one waits for (`ChatHarness.busy`). A
+        // continue only of a turn cut off, which pi checks again as it
+        // claims it.
         (async () => {
-          if ((await this.activeTurn()) !== undefined) {
+          if (await this.work(async (harness) => await harness.busy())) {
             throw agentErrors.create("agent.busy");
           }
           // A change a turn that ended held is declined first (the one

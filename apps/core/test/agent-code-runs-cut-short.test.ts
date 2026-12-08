@@ -484,17 +484,14 @@ describe("a code step whose chat's object restarts after its run closed, before 
   });
 });
 
-/** Whether `batches` keep that turn `turnId` was stopped (`StoppedDoc`). */
-const keepsStopOf = (
-  batches: readonly (readonly StorageWrite[])[],
-  turnId: string
-): boolean =>
+/** Whether `batches` keep the chat's turn stopped (chat-harness.ts `TurnDoc`). */
+const keepsStop = (batches: readonly (readonly StorageWrite[])[]): boolean =>
   batches.some((writes) =>
     writes.some(
       (write) =>
         (write.type === "document.create" ||
           write.type === "document.change") &&
-        JSON.stringify(write).includes(`"turnId":"${turnId}"`)
+        JSON.stringify(write).includes(`"stopping"`)
     )
   );
 
@@ -523,7 +520,7 @@ describe("a turn its person stopped, whose chat's object restarted before the st
         // run: pi closes as the commit that keeps it is stored.
         let restarted = false;
         gates.stored = (batches) => {
-          if (!restarted && keepsStopOf(batches, request.turnId)) {
+          if (!restarted && keepsStop(batches)) {
             restarted = true;
             throw new Error("The object restarted");
           }

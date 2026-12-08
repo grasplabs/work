@@ -1164,13 +1164,15 @@ describe("a chat's ChatSession", () => {
       const givenUp = await opensOf();
       const read = await codeOf(session().history(userId, 1e9));
       const afterRead = await opensOf();
-      // Storage recovers: the turn given up on stays given up, and the
-      // next question is taken, not refused as busy.
+      // Storage recovers: the turn given up on settles as it opens, kept
+      // as lost, and the next question is taken, not refused as busy.
       await runInDurableObject(session(), (_instance, state) => {
         state.storage.sql.exec(
           "UPDATE pi_durable_schema SET version = version - 100"
         );
       });
+      const active = await activeTurnIn(session());
+      const [lost] = await turnRecordsOf(chat.id, 1);
       const next = await askIn(workspace(env, id), chat.id, {
         text: "Again?",
         model,
@@ -1184,6 +1186,8 @@ describe("a chat's ChatSession", () => {
         running,
         read: read === "ok" ? "read" : "refused",
         afterRead,
+        active,
+        lost: { outcome: lost?.outcome, code: lost?.code },
         next: next.answer,
         requests: provider.requests.length,
       }).toStrictEqual({
@@ -1193,6 +1197,8 @@ describe("a chat's ChatSession", () => {
         running: false,
         read: "refused",
         afterRead: givenUp,
+        active: undefined,
+        lost: { outcome: "failed", code: "lost" },
         next: "Answered now.",
         requests: 2,
       });

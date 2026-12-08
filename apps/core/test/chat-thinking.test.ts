@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import type { StorageWrite } from "@earendil-works/pi-durable";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import {
   checkThinkingStep,
@@ -6,11 +7,19 @@ import {
   nameKey,
 } from "@grasp-os/shared/thinking";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { resolverOf, showThinking } from "../src/agent-thinking.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
+import {
+  callTool,
+  chatObjectOf,
+  personalChatsOf,
+  says,
+  transcript,
+} from "./agent-chat.ts";
+import { withHostedHarness } from "./chat-harness-host.ts";
+import type { HostGates } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
 import type { Answer } from "./model-provider.ts";
@@ -86,6 +95,20 @@ const askedWithBrain = async (ids: Ids, ...replies: Answer[]) => {
   const work = brain.workflows.find((workflow) => workflow.teamId === teamId);
   return { member, chats, teamId, said: said?.id ?? "", work };
 };
+
+/** Whether `batches` keep the question that started turn `turnId` answered. */
+const answered = (
+  batches: readonly (readonly StorageWrite[])[],
+  turnId: string
+): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "submission" &&
+        write.value.requestId === turnId &&
+        write.value.status === "done"
+    )
+  );
 
 /** What each `show_thinking` call came to, as the model was told: shown, or why not. */
 const toldOf = (messages: readonly Message[]) =>
@@ -406,6 +429,68 @@ describe("show_thinking in a chat", slow, () => {
         },
       ],
     });
+  });
+
+  it("asks for no words once its person stops a turn that only showed its thinking, as its answer ends", async () => {
+    const ids = await teamInTheBrain();
+    const { member, chats } = await askedWithBrain(
+      ids,
+      thinks({
+        step: "Reading the teams.",
+        shape: "same-pain",
+        move: "teams",
+        notes: ["Ops"],
+      }),
+      says(""),
+      says("Never asked.")
+    );
+    const { chat } = await chats.newChat();
+    const ending = Promise.withResolvers<null>();
+    const end = Promise.withResolvers<null>();
+    // Let go should the test fail first, so nothing hangs.
+    onTestFinished(() => {
+      end.resolve(null);
+    });
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chats.stub, chat.id),
+      member.userId,
+      gates,
+      async (hosted) => {
+        const turn = await hosted.request(
+          "Does the same pain hurt more than one team?"
+        );
+        // Held as pi keeps the answer with no words, the turn's question
+        // answered: before the turn wraps up.
+        let held = false;
+        gates.committing = async (batches) => {
+          if (!held && answered(batches, turn.turnId)) {
+            held = true;
+            ending.resolve(null);
+            await end.promise;
+          }
+        };
+        const running = hosted.harness().run(turn);
+        await ending.promise;
+        const stopping = hosted.harness().abort(turn.turnId);
+        end.resolve(null);
+        await stopping;
+        await running;
+        await hosted.settled();
+        return { active: hosted.harness().activeTurn() };
+      }
+    );
+    const kept = await transcript(chats.stub, chat.id);
+
+    expect({
+      ...seen,
+      requests: chats.provider.requests.length,
+      askedForWords: kept.some(
+        (message) =>
+          message.role === "user" &&
+          JSON.stringify(message.content).includes("You showed your thinking")
+      ),
+    }).toStrictEqual({ active: undefined, requests: 2, askedForWords: false });
   });
 
   it("refuses a statement once fewer than five of the people behind it still agree", async () => {

@@ -60,6 +60,14 @@ export interface HostGates {
   env?: Partial<Env>;
   /** Before a turn's guard is read as it sets up (`ChatOwn.turnGuard`). */
   turnGuard?: () => Promise<void>;
+  /**
+   * Awaited once pi is open, as the object awaits its wake's write then
+   * (agent-conversation.ts `#arm`), before the turn a restart cut short
+   * is set up again (`ChatStart.opened`).
+   */
+  opened?: () => Promise<void>;
+  /** As the Harness tells its object what to show (`ChatHost.show`). */
+  shown?: (now: Parameters<ChatHost["show"]>[0]) => void;
   /** As the Harness hands its host work to keep up (`ChatHost.waitUntil`). */
   handed?: (work: Promise<unknown>) => void;
 }
@@ -116,7 +124,7 @@ export interface HostedHarness {
   parked: () => string[];
   /** The records of the turns it settled (`ChatHost.keepTurnRecord`), in order. */
   records: () => ChatTurn[];
-  /** The words of each question a stop handed back (`ChatHost.dropped`), in order. */
+  /** The words of each question a stop handed back (`ChatHost.dropped`), each once, in order. */
   dropped: () => string[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
@@ -171,6 +179,7 @@ export const withHostedHarness = async <T>(
     const parked: string[] = [];
     const records: ChatTurn[] = [];
     const dropped: string[] = [];
+    const droppedIds = new Set<string>();
     let queued: string[] = [];
     let running: boolean | undefined;
     let opened: ChatHarness | undefined;
@@ -223,6 +232,7 @@ export const withHostedHarness = async <T>(
         if (now.running !== undefined) {
           ({ running } = now);
         }
+        gates.shown?.(now);
       },
       parked: (step) => {
         parked.push(step);
@@ -233,8 +243,15 @@ export const withHostedHarness = async <T>(
       heard: (held) => {
         conversation.heard(held);
       },
+      // Each once, by its ID, as the chat's object keeps them
+      // (chat-session.ts `handedBackKey`).
       dropped: (questions) => {
-        dropped.push(...questions.map(({ text }) => text));
+        for (const { id, text } of questions) {
+          if (!droppedIds.has(id)) {
+            droppedIds.add(id);
+            dropped.push(text);
+          }
+        }
       },
       heldChanged: () => {
         // As a page following the chat reads it again.
@@ -265,15 +282,26 @@ export const withHostedHarness = async <T>(
       },
     };
     const name = state.id.name ?? state.id.toString();
-    // As the object opens it: the turn a restart cut short, or a run parked
-    // on its person, set up again first (agent-conversation.ts).
-    const open = async (): Promise<ChatHarness> => {
-      const now = await ChatHarness.open(host, name, ownEnv);
-      opened = now;
-      await now.setUpStored();
-      now.resume();
-      return now;
-    };
+    // As the object opens it (`ChatHarness.start`): its wake armed once pi
+    // is open, awaited as the object awaits its alarm's write, then the
+    // turn a restart cut short, or a run parked on its person, set up again.
+    const open = async (): Promise<ChatHarness> =>
+      await ChatHarness.start(host, name, ownEnv, {
+        alone: async (opening) => await opening(),
+        opened: async (now) => {
+          opened = now;
+          host.arm(now.nextWake());
+          await state.storage.getAlarm();
+          await gates.opened?.();
+        },
+        lost: () => false,
+        setUp: () => {
+          // The test's host holds nothing against it.
+        },
+        failed: async (now) => {
+          await now.close();
+        },
+      });
     let harness = await open();
     const reopen = async (): Promise<ChatHarness> => {
       await harness.close();

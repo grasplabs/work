@@ -109,17 +109,24 @@ const turnToldKey = "turnTold";
 const titledKey = "titled";
 
 /**
- * The words of the questions a stop dropped, whoever stopped the turn,
- * oldest first, kept for a box to take (`takeHandedBack`). Kept with the
- * chat, as pi keeps its queue: a restart keeps what a stop after it hands
- * back.
+ * The questions a stop dropped, whoever stopped the turn, oldest first, by
+ * their IDs, with their words until a box took them (`takeHandedBack`).
+ * Kept with the chat, as pi keeps its queue: a restart keeps what a stop
+ * after it hands back; and each once, by its ID, however often the turn's
+ * end hands it back (`ChatHost.dropped`), taken or not.
  */
 const handedBackKey = "handedBack";
 
-/** Most questions kept handed back: the oldest go past it. */
+/** Most questions kept handed back, taken ones too: the oldest go past it. */
 const handedBackMost = 20;
 
-const handedBackSchema = z.array(z.string());
+const handedBackSchema = z.array(
+  z.object({
+    id: z.string(),
+    text: z.string(),
+    taken: z.literal(true).optional(),
+  })
+);
 
 /** The first pause before the list is told again, doubling, and the longest. */
 const listRetryMs = 500;
@@ -234,11 +241,17 @@ export class ChatSession extends ConversationObject {
       this.#watchChanged();
     },
     // Kept with the chat for a box to take: added to what is kept, never in
-    // its place.
+    // its place, each once.
     dropped: (questions) => {
+      const kept = this.#handedBackKept();
+      const known = new Set(kept.map(({ id }) => id));
+      const added = questions.filter(({ id }) => !known.has(id));
+      if (added.length === 0) {
+        return;
+      }
       this.ctx.storage.kv.put(
         handedBackKey,
-        [...this.#handedBack(), ...questions.map(({ text }) => text)].slice(
+        [...kept, ...added.map(({ id, text }) => ({ id, text }))].slice(
           -handedBackMost
         )
       );
@@ -1106,14 +1119,30 @@ export class ChatSession extends ConversationObject {
     await this.conversation.ownChat(personId);
     const taken = this.#handedBack();
     if (taken.length > 0) {
-      this.ctx.storage.kv.delete(handedBackKey);
+      // Their IDs kept, so the same stop handing them back again keeps
+      // nothing more.
+      this.ctx.storage.kv.put(
+        handedBackKey,
+        this.#handedBackKept().map(({ id }) => ({
+          id,
+          text: "",
+          taken: true,
+        }))
+      );
       this.#watchChanged();
     }
     return taken;
   }
 
-  /** What the chat keeps handed back (`handedBackKey`), oldest first. */
+  /** The words the chat keeps handed back (`handedBackKey`), not yet taken, oldest first. */
   #handedBack(): string[] {
+    return this.#handedBackKept().flatMap(({ text, taken }) =>
+      taken === true ? [] : [text]
+    );
+  }
+
+  /** Every question the chat keeps handed back (`handedBackKey`), taken ones too. */
+  #handedBackKept(): z.infer<typeof handedBackSchema> {
     return (
       handedBackSchema.safeParse(this.ctx.storage.kv.get(handedBackKey)).data ??
       []

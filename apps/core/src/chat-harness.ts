@@ -41,6 +41,7 @@ import type {
   SubmissionId,
   SubmissionRecord,
   TaskGraph,
+  Tx,
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -134,9 +135,11 @@ import type { ChatTurn } from "./turn-records.ts";
 // goes, summaries included, metered and audited as the chat's. pi stores
 // the transcript, compacts it, and picks a turn cut short up again.
 //
-// This object owns the chat's turn, in one record (`TurnDoc`): claimed by
-// `run` before anything is awaited, and refused while another is
-// unsettled; set up and admitted again from it after a restart; settled
+// This object owns the chat's turn, in one record (`TurnDoc`), which alone
+// says where it stands (`TurnPhase`): each step of it (claimed, opened,
+// closed, stopped, settled) decided in one commit of pi's on that record
+// (`#step`), with what pi admits for it in the same commit; refused while
+// another is unsettled; set up again from it after a restart; settled
 // once (`#settle`), by `run` or, for a turn nothing waits on, by the sync;
 // its capture for the Brain delivered once after. One ordered sync
 // (`#sync`) keeps what was committed in the chat's transcript
@@ -232,13 +235,31 @@ export interface ChatHost {
   heard: (held: PendingWriteRow, goesOn: boolean) => void;
   /**
    * A stop dropped `questions`, queued into its turn, oldest first: they go
-   * back to whoever sent them. Every stop's, its person's own included: told
-   * once, whatever the reason and whoever waits on the turn, the one way
-   * they leave the chat's turn (`#endQueue`).
+   * back to whoever sent them. Every stop's, its person's own included,
+   * whatever the reason and whoever waits on the turn, the one way they
+   * leave the chat's turn (`#settle`). Told at least once: again after a
+   * restart before the turn settled, so the host keeps each once, by its ID.
    */
   dropped: (questions: DroppedQuestion[]) => void;
   /** What the chat keeps of its own beside pi (`ChatOwn`). */
   own: ChatOwn;
+}
+
+/** The host's own steps as it opens the chat's Harness (`ChatHarness.start`). */
+export interface ChatStart {
+  /** Runs `open` (pi's open and `opened`) with nothing else of the host meanwhile. */
+  alone: (open: () => Promise<ChatHarness>) => Promise<ChatHarness>;
+  /**
+   * Once pi is open, before anything of the chat's turn is set up: the
+   * host keeps it, and arms its wake (`nextWake`), awaited.
+   */
+  opened: (harness: ChatHarness) => Promise<void>;
+  /** Whether the host gave the turn under way up while pi couldn't open. */
+  lost: () => boolean;
+  /** Once the turn is set up, before pi resumes: throws to stop the open. */
+  setUp: (harness: ChatHarness) => void;
+  /** Lets go of a Harness whose open failed after pi opened. */
+  failed: (harness: ChatHarness) => Promise<void>;
 }
 
 /**
@@ -378,49 +399,31 @@ export type TurnStop =
 type StopReason = TurnStop | "cancelled";
 
 /**
- * Where the chat's turn not yet settled stands, in this object's memory
- * (`ChatHarness.#turn`): the one thing read to decide whether it opens,
- * whether a question may join it, what pi does with its queue after a
- * failed run, and whether its settling keeps its person's stop.
+ * Where the chat's turn stands, as its record keeps it (`TurnDoc`): the
+ * one thing read to decide whether it opens, whether anything more is
+ * submitted into it, and whether it settles; changed only in a commit of
+ * pi's that reads it first (`ChatHarness.#step`).
  * - `claimed`: a `run` took it, its question on its way into pi; a
- *   question sent meanwhile waits on `opened`.
+ *   question sent meanwhile waits for it to open.
  * - `open`: its question is in pi; questions sent join it.
- * - `closed`: it goes on, taking no more: about to settle, or set up
- *   again after a restart (`setUpStored`) until a `run` takes it.
- * - `stopping`: stopped, for `reason`; its queue ends in one step
- *   (`ending`, while it runs), and nothing joins it from then on.
- * Settled, it is gone.
+ * - `closed`: it takes no more: about to settle, or left by a restart
+ *   with nothing of it going on (`setUpStored`).
+ * - `stopping`: stopped (`TurnRecord.stop`); its queue ends
+ *   (`#endQueue`), and nothing joins it or is placed in it from then on.
+ * - `ended`: settled.
  */
-type TurnPhase =
-  | {
-      readonly turnId: string;
-      readonly phase: "claimed";
-      readonly opened: PromiseWithResolvers<boolean>;
-    }
-  | { readonly turnId: string; readonly phase: "open" | "closed" }
-  | {
-      readonly turnId: string;
-      readonly phase: "stopping";
-      reason: StopReason;
-      ending: Promise<null> | undefined;
-    };
-
-/** Where a turn goes (`ChatHarness.#move`): a phase, or settled. */
-type TurnMove = TurnPhase["phase"] | "settled";
+type TurnPhase = "claimed" | "open" | "closed" | "stopping" | "ended";
 
 /**
- * The moves a turn makes, from where it stands: `settled` for none,
- * `another` for one not the chat's turn. Any other is a fault.
+ * The chat's turn not yet settled, as its record stood once the last
+ * commit of it returned (`ChatHarness.#turn`): only for what must answer
+ * at once, with nothing awaited (`activeTurn`, the turn's guard).
  */
-const turnMoves: Record<TurnMove | "another", readonly TurnMove[]> = {
-  settled: ["claimed", "closed"],
-  claimed: ["open", "closed", "stopping", "settled"],
-  open: ["closed", "stopping", "settled"],
-  closed: ["claimed", "stopping", "settled"],
-  // Only as a person's stop gives way to one that says why (`#stopTurn`).
-  stopping: ["stopping", "settled"],
-  another: [],
-};
+interface TurnNow {
+  readonly turnId: string;
+  readonly phase: Exclude<TurnPhase, "ended">;
+  readonly stop: StopReason | null;
+}
 
 /**
  * What the one check of a held write of the chat answers
@@ -450,8 +453,12 @@ export interface TurnEnd {
   stopped?: TurnStop;
 }
 
-/** A question queued into a turn that a stop dropped, unanswered: its words. */
+/**
+ * A question queued into a turn that a stop dropped, unanswered: its own
+ * ID (`QueuedQuestion.id`), and its words.
+ */
 export interface DroppedQuestion {
+  id: string;
   text: string;
 }
 
@@ -514,6 +521,10 @@ const noteOf = (
  * one of the turn's inputs, found as a notice is (`#lastInputOf`).
  */
 const queuedRequestPrefix = (turnId: string): string => `queued:${turnId}:`;
+
+/** The request ID of question `id` queued into turn `turnId` (`queuedRequestPrefix`). */
+const queuedRequestOf = (turnId: string, id: string): string =>
+  `${queuedRequestPrefix(turnId)}${id}`;
 
 /**
  * Most checks of a turn's drafts (`turnCheck`, agent-builds.ts): as the
@@ -612,7 +623,7 @@ const turnIdleOf = (env: Pick<Env, "CHAT_TURN_IDLE_MS">): number => {
 
 /**
  * The chat's turn: the one record of it, under way or the last. Written
- * as the turn is claimed (`#take`), before anything else of it, so a turn
+ * as the turn is claimed (`#claim`), before anything else of it, so a turn
  * this object holds no record of never ran; settled once (`#settle`), its
  * request then kept without what it read (its memory), which only a turn
  * under way needs. `answerId` is the message it answered with, as the
@@ -622,7 +633,17 @@ const turnIdleOf = (env: Pick<Env, "CHAT_TURN_IDLE_MS">): number => {
  */
 interface TurnRecord extends JsonObject {
   request: string;
-  ended: boolean;
+  /** Where it stands (`TurnPhase`). */
+  phase: TurnPhase;
+  /** Why it stopped, once it did: kept once it settled, for `cutOffIn`. */
+  stop: StopReason | null;
+  /** Whether its stop's end of its queue is done (`#endQueue`). */
+  queueEnded: boolean;
+  /**
+   * The questions queued into it (`QueuedQuestion.id`) whose words are
+   * kept (`QueuedDoc`): not yet placed, oldest first.
+   */
+  queued: string[];
   answerId: number | null;
   captureOwed: boolean;
   /** When the turn was claimed: none in a record an earlier release wrote. */
@@ -752,16 +773,56 @@ interface TurnFacts {
 
 const TurnDoc = defineDoc<TurnRecord>({
   kind: "grasp.turn",
-  version: 1,
+  version: 2,
   scope: "session",
   initial: () => ({
     request: "",
-    ended: true,
+    phase: "ended",
+    stop: null,
+    queueEnded: false,
+    queued: [],
     answerId: null,
     captureOwed: false,
     startedAt: null,
     waitedMs: 0,
   }),
+  // An earlier release's record, which said only whether the turn ended:
+  // one settled stays settled; one not yet takes no more, and settles as
+  // it goes (a stop its person made then, kept apart, is not read).
+  migrate: ({
+    ended,
+    request,
+    answerId,
+    captureOwed,
+    startedAt,
+    waitedMs,
+  }) => ({
+    request: typeof request === "string" ? request : "",
+    phase: ended === false ? "closed" : "ended",
+    stop: null,
+    queueEnded: false,
+    queued: [],
+    answerId: typeof answerId === "number" ? answerId : null,
+    captureOwed: captureOwed === true,
+    startedAt: typeof startedAt === "number" ? startedAt : null,
+    waitedMs: typeof waitedMs === "number" ? waitedMs : 0,
+  }),
+  checkpointWhen: () => true,
+});
+
+/**
+ * The words of a question queued into the chat's turn (`queueQuestion`),
+ * by its ID (`QueuedQuestion.id`): kept in the commit pi admits it in,
+ * until pi placed it (`#keep`) or its turn settled (`#settle`). What a
+ * stop that withdrew it hands back (`#droppedOf`): pi keeps no words of a
+ * question it withdrew.
+ */
+const QueuedDoc = defineDocFamily<{ text: string }, { text: string }>({
+  kind: "grasp.queued",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (seed) => seed,
   checkpointWhen: () => true,
 });
 
@@ -775,20 +836,6 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   scope: "session",
   family: true,
   initial: (owed) => owed,
-  checkpointWhen: () => true,
-});
-
-/**
- * The turn its person stopped last, by its ID: a stop that came before
- * the turn submitted its question stops it once it has, through a restart
- * too. pi withdraws only a queued submission, and a turn's question is
- * never queued (`whenBusy: "reject"`).
- */
-const StoppedDoc = defineDoc<{ turnId: string }>({
-  kind: "grasp.stopped",
-  version: 1,
-  scope: "session",
-  initial: () => ({ turnId: "" }),
   checkpointWhen: () => true,
 });
 
@@ -965,7 +1012,7 @@ interface LastInput {
  * off: settled, its last input (`last`) among those of pi's last run, which
  * ended short of an answer (`live`, pi's `runFailure`: what pi's continue
  * picks up), neither because a continue found nothing to answer nor by its
- * person's stop (`stopped`). A model that failed, a restart, a check that
+ * person's stop (`TurnRecord.stop`). A model that failed, a restart, a check that
  * stopped the turn all count. Not a run that failed before a question
  * queued into the turn was answered in a run of its own: pi keeps the
  * failure through a run it starts as the failed one ends. What a continue
@@ -973,20 +1020,19 @@ interface LastInput {
  */
 const cutOffIn = (
   turn: Readonly<TurnRecord> | undefined,
-  stopped: Readonly<{ turnId: string }> | undefined,
   live: Readonly<LiveState> | undefined,
   last: LastInput | undefined
 ): boolean => {
   const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
   return (
     turnId !== undefined &&
-    turn?.ended === true &&
+    turn?.phase === "ended" &&
+    turn.stop !== "cancelled" &&
     last?.turnId === turnId &&
     live?.run === undefined &&
     live?.runFailure !== undefined &&
     live.runFailure.reason !== "nothing_to_answer" &&
-    live.runFailure.inputs.includes(last.input) &&
-    stopped?.turnId !== turnId
+    live.runFailure.inputs.includes(last.input)
   );
 };
 
@@ -998,6 +1044,16 @@ const cutOffIn = (
  */
 const askedNothing = (settled: SettledSubmissionRecord): boolean =>
   settled.status === "unanswered" && settled.reason === "nothing_to_answer";
+
+/**
+ * Whether pi withdrew a queued question, `record`, before it was ever
+ * placed: settled unanswered by an abort (`Submission.abort`,
+ * `Conversation.abort`), never asked.
+ */
+const withdrawn = (record: SubmissionRecord | undefined): boolean =>
+  record?.status === "unanswered" &&
+  record.reason === "aborted" &&
+  record.entry === undefined;
 
 /**
  * What the chat reads of `pi.live`: pi's run, present exactly while the
@@ -1106,8 +1162,9 @@ const builtKind = "grasp.built";
  * The entry of where a stop dropped questions queued into its turn
  * unanswered (`#endQueue`): no message for the model, only how many, and
  * when (`at`, ms). Written where the stop came, after the run's last
- * words, so it keeps its place among the chat's messages; shown to
- * nobody, said only by a channel's delivery (`ShownMessage.dropped`).
+ * words, so it keeps its place among the chat's messages, once a turn,
+ * under a request ID of its own (`dropped:<turn>`); shown to nobody, said
+ * only by a channel's delivery (`ShownMessage.dropped`).
  */
 const droppedKind = "grasp.dropped";
 
@@ -1685,12 +1742,17 @@ export class ChatHarness {
    */
   #taking: { turnId: string; end: Promise<TurnEnd> } | undefined;
   /**
-   * The chat's turn not yet settled, as its record holds it (`TurnDoc`),
-   * and where it stands (`TurnPhase`): claimed in memory at once by `run`,
-   * so the chat takes no other meanwhile; stopped at once by its stop.
-   * Changed only by `#move`.
+   * The chat's turn not yet settled, as its record (`TurnDoc`) stood once
+   * the last commit of it returned: written only there (`#commitTurn`), and
+   * read only by what must answer at once, with nothing awaited
+   * (`activeTurn`, `waitsOnPerson`, the turn's guard, `resume`). Whatever a
+   * commit can decide, its stored record decides (`#step`).
    */
-  #turn: TurnPhase | undefined;
+  #turn: TurnNow | undefined;
+  /** Settles as `#turn` is next written: what waits for a turn to open waits on. */
+  #turnChanged = Promise.withResolvers<null>();
+  /** The end of a stopped turn's queue under way (`#endQueue`), once at a time. */
+  #ending: { turnId: string; done: Promise<void> } | undefined;
   /**
    * The agent's last words before the turn's question, from its context
    * once that withholds what it must (`#submit`): what its `remember`
@@ -1718,11 +1780,6 @@ export class ChatHarness {
    * from, so a wait of days is no running time (`#watchdog`).
    */
   #runningSince: number | undefined;
-  /**
-   * Queued questions on their way into pi (`queueQuestion`, `sendNow`): the turn
-   * waits for them, and for the runs they start, before it settles.
-   */
-  readonly #joining = new Set<Promise<unknown>>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
   /** What this object saw of the turn under way, for its record. */
@@ -1826,18 +1883,9 @@ export class ChatHarness {
           // A round of reads alone runs them together; any other call
           // makes its round one call at a time (chat-agent.ts `roundTools`).
           toolExecution: "parallel",
-          // A question queued into a turn (`queueQuestion`) is answered after a
-          // run that failed before it, as after one that answered: the
-          // turn waits for it either way, and it is never left queued
-          // with nothing to place it (pi keeps it by default).
-          // Not once the turn is stopped, from the moment of its stop
-          // (`#stopTurn`): its run, failed by the stop, keeps them for the
-          // stop to hand back (`#endQueue`).
-          afterFailedRun:
-            current.harness !== undefined &&
-            current.harness.#turn?.phase === "stopping"
-              ? "keep"
-              : "continue",
+          // pi keeps what was queued into a run that failed (its default
+          // `afterFailedRun`): the turn places it (`#place`), unless it
+          // stopped, whose end hands it back (`#endQueue`).
           retry: retryPolicy(asked.since),
           ...restartLimitOf(env),
         }),
@@ -1937,6 +1985,42 @@ export class ChatHarness {
   }
 
   /**
+   * Opens the chat's Harness as its object does, in its order: pi opened
+   * (`open`) with the host's own step on it (`ChatStart.opened`, its wake
+   * armed), both alone (`ChatStart.alone`); then the turn a restart left
+   * set up (`setUpStored`); then, once the host found nothing against it,
+   * resumed (`resume`). What runs meanwhile, the sync that watching pi
+   * starts among it, finds the turn as stored, nothing of it held in
+   * memory before. The one way a chat's object, and a test's host, opens it.
+   */
+  static async start(
+    host: ChatHost,
+    name: string,
+    env: Env,
+    steps: ChatStart
+  ): Promise<ChatHarness> {
+    const harness = await steps.alone(async () => {
+      const opened = await ChatHarness.open(host, name, env);
+      try {
+        await steps.opened(opened);
+      } catch (error) {
+        await steps.failed(opened);
+        throw error;
+      }
+      return opened;
+    });
+    try {
+      await harness.setUpStored(steps.lost());
+      steps.setUp(harness);
+    } catch (error) {
+      await steps.failed(harness);
+      throw error;
+    }
+    harness.resume();
+    return harness;
+  }
+
+  /**
    * Takes in the chat as pi's view has it now: whether pi runs the agent
    * (`pi.live.run`, whatever started the run and however it ended), the
    * answer streaming in and its thinking. Then brings the chat's transcript
@@ -2032,37 +2116,49 @@ export class ChatHarness {
   /**
    * Takes `request`'s turn (`#take`), or the one under way for it: one
    * turn at a time, a call for another turn refused (`agent.busy`) while
-   * one is unsettled, here or as a restart left it, before anything is
-   * touched. Claimed before anything is awaited. The object holds it, not
-   * the caller: it goes on, and settles, with nobody waiting on it, and a
+   * one is unsettled, here or as a restart left it (`#claim`), before
+   * anything is touched; one for the same turn, as its Workspace makes
+   * when a call breaks, answers as the first does. A turn taken here that
+   * takes no more and runs nothing, about to settle, is waited for first,
+   * then this one taken (`#settlesSoon`). The object holds it, not the
+   * caller: it goes on, and settles, with nobody waiting on it, and a
    * restart takes it up again (`resume`).
    */
   async #follow(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
-    const taking = this.#taking;
-    if (taking !== undefined) {
-      if (taking.turnId !== request.turnId) {
+    for (;;) {
+      const taking = this.#taking;
+      if (taking === undefined) {
+        break;
+      }
+      if (taking.turnId === request.turnId) {
+        // oxlint-disable-next-line no-await-in-loop -- answered as that one
+        return await taking.end;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- until the one taken here settled
+      if (!(await this.#settlesSoon(taking.turnId))) {
         throw agentErrors.create("agent.busy");
       }
-      return await taking.end;
-    }
-    const now = this.#turn;
-    if (now !== undefined && now.turnId !== request.turnId) {
-      throw agentErrors.create("agent.busy");
-    }
-    // One stopped as a restart set it up again (`setUpStored`) stays
-    // stopped: taken only to end and settle.
-    if (now?.phase !== "stopping") {
-      this.#move(request.turnId, "claimed");
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await taking.end;
+      } catch {
+        // Its caller hears how it failed; this turn is taken all the same.
+      }
     }
     const end = (async () => {
       try {
         return await this.#take(request, taken);
+      } catch (error) {
+        // However it broke off: a question queued meanwhile is asked on
+        // its own, and the sync settles it once its runs end.
+        try {
+          await this.#close(request.turnId);
+        } catch {
+          // pi closed: its record is read again as it opens.
+        }
+        throw error;
       } finally {
         this.#taking = undefined;
-        // However it ended: a question queued meanwhile is asked on its own.
-        this.#shut(request.turnId);
-        // A turn whose run failed after its question is settled as its runs
-        // end, by the sync this asks for.
         this.#syncSoon();
       }
     })();
@@ -2088,90 +2184,77 @@ export class ChatHarness {
   }
 
   /**
-   * A turn `turnId` stopped before the model said anything (`newest`, the
-   * chat's newest entry, is no answer) ends in the chat as cancelled all
-   * the same: pi keeps no response of it, so the object writes its end
-   * (`stoppedKind`), once however often it is asked.
+   * Whether turn `turnId`, as stored, takes no more and nothing of it runs
+   * (closed or stopping, pi idle): it settles next, and a turn after it
+   * waits for that rather than be refused.
    */
-  async #keepStop(
-    turnId: string,
-    newest: EntryRecord | undefined
-  ): Promise<void> {
-    if (newest?.kind === "pi.assistant") {
-      return;
-    }
-    const written = await this.#conversation.submit(
-      {
-        type: "write",
-        requestId: `stopped:${turnId}`,
-        entry: { kind: stoppedKind, data: { at: Date.now() } },
-      },
-      context
+  async #settlesSoon(turnId: string): Promise<boolean> {
+    const [turn, live] = await Promise.all([
+      this.#harness.snapshot(TurnDoc, context),
+      this.#harness.snapshot(LiveDoc, this.#conversation.id, context),
+    ]);
+    return (
+      turn !== undefined &&
+      requestOf(turn)?.turnId === turnId &&
+      (turn.phase === "closed" || turn.phase === "stopping") &&
+      live?.run === undefined
     );
-    await written.wait(context);
   }
 
   /**
-   * Takes `request`'s turn: its question once (a retry with the same turn
-   * finds it and only waits), then waits until its runs end (`#ended`),
-   * settles it (`#settle`), and keeps everything in the chat's transcript.
-   * `taken` is called once its question is in pi, kept.
+   * Takes `request`'s turn: claimed (`#claim`), its question in pi once
+   * (`#open`; a retry with the same turn finds it and only waits), then
+   * waits until its runs end (`#ended`), wraps it up (`#wrapUp`), closes it
+   * once nothing more joined it (`#close`), and ends it (`#finish`). `taken`
+   * is called once its question is in pi, kept. A turn some other step
+   * settled first answers with its end as stored (`#step`).
    */
   async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
-    const submission = await this.#question(request);
-    taken?.();
-    // After the submit: a stop that came before it stopped the turn at
-    // once (`#stopTurn`), and one that comes after it stops the run
-    // itself. A stopped turn takes no question queued into it: one sent
-    // meanwhile is asked on its own.
-    if (this.#turn?.phase === "stopping") {
-      await this.#conversation.abort(context);
+    const { turnId } = request;
+    const claimed = await this.#claim(request);
+    if ("ended" in claimed) {
+      return claimed.ended;
+    }
+    let submission: Submission | undefined;
+    if (claimed.took.phase === "claimed") {
+      const opened = await this.#open(request, claimed.took.continued);
+      if ("ended" in opened) {
+        return opened.ended;
+      }
+      submission = opened.took;
     } else {
-      // Its question is in pi: one sent meanwhile is queued into it
-      // (`queueQuestion`).
-      this.#move(request.turnId, "open");
+      submission = await this.#inputOf(turnId);
     }
-    let { settled, newest } = await this.#ended(request.turnId, submission);
-    const checks: TurnChecks = { round: 1 };
-    for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- once more only after a queued question
-      const wrapped = await this.#wrapUp(
-        request,
-        submission,
-        { settled, newest },
-        checks
-      );
-      // A question queued as the turn wrapped up (its checks, its words)
-      // started a run of its own in it, still going or already ended, or a
-      // stop ended it: the turn waits for that too, ends as its last input
-      // did, and checks what it wrote then.
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      ({ settled, newest } = await this.#ended(request.turnId, submission));
-      // Then it takes no more, decided with nothing awaited between, so
-      // none slips in after.
-      if (!this.#busy() && settled.id === wrapped.settled.id) {
-        break;
+    taken?.();
+    if (submission !== undefined) {
+      let { settled, newest } = await this.#ended(turnId, submission);
+      const checks: TurnChecks = { round: 1 };
+      for (;;) {
+        // oxlint-disable-next-line no-await-in-loop -- once more only after a queued question
+        const wrapped = await this.#wrapUp(
+          request,
+          submission,
+          { settled, newest },
+          checks
+        );
+        // A question queued as the turn wrapped up (its checks, its words)
+        // started a run of its own in it, still going or already ended, or a
+        // stop ended it: the turn waits for that too, ends as its last input
+        // did, and checks what it wrote then.
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        ({ settled, newest } = await this.#ended(turnId, submission));
+        // Then it takes no more, in a commit that finds nothing of it
+        // queued, so none slips in after.
+        if (
+          settled.id === wrapped.settled.id &&
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          (await this.#close(turnId))
+        ) {
+          break;
+        }
       }
     }
-    this.#shut(request.turnId);
-    const end = await this.#endOf(settled);
-    if (end.stopped === "history_revoked") {
-      try {
-        await this.#withholdNow(this.#withheldSeen);
-      } catch (error) {
-        // The turn settles all the same: the guard holds every request
-        // meanwhile, and the next turn withholds again (`#submit`).
-        log.warn("chat.withhold_failed", {
-          chatSession: this.#name,
-          turnId: request.turnId,
-          ...errorFields(error),
-        });
-      }
-    }
-    const done = await this.#settle(
-      request.turnId,
-      askedNothing(settled) ? undefined : end
-    );
+    const { end, done } = await this.#finish(turnId, true);
     // Everything shown, and told it ended, before the turn returns. Its
     // answer stands should that fail: the alarm the failed sync arms makes
     // it good.
@@ -2200,7 +2283,9 @@ export class ChatHarness {
    * at most `maxTurnChecks` times in all (`checks`, kept across a question
    * queued into it): the third that fails ends the turn, its problems left
    * in the chat as they are. A stopped or failed run ends it, as it ends
-   * the turn. Then its words, should it have shown only its thinking.
+   * the turn. Then its words, should it have shown only its thinking. Each
+   * goes into the turn only while it is open (`#submitInto`): nothing more
+   * is asked of a turn stopped meanwhile.
    */
   async #wrapUp(
     request: TurnRequest,
@@ -2211,7 +2296,7 @@ export class ChatHarness {
     let { settled, newest } = ended;
     for (; checks.round <= maxTurnChecks; checks.round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one round after another
-      const answered = await this.#endOf(settled);
+      const answered = await this.#endOf(settled, null);
       const check =
         answered.outcome === "answered"
           ? // oxlint-disable-next-line no-await-in-loop -- see above
@@ -2227,104 +2312,342 @@ export class ChatHarness {
       }
       checks.checked = check.drafts;
       // oxlint-disable-next-line no-await-in-loop -- see above
-      await this.#conversation.submit(
-        {
-          type: "input",
-          content: check.notice,
-          // Once a round, however often the turn is asked.
-          requestId: `${noticeRequestPrefix(request.turnId)}check:${checks.round}`,
-          whenBusy: "steer",
-          entry: { kind: noticeKind },
-        },
-        context
-      );
+      const told = await this.#submitInto(request.turnId, {
+        type: "input",
+        content: check.notice,
+        // Once a round, however often the turn is asked.
+        requestId: `${noticeRequestPrefix(request.turnId)}check:${checks.round}`,
+        whenBusy: "steer",
+        entry: { kind: noticeKind },
+      });
+      if (!told) {
+        return newest === undefined ? { settled } : { settled, newest };
+      }
       // oxlint-disable-next-line no-await-in-loop -- see above
       ({ settled, newest } = await this.#ended(request.turnId, submission));
     }
-    if (await this.#wantsWords(newest)) {
+    if (
+      (await this.#wantsWords(newest)) &&
       // Once a turn, by its request ID, however often it is asked.
-      await this.#conversation.submit(
-        {
-          type: "input",
-          content: wordsPlease,
-          requestId: `${noticeRequestPrefix(request.turnId)}words`,
-          whenBusy: "steer",
-          entry: { kind: noticeKind },
-        },
-        context
-      );
+      (await this.#submitInto(request.turnId, {
+        type: "input",
+        content: wordsPlease,
+        requestId: `${noticeRequestPrefix(request.turnId)}words`,
+        whenBusy: "steer",
+        entry: { kind: noticeKind },
+      }))
+    ) {
       ({ settled, newest } = await this.#ended(request.turnId, submission));
     }
     return newest === undefined ? { settled } : { settled, newest };
   }
 
   /**
-   * Turn `request`'s question in pi: submitted once (`#submit`), and found
-   * by the turn's ID when it is asked again. A turn refused before its
-   * question is settled with no end: nothing ran.
+   * Claims `request`'s turn, in one commit on the chat's record: a fresh
+   * record, unless that record holds the turn already (a retry, or one a
+   * restart left): then it is taken as it stands, or, settled once pi had
+   * its question, answered with its end as stored. Refused (`agent.busy`)
+   * while pi runs, and while another is unsettled; but one that takes no
+   * more and runs nothing, which nothing here takes (a restart left it), is
+   * ended first (`#finish`), and this one claimed after it. A continue only
+   * of a turn cut off (`cutOffIn`), checked in the same commit.
    */
-  async #question(request: TurnRequest): Promise<Submission> {
-    const placed = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, request.turnId),
-      context
-    );
-    try {
-      const submission =
-        placed === undefined
-          ? await this.#submit(request)
-          : await this.#harness.submission(placed.id, context);
-      if (submission === undefined) {
-        throw new Error(`Turn ${request.turnId} has no submission`);
+  async #claim(
+    request: TurnRequest
+  ): Promise<
+    { took: { phase: TurnPhase; continued?: TurnRecord } } | { ended: TurnEnd }
+  > {
+    const { turnId } = request;
+    const continues = request.continues !== undefined;
+    // Where a continue's own entries begin: after the chat's newest now.
+    const newest = continues ? await this.#newest() : undefined;
+    const last = continues ? await this.#lastTurnInput() : undefined;
+    const kept: TurnRequest = continues
+      ? { ...request, continues: { ...request.continues, after: newest?.id } }
+      : request;
+    for (let ended = false; ; ended = true) {
+      // oxlint-disable-next-line no-await-in-loop -- once more, after the one before ended
+      const claimed = await this.#commitTurn(
+        async (
+          tx,
+          turn
+        ): Promise<
+          | { took: { phase: TurnPhase; continued?: TurnRecord } }
+          | { settled: true }
+          | { another: string }
+        > => {
+          const holds = requestOf(turn)?.turnId;
+          if (holds === turnId && turn.phase !== "ended") {
+            return { took: { phase: turn.phase } };
+          }
+          if (
+            holds === turnId &&
+            (await tx.submissionByRequest(this.#conversation.id, turnId)) !==
+              undefined
+          ) {
+            return { settled: true };
+          }
+          if (holds !== undefined && turn.phase !== "ended") {
+            return { another: holds };
+          }
+          const live = await tx.doc(LiveDoc, this.#conversation.id);
+          if (live.run !== undefined) {
+            throw agentErrors.create("agent.busy");
+          }
+          // A continue only of a turn cut off; one a restart cut off before
+          // its question reached pi holds the record already.
+          if (continues && holds !== turnId && !cutOffIn(turn, live, last)) {
+            throw agentErrors.create("agent.nothing_to_continue");
+          }
+          // The record of the turn a continue picks up, as it was before
+          // the continue took its place.
+          const continued =
+            continues && holds !== turnId ? { ...turn } : undefined;
+          Object.assign(turn, {
+            request: JSON.stringify(kept),
+            phase: "claimed",
+            stop: null,
+            queueEnded: false,
+            queued: [],
+            answerId: null,
+            captureOwed: false,
+            startedAt: Date.now(),
+            waitedMs: 0,
+          } satisfies TurnRecord);
+          return {
+            took: {
+              phase: "claimed",
+              ...(continued === undefined ? {} : { continued }),
+            },
+          };
+        }
+      );
+      if ("settled" in claimed) {
+        // oxlint-disable-next-line no-await-in-loop -- it returns
+        return { ended: await this.#storedEnd(turnId) };
       }
-      return submission;
-    } catch (error) {
-      await this.#settle(request.turnId);
-      throw error;
+      if (!("another" in claimed)) {
+        return claimed;
+      }
+      if (
+        ended ||
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        !(await this.#settlesSoon(claimed.another))
+      ) {
+        throw agentErrors.create("agent.busy");
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await this.#finish(claimed.another, false);
     }
   }
 
   /**
-   * Settles turn `turnId`'s record, once: ended, with `end` (none for a
-   * turn that never submitted its question), its request kept without
-   * what it read, and its capture owed (`CaptureDoc`) for a turn that
-   * settled with an outcome its guard didn't stop. Settled by the sync as
-   * one nothing waits on (`unwaited`) only while no `run` takes it. The
-   * chat then takes its next turn; the sync this asks for keeps its end
-   * and delivers the capture. A turn that ran and settled here
-   * with its end is recorded (`#record`): at once when nothing waits on it,
-   * else by its `run` once it returns, with what that needs. A write its
-   * code held that still waits as it ended, whatever ended it, is declined
-   * with its holder then (`#decline`); one decided there already is heard
-   * (`#react`). The one way every turn settles, whoever settles it: only
-   * once a stop's end of its queue ended (`#endQueue`), and with its
-   * person's stop kept (`#keepStop`) when they stopped it (`#turn`).
+   * Opens turn `request`, claimed: set up (`#prepared`), then its question,
+   * or its continue, admitted in the same commit that finds it still
+   * claimed (`#step`), so a stop that came first is never passed. Stopped
+   * meanwhile, its question is kept as an entry only, shown as asked and
+   * never asked (a continue, nothing). Its submission, if one is in pi. A
+   * turn that can't be set up or opened settles with no end, and its error
+   * goes on; a continue that never reached pi gives the turn it continues
+   * its record back (`continued`), so the chat is as cut off as it was.
+   */
+  async #open(
+    request: TurnRequest,
+    continued: TurnRecord | undefined
+  ): Promise<{ took: Submission | undefined } | { ended: TurnEnd }> {
+    const { turnId } = request;
+    let stepped: { took: SubmissionId | null } | { ended: TurnEnd };
+    try {
+      const draft = await this.#prepared(request);
+      stepped = await this.#step(turnId, async (tx, turn) => {
+        if (turn.phase === "claimed") {
+          const id = await this.#conversation.admit(tx, draft);
+          turn.phase = "open";
+          return id;
+        }
+        if (turn.phase !== "stopping" || draft.type !== "input") {
+          return null;
+        }
+        return await this.#conversation.admit(tx, {
+          type: "write",
+          requestId: turnId,
+          entry: {
+            kind: draft.entry?.kind ?? questionKind,
+            ...(draft.entry?.data === undefined
+              ? {}
+              : { data: draft.entry.data }),
+            model: [
+              { role: "user", content: draft.content, timestamp: Date.now() },
+            ],
+          },
+        });
+      });
+    } catch (error) {
+      await this.#unopened(turnId, continued);
+      throw error instanceof ConversationBusy
+        ? agentErrors.create("agent.busy")
+        : error;
+    }
+    if ("ended" in stepped) {
+      return stepped;
+    }
+    return {
+      took:
+        stepped.took === null
+          ? undefined
+          : await this.#harness.submission(stepped.took, context),
+    };
+  }
+
+  /**
+   * Turn `turnId`, claimed, never opened: a continue's (`continued`) gives
+   * the turn it continues its record back; any other takes no more and
+   * ends (`#finish`), with no end, as nothing of it ran.
+   */
+  async #unopened(
+    turnId: string,
+    continued: TurnRecord | undefined
+  ): Promise<void> {
+    if (continued !== undefined) {
+      await this.#step(turnId, (_tx, turn) => {
+        if (turn.phase === "claimed") {
+          Object.assign(turn, continued);
+        }
+      });
+      return;
+    }
+    await this.#close(turnId);
+    await this.#finish(turnId, false);
+  }
+
+  /** The submission of turn `turnId`'s question, or its continue, as pi keeps it. */
+  async #inputOf(turnId: string): Promise<Submission | undefined> {
+    const placed = await this.#conversation.commit(
+      async (tx) => await tx.submissionByRequest(this.#conversation.id, turnId),
+      context
+    );
+    return placed === undefined
+      ? undefined
+      : await this.#harness.submission(placed.id, context);
+  }
+
+  /**
+   * Turn `turnId` takes no more questions, in one commit that finds none
+   * queued into it still waiting in pi, or running: whether it takes no
+   * more now (it was stopped or settled already, too). False while one
+   * still waits: the turn waits for it first (`#ended`).
+   */
+  async #close(turnId: string): Promise<boolean> {
+    const stepped = await this.#step(turnId, async (tx, turn) => {
+      if (turn.phase !== "open" && turn.phase !== "claimed") {
+        return true;
+      }
+      for (const id of turn.queued) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, in the commit
+        const queued = await tx.submissionByRequest(
+          this.#conversation.id,
+          queuedRequestOf(turnId, id)
+        );
+        if (queued?.status === "queued" || queued?.status === "placed") {
+          return false;
+        }
+      }
+      turn.phase = "closed";
+      return true;
+    });
+    return "ended" in stepped || stepped.took;
+  }
+
+  /**
+   * Ends turn `turnId`, which takes no more: a stop's end of its queue
+   * first (`#endQueue`), then it settles (`#settle`), again should a stop
+   * have come between. Its end, as stored, and what its record holds when
+   * this settled it with one for a `run` that waits on it (`waited`). Each
+   * step repeats as often as it is asked, after a restart too.
+   */
+  async #finish(
+    turnId: string,
+    waited: boolean
+  ): Promise<{ end: TurnEnd; done?: SettledTurn }> {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- again only after a stop came between
+      await this.#endQueue(turnId);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      const settled = await this.#settle(turnId, waited);
+      if (settled !== "again") {
+        return settled;
+      }
+    }
+  }
+
+  /**
+   * Settles turn `turnId`, once, in one commit that finds it closed, or
+   * stopped with its queue ended (`#step`; `again` for one stopped since):
+   * its end read from pi as stored (`#storedEnd`), its request kept without
+   * what it read, its capture owed (`CaptureDoc`) for a turn that ran with
+   * an outcome its guard didn't stop, and the words kept of what was
+   * queued into it let go (`QueuedDoc`). First, what its stop dropped
+   * goes back to whoever sent it (`ChatHost.dropped`, `#droppedOf`). In
+   * the same commit, its person's stop is kept for a turn that ran and
+   * ended with no answer (`stoppedKind`), once by its request ID. A write
+   * its code held that still waits as it ended, whatever ended it, is
+   * declined with its holder then (`#decline`); one decided there already
+   * is heard (`#react`). A turn that ran and settled here with its end is
+   * recorded (`#record`): at once when nothing waits on it, else by its
+   * `run` once it returns (`done`). The chat then takes its next turn.
    */
   async #settle(
     turnId: string,
-    end?: TurnEnd,
-    unwaited = false
-  ): Promise<SettledTurn | undefined> {
-    if (!(await this.#settling(turnId, end !== undefined, unwaited))) {
-      return undefined;
+    waited: boolean
+  ): Promise<{ end: TurnEnd; done?: SettledTurn } | "again"> {
+    const last = await this.#lastInputOf(turnId);
+    const input = last === undefined ? undefined : await last.wait(context);
+    const end = await this.#storedEnd(turnId, input);
+    // A turn that asked the model nothing keeps no record and owes nothing.
+    const ran = input !== undefined && !askedNothing(input);
+    if (end.stopped === "history_revoked") {
+      try {
+        await this.#withholdNow(this.#withheldSeen);
+      } catch (error) {
+        // The turn settles all the same: the guard holds every request
+        // meanwhile, and the next turn withholds again (`#prepared`).
+        log.warn("chat.withhold_failed", {
+          chatSession: this.#name,
+          turnId,
+          ...errorFields(error),
+        });
+      }
+    }
+    const dropped = await this.#droppedOf(turnId);
+    if (dropped.length > 0) {
+      this.#host.dropped(dropped);
     }
     // Before the commit, while every entry is the turn's: what its facts
     // read up to, later, in the background (`#record`).
-    const newest = end === undefined ? undefined : await this.#newest();
+    const newest = ran ? await this.#newest() : undefined;
     const upTo = newest?.id;
-    const settled = await this.#conversation.commit(async (tx) => {
-      const turn = await tx.doc(TurnDoc);
-      const settling = requestOf(turn);
+    const stepped = await this.#step(turnId, async (tx, turn) => {
+      const request = requestOf(turn);
       if (
-        turn.ended ||
-        settling?.turnId !== turnId ||
-        (unwaited && this.#taking?.turnId === turnId)
+        request === undefined ||
+        (turn.phase === "stopping" && !turn.queueEnded)
       ) {
-        return null;
+        return "again" as const;
       }
-      turn.ended = true;
-      turn.request = JSON.stringify({ ...settling, context: { skills: [] } });
-      if (end !== undefined && end.stopped === undefined) {
+      if (
+        turn.stop === "cancelled" &&
+        input !== undefined &&
+        !(await this.#answeredLast(tx))
+      ) {
+        await this.#conversation.admit(tx, {
+          type: "write",
+          requestId: `stopped:${turnId}`,
+          entry: { kind: stoppedKind, data: { at: Date.now() } },
+        });
+      }
+      turn.phase = "ended";
+      turn.request = JSON.stringify({ ...request, context: { skills: [] } });
+      if (ran && end.stopped === undefined) {
         const owed: TurnCapture = {
           outcome: end.outcome,
           answerId: turn.answerId,
@@ -2332,13 +2655,18 @@ export class ChatHarness {
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
       }
-      return { request: settling, waitedMs: turn.waitedMs };
-    }, context);
-    const request = settled?.request ?? null;
-    // A `run` frees its claim however its record stood; the sync only the
-    // turn it settled.
-    if (this.#turn?.turnId === turnId && (request !== null || !unwaited)) {
-      this.#move(turnId, "settled");
+      for (const id of turn.queued) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, in the commit
+        await tx.retireDoc(QueuedDoc, id);
+      }
+      turn.queued = [];
+      return { request, waitedMs: turn.waitedMs };
+    });
+    if ("ended" in stepped) {
+      return { end: stepped.ended };
+    }
+    if (stepped.took === "again") {
+      return "again";
     }
     this.#syncSoon();
     // Its turn over, however it ended, nothing waits on a write it held:
@@ -2347,56 +2675,131 @@ export class ChatHarness {
     // waits, refused by the one check (`heldChecked`), which declines it
     // again.
     const held = this.#write.get();
-    if (request !== null && held?.turnId === turnId) {
+    if (held?.turnId === turnId) {
       try {
         await this.#decline(held);
       } catch {
         // Logged as it failed (`#declined`).
       }
     }
-    if (request === null || end === undefined) {
-      return undefined;
+    if (!ran) {
+      return { end };
     }
     const done = {
-      request,
+      request: stepped.took.request,
       end,
       upTo,
       pace: this.#paceOf(turnId),
-      waitedMs: settled?.waitedMs ?? 0,
+      waitedMs: stepped.took.waitedMs,
     };
-    // Nothing waits on a turn the sync settles: done now.
-    if (unwaited) {
+    // Nothing waits on a turn settled so: done now.
+    if (!waited) {
       this.#record(done);
-      return undefined;
+      return { end };
     }
-    return done;
+    return { end, done };
   }
 
   /**
-   * Whether turn `turnId` settles now (`#settle`), once a stop's end of
-   * its queue ended: not by the sync (`unwaited`) while a `run` takes it.
-   * Its person's stop kept first, should they have stopped it, for a turn
-   * that ran (`ran`).
+   * Whether the chat's newest entry in `tx`, past where a stop dropped
+   * questions (`droppedKind`), is a response: a stopped turn that has one
+   * keeps no stop of its own.
    */
-  async #settling(
+  async #answeredLast(tx: Tx): Promise<boolean> {
+    const page = await tx.scanEntries(
+      { conversationId: this.#conversation.id, order: "descending" },
+      3
+    );
+    return (
+      page.items.find(({ kind }) => kind !== droppedKind)?.kind ===
+      "pi.assistant"
+    );
+  }
+
+  /**
+   * One step of turn `turnId`, decided in one commit on its stored record
+   * (`TurnDoc`), the one authority on where it stands: `change` reads its
+   * phase and changes it or not, with what pi admits for it in the same
+   * commit (`Conversation.admit`). A step that finds the turn settled (its
+   * record ended, or another's since) changes nothing, and answers with
+   * the turn's end as stored (`#storedEnd`): the one way a step that lost
+   * to another, whoever's, comes out.
+   */
+  async #step<T>(
     turnId: string,
-    ran: boolean,
-    unwaited: boolean
-  ): Promise<boolean> {
-    await this.#queueEnded();
-    if (unwaited && this.#taking?.turnId === turnId) {
-      return false;
-    }
-    const now = this.#turn;
+    change: (tx: Tx, turn: TurnRecord) => Promise<T> | T
+  ): Promise<{ took: T } | { ended: TurnEnd }> {
+    const stepped = await this.#commitTurn(async (tx, turn) =>
+      requestOf(turn)?.turnId === turnId && turn.phase !== "ended"
+        ? { took: await change(tx, turn) }
+        : undefined
+    );
+    return stepped ?? { ended: await this.#storedEnd(turnId) };
+  }
+
+  /**
+   * A commit of the chat's turn record, given to `change`: where the turn
+   * stands once it returns is kept in memory (`#turn`), the one place that
+   * is written, and those that wait on it to move are woken
+   * (`#turnChanged`).
+   */
+  async #commitTurn<T>(
+    change: (tx: Tx, turn: TurnRecord) => Promise<T> | T
+  ): Promise<T> {
+    const { value, now } = await this.#conversation.commit(async (tx) => {
+      const turn = await tx.doc(TurnDoc);
+      const changed = await change(tx, turn);
+      const turnId = requestOf(turn)?.turnId;
+      const { phase, stop } = turn;
+      return {
+        value: changed,
+        now:
+          turnId === undefined || phase === "ended"
+            ? undefined
+            : { turnId, phase, stop },
+      };
+    }, context);
+    const was = this.#turn;
+    this.#turn = now;
     if (
-      ran &&
-      now?.turnId === turnId &&
-      now.phase === "stopping" &&
-      now.reason === "cancelled"
+      was?.turnId !== now?.turnId ||
+      was?.phase !== now?.phase ||
+      was?.stop !== now?.stop
     ) {
-      await this.#keepStop(turnId, await this.#newest());
+      this.#turnChanged.resolve(null);
+      this.#turnChanged = Promise.withResolvers<null>();
     }
-    return true;
+    return value;
+  }
+
+  /**
+   * How turn `turnId` ended, as stored: as pi settled its last input
+   * (`input`, read when not given; `#endOf`), and why it stopped, while its
+   * record still says so. One that never reached pi failed, or was
+   * cancelled by its person.
+   */
+  async #storedEnd(
+    turnId: string,
+    input?: SettledSubmissionRecord
+  ): Promise<TurnEnd> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const stop =
+      turn !== undefined && requestOf(turn)?.turnId === turnId
+        ? turn.stop
+        : null;
+    const last =
+      input === undefined ? await this.#lastInputOf(turnId) : undefined;
+    const settled = input ?? (await last?.wait(context));
+    if (settled !== undefined) {
+      return await this.#endOf(settled, stop);
+    }
+    if (stop !== null && stop !== "cancelled") {
+      return { outcome: "failed", answer: "", stopped: stop };
+    }
+    return {
+      outcome: stop === "cancelled" ? "cancelled" : "failed",
+      answer: "",
+    };
   }
 
   /**
@@ -2462,7 +2865,11 @@ export class ChatHarness {
       async (tx) => await tx.submissionByRequest(this.#conversation.id, turnId),
       context
     );
-    const question = placed?.type === "input" ? placed.entry : continues?.after;
+    // A question stopped before it was asked is kept as a write (`#open`).
+    const question =
+      placed === undefined || placed.type === "continue"
+        ? continues?.after
+        : placed.entry;
     if (question === undefined) {
       return undefined;
     }
@@ -2535,18 +2942,17 @@ export class ChatHarness {
   ): Promise<{ settled: SettledSubmissionRecord; newest?: EntryRecord }> {
     await asked.wait(context);
     await this.#conversation.waitForIdle(context);
-    // And until the questions queued into it are in pi (`#joining`), and
-    // placed (`#placeHeld`); and until a stop that ended it has ended its
-    // queue (`#endQueue`), what it dropped in the transcript.
+    // And until what pi holds queued for it is placed (`#place`), or, the
+    // turn stopped, handed back (`#endQueue`).
     while (this.#busy()) {
-      // oxlint-disable-next-line no-await-in-loop -- until pi is idle
-      await Promise.allSettled(this.#joining);
-      // oxlint-disable-next-line no-await-in-loop -- until pi is idle
-      await this.#placeHeld(turnId);
-      // oxlint-disable-next-line no-await-in-loop -- until pi is idle
-      await this.#conversation.waitForIdle(context);
+      if (!this.#running) {
+        // oxlint-disable-next-line no-await-in-loop -- until pi is idle
+        await this.#place(turnId);
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await this.#endQueue(turnId);
+      }
       // oxlint-disable-next-line no-await-in-loop -- see above
-      await this.#queueEnded();
+      await this.#conversation.waitForIdle(context);
     }
     const last = await this.#lastInputOf(turnId);
     const settled = await (last ?? asked).wait(context);
@@ -2616,7 +3022,8 @@ export class ChatHarness {
       );
       last = page.items.find(
         (record) =>
-          (record.type === "continue" && record.requestId === turnId) ||
+          // Its question kept, never asked, as a stop came first (`#open`).
+          (record.type !== "input" && record.requestId === turnId) ||
           (record.type === "input" &&
             (record.requestId === turnId ||
               record.requestId?.startsWith(noticeRequestPrefix(turnId)) ===
@@ -2632,86 +3039,16 @@ export class ChatHarness {
   }
 
   /**
-   * Submits `request`'s question, refused while pi runs: the turn kept
-   * (`TurnDoc`), its guard asked once, then its model admitted and the
-   * brain recalled at once, as neither reads the other: the recall is most
-   * of what the first request waits for, and it waits no longer for the
-   * admission. The Workspace admitted the same model by the same rules
-   * just before (workspace.ts `#turn`). A context that must withhold more
-   * does so first (`withhold`), before the recall reads it.
+   * Sets turn `request` up, claimed (`#claim`), for its question, or its
+   * continue, to go into pi (`#open`): its guard asked once, then its model
+   * admitted and the brain recalled at once, as neither reads the other:
+   * the recall is most of what the first request waits for, and it waits
+   * no longer for the admission. The Workspace admitted the same model by
+   * the same rules just before (workspace.ts `#turn`). A context that must
+   * withhold more does so first (`withhold`), before the recall reads it.
+   * What goes into pi, refused while pi runs.
    */
-  async #submit(request: TurnRequest): Promise<Submission> {
-    if (this.#running) {
-      throw agentErrors.create("agent.busy");
-    }
-    const continues = request.continues !== undefined;
-    // Where a continue's own entries begin: after the chat's newest now.
-    const newest = continues ? await this.#newest() : undefined;
-    const last = continues ? await this.#lastTurnInput() : undefined;
-    const kept: TurnRequest = continues
-      ? { ...request, continues: { ...request.continues, after: newest?.id } }
-      : request;
-    // The record of the turn a continue picks up, as it was before the
-    // continue took its place.
-    let continued: TurnRecord | undefined;
-    await this.#conversation.commit(async (tx) => {
-      // The turn's record, before anything else of it: a fresh one.
-      const turn = await tx.doc(TurnDoc);
-      // A continue only of a turn cut off, checked in the commit that
-      // claims the turn after it; one a restart cut off before its submit
-      // holds the record already, claimed as that check allowed.
-      if (
-        continues &&
-        requestOf(turn)?.turnId !== request.turnId &&
-        !cutOffIn(
-          turn,
-          await tx.doc(StoppedDoc),
-          await tx.doc(LiveDoc, this.#conversation.id),
-          last
-        )
-      ) {
-        throw agentErrors.create("agent.nothing_to_continue");
-      }
-      if (continues && requestOf(turn)?.turnId !== request.turnId) {
-        continued = { ...turn };
-      }
-      turn.request = JSON.stringify(kept);
-      turn.ended = false;
-      turn.answerId = null;
-      turn.captureOwed = false;
-      turn.startedAt = Date.now();
-      turn.waitedMs = 0;
-    }, context);
-    try {
-      return await this.#setUpAndSubmit(request);
-    } catch (error) {
-      // A continue that never reached pi leaves the chat as cut off as it
-      // was: the turn it continues has its record back, for the next.
-      if (continued !== undefined) {
-        await this.#restore(request.turnId, continued);
-      }
-      throw error;
-    }
-  }
-
-  /**
-   * Gives the turn its record was `record` back in place of turn `turnId`,
-   * claimed but never in pi (`#submit`): unless another took it since.
-   */
-  async #restore(turnId: string, record: TurnRecord): Promise<void> {
-    await this.#conversation.commit(async (tx) => {
-      const turn = await tx.doc(TurnDoc);
-      if (requestOf(turn)?.turnId === turnId) {
-        Object.assign(turn, record);
-      }
-    }, context);
-  }
-
-  /**
-   * Sets turn `request` up, its record claimed (`#submit`), and submits
-   * its question, or its continue, to pi.
-   */
-  async #setUpAndSubmit(request: TurnRequest): Promise<Submission> {
+  async #prepared(request: TurnRequest): Promise<SubmissionDraft> {
     const continues = request.continues !== undefined;
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
@@ -2724,8 +3061,8 @@ export class ChatHarness {
     const { messages } = await this.#conversation.context(context);
     const settingUp = this.#setUp(request, turn, messages);
     this.#answering = lastWordsOf(messages);
-    // At least once: should the object reset before the submit below, the
-    // turn asked again sets up and recalls again, a second recall run
+    // At least once: should the object reset before its question is in pi,
+    // the turn asked again sets up and recalls again, a second recall run
     // audited as the first was. Who reads the answer decides what it may
     // hand over (turn-recall.ts). A refusal of the setup's is said first.
     // A continue asks nothing new: its question's recall is in the context.
@@ -2733,25 +3070,15 @@ export class ChatHarness {
       settingUp,
       continues ? undefined : this.#recall(turn, request, messages),
     ]);
-    try {
-      // A continue is pi's own: a run on the context as it is, answering
-      // the tool results or the question the cut-off turn left.
-      return await this.#conversation.submit(
-        continues
-          ? { type: "continue", requestId: request.turnId }
-          : {
-              ...questionInput(request.question, recall),
-              requestId: request.turnId,
-              whenBusy: "reject",
-            },
-        context
-      );
-    } catch (error) {
-      if (error instanceof ConversationBusy) {
-        throw agentErrors.create("agent.busy");
-      }
-      throw error;
-    }
+    // A continue is pi's own: a run on the context as it is, answering
+    // the tool results or the question the cut-off turn left.
+    return continues
+      ? { type: "continue", requestId: request.turnId }
+      : {
+          ...questionInput(request.question, recall),
+          requestId: request.turnId,
+          whenBusy: "reject",
+        };
   }
 
   /**
@@ -2906,15 +3233,18 @@ export class ChatHarness {
     id: string,
     runOpen: boolean
   ): Promise<"parked" | "running" | "ended"> {
-    // pi's record first: what this object holds is read after, with no
-    // await between it and the answer, so a stop meanwhile is seen.
+    // pi's record of the task first, then the turn's as stored, then the
+    // write, with no await between it and the answer: a stop stored by
+    // then is seen.
     const task = await this.#waitTask();
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
     const held = this.#write.get();
-    const turn = this.#turn;
     const live =
-      turn !== undefined &&
-      turn.phase !== "stopping" &&
-      (held === undefined || held.turnId === turn.turnId);
+      turnId !== undefined &&
+      turn?.phase !== "ended" &&
+      turn?.phase !== "stopping" &&
+      (held === undefined || held.turnId === turnId);
     if (!live || (held !== undefined && held.id !== id)) {
       return "ended";
     }
@@ -2955,67 +3285,58 @@ export class ChatHarness {
   /**
    * Sets the turn a restart cut short up again, as its request was: its
    * request admitted again first, so nothing runs for a person who left.
-   * The object does this as it opens the Harness, before any call reaches
-   * it, and resumes after, so it only admits and aborts here: a turn
+   * The object does this as it opens the Harness (`start`), before any call
+   * reaches it, and resumes after, so it only admits and stops here: a turn
    * whose context holds what the chat may no longer read, or one that
-   * can't be set up, is aborted, and ends with why (`#endOf`), then
-   * withholds what it must (`#take`), the guard holding every request
+   * can't be set up, is stopped, and ends with why (`#endOf`), then
+   * withholds what it must (`#settle`), the guard holding every request
    * meanwhile. A turn restarts cut off too often pi ends itself (`#endOf`).
    * With `lost`, the host gave the turn up while pi couldn't open, and its
    * Workspace showed it failed: it is stopped and settled here, so the
-   * next question is taken. A turn its person stopped (`StoppedDoc`) is
-   * stopped here, and set up no more. A run parked on its person's
-   * decision (held-steps.ts `heldWaits`) is set up as any under way, so
-   * the task it waits on goes on under the code installed now. First, a
-   * write whose note a restart kept the chat from clearing waits no more
-   * (`#heard`), before the run that read it goes on.
+   * next question is taken. A turn stopped before (its person's, or any)
+   * ends here, before pi resumes anything of it, and is set up no more.
+   * One with nothing of it going on takes no more, and the sync settles it.
+   * A run parked on its person's decision (held-steps.ts `heldWaits`) is
+   * set up as any under way, so the task it waits on goes on under the
+   * code installed now. First, a write whose note a restart kept the chat
+   * from clearing waits no more (`#heard`), before the run that read it
+   * goes on.
    */
   async setUpStored(lost = false): Promise<void> {
-    const turn = await this.#harness.snapshot(TurnDoc, context);
-    const request = turn === undefined ? undefined : requestOf(turn);
-    const stopped = await this.#holdStored(turn, request, lost);
-    await this.#heardBefore(turn);
-    if (turn?.ended !== false || request === undefined) {
+    const stored = await this.#harness.snapshot(TurnDoc, context);
+    const request = stored === undefined ? undefined : requestOf(stored);
+    // Where it stands, as a commit of it reads it (`#commitTurn`): before a
+    // write it waited on is heard, so its list shows it working, not idle.
+    const phase =
+      request === undefined || stored?.phase === "ended"
+        ? "ended"
+        : await this.#commitTurn((_tx, turn) =>
+            requestOf(turn)?.turnId === request.turnId ? turn.phase : "ended"
+          );
+    await this.#heardBefore(stored);
+    if (request === undefined || phase === "ended") {
       return;
     }
-    // The turn its record holds unsettled: the chat takes no other first.
-    if (this.#turn === undefined) {
-      this.#move(request.turnId, "closed");
-    }
+    const { turnId } = request;
     if (lost) {
       // Its run stopped, and what was queued into it handed back: nothing
       // of it waits in pi for a later turn to take.
-      await this.#stopTurn(request.turnId, "lost");
-      await this.#settle(request.turnId, {
-        outcome: "failed",
-        answer: "",
-        stopped: "lost",
-      });
+      await this.#stopTurn(turnId, "lost");
+      await this.#finish(turnId, false);
+      return;
+    }
+    if (phase === "stopping") {
+      await this.#finish(turnId, false);
       return;
     }
     // Set up while pi runs it, or holds questions queued into it that a
-    // restart kept from being placed (`#placeHeld`).
-    const goesOn = this.#running || this.#inbox.length > 0;
-    // Its person stopped it, and a restart came before the stop's end, or
-    // its settling: stopped again now, before pi resumes anything of it,
-    // nothing of it set up. What it dropped is handed back then, and it
-    // settles as a stop ends it, its stop kept (`#settle`): here while pi
-    // ran it or held its questions, else by the sync as its runs ended.
-    if (stopped?.turnId === request.turnId) {
-      await this.#stopTurn(request.turnId, "cancelled");
-      if (goesOn) {
-        await this.#settle(
-          request.turnId,
-          { outcome: "cancelled", answer: "" },
-          true
-        );
-      }
+    // restart kept from being placed (`#place`).
+    if (!this.#running && this.#inbox.length === 0) {
+      await this.#close(turnId);
+      this.#syncSoon();
       return;
     }
-    if (!goesOn) {
-      return;
-    }
-    this.#pace = paceOf(request.turnId, true);
+    this.#pace = paceOf(turnId, true);
     this.#runningSince = Date.now();
     try {
       const { withheld } = await this.#setUpGuard(request.scope);
@@ -3025,38 +3346,31 @@ export class ChatHarness {
       // Stopped as revoked: its end declines its write (`#settle`), and
       // withholds nothing for good until it is (`#withholdNow`).
       if (await this.#withholds(withheld)) {
-        await this.#stopTurn(request.turnId, "history_revoked");
+        await this.#stopTurn(turnId, "history_revoked");
       }
     } catch (error) {
-      await this.#stopTurn(request.turnId, stopOf(error));
+      await this.#stopTurn(turnId, stopOf(error));
     }
-  }
-
-  /**
-   * The turn a restart left unsettled (`turn`, its `request`) holds the
-   * chat from here if it goes on, neither given up (`lost`) nor stopped by
-   * its person: before a write it waited on is heard (`#heardBefore`), so
-   * its list shows it working, not idle first. Its person's stop, if any
-   * (`StoppedDoc`).
-   */
-  async #holdStored(
-    turn: TurnRecord | undefined,
-    request: TurnRequest | undefined,
-    lost: boolean
-  ): Promise<Readonly<{ turnId: string }> | undefined> {
-    if (request === undefined) {
-      return undefined;
-    }
-    const stopped = await this.#harness.snapshot(StoppedDoc, context);
-    if (!lost && turn?.ended === false && stopped?.turnId !== request.turnId) {
-      this.#move(request.turnId, "closed");
-    }
-    return stopped;
   }
 
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
     return this.#turn?.turnId;
+  }
+
+  /**
+   * Whether a new question is refused as busy, as stored: a turn is under
+   * way that still takes questions or runs. One that takes no more and runs
+   * nothing (`#settlesSoon`), as a restart leaves it, is not: the new
+   * question waits for it to settle, then is asked (`run`).
+   */
+  async busy(): Promise<boolean> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const request = turn === undefined ? undefined : requestOf(turn);
+    if (request === undefined || turn?.phase === "ended") {
+      return false;
+    }
+    return !(await this.#settlesSoon(request.turnId));
   }
 
   /**
@@ -3067,16 +3381,15 @@ export class ChatHarness {
    * decided, a continue reads the decision first.
    */
   async cutOff(): Promise<boolean> {
-    if (this.#turn !== undefined || this.#write.get() !== undefined) {
+    if (this.#write.get() !== undefined) {
       return false;
     }
-    const [turn, stopped, live, last] = await Promise.all([
+    const [turn, live, last] = await Promise.all([
       this.#harness.snapshot(TurnDoc, context),
-      this.#harness.snapshot(StoppedDoc, context),
       this.#harness.snapshot(LiveDoc, this.#conversation.id, context),
       this.#lastTurnInput(),
     ]);
-    return cutOffIn(turn, stopped, live, last);
+    return cutOffIn(turn, live, last);
   }
 
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
@@ -3090,19 +3403,9 @@ export class ChatHarness {
       : { turnId, input: last.id };
   }
 
-  /**
-   * Whether the turn under way has more to wait for before it settles: pi
-   * runs, a question queued into it is on its way to pi (`#joining`), pi
-   * holds one to place (`#placeHeld`), or a stop ends its queue
-   * (`#endQueue`).
-   */
+  /** Whether pi runs, or holds questions queued: the turn waits for both. */
   #busy(): boolean {
-    return (
-      this.#running ||
-      this.#joining.size > 0 ||
-      this.#inbox.length > 0 ||
-      (this.#turn?.phase === "stopping" && this.#turn.ending !== undefined)
-    );
+    return this.#running || this.#inbox.length > 0;
   }
 
   /**
@@ -3134,66 +3437,90 @@ export class ChatHarness {
    * the run's current step ends, and the run goes on to answer it; sent as
    * the run answers, it starts the turn's next run. In the order sent; the
    * turn's model and setup answer it, without a recall of its own (the
-   * agent searches the brain itself). Once, by its ID, however often it is
-   * sent. Waits while the turn is still on its way to pi. False when the
-   * turn takes no more (it ended, or settles now): its Workspace asks it
-   * as a turn of its own. Sent while a change its code held waits on its
-   * person (pending-write.ts), it is a follow-up instead (pi's `followUp`):
-   * pi keeps it queued until the run that waits has read how the person
-   * decided, the chat asking connect after it first, and answered that;
-   * then it starts the turn's next run, which answers it on its own, as
-   * Claude Code and Codex answer a message typed during an approval after
-   * the turn that asked.
+   * agent searches the brain itself). Admitted in one commit with its
+   * words (`QueuedDoc`), only while the turn is open (`#step`): once, by
+   * its ID, however often it is sent. Waits while the turn is still on its
+   * way to pi. False when the turn takes no more (it ended, stopped, or
+   * settles now): its Workspace asks it as a turn of its own. Sent while a
+   * change its code held waits on its person (pending-write.ts), it is a
+   * follow-up instead (pi's `followUp`): pi keeps it queued until the run
+   * that waits has read how the person decided, the chat asking connect
+   * after it first, and answered that; then it starts the turn's next
+   * run, which answers it on its own, as Claude Code and Codex answer a
+   * message typed during an approval after the turn that asked.
    */
   async queueQuestion(
     turnId: string,
     question: QueuedQuestion
   ): Promise<boolean> {
-    const requestId = `${queuedRequestPrefix(turnId)}${question.id}`;
-    // Sent again, as a call that broke on its way back is: taken once.
-    const known = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, requestId),
-      context
-    );
-    if (known !== undefined) {
-      return true;
-    }
-    const claimed = this.#turn;
-    if (claimed?.turnId === turnId && claimed.phase === "claimed") {
-      await claimed.opened.promise;
-    }
-    // Decided with nothing awaited between it and the submit below: a
-    // stop from here on finds it on its way (`#joining`), and drops it.
-    const now = this.#turn;
-    if (now?.turnId !== turnId || now.phase !== "open") {
-      return false;
-    }
+    const requestId = queuedRequestOf(turnId, question.id);
     const input = questionInput(question);
-    // While a change waits on its person, a follow-up: answered in a run
-    // of its own once the run that waits has answered how it ended. And
-    // while one sent so is still queued: a later question never passes it.
-    const whenBusy: "steer" | "followUp" =
-      this.#write.get() === undefined &&
-      !this.#inbox.some(({ followUp }) => followUp)
-        ? "steer"
-        : "followUp";
-    const queued = this.#conversation.submit(
-      {
-        ...input,
-        // Shown as a question like any other; its answer's capture owes
-        // the one before it (`#showNew`).
-        entry: { ...input.entry, data: { ...input.entry.data, queued: true } },
-        requestId,
-        whenBusy,
-        // Kept through Send now's stop, which then places it (`sendNow`);
-        // every other stop withdraws it (`#endQueue`).
-        onAbort: "keep",
-      },
-      context
-    );
-    this.#join(queued);
-    await queued;
+    for (;;) {
+      const taking = this.#taking;
+      // oxlint-disable-next-line no-await-in-loop -- again once the turn opened
+      const stepped = await this.#step(turnId, async (tx, turn) => {
+        // Sent again, as a call that broke on its way back is: taken once.
+        if (
+          (await tx.submissionByRequest(this.#conversation.id, requestId)) !==
+          undefined
+        ) {
+          return "queued";
+        }
+        if (turn.phase !== "open") {
+          return turn.phase === "claimed" ? "opening" : "refused";
+        }
+        // While a change waits on its person, a follow-up: answered in a
+        // run of its own once the run that waits has answered how it
+        // ended. And while one sent so is still queued: a later question
+        // never passes it.
+        const whenBusy: "steer" | "followUp" =
+          this.#write.get() === undefined &&
+          !this.#inbox.some(({ followUp }) => followUp)
+            ? "steer"
+            : "followUp";
+        await this.#conversation.admit(tx, {
+          ...input,
+          // Shown as a question like any other; its answer's capture owes
+          // the one before it (`#showNew`).
+          entry: {
+            ...input.entry,
+            data: { ...input.entry.data, queued: true },
+          },
+          requestId,
+          whenBusy,
+          // Kept through Send now's stop, which then places it (`sendNow`);
+          // a stop withdraws it (`#endQueue`).
+          onAbort: "keep",
+        });
+        await tx.doc(QueuedDoc, question.id, { text: question.text });
+        turn.queued.push(question.id);
+        return "queued";
+      });
+      // Claimed here and not yet open, or about to be claimed by the `run`
+      // that takes it: asked once it opened, or that `run` ended.
+      const opening =
+        "took" in stepped
+          ? stepped.took === "opening"
+          : taking?.turnId === turnId && this.#turn?.turnId !== turnId;
+      if (opening && taking?.turnId === turnId) {
+        // Read as it stands now: a commit since the step may have moved it.
+        const changed = this.#turnChanged.promise;
+        const now = this.#turn;
+        const moved =
+          "took" in stepped
+            ? now?.turnId !== turnId || now.phase !== "claimed"
+            : now?.turnId === turnId;
+        if (!moved) {
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await Promise.race([changed, taking.end.catch(() => null)]);
+        }
+        continue;
+      }
+      if (!("took" in stepped) || stepped.took !== "queued") {
+        return false;
+      }
+      break;
+    }
     // Its person writes while the run waits on them: the chat asks connect
     // after the write it waits on (`#react`), should no word of what became
     // of it have come (a disconnect dropped it, the word was lost).
@@ -3208,57 +3535,46 @@ export class ChatHarness {
    * once its current step ends, as Claude Code's Send now does: the run
    * stops as a stop stops it (the answer being written kept as it is),
    * pi keeps the queued questions through it (`onAbort: "keep"`), and a
-   * continue places them, in order, and answers them in the same turn. A
-   * restart between the two leaves them held, and the turn places them as
-   * it goes on (`#placeHeld`). Nothing while a change its code held waits
-   * for the person (pending-write.ts): its stop would stop the run that
-   * waits on the decision (held-steps.ts `heldWaits`), which answers them
-   * once the person decided.
+   * continue places them, in order, and answers them in the same turn
+   * (`#place`). A restart between the two leaves them held, and the turn
+   * places them as it goes on. Nothing for a turn not open, as stored, nor
+   * while a change its code held waits for the person (pending-write.ts):
+   * its stop would stop the run that waits on the decision (held-steps.ts
+   * `heldWaits`), which answers them once the person decided.
    */
   async sendNow(turnId: string): Promise<void> {
+    if (this.#inbox.length === 0 || this.#write.get() !== undefined) {
+      return;
+    }
     // The chat's turn, whether a `run` waits on it or a restart left it to
     // go on with nobody waiting (`setUpStored`): its queue is pi's either
     // way.
-    const now = this.#turn;
+    const turn = await this.#harness.snapshot(TurnDoc, context);
     if (
-      now?.turnId !== turnId ||
-      now.phase === "stopping" ||
-      this.#inbox.length === 0 ||
-      this.#write.get() !== undefined
+      turn === undefined ||
+      requestOf(turn)?.turnId !== turnId ||
+      turn.phase !== "open"
     ) {
       return;
     }
-    const sending = (async () => {
-      await this.#conversation.abort(context);
-      await this.#placeHeld(turnId);
-    })();
-    this.#join(sending);
-    await sending;
+    await this.#conversation.abort(context);
+    await this.#place(turnId);
   }
 
   /**
    * Places the questions pi holds queued while nothing runs, with a
-   * continue: those Send now kept through its stop. A turn its person
-   * stopped, or its guard did, ends its queue instead (`#endQueue`),
-   * should a restart have cut that stop off before it did, or leaves
-   * them to the end under way.
+   * continue admitted into turn `turnId` (`#submitInto`) while it is open,
+   * or closed by a restart: those Send now kept through its stop, a run
+   * that failed left (pi's `afterFailedRun`), or a restart kept from being
+   * placed. Not once it is stopped: its stop hands them back
+   * (`#endQueue`).
    */
-  async #placeHeld(turnId: string): Promise<void> {
+  async #place(turnId: string): Promise<void> {
     if (this.#running || this.#inbox.length === 0) {
       return;
     }
-    // Decided with nothing awaited between it and the continue below.
-    const now = this.#turn;
-    if (now?.turnId === turnId && now.phase === "stopping") {
-      // The end under way withdraws them, once what is on its way to pi
-      // (`#joining`, Send now's own placing among it) is in.
-      if (now.ending === undefined) {
-        await this.#endQueue();
-      }
-      return;
-    }
     try {
-      await this.#conversation.submit({ type: "continue" }, context);
+      await this.#submitInto(turnId, { type: "continue" }, ["open", "closed"]);
     } catch (error) {
       // A run started meanwhile, and places them itself.
       if (!(error instanceof ConversationBusy)) {
@@ -3268,197 +3584,160 @@ export class ChatHarness {
   }
 
   /**
-   * Stops turn `turnId` for `reason`, only while it is the chat's turn
-   * (`#turn`): a stop that comes late, is sent again, or names another
-   * turn changes nothing. At once, before anything is awaited: from here
-   * the turn opens no more, takes no question, and pi keeps its queue
-   * through a run that fails (`afterFailedRun`); then its queue ends, in
-   * one step (`#endQueue`). Its person's stop (`cancelled`) gives way to
-   * one that says why the turn may not go on; never the other way. The
-   * end of its queue, which every caller of the stop may wait on.
+   * Submits `draft` into turn `turnId` (a check's notice, its words asked
+   * for, the continue that places its queue), admitted in the commit that
+   * finds it in one of `phases` (`#step`): open, unless said otherwise;
+   * never once it stopped or settled. Whether it is in pi.
    */
-  #stopTurn(turnId: string, reason: StopReason): Promise<void> | undefined {
-    const now = this.#turn;
-    if (now?.turnId !== turnId) {
-      return undefined;
-    }
-    if (
-      now.phase !== "stopping" ||
-      (now.reason === "cancelled" && reason !== "cancelled")
-    ) {
-      this.#move(turnId, "stopping", reason);
-    }
-    return this.#endQueue();
-  }
-
-  /**
-   * Moves turn `turnId` to `to` (`TurnPhase`), or settles it: the one way
-   * the chat's turn changes. A move no turn makes (`turnMoves`) is a fault
-   * of this object's own, and throws: a turn never opens once stopped,
-   * nor a second claimed while one is unsettled. A question that waited
-   * for it to open hears whether it did.
-   */
-  #move(turnId: string, to: TurnMove, reason: StopReason = "cancelled"): void {
-    const now = this.#turn;
-    let from: TurnMove | "another" = "settled";
-    if (now !== undefined) {
-      from = now.turnId === turnId ? now.phase : "another";
-    }
-    if (
-      !turnMoves[from].includes(to) ||
-      (now?.phase === "stopping" &&
-        to === "stopping" &&
-        (now.reason !== "cancelled" || reason === "cancelled"))
-    ) {
-      throw new Error(`Turn ${turnId} can't go from ${from} to ${to}`);
-    }
-    if (now?.phase === "stopping" && to === "stopping") {
-      // The same stop, its end under way kept: only why it stops changes.
-      now.reason = reason;
-      return;
-    }
-    if (now?.phase === "claimed") {
-      now.opened.resolve(to === "open");
-    }
-    if (to === "settled") {
-      this.#turn = undefined;
-    } else if (to === "claimed") {
-      this.#turn = {
-        turnId,
-        phase: to,
-        opened: Promise.withResolvers<boolean>(),
-      };
-    } else if (to === "stopping") {
-      this.#turn = { turnId, phase: to, reason, ending: undefined };
-    } else {
-      this.#turn = { turnId, phase: to };
-    }
-  }
-
-  /**
-   * Turn `turnId` takes no more questions queued into it, unless it is
-   * stopped or settled already: about to settle, or its `run` ended.
-   */
-  #shut(turnId: string): void {
-    const now = this.#turn;
-    if (
-      now?.turnId === turnId &&
-      (now.phase === "claimed" || now.phase === "open")
-    ) {
-      this.#move(turnId, "closed");
-    }
-  }
-
-  /**
-   * Ends the queue of the turn that stops: the one way every stop drops
-   * what was queued into it, one step the turn's settling waits on. Its
-   * person's stop is kept first, for a restart to find (`StoppedDoc`).
-   * Then, once the questions on their way are in pi, pi's run stops, and
-   * every question pi holds queued is withdrawn, unanswered (pi keeps them
-   * through a stop, `onAbort: "keep"`, and through the run a stop failed,
-   * `afterFailedRun`). Their words go one way, whoever stopped the turn:
-   * to the chat's object, all of them in one call (`ChatHost.dropped`);
-   * and where the stop came, after the run's last words, an entry says
-   * how many (`droppedKind`). Those withdrawn before a later withdrawal
-   * failed go too, and the failure after them.
-   *
-   * While it runs the turn is busy (`#busy`): nothing settles it and it
-   * takes nothing new; once it ends, the chat is synced again, so a turn
-   * nothing else waits on settles then (`#sync`). One at a time: a call
-   * while one is under way waits for it, and withdraws nothing more. With
-   * no turn stopped (the chat is erased), pi's run stops and its queue
-   * ends all the same, as a step of its own.
-   */
-  async #endQueue(): Promise<void> {
-    const now = this.#turn;
-    if (now?.phase !== "stopping") {
-      try {
-        await this.#endNow();
-      } finally {
-        this.#syncSoon();
+  async #submitInto(
+    turnId: string,
+    draft: SubmissionDraft,
+    phases: readonly TurnPhase[] = ["open"]
+  ): Promise<boolean> {
+    const stepped = await this.#step(turnId, async (tx, turn) => {
+      if (!phases.includes(turn.phase)) {
+        return false;
       }
-      return;
-    }
-    if (now.ending === undefined) {
-      const ending = Promise.withResolvers<null>();
-      now.ending = ending.promise;
-      void (async () => {
-        try {
-          await this.#endNow(now);
-          ending.resolve(null);
-        } catch (error) {
-          ending.reject(error);
-        } finally {
-          now.ending = undefined;
-          this.#syncSoon();
-        }
-      })();
-    }
-    await now.ending;
+      await this.#conversation.admit(tx, draft);
+      return true;
+    });
+    return "took" in stepped && stepped.took;
   }
 
-  /** The step `#endQueue` runs, for the turn `stopping` names, if any. */
-  async #endNow(stopping?: {
-    turnId: string;
-    reason: StopReason;
-  }): Promise<void> {
-    if (stopping?.reason === "cancelled") {
-      await this.#conversation.commit(async (tx) => {
-        const stopped = await tx.doc(StoppedDoc);
-        stopped.turnId = stopping.turnId;
-      }, context);
+  /**
+   * Stops turn `turnId` for `reason`, in one commit (`#step`), only while
+   * it is the chat's turn, unsettled: a stop that comes late, is sent
+   * again, or names another turn changes nothing. From that commit on the
+   * turn opens to no question, takes none, places nothing pi holds queued
+   * for it, and is asked nothing more (`#submitInto`); then its queue ends
+   * (`#endQueue`), which every caller of the stop waits on. Its person's
+   * stop (`cancelled`) gives way to one that says why the turn may not go
+   * on; never the other way.
+   */
+  async #stopTurn(turnId: string, reason: StopReason): Promise<void> {
+    const stepped = await this.#step(turnId, (_tx, turn) => {
+      if (
+        turn.phase !== "stopping" ||
+        (turn.stop === "cancelled" && reason !== "cancelled")
+      ) {
+        turn.stop = reason;
+      }
+      turn.phase = "stopping";
+    });
+    if ("took" in stepped) {
+      await this.#endQueue(turnId);
     }
-    await Promise.allSettled(this.#joining);
-    const dropped: string[] = [];
+  }
+
+  /**
+   * Ends the queue of turn `turnId`, stopped (`TurnRecord.stop`): the one
+   * way a stop drops what was queued into it, each of its steps repeated
+   * as often as it is asked, after a restart too, until its record says
+   * it is done. pi's run stops (`Conversation.abort`, which keeps the
+   * questions queued into the turn, `onAbort: "keep"`), each question
+   * still queued is withdrawn, unanswered (`Submission.abort`), and where
+   * the stop came, after the run's last words, an entry says how many
+   * pi withdrew (`droppedKind`), once by its request ID, in the commit that
+   * marks the end done. Their words go back as the turn settles
+   * (`#settle`). One at a time: a call while one is under way waits for it.
+   */
+  async #endQueue(turnId: string): Promise<void> {
+    const ending = this.#ending;
+    if (ending?.turnId === turnId) {
+      await ending.done;
+      return;
+    }
+    const done = this.#endQueueNow(turnId);
+    this.#ending = { turnId, done };
     try {
-      await this.#conversation.abort(context);
-      await this.#withdraw(dropped);
+      await done;
     } finally {
-      if (dropped.length > 0) {
-        this.#host.dropped(dropped.map((text) => ({ text })));
-        const written = await this.#conversation.submit(
-          {
-            type: "write",
-            entry: {
-              kind: droppedKind,
-              data: { count: dropped.length, at: Date.now() },
-            },
-          },
-          context
-        );
-        await written.wait(context);
+      if (this.#ending?.done === done) {
+        this.#ending = undefined;
+      }
+      // A turn nothing else waits on settles by the sync (`#sync`).
+      this.#syncSoon();
+    }
+  }
+
+  /** The steps `#endQueue` runs, for turn `turnId` while its queue isn't ended. */
+  async #endQueueNow(turnId: string): Promise<void> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    if (
+      turn === undefined ||
+      requestOf(turn)?.turnId !== turnId ||
+      turn.phase !== "stopping" ||
+      turn.queueEnded
+    ) {
+      return;
+    }
+    await this.#conversation.abort(context);
+    for (const id of turn.queued) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      const queued = await this.#storage.submissionByRequest(
+        this.#conversation.id,
+        queuedRequestOf(turnId, id),
+        context
+      );
+      if (queued?.status === "queued") {
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        const withdrawing = await this.#harness.submission(queued.id, context);
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await withdrawing?.abort(context);
       }
     }
+    await this.#step(turnId, async (tx, now) => {
+      if (now.phase !== "stopping" || now.queueEnded) {
+        return;
+      }
+      let count = 0;
+      for (const id of now.queued) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, in the commit
+        const queued = await tx.submissionByRequest(
+          this.#conversation.id,
+          queuedRequestOf(turnId, id)
+        );
+        if (withdrawn(queued)) {
+          count += 1;
+        }
+      }
+      if (count > 0) {
+        await this.#conversation.admit(tx, {
+          type: "write",
+          requestId: `dropped:${turnId}`,
+          entry: { kind: droppedKind, data: { count, at: Date.now() } },
+        });
+      }
+      now.queueEnded = true;
+    });
   }
 
   /**
-   * Withdraws every question pi holds queued: settled unanswered, never
-   * asked. The words of each it withdrew go into `dropped`, oldest first:
-   * not one pi placed meanwhile.
+   * The questions queued into turn `turnId` that its stop dropped, oldest
+   * first: those of its record pi settled unanswered as withdrawn
+   * (`withdrawn`), with their words as kept (`QueuedDoc`). Read again as
+   * often as asked, until the turn settles.
    */
-  async #withdraw(dropped: string[]): Promise<void> {
-    for (const question of this.#inbox) {
+  async #droppedOf(turnId: string): Promise<DroppedQuestion[]> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    if (turn === undefined || requestOf(turn)?.turnId !== turnId) {
+      return [];
+    }
+    const dropped: DroppedQuestion[] = [];
+    for (const id of turn.queued) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
-      const queued = await this.#harness.submission(question.id, context);
+      const queued = await this.#storage.submissionByRequest(
+        this.#conversation.id,
+        queuedRequestOf(turnId, id),
+        context
+      );
       // oxlint-disable-next-line no-await-in-loop -- see above
-      if ((await queued?.abort(context)) === "aborted") {
-        dropped.push(queuedOf(question).text);
+      const kept = await this.#harness.snapshot(QueuedDoc, id, context);
+      if (withdrawn(queued) && kept !== undefined) {
+        dropped.push({ id, text: kept.text });
       }
     }
-  }
-
-  /** Makes `work` one the turn waits for before it settles (`#joining`). */
-  #join(work: Promise<unknown>): void {
-    this.#joining.add(work);
-    void (async () => {
-      try {
-        await work;
-      } catch {
-        // Its caller hears how it failed.
-      } finally {
-        this.#joining.delete(work);
-      }
-    })();
+    return dropped;
   }
 
   /**
@@ -3468,27 +3747,30 @@ export class ChatHarness {
    */
   resume(): void {
     this.#harness.resume();
-    // What a restart kept from being placed, for a turn nothing waits on.
+    // What a restart kept from being placed, placed first, for a turn
+    // nothing waits on.
     const active = this.#turn?.turnId;
     if (active !== undefined && this.#taking === undefined) {
       this.#host.waitUntil(
         (async () => {
           try {
-            await this.#placeHeld(active);
+            await this.#place(active);
           } catch {
             // pi closed: placed as it opens again.
           }
         })()
       );
     }
-    // A turn pi still runs, or whose run waits on its person, that no
+    // A turn set up as pi opened (`setUpStored`), or one pi runs, that no
     // `run` takes since a restart: taken up again, so it is checked, and
-    // wrapped up and settled, as when its caller waited (`#follow`). One
-    // set up as pi opened (`setUpStored`) is claimed at once, so a question
-    // sent as the object wakes finds it to queue into (`queueQuestion`).
+    // wrapped up and settled, as when its caller waited (`#follow`).
     const setUp = this.#setUpAgain;
     this.#setUpAgain = undefined;
-    if (active !== undefined && this.#taking === undefined && this.#running) {
+    if (
+      active !== undefined &&
+      this.#taking === undefined &&
+      (setUp?.turnId === active || this.#running)
+    ) {
       this.#host.waitUntil(this.#takeUp(active, setUp));
     }
     // An alarm armed for a sync that failed (`wake`) tries it again.
@@ -3504,8 +3786,8 @@ export class ChatHarness {
   }
 
   /**
-   * Takes turn `active` up again (`resume`): `setUp`, as pi opened, at
-   * once, or as its record holds it, while unsettled.
+   * Takes turn `active` up again (`resume`): `setUp`, as pi opened, or as
+   * its record holds it, while unsettled (`#claim` decides).
    */
   async #takeUp(active: string, setUp: TurnRequest | undefined): Promise<void> {
     try {
@@ -3515,11 +3797,7 @@ export class ChatHarness {
       }
       const turn = await this.#harness.snapshot(TurnDoc, context);
       const request = turn === undefined ? undefined : requestOf(turn);
-      if (
-        turn?.ended === false &&
-        request?.turnId === active &&
-        this.#turn?.turnId === active
-      ) {
+      if (request?.turnId === active && turn?.phase !== "ended") {
         await this.#follow(request);
       }
     } catch {
@@ -3592,10 +3870,10 @@ export class ChatHarness {
       if (
         turn === undefined ||
         turnId === undefined ||
-        turn.ended ||
+        turn.phase === "ended" ||
+        turn.phase === "stopping" ||
         !this.#running ||
         this.#parked() ||
-        turnId !== this.#turn?.turnId ||
         (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
           // A turn an earlier release claimed says nothing of its start:
           // only the idle limit holds for it.
@@ -3730,7 +4008,13 @@ export class ChatHarness {
       }
       return;
     }
-    if (this.#running && this.#turn?.turnId === held.turnId) {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    if (
+      this.#running &&
+      turn !== undefined &&
+      turn.phase !== "ended" &&
+      requestOf(turn)?.turnId === held.turnId
+    ) {
       return;
     }
     const heard = await this.#hear(held, told);
@@ -3901,12 +4185,22 @@ export class ChatHarness {
    * (held-steps.ts `heldWaits`). Its end declines the write it held
    * (`#settle`). The questions queued into it that the stop dropped go
    * to the chat's object (`ChatHost.dropped`), as every stop's do. With no
-   * turn under way, pi's run stops and its queue ends all the same.
+   * turn named, the chat's turn as stored; with none unsettled, pi's run
+   * stops all the same.
    */
   async abort(turnId?: string): Promise<void> {
-    const stopping = turnId ?? this.#turn?.turnId;
+    const stored =
+      turnId === undefined
+        ? await this.#harness.snapshot(TurnDoc, context)
+        : undefined;
+    const stopping =
+      turnId ??
+      (stored === undefined || stored.phase === "ended"
+        ? undefined
+        : requestOf(stored)?.turnId);
     if (stopping === undefined) {
-      await this.#endQueue();
+      await this.#conversation.abort(context);
+      this.#syncSoon();
       return;
     }
     await this.#stopTurn(stopping, "cancelled");
@@ -3957,16 +4251,6 @@ export class ChatHarness {
     return undefined;
   }
 
-  /** Once the queue end under way, if one is, has ended (`#endQueue`). */
-  async #queueEnded(): Promise<void> {
-    const now = this.#turn;
-    try {
-      await (now?.phase === "stopping" ? now.ending : undefined);
-    } catch {
-      // Its callers hear how it failed.
-    }
-  }
-
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */
   async #guard(scope: TurnRequest["scope"]) {
     return await this.#host.own.turnGuard(scope.personId);
@@ -3974,20 +4258,15 @@ export class ChatHarness {
 
   /**
    * Stops turn `turnId` for `reason`, as its guard or watchdog does, only
-   * while it is the chat's turn (`#stopTurn`), with nobody waiting on the
-   * end of its queue: a failure of that end is logged, and the turn
-   * settles all the same once pi's run ends (`#ended`), as its stop ends
-   * it; what was handed back before the failure stays handed back.
+   * while it is the chat's turn (`#stopTurn`), with nobody waiting on it:
+   * a failure is logged, and its steps are taken again, by the turn's
+   * `run` or the sync, or as the object opens again (`#finish`).
    */
   #stop(turnId: string, reason: TurnStop): void {
-    const ending = this.#stopTurn(turnId, reason);
-    if (ending === undefined) {
-      return;
-    }
     this.#host.waitUntil(
       (async () => {
         try {
-          await ending;
+          await this.#stopTurn(turnId, reason);
         } catch (error) {
           log.warn("chat.queue_end_failed", {
             chatSession: this.#name,
@@ -4364,16 +4643,26 @@ export class ChatHarness {
     }
   }
 
-  /** How the turn whose input settled as `settled` ended. */
-  async #endOf(settled: SettledSubmissionRecord): Promise<TurnEnd> {
+  /**
+   * How the turn whose input settled as `settled` ended, stopped for
+   * `stop`, if it was.
+   */
+  async #endOf(
+    settled: SettledSubmissionRecord,
+    stop: StopReason | null
+  ): Promise<TurnEnd> {
     // Stopped as its guard or watchdog did; its person's stop ends it as
     // pi's run ended (cancelled, once pi stopped it).
-    const now = this.#turn;
-    if (now?.phase === "stopping" && now.reason !== "cancelled") {
-      return { outcome: "failed", answer: "", stopped: now.reason };
+    if (stop !== null && stop !== "cancelled") {
+      return { outcome: "failed", answer: "", stopped: stop };
     }
+    // Its question kept, never asked, as its person's stop came first
+    // (`#open`).
     if (settled.type === "write") {
-      return { outcome: "failed", answer: "" };
+      return {
+        outcome: stop === "cancelled" ? "cancelled" : "failed",
+        answer: "",
+      };
     }
     if (settled.status === "done") {
       const page = await this.#conversation.entries(
@@ -4464,6 +4753,21 @@ export class ChatHarness {
   }
 
   /**
+   * Whether the chat's turn, as stored (`turn`), was left to settle here:
+   * closed or stopping, with nothing run, taken here, or ending its queue
+   * for it (that end syncs once it is done, `#endQueue`).
+   */
+  #left(turn: TurnRecord): boolean {
+    const turnId = requestOf(turn)?.turnId;
+    return (
+      (turn.phase === "closed" || turn.phase === "stopping") &&
+      !this.#busy() &&
+      this.#taking?.turnId !== turnId &&
+      this.#ending?.turnId !== turnId
+    );
+  }
+
+  /**
    * Brings the chat's transcript and followers up to date from the turn's
    * record, in this order: what was committed since the last sync
    * (`#showNew`), the answer
@@ -4485,8 +4789,7 @@ export class ChatHarness {
     // entry committed, so what is shown below holds its answer before the
     // chat's object is told it ended or the capture goes. One that settles
     // during this sync is told by the next, which its settling asks for.
-    const left =
-      !before.ended && !this.#busy() && this.#taking?.turnId !== turnId;
+    const left = this.#left(before);
     const owed = await this.#owed();
     if (await this.#showNew()) {
       this.#sawText(turnId);
@@ -4505,19 +4808,19 @@ export class ChatHarness {
       this.#host.show({ waiting });
       this.#told.waiting = waiting;
     }
-    if (left) {
-      const settled = await this.#endOfTurn(turnId);
-      if (settled !== undefined) {
-        await this.#settle(turnId, settled.end, true);
-        return;
-      }
+    if (left && (await this.#runsOver(turnId))) {
+      await this.#finish(turnId, false);
+      return;
     }
     const turn = (await this.#harness.snapshot(TurnDoc, context)) ?? before;
     // A run parked on its person's decision works on nothing: its page and
     // list read it as waiting for them (`#showParked`), not working.
     const running =
-      !(before.ended && turn.ended && requestOf(turn)?.turnId === turnId) &&
-      !this.#parked();
+      !(
+        before.phase === "ended" &&
+        turn.phase === "ended" &&
+        requestOf(turn)?.turnId === turnId
+      ) && !this.#parked();
     // Its person's list is told by the chat's object (`ChatHost.show`).
     if (running !== this.#told.running) {
       this.#host.show({ running });
@@ -4653,21 +4956,16 @@ export class ChatHarness {
   }
 
   /**
-   * How turn `turnId` ended, as pi settled its last input (`#endOf`): with
-   * no end when it never submitted its question, or asked the model nothing
-   * (`askedNothing`); none while that is in flight.
+   * Whether pi's runs of turn `turnId` are over: its last input settled,
+   * or none of it ever reached pi.
    */
-  async #endOfTurn(turnId: string): Promise<{ end?: TurnEnd } | undefined> {
+  async #runsOver(turnId: string): Promise<boolean> {
     const last = await this.#lastInputOf(turnId);
     if (last === undefined) {
-      return {};
+      return true;
     }
     const { status } = await last.status(context);
-    if (status !== "done" && status !== "unanswered") {
-      return undefined;
-    }
-    const settled = await last.wait(context);
-    return askedNothing(settled) ? {} : { end: await this.#endOf(settled) };
+    return status === "done" || status === "unanswered";
   }
 
   /**
@@ -4703,6 +5001,14 @@ export class ChatHarness {
       }
       const turn = await tx.doc(TurnDoc);
       const request = requestOf(turn);
+      // A question queued into the turn shown as asked: its words are
+      // pi's from now on, and are kept apart no more (`QueuedDoc`).
+      if (
+        request !== undefined &&
+        shown.some(({ queued }) => queued === true)
+      ) {
+        await this.#letGoPlaced(tx, request.turnId, turn);
+      }
       if (
         shown[0]?.queued === true &&
         turn.answerId !== null &&
@@ -4718,7 +5024,7 @@ export class ChatHarness {
         return;
       }
       turn.answerId = answerId;
-      if (turn.ended && turn.captureOwed && request !== undefined) {
+      if (turn.phase === "ended" && turn.captureOwed && request !== undefined) {
         // Owed, so there: the seed is never used.
         const owed = await tx.doc(CaptureDoc, request.turnId, {
           outcome: "answered",
@@ -4732,6 +5038,28 @@ export class ChatHarness {
       this.#host.said(shown.map(({ message }) => message));
       this.#host.kept();
     }
+  }
+
+  /**
+   * Lets go, in `tx`, of the words kept of each question queued into turn
+   * `turnId` (`turn`) that pi placed: asked, whatever became of its answer.
+   */
+  async #letGoPlaced(tx: Tx, turnId: string, turn: TurnRecord): Promise<void> {
+    const kept: string[] = [];
+    for (const id of turn.queued) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, in the commit
+      const queued = await tx.submissionByRequest(
+        this.#conversation.id,
+        queuedRequestOf(turnId, id)
+      );
+      if (queued?.entry === undefined) {
+        kept.push(id);
+      } else {
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await tx.retireDoc(QueuedDoc, id);
+      }
+    }
+    turn.queued = kept;
   }
 
   /**

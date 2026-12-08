@@ -3264,7 +3264,7 @@ describe("a held change whose turn ended", setUpTime, () => {
       };
       const stopping = (async () => {
         try {
-          // As its person's Stop: kept first (`StoppedDoc`), then pi's run
+          // As its person's Stop: kept first (chat-harness.ts `TurnDoc`), then pi's run
           // stopped.
           await hosted.harness().abort(hosted.harness().activeTurn());
         } catch {

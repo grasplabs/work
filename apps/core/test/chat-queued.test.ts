@@ -1,4 +1,3 @@
-import { Harness } from "@earendil-works/pi-durable";
 import type { StorageWrite } from "@earendil-works/pi-durable";
 import { applyPartial } from "@grasp-os/shared/chat";
 import type {
@@ -14,6 +13,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { ChatCodeRuns } from "../src/chat-code-runs.ts";
+import { piTablePrefix } from "../src/chat-entries.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
@@ -178,6 +178,80 @@ const keepsStop = (batches: readonly (readonly StorageWrite[])[]): boolean =>
     )
   );
 
+/** The chat's turn records `batches` store whole (chat-harness.ts `TurnDoc`). */
+const turnsIn = (batches: readonly (readonly StorageWrite[])[]) =>
+  batches.flatMap((writes) =>
+    writes.flatMap((write) =>
+      write.type === "document.change" &&
+      write.content.kind === "base" &&
+      typeof write.content.value.phase === "string"
+        ? [write.content.value]
+        : []
+    )
+  );
+
+/** Whether `batches` keep the turn's Stop, before its queue is ended. */
+const stopKept = (batches: readonly (readonly StorageWrite[])[]): boolean =>
+  turnsIn(batches).some(
+    ({ phase, queueEnded }) => phase === "stopping" && queueEnded === false
+  );
+
+/** Whether `batches` settle the turn (chat-harness.ts `TurnDoc`). */
+const endsTurn = (batches: readonly (readonly StorageWrite[])[]): boolean =>
+  turnsIn(batches).some(({ phase }) => phase === "ended");
+
+/** Whether `batches` ask pi's run to stop (`Conversation.abort`). */
+const runStopped = (batches: readonly (readonly StorageWrite[])[]): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "task" &&
+        JSON.stringify(write.value).includes('"abortRequested":true')
+    )
+  );
+
+/** Whether `batches` withdraw the question `ids[index]` queued into the turn, unanswered. */
+const withdrawn =
+  (index: number) =>
+  (
+    batches: readonly (readonly StorageWrite[])[],
+    ids: readonly string[]
+  ): boolean =>
+    batches.some((writes) =>
+      writes.some(
+        (write) =>
+          write.type === "submission" &&
+          write.value.requestId?.endsWith(`:${ids[index] ?? ""}`) === true &&
+          write.value.status === "unanswered"
+      )
+    );
+
+/** Whether `batches` end the question that started turn `turnId` unanswered, as pi ends a stopped run. */
+const answeredNot = (
+  batches: readonly (readonly StorageWrite[])[],
+  turnId: string
+): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "submission" &&
+        write.value.requestId === turnId &&
+        write.value.status === "unanswered"
+    )
+  );
+
+/** How many lines for dropped questions, and stops of its person's, the chat keeps. */
+const entriesIn = (sql: SqlStorage) => {
+  const count = (kind: string) =>
+    sql
+      .exec<{ kept: number }>(
+        `SELECT count(*) AS kept FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = ?`,
+        kind
+      )
+      .one().kept;
+  return { lines: count("grasp.dropped"), stops: count("grasp.stopped") };
+};
+
 /** Whether `batches` place what pi holds queued, as Send now's continue does. */
 const continues = (batches: readonly (readonly StorageWrite[])[]): boolean =>
   batches.some((writes) =>
@@ -185,24 +259,6 @@ const continues = (batches: readonly (readonly StorageWrite[])[]): boolean =>
       (write) => write.type === "submission" && write.value.type === "continue"
     )
   );
-
-/**
- * What pi does with a chat's queue after a run that failed, as the chat's
- * Harness last opened answers it, read now (chat-harness.ts
- * `afterFailedRun`): every Harness this test opens is watched.
- */
-const afterFailedRun = (): (() => unknown) => {
-  const opening = vi.spyOn(Harness, "open");
-  onTestFinished(() => {
-    opening.mockRestore();
-  });
-  return () => {
-    const settings = opening.mock.calls.at(-1)?.[1].settings;
-    return typeof settings === "function"
-      ? settings()?.afterFailedRun
-      : undefined;
-  };
-};
 
 /**
  * What chat `chatId` said, as a chat app's delivery reads it a pass after
@@ -664,8 +720,8 @@ describe("a question sent while the agent answers", slow, () => {
           text: question,
           files: [],
         });
-        // Its person's Stop is kept (`StoppedDoc`); the object restarts
-        // before it reaches pi.
+        // Its person's Stop is kept (chat-harness.ts `TurnDoc`); the object
+        // restarts before it reaches pi.
         let cut = false;
         gates.stored = () => {
           if (!cut) {
@@ -1460,10 +1516,312 @@ describe("a turn its person stops", slow, () => {
     });
   });
 
-  it("has pi keep its queue through a run that fails from the moment the Stop is pressed, before anything of the stop is stored", async () => {
+  it("keeps its Stop when the chat's object restarts as pi ends its stopped run, and syncs before setting the turn up again", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const next = `Here is the gist, ${crypto.randomUUID()}.`;
+    const chat = await chatOf(userId, { hang: true }, says(next));
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const turn = await hosted.request("Tell me all.");
+        const running = hosted
+          .harness()
+          .run(turn)
+          .catch(() => "restarted");
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(1);
+          },
+          { timeout: 10_000 }
+        );
+        let cut = false;
+        gates.stored = (batches) => {
+          if (!cut && answeredNot(batches, turn.turnId)) {
+            cut = true;
+            throw new Error("The object restarted");
+          }
+        };
+        await hosted
+          .harness()
+          .abort(turn.turnId)
+          .catch(() => "restarted");
+        await running;
+        await hosted.settled();
+        gates.stored = undefined;
+        // Opened again, the chat syncs as pi shows it, through to whether
+        // it works, while its wake is still being written: before the turn
+        // is set up again.
+        const synced = Promise.withResolvers<null>();
+        // Let go should the test fail first, so nothing hangs.
+        onTestFinished(() => {
+          synced.resolve(null);
+        });
+        gates.shown = (now) => {
+          if (now.running !== undefined) {
+            synced.resolve(null);
+          }
+        };
+        gates.opened = async () => {
+          await synced.promise;
+        };
+        await hosted.reopen();
+        gates.opened = undefined;
+        gates.shown = undefined;
+        await hosted.settled();
+        const end = await hosted
+          .harness()
+          .run(await hosted.request("And now?"));
+        await hosted.settled();
+        return {
+          cut,
+          dropped: hosted.dropped(),
+          outcomes: hosted.records().map(({ outcome }) => outcome),
+          next: end.answer,
+          ...entriesIn(hosted.sql),
+        };
+      }
+    );
+
+    expect({
+      ...seen,
+      passes: await passesOf(chat.stub, chat.chat.id),
+    }).toStrictEqual({
+      cut: true,
+      dropped: [],
+      outcomes: ["cancelled", "answered"],
+      next,
+      lines: 0,
+      stops: 1,
+      passes: [
+        { answers: [""], unanswered: true, dropped: false },
+        { answers: [next], unanswered: false, dropped: false },
+      ],
+    });
+  });
+
+  it.each([
+    ["as its Stop is kept", "stored", stopKept],
+    ["as pi stops its run", "stored", runStopped],
+    ["as the first question is withdrawn", "stored", withdrawn(0)],
+    ["as the second question is withdrawn", "stored", withdrawn(1)],
+    ["before the line for the questions is kept", "storing", keepsDropped],
+    ["as the line for the questions is kept", "stored", keepsDropped],
+    ["before it settles", "storing", settles],
+  ] as const)(
+    "hands back each question queued into it once, after one line and its stopped answer, and answers the next, when the chat's object restarts %s",
+    async (_, gate, cutAt) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const next = `Here is the gist, ${crypto.randomUUID()}.`;
+      const chat = await chatOf(userId, { hang: true }, says(next));
+      const gates: HostGates = {};
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        gates,
+        async (hosted) => {
+          const turn = await hosted.request("Tell me all.");
+          const running = hosted
+            .harness()
+            .run(turn)
+            .catch(() => "restarted");
+          await vi.waitFor(
+            () => {
+              expect(chat.provider.requests).toHaveLength(1);
+            },
+            { timeout: 10_000 }
+          );
+          const ids = [crypto.randomUUID(), crypto.randomUUID()];
+          for (const [index, id] of ids.entries()) {
+            // oxlint-disable-next-line no-await-in-loop -- in the order sent
+            await hosted.harness().queueQuestion(turn.turnId, {
+              id,
+              text: `Question ${String(index + 1)}.`,
+              files: [],
+            });
+          }
+          let cut = false;
+          gates[gate] = (batches) => {
+            if (!cut && cutAt(batches, ids)) {
+              cut = true;
+              throw new Error("The object restarted");
+            }
+          };
+          await hosted
+            .harness()
+            .abort(turn.turnId)
+            .catch(() => "restarted");
+          await running;
+          await hosted.settled();
+          gates[gate] = undefined;
+          await hosted.reopen();
+          await hosted.settled();
+          const end = await hosted
+            .harness()
+            .run(await hosted.request("And now?"));
+          await hosted.settled();
+          return {
+            cut,
+            dropped: hosted.dropped(),
+            outcomes: hosted.records().map(({ outcome }) => outcome),
+            next: end.answer,
+            active: hosted.harness().activeTurn(),
+            ...entriesIn(hosted.sql),
+          };
+        }
+      );
+
+      expect({
+        ...seen,
+        passes: await passesOf(chat.stub, chat.chat.id),
+        requests: chat.provider.requests.length,
+      }).toStrictEqual({
+        cut: true,
+        dropped: ["Question 1.", "Question 2."],
+        outcomes: ["cancelled", "answered"],
+        next,
+        active: undefined,
+        lines: 1,
+        stops: 1,
+        passes: [
+          { answers: [""], unanswered: true, dropped: true },
+          { answers: [next], unanswered: false, dropped: false },
+        ],
+        requests: 2,
+      });
+    }
+  );
+
+  it("answers Send now pressed after its stop failed to end its queue at once, and hands the question back once its object opens again", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const next = `Here is the gist, ${crypto.randomUUID()}.`;
+    const chat = await chatOf(userId, { hang: true }, says(next));
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const turn = await hosted.request("Tell me all.");
+        const running = hosted
+          .harness()
+          .run(turn)
+          .catch(() => "restarted");
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(1);
+          },
+          { timeout: 10_000 }
+        );
+        await hosted.harness().queueQuestion(turn.turnId, {
+          id: crypto.randomUUID(),
+          text: "Just the gist.",
+          files: [],
+        });
+        let cut = false;
+        gates.storing = (batches) => {
+          if (!cut && keepsDropped(batches)) {
+            cut = true;
+            throw new Error("The storage failed");
+          }
+        };
+        await hosted
+          .harness()
+          .abort(turn.turnId)
+          .catch(() => "failed");
+        await running;
+        // Answered at once, whether it was refused or not: never left
+        // waiting on the end that failed.
+        await hosted
+          .harness()
+          .sendNow(turn.turnId)
+          .catch(() => "refused");
+        await hosted.settled();
+        gates.storing = undefined;
+        await hosted.reopen();
+        await hosted.settled();
+        const end = await hosted
+          .harness()
+          .run(await hosted.request("And now?"));
+        await hosted.settled();
+        return {
+          cut,
+          dropped: hosted.dropped(),
+          next: end.answer,
+          ...entriesIn(hosted.sql),
+        };
+      }
+    );
+
+    expect({ ...seen, requests: chat.provider.requests.length }).toStrictEqual({
+      cut: true,
+      dropped: ["Just the gist."],
+      next,
+      lines: 1,
+      stops: 1,
+      requests: 2,
+    });
+  });
+
+  it("ends as failed when its person stops it as its failure settles it, and the next question is answered", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, { status: 500 }, says("Next."));
+    const settling = Promise.withResolvers<null>();
+    const settle = Promise.withResolvers<null>();
+    // Let go should the test fail first, so nothing hangs.
+    onTestFinished(() => {
+      settle.resolve(null);
+    });
+    let held = false;
+    const gates: HostGates = {
+      committing: async (batches) => {
+        if (!held && endsTurn(batches)) {
+          held = true;
+          settling.resolve(null);
+          await settle.promise;
+        }
+      },
+    };
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const turn = await hosted.request("Tell me all.");
+        const running = hosted.harness().run(turn);
+        await settling.promise;
+        const stopping = hosted.harness().abort(turn.turnId);
+        settle.resolve(null);
+        await stopping;
+        const end = await running;
+        await hosted.settled();
+        const next = await hosted
+          .harness()
+          .run(await hosted.request("And now?"));
+        await hosted.settled();
+        return {
+          outcome: end.outcome,
+          next: next.answer,
+          outcomes: hosted.records().map(({ outcome }) => outcome),
+          ...entriesIn(hosted.sql),
+        };
+      }
+    );
+
+    expect(seen).toStrictEqual({
+      outcome: "failed",
+      next: "Next.",
+      outcomes: ["failed", "answered"],
+      lines: 0,
+      stops: 0,
+    });
+  });
+
+  it("hands back a question queued behind a turn whose run fails as the Stop is pressed, and asks nothing more", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const chat = await chatOf(userId, { hang: true });
-    const afterFailure = afterFailedRun();
     const seen = await withHostedHarness(
       chatObjectOf(chat.stub, chat.chat.id),
       chat.personId,
@@ -1482,24 +1840,23 @@ describe("a turn its person stops", slow, () => {
           text: "Just the gist.",
           files: [],
         });
-        const before = afterFailure();
-        const stopping = hosted.harness().abort(turn.turnId);
-        // Read as the Stop returns, before any of it is awaited.
-        const atStop = afterFailure();
-        await stopping;
-        await running;
+        await hosted.harness().abort(turn.turnId);
+        const end = await running;
         await hosted.settled();
-        return { before, atStop };
+        return { outcome: end.outcome, dropped: hosted.dropped() };
       }
     );
 
-    expect(seen).toStrictEqual({ before: "continue", atStop: "keep" });
+    expect({ ...seen, requests: chat.provider.requests.length }).toStrictEqual({
+      outcome: "cancelled",
+      dropped: ["Just the gist."],
+      requests: 1,
+    });
   });
 
   it("goes on, a question still joining it, when a Stop names another turn", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const chat = await chatOf(userId, { hang: true });
-    const afterFailure = afterFailedRun();
     const seen = await withHostedHarness(
       chatObjectOf(chat.stub, chat.chat.id),
       chat.personId,
@@ -1516,7 +1873,6 @@ describe("a turn its person stops", slow, () => {
         await hosted.harness().abort(crypto.randomUUID());
         const after = {
           turn: hosted.harness().activeTurn() === turn.turnId,
-          afterFailedRun: afterFailure(),
           joined: await hosted.harness().queueQuestion(turn.turnId, {
             id: crypto.randomUUID(),
             text: "Just the gist.",
@@ -1532,7 +1888,6 @@ describe("a turn its person stops", slow, () => {
 
     expect(seen).toStrictEqual({
       turn: true,
-      afterFailedRun: "continue",
       joined: true,
     });
   });
@@ -1578,6 +1933,116 @@ describe("a turn its person stops", slow, () => {
         "toolResult",
         "assistant:stop",
       ],
+    });
+  });
+});
+
+describe("a question sent as the turn before it settles", slow, () => {
+  it("is answered after it, the turn before answered too", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("First."), says("Second."));
+    const settling = Promise.withResolvers<null>();
+    const settle = Promise.withResolvers<null>();
+    // Let go should the test fail first, so nothing hangs.
+    onTestFinished(() => {
+      settle.resolve(null);
+    });
+    let held = false;
+    const gates: HostGates = {
+      committing: async (batches) => {
+        if (!held && endsTurn(batches)) {
+          held = true;
+          settling.resolve(null);
+          await settle.promise;
+        }
+      },
+    };
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const first = hosted.harness().run(await hosted.request("One?"));
+        await settling.promise;
+        const second = hosted.harness().run(await hosted.request("Two?"));
+        settle.resolve(null);
+        const ends = await Promise.all([first, second]);
+        const answers = ends.map(({ answer }) => answer);
+        await hosted.settled();
+        return {
+          answers,
+          outcomes: hosted.records().map(({ outcome }) => outcome),
+        };
+      }
+    );
+
+    expect(seen).toStrictEqual({
+      answers: ["First.", "Second."],
+      outcomes: ["answered", "answered"],
+    });
+  });
+
+  it("is asked once a turn a restart left settles, not refused as busy", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("First."), says("Second."));
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        // The object restarts as the first turn settles: its runs are over,
+        // and nothing waits on it.
+        let cut = false;
+        gates.storing = (batches) => {
+          if (!cut && endsTurn(batches)) {
+            cut = true;
+            throw new Error("The object restarted");
+          }
+        };
+        const first = await hosted
+          .harness()
+          .run(await hosted.request("One?"))
+          .then(() => "ended")
+          .catch(() => "restarted");
+        await hosted.settled();
+        gates.storing = undefined;
+        // Opened again, the sync settles it; held as it does.
+        const settling = Promise.withResolvers<null>();
+        const settle = Promise.withResolvers<null>();
+        // Let go should the test fail first, so nothing hangs.
+        onTestFinished(() => {
+          settle.resolve(null);
+        });
+        let held = false;
+        gates.committing = async (batches) => {
+          if (!held && endsTurn(batches)) {
+            held = true;
+            settling.resolve(null);
+            await settle.promise;
+          }
+        };
+        await hosted.reopen();
+        await settling.promise;
+        const busy = await hosted.harness().busy();
+        const second = hosted.harness().run(await hosted.request("Two?"));
+        settle.resolve(null);
+        const end = await second;
+        await hosted.settled();
+        return {
+          first,
+          busy,
+          next: end.answer,
+          outcomes: hosted.records().map(({ outcome }) => outcome),
+        };
+      }
+    );
+
+    expect(seen).toStrictEqual({
+      first: "restarted",
+      busy: false,
+      next: "Second.",
+      outcomes: ["answered", "answered"],
     });
   });
 });
