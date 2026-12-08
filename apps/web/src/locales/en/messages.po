@@ -12767,8 +12767,8 @@ msgid "Nothing needs you right now."
 msgstr "Nothing needs you right now."
 
 #: src/workflows/workflow-status.tsx
-msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on."
-msgstr "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on."
+msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
+msgstr "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."

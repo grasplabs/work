@@ -218,7 +218,7 @@ describe("pausing a workflow from its settings", () => {
       resumed: { page: page(), focus: focused() },
     }).toStrictEqual({
       asked: {
-        says: "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on.",
+        says: "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back.",
         alert: "",
         focused: "Keep it running",
         keep: "on",

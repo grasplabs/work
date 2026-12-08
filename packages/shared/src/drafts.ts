@@ -14,14 +14,14 @@ import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 // back to the same way. A workflow's draft is one file, `workflow.json`.
 
 /**
- * A chat's agent building the subject (`Draft.build`), as its draft's
+ * A chat's agent building a workflow (`Draft.build`), as its draft's
  * object keeps it: open from the turn that Build it started, or that
  * wrote the draft, until that turn is over, the chat gave it up or the
- * chat was deleted (`ended`); and whether the subject was ever ready
- * (`ready`: a draft of it passed, a workflow's with a step at least), set
- * once and never unset. Kept for the subject's page to say it is being
- * set up, or that its set-up didn't finish, until it was ready once: from
- * then on a build is a change like any other.
+ * chat was deleted (`ended`); and whether the workflow was ever ready
+ * (`ready`: a draft of it passed with a step at least), set once and
+ * never unset. Kept for the workflow's page to say it is being set up,
+ * or that its set-up didn't finish, until it was ready once: none opens
+ * after. An App's isn't kept yet.
  */
 export interface DraftBuild {
   ended: boolean;

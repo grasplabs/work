@@ -207,7 +207,6 @@ export const canvasBehaviour = definePrimitive({
       },
       open,
       settle,
-      moved: () => moved,
       /** Focus to the first step, or to the frame with none: the step it was on is gone. */
       focusFirst: () => {
         const [first] = context.options().rects?.keys() ?? [];

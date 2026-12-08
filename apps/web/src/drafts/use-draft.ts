@@ -26,7 +26,8 @@ import { useCore } from "../use-core.ts";
 // again on a telling of that (`DraftTold.build`) other than the read has,
 // so it sees a build open and end as it happens; any other reads nothing
 // for it. A page that read the draft as it loaded (`seed`) shows that
-// from its first render.
+// from its first render, and reads it again only as its watch tells of a
+// change since.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -97,15 +98,18 @@ const draftReader = (
   onRead: (draft: DraftRead) => void,
   onAhead: (revision?: number) => void,
   /** Whether the page shows where a build stands: else a telling of it reads nothing. */
-  building: boolean
+  building: boolean,
+  /** The read the page loaded with, if any: what it has from the start. */
+  loaded: DraftRead | undefined
 ): DraftReader => {
   let stopped = false;
   let reading = false;
   let again = false;
   /** The revision read last; how many tellings came; a told one past it. */
-  let have = -1;
+  let have = loaded?.revision ?? -1;
   /** Where the build stood in the read last, as JSON. */
-  let haveBuild: string | undefined;
+  let haveBuild =
+    loaded === undefined ? undefined : JSON.stringify(loaded.build ?? null);
   let tellings = 0;
   let ahead: number | undefined;
   const read = (): void => {
@@ -235,12 +239,16 @@ export const useDraft = (
   const [told, setTold] = useState<Revision>();
   const [built, setBuilt] = useState<Built>();
   const reader = useRef<DraftReader | null>(null);
+  const seeded = useRef(seed);
   useEffect(() => {
     if (kind === undefined || id === undefined) {
       return () => {
         // Nothing read or followed.
       };
     }
+    const loaded = isOf(seeded.current?.subject, kind, id)
+      ? seeded.current
+      : undefined;
     const reading = draftReader(
       core,
       { kind, id },
@@ -248,10 +256,14 @@ export const useDraft = (
       (revision) => {
         setTold(revision === undefined ? undefined : { kind, id, revision });
       },
-      building
+      building,
+      loaded
     );
     reader.current = reading;
-    reading.read();
+    // A page that loaded it has it: what changed since, its watch tells.
+    if (loaded === undefined) {
+      reading.read();
+    }
     const stopFollowing = followDraft(
       core,
       { kind, id },

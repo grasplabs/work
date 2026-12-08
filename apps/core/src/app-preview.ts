@@ -9,7 +9,7 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
-import type { AppId, ChatRef } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
@@ -327,8 +327,7 @@ export class AppPreview extends CoreObject {
   #draft: DraftStore | undefined;
   /**
    * The pages that follow the draft (draft-followers.ts). Told nothing of
-   * the build it keeps (draft-store.ts `build`), which the App's page
-   * doesn't read yet.
+   * a build: an App's isn't kept yet (draft-store.ts `build`).
    */
   readonly #followers = new DraftFollowers(this.ctx);
   /** Ends a pass's pause before building again (`#buildsAgain`): a write landed. */
@@ -347,7 +346,7 @@ export class AppPreview extends CoreObject {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
-  /** Sets the object's one alarm for the soonest of its duties: its draft's audit, its build's check. */
+  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
   #wake(): void {
     wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
   }
@@ -513,16 +512,6 @@ export class AppPreview extends CoreObject {
     return await this.#store().chats(live, workspaceId);
   }
 
-  /** Chat `chat`'s turn `turn` builds the App (draft-store.ts `startBuild`). */
-  startBuild(chat: ChatRef, turn: string, again = false): void {
-    this.#store().startBuild(chat, turn, again);
-  }
-
-  /** Chat `chat`'s turn `turn` is over, or the chat is gone (draft-store.ts `endBuild`). */
-  endBuild(chat: ChatRef, turn: string | null): void {
-    this.#store().endBuild(chat, turn);
-  }
-
   /**
    * What is live changed (a publish that just landed): the draft follows
    * it (draft-store.ts), and, while a page follows it, is built for it,
@@ -545,15 +534,9 @@ export class AppPreview extends CoreObject {
     return await this.#store().claim(live, by, claimed);
   }
 
-  /**
-   * Hands what the draft audited to the log, while any is left, and asks
-   * whether the turn of its open build still runs (draft-store.ts
-   * `checkBuild`).
-   */
+  /** Hands what the draft audited to the log, while any is left. */
   override async alarm(): Promise<void> {
-    const store = this.#store();
-    await store.drainAudit(loneNotesPerDrain);
-    await store.checkBuild();
+    await this.#store().drainAudit(loneNotesPerDrain);
   }
 
   /**

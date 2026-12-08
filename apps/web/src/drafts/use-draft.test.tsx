@@ -2,6 +2,7 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type {
   Draft,
+  DraftRead,
   DraftTold,
   DraftWatchOptions,
 } from "@grasp-os/shared/drafts";
@@ -165,7 +166,7 @@ const number = (value: string | undefined): number | undefined =>
  */
 const followed = async (
   fake: ReturnType<typeof fakeDrafts>,
-  options: { builds?: boolean; building?: boolean } = {}
+  options: { builds?: boolean; building?: boolean; seed?: DraftRead } = {}
 ) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
@@ -354,6 +355,32 @@ describe(useDraft, () => {
     expect({ showing: showing.asked, app: app.asked }).toStrictEqual({
       showing: [3, 3],
       app: [3],
+    });
+  });
+
+  it("reads nothing more for the draft the page loaded with, until the watch tells of a write since", async () => {
+    const fake = fakeDrafts(3);
+    const page = await followed(fake, {
+      seed: { ...draftAt(3), liveOutdated: false },
+    });
+    const loaded = page.seen();
+    await act(async () => {
+      // The watch tells the revision the page loaded with.
+      fake.tell(3);
+      await Promise.resolve();
+    });
+    await settled();
+    const told = [...fake.asked];
+    await act(async () => {
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ loaded, told, written: fake.asked }).toStrictEqual({
+      loaded: { revision: 3, read: 3 },
+      told: [],
+      written: [4],
     });
   });
 

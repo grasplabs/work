@@ -962,8 +962,11 @@ export const WorkflowCanvas = ({
   };
   // Once its panel closes, focus goes back to the step it was opened from;
   // when that step is gone (Grasp took it out), to the first step left, or
-  // the frame.
+  // the frame. Only focus that was on the canvas or its panel, or that
+  // went with the panel: never pulled from elsewhere, as the chat beside
+  // it while the person types.
   const opened = useRef<string | null>(null);
+  const canvasBox = useRef<HTMLElement>(null);
   const { rects } = drawing;
   useEffect(() => {
     if (chosen !== null) {
@@ -972,7 +975,13 @@ export const WorkflowCanvas = ({
     }
     const last = opened.current;
     opened.current = null;
-    if (last === null) {
+    const at = document.activeElement;
+    if (
+      last === null ||
+      (at !== null &&
+        at !== document.body &&
+        canvasBox.current?.contains(at) !== true)
+    ) {
       return;
     }
     if (rects.has(last)) {
@@ -1031,6 +1040,7 @@ export const WorkflowCanvas = ({
       aria-describedby={help}
       aria-label={label}
       onKeyDown={onKeyDown}
+      ref={canvasBox}
       {...stylex.props(styles.canvas)}
     >
       <p id={help} {...stylex.props(visuallyHidden)}>

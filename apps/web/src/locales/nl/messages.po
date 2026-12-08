@@ -12767,8 +12767,8 @@ msgid "Nothing needs you right now."
 msgstr "Er is nu niets wat jou nodig heeft."
 
 #: src/workflows/workflow-status.tsx
-msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on."
-msgstr "Zolang hij gepauzeerd is, start er niets nieuws. Geplande tijden die voorbijgaan worden overgeslagen, en e-mails en gebeurtenissen die binnenkomen vervallen en starten ook later niet. Als je hem hervat, komen ze niet terug. Runs die al lopen, gaan gewoon door."
+msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
+msgstr "Zolang hij gepauzeerd is, start er niets nieuws. Geplande tijden die voorbijgaan worden overgeslagen, en e-mails en gebeurtenissen die binnenkomen vervallen en starten ook later niet. Als je hem hervat, komen ze niet terug."
 
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."

@@ -19,11 +19,6 @@ export abstract class ConversationObject extends CoreObject {
   /** The object's conversation, which its agent runs in. */
   protected abstract readonly conversation: AgentConversation;
 
-  /** Whether its turn `turn` still runs (`AgentConversation.turnStillRuns`): a draft's object asks of its open build. */
-  turnStillRuns(...args: Parameters<AgentConversation["turnStillRuns"]>) {
-    return this.conversation.turnStillRuns(...args);
-  }
-
   async holdAppCall(...args: Parameters<AgentConversation["holdAppCall"]>) {
     return await this.conversation.holdAppCall(...args);
   }

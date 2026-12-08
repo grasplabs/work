@@ -52,7 +52,7 @@ export abstract class SubjectDraftObject extends CoreObject {
     this.#kind = kind;
   }
 
-  /** Sets the object's one alarm for the soonest of its duties: its draft's audit, its build's check. */
+  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
   #wake(): void {
     wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
   }
@@ -189,17 +189,9 @@ export abstract class SubjectDraftObject extends CoreObject {
     this.#followers.end(this.#kind.gone);
   }
 
-  /**
-   * Hands what the draft audited to the log, while any is left, and asks
-   * whether the turn of its open build still runs (draft-store.ts
-   * `checkBuild`): one that doesn't ends, and its pages hear so.
-   */
+  /** Hands what the draft audited to the log, while any is left. */
   override async alarm(): Promise<void> {
-    const store = this.#store();
-    await store.drainAudit(loneNotesPerDrain);
-    if (await store.checkBuild()) {
-      this.#followers.tellBuild(store.stored().revision);
-    }
+    await this.#store().drainAudit(loneNotesPerDrain);
   }
 
   /**

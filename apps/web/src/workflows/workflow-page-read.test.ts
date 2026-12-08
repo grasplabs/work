@@ -10,7 +10,8 @@ import { coreStandIn } from "../test-core.ts";
 // A workflow's page, its route's loader read through the tab's real
 // connection: every read leaves at once, those of its builders and admins
 // too, and the drawing of its live version beside them, with the catalog
-// that names each step's app. Core refuses a draft and kept state to
+// that names each step's app. Core refuses a draft (its definition, and
+// the draft its builders share with where its set-up stands) and kept state to
 // someone who only uses the workflow; the page reads that as none, never
 // as the person's role changed under it, so the connection doesn't ask
 // core who they are again, and the page shows no failure. They keep the
@@ -102,6 +103,10 @@ const coreFor = (
         list: answer("triggers.list", async () => await Promise.resolve([])),
       },
     },
+    // Its draft as its builders share it, with where its set-up stands.
+    drafts: {
+      get: answer("drafts.get", refused),
+    },
     versions: {
       list: answer("versions.list", async () => await Promise.resolve([])),
     },
@@ -192,6 +197,7 @@ describe("a workflow's page", () => {
       roleRefusals,
       whoami: asked.filter((name) => name === "whoami").length,
       draft: field("draft"),
+      shared: field("shared"),
       published: field("published"),
       state: field("state"),
       people,
@@ -204,6 +210,7 @@ describe("a workflow's page", () => {
         "connections.catalog",
         "decisions.waiting",
         "draft",
+        "drafts.get",
         "get",
         "members.list",
         "params",
@@ -218,6 +225,7 @@ describe("a workflow's page", () => {
       roleRefusals: 0,
       whoami: 1,
       draft: undefined,
+      shared: undefined,
       published: { state: "ready", data: live },
       state: undefined,
       people: {

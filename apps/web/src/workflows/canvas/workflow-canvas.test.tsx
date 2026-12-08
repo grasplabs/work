@@ -468,6 +468,22 @@ describe("a workflow's canvas", () => {
     }).toStrictEqual({ inView: true, focus: "a" });
   });
 
+  it("leaves focus where the person types, outside the canvas, as Grasp takes the open step out", async () => {
+    const before = { tasks: ["a", "b", "c"].map((id) => step(id)) };
+    const { redraw } = await drawn(before);
+    await redraw(before, "b");
+    // The chat beside the canvas, its composer focused.
+    const composer = document.createElement("textarea");
+    document.body.append(composer);
+    composer.focus();
+    await redraw(
+      { tasks: before.tasks.filter((each) => each.id !== "b") },
+      null
+    );
+
+    expect(document.activeElement).toBe(composer);
+  });
+
   it("says a step that stops the run ends the workflow, one that stops only if its condition holds where the run goes on, and the others where they go on", async () => {
     await drawn({
       tasks: [

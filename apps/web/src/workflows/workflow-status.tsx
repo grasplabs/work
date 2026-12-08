@@ -218,7 +218,7 @@ export const PauseControl = ({
             <AlertDialogHeader>
               <AlertDialogTitle>{t`Pause ${name}?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                {t`Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on.`}
+                {t`Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <ErrorText>{pausing.failure}</ErrorText>
