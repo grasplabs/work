@@ -1,11 +1,19 @@
 import { deadline } from "@grasp-os/shared/deadline";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
-import { ByteBudget } from "../src/byte-budget.ts";
+import { ByteBudget, lookAgainMs } from "../src/byte-budget.ts";
 
 // The byte budget core reads package texts within (server-packages.ts):
 // taken in the order asked for, given back exactly once, and a waiter
-// that gives up leaves nothing taken.
+// that gives up leaves nothing taken. Waiters look again on timers of
+// their own, faked here.
 
 /** What `taking` came to: "taken", or the name of what it failed with. */
 const outcomeOf = async (taking: Promise<unknown>): Promise<string> => {
@@ -17,15 +25,11 @@ const outcomeOf = async (taking: Promise<unknown>): Promise<string> => {
   }
 };
 
-/** Lets every queued task run: what can settle without time has. */
-const queueRun = async (): Promise<void> => {
-  for (let turn = 0; turn < 20; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one task turn after another
-    await Promise.resolve();
-  }
-};
-
 describe("a byte budget", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -44,11 +48,13 @@ describe("a byte budget", () => {
       order.push("small");
       return giveBack;
     })();
-    await queueRun();
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
     const waitingBefore = budget.waiting;
     first();
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
     const largeBack = await large;
     largeBack();
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
     const smallBack = await small;
     smallBack();
 
@@ -76,13 +82,12 @@ describe("a byte budget", () => {
   });
 
   it("lets a waiter whose time runs out leave the line with nothing taken, and serves the one behind it", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const budget = new ByteBudget(10);
     const held = await budget.take(7);
     const limit = deadline(1000);
     const timedOut = outcomeOf(budget.take(6, limit.signal));
     const behind = budget.take(3);
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1000 + lookAgainMs);
     const left = await timedOut;
     const behindBack = await behind;
     const freeWhileBehindHolds = budget.free;

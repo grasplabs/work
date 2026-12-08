@@ -3,15 +3,42 @@
 // order while they don't fit, and gives them back exactly once when its
 // work is done; nothing is kept between. A waiter whose signal aborts
 // leaves the line with nothing taken, and the ones behind it move up.
+//
+// A waiter is never woken by another's give back: in workerd a promise
+// one request or Durable Object resolves runs what awaits it there, where
+// the waiter's own I/O is refused. Each waiter looks again on a timer of
+// its own (`lookAgainMs`), and the first in line takes its bytes once
+// they fit.
 
 /** Gives back what `take` gave out: only the first call does anything. */
 export type GiveBack = () => void;
 
-/** One waiting in line: how much it asks for, and how it is answered. */
+/** How often a waiter looks again whether its bytes fit, on a timer of its own. */
+export const lookAgainMs = 20;
+
+/** One waiting in line: how much it asks for. */
 interface Waiter {
   readonly bytes: number;
-  readonly given: (giveBack: GiveBack) => void;
 }
+
+/** `lookAgainMs` on, on a timer of the caller's own; `signal`'s reason should it abort first. */
+const lookedAgain = async (signal?: AbortSignal): Promise<void> => {
+  signal?.throwIfAborted();
+  const { promise, resolve, reject } = Promise.withResolvers<null>();
+  const aborted = (): void => {
+    reject(signal?.reason);
+  };
+  const timer = setTimeout(() => {
+    resolve(null);
+  }, lookAgainMs);
+  signal?.addEventListener("abort", aborted, { once: true });
+  try {
+    await promise;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", aborted);
+  }
+};
 
 /** A budget of `capacity` bytes, given out in the order asked for. */
 export class ByteBudget {
@@ -54,27 +81,23 @@ export class ByteBudget {
       this.#free -= bytes;
       return this.#giveBackOf(bytes);
     }
-    const { promise, resolve, reject } = Promise.withResolvers<GiveBack>();
-    const waiter: Waiter = { bytes, given: resolve };
+    const waiter: Waiter = { bytes };
     this.#line.push(waiter);
-    if (signal !== undefined) {
-      const leave = (): void => {
-        const at = this.#line.indexOf(waiter);
-        if (at !== -1) {
-          this.#line.splice(at, 1);
-          reject(signal.reason);
-          // The one behind may fit now that this one no longer goes first.
-          this.#serve();
+    try {
+      for (;;) {
+        // oxlint-disable-next-line no-await-in-loop -- one look after another, until its turn
+        await lookedAgain(signal);
+        if (this.#line[0] === waiter && bytes <= this.#free) {
+          this.#line.shift();
+          this.#free -= bytes;
+          return this.#giveBackOf(bytes);
         }
-      };
-      signal.addEventListener("abort", leave, { once: true });
-      try {
-        return await promise;
-      } finally {
-        signal.removeEventListener("abort", leave);
       }
+    } catch (error) {
+      // Gave up: out of the line, nothing taken; the one behind looks next.
+      this.#line.splice(this.#line.indexOf(waiter), 1);
+      throw error;
     }
-    return await promise;
   }
 
   /** What gives `bytes` back, once. */
@@ -84,19 +107,7 @@ export class ByteBudget {
       if (given) {
         given = false;
         this.#free += bytes;
-        this.#serve();
       }
     };
-  }
-
-  /** Gives the first in line theirs while they fit, in order. */
-  #serve(): void {
-    let [first] = this.#line;
-    while (first !== undefined && first.bytes <= this.#free) {
-      this.#line.shift();
-      this.#free -= first.bytes;
-      first.given(this.#giveBackOf(first.bytes));
-      [first] = this.#line;
-    }
   }
 }
