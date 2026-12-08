@@ -1017,6 +1017,12 @@ const parsedAs = <T>(
   return schema.safeParse(json).data;
 };
 
+/** A session in its owner's line: its sub-owner's place, if any, and what hands it its place. */
+interface OwnerWaiter {
+  readonly sub: string | undefined;
+  readonly admit: () => void;
+}
+
 /** The pool of sandbox processes, and the calls it serves. */
 class SandboxPool {
   readonly #settings: Settings;
@@ -1075,10 +1081,18 @@ class SandboxPool {
   readonly #admissions = new Map<string, Set<AbortController>>();
   /** Parents with a child waiting for their one child place, at most one each. */
   readonly #childWaiting = new Set<string>();
-  /** Sessions each owner has waiting for its room, and all of them. */
-  readonly #ownerWaiters = new Map<string, number>();
+  /** Each owner's sessions waiting for its room, in the order they came, and all of them. */
+  readonly #ownerLines = new Map<string, OwnerWaiter[]>();
   #waitingForOwners = 0;
   readonly #maxPerOwner: number;
+  /**
+   * How many of an owner's sessions wait in its line at most: its share's
+   * part of the pool's waiting room, ⌊maxWaiting × maxPerOwner / processes⌋
+   * (16 by default: 32 × 2 / 4), at least one. One owner's callers never
+   * fill the whole room, so another owner's always find a turn; one past
+   * it is refused at once.
+   */
+  readonly #maxOwnerLine: number;
   /** Places each sub-owner holds, and its sessions waiting, by `placeOf`. */
   readonly #subOwners = new Map<string, number>();
   readonly #subOwnerWaiters = new Map<string, number>();
@@ -1101,6 +1115,10 @@ class SandboxPool {
       settings.maxPerOwner ?? Math.ceil(settings.processes / 2);
     this.#maxPerSubOwner =
       settings.maxPerSubOwner ?? Math.max(1, Math.floor(this.#maxPerOwner / 2));
+    this.#maxOwnerLine = Math.max(
+      1,
+      Math.floor((settings.maxWaiting * this.#maxPerOwner) / settings.processes)
+    );
     // Every waiting call listens; there may be many.
     setMaxListeners(0, this.#released);
   }
@@ -2132,15 +2150,49 @@ class SandboxPool {
     );
   }
 
+  /** Takes `waiter` out of `owner`'s line: whether it was in it. */
+  #outOfLine(owner: string, waiter: OwnerWaiter): boolean {
+    const line = this.#ownerLines.get(owner) ?? [];
+    const at = line.indexOf(waiter);
+    if (at === -1) {
+      return false;
+    }
+    line.splice(at, 1);
+    if (line.length === 0) {
+      this.#ownerLines.delete(owner);
+    }
+    return true;
+  }
+
+  /** Whether `owner` has a place free for a session of sub-owner place `sub`. */
+  #ownerHasRoom(owner: string, sub: string | undefined): boolean {
+    return (
+      (this.#owners.get(owner) ?? 0) < this.#maxPerOwner &&
+      (sub === undefined ||
+        (this.#subOwners.get(sub) ?? 0) < this.#maxPerSubOwner)
+    );
+  }
+
+  /** Takes one of `owner`'s places, and of sub-owner place `sub`'s. */
+  #takeOwnerPlace(owner: string, sub: string | undefined): void {
+    this.#owners.set(owner, (this.#owners.get(owner) ?? 0) + 1);
+    if (sub !== undefined) {
+      this.#subOwners.set(sub, (this.#subOwners.get(sub) ?? 0) + 1);
+    }
+  }
+
   /**
    * Takes a place for one more session of `owner` (and of its `subOwner`,
-   * if it names one), waiting up to `waitMs` (or until the caller leaves)
-   * for one of its sessions to end; false if none comes. At most as many
-   * of an owner's sessions wait as it may hold: one past that is refused
-   * at once. A sub-owner holds at most `maxPerSubOwner` of its owner's
-   * places, and has at most as many sessions waiting: one App's builds
-   * never take the whole builder's share, nor its whole waiting room, so
-   * another App's build finds a place or a turn to wait for one.
+   * if it names one), or waits for one in the owner's line, in the order
+   * sessions came, up to `waitMs` or until the caller leaves; false if
+   * none comes. A place an owner's session gives back goes at once to the
+   * first in its line it fits (`#giveOwnerBack`), so a place is free while
+   * sessions wait only when none of them fits it. At most `#maxOwnerLine`
+   * of an owner's sessions wait: one past that is refused at once. A
+   * sub-owner holds at most `maxPerSubOwner` of its owner's places, and has
+   * at most as many sessions waiting: one App's builds never take the whole
+   * builder's share, nor its whole waiting room, so another App's build
+   * finds a place or a turn to wait for one.
    */
   async #ownerRoom(
     owner: string,
@@ -2150,58 +2202,73 @@ class SandboxPool {
     stop?: AbortSignal
   ): Promise<boolean> {
     const sub = subOwner === undefined ? undefined : placeOf(owner, subOwner);
-    const hasRoom = (): boolean =>
-      (this.#owners.get(owner) ?? 0) < this.#maxPerOwner &&
-      (sub === undefined ||
-        (this.#subOwners.get(sub) ?? 0) < this.#maxPerSubOwner);
-    if (!hasRoom()) {
-      const waiters = this.#ownerWaiters.get(owner) ?? 0;
-      const subWaiters =
-        sub === undefined ? 0 : (this.#subOwnerWaiters.get(sub) ?? 0);
-      if (
-        waiters >= this.#maxPerOwner ||
-        (sub !== undefined && subWaiters >= this.#maxPerSubOwner)
-      ) {
-        return false;
-      }
-      this.#ownerWaiters.set(owner, waiters + 1);
-      if (sub !== undefined) {
-        this.#subOwnerWaiters.set(sub, subWaiters + 1);
-      }
-      this.#waitingForOwners += 1;
-      const gone = new AbortController();
-      const leave = (): void => {
-        gone.abort();
-      };
-      client.once("close", leave);
-      const signal = AbortSignal.any([
-        gone.signal,
-        AbortSignal.timeout(waitMs),
-        ...(stop === undefined ? [] : [stop]),
-      ]);
-      try {
-        while (!hasRoom()) {
-          // oxlint-disable-next-line no-await-in-loop -- until one of its sessions ends
-          await once(this.#released, "released", { signal });
-        }
-      } catch {
-        return false;
-      } finally {
-        client.off("close", leave);
-        this.#waitingForOwners -= 1;
-        countDown(this.#ownerWaiters, owner);
-        if (sub !== undefined) {
-          countDown(this.#subOwnerWaiters, sub);
-        }
-      }
+    if (this.#ownerHasRoom(owner, sub)) {
+      this.#takeOwnerPlace(owner, sub);
+      return true;
     }
-    // Taken at once, in the same turn as the check: two waiters woken by
-    // one session's end never both take its place.
-    this.#owners.set(owner, (this.#owners.get(owner) ?? 0) + 1);
+    const line = this.#ownerLines.get(owner) ?? [];
+    const subWaiters =
+      sub === undefined ? 0 : (this.#subOwnerWaiters.get(sub) ?? 0);
+    if (
+      line.length >= this.#maxOwnerLine ||
+      (sub !== undefined && subWaiters >= this.#maxPerSubOwner)
+    ) {
+      return false;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    // Out of the line as it is settled, in the same turn: a waiter that
+    // left is never handed a place, and one handed a place never leaves.
+    const waiter: OwnerWaiter = {
+      sub,
+      admit: () => {
+        if (this.#outOfLine(owner, waiter)) {
+          resolve(true);
+        }
+      },
+    };
+    const leave = (): void => {
+      if (this.#outOfLine(owner, waiter)) {
+        resolve(false);
+      }
+    };
+    line.push(waiter);
+    this.#ownerLines.set(owner, line);
     if (sub !== undefined) {
-      this.#subOwners.set(sub, (this.#subOwners.get(sub) ?? 0) + 1);
+      this.#subOwnerWaiters.set(sub, subWaiters + 1);
     }
-    return true;
+    this.#waitingForOwners += 1;
+    // Read while it waits, so a caller that leaves is seen (a paused
+    // socket never sees its end); what it sent meanwhile is put back,
+    // unread, for its session.
+    const early: Buffer[] = [];
+    const keep = (chunk: Buffer): void => {
+      early.push(chunk);
+    };
+    client.on("data", keep);
+    client.once("end", leave);
+    client.once("close", leave);
+    stop?.addEventListener("abort", leave, { once: true });
+    const timer = setTimeout(leave, waitMs);
+    if (stop?.aborted === true || client.destroyed) {
+      leave();
+    }
+    try {
+      return await promise;
+    } finally {
+      clearTimeout(timer);
+      client.off("data", keep);
+      client.pause();
+      for (const chunk of early.toReversed()) {
+        client.unshift(chunk);
+      }
+      client.off("end", leave);
+      client.off("close", leave);
+      stop?.removeEventListener("abort", leave);
+      this.#waitingForOwners -= 1;
+      if (sub !== undefined) {
+        countDown(this.#subOwnerWaiters, sub);
+      }
+    }
   }
 
   /**
@@ -2285,11 +2352,22 @@ class SandboxPool {
     return admitting;
   }
 
-  /** Gives one of `owner`'s places back, for a session that ended or never ran. */
+  /**
+   * Gives one of `owner`'s places back, for a session that ended or never
+   * ran: to the first in the owner's line it fits, taken for it in this
+   * same turn, so no session that came later takes it first.
+   */
   #giveOwnerBack(owner: string, subOwner: string | undefined): void {
     countDown(this.#owners, owner);
     if (subOwner !== undefined) {
       countDown(this.#subOwners, placeOf(owner, subOwner));
+    }
+    const next = this.#ownerLines
+      .get(owner)
+      ?.find(({ sub }) => this.#ownerHasRoom(owner, sub));
+    if (next !== undefined) {
+      this.#takeOwnerPlace(owner, next.sub);
+      next.admit();
     }
     this.#released.dispatchEvent(new Event("released"));
   }
