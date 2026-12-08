@@ -210,6 +210,45 @@ const typedName = async (name: string): Promise<void> => {
 const dialogText = (role: "dialog" | "alertdialog"): string =>
   document.querySelector(`[role="${role}"]`)?.textContent ?? "";
 
+/** Deletes `name` as a keyboard does, then says what holds focus once the teams are read again. */
+const focusAfterDeleting = async (
+  teams: OrganizationTeam[],
+  name: string
+): Promise<string> => {
+  const { readAgain } = await shownRead({ teams });
+  vi.stubGlobal("fetch", async () => {
+    teams.splice(
+      teams.findIndex((team) => team.name === name),
+      1
+    );
+    return await Promise.resolve(Response.json({ ok: true }));
+  });
+  const actions = found("button", `Actions for ${name}`);
+  actions.focus();
+  await click(actions);
+  await click(found('[role="menuitem"]', "Delete"));
+  const answer = found('[role="alertdialog"] button', "Delete");
+  answer.focus();
+  const read = readAgain();
+  act(() => {
+    answer.click();
+  });
+  await act(async () => {
+    await read;
+  });
+  await settled();
+  const focused = document.activeElement;
+  const said =
+    focused === null || focused === document.body
+      ? "the page"
+      : (focused.getAttribute("aria-label") ?? wordsOf(focused));
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+  return said;
+};
+
 describe("Settings › Members › Teams", () => {
   // The page's own code, which its route's component brings in a file of
   // its own: fetched before the tests, never in the time one is given.
@@ -390,6 +429,34 @@ describe("Settings › Members › Teams", () => {
     }).toStrictEqual({
       asked: ["/api/auth/organization/remove-team"],
       said: true,
+    });
+  });
+
+  it("keeps focus on the page after a team is deleted by keyboard: on New team once none is left, else on the team beside it", async () => {
+    const last = await focusAfterDeleting(
+      [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
+      "Sales"
+    );
+    const oneOfThree = await focusAfterDeleting(
+      [
+        { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+        { id: "team-support", name: "Support", memberIds: [] },
+        { id: "team-legal", name: "Legal", memberIds: [] },
+      ],
+      "Support"
+    );
+    const lastOfTwo = await focusAfterDeleting(
+      [
+        { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+        { id: "team-support", name: "Support", memberIds: [] },
+      ],
+      "Support"
+    );
+
+    expect({ last, oneOfThree, lastOfTwo }).toStrictEqual({
+      last: "New team",
+      oneOfThree: "Legal",
+      lastOfTwo: "Sales",
     });
   });
 });
