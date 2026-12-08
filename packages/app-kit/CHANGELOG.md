@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A download's signal stops only the waiting
+
+Surface: 32fcce25b40d6df1
+
+- Nothing to change: `client.files.download(resource, file, { signal })` takes the same options. A client transport's `download` no longer takes a signal; App code makes no client.
+- Behaviour: a download whose `signal` is already stopped starts nothing; stopped later, it only stops the App waiting, and a save Grasp's page already took goes on.
+
 ## A one-time code field no longer widens past its row
 
 Surface: 9d0b46ee1a325bf4
