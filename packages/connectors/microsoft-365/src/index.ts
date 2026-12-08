@@ -16,6 +16,7 @@ import { mailSortingTools } from "./mail-sorting.ts";
 import { mailSync } from "./mail-sync.ts";
 import { mailTools } from "./mail.ts";
 import { meetingTools } from "./meetings.ts";
+import { onedriveItems } from "./onedrive-items.ts";
 import { onedriveSync } from "./onedrive-sync.ts";
 import { onenoteTools } from "./onenote.ts";
 import { plannerTools } from "./planner.ts";
@@ -38,7 +39,9 @@ import { workbookTools } from "./workbook.ts";
  * (mail-sync.ts), on `Mail.ReadWrite`, which covers listing messages, their
  * attachments and folders (`Mail.Read` at least), and their own calendar
  * (calendar-sync.ts), on `Calendars.ReadWrite`, which covers calendarView
- * delta (`Calendars.Read`). On a shared connection it syncs the SharePoint
+ * delta (`Calendars.Read`). The same OneDrive as the Brain's items
+ * (onedrive-items.ts), carried by `me.drive.items.content.download` on
+ * `Files.Read`, until GRA-2311 deletes the native sync. On a shared connection it syncs the SharePoint
  * document libraries an admin picked (library-sync.ts), on
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
  * `Files.ReadWrite.All` for a library's drive, delta and content; the
@@ -80,6 +83,9 @@ export default withNativeSyncs(
       // The person's own calendar on the declared sync, beside its native
       // sync of the same name until GRA-2311's cutover (calendar-items.ts).
       calendar: calendarItems,
+      // The person's own OneDrive on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (onedrive-items.ts).
+      drive: onedriveItems,
       // The picked SharePoint libraries as the Brain's items, beside
       // library-sync.ts until GRA-2311 deletes that and renames this
       // `libraries` (library-items.ts).
