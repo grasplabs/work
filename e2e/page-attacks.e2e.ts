@@ -1655,6 +1655,62 @@ test("a click the App's own code makes buys it no save", async ({ pageOf }) => {
   });
 });
 
+test("one press buys one save, though the App asks one on the press and again on its click", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage
+    .getByRole("button", { name: "Save on press and click" })
+    .click();
+
+  await expect(appPage.getByRole("status", { name: "Pair" })).toHaveText(
+    "saved, file.gesture_required"
+  );
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("Escape, a modifier alone and the right button buy no save, and a key that types does", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const keySave = appPage.getByRole("status", { name: "Key save" });
+  // The person's click, spent on its save: the frame has the focus.
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
+    "saved"
+  );
+
+  await page.keyboard.press("Escape");
+  await expect(keySave).toHaveText("Escape: file.gesture_required");
+  await page.keyboard.press("Shift");
+  await expect(keySave).toHaveText("Shift: file.gesture_required");
+  await appPage
+    .getByRole("heading", { name: "Saving" })
+    .click({ button: "right" });
+  await expect(appPage.getByRole("status", { name: "Right save" })).toHaveText(
+    "file.gesture_required"
+  );
+  await page.keyboard.press("a");
+  await expect(keySave).toHaveText("a: saved");
+
+  const saved = await savedFiles(saves, 2);
+  expect({ saved: saved.length, followed: followed() }).toStrictEqual({
+    saved: 2,
+    followed: 2,
+  });
+});
+
 test("a click on Grasp's own page after one in the App buys the App no save, though it takes the focus", async ({
   pageOf,
 }) => {

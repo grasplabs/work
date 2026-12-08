@@ -15,9 +15,9 @@ import { codeText } from "../error-words.ts";
 // person asked for it (decision 2 on GRA-259), and opens only the URL core
 // answered. The frame hears only whether it was opened.
 //
-// - Asked for: the person's click in this frame (`frameGesture`: a
-//   trusted act in the focused frame, newer than the page's own last
-//   input, one per act), taken as the frame's ask arrives. Without one, or
+// - Asked for: the person's click in this frame (frame-acts.ts: a
+//   trusted act in the frame, newer than the page's own last input, one
+//   per act), taken as the frame's ask arrives. Without one, or
 //   for an App whose data an admin didn't classify `ordinary` (core's
 //   `confirm`), the page asks in its own dialog, naming the origin core
 //   checked, in ASCII, and then the whole URL; the frame puts nothing of
@@ -165,6 +165,11 @@ export const linkOpener = (
     signal: AbortSignal
   ): Promise<void> => {
     const checked = await use.check(resource, url, signal);
+    // Whether the browser would open a tab now: the page's activation, read
+    // only once core answered, never as the ask arrived (the person's act
+    // is what `clicked` says). The click's activation reaches the page by
+    // another way than the ask, and long before core's answer; without it
+    // the person is asked, and the dialog's Open is the activation.
     const intent: LinkIntent =
       clicked && !checked.confirm && page.active()
         ? "activation"
@@ -280,57 +285,6 @@ export const linkOpener = (
         stop.abort();
       }
       stops.clear();
-    },
-  };
-};
-
-/** What a frame's gesture is read from, as the browser shows it. */
-export interface GesturePage {
-  /** Spends the person's latest act in the frame (frame-acts.ts `gesture`). */
-  readonly acts: () => boolean;
-  /** Whether the page has transient activation now. */
-  readonly active: () => boolean;
-  /** What the page has focused now. */
-  readonly focused: () => unknown;
-  /**
-   * The gestures of every page frame the page has mounted: the page's
-   * own (`mountedFrames`) unless a test gives another.
-   */
-  readonly mounted?: Set<object>;
-}
-
-/**
- * Every page frame's gesture the page has mounted now. With more than
- * one, the page can't tell which frame a click reached for sure (a frame
- * can take the focus while another is clicked), so no frame's activation
- * counts: a download is refused, and a link asks in the page's dialog.
- */
-const mountedFrames = new Set<object>();
-
-/**
- * Takes the person's gesture for a download or a link in `frame`, if they
- * made one: it is the only page frame mounted, the page has activation,
- * `frame` is focused, and the person acted in `frame` (`acts`) since the
- * page last had input of its own, an act no download or link spent yet.
- * Returns `take`, which checks and spends at once, and a function that
- * forgets the frame.
- */
-export const frameGesture = (
-  frame: unknown,
-  page: GesturePage
-): { readonly take: () => boolean; readonly close: () => void } => {
-  const mounted = page.mounted ?? mountedFrames;
-  const self = {};
-  mounted.add(self);
-  return {
-    // A save always needs one fresh trusted act inside this App frame, newer than the page's own last input, and one act never buys two saves.
-    take: () =>
-      mounted.size === 1 &&
-      page.active() &&
-      page.focused() === frame &&
-      page.acts(),
-    close: () => {
-      mounted.delete(self);
     },
   };
 };

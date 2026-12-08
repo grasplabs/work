@@ -313,15 +313,20 @@ describe("a page open across a release of Grasp", () => {
   it("loads itself anew in place where an App's frame failed to start once core says another build is live: once for that build, never while something is on its way", async () => {
     const page = await tab(nextBuild);
     try {
-      const before = page.failedStart();
+      /** How many loads anew the page set out on after `failedStart`. */
+      const loadsAfterFailure = (): number => {
+        page.failedStart();
+        return page.loads.length;
+      };
+      const before = loadsAfterFailure();
       await page.connect();
       const answer = Promise.withResolvers<"taken">();
       const going = page.core.withSession(async () => await answer.promise);
-      const meanwhile = page.failedStart();
+      const meanwhile = loadsAfterFailure();
       answer.resolve("taken");
       await going;
-      const failed = page.failedStart();
-      const again = page.failedStart();
+      const failed = loadsAfterFailure();
+      const again = loadsAfterFailure();
       const next = await page.go("/b");
 
       expect({
@@ -332,10 +337,10 @@ describe("a page open across a release of Grasp", () => {
         next,
         loads: page.loads,
       }).toStrictEqual({
-        before: false,
-        meanwhile: false,
-        failed: true,
-        again: false,
+        before: 0,
+        meanwhile: 0,
+        failed: 1,
+        again: 1,
         next: { how: "client", at: "/b" },
         loads: ["reload"],
       });
@@ -348,12 +353,9 @@ describe("a page open across a release of Grasp", () => {
     const page = await tab(ownBuild);
     try {
       await page.connect();
-      const failed = page.failedStart();
+      page.failedStart();
 
-      expect({ failed, loads: page.loads }).toStrictEqual({
-        failed: false,
-        loads: [],
-      });
+      expect(page.loads).toStrictEqual([]);
     } finally {
       page.close();
     }

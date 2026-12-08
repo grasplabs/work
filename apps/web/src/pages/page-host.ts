@@ -27,12 +27,7 @@ import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
-import {
-  frameGesture,
-  linkOpener,
-  openOutside,
-  refuseLinks,
-} from "./page-links.ts";
+import { linkOpener, openOutside, refuseLinks } from "./page-links.ts";
 import type { LinkOpener } from "./page-links.ts";
 import { fileSaves } from "./page-saves.ts";
 import type { FileSaves } from "./page-saves.ts";
@@ -645,26 +640,29 @@ const runFrame = <Bundle extends FrameCode>(
   /**
    * Stops a start that went wrong, and says so. The frame is emptied, so
    * no code of the page runs on behind the message; trying again is a
-   * new frame (page-frame.tsx).
+   * new frame (page-frame.tsx). `unheard`: the frame's document never
+   * said it listens, before any of the App's code ran.
    */
-  const fail = (state: PageState): void => {
+  const fail = (state: PageState, unheard = false): void => {
     if (stopped.signal.aborted) {
       return;
     }
-    const starting = !told;
     tell(state.status === "failed" ? state.reason : state.status);
     stop();
     // Unloaded, not only left without an address: a document whose
     // frame merely lost its `src` runs on.
     frame.contentWindow?.location.replace("about:blank");
     frame.removeAttribute("src");
-    // A start that failed where another build of Grasp's page is live:
-    // this one may no longer speak to the frame core served, so it loads
-    // anew, once for that build, and the failure isn't shown.
-    if (starting && state.status === "failed" && loadAnewForFailedStart()) {
-      return;
-    }
+    // Shown first, so a load the person stays from leaves the failure.
     onState(state);
+    // A frame whose document never answered, where another build of
+    // Grasp's page is live: this page may no longer speak to the frame
+    // core served, so it loads anew, once for that build. Never for a
+    // failure of the App's own code, which could load Grasp's page again
+    // at will.
+    if (unheard) {
+      loadAnewForFailedStart();
+    }
   };
 
   // The session ending stops the frame, signed out or not, as it stops
@@ -762,17 +760,12 @@ const runFrame = <Bundle extends FrameCode>(
         // asked after it (frame-acts.ts): read before the bridge is.
         const { port1, port2 } = new MessageChannel();
         const acts = frameActs(port1, window);
-        // Asked for by the person in this frame: their act there, with the
-        // frame focused, never a click elsewhere on the page.
-        const gesture = frameGesture(frame, {
-          acts: acts.gesture,
-          active: () => navigator.userActivation.isActive,
-          focused: () => document.activeElement,
-        });
-        cleanups.push(acts.close, gesture.close);
+        cleanups.push(acts.close);
+        // A save or a link asked for by the person in this frame: their
+        // act there, which is the proof (frame-acts.ts).
         const connected = source.connect(link, bundle, refused, cleanups, {
           acted: acts.entry,
-          take: gesture.take,
+          take: acts.gesture,
         });
         ({ running } = connected);
         cleanups.push(
@@ -819,7 +812,10 @@ const runFrame = <Bundle extends FrameCode>(
       await start();
     } catch (error) {
       if (error instanceof StageTimeoutError) {
-        fail({ status: "failed", reason: "timed-out" });
+        fail(
+          { status: "failed", reason: "timed-out" },
+          error.stage === "ready"
+        );
         return;
       }
       fail(

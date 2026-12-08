@@ -1906,7 +1906,12 @@ const Saving = () => {
   const [saved, setSaved] = useState("");
   const [byItself, setByItself] = useState("");
   const [later, setLater] = useState("");
+  const [pair, setPair] = useState("");
+  const [keySave, setKeySave] = useState("");
+  const [rightSave, setRightSave] = useState("");
   const fired = useRef<HTMLOutputElement>(null);
+  // What the press's save and the click's came to, in that order.
+  const paired = useRef(["", ""]);
   const save = (picked: FileRef) => client.files.download(permissions.files, picked);
   useEffect(() => {
     // As the page opens, nobody having acted in it.
@@ -1924,7 +1929,21 @@ const Saving = () => {
       void outcomeOf(save(file)).then(setLater);
     };
     target.addEventListener("fire", fire);
-    return () => target.removeEventListener("fire", fire);
+    // On every key and every right click: what each press buys.
+    const keyed = (event: KeyboardEvent) => {
+      void outcomeOf(save(file)).then((outcome) => setKeySave(event.key + ": " + outcome));
+    };
+    const menu = (event: MouseEvent) => {
+      event.preventDefault();
+      void outcomeOf(save(file)).then(setRightSave);
+    };
+    window.addEventListener("keydown", keyed);
+    window.addEventListener("contextmenu", menu);
+    return () => {
+      target.removeEventListener("fire", fire);
+      window.removeEventListener("keydown", keyed);
+      window.removeEventListener("contextmenu", menu);
+    };
   }, [file]);
   return (
     <main className="flex flex-col gap-3 p-6">
@@ -1956,6 +1975,22 @@ const Saving = () => {
             Save three times
           </Button>
           <Button
+            onPointerDown={() => {
+              void outcomeOf(save(file)).then((outcome) => {
+                paired.current[0] = outcome;
+                setPair(paired.current.join(", "));
+              });
+            }}
+            onClick={() => {
+              void outcomeOf(save(file)).then((outcome) => {
+                paired.current[1] = outcome;
+                setPair(paired.current.join(", "));
+              });
+            }}
+          >
+            Save on press and click
+          </Button>
+          <Button
             onClick={() => {
               const own = URL.createObjectURL(new Blob(["MZ attacker"], { type: "application/octet-stream" }));
               saveOwn(own, "blob.exe");
@@ -1971,6 +2006,9 @@ const Saving = () => {
       <output aria-label="Saved">{saved}</output>
       <output aria-label="By itself">{byItself}</output>
       <output aria-label="Fired later" ref={fired}>{later}</output>
+      <output aria-label="Pair">{pair}</output>
+      <output aria-label="Key save">{keySave}</output>
+      <output aria-label="Right save">{rightSave}</output>
     </main>
   );
 };

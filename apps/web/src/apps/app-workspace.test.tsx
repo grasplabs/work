@@ -17,6 +17,7 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
 import {
   pageErrors,
@@ -1888,13 +1889,58 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("loads Grasp's page anew in place of a preview that failed to start, where a newer build of the page is live", async () => {
+  it("loads Grasp's page anew where a preview's frame never answered as it started and a newer build of the page is live, showing why until then", async () => {
     const reload = vi
       .spyOn(window.location, "reload")
       .mockImplementation(() => {
         // The browser would load the page anew; the test stays where it is.
       });
     // A built page of Grasp's, older than the one core serves.
+    runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
+    // The start's own time, moved on by the test.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const core = new PreviewingCore(undefined, deskOfVersion1);
+      socketsTo(core);
+      await opened(
+        fakeApps().apps,
+        builder,
+        "chat-previewing",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        async () => await Promise.resolve(draftOf("invoice-desk"))
+      );
+      await act(async () => {
+        await core.reached;
+      });
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("iframe")?.getAttribute("src")
+        ).toBeTruthy();
+      });
+      // The frame's document never says it listens.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(pageLimits.stageMs);
+      });
+
+      expect({
+        reloads: reload.mock.calls.length,
+        shown: says("The preview didn't start"),
+      }).toStrictEqual({ reloads: 1, shown: true });
+    } finally {
+      vi.useRealTimers();
+      // The tests' own page again: off the development server.
+      runsEntry("http://localhost:3000/src/main.tsx");
+      reload.mockRestore();
+    }
+  });
+
+  it("never loads Grasp's page anew for a preview whose own build failed, though a newer build of the page is live", async () => {
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {
+        // The browser would load the page anew; the test stays where it is.
+      });
     runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
     try {
       const core = new PreviewingCore("page.build_failed");
@@ -1910,14 +1956,15 @@ describe(AppWorkspace, () => {
       await act(async () => {
         await core.reached;
       });
-      await vi.waitFor(() => {
-        expect(reload).toHaveBeenCalledOnce();
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(says("The preview didn't start")).toBeTruthy();
       });
-      await settled();
 
-      expect(says("The preview didn't start")).toBeFalsy();
+      expect(reload).not.toHaveBeenCalled();
     } finally {
-      // The tests' own page again: off the development server.
       runsEntry("http://localhost:3000/src/main.tsx");
       reload.mockRestore();
     }

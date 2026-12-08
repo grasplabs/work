@@ -106,6 +106,21 @@ describe("a person's acts in a page's frame", () => {
     expect({ asked, paid }).toStrictEqual({ asked: "ask", paid: true });
   });
 
+  it("count no act the frame says came before its activation ended, and one after that", async () => {
+    const { acts, act, posted, close } = framed();
+    await act();
+    // Asked long after the click: the frame's word comes first.
+    await posted(false);
+    const lapsed = [acts.entry(), acts.gesture()];
+    await act();
+    const after = acts.gesture();
+    close();
+    expect({ lapsed, after }).toStrictEqual({
+      lapsed: [false, false],
+      after: true,
+    });
+  });
+
   it("count no text the page's code sends as an act, whatever it says", async () => {
     const { acts, posted, close } = framed();
     const read = await posted("true");

@@ -27,10 +27,12 @@ import { notYetInTab, rememberInTab } from "./first-in-tab.ts";
 //   gone there already. A change of the search alone (a filter, a tab)
 //   never loads anew, nor does an App's frame starting, or anything
 //   coming in from core.
-// - Or an App's frame that failed to start (`loadAnewForFailedStart`):
-//   this page may no longer speak to the frames core serves now, so it
-//   loads itself anew in place, instead of showing the failure. Under the
-//   same rule: once per live build, never while something is on its way.
+// - Or an App's frame whose document never answered as it started
+//   (`loadAnewForFailedStart`), before any of the App's code ran: this
+//   page may no longer speak to the frames core serves now, so it loads
+//   itself anew in place, the failure shown until then (and after, if
+//   the person stays). Under the same rule: once per live build, never
+//   while something is on its way.
 // - Once per live build: the page remembers, in the tab's storage, each
 //   live build it loaded anew for, and never does so again for that
 //   build. So a page whose load doesn't bring the live build (an old
@@ -121,18 +123,15 @@ const newerBuild = (): string | undefined =>
     : live;
 
 /**
- * Loads the page anew in place, where an App's frame failed to start on
- * it, if the rule above lets it (see the header). Whether it does: the
- * failure is then not shown.
+ * Loads the page anew in place, where an App's frame's document never
+ * answered as it started, if the rule above lets it (see the header).
  */
-export const loadAnewForFailedStart = (): boolean => {
+export const loadAnewForFailedStart = (): void => {
   const build = newerBuild();
-  if (build === undefined) {
-    return false;
+  if (build !== undefined) {
+    leavingFor = build;
+    window.location.reload();
   }
-  leavingFor = build;
-  window.location.reload();
-  return true;
 };
 
 /**

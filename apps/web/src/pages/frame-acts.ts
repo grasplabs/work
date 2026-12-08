@@ -5,16 +5,21 @@
 // activation of a click elsewhere lasts; this is what tells a person
 // acting in this frame from that.
 //
-// They come on the bridge's own port, as the one message there that
-// isn't text (`true`): the bootstrap passes on only text from the page's
-// code, and posts an act itself, never for an event the page's code
-// dispatched (`isTrusted`). One port delivers in the order its messages
-// were posted, so an act reaches the page before any ask the frame made
-// after it. An act stops there: the bridge reads text only.
+// They come on the bridge's own port, as the messages there that aren't
+// text: `true` for an act, `false` once the frame's own activation has
+// ended. The bootstrap passes on only text from the page's code, and
+// posts these itself, never for an event the page's code dispatched
+// (`isTrusted`). One port delivers in the order its messages were
+// posted, so an act reaches the page before any ask the frame made after
+// it, and an ask made once the act's activation ended comes after the
+// word that drops it. Neither goes further: the bridge reads text only.
 //
-// Acts are counted by order, never by time: the latest act stays
-// unspent until it is spent, or until input reaches Grasp's own page
-// after it, which drops it. It is spent once for a new entry of the
+// The act is the proof, in order, that the person acted in this frame:
+// the page reads no focus or activation of its own for it, which reach it
+// by another way and may come later. Acts are counted by order, never by
+// time: the latest act stays unspent until it is spent, or dropped by
+// input that reaches Grasp's own page after it, or by the frame's word
+// that its activation ended. It is spent once for a new entry of the
 // page's history (`entry`; a move without one takes the place of the
 // entry the page is at) and once for a save or a link (`gesture`), each
 // on its own.
@@ -54,12 +59,12 @@ export const frameActs = (port: MessagePort, page: EventTarget): FrameActs => {
   let entry = false;
   let gesture = false;
   const acted = (event: MessageEvent<unknown>): void => {
-    if (event.data !== true) {
+    if (typeof event.data !== "boolean") {
       return;
     }
     event.stopImmediatePropagation();
-    entry = true;
-    gesture = true;
+    entry = event.data;
+    gesture = event.data;
   };
   const dropped = (): void => {
     entry = false;

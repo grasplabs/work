@@ -1,10 +1,8 @@
 import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
-import { portTransport } from "@grasp-os/shared/page-port";
 import { describe, expect, it } from "vite-plus/test";
 
-import { frameActs } from "./frame-acts.ts";
-import { frameGesture, linkOpener, refuseLinks } from "./page-links.ts";
+import { linkOpener, refuseLinks } from "./page-links.ts";
 import type { LinkChannel, LinkPage } from "./page-links.ts";
 
 // The page's side of a frame's links: a link opens only as core answered
@@ -454,118 +452,5 @@ describe("a frame's links, as the page opens them", () => {
       checked: 1,
       opened: [],
     });
-  });
-});
-
-/** A page frame's gesture as the page wires it, on a page to move. */
-const gestured = (mounted = new Set<object>()) => {
-  const frame = {};
-  const page: { active: boolean; focused: unknown } = {
-    active: true,
-    focused: frame,
-  };
-  const pageWindow = new EventTarget();
-  const { port1, port2 } = new MessageChannel();
-  const acts = frameActs(port1, pageWindow);
-  const bridge = portTransport(port1);
-  const gesture = frameGesture(frame, {
-    acts: acts.gesture,
-    active: () => page.active,
-    focused: () => page.focused,
-    mounted,
-  });
-  return {
-    frame,
-    page,
-    gesture,
-    /** A click on Grasp's own page, outside the frame. */
-    pageClick: () => {
-      pageWindow.dispatchEvent(new Event("pointerdown"));
-    },
-    /** A click in the frame, as its bootstrap reports it before the frame's ask. */
-    frameClick: async (): Promise<void> => {
-      port2.postMessage(true);
-      port2.postMessage("ask");
-      await bridge.receive();
-    },
-    close: () => {
-      gesture.close();
-      acts.close();
-      port1.close();
-    },
-  };
-};
-
-describe("a person's click in a frame, as a link or a save takes it", () => {
-  it("takes a click in the frame right after one on the page, and each of two clicks in a row", async () => {
-    const { gesture, pageClick, frameClick, close } = gestured();
-    try {
-      pageClick();
-      await frameClick();
-      const afterPage = gesture.take();
-      await frameClick();
-      const second = gesture.take();
-      expect([afterPage, second]).toStrictEqual([true, true]);
-    } finally {
-      close();
-    }
-  });
-
-  it("spends one click on one take, never two", async () => {
-    const { gesture, frameClick, close } = gestured();
-    try {
-      await frameClick();
-      expect([gesture.take(), gesture.take()]).toStrictEqual([true, false]);
-    } finally {
-      close();
-    }
-  });
-
-  it("takes no click once the page had one of its own after it, though the frame focuses itself", async () => {
-    const { frame, page, gesture, pageClick, frameClick, close } = gestured();
-    try {
-      await frameClick();
-      page.focused = null;
-      pageClick();
-      page.focused = frame;
-      expect(gesture.take()).toBeFalsy();
-    } finally {
-      close();
-    }
-  });
-
-  it("takes a click only with the frame focused and the page active, keeping it till then", async () => {
-    const { frame, page, gesture, frameClick, close } = gestured();
-    try {
-      await frameClick();
-      page.focused = {};
-      const elsewhere = gesture.take();
-      page.focused = frame;
-      page.active = false;
-      const lapsed = gesture.take();
-      page.active = true;
-      expect([elsewhere, lapsed, gesture.take()]).toStrictEqual([
-        false,
-        false,
-        true,
-      ]);
-    } finally {
-      close();
-    }
-  });
-
-  it("takes no frame's click while another page frame is mounted, until it is gone", async () => {
-    const mounted = new Set<object>();
-    const { gesture, frameClick, close } = gestured(mounted);
-    const other = gestured(mounted);
-    try {
-      await frameClick();
-      const withTwo = gesture.take();
-      other.close();
-      expect([withTwo, gesture.take()]).toStrictEqual([false, true]);
-    } finally {
-      close();
-      other.close();
-    }
   });
 });
