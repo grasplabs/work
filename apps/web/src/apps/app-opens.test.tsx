@@ -180,12 +180,12 @@ const shown = async () => {
 };
 
 describe("opening an App one builds", () => {
-  // The route's own code and the workspace's file, loaded once here, so
-  // nothing is fetched inside a test's time on a busy machine.
+  // The route's own code and the workspace's file, loaded before any
+  // test, never within a test's time, however busy the machine.
   beforeAll(async () => {
     await appRoute.options.component?.preload?.();
     await import("./app-workspace.tsx");
-  });
+  }, 60_000);
 
   afterEach(() => {
     act(() => {

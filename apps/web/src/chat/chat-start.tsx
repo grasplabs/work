@@ -107,6 +107,24 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
+  // Where the ideas come, whenever they do: taking no height of the
+  // column's, so the column stands where it was first drawn, its question
+  // and its box never moving under the pointer or the caret; the ideas
+  // grow down from under the box, the page scrolling to them where they
+  // don't fit.
+  // Nor the gap before it: the ideas keep theirs inside.
+  later: {
+    width: "100%",
+    minWidth: 0,
+    height: 0,
+    marginBlockStart: `calc(-1 * ${space["4"]})`,
+  },
+  // Under the words by the column's gap, and as far from the page's foot,
+  // scrolled to the end, as the column is.
+  laterBody: {
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["12"],
+  },
   // With no bar over the page: the sidebar's way back, floating at its
   // top corner, raised: a control of its own that reads over the sand.
   trigger: {
@@ -130,8 +148,8 @@ export type MakeIdeas =
 /**
  * The ideas, under the box, once they come: the question never waits for
  * them. Their own boundary, as `Await` gives none for a `null` fallback:
- * an unanswered read would otherwise hold the whole page in its route's
- * loading view.
+ * an unanswered read would otherwise suspend the whole page, nothing of
+ * it shown until the ideas came.
  */
 const Ideas = ({
   ideas,
@@ -181,7 +199,13 @@ const Making = ({
         Say it like you&apos;d tell a colleague. Grasp works out what to make.
       </Trans>
     </Text>
-    {ideas === undefined ? null : <Ideas ideas={ideas} onPick={onPick} />}
+    {ideas === undefined ? null : (
+      <div {...stylex.props(styles.later)}>
+        <div {...stylex.props(styles.laterBody)}>
+          <Ideas ideas={ideas} onPick={onPick} />
+        </div>
+      </div>
+    )}
   </div>
 );
 

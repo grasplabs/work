@@ -414,6 +414,13 @@ const ideas = (): string[][] =>
       ?.textContent ?? "",
   ]);
 
+/** What the page shows: its question, whether its box is there, and the ideas. */
+const startShown = () => ({
+  question: document.querySelector("h1")?.textContent,
+  box: document.querySelector('[role="textbox"]') !== null,
+  ideas: ideas(),
+});
+
 const pick = async (title: string): Promise<void> => {
   const tile = tiles().find((each) => each.textContent === title);
   await act(async () => {
@@ -658,19 +665,29 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("shows its question and its box while the ideas are still on their way, which never hold the page", async () => {
-    await shown({ kind: "app" }, undefined, {
-      ideasRead: Promise.withResolvers<never>().promise,
-    });
+  it("shows its question and its box while the ideas are still on their way, then the ideas once they come", async () => {
+    const read = Promise.withResolvers<Loaded<MakeIdeas>>();
+    await shown({ kind: "app" }, undefined, { ideasRead: read.promise });
 
-    expect({
-      question: document.querySelector("h1")?.textContent,
-      box: document.querySelector('[role="textbox"]') !== null,
-      ideas: ideas(),
-    }).toStrictEqual({
+    expect(startShown()).toStrictEqual({
       question: "What do you want to get done?",
       box: true,
       ideas: [],
+    });
+
+    await act(async () => {
+      read.resolve({
+        state: "ready",
+        data: { kind: "app", blueprints: [blueprint] },
+      });
+      await read.promise;
+    });
+    await settled();
+
+    expect(startShown()).toStrictEqual({
+      question: "What do you want to get done?",
+      box: true,
+      ideas: [["Service desk", "Every client question, until it's solved."]],
     });
   });
 

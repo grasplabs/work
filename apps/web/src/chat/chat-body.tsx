@@ -13,11 +13,12 @@ import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { loadedAhead } from "../loaded-ahead.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
@@ -34,7 +35,6 @@ import {
 import { shownPending, usePending } from "./pending-question.ts";
 import { ChatSources } from "./sources.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
-import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useNewLine } from "./unread.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 
@@ -82,18 +82,12 @@ const styles = stylex.create({
 });
 
 // The conversation, with its Markdown and code highlighting, loads once a
-// chat is shown: most pages show the chat idle.
-type ThreadComponent = typeof ChatThreadType;
-
-const loadThread = async (): Promise<{ default: ThreadComponent }> => {
+// chat is shown: most pages show the chat idle. Once loaded it draws with
+// no wait at all (loaded-ahead.tsx).
+const { Component: ChatThread, ahead: loadThread } = loadedAhead(async () => {
   const { ChatThread: thread } = await import("./thread.tsx");
-  return { default: thread };
-};
-
-const LazyThread = lazy(loadThread);
-
-/** The conversation's code, once loaded ahead: drawn with no wait at all. */
-let loadedThread: ThreadComponent | undefined;
+  return thread;
+});
 
 /**
  * Loads the conversation's code ahead, where a question is about to open
@@ -101,10 +95,7 @@ let loadedThread: ThreadComponent | undefined;
  * page does, not after the code arrives, nor after the moment React holds
  * a loading state it showed.
  */
-export const preloadThread = async (): Promise<void> => {
-  const { default: thread } = await loadThread();
-  loadedThread = thread;
-};
+export const preloadThread = loadThread;
 
 /** The chat loading, in the thread's place: the shape of a question and its answer. */
 const Loading = () => {
@@ -335,7 +326,6 @@ export const ChatConversation = ({
   // cut off).
   const said = stopSaid(view);
   const stopped = view.cutOff ? null : said;
-  const ChatThread = loadedThread ?? LazyThread;
   return (
     <Suspense fallback={<Loading />}>
       <ChatThread
