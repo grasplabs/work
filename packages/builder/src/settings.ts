@@ -88,7 +88,7 @@ export interface BuilderLimits {
   moduleBytes: number;
   /**
    * One lock's types object, a backstop behind what core's check is
-   * handed (`checkTypesBytes`, 8 MB, which types.ts keeps to): what core
+   * handed (`checkTypesBytes`, 7 MiB, which types.ts keeps to): what core
    * reads of one (`packageAnswerBytes`).
    */
   typesBytes: number;

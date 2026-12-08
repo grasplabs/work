@@ -11,7 +11,7 @@ import {
 } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { preparePackageTypes } from "../src/packages/build.ts";
+import { heldRefusalMs, preparePackageTypes } from "../src/packages/build.ts";
 import {
   answer,
   approvedFor,
@@ -306,7 +306,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps showing the last build that built while the package builder can't build a change of the draft's imports now, tells the agent why, and shows the change once it builds", async () => {
+  it("keeps showing the last build that built while the package builder can't build a change of the draft's imports now, tells the agent why each time it asks, and shows the change once it builds", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -317,16 +317,18 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
     const good = await apps.preview.open(app);
     /**
-     * What the check of a change drawing `more`'s bars instead says while
-     * the builder answers its build with `build`, and whether an open
-     * after it still shows the good build.
+     * What the agent's explicit check of a change drawing `more`'s bars
+     * instead says, a minute after the last refusal, while the builder
+     * answers its build with `build`, and whether an open after it still
+     * shows the good build.
      */
     const changed = async (marker: string, build: BuilderControls["build"]) => {
       await setBuilder({ build });
+      vi.setSystemTime(Date.now() + heldRefusalMs);
       const revision = await writeDraft(builder, app, {
         "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
       });
-      const checked = await previewOf(app).checked(revision);
+      const checked = await previewOf(app).checked(revision, true);
       const opened = await apps.preview.open(app);
       return {
         said: saidOf(checked),
@@ -334,6 +336,10 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       };
     };
 
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const slow = await changed("slow", {
       status: 422,
       body: { refusal: tookTooLong, final: false },
@@ -360,7 +366,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("asks the package builder once for a change it refuses for now, a version gone from the registry or too many requests: reloads, the draft's data model and a restart ask nothing more but once, the preview keeps its last build, and an explicit check asks again once, building it once the registry is back", async () => {
+  it("asks the package builder once for a change it refuses for now, a version gone from the registry or too many requests: reloads, the write's and the turn's checks, the draft's data model and a restart ask nothing more but once, the preview keeps its last build, and an explicit check asks again once its refusal is a minute old, building it once the registry is back", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -412,6 +418,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const reloaded = await reloads(good, 5);
       await apps.dataModel(app);
       await apps.dataModel(app);
+      // The write's own check, and the turn's: no explicit ask.
+      await previewOf(app).checked(revision);
+      await previewOf(app).checked(revision);
       const passive = (await asked(start)) - written;
       await runInDurableObject(previewOf(app), (_instance, state) => {
         state.abort("Restarted by the test");
@@ -422,13 +431,16 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       await previewOf(app).prepare();
       const restarted = await reloads(good, 3);
       const afterRestart = (await asked(start)) - written - passive;
-      const checked = await previewOf(app).checked(revision);
+      // Asked explicitly within a minute of the refusal: answered as held.
+      const checked = await previewOf(app).checked(revision, true);
       const checkedAsks =
         (await asked(start)) - written - passive - afterRestart;
       await setBuilder({ build: null });
       const back = await reloads(good, 2);
       const beforeRetry = await asked(0);
-      const retried = await previewOf(app).checked(revision);
+      // A minute on, the same explicit ask asks again.
+      vi.setSystemTime(Date.now() + heldRefusalMs);
+      const retried = await previewOf(app).checked(revision, true);
       const retryAsks = await asked(beforeRetry);
       const shown = await apps.preview.open(app);
       return {
@@ -445,6 +457,10 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       };
     };
 
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const gone = await refusedFor(gonePackage, {
       status: 422,
       body: {
@@ -462,7 +478,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       written: 1,
       passive: 0,
       afterRestart: 1,
-      checkedAsks: 1,
+      checkedAsks: 0,
       retryAsks: 1,
       opened: Array.from({ length: 10 }, () => "good, fixing"),
       said: true,
@@ -484,6 +500,32 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         ),
       },
     }).toStrictEqual({ gone: journey, limited: journey });
+  });
+
+  it("lets go of every refusal it holds once the App's approved packages change: the next build asks again, within the minute", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    const request = await approvedQuietly(builder, app, [chart, more]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    await setBuilder({
+      build: { status: 503, body: { unavailable: true } },
+    });
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(more),
+    });
+    const written = await buildsOf(more, 0);
+    await previewOf(app).checked(revision, true);
+    const held = (await buildsOf(more, 0)) - written;
+    // What an approval tells the App's object, of the same graph.
+    await previewOf(app).packagesApproved(request.graphHash);
+    const changed = (await buildsOf(more, 0)) - written - held;
+
+    expect({ written, held, changed }).toStrictEqual({
+      written: 1,
+      held: 0,
+      changed: 1,
+    });
   });
 
   it("finds a refusal for good in the package cache alone: an explicit check and a restart read it there, asking nothing, and a new builder version is asked again", async () => {

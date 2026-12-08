@@ -24,6 +24,7 @@ import {
   packageChunkPrefix,
   packageFileName,
   tooLargeSentence,
+  tooLargeTogetherSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type { PackageBuildAnswer } from "@grasp-os/shared/packages";
@@ -318,6 +319,21 @@ const bundleOnce = async (
     if (missing.length > 0 && missing.length === logs.length) {
       return { ok: false, missing };
     }
+    // A name two of a package's modules give through `export *`: never
+    // guessed, refused naming the package and the name.
+    const ambiguous = logs.flatMap((log): string[] => {
+      const id = textOf(log, "id");
+      const name = / re-exports "(?<name>[^"]+)"/u.exec(
+        plain(textOf(log, "message"))
+      )?.groups?.name;
+      return field(log, "code") === "AMBIGUOUS_EXTERNAL_NAMESPACES" &&
+        id.startsWith(entryPrefix) &&
+        name !== undefined
+        ? [
+            `"${entryPackage(id.slice(entryPrefix.length))}" doesn't export "${name}": two of its modules give one by that name.`,
+          ]
+        : [];
+    });
     const [first] = logs;
     // An entry built alone, whose file Rolldown failed on: a JSON file
     // imports nothing, so its error is its own.
@@ -328,6 +344,7 @@ const bundleOnce = async (
         : fileRefusal(only, fileOf.get(only) ?? "", field(first, "code"));
     const why =
       refusals[0] ??
+      ambiguous[0] ??
       alone ??
       plain(first instanceof Error ? first.message : textOf(first, "message"))
         .split("\n")[0]
@@ -357,6 +374,23 @@ const answered = (
   }
   return { ok: true, modules, chunks, refused, commonJs };
 };
+
+/** What `answer`'s modules and chunks come to, as the answer carries them. */
+const answerSize = (answer: PackageBuildAnswer): number =>
+  [...Object.values(answer.modules), ...Object.values(answer.chunks)].reduce(
+    (sum, text) => sum + asciiJson(text).length,
+    0
+  );
+
+/** The packages of the three largest entries of `sizes`, largest first. */
+export const largestOf = (sizes: ReadonlyMap<string, number>): string[] =>
+  [
+    ...new Set(
+      [...sizes]
+        .toSorted(([, a], [, b]) => b - a)
+        .map(([entry]) => entryPackage(entry))
+    ),
+  ].slice(0, 3);
 
 /**
  * `entries` built for `target` from the App's packages at `appDir`, each
@@ -392,6 +426,9 @@ export const bundled = async (
       continue;
     }
     const failing = new Map<string, string[]>();
+    // What each entry built alone comes to: the largest named where they
+    // are too large together.
+    const sizes = new Map<string, number>();
     if (todo.length > 1) {
       for (const [entry, names] of taken) {
         // oxlint-disable-next-line no-await-in-loop -- one entry at a time
@@ -399,17 +436,23 @@ export const bundled = async (
         const reasons = alone.ok ? alone.refused[entry] : undefined;
         if (reasons !== undefined) {
           failing.set(entry, reasons);
+        } else if (alone.ok) {
+          sizes.set(entry, answerSize(alone));
         }
       }
     }
     // Each builds alone and not all together: refused together. A module
     // past its size (`tooLarge`) refuses the entry it is alone, named, the
-    // others building.
+    // others building; past it together, each, naming the largest.
+    const together =
+      todo.length === 1
+        ? undefined
+        : tooLargeTogetherSentence(largestOf(sizes));
     for (const entry of failing.size === 0 ? todo : failing.keys()) {
       refused[entry] = failing.get(entry) ?? [
         "refusal" in ran
           ? ran.refusal
-          : tooLargeSentence(entryPackage(entry), todo.length === 1),
+          : (together ?? tooLargeSentence(entryPackage(entry))),
       ];
     }
     todo =

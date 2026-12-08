@@ -212,7 +212,12 @@ export const checkedCode = async (
   app: string,
   profile: BuildProfile
 ): Promise<Record<string, string>> => {
-  const build = await checkAppCode(env, { ...files }, app, { profile });
+  // A release's seal: checked with the App's package types, or not at
+  // all. A draft's preview's may go without them for now.
+  const build = await checkAppCode(env, { ...files }, app, {
+    profile,
+    ...(profile === "production" ? { typesRequired: true as const } : {}),
+  });
   if (!build.ok) {
     throw versionErrors.create(
       "version.build_failed",

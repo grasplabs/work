@@ -564,10 +564,12 @@ const writtenDiagnostics = (builds: Partial<GateBuilds>): DraftFailures => {
 export const checkedDraft = async (
   env: Env,
   app: AppId,
-  revision: number
+  revision: number,
+  /** An explicit ask (`AppPreview.checked`): the agent's check, or publishing. */
+  asked?: true
 ): Promise<DraftCheck> => {
   const gate = await callObject(
-    async () => await appPreview(env, app).checked(revision)
+    async () => await appPreview(env, app).checked(revision, asked)
   );
   if (gate.outcome === "pending") {
     throw pageErrors.create("page.build_slow");
@@ -1539,7 +1541,8 @@ export class BuildApi extends RunApi {
       async (by) => {
         const id = await this.#readable(by, app);
         const draft = await draftOf(this.env, id);
-        return await checkedDraft(this.env, id, draft.revision);
+        // Asked by the agent: an explicit ask.
+        return await checkedDraft(this.env, id, draft.revision, true);
       },
       (checked) => ({
         app: typeof app === "string" ? app : null,

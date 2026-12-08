@@ -21,6 +21,7 @@ import {
   packageBuilderContract,
   packageFileName,
   tooLargeSentence,
+  tooLargeTogetherSentence,
 } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
 import { packTar } from "modern-tar";
@@ -589,6 +590,53 @@ describe("the package builder", () => {
           code: 'import { found } from "optional";\nexport const run = () => found;',
         })
       ).resolves.toBe("MODULE_NOT_FOUND");
+    });
+
+    it("builds a package whose browser field leads back to itself", async () => {
+      await expect(
+        runOf({
+          name: "looped",
+          packages: [
+            {
+              name: "looped",
+              version: "1.0.0",
+              files: {
+                "package.json": JSON.stringify({
+                  name: "looped",
+                  version: "1.0.0",
+                  main: "index.js",
+                  browser: { "./index.js": "./index.js", looped: "./index.js" },
+                }),
+                "index.js": 'exports.where = "itself";',
+              },
+            },
+          ],
+          direct: { looped: "1.0.0" },
+          imports: { looped: ["where"] },
+          code: 'import { where } from "looped";\nexport const run = () => where;',
+        })
+      ).resolves.toBe("itself");
+    });
+
+    it("gives a package that branches on NODE_ENV its production branch", async () => {
+      await expect(
+        runOf({
+          name: "branching",
+          packages: [
+            {
+              name: "branching",
+              version: "1.0.0",
+              files: {
+                "index.js":
+                  'exports.mode = process.env.NODE_ENV === "production" ? "production" : "development";',
+              },
+            },
+          ],
+          direct: { branching: "1.0.0" },
+          imports: { branching: ["mode"] },
+          code: 'import { mode } from "branching";\nexport const run = () => mode;',
+        })
+      ).resolves.toBe("production");
     });
 
     it("tells CommonJS entries by their extension, their package's type and their syntax", async () => {
@@ -1481,7 +1529,7 @@ describe("the package builder", () => {
       const answer = await built(fixture, builder({ moduleBytes: 10 }));
 
       expect(answer.ok && answer.refused.subject).toStrictEqual([
-        tooLargeSentence("subject", true),
+        tooLargeSentence("subject"),
       ]);
     });
 
@@ -1506,8 +1554,52 @@ describe("the package builder", () => {
         refused: answer.refused,
         built: Object.keys(answer.modules),
       }).toStrictEqual({
-        refused: { subject: [tooLargeSentence("subject", true)] },
+        refused: { subject: [tooLargeSentence("subject")] },
         built: ["small"],
+      });
+    });
+
+    it("refuses a name two of a package's modules give through export *, naming the package and the name", async () => {
+      const tangled = refusalApp(
+        {
+          "index.js": 'export * from "./a.js";\nexport * from "./b.js";',
+          "a.js": 'export * from "./b.js";\nexport * from "./d.js";',
+          "b.js": 'export * from "./a.js";\nexport * from "./c.js";',
+          "c.js": 'export const x = "x of c";\nexport const y = "y of c";',
+          "d.js": 'export const x = "x of d";',
+        },
+        { imports: { subject: ["x"] } }
+      );
+
+      await expect(built(tangled)).resolves.toMatchObject({
+        refused: {
+          subject: [
+            '"subject" doesn\'t export "x": two of its modules give one by that name.',
+          ],
+        },
+      });
+    });
+
+    it("refuses each entry of an answer past what core takes of one where they are too large together, naming the largest", async () => {
+      const two = refusalApp(
+        { "index.js": `export const value = "${"x".repeat(2000)}";` },
+        {
+          packages: [
+            {
+              name: "small",
+              version: "1.0.0",
+              files: { "index.js": "export const value = 1;" },
+            },
+          ],
+          direct: { subject: "1.0.0", small: "1.0.0" },
+          imports: { subject: ["value"], small: ["value"] },
+        }
+      );
+      const together = tooLargeTogetherSentence(["subject", "small"]);
+
+      await expect(askedOf(two, { outputBytes: 1000 })).resolves.toMatchObject({
+        status: 200,
+        body: { refused: { subject: [together], small: [together] } },
       });
     });
 
@@ -1520,7 +1612,7 @@ describe("the package builder", () => {
           ok: true,
           modules: {},
           chunks: {},
-          refused: { subject: [tooLargeSentence("subject", true)] },
+          refused: { subject: [tooLargeSentence("subject")] },
           commonJs: [],
         },
         found: ["warn", "too large", "answer"],
@@ -1535,7 +1627,7 @@ describe("the package builder", () => {
       const answer = await built(quoted, builder({ moduleBytes: 30_000 }));
 
       expect(answer.ok && answer.refused.subject).toStrictEqual([
-        tooLargeSentence("subject", true),
+        tooLargeSentence("subject"),
       ]);
     });
 

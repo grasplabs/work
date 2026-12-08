@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
+import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -20,6 +21,7 @@ import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages } from "../src/pages.ts";
+import { publish as publishDraft } from "../src/publish.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,
@@ -441,6 +443,176 @@ const shown = double(2);`),
     expect({ checking: checking.blob > 0, cached }).toStrictEqual({
       checking: true,
       cached: { entry: 1, blob: 0 },
+    });
+  });
+
+  it("answer a build whose App's object resets as it builds that the packages couldn't be checked now", async () => {
+    const name = await typed();
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double(2);`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await approved(fixture, [name]);
+
+    const said = await withBuilderHeld(async ({ reached, release }) => {
+      const building = outcome(buildPages(env, files.files, fixture.app));
+      await reached();
+      await runInDurableObject(
+        appPreview(env, fixture.app),
+        (_object, state) => {
+          state.abort("Reset by the test");
+        }
+      ).catch(() => {
+        // Aborting fails the call that aborted: that is the reset.
+      });
+      await release();
+      return await building;
+    });
+
+    expect(said).toBe("dependency.unchecked");
+  });
+
+  it("find a build of the App's code in the build cache without its object: nothing is asked of it", async () => {
+    const name = await typed();
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double(2);`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await withTypes(fixture, [name]);
+    const first = await outcome(buildPages(env, files.files, fixture.app));
+    // Its object out of reach: any ask of it fails.
+    const unreachable = {
+      ...env,
+      APP_PREVIEWS: new Proxy(env.APP_PREVIEWS, {
+        get: (): never => {
+          throw new Error("The App's object was asked.");
+        },
+      }),
+    };
+    const again = await outcome(
+      buildPages(unreachable, files.files, fixture.app)
+    );
+
+    expect({ first, again }).toStrictEqual({ first: "ok", again: "ok" });
+  });
+
+  it("publish nothing checked without the App's package types: a draft checked while they couldn't be read is checked with them as it is published, and refused for what they find, no version number taken", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await withTypes(fixture, [name]);
+    // Their object gone as the draft is written: its check runs without them.
+    await env.FILES.delete(await keptTypeObjects());
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      revision,
+      {
+        changes: {
+          "src/routes/index.tsx":
+            showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`),
+        },
+      },
+      await agentWriting(fixture.owner, chatId)
+    );
+    // Made again in the App's object, as that check asked.
+    await vi.waitFor(
+      async () => {
+        await expect(keptTypeObjects()).resolves.toHaveLength(1);
+      },
+      { timeout: 30_000, interval: 100 }
+    );
+    const before = await latestVersion(env, fixture.app);
+    const refused = await failure(
+      async () =>
+        await publishDraft(
+          env,
+          appKind,
+          fixture.owner,
+          fixture.app,
+          written.revision
+        )
+    );
+
+    expect({
+      written: written.gate.outcome,
+      refused,
+      version: await latestVersion(env, fixture.app),
+    }).toStrictEqual({
+      written: "passed",
+      refused: "app.draft_failed",
+      version: before,
+    });
+  });
+
+  it("refuse for now to publish a draft whose App's package types can't be had, in plain words, no version number taken", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    // The builder can't gather types now, from the approval on.
+    await setBuilder({
+      typesAnswer: { status: 503, body: { unavailable: true } },
+    });
+    await approved(fixture, [name]);
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      revision,
+      {
+        changes: {
+          "src/routes/index.tsx":
+            showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double(2);`),
+        },
+      },
+      await agentWriting(fixture.owner, chatId)
+    );
+    const before = await latestVersion(env, fixture.app);
+    let said = "";
+    const refused = await failure(async () => {
+      try {
+        await publishDraft(
+          env,
+          appKind,
+          fixture.owner,
+          fixture.app,
+          written.revision
+        );
+      } catch (error) {
+        said = error instanceof Error ? error.message : "";
+        throw error;
+      }
+    });
+
+    expect({
+      refused,
+      said,
+      version: await latestVersion(env, fixture.app),
+    }).toStrictEqual({
+      refused: "dependency.unchecked",
+      said: "The packages couldn't be checked right now. Try again in a minute.",
+      version: before,
     });
   });
 

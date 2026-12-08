@@ -1,5 +1,6 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftProblem } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -218,10 +219,12 @@ const problemsOf = (check: DraftCheck): DraftProblem[] => [
  */
 export const appSteps: PublishSteps = {
   check: async (env, _by, id, { draft }) => {
+    // Publishing asks explicitly (`AppPreview.checked`).
     const checked = await checkedDraft(
       env,
       appIdSchema.parse(id),
-      draft.revision
+      draft.revision,
+      true
     );
     return { passed: checked.passed, problems: problemsOf(checked) };
   },
@@ -232,9 +235,14 @@ export const appSteps: PublishSteps = {
   build: async (env, by, id, { draft, files, outdated }) => {
     const app = appIdSchema.parse(id);
     const version = await nextVersion(env, app);
-    const check = await checkedDraft(env, app, draft.revision);
+    const check = await checkedDraft(env, app, draft.revision, true);
     if (!check.passed) {
       throw appErrors.create("app.draft_failed");
+    }
+    // Checked without the App's package types, which couldn't be had now:
+    // never sealed so, and refused for now before its version is taken.
+    if (check.pages.typesLater === true || check.server.typesLater === true) {
+      throw dependencyErrors.create("dependency.unchecked");
     }
     const defined = await draftDefinition(env, app, draft);
     await commitDraft(env, by, app, {

@@ -405,6 +405,13 @@ export interface SavedBuild {
    * holds what the builder answered (apps/core's src/app-preview.ts).
    */
   packages?: true;
+  /**
+   * Type-checked without the App's package types, which couldn't be had
+   * then (not made yet, the builder or storage unavailable): kept as the
+   * verdict, never sealed so. An explicit check checks it again, and
+   * publishing refuses it for now (apps/core's src/app-publish.ts).
+   */
+  typesLater?: true;
 }
 
 /** Why an admin revokes a release or holds it: kept in the audit log. */

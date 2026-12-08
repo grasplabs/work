@@ -269,45 +269,59 @@ export const resolveMaxUnifyPasses = 8;
  * The declaration files one type check is handed, of the packages the
  * App's approved packages reach: the real requests' graphs hold 0.02 to
  * 4.7 MB. Past it, the package builder types the App's packages loosely
- * (packages/builder's src/types.ts).
+ * (packages/builder's src/types.ts). Below `packageAnswerBytes`, so their
+ * object, with its list of files, is always one core reads.
  */
-export const checkTypesBytes = 8 * 1024 * 1024;
+export const checkTypesBytes = 7 * 1024 * 1024;
 
 /**
  * The most the package builder answers one request with, and core reads
  * of it: a build's modules and refusals as JSON (250 versions came to
  * about 3.5 MB), or a lock's types object (`checkTypesBytes` of files
  * and their list). Past it, each entry asked for is refused as too large,
- * naming its package (`tooLargeSentence`), for good.
+ * naming its package (`tooLargeSentence`), or the largest where they are
+ * too large together (`tooLargeTogetherSentence`), for good.
  *
- * What core holds of one build's answer of N bytes, in a Worker of 128
- * MiB (apps/core's src/packages/builder.ts and build.ts): its pieces and
- * the whole they make, 2N for a moment; the whole, kept as it came, and
- * then its text, one byte a character, as the builder escapes every
- * character past ASCII (packages/builder's src/ascii-json.ts) and core
- * reads no answer that isn't ASCII (`asciiText`), so never a two-byte
- * string: 2N; the bytes let go of, the text and its parse: 2N; then the
- * text alone, N. So 2N at most: 20 MiB at 10 MiB. A types object is held
- * as bytes, kept as they came: 2N with the bucket's copy. One App's object
- * reading its page's and its server's answers and its types at once holds
- * 6N at most, 60 MiB, beside its own work in 128 MiB; the answers measured
- * come to a third of the cap. Every package build runs in an App's object
- * (apps/core's src/app-preview.ts), so a call over core's Worker holds the
- * text alone, N, as it is handed it.
+ * What an App's object holds of answers of N bytes, in an isolate of 128
+ * MiB (apps/core's src/packages/builder.ts, build.ts and pages.ts). Every
+ * package build is read in the App's object, one answer at a time from
+ * its first byte to its parse (`OneAtATime`). The one being read: its
+ * bytes, N, and their text, N (the builder escapes every character past
+ * ASCII, packages/builder's src/ascii-json.ts, and core reads no answer
+ * that isn't ASCII, so one byte a character); then its parse, up to 2N (a
+ * module with one character past U+00FF is a two-byte string): 4N, with
+ * the bytes not yet collected. Then the text alone, N, encoded again to
+ * be kept once it is found whole: 2N. Beside it, the other side of the
+ * same check (a page's and the server's builds are asked at once): its
+ * text handed to the compiler, and the build the compiler answers, which
+ * holds the package modules, as it came and as text: 3N for the moment
+ * it is written to the build cache, then N. And the types the check is
+ * handed, at most N. So 8N at most: 64 MiB at 8 MiB. Core's isolate with
+ * every one of its 310 chunks loaded, after a collection, measured 30.3
+ * MiB of heap and 12.4 MiB of buffers on workerd: 107 MiB with it, 21
+ * left for the App's own files and work. Settled, an object holds each
+ * build's text only until it is handed on: to its compile, or to the
+ * caller of `packageModules` that asked for it.
  */
-export const packageAnswerBytes = 10 * 1024 * 1024;
+export const packageAnswerBytes = 8 * 1024 * 1024;
 
 /** What to do instead of a package, or a set of them, too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";
 
 /**
- * Why package `name` can't be used as the App's packages stand: it is too
- * large on its own (`alone`), or the App's packages are together. The
- * package builder says it of entries past what an answer holds; core
- * passes it on as it is.
+ * Why package `name` can't be used now: alone, it is too large for an
+ * App. The package builder says it of an entry whose module, or whose
+ * answer, is past what core reads; core passes it on as it is.
  */
-export const tooLargeSentence = (name: string, alone: boolean): string =>
-  `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
+export const tooLargeSentence = (name: string): string =>
+  `${name} is too large for an App right now. ${smallerPackage}`;
+
+/**
+ * Why none of the App's packages can be used now: together they are too
+ * large for an App, `largest` the largest of them.
+ */
+export const tooLargeTogetherSentence = (largest: readonly string[]): string =>
+  `The App's packages are too large together for an App right now. The largest are ${largest.join(", ")}. ${smallerPackage}`;
 
 /**
  * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
@@ -374,9 +388,9 @@ export const forNode =
 export const needsNode = (who: string, module: string): string =>
   `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
 
-/** Whether `text` is a `tooLargeSentence`, of any package. */
+/** Whether `text` is a `tooLargeSentence` or a `tooLargeTogetherSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
-  /^\S+ (?:is too large to use in an App\.|can't be added: the App's packages are too large together\.) Choose a smaller package, or one that does less\.$/u.test(
+  /^(?:\S+ is too large for an App right now\.|The App's packages are too large together for an App right now\. The largest are \S+(?:, \S+){0,2}\.) Choose a smaller package, or one that does less\.$/u.test(
     text
   );
 

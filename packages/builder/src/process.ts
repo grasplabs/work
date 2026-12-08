@@ -6,11 +6,31 @@
 import { writeFileSync } from "node:fs";
 import { text as textFrom } from "node:stream/consumers";
 
-import { entryPackage, tooLargeSentence } from "@grasp-os/shared/packages";
+import {
+  entryPackage,
+  packageBuildAnswerSchema,
+  tooLargeSentence,
+  tooLargeTogetherSentence,
+} from "@grasp-os/shared/packages";
 
 import { asciiJson } from "./ascii-json.ts";
 import { buildTaskSchema, builtFor } from "./build.ts";
+import type { BuildAnswer } from "./build.ts";
+import { largestOf } from "./bundle.ts";
 import { tooLargeToBuild } from "./settings.ts";
+
+/** What each entry's module in `answer` comes to, as the answer carries it: none where it isn't a build. */
+const sizesOf = (answer: BuildAnswer): Map<string, number> => {
+  const built = packageBuildAnswerSchema.safeParse(answer.body);
+  return new Map(
+    built.success
+      ? Object.entries(built.data.modules).map(([entry, text]) => [
+          entry,
+          asciiJson(text).length,
+        ])
+      : []
+  );
+};
 
 // The first the kernel kills when the machine runs out of memory, never
 // the server that answers for it (main.ts). Raising it takes no right.
@@ -26,7 +46,8 @@ const answer = await builtFor(task);
 let line = asciiJson(answer);
 // The whole answer, modules and refusals together, at most what core
 // takes of one: past it, each entry asked for is refused as too large,
-// naming its package, the same every time; types past theirs, too large.
+// naming its package where it is the one asked for, the largest where
+// they are together; types past theirs, too large.
 if (line.length > task.limits.outputBytes) {
   const { request } = task;
   const asked =
@@ -47,7 +68,11 @@ if (line.length > task.limits.outputBytes) {
             refused: Object.fromEntries(
               asked.map((entry) => [
                 entry,
-                [tooLargeSentence(entryPackage(entry), asked.length === 1)],
+                [
+                  asked.length === 1
+                    ? tooLargeSentence(entryPackage(entry))
+                    : tooLargeTogetherSentence(largestOf(sizesOf(answer))),
+                ],
               ])
             ),
             commonJs: [],

@@ -385,6 +385,27 @@ export class GateStore {
   }
 
   /**
+   * Whether this toolchain's verdict of the draft at `revision` was
+   * type-checked without the App's package types, which couldn't be had
+   * then (`SavedBuild.typesLater`).
+   */
+  typesLater(revision: number): boolean {
+    const row = this.#db
+      .select({
+        builds: gateResults.builds,
+        toolchain: gateResults.toolchain,
+      })
+      .from(gateResults)
+      .where(eq(gateResults.revision, revision))
+      .get();
+    return (
+      row?.toolchain === sealedBy &&
+      (row.builds.pages.typesLater === true ||
+        row.builds.server.typesLater === true)
+    );
+  }
+
+  /**
    * Forgets every verdict: what decides one changed under the same
    * revision (the App's approved packages), so the draft is built again.
    */
@@ -796,9 +817,17 @@ export const gate = async (
     ),
     timedStage("lintMs", async () => await draftLint(env, store, changed)),
   ]);
+  // Checked without the App's package types, which couldn't be had now:
+  // kept all the same, and said, so an explicit check checks it again and
+  // publishing refuses it for now (app-preview.ts `checked`).
+  const later = packageTypes?.missed() === true;
+  const typed = (build: SavedBuild): SavedBuild =>
+    later && build.status !== "none" && build.packages !== true
+      ? { ...keptBuild(build), typesLater: true }
+      : keptBuild(build);
   const builds = {
-    pages: keptBuild(pages),
-    server: keptBuild(server),
+    pages: typed(pages),
+    server: typed(server),
     lint: keptBuild(lint),
   };
   // What its pages' calls run on: its server code as sealed, whatever the

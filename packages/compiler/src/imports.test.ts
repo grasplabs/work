@@ -1,4 +1,7 @@
-import { tooLargeSentence } from "@grasp-os/shared/packages";
+import {
+  tooLargeSentence,
+  tooLargeTogetherSentence,
+} from "@grasp-os/shared/packages";
 import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
@@ -231,8 +234,8 @@ describe("why an approved package's entry can't build", () => {
       modules: {},
       chunks: {},
       refused: {
-        grid: [tooLargeSentence("grid", false)],
-        dates: [tooLargeSentence("dates", true)],
+        grid: [tooLargeTogetherSentence(["grid", "charts"])],
+        dates: [tooLargeSentence("dates")],
         chart: ["chart imports fs, which a page doesn't have."],
       },
       commonJs: new Set<string>(),
@@ -243,9 +246,9 @@ describe("why an approved package's entry can't build", () => {
       dates: packageRefusal(bundled, "dates", "in a page"),
       chart: packageRefusal(bundled, "chart", "in a page"),
     }).toStrictEqual({
-      grid: "grid can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.",
+      grid: "The App's packages are too large together for an App right now. The largest are grid, charts. Choose a smaller package, or one that does less.",
       dates:
-        "dates is too large to use in an App. Choose a smaller package, or one that does less.",
+        "dates is too large for an App right now. Choose a smaller package, or one that does less.",
       chart:
         '"chart" is approved, but it can\'t run in a page. The package builder said: "chart imports fs, which a page doesn\'t have."',
     });

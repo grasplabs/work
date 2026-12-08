@@ -1284,7 +1284,8 @@ const builtPages = async (
     withReferences,
     key.version,
     key.app,
-    "production"
+    "production",
+    { typesRequired: true }
   );
 };
 

@@ -1,13 +1,18 @@
 import { kitPeerVersions } from "@grasp-os/compiler";
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import type {
   DependencyRequest,
   ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { packageAnswerBytes, wholeEntry } from "@grasp-os/shared/packages";
-import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  NpmAdvisories,
+  PackageImports,
+} from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -22,6 +27,8 @@ import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { buildPackages } from "../src/packages/build.ts";
+import { builtByBuilder, oneAtATime } from "../src/packages/builder.ts";
+import type { BuilderEnv } from "../src/packages/builder.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -1505,6 +1512,159 @@ describe("the package builder", () => {
     });
 
     expect(asks).toBe(1);
+  });
+});
+
+/** A lock of entry `a` alone: what an answer is read against. */
+const lock = {
+  lockfileVersion: 2,
+  registry: npmRegistryOrigin,
+  requested: {},
+  direct: {},
+  entries: ["a"],
+  packages: {},
+} satisfies GraspLock;
+const entryRequest = {
+  lock,
+  target: "browser" as const,
+  imports: { a: ["x"] },
+};
+/** The builder `answer` stands in for: each request answered by it, as a fetch would. */
+const builderOf = (answer: () => Promise<Response>): BuilderEnv => ({
+  PACKAGE_BUILDER: {
+    ...env.PACKAGE_BUILDER,
+    fetch: answer,
+    connect: env.PACKAGE_BUILDER.connect.bind(env.PACKAGE_BUILDER),
+  },
+});
+const built = new TextEncoder().encode(
+  JSON.stringify({
+    ok: true,
+    modules: { a: "export const x = 1;" },
+    chunks: {},
+    refused: {},
+    commonJs: [],
+  })
+);
+
+/** Keeps nothing: an answer read with nowhere to keep it. */
+const keepNothing = async (): Promise<void> => {
+  await Promise.resolve();
+};
+
+/** What builder version `now` answered `body` with (200) was kept as, and what came of it. */
+const keptOf = async (body: string) => {
+  const said: string[] = [];
+  // Kept by the call alone, whatever the shape it is handed.
+  const keep = Object.assign(
+    async () => {
+      said.push("kept");
+      await Promise.resolve();
+    },
+    {
+      keep: async () => {
+        said.push("kept");
+        await Promise.resolve();
+      },
+      forget: async () => {
+        said.push("forgotten");
+        await Promise.resolve();
+      },
+    }
+  );
+  const builder = builderOf(
+    async () =>
+      await Promise.resolve(
+        new Response(body, {
+          status: 200,
+          headers: { "x-builder-version": "now" },
+        })
+      )
+  );
+  const answered = await outcome(
+    builtByBuilder(builder, entryRequest, "now", keep, oneAtATime())
+  );
+  return { answered, said };
+};
+
+describe("core's reading of the package builder's answers", () => {
+  it("reads an App's answers one at a time, from their first byte to their check: a second answer's body is read only once the first's ended", async () => {
+    const bodies: { read: boolean; end: () => void }[] = [];
+    const firstRead = Promise.withResolvers<null>();
+    const secondAnswered = Promise.withResolvers<null>();
+    const builder = builderOf(async () => {
+      const ended = Promise.withResolvers<null>();
+      const body = {
+        read: false,
+        end: () => {
+          ended.resolve(null);
+        },
+      };
+      bodies.push(body);
+      if (bodies.length === 2) {
+        secondAnswered.resolve(null);
+      }
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull: async (controller) => {
+            if (body.read) {
+              await ended.promise;
+              controller.close();
+              return;
+            }
+            body.read = true;
+            if (bodies[0] === body) {
+              firstRead.resolve(null);
+            }
+            controller.enqueue(built);
+          },
+        },
+        { highWaterMark: 0 }
+      );
+      return await Promise.resolve(new Response(stream, { status: 200 }));
+    });
+    const inTurn = oneAtATime();
+
+    const reading = [1, 2].map(
+      async () =>
+        await builtByBuilder(builder, entryRequest, "now", keepNothing, inTurn)
+    );
+    await Promise.all([firstRead.promise, secondAnswered.promise]);
+    // A turn for whatever the second answer's reading does once answered.
+    await scheduler.wait(0);
+    const secondReadEarly = bodies[1]?.read === true;
+    bodies[0]?.end();
+    bodies[1]?.end();
+    const answers = await Promise.all(reading);
+
+    expect({
+      secondReadEarly,
+      answers: answers.map((answer) => "text" in answer),
+    }).toStrictEqual({ secondReadEarly: false, answers: [true, true] });
+  });
+
+  it("keeps an answer only once it is read whole and found a build: one that isn't is never written, and none is deleted after", async () => {
+    const text = new TextDecoder().decode(built);
+
+    expect({
+      refusal: await keptOf(JSON.stringify({ refusal: "No." })),
+      leftOut: await keptOf(
+        JSON.stringify({
+          ok: true,
+          modules: {},
+          chunks: {},
+          refused: {},
+          commonJs: [],
+        })
+      ),
+      cutShort: await keptOf(text.slice(0, 20)),
+      whole: await keptOf(text),
+    }).toStrictEqual({
+      refusal: { answered: "dependency.unchecked", said: [] },
+      leftOut: { answered: "dependency.unchecked", said: [] },
+      cutShort: { answered: "dependency.unchecked", said: [] },
+      whole: { answered: "ok", said: ["kept"] },
+    });
   });
 });
 

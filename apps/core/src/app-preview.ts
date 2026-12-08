@@ -68,12 +68,15 @@ import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import {
+  askedAgain,
   bundleHeld,
+  heldRefusalMs,
   packageTypesKept,
   preparePackageTypes,
   preparedInBackground,
 } from "./packages/build.ts";
-import type { HeldRefusals } from "./packages/build.ts";
+import type { PackageWork } from "./packages/build.ts";
+import { oneAtATime } from "./packages/builder.ts";
 import type { PackageTarget } from "./packages/builder.ts";
 import {
   deletePreviewBuilds,
@@ -133,20 +136,24 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // gate and seals, and every call over core's Worker (a version opened,
 // its data model, a release, a test), through this object's
 // `packageModules` (packages/build.ts `bundleInObject`), so a build
-// outlives a call that ends first. What the package builder answers of
-// them is never kept with the gate's verdict (app-gate.ts `concluded`):
-// a build is kept in the build cache under the builder's version, and so
-// is a refusal for good; and a refusal, for good or for now, or no answer
-// at all, is held here, in memory, under the same key (graph, target,
-// what is taken, the builder's version), so the same ask answers the
-// same, the builder asked its version alone. A draft refused on its
-// packages is told so in their own words (save-builds.ts), and its frames
-// keep their last working build. An open, a reload, a page that follows
-// or resumes, or a restored page never asks the builder to build again.
-// An explicit ask (a check: the write's, the turn's, the agent's build
-// tool, publishing; `checked`) asks again, once: a refusal for good is
-// then the cache's, one for now the retry. A change asks once: of what
-// the draft imports, of the App's approved packages, or a new builder
+// outlives a call that ends first; a call whose build is found in the
+// build cache never wakes it. Their answers are read here one at a time,
+// from their first byte to their check (`#packageWork`). What the
+// package builder answers of them is never kept with the gate's verdict
+// (app-gate.ts `concluded`): a build is kept in the build cache under the
+// builder's version, and so is a refusal for good; and a refusal, for
+// good or for now, or no answer at all, is held here, in memory, under
+// the same key (graph, target, what is taken, the builder's version), so
+// the same ask answers the same, the builder asked nothing. A draft
+// refused on its packages is told so in their own words (save-builds.ts),
+// and its frames keep their last working build. An open, a reload, a page
+// that follows or resumes, a restored page, a write's own check and the
+// turn's check never ask the builder to build again. An explicit ask (the
+// agent's check, `build.check`, or publishing: `checked`, asked) asks
+// again a refusal held a minute or more, once: a refusal for good is then
+// the cache's, one for now the retry; one held less is answered as it is.
+// A change asks once: of what the draft imports, of the App's approved
+// packages (which lets go of every refusal held), or a new builder
 // version (whose cache holds nothing yet). A restart of this object holds
 // nothing: its next build asks once, the cache's when it was final.
 
@@ -334,8 +341,17 @@ export class AppPreview extends CoreObject {
    * as its builds reach it for the App's packages (`packageModules`).
    */
   readonly #env = withOwnObject(this.env, this.ctx, this);
-  /** What the App's packages' builds that didn't build left here (`packageModules`). */
-  readonly #refusedPackages: HeldRefusals = new Map();
+  /**
+   * What the App's packages' builds left here (`packageModules`): what
+   * didn't build, held; and the one turn their answers are read in, from
+   * their first byte to their check, so no two are held at once.
+   */
+  readonly #packageWork: PackageWork = {
+    refused: new Map(),
+    inTurn: oneAtATime(),
+  };
+  /** When an explicit check last checked again a verdict made without the App's package types (`checked`). */
+  #typesAskedAt: number | undefined;
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1200,6 +1216,12 @@ export class AppPreview extends CoreObject {
    * stays while it is still approved (`#kept`).
    */
   #dropBuilt(): void {
+    this.#dropVerdicts();
+    this.#packageWork.refused.clear();
+  }
+
+  /** Forgets every verdict of the draft, and what was built of it: it is built again. */
+  #dropVerdicts(): void {
     this.#results.drop();
     this.#gate.dropVerdicts();
   }
@@ -1234,7 +1256,12 @@ export class AppPreview extends CoreObject {
       return;
     }
     try {
-      await preparePackageTypes(this.#env, this.#app, graphHash);
+      await preparePackageTypes(
+        this.#env,
+        this.#app,
+        graphHash,
+        this.#packageWork.inTurn
+      );
     } catch (error) {
       log.warn("packages.types_not_ready", {
         appId: this.#app,
@@ -1249,10 +1276,12 @@ export class AppPreview extends CoreObject {
   /**
    * The App's approved graph `graphHash` (`lock`) built for `target` down
    * to what is taken of it (`imports`), here, whoever asks
-   * (packages/build.ts `bundleHeld`): what didn't build is held
-   * (`#refusedPackages`), and answered again to the same ask.
+   * (packages/build.ts `bundleHeld`) by builder version `version`: what
+   * didn't build is held (`#packageWork`), and answered again to the same
+   * ask.
    */
   async packageModules(
+    version: string,
     graphHash: string,
     lock: GraspLock,
     target: PackageTarget,
@@ -1260,7 +1289,8 @@ export class AppPreview extends CoreObject {
   ): Promise<string> {
     return await bundleHeld(
       this.#env,
-      this.#refusedPackages,
+      this.#packageWork,
+      version,
       graphHash,
       lock,
       target,
@@ -1270,7 +1300,12 @@ export class AppPreview extends CoreObject {
 
   /** Makes graph `graphHash`'s package types ready here (packages/build.ts `preparedInBackground`), whoever asks. */
   async prepareTypes(graphHash: string): Promise<void> {
-    await preparedInBackground(this.#env, this.#app, graphHash);
+    await preparedInBackground(
+      this.#env,
+      this.#app,
+      graphHash,
+      this.#packageWork.inTurn
+    );
   }
 
   async prepare({ packages }: { packages?: true } = {}): Promise<
@@ -1756,11 +1791,26 @@ export class AppPreview extends CoreObject {
    * refusal names what changed in the kit since the last good build was
    * built (`kitChanges`), when a release changed it since: what the agent
    * fixing it reads beside the findings.
+   *
+   * `asked`: an explicit ask, the agent's check (`build.check`) or
+   * publishing, never a write's own check or the turn's: a refusal of
+   * the App's packages held a minute or more is asked again
+   * (packages/build.ts `askedAgain`), and a verdict checked without the
+   * App's package types, which couldn't be had then, is checked again, at
+   * most once a minute.
    */
-  async checked(revision: number): Promise<GateAnswer> {
-    // An explicit ask: what the App's packages' builds left here is asked
-    // again, once (above).
-    this.#refusedPackages.clear();
+  async checked(revision: number, asked?: true): Promise<GateAnswer> {
+    if (asked === true) {
+      askedAgain(this.#packageWork.refused);
+      const now = Date.now();
+      if (
+        this.#gate.typesLater(revision) &&
+        now - (this.#typesAskedAt ?? 0) >= heldRefusalMs
+      ) {
+        this.#typesAskedAt = now;
+        this.#dropVerdicts();
+      }
+    }
     const answered = await withinBuildWait(
       this.#env,
       async () => await this.#checked(revision)

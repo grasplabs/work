@@ -28,8 +28,11 @@ import { z } from "zod";
 //   again.
 // - An answer that isn't whole (not JSON, not a build, a refusal answered
 //   200, an entry asked for left out, a types object whose lengths don't
-//   add up): unavailable, and not kept, or deleted again where its bytes
-//   were kept before it was read.
+//   add up): unavailable, and never kept: an answer is read and checked
+//   whole before anything of it is kept.
+// - Answers held at once: an App's object reads its answers one at a
+//   time (`OneAtATime`), from their first byte to their check, so what
+//   one holds as it is read (`builtByBuilder`) is never held twice.
 // - A builder that never answers: core gives up on it after
 //   `builderWaitMs`, the builder's own five minutes and a margin; on
 //   Cloudflare the gateway then destroys its container.
@@ -293,30 +296,60 @@ export const answerOf = (
   return { text };
 };
 
-/** Where a build's answer is kept, by builder version (packages/build.ts). */
-export interface AnswerKeeper {
-  /** Keeps `bytes`, answered with `status`. */
-  keep: (bytes: Uint8Array, status: 200 | 422) => Promise<void>;
-  /** Deletes what `keep` kept: an answer found not whole once read. */
-  forget: () => Promise<void>;
-}
+/**
+ * Runs `work` once each `work` before it has ended: an App's object reads
+ * its packages' answers so (app-preview.ts), one at a time from their
+ * first byte to their check, so their bytes, text and parse are never
+ * held for two answers at once. The builder's calls themselves run
+ * apart, each waiting for its turn only to be read.
+ */
+export type OneAtATime = <T>(work: () => Promise<T>) => Promise<T>;
+
+/** A `OneAtATime` of its own: each `work` once the one before it ended, however it ended. */
+export const oneAtATime = (): OneAtATime => {
+  let last: Promise<null> = Promise.resolve(null);
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    const before = last;
+    const { promise: ended, resolve } = Promise.withResolvers<null>();
+    last = ended;
+    try {
+      await before;
+      return await work();
+    } finally {
+      resolve(null);
+    }
+  };
+};
+
+/** Each `work` at once: where nothing else reads an answer beside it. */
+export const atOnce: OneAtATime = async (work) => await work();
 
 /**
  * What `env`'s builder makes of `request` (a lock, a target and what an
  * App imports of it), core having keyed it by builder version `version`
- * (`answerOf`), logged as `packages.built` with how long it took. Kept
- * by `keeper` where the builder of that version made it: a 200's bytes
- * as they came, before they are read, so they are let go of before its
- * text is parsed, and forgotten again should it not be whole; a 422's
- * once read final. So what is kept is only ever a build read whole or a
- * refusal for good. `dependency.unchecked` where the builder couldn't
- * answer now, or answered what isn't whole.
+ * (`answerOf`), logged as `packages.built` with how long it took. Read in
+ * its turn (`oneAtATime`): its bytes, as text, then checked whole; only
+ * then kept (`keep`), where the builder of that version made it and it is
+ * a build or a refusal for good, its bytes made again from its text (the
+ * same bytes: it is ASCII), so the bytes it came in are let go of before
+ * its text is parsed. So what is kept is only ever a build read whole or
+ * a refusal for good, and an answer that isn't whole is never kept.
+ * `dependency.unchecked` where the builder couldn't answer now, or
+ * answered what isn't whole.
+ *
+ * Held at once, for an answer of N bytes: its pieces and the whole they
+ * make (2N); then the whole and its text (2N); then the text and its
+ * parse, a module past U+00FF two bytes a character (up to 3N, 4N with
+ * the whole not yet collected); then the text and its bytes again, as
+ * they are kept (2N); then the text alone (N), what the build is handed.
+ * With what else its object holds: `packageAnswerBytes`.
  */
 export const builtByBuilder = async (
   env: BuilderEnv,
   request: Extract<BuildRequest, { target: unknown }>,
   version: string,
-  keeper: AnswerKeeper
+  keep: (bytes: Uint8Array, status: 200 | 422) => Promise<void>,
+  inTurn: OneAtATime
 ): Promise<BuildAnswered> => {
   const started = Date.now();
   const response = await asked(env, "/build", request);
@@ -326,36 +359,18 @@ export const builtByBuilder = async (
     throw unavailable("refused the request", { status });
   }
   const made = madeBy(response, version);
-  let bytes: Uint8Array | undefined = await bodyOf(response);
-  const ms = Date.now() - started;
-  const kept = status === 200 && made;
-  if (kept) {
-    await keeper.keep(bytes, status);
-  }
-  let answered: BuildAnswered;
-  try {
-    const text = asciiText(bytes);
-    const refusal = status === 422 ? bytes : undefined;
-    bytes = undefined;
-    answered = answerOf(text, request, status);
-    if (
-      refusal !== undefined &&
-      "refusal" in answered &&
-      answered.final &&
-      made
-    ) {
-      await keeper.keep(refusal, status);
+  const answered = await inTurn(async () => {
+    const text = asciiText(await bodyOf(response));
+    const answer = answerOf(text, request, status);
+    if (made && (!("refusal" in answer) || answer.final)) {
+      await keep(new TextEncoder().encode(text), status);
     }
-  } catch (error) {
-    if (kept) {
-      await keeper.forget();
-    }
-    throw error;
-  }
+    return answer;
+  });
   log.info("packages.built", {
     outcome: "text" in answered ? "built" : "refused",
     final: String(!("refusal" in answered) || answered.final),
-    ms,
+    ms: Date.now() - started,
   });
   return answered;
 };
@@ -363,37 +378,43 @@ export const builtByBuilder = async (
 /**
  * The types of `request`'s lock and its types-only part, as `env`'s
  * builder gathers them into one object (`packageTypesSchema` and the
- * files after it), and whether they were made by builder version
- * `version`, which core keys them by (`keep`). `dependency.unchecked`
- * where the builder couldn't answer now; an Error for a types request it
- * refused (a version that isn't the one approved).
+ * files after it), handed to `use` in their turn (`OneAtATime`) with
+ * whether they were made by builder version `version`, which core keys
+ * them by (`keep`). `dependency.unchecked` where the builder couldn't
+ * answer now; an Error for a types request it refused (a version that
+ * isn't the one approved).
  */
-export const typesByBuilder = async (
+export const typesByBuilder = async <T>(
   env: BuilderEnv,
   request: Extract<BuildRequest, { types: unknown }>,
-  version: string
-): Promise<{ bytes: Uint8Array; keep: boolean }> => {
+  version: string,
+  inTurn: OneAtATime,
+  use: (bytes: Uint8Array, keep: boolean) => Promise<T>
+): Promise<T> => {
   const response = await asked(env, "/types", request);
-  if (response.status !== 200 && response.status !== 422) {
+  const { status } = response;
+  if (status !== 200 && status !== 422) {
     await response.body?.cancel();
-    throw unavailable("refused the request", { status: response.status });
+    throw unavailable("refused the request", { status });
   }
-  const bytes = await bodyOf(response);
-  if (response.status === 200) {
-    return { bytes, keep: madeBy(response, version) };
-  }
-  let refused: z.ZodSafeParseResult<z.infer<typeof refusalSchema>>;
-  try {
-    refused = refusalSchema.safeParse(
-      JSON.parse(new TextDecoder().decode(bytes))
+  return await inTurn(async () => {
+    const bytes = await bodyOf(response);
+    if (status === 200) {
+      return await use(bytes, madeBy(response, version));
+    }
+    let refused: z.ZodSafeParseResult<z.infer<typeof refusalSchema>>;
+    try {
+      refused = refusalSchema.safeParse(
+        JSON.parse(new TextDecoder().decode(bytes))
+      );
+    } catch {
+      throw unavailable("not JSON", { status: 422 });
+    }
+    if (!refused.success) {
+      throw unavailable("other shape", { status: 422 });
+    }
+    throw new Error(
+      `The package builder refused the types: ${refused.data.refusal}`
     );
-  } catch {
-    throw unavailable("not JSON", { status: 422 });
-  }
-  if (!refused.success) {
-    throw unavailable("other shape", { status: 422 });
-  }
-  throw new Error(
-    `The package builder refused the types: ${refused.data.refusal}`
-  );
+  });
 };

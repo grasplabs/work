@@ -34,6 +34,7 @@ import type {
   TypeCheckRequest,
   Unchecked,
 } from "@grasp-os/compiler";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
 import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
@@ -157,6 +158,12 @@ export interface BuildOptions {
   readonly profile?: BuildProfile;
   /** The App's package types as its gate read them as it started (packages/build.ts `packageTypesNow`): what its checks are handed. */
   readonly packageTypes?: PackageTypesNow;
+  /**
+   * Its check must have the App's package types: a seal's. Without them
+   * (not made yet, the builder or storage unavailable) it is
+   * `dependency.unchecked`, never checked loosely.
+   */
+  readonly typesRequired?: true;
 }
 
 /**
@@ -549,7 +556,9 @@ const withItsCheck = async (
   whose: string,
   answer: unknown,
   stage: string,
-  types: PackageTypesOf | undefined
+  types: PackageTypesOf | undefined,
+  /** Whether it must have the App's package types: a seal's, refused for now without them. */
+  typesRequired: boolean
 ): Promise<{ built: unknown; cache: boolean }> => {
   const unchecked = uncheckedOf(answer);
   if (unchecked.typeCheck === undefined) {
@@ -559,7 +568,14 @@ const withItsCheck = async (
   const runs = noRuns();
   const found: Diagnostic[][] = [];
   const handle = await types?.();
-  const packages = await handle?.types();
+  // A seal waits for them to be made; any other check runs without them.
+  const packages = typesRequired
+    ? await handle?.waited()
+    : await handle?.types();
+  if (typesRequired && handle !== undefined && packages === undefined) {
+    // Never sealed unchecked: they couldn't be made now.
+    throw dependencyErrors.create("dependency.unchecked");
+  }
   for (const request of unchecked.typeCheck.requests) {
     found.push(
       // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
@@ -605,6 +621,8 @@ const compiled = async (
   profile: BuildProfile,
   /** The types of the App's approved packages, for its type check (`withPackages`). */
   types: PackageTypesOf | undefined,
+  /** Whether its check must have them (`BuildOptions.typesRequired`). */
+  typesRequired: boolean,
   /** The compiler call, when not the kind's own: the build, and whether to keep it. */
   call: () => Promise<{ built: unknown; cache: boolean }> = async () => {
     const [method, target] = compilerCallOf(kind, profile);
@@ -623,7 +641,15 @@ const compiled = async (
     }
     // Inspection checks no types: its build is as it came.
     return method === "build"
-      ? await withItsCheck(env, runner, whose, answer, stageOf[kind], types)
+      ? await withItsCheck(
+          env,
+          runner,
+          whose,
+          answer,
+          stageOf[kind],
+          types,
+          typesRequired
+        )
       : { built: answer, cache: true };
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
@@ -723,6 +749,15 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<Swept> => {
 const buildMs = (runner: PlatformRunner): number =>
   runner.callMs("compiler") + runner.callMs("type-checker");
 
+/** `files` as a build is handed them: the App's packages' text in place of their key (`Selected.packages`). */
+const handedFiles = async (
+  files: AppFiles,
+  packages: (() => Promise<string>) | undefined
+): Promise<AppFiles> =>
+  packages === undefined
+    ? files
+    : { ...files, [packageModulesFile]: await packages() };
+
 /**
  * A build of the files `select` picks, the only ones it reads: limited
  * first, so the limits bound the hashing and sending too. From the cache
@@ -737,10 +772,10 @@ const cachedBuild = async <Build>(
   env: BuildEnv,
   kind: BuildKind,
   appFiles: AppFiles,
-  { select, types }: Selected,
+  { select, packages, types }: Selected,
   /** Whose build it is: the App's ID, or an independent workflow's. */
   whose: string,
-  { profile = "production" }: BuildOptions = {}
+  { profile = "production", typesRequired }: BuildOptions = {}
 ): Promise<Build | FailedBuild> => {
   const files = select(appFiles);
   const tooMuch = limitsOf(kind)(files);
@@ -758,11 +793,14 @@ const cachedBuild = async <Build>(
   // compiler call a kind makes (`compilerCalls`) builds again. Under its
   // profile too: a preview's build is never served as production's.
   const [callMethod, callTarget] = compilerCallOf(kind, profile);
+  // A seal's apart: a build checked without the App's package types is
+  // never kept, and a seal's never shares the run of one that may be.
   const cacheKey = await cacheKeyOf(`${kind}-build`, [
     callMethod,
     callTarget,
     profile,
     inOrder(files),
+    ...(typesRequired === true ? ["types-required"] : []),
   ]);
   // Its predicate names `Build`, this function's type parameter, which the
   // rule doesn't count as captured (oxc-project/oxc#24336).
@@ -784,9 +822,10 @@ const cachedBuild = async <Build>(
         runner,
         whose,
         kind,
-        files,
+        await handedFiles(files, packages),
         profile,
-        types
+        types,
+        typesRequired === true
       );
       if (!isBuild(answer.built)) {
         throw new TypeError(
@@ -818,7 +857,10 @@ const cachedBuild = async <Build>(
  * or for code the host generated.
  */
 interface Selected {
+  /** Its files, the App's packages among them by their key alone (`packages`). */
   select: (files: AppFiles) => AppFiles;
+  /** The text of the App's packages for it, only once it is built: what replaces their key in its files. */
+  packages?: () => Promise<string>;
   types?: PackageTypesOf;
 }
 
@@ -857,10 +899,13 @@ const withPackages = async (
   };
   let types: Promise<PackageTypesNow | undefined> | undefined;
   return {
+    // Keyed by what stands for the packages, so a build kept in the build
+    // cache is found with no call of the App's object.
     select: (files) => ({
       ...select(files),
-      [packageModulesFile]: bundled.text,
+      [packageModulesFile]: bundled.key,
     }),
+    packages: bundled.text,
     types: async () => await (types ??= typesOf()),
   };
 };
@@ -1214,14 +1259,16 @@ export const versionPages = async (
   /** Whose pages they are: the App's ID. */
   app: string,
   /** `preview` for an App's draft. */
-  profile: BuildProfile
+  profile: BuildProfile,
+  /** A seal's: checked with the App's package types, or not at all (`BuildOptions.typesRequired`). */
+  options: Pick<BuildOptions, "typesRequired"> = {}
 ): Promise<BuiltPage> => {
   if (!Object.keys(files).some((path) => isPageFile(path))) {
     throw pageErrors.create("page.not_found");
   }
   const built = await withinBuildWait(
     env,
-    async () => await buildPages(env, files, app, { profile })
+    async () => await buildPages(env, files, app, { profile, ...options })
   );
   if (built === "late" || (!built.ok && "stopped" in built)) {
     throw pageErrors.create("page.build_slow");
@@ -1292,7 +1339,11 @@ export const compiledPreview = async (
   built: PageBuild | FailedBuild;
   check: () => Promise<PageBuild | FailedBuild>;
 }> => {
-  const { select, types } = await withPackages(
+  const {
+    select,
+    packages: packageText,
+    types,
+  } = await withPackages(
     env,
     app,
     "browser",
@@ -1301,7 +1352,7 @@ export const compiledPreview = async (
     buildFiles,
     now
   );
-  const files = select(appFiles);
+  const files = await handedFiles(select(appFiles), packageText);
   const tooMuch = limitsOf("page")(files);
   if (tooMuch.length > 0) {
     const refused: FailedBuild = { ok: false, diagnostics: tooMuch };

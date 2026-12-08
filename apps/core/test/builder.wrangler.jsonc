@@ -11,6 +11,9 @@
   "name": "grasp-package-builder",
   "main": "builder-worker.ts",
   "compatibility_date": "2026-09-15",
+  // A request's signal fires once its asker goes (before the date this
+  // flag is on by default), so the builder stops a build no one waits for.
+  "compatibility_flags": ["enable_request_signal"],
   "workers_dev": false,
   "preview_urls": false,
   "vars": { "BUILDER_URL": "http://127.0.0.1:8789" },
