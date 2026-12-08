@@ -1,7 +1,7 @@
 import {
   contentRowsOf,
+  itemIdPartNames,
   manifestMethod,
-  pathParameters,
 } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
@@ -448,13 +448,7 @@ export const contentServer = async (
       joint: {
         routes: declared.content?.routes ?? [],
         rows: contentRowsOf(declared.content?.itemId ?? [], ids),
-        parts: [
-          ...new Set(
-            (declared.content?.itemId ?? []).flatMap((shape) =>
-              pathParameters(shape)
-            )
-          ),
-        ],
+        parts: itemIdPartNames(declared.content?.itemId ?? []),
         ...(declared.content?.free === undefined
           ? {}
           : { free: declared.content.free }),

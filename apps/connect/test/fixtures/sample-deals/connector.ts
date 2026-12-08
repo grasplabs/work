@@ -283,6 +283,26 @@ const NoteText = v.object({ text: v.string() });
 /** A note's part, as the app answers it: the ID it is downloaded by now. */
 const NotePart = v.object({ download: v.string() });
 
+/** The text of note `note`'s part `part` (`<note>:<part>`). */
+const partText = async (api: Api, note: string, part: string) => {
+  if (part === "stamped" || part === "overstamped") {
+    return await api.get("/stamps/{part}/notes", {
+      path: { part: part === "stamped" ? part : "secret" },
+      returns: NoteText,
+    });
+  }
+  // Gmail's way: the part's attachment ID changes on every read, so it is
+  // looked up through its note, then downloaded by it.
+  const { download } = await api.get("/notes/{note}/parts/{part}", {
+    path: { note, part },
+    returns: NotePart,
+  });
+  return await api.get("/notes/{note}/downloads/{download}", {
+    path: { note: part === "elsewhere" ? "n9" : note, download },
+    returns: NoteText,
+  });
+};
+
 /**
  * The text of the note or attachment `id` in pipeline `place`, read as the
  * notes sync's content reads it, `asked` the IDs read with it (above).
@@ -301,16 +321,7 @@ const noteText = async (
   }
   const [inNote = "", part] = id.split(":");
   if (part !== undefined) {
-    // Gmail's way: the part's attachment ID changes on every read, so it
-    // is looked up through its note, then downloaded by it.
-    const { download } = await api.get("/notes/{note}/parts/{part}", {
-      path: { note: inNote, part },
-      returns: NotePart,
-    });
-    return await api.get("/notes/{note}/downloads/{download}", {
-      path: { note: part === "elsewhere" ? "n9" : inNote, download },
-      returns: NoteText,
-    });
+    return await partText(api, inNote, part);
   }
   const [note = "", attachment] = id.split("/");
   if (attachment !== undefined) {
@@ -397,6 +408,7 @@ export default defineConnector({
         "GET /pipelines/{pipeline}/deals",
         "GET /pipelines/{pipeline}/notes/{item}/summary",
         "GET /notes/{note}/details",
+        "GET /stamps/{part}/notes",
       ],
       args: { pipeline: v.string().segment(), ...listArgs },
       returns: page(Deal),
@@ -549,7 +561,9 @@ export default defineConnector({
     // `odd;one`, an ID no shape splits, reads an attachment of note n1;
     // and `summed` its summary through the read action's own route,
     // `oversummed` the summary of `secret` there; `detailed` its details
-    // through another route of it, `overdetailed` those of `secret`. Read
+    // through another route of it, `overdetailed` those of `secret`;
+    // `<note>:stamped` its part's stamp through a third, which names the
+    // part as the `:` shape does, `<note>:overstamped` that of `secret`. Read
     // at the pipelines an admin picks, as the Brain reads a shared
     // connection.
     "pipeline-notes": sync({

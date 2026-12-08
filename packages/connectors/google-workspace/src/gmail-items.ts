@@ -11,6 +11,7 @@ import type {
   BrainContent,
   Infer,
   InferInput,
+  SyncMode,
   SyncPage,
 } from "@grasp-os/sdk/connector";
 import { addressesOf } from "@grasp-os/sdk/connector/formats";
@@ -72,8 +73,10 @@ import type { Part } from "./mime.ts";
 // new listing. A 404 anywhere else fails the page as Gmail answered.
 //
 // Where a page stops: within one call's 50 requests (the profile, one of
-// Gmail's pages, then one read per message) and a page's 100 records and
-// 100 deleted IDs. Where they run out inside one of Gmail's pages, the
+// Gmail's pages, then one read per message, five at once), a page's 100
+// records and 100 deleted IDs, and its time: connect gives a page's poll
+// ten seconds, so a page takes no more messages six seconds after it
+// began, once it said one. Where they run out inside one of Gmail's pages, the
 // next page reads the same Gmail page again and goes on after the entry
 // said last (`after`), by its key, never by a count: Gmail's page may
 // have changed in between, a message deleted out of the listing's or a
@@ -106,6 +109,19 @@ const requestsPerPage = 2;
  * each, after the profile and the page itself.
  */
 const gmailPageSize = 40;
+
+/** Message reads a page sends at once, as `gmail.ts` lists them. */
+const concurrentReads = 5;
+
+/**
+ * How long after it starts a page takes no more messages, in ms, once it
+ * has said one: connect gives a page's poll ten seconds, the isolate and
+ * its requests together (declared-events.ts `pollTimeoutMs`), and a
+ * page past that stages nothing and is read again from the same place.
+ * The rest is for loading the isolate, the profile and Gmail's page
+ * before, the reads under way, and the answer.
+ */
+const pageMillis = 6000;
 
 /** Records, and deleted IDs, one page of a sync answers at most. */
 const maxPageIds = 100;
@@ -308,9 +324,14 @@ const isAwayIn = (labelIds: readonly string[] | null | undefined): boolean =>
 /** Whether `message` went away (the bin, spam) or isn't sent yet (a draft). */
 const isAway = (message: Message): boolean => isAwayIn(message.labelIds);
 
-/** A message's attachments kept as items: the first `maxAttachments`. */
+/**
+ * A message's attachments kept as items: the first `maxAttachments` whose
+ * part ID a path can carry, as their item IDs' last part.
+ */
 const keptAttachments = (message: Message) =>
-  attachmentsOf(message.payload ?? undefined).slice(0, maxAttachments);
+  attachmentsOf(message.payload ?? undefined)
+    .filter(({ id }) => isPathSegment(id))
+    .slice(0, maxAttachments);
 
 /**
  * A message as the Brain's items, as gmail-sync.ts says it: the message,
@@ -401,8 +422,9 @@ const historyEntries = (history: Infer<typeof History>["history"]): Entry[] => {
 
 /**
  * What `entries` say after the one keyed `after` (all of them where it is
- * null or no longer there), within a page's requests, records and deleted
- * IDs: and the key of the entry said last, which the next page goes on
+ * null or no longer there), within a page's requests, records, deleted
+ * IDs and time (`pageMillis` on the clock `now`, once one is said), its
+ * messages read a few at a time: and the key of the entry said last, which the next page goes on
  * after, or `done` where all were said. A message is read as it now is;
  * one Gmail no longer has, or that went to the bin or spam, is deleted in
  * changes and left out of a listing. An ID no path can carry is never
@@ -411,7 +433,11 @@ const historyEntries = (history: Infer<typeof History>["history"]): Entry[] => {
  */
 const saidOf = async (
   api: Api,
-  { owner, changes }: { owner: string; changes: boolean },
+  {
+    owner,
+    changes,
+    now,
+  }: { owner: string; changes: boolean; now: () => number },
   entries: readonly Entry[],
   after: string | null
 ): Promise<{
@@ -420,24 +446,49 @@ const saidOf = async (
   after: string | null;
   done: boolean;
 }> => {
+  const began = now();
   const records: InferInput<typeof brainItem>[] = [];
   const deleted: string[] = [];
   let requests = requestsPerRead - requestsPerPage;
   let last = after;
+  let said = 0;
   const stopped = () => ({ records, deleted, after: last, done: false });
   const from =
     after === null ? 0 : entries.findIndex(({ key }) => key === after) + 1;
-  for (const entry of entries.slice(from)) {
+  const rest = entries.slice(from);
+  const isRead = ({ act, id }: Entry): boolean =>
+    act === "read" && isPathSegment(id);
+  // Messages read ahead, by their entries' keys.
+  const read = new Map<string, Message | null>();
+  for (const [at, entry] of rest.entries()) {
     let gone: string[] = [];
     if (entry.act === "gone") {
       gone = [entry.id];
-    } else if (isPathSegment(entry.id)) {
-      if (requests < 1) {
-        return stopped();
+    } else if (isRead(entry)) {
+      if (!read.has(entry.key)) {
+        // Out of requests, or of time once one was said: the next page
+        // goes on here.
+        if (requests < 1 || (said > 0 && now() - began >= pageMillis)) {
+          return stopped();
+        }
+        // This message and the next ones to read, a few at once.
+        const batch = rest
+          .slice(at)
+          .filter(isRead)
+          .slice(0, Math.min(concurrentReads, requests));
+        requests -= batch.length;
+        // oxlint-disable-next-line no-await-in-loop -- a few reads at a time, within the page's requests and time
+        const answers = await Promise.all(
+          batch.map(
+            async ({ key, id }) =>
+              [key, await messageOf(api, pageMessageFields, id)] as const
+          )
+        );
+        for (const [key, message] of answers) {
+          read.set(key, message);
+        }
       }
-      requests -= 1;
-      // oxlint-disable-next-line no-await-in-loop -- one message after another, within the page's requests
-      const found = await messageOf(api, pageMessageFields, entry.id);
+      const found = read.get(entry.key) ?? null;
       if (found === null) {
         gone = [entry.id];
       } else if (found.id !== entry.id) {
@@ -464,6 +515,7 @@ const saidOf = async (
       deleted.push(...gone);
     }
     last = entry.key;
+    said += 1;
   }
   return { records, deleted, after: last, done: true };
 };
@@ -471,7 +523,8 @@ const saidOf = async (
 /** One page of the listing of every message, from `position`. */
 const listed = async (
   api: Api,
-  position: At | null
+  position: At | null,
+  now: () => number
 ): Promise<SyncPage<typeof brainItem>> => {
   const { owner, historyId } = await mailboxOf(api);
   const start = position?.start ?? historyId;
@@ -493,7 +546,7 @@ const listed = async (
   }));
   const said = await saidOf(
     api,
-    { owner, changes: false },
+    { owner, changes: false, now },
     entries,
     position?.after ?? null
   );
@@ -529,7 +582,8 @@ const listed = async (
 /** One page of the history from `position`. */
 const changed = async (
   api: Api,
-  { start, token, after }: At
+  { start, token, after }: At,
+  now: () => number
 ): Promise<SyncPage<typeof brainItem>> => {
   const { owner } = await mailboxOf(api);
   let page: Infer<typeof History>;
@@ -554,7 +608,7 @@ const changed = async (
   }
   const said = await saidOf(
     api,
-    { owner, changes: true },
+    { owner, changes: true, now },
     historyEntries(page.history),
     after
   );
@@ -778,7 +832,7 @@ const contentOf = async (api: Api, id: string, left: Left): Promise<Read> => {
   if (
     !isPathSegment(messageId) ||
     rest.length > 0 ||
-    (part !== undefined && part === "")
+    (part !== undefined && !isPathSegment(part))
   ) {
     return { content: null, requests: 0 };
   }
@@ -861,6 +915,32 @@ export const gmailContentOn =
     return read;
   };
 
+/**
+ * One page of the mailbox from `checkpoint`, in `mode`, on the clock
+ * `now`. Exported for connect's tests of its time share, which no read
+ * through connect can show without a wall clock, on a clock they move.
+ */
+export const gmailPagesOn =
+  (now: () => number) =>
+  async (
+    { checkpoint, mode }: { checkpoint: string | null; mode: SyncMode },
+    api: Api
+  ): Promise<SyncPage<typeof brainItem>> => {
+    const position =
+      checkpoint === null ? null : checkpointPosition(checkpoint);
+    if (mode === "listing") {
+      // A checkpoint of changes, read as a listing's: the caller asked wrong.
+      if (position !== null && !("listing" in position)) {
+        throw new Error("Not a listing's checkpoint");
+      }
+      return await listed(api, position?.listing ?? null, now);
+    }
+    if (position === null || !("history" in position)) {
+      throw new Error("Not a checkpoint of changes");
+    }
+    return await changed(api, position.history, now);
+  };
+
 /** A person's own mailbox: every message, its arrivals and what went away. */
 export const gmailItems = sync({
   description: "The mail of a person's own mailbox, for the Brain",
@@ -871,21 +951,7 @@ export const gmailItems = sync({
   // as the action's routes are.
   routes: [`GET ${profileRoute}`, `GET ${historyRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode }, api) => {
-    const position =
-      checkpoint === null ? null : checkpointPosition(checkpoint);
-    if (mode === "listing") {
-      // A checkpoint of changes, read as a listing's: the caller asked wrong.
-      if (position !== null && !("listing" in position)) {
-        throw new Error("Not a listing's checkpoint");
-      }
-      return await listed(api, position?.listing ?? null);
-    }
-    if (position === null || !("history" in position)) {
-      throw new Error("Not a checkpoint of changes");
-    }
-    return await changed(api, position.history);
-  },
+  read: gmailPagesOn(() => Date.now()),
   // A message by its ID through the action's own route
   // (`messages/{message}`), which connect's egress holds to the messages
   // asked for, as it holds the attachment route; an attachment through the

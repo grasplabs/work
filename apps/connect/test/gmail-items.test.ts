@@ -1,4 +1,7 @@
-import { gmailContentOn } from "@grasp-os/connector-google-workspace/gmail-items";
+import {
+  gmailContentOn,
+  gmailPagesOn,
+} from "@grasp-os/connector-google-workspace/gmail-items";
 import {
   eventsPollMethod,
   syncModeMetaKey,
@@ -1345,7 +1348,15 @@ describe("a person's own mailbox, declared as the native sync is", () => {
     ];
     mail.listed = ["first", ...odd, "swapped", "last"];
     mail.messages = {
-      first: message("first"),
+      // An attachment of its own, and one whose part ID no path can carry.
+      first: message("first", {
+        attached: 1,
+        body: {
+          partId: "0",
+          mimeType: "multipart/mixed",
+          parts: [plain("Hi"), { ...attachmentPart("first", 2), partId: ".." }],
+        },
+      }),
       // Answered as another message than the one asked for.
       swapped: message("other"),
       last: message("last"),
@@ -1373,7 +1384,7 @@ describe("a person's own mailbox, declared as the native sync is", () => {
         below.startsWith("messages/")
       ),
     }).toStrictEqual({
-      listed: ["first", "last"],
+      listed: ["first", "first/1", "last"],
       changed: [],
       asked: ["messages/first", "messages/swapped", "messages/last"],
     });
@@ -1680,6 +1691,8 @@ describe("a person's own mailbox's content", () => {
       "first/",
       "../1",
       "batch/1",
+      "first/..",
+      "first/a?b",
     ];
     const ids = ["first", ...odd, "last"];
     await held(connectionId, place, ids);
@@ -2021,5 +2034,70 @@ describe("a person's own mailbox's content", () => {
       read: read.map(({ id, content }) => [id, content?.type ?? null]),
       asked: asked.length,
     }).toStrictEqual({ read: [["a", "text"]], asked: 32 });
+  });
+});
+
+describe("a person's own mailbox's pages, on a clock", () => {
+  // The sync's read itself, with a stub API: connect gives a page's poll
+  // ten seconds (declared-events.ts `pollTimeoutMs`), which no read
+  // through connect's fake can show without a wall clock. Each message
+  // read takes 300 ms on the clock the read is handed.
+  it("reads a page's messages a few at a time, stops taking more once its time share is spent, and goes on after the last it said, skipping and repeating none", async () => {
+    let time = 0;
+    let inFlight = 0;
+    let most = 0;
+    const ids = Array.from({ length: 30 }, (_, at) => `m${at}`);
+    const answer = async (
+      route: string,
+      options?: { path?: Record<string, string> }
+    ): Promise<unknown> => {
+      if (route.endsWith("/profile")) {
+        return await Promise.resolve({
+          emailAddress: "someone@acme.test",
+          historyId: "100",
+        });
+      }
+      if (route.endsWith("/messages")) {
+        return await Promise.resolve({ messages: ids.map((id) => ({ id })) });
+      }
+      const id = options?.path?.message ?? "";
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+      time += 300;
+      return {
+        id,
+        labelIds: ["INBOX"],
+        internalDate: "1",
+        payload: { mimeType: "text/plain", headers: [], body: { size: 0 } },
+      };
+    };
+    // SAFETY: the stub answers the profile, a listing and a message, as Gmail does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    const read = gmailPagesOn(() => time);
+    const pages: { ids: string[]; more: boolean }[] = [];
+    let checkpoint: string | null = null;
+    let more = true;
+    // Until the listing is done, at most three pages.
+    while (more && pages.length < 3) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another, as connect reads them
+      const got = await read({ checkpoint, mode: "listing" }, api);
+      pages.push({
+        ids: got.records.map(({ id }) => id),
+        more: got.hasMore,
+      });
+      ({ checkpoint } = got);
+      more = got.hasMore;
+    }
+    expect({ pages, most }).toStrictEqual({
+      pages: [
+        { ids: ids.slice(0, 20), more: true },
+        { ids: ids.slice(20), more: false },
+      ],
+      most: 5,
+    });
   });
 });
