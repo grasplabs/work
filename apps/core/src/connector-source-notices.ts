@@ -121,7 +121,9 @@ const heardOf = (event: AuditEvent): Heard | undefined => {
     return undefined;
   }
   const parsed = sourceEventDetailSchema.safeParse(event.detail);
-  if (!parsed.success) {
+  // A source the Brain reads tells no trigger's owner: a trigger that
+  // names the same place listens through a source of its own, or none.
+  if (!parsed.success || parsed.data.consumer === "brain") {
     return undefined;
   }
   const { type, resource, droppingSince } = parsed.data;
