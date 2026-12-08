@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 // A change someone confirmed that waits a few seconds with Undo before it
 // counts: pausing a workflow beside its name, answering what waits on
@@ -14,6 +15,12 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 // switcher, a page kept for Back): `pagehide` sends it as far as the
 // connection still carries it. Core's RPC is a WebSocket alone, with no
 // request a `sendBeacon` or `keepalive` fetch could make in its place.
+//
+// One record holds what waits and its timer (`pending`): each way it can
+// go takes it, once, at once, as it happens, never waiting for the page
+// to draw it. Undo clears its timer then and there, so Undo pressed as the
+// last second runs out wins; a reload the person stays on, or a card
+// hidden and shown again, never sends it a second time.
 
 /** One second, in milliseconds. */
 const secondMs = 1000;
@@ -22,6 +29,21 @@ interface Held<T> {
   value: T;
   left: number;
 }
+
+/** What waits, its seconds left, and the timer that counts the next. */
+interface Pending<T> extends Held<T> {
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** What waits in `pending`, taken, its timer stopped: none is sent twice. */
+const take = <T>(pending: RefObject<Pending<T> | null>): Pending<T> | null => {
+  const kept = pending.current;
+  pending.current = null;
+  if (kept !== null) {
+    clearTimeout(kept.timer);
+  }
+  return kept;
+};
 
 /**
  * Holds a confirmed `value` for `seconds` before `go` sends it; `goOnLeave`
@@ -37,81 +59,84 @@ export const useGrace = <T>({
   go: (value: T) => void;
   goOnLeave: (value: T) => void;
 }) => {
+  // What the page shows of it: drawn from the record, never read for it.
   const [held, setHeld] = useState<Held<T> | null>(null);
-  // What is held, for leaving: the state is gone by then.
-  const leaving = useRef<{ value: T } | null>(null);
-  const sendOnLeave = useRef(goOnLeave);
-  const goNow = useEffectEvent(go);
+  const pending = useRef<Pending<T> | null>(null);
+  const sends = useRef({ go, goOnLeave });
 
   useEffect(() => {
-    sendOnLeave.current = goOnLeave;
+    sends.current = { go, goOnLeave };
   });
 
-  useEffect(() => {
-    // A second at a time; after the last one it goes.
-    const timer =
-      held === null
-        ? undefined
-        : setTimeout(() => {
-            if (held.left > 1) {
-              setHeld({ value: held.value, left: held.left - 1 });
-              return;
-            }
-            leaving.current = null;
-            setHeld(null);
-            goNow(held.value);
-          }, secondMs);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [held]);
+  /** A second of `record` over: the next counted, or, after the last, it goes. */
+  const tick = (record: Pending<T>): void => {
+    // Taken meanwhile (Undo, the page going): nothing more of it.
+    if (pending.current !== record) {
+      return;
+    }
+    if (record.left > 1) {
+      record.left -= 1;
+      record.timer = setTimeout(() => {
+        tick(record);
+      }, secondMs);
+      setHeld({ value: record.value, left: record.left });
+      return;
+    }
+    take(pending);
+    setHeld(null);
+    sends.current.go(record.value);
+  };
 
   useEffect(() => {
-    /** What is held, taken: none is sent twice. */
-    const taken = (): { value: T } | null => {
-      const kept = leaving.current;
-      leaving.current = null;
-      return kept;
-    };
     // A reload or a closed tab: sent now, as on any page that stays, and
     // the browser asks first, so the page lasts while it goes.
     const asked = (event: BeforeUnloadEvent): void => {
-      const kept = taken();
+      const kept = take(pending);
       if (kept === null) {
         return;
       }
       setHeld(null);
-      goNow(kept.value);
+      sends.current.go(kept.value);
       event.preventDefault();
     };
     // Hidden with no question asked: sent as the page goes.
     const hidden = (): void => {
-      const kept = taken();
+      const kept = take(pending);
       if (kept === null) {
         return;
       }
       setHeld(null);
-      sendOnLeave.current(kept.value);
+      sends.current.goOnLeave(kept.value);
     };
     addEventListener("beforeunload", asked);
     addEventListener("pagehide", hidden);
     return () => {
       removeEventListener("beforeunload", asked);
       removeEventListener("pagehide", hidden);
-      // Another page of Grasp, or the card closed.
-      const kept = taken();
+      // Another page of Grasp, or the card closed or hidden.
+      const kept = take(pending);
       if (kept !== null) {
-        sendOnLeave.current(kept.value);
+        setHeld(null);
+        sends.current.goOnLeave(kept.value);
       }
     };
   }, []);
 
   const hold = (value: T): void => {
-    leaving.current = { value };
+    // One at a time: one held before is let go, unsent.
+    take(pending);
+    const record: Pending<T> = {
+      value,
+      left: seconds,
+      timer: setTimeout(() => {
+        tick(record);
+      }, secondMs),
+    };
+    pending.current = record;
     setHeld({ value, left: seconds });
   };
   const undo = (): void => {
-    leaving.current = null;
+    take(pending);
     setHeld(null);
   };
   return { held, hold, undo };

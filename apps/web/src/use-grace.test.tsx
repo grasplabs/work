@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { Activity, act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -16,7 +16,11 @@ import { useGrace } from "./use-grace.ts";
 // A confirmed change that waits a few seconds with Undo, as pausing a
 // workflow and answering in Today do: what could go wrong is a confirmed
 // change lost because the page went in those seconds, sent twice, or
-// sent after Undo.
+// sent after Undo. Each way it can go (its last second, Undo, a reload
+// asked about, a page hidden, the card gone) takes it once, at once, as
+// it happens, never waiting for the page to draw it: Undo pressed as its
+// last second runs out wins, a reload the person stays on sends it once,
+// and a card hidden and shown again sends it once.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -49,6 +53,26 @@ const Held = ({ sent }: { sent: string[] }) => {
   );
 };
 
+/** `Held` on a card that can be put out of sight and back, as React keeps one (`Activity`). */
+const Hideable = ({ sent }: { sent: string[] }) => {
+  const [visible, setVisible] = useState(true);
+  return (
+    <>
+      <button
+        onClick={() => {
+          setVisible(!visible);
+        }}
+        type="button"
+      >
+        {visible ? "Hide" : "Show"}
+      </button>
+      <Activity mode={visible ? "visible" : "hidden"}>
+        <Held sent={sent} />
+      </Activity>
+    </>
+  );
+};
+
 let root: Root | undefined;
 
 const shown = async (sent: string[]): Promise<void> => {
@@ -56,20 +80,26 @@ const shown = async (sent: string[]): Promise<void> => {
   document.body.append(host);
   await act(async () => {
     root = createRoot(host);
-    root.render(<Held sent={sent} />);
+    root.render(<Hideable sent={sent} />);
     await Promise.resolve();
   });
 };
 
-const press = async (label: string): Promise<void> => {
-  const button = [...document.querySelectorAll("button")].find((element) =>
-    element.textContent?.startsWith(label)
+/** The button whose words start with `label`. */
+const button = (label: string): HTMLButtonElement => {
+  const found = [...document.querySelectorAll("button")].find((element) =>
+    element.textContent.startsWith(label)
   );
-  if (button === undefined) {
+  if (found === undefined) {
     throw new Error(`No ${label} button.`);
   }
+  return found;
+};
+
+const press = async (label: string): Promise<void> => {
+  const found = button(label);
   await act(async () => {
-    button.click();
+    found.click();
     await Promise.resolve();
   });
 };
@@ -83,6 +113,11 @@ const waited = async (ms: number): Promise<void> => {
     });
   }
 };
+
+const hasUndo = (): boolean =>
+  [...document.querySelectorAll("button")].some((element) =>
+    element.textContent.startsWith("Undo")
+  );
 
 const left = async (): Promise<void> => {
   await act(async () => {
@@ -180,5 +215,52 @@ describe("a change held with Undo", () => {
     await waited(seconds * 1000);
     await left();
     expect(sent).toStrictEqual([]);
+  });
+
+  it("sends nothing when Undo is pressed as its last second runs out, before the page has drawn it", async () => {
+    const sent: string[] = [];
+    await shown(sent);
+    await press("Approve");
+    await waited((seconds - 1) * 1000);
+    await act(async () => {
+      button("Undo").click();
+      // The last second ends before the page draws the Undo.
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await waited(seconds * 1000);
+    await left();
+    expect(sent).toStrictEqual([]);
+  });
+
+  it("sends once when the tab asks before a reload in its last second and the person stays", async () => {
+    const sent: string[] = [];
+    await shown(sent);
+    await press("Approve");
+    await waited((seconds - 1) * 1000);
+    await act(async () => {
+      dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      // They stay: the last second ends before the page draws again.
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await waited(seconds * 1000);
+    await left();
+    expect(sent).toStrictEqual(["went approved"]);
+  });
+
+  it("sends once when its card goes in those seconds, even when the card comes back", async () => {
+    const sent: string[] = [];
+    await shown(sent);
+    await press("Approve");
+    await waited(2000);
+    await press("Hide");
+    await press("Show");
+    await waited(seconds * 1000);
+    await left();
+    expect({ sent, undo: hasUndo() }).toStrictEqual({
+      sent: ["went on leaving approved"],
+      undo: false,
+    });
   });
 });
