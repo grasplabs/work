@@ -20,7 +20,7 @@
  * entries that can't build are refused and the rest build together.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import { addressModules } from "@grasp-os/shared/module-addresses";
@@ -43,6 +43,7 @@ import { esmExternalRequirePlugin } from "rolldown/plugins";
 import { parseSync } from "rolldown/utils";
 
 import { graspPlugin } from "./plugin.ts";
+import type { ResolvedFile } from "./plugin.ts";
 import { conditionsOf } from "./settings.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
 import { isSystemError } from "./store.ts";
@@ -81,35 +82,27 @@ const field = (value: unknown, key: string): unknown =>
     : undefined;
 
 /**
- * Whether module `file`, in the lock laid out at `lockDir` (its real
- * path), is CommonJS, as Rolldown tells (its `ModuleInfo.inputFormat`):
- * by its extension, then the nearest package.json's `type` within the
- * lock's folder (never one of the machine's above it), then whether it
- * has `import` or `export` statements. A JSON or text file is an ES
- * module Rolldown makes of it.
+ * Whether the file an import resolved to (`found`) is CommonJS, as
+ * Rolldown tells (its `ModuleInfo.inputFormat`): by its extension, then
+ * the `type` of the package.json the resolver found for it, then whether
+ * it has `import` or `export` statements; both read through the view the
+ * import was resolved in. A JSON or text file is an ES module Rolldown
+ * makes of it.
  */
-const isCommonJs = (file: string, lockDir: string): boolean => {
-  if (/\.(?:cjs|cts)$/u.test(file)) {
+const isCommonJs = (found: ResolvedFile): boolean => {
+  if (/\.(?:cjs|cts)$/u.test(found.file)) {
     return true;
   }
-  if (/\.(?:mjs|mts|json|txt)$/u.test(file)) {
+  if (/\.(?:mjs|mts|json|txt)$/u.test(found.file)) {
     return false;
   }
-  for (
-    let dir = path.dirname(file);
-    dir.startsWith(lockDir + path.sep);
-    dir = path.dirname(dir)
-  ) {
-    const manifest = path.join(dir, "package.json");
-    if (existsSync(manifest)) {
-      const parsed: unknown = JSON.parse(readFileSync(manifest, "utf-8"));
-      if (field(parsed, "type") === "module") {
-        return false;
-      }
-      break;
-    }
+  if (field(found.manifest(), "type") === "module") {
+    return false;
   }
-  return !parseSync(file, readFileSync(file, "utf-8")).module.hasModuleSyntax;
+  const text = found.text();
+  return (
+    text !== undefined && !parseSync(found.file, text).module.hasModuleSyntax
+  );
 };
 
 /**
@@ -308,9 +301,8 @@ const bundleOnce = async (
   const refusals: string[] = [];
   const commonJs = new Set<string>();
   const taken = new Map(entries);
-  // As Rolldown names modules: by their real paths.
-  const lockDir = realpathSync(path.dirname(appDir));
-  /** The package file each entry resolves to. */
+  const grasp = graspPlugin(path.dirname(appDir), target, refusals);
+  /** The package file each entry resolves to, on the disk. */
   const fileOf = new Map<string, string>();
   const importer = path.join(appDir, "app.js");
   const entryPlugin: Plugin = {
@@ -338,16 +330,16 @@ const bundleOnce = async (
             `${entry} can't be found among the App's packages.`
           );
         }
-        if (!resolved.id.startsWith("\0")) {
-          fileOf.set(entry, resolved.id);
+        const found = grasp.resolvedFile(resolved.id);
+        if (found !== undefined) {
+          fileOf.set(entry, found.file);
         }
         const refusal = fileRefusal(entry, fileOf.get(entry) ?? "");
         if (refusal !== undefined) {
           refusals.push(refusal);
           return this.error(refusal);
         }
-        const commonJsEntry =
-          !resolved.id.startsWith("\0") && isCommonJs(resolved.id, lockDir);
+        const commonJsEntry = found !== undefined && isCommonJs(found);
         if (commonJsEntry) {
           commonJs.add(entry);
         }
@@ -386,7 +378,7 @@ const bundleOnce = async (
       transform: { define: { "process.env.NODE_ENV": '"production"' } },
       plugins: [
         entryPlugin,
-        graspPlugin(path.dirname(appDir), target, refusals),
+        grasp.plugin,
         // A page's React is the kit's, never bundled; a CommonJS require
         // of it becomes an import, as a page has no `require`.
         ...(target === "browser"

@@ -1152,6 +1152,52 @@ describe("the package builder", () => {
       }
     );
 
+    it("builds a package importing its own file with a query or a fragment from the file, and refuses an entry it can't build named so", async () => {
+      const app = refusalApp(
+        {
+          "index.js":
+            'export { value } from "./lib.js?v=1"; export { other } from "./more.js#part";',
+          "lib.js": 'export const value = "queried";',
+          "more.js": 'export const other = "fragment";',
+          "module.wasm": "x",
+          "package.json": JSON.stringify({
+            name: "subject",
+            version: "1.0.0",
+            exports: { ".": "./index.js", "./data": "./module.wasm?x=1" },
+          }),
+        },
+        {
+          imports: { subject: ["value", "other"] },
+          code: 'import { value, other } from "subject"; export const run = () => [value, other];',
+        }
+      );
+      const refused = await built({
+        ...app,
+        imports: { subject: ["value"], "subject/data": ["default"] },
+      });
+
+      await expect(runOf(app)).resolves.toStrictEqual(["queried", "fragment"]);
+      expect(refused.refused).toStrictEqual({
+        "subject/data": [
+          "subject/data is WebAssembly, which an App can't import from a package.",
+        ],
+      });
+    });
+
+    it("tells a package's module type by its package.json read as the resolver reads it, a byte order mark before it", async () => {
+      const app = refusalApp(
+        {
+          "index.js": 'export const value = "module";',
+          "package.json": `\uFEFF${manifest("subject", "index.js", "module")}`,
+        },
+        {
+          code: 'import { value } from "subject"; export const run = () => value;',
+        }
+      );
+
+      await expect(runOf(app)).resolves.toBe("module");
+    });
+
     it("refuses an entry that needs a Node.js module, in the package's words", async () => {
       const answer = await built(
         refusalApp({

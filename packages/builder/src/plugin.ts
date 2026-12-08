@@ -11,7 +11,7 @@
  * build is stopped with it, so the builder says why in the package's own
  * words.
  */
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -106,12 +106,23 @@ const edgesOf = (modules: string): string[] =>
     )
     .flatMap((name) => edgeOf(modules, name) ?? []);
 
-/** The plugin for a build in the lock laid out at `lockDir` (store.ts), for `target`. */
+/** A file an import resolved to: where it is on the disk, and its text and its package.json, read through the view the import was resolved in. */
+export interface ResolvedFile {
+  readonly file: string;
+  readonly text: () => string | undefined;
+  /** Its package.json, as the resolver found it; none if it isn't JSON. */
+  readonly manifest: () => unknown;
+}
+
+/** The plugin for a build in the lock laid out at `lockDir` (store.ts), for `target`; and the file each module it resolved is. */
 export const graspPlugin = (
   laidOut: string,
   target: BuildTarget,
   refusals: string[]
-): Plugin => {
+): {
+  plugin: Plugin;
+  resolvedFile: (id: string) => ResolvedFile | undefined;
+} => {
   // As Rolldown names modules: by their real paths.
   const lockDir = realpathSync(laidOut);
   /** The version (`name@version`) whose files `id` is one of, if any: its name, folder, and the `node_modules` its lock edges are in. */
@@ -137,8 +148,8 @@ export const graspPlugin = (
   };
   /** The view each version (by key) resolves in, and the App's: its own folder of the layout and its lock edges'. */
   const resolvers = new Map<string, ViewedResolver>();
-  /** The view each file an import resolved to was found in, which reads it. */
-  const readers = new Map<string, ViewedResolver["read"]>();
+  /** The file each module an import resolved to is, by the module's id. */
+  const resolvedFiles = new Map<string, ResolvedFile>();
   const resolverFor = (
     from: { key: string; modules: string } | undefined
   ): ViewedResolver => {
@@ -152,18 +163,19 @@ export const graspPlugin = (
     return resolver;
   };
   const manifests = new Map<string, unknown>();
-  const manifestOf = (root: string): unknown => {
-    if (!manifests.has(root)) {
-      try {
-        manifests.set(
-          root,
-          JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8"))
-        );
-      } catch {
-        manifests.set(root, undefined);
-      }
+  /** The package.json of `from`'s own package, read through its view. */
+  const manifestOf = (from: {
+    key: string;
+    root: string;
+    modules: string;
+  }): unknown => {
+    if (!manifests.has(from.root)) {
+      manifests.set(
+        from.root,
+        resolverFor(from).readJson(path.join(from.root, "package.json"))
+      );
     }
-    return manifests.get(root);
+    return manifests.get(from.root);
   };
   /** Why `who` may not import `source` at all, before it is resolved. */
   const refusedOutright = (source: string, who: string): string | undefined => {
@@ -205,7 +217,7 @@ export const graspPlugin = (
         from?.modules ?? path.join(lockDir, "app", "node_modules"),
         name
       ) !== undefined;
-    if (from === undefined || !isOptional(manifestOf(from.root), name)) {
+    if (from === undefined || !isOptional(manifestOf(from), name)) {
       return {
         refusal: reachable
           ? notIn(who, source)
@@ -218,7 +230,7 @@ export const graspPlugin = (
         }
       : { id: `${missingPrefix}${source}` };
   };
-  return {
+  const plugin: Plugin = {
     name: "grasp",
     resolveId: {
       order: "pre",
@@ -268,9 +280,17 @@ export const graspPlugin = (
           return { id: `${emptyPrefix}${source}`, moduleSideEffects: false };
         }
         if (resolved !== undefined) {
-          readers.set(resolved.file, view.read);
+          const { file, packageJson } = resolved;
+          resolvedFiles.set(resolved.id, {
+            file,
+            text: () => view.read(file),
+            manifest: () =>
+              packageJson === undefined
+                ? undefined
+                : view.readJson(packageJson),
+          });
           return {
-            id: resolved.file,
+            id: resolved.id,
             external: false,
             ...(resolved.packageJson === undefined
               ? {}
@@ -296,11 +316,12 @@ export const graspPlugin = (
       }
       // Every file a build reads, read through the view an import found
       // it in: only what an import resolved to.
-      const code = readers.get(id)?.(id);
+      const code = resolvedFiles.get(id)?.text();
       if (code === undefined) {
         return this.error(`${id} can't be read.`);
       }
       return code;
     },
   };
+  return { plugin, resolvedFile: (id) => resolvedFiles.get(id) };
 };

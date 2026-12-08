@@ -21,7 +21,10 @@ const { CachedInputFileSystem, ResolverFactory } = enhancedResolve;
 /** What an import resolves to: a file, a file a browser field maps to nothing (`false`), or none. */
 export type Resolution =
   | {
+      /** Where it is on the disk: its path alone, never the query or fragment its import gave. */
       readonly file: string;
+      /** The module it is, as Rolldown names it: its path, then the query and fragment its import gave. */
+      readonly id: string;
       /** The package.json of its package, which says its module type and its side effects. */
       readonly packageJson: string | undefined;
     }
@@ -43,10 +46,11 @@ const missing = (at: string): NodeJS.ErrnoException =>
     path: at,
   });
 
-/** A view of the disk: the resolver's file system, and the read of a file it resolved to. */
+/** A view of the disk: the resolver's file system, and the reads of a file it resolved to. */
 interface View {
   readonly fileSystem: InstanceType<typeof CachedInputFileSystem>;
   readonly read: (file: string) => string | undefined;
+  readonly readJson: (file: string) => unknown;
 }
 
 /**
@@ -105,16 +109,30 @@ const viewOf = (roots: readonly string[]): View => {
   // cache's synchronous methods alone, and those call only these.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const base = seen as ConstructorParameters<typeof CachedInputFileSystem>[0];
+  const read = (file: string): string | undefined => {
+    let text: string | undefined;
+    try {
+      text = fs.readFileSync(viewed(file), "utf-8");
+    } catch {
+      // Outside the view, or gone: no file to read.
+    }
+    return text;
+  };
   return {
     fileSystem: new CachedInputFileSystem(base, 60_000),
-    read: (file) => {
-      let text: string | undefined;
+    read,
+    readJson: (file) => {
+      const text = read(file);
+      let parsed: unknown;
       try {
-        text = fs.readFileSync(viewed(file), "utf-8");
+        parsed =
+          text === undefined
+            ? undefined
+            : JSON.parse(text.replace(/^\uFEFF/u, ""));
       } catch {
-        // Outside the view, or gone: no file to read.
+        // Not JSON: as none.
       }
-      return text;
+      return parsed;
     },
   };
 };
@@ -129,6 +147,8 @@ export interface ViewedResolver {
   ) => Resolution;
   /** The text of `file`, if it is inside the view on the disk too. */
   readonly read: (file: string) => string | undefined;
+  /** The JSON of `file`, a byte order mark before it read past, if it is inside the view and JSON. */
+  readonly readJson: (file: string) => unknown;
 }
 
 /**
@@ -140,7 +160,7 @@ export const viewedResolver = (
   target: BuildTarget,
   roots: readonly string[]
 ): ViewedResolver => {
-  const { fileSystem, read } = viewOf(roots);
+  const { fileSystem, read, readJson } = viewOf(roots);
   const resolverOf = (
     kind: ImportKind
   ): ReturnType<typeof ResolverFactory.createResolver> =>
@@ -182,7 +202,8 @@ export const viewedResolver = (
             answered.resolution = { file: false };
           } else {
             answered.resolution = {
-              file: found,
+              file: typeof request?.path === "string" ? request.path : found,
+              id: found,
               packageJson: request?.descriptionFilePath,
             };
           }
@@ -193,5 +214,5 @@ export const viewedResolver = (
     }
     return answered.resolution;
   };
-  return { resolve, read };
+  return { resolve, read, readJson };
 };
