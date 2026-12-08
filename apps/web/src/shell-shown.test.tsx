@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -18,34 +19,32 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreConnection } from "./core-connection.ts";
+import { useGlobalChat } from "./chat/global-chat.tsx";
+import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
+import { frameReadsIn } from "./frame/frame-entered.ts";
 import { navigation, readAheadFor } from "./navigation.ts";
 import { Route as shellRoute } from "./routes/_shell.tsx";
 import { coreStandIn } from "./test-core.ts";
 import { untilShown } from "./test-dom.ts";
 
-// The shell, its frame and a page in it, as the app mounts them, against
-// core faked as the frame reaches it: the frame shows whatever loaded the
-// shell last. How it could go wrong, each tried below: the shell read
-// again (`invalidate`, as a change of language does) and then mounted
-// afresh, as the app mounts its routes in each language; the shell's
-// link read ahead from a page outside it (a decision's) and then
-// clicked; the shell left and entered again after it was read again.
-// Each shows the frame and the page, never nothing.
+// The shell, its frame and its pages, as the app mounts them, against core
+// faked as the frame reaches it. The frame shows what core last said, the
+// same in every part that shows it, whatever loaded the shell last. How
+// it could go wrong, each tried below: nothing shown once the shell was
+// read again (`invalidate`, as a change of language does) and mounted
+// afresh, as the app mounts its routes in each language; nothing shown on
+// the click of the shell's link read ahead from a page outside it (a
+// decision's), or on entering it again after it was read again; the
+// chat's models core couldn't read as the shell was entered still
+// unreadable after core answered on the next page; a key the banner saw
+// fixed shown failing again once the shell is entered again; an
+// organization's name core couldn't say never asked again.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-const member: Identity = {
-  userId: "user-1",
-  email: "user-1@acme.test",
-  name: "Anna",
-  role: "user",
-  teams: [],
-  staff: false,
-  expiresAt: "2099-01-01T00:00:00.000Z",
-};
+const minute = 60_000;
 
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
@@ -58,23 +57,76 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** The organization's providers: OpenAI, its key refused since an hour ago unless `fixed`. */
+const providersWith = (fixed: boolean): AiProvidersListing => ({
+  source: "own",
+  grasp: {
+    available: false,
+    model: { model: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+    whereItRuns: "Anthropic, United States",
+    month: { spentUsd: 0, limitUsd: 100, reached: false },
+  },
+  providers: [
+    {
+      provider: "openai",
+      mask: "sk-…a3f2",
+      baseUrl: null,
+      addedAt: Date.now() - 30 * 24 * 60 * minute,
+      updatedAt: Date.now() - 30 * 24 * 60 * minute,
+      label: "OpenAI",
+      whereItRuns: "United States",
+      status: fixed
+        ? {
+            lastOkAt: Date.now(),
+            lastFailedAt: null,
+            lastFailure: null,
+            lastStatus: null,
+            failingClass: null,
+            failingSince: null,
+          }
+        : {
+            lastOkAt: Date.now() - 61 * minute,
+            lastFailedAt: Date.now() - minute,
+            lastFailure: "auth",
+            lastStatus: 401,
+            failingClass: "refused",
+            failingSince: Date.now() - 60 * minute,
+          },
+      models: [],
+    },
+  ],
+  offered: [],
+  choice: null,
+  small: { chosen: null, usable: false, automatic: null },
+  platform: [],
+});
+
+/** What core answers, each changed as a test goes on; one that throws, core refusing it. */
+interface Said {
+  role: Identity["role"];
+  organization: () => string;
+  models: () => unknown;
+  providers: () => AiProvidersListing;
+}
+
 /**
  * Core as the frame reaches it: the person, the onboarding behind the
- * company, the organization's name, no chats, no models; anything else
- * refused, as while core can't be read.
+ * company, no chats, and what `said` says; anything else refused, as
+ * while core can't be read.
  */
-const frameCore = (): CoreConnection => {
+const frameCore = (said: Said): CoreConnection => {
   const answers: Record<string, (...args: never[]) => unknown> = {
     "onboarding.behind": () => true,
     "organization.get": () => ({
-      name: "Acme",
+      name: said.organization(),
       timeZone: "UTC",
       dataRegion: "eu",
       signInDomains: [],
       inbox: null,
       logo: null,
     }),
-    "chats.offered": () => ({ models: [], efforts: {} }),
+    "chats.offered": () => said.models(),
+    "aiProviders.list": () => said.providers(),
     "chats.watchList": (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
         kind: "first",
@@ -98,7 +150,16 @@ const frameCore = (): CoreConnection => {
     {
       get: (_, part) =>
         part === "whoami"
-          ? async () => await Promise.resolve(member)
+          ? async () =>
+              await Promise.resolve({
+                userId: "user-1",
+                email: "user-1@acme.test",
+                name: "Anna",
+                role: said.role,
+                teams: [],
+                staff: false,
+                expiresAt: "2099-01-01T00:00:00.000Z",
+              })
           : new Proxy(
               {},
               {
@@ -118,7 +179,7 @@ const frameCore = (): CoreConnection => {
   );
   return new CoreConnection({
     onSessionEnded: () => {
-      // Nobody signs out here.
+      // The page would load again; nothing here.
     },
     connect: () =>
       coreStandIn({ authenticate: async () => await Promise.resolve(session) })
@@ -129,37 +190,76 @@ const frameCore = (): CoreConnection => {
   });
 };
 
+/** A page of the shell, saying whether the chat's models were read. */
+const ShellPage = ({ name }: { name: string }) => {
+  const { modelsUnavailable } = useGlobalChat();
+  return (
+    <p data-models={modelsUnavailable?.why ?? "offered"} data-page={name}>
+      {name}
+    </p>
+  );
+};
+
 /**
- * The app's shell with a page in it (`/`), and a page outside it
- * (`/outside`) with a link to that one, opened on the first, mounted as the
- * app mounts its routes; `remount` mounts them afresh, as in another
- * language (app-routes.tsx).
+ * The app's shell with two pages in it (`/`, `/b`), and a page outside it
+ * (`/outside`) that reads the frame as a decision's does, with a link to
+ * the first, opened on the first for whoever
+ * core says, and mounted as the app mounts its routes; `remount` mounts
+ * them afresh, as in another language (app-routes.tsx). How often the
+ * shell's loader ran to read ahead is counted (`readAhead`).
  */
-const opened = async (path: "/") => {
-  const core = frameCore();
+const opened = async (said: Partial<Said> = {}) => {
+  const answers: Said = {
+    role: "user",
+    organization: () => "Acme",
+    models: () => ({ models: [], efforts: {} }),
+    providers: () => providersWith(true),
+    ...said,
+  };
+  const core = frameCore(answers);
   const top = createRootRoute({ component: Outlet });
-  // SAFETY: a place in the tree, as routeTree.gen.ts gives the shell.
+  const { loader } = shellRoute.options;
+  let readAhead = 0;
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives the shell, and
+  // its own loader, counted as it reads ahead.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const shell: AnyRoute = shellRoute.update({
     id: "_shell",
     getParentRoute: () => top,
+    loader: async (context: { preload: boolean }): Promise<void> => {
+      readAhead += context.preload ? 1 : 0;
+      if (typeof loader === "function") {
+        // SAFETY: what the router hands the shell's loader, passed on whole.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        await loader(context as never);
+      }
+    },
   } as never);
   const router = createRouter({
     routeTree: top.addChildren([
-      shell.addChildren([
-        createRoute({
-          getParentRoute: () => shell,
-          path: "/",
-          component: () => <p data-page="start">Start</p>,
-        }),
-      ]),
+      shell.addChildren(
+        ["/", "/b"].map((path) =>
+          createRoute({
+            getParentRoute: () => shell,
+            path,
+            component: () => <ShellPage name={path} />,
+          })
+        )
+      ),
       createRoute({
         getParentRoute: () => top,
         path: "/outside",
+        // As a decision's page reads the frame it shows.
+        loader: async (): Promise<void> => {
+          const { identity } = await loadCoreStatus(core);
+          if (identity !== undefined) {
+            await frameReadsIn(core, identity);
+          }
+        },
         component: () => <Link to="/">To the start</Link>,
       }),
     ]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
     context: {
       core,
       readAhead: (identity: Identity) => {
@@ -167,6 +267,8 @@ const opened = async (path: "/") => {
       },
     },
     ...navigation(),
+    // Read ahead at once on pointing, not after the router's 50 ms.
+    defaultPreloadDelay: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -184,14 +286,15 @@ const opened = async (path: "/") => {
   });
   await settled();
   return {
-    router,
+    core,
+    readAhead: () => readAhead,
     remount: async (): Promise<void> => {
       act(() => {
         mount("nl");
       });
       await settled();
     },
-    go: async (to: "/" | "/outside"): Promise<void> => {
+    go: async (to: "/" | "/b" | "/outside"): Promise<void> => {
       act(() => {
         router.history.push(to);
       });
@@ -206,10 +309,18 @@ const opened = async (path: "/") => {
   };
 };
 
-/** Whether the page shows, and the frame's sidebar beside it. */
+/** Whether the first page shows, and the frame's sidebar beside it. */
 const shown = () => ({
-  page: document.querySelector('[data-page="start"]') !== null,
+  page: document.querySelector('[data-page="/"]') !== null,
   frame: document.querySelector('[data-sidebar="sidebar"]') !== null,
+});
+
+/** What the frame says now. */
+const frameSays = () => ({
+  models: document.querySelector<HTMLElement>("[data-models]")?.dataset.models,
+  organization: document.querySelector('[data-slot="organization-name"]')
+    ?.textContent,
+  banner: document.body.textContent.includes("OpenAI is refusing your key"),
 });
 
 describe("the shell", () => {
@@ -223,52 +334,138 @@ describe("the shell", () => {
   });
 
   it("shows the frame and the page when mounted afresh after it was read again, as after a change of language", async () => {
-    const tab = await opened("/");
+    const tab = await opened();
     await tab.invalidate();
 
     await tab.remount();
 
     expect(shown()).toStrictEqual({ page: true, frame: true });
+    tab.core.end("signed-out");
   });
 
   it("shows the frame and the page on the click of its link read ahead from a page outside it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const tab = await opened("/");
+    const tab = await opened();
     await tab.go("/outside");
     // Past the router's 30 s a read ahead keeps: pointing at the link
     // reads the shell again.
     vi.setSystemTime(Date.now() + 30_001);
-    await untilShown("a");
-    const link = document.querySelector<HTMLAnchorElement>("a");
+    const link = await untilShown("a");
     act(() => {
-      link?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    });
-    // Past the router's 50 ms before it reads ahead, and what that starts.
-    await act(async () => {
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      setTimeout(() => {
-        resolve(true);
-      }, 100);
-      await promise;
+      link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
     await settled();
+    const readAhead = tab.readAhead();
 
     await act(async () => {
-      link?.click();
+      link.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
+      );
       await Promise.resolve();
     });
     await settled();
 
-    expect(shown()).toStrictEqual({ page: true, frame: true });
+    expect({ readAhead, ...shown() }).toStrictEqual({
+      readAhead: 1,
+      page: true,
+      frame: true,
+    });
+    tab.core.end("signed-out");
   });
 
   it("shows the frame and the page when entered again after it was read again and left", async () => {
-    const tab = await opened("/");
+    const tab = await opened();
     await tab.invalidate();
     await tab.go("/outside");
 
     await tab.go("/");
 
     expect(shown()).toStrictEqual({ page: true, frame: true });
+    tab.core.end("signed-out");
+  });
+
+  it("offers the chat's models on the next page once core answers, where it couldn't read them as the shell was entered", async () => {
+    let reachable = false;
+    const tab = await opened({
+      models: () => {
+        if (!reachable) {
+          throw new Error("Core couldn't say just now.");
+        }
+        return { models: [], efforts: {} };
+      },
+    });
+    const entered = frameSays().models;
+    reachable = true;
+
+    await tab.go("/b");
+
+    expect({ entered, next: frameSays().models }).toStrictEqual({
+      entered: "read",
+      next: "provider",
+    });
+    tab.core.end("signed-out");
+  });
+
+  it("shows a key the banner saw fixed as fixed when the shell is entered again, never failing again", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    let fixed = false;
+    const tab = await opened({
+      role: "admin",
+      providers: () => providersWith(fixed),
+    });
+    const entered = frameSays().banner;
+    fixed = true;
+    // The banner's minute: it reads again, and sees the key fixed.
+    act(() => {
+      vi.advanceTimersByTime(minute);
+    });
+    await settled();
+    const afterMinute = frameSays().banner;
+    await tab.go("/outside");
+    // Everything the shell shows as it is entered again.
+    let failingAgain = false;
+    const watching = new MutationObserver(() => {
+      failingAgain ||= frameSays().banner;
+    });
+    watching.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+
+    await tab.go("/");
+    watching.disconnect();
+
+    expect({ entered, afterMinute, failingAgain, back: shown() }).toStrictEqual(
+      {
+        entered: true,
+        afterMinute: false,
+        failingAgain: false,
+        back: { page: true, frame: true },
+      }
+    );
+    tab.core.end("signed-out");
+  });
+
+  it("asks the organization's name again on the next read of the shell, where core couldn't say it as the shell was entered", async () => {
+    let says = false;
+    const tab = await opened({
+      organization: () => {
+        if (!says) {
+          throw new Error("Core couldn't say just now.");
+        }
+        return "Acme";
+      },
+    });
+    const entered = frameSays().organization;
+    says = true;
+
+    await tab.invalidate();
+
+    expect({ entered, again: frameSays().organization }).toStrictEqual({
+      entered: "Grasp",
+      again: "Acme",
+    });
+    tab.core.end("signed-out");
   });
 });

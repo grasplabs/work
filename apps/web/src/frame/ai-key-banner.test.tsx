@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, StrictMode } from "react";
+import { act, StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -21,9 +21,10 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { CoreConnection } from "../core-connection.ts";
 import { formatSince } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
-import { AiKeyBanner } from "./ai-key-banner.tsx";
+import { tabOn } from "../test-core.ts";
+import { AiKeyBanner, providersRead } from "./ai-key-banner.tsx";
 
 // The banner over every page while one of the organization's AI provider
 // providers fails its calls, from what core's listing says of each one:
@@ -111,6 +112,8 @@ const limiting = {
 
 const since = formatSince(failingSince);
 
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
 let root: Root | undefined;
 
 /** Whether the tab is shown, as the page reads it. */
@@ -130,11 +133,22 @@ const showTab = (
   }
 };
 
-/** `listing`, as core read it. */
-const read = async (
-  listing: AiProvidersListing
-): Promise<Loaded<AiProvidersListing>> =>
-  await Promise.resolve({ state: "ready", data: listing });
+/**
+ * Core listing what `listing` says at the time, each read counted; one
+ * of `held` waits until let through.
+ */
+const coreListing = (listing: () => AiProvidersListing) => {
+  let reads = 0;
+  const core = tabOn({
+    aiProviders: {
+      list: async () => {
+        reads += 1;
+        return await Promise.resolve(listing());
+      },
+    },
+  });
+  return { core, reads: () => reads };
+};
 
 /** Someone of the organization with `role`, signed in. */
 const personWith = (role: Identity["role"]): Identity => ({
@@ -147,46 +161,59 @@ const personWith = (role: Identity["role"]): Identity => ({
   staff: false,
 });
 
-/** What the banner says for `identity`, core listing `listing`. */
-const bannerFor = async (
-  listing: AiProvidersListing,
-  identity: Pick<Identity, "role">
-): Promise<{ said: string; links: string[] }> => {
+/** The role of whoever is signed in, as the banner is drawn: changed by `promote`. */
+let shownRole: Identity["role"] = "admin";
+const redraws = new Set<() => void>();
+const onRedraw = (redraw: () => void): (() => void) => {
+  redraws.add(redraw);
+  return () => {
+    redraws.delete(redraw);
+  };
+};
+
+/** The banner for someone with `role` over `core`, in a router as the frame has it. */
+const mounted = async (
+  core: CoreConnection,
+  role: Identity["role"],
+  { strict = false } = {}
+) => {
+  shownRole = role;
   const host = document.createElement("div");
   document.body.append(host);
-  // As core read it before the frame showed.
-  const entered = { providers: await read(listing), at: Date.now() };
-  // In a router, as the shell has it: the banner's links are the app's.
-  const rootRoute = createRootRoute({
-    component: () => (
-      <AiKeyBanner
-        entered={entered}
-        providers={async () => await read(listing)}
-        identity={{
-          userId: "user-1",
-          email: "admin@example.com",
-          name: "Admin",
-          teams: [],
-          staff: false,
-          expiresAt: new Date(Date.now() + minute).toISOString(),
-          ...identity,
-        }}
-      />
-    ),
-  });
+  const Banner = () => {
+    const now = useSyncExternalStore(onRedraw, () => shownRole);
+    return <AiKeyBanner core={core} identity={personWith(now)} />;
+  };
   const router = createRouter({
-    routeTree: rootRoute,
+    routeTree: createRootRoute({ component: Banner }),
     history: createMemoryHistory(),
   });
-  await act(async () => {
+  const app = (
+    <I18nProvider i18n={i18n}>
+      <RouterProvider router={router} />
+    </I18nProvider>
+  );
+  await router.load();
+  act(() => {
     root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
+    root.render(strict ? <StrictMode>{app}</StrictMode> : app);
   });
+  return {
+    host,
+    /** Whoever is signed in is made an admin, as the frame hears. */
+    promote: () => {
+      act(() => {
+        shownRole = "admin";
+        for (const redraw of redraws) {
+          redraw();
+        }
+      });
+    },
+  };
+};
+
+/** Lets every pending promise and render settle. */
+const settled = async (): Promise<void> => {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<boolean>();
     setTimeout(() => {
@@ -194,6 +221,17 @@ const bannerFor = async (
     }, 0);
     await promise;
   });
+};
+
+/** What the banner says for `identity`, core listing `listing`, as the frame's loader read it. */
+const bannerFor = async (
+  listing: AiProvidersListing,
+  identity: Pick<Identity, "role">
+): Promise<{ said: string; links: string[] }> => {
+  const { core } = coreListing(() => listing);
+  await providersRead(core);
+  const { host } = await mounted(core, identity.role);
+  await settled();
   const said = host.textContent ?? "";
   const links = [...host.querySelectorAll("a")].map(
     (link) => link.getAttribute("href") ?? ""
@@ -262,46 +300,36 @@ describe("the AI key banner", () => {
     expect(replaced).toStrictEqual({ said: "", links: [] });
   });
 
-  it("shows what was read before the frame showed from its first render, reading nothing of its own at once, as React runs its effects twice in development too", async () => {
-    let reads = 0;
-    const host = document.createElement("div");
-    document.body.append(host);
-    // In a router, as the frame has it; core never answers the banner's
-    // own read: what shows is what was read as the frame was entered.
-    const router = createRouter({
-      routeTree: createRootRoute({
-        component: () => (
-          <AiKeyBanner
-            entered={{
-              providers: { state: "ready", data: listingWith(refused) },
-              at: Date.now(),
-            }}
-            identity={personWith("admin")}
-            providers={async () => {
-              reads += 1;
-              return await Promise.withResolvers<never>().promise;
-            }}
-          />
-        ),
-      }),
-      history: createMemoryHistory(),
-    });
-    // The page's matches, then its first render alone, nothing after it.
-    await router.load();
-    act(() => {
-      root = createRoot(host);
-      root.render(
-        <StrictMode>
-          <I18nProvider i18n={i18n}>
-            <RouterProvider router={router} />
-          </I18nProvider>
-        </StrictMode>
-      );
-    });
+  it("shows what the frame's loader read from its first render, reading nothing more of its own, though React runs its effects twice in development", async () => {
+    const { core, reads } = coreListing(() => listingWith(refused));
+    await providersRead(core);
 
-    expect({ firstRender: host.textContent, reads }).toStrictEqual({
+    const { host } = await mounted(core, "admin", { strict: true });
+
+    expect({ firstRender: host.textContent, reads: reads() }).toStrictEqual({
       firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
-      reads: 0,
+      reads: 1,
+    });
+  });
+
+  it("reads at once for someone made an admin while the frame shows, without waiting for the minute", async () => {
+    const { core, reads } = coreListing(() => listingWith(refused));
+    const banner = await mounted(core, "user");
+    await settled();
+    const asMember = { said: banner.host.textContent, reads: reads() };
+
+    banner.promote();
+    await settled();
+
+    expect({
+      asMember,
+      asAdmin: { said: banner.host.textContent, reads: reads() },
+    }).toStrictEqual({
+      asMember: { said: "", reads: 0 },
+      asAdmin: {
+        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+        reads: 1,
+      },
     });
   });
 
@@ -311,33 +339,9 @@ describe("the AI key banner", () => {
       showTab(true);
       vi.useRealTimers();
     });
-    let reads = 0;
-    const host = document.createElement("div");
-    document.body.append(host);
-    const router = createRouter({
-      routeTree: createRootRoute({
-        component: () => (
-          <AiKeyBanner
-            // Read a minute before: it reads at once itself.
-            entered={{ providers: undefined, at: Date.now() - minute }}
-            identity={personWith("admin")}
-            providers={async () => {
-              reads += 1;
-              return await read(listingWith(refused));
-            }}
-          />
-        ),
-      }),
-      history: createMemoryHistory(),
-    });
+    const { core, reads: readsSoFar } = coreListing(() => listingWith(refused));
     await act(async () => {
-      root = createRoot(host);
-      root.render(
-        <I18nProvider i18n={i18n}>
-          <RouterProvider router={router} />
-        </I18nProvider>
-      );
-      await router.load();
+      await mounted(core, "admin");
     });
     const counted: number[] = [];
     /** `ms` pass, then how many reads there were. */
@@ -345,7 +349,7 @@ describe("the AI key banner", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(ms);
       });
-      counted.push(reads);
+      counted.push(readsSoFar());
     };
 
     await after(minute);

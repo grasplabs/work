@@ -12,7 +12,6 @@ import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
-import type { ReadBefore } from "../frame/frame-read.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
@@ -88,21 +87,11 @@ const useMatches = (query: string): boolean =>
 // chat that builds the App, a workflow's page the one that draws it,
 // docked beside them.
 
-/**
- * The models a question may name, as core lists them, with their efforts:
- * read as the frame is entered (frame/frame-entered.ts), so the box shows from
- * the frame's first paint whether anything can be asked, and again with
- * the frame's reads.
- */
+/** The models a question may name, as core lists them, with their efforts. */
 export const readModels = async (
-  core: Pick<CoreConnection, "withSession">,
-  signal?: AbortSignal
+  core: CoreConnection
 ): Promise<Loaded<OfferedModels>> =>
-  await loadFromCore(
-    core,
-    async (session) => await session.chats.offered(),
-    signal
-  );
+  await loadFromCore(core, async (session) => await session.chats.offered());
 
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
 export type ModelsUnavailable =
@@ -184,16 +173,13 @@ const useQuestionSubject = (
   return { about, name: about === undefined ? undefined : name };
 };
 
-const useGlobalChatValue = (
-  entered: ReadBefore<Loaded<OfferedModels>> | undefined
-) => {
+const useGlobalChatValue = () => {
   const phone = useMatches(phoneQuery);
   const presence = usePresenceHere(phone);
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
-  // and on a chat's own page too, where the dock has no place: first as
-  // the shell was entered.
-  const { value: models, readAgain } = useFrameRead(readModels, entered);
+  // and on a chat's own page too, where the dock has no place.
+  const { value: models, readAgain } = useFrameRead(readModels);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
@@ -408,18 +394,8 @@ export const useChatAbout = (
 export const chatKey = "j";
 
 /** Holds Grasp's one chat for the shell, and opens or closes it on ⌘J. */
-export const GlobalChatProvider = ({
-  models,
-  children,
-}: {
-  /**
-   * The models a question may name, as read as the shell was entered
-   * (`readModels`): whether anything can be asked, from the first paint.
-   */
-  models?: ReadBefore<Loaded<OfferedModels>>;
-  children: ReactNode;
-}) => {
-  const chat = useGlobalChatValue(models);
+export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
+  const chat = useGlobalChatValue();
   const openHere = useOpenChat();
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(chat.available && isShortcut(event, chatKey))) {

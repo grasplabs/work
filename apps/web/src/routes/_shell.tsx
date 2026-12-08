@@ -3,12 +3,16 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
-import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
+import {
+  GlobalChatProvider,
+  readModels,
+  useGlobalChat,
+} from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
-import { frameEntered } from "../frame/frame-entered.ts";
-import type { FrameEntered } from "../frame/frame-entered.ts";
+import { frameReadsIn } from "../frame/frame-entered.ts";
+import { readUnlessFresh } from "../frame/frame-read.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 
@@ -20,7 +24,7 @@ import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
  * The frame, with Grasp's one chat (chat/global-chat.tsx): its idle bar over
  * the page, and the chat itself, docked beside the page or floating over it.
  */
-const ShellFrame = ({ entered }: { entered: FrameEntered }) => {
+const ShellFrame = () => {
   const { core, identity } = Route.useRouteContext();
   const panels = useChatPanels();
   // A page about the chat's subject fills the card (an App's workspace):
@@ -31,7 +35,6 @@ const ShellFrame = ({ entered }: { entered: FrameEntered }) => {
       core={core}
       dock={<ChatBar />}
       dockRoom={stage.bar && subject.about !== undefined}
-      entered={entered}
       identity={identity}
       panels={panels}
     >
@@ -42,14 +45,13 @@ const ShellFrame = ({ entered }: { entered: FrameEntered }) => {
 
 const Shell = () => {
   const { identity } = Route.useRouteContext();
-  const entered = Route.useLoaderData();
   return (
     // The chats window, ⌘K away on every page (chat/chat-switcher.tsx).
     // Keyed by who is signed in: someone else signing in on the browser
     // finds nothing of theirs open.
     <ChatSwitcherProvider key={identity.userId}>
-      <GlobalChatProvider models={{ value: entered.models, at: entered.at }}>
-        <ShellFrame entered={entered} />
+      <GlobalChatProvider>
+        <ShellFrame />
       </GlobalChatProvider>
     </ChatSwitcherProvider>
   );
@@ -106,11 +108,18 @@ export const Route = createFileRoute("/_shell")({
     }
     return { identity };
   },
-  // What the frame shows of core's from its first paint, read with the
-  // page, beside its own loader, and waited for, so it comes with the page
-  // in the one fade from the empty frame and none pops in after it: read
-  // once, then the same on every load (frame/frame-entered.ts).
-  loader: async ({ context: { core, identity } }) =>
-    await frameEntered(core, identity),
+  // What the frame shows of core's from its first paint, and the chat's
+  // models, which say over the page whether anything can be asked: read
+  // with the page, beside its own loader, and waited for, so they come in
+  // the one fade from the empty frame. Each is kept for every part that
+  // shows it (frame/frame-read.ts): only what isn't kept, is old or
+  // didn't load is read, so a later load (`invalidate`, a link read ahead)
+  // waits for nothing.
+  loader: async ({ context: { core, identity } }) => {
+    await Promise.all([
+      frameReadsIn(core, identity),
+      readUnlessFresh(core, readModels),
+    ]);
+  },
   component: Shell,
 });

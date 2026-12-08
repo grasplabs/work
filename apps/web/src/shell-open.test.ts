@@ -19,7 +19,6 @@ import {
 } from "vite-plus/test";
 
 import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
-import { timeoutMs } from "./core.ts";
 import { Route as AppsRoute } from "./routes/_shell.apps.index.tsx";
 import { Route as ShellRoute } from "./routes/_shell.tsx";
 import { Route as WaitingRoute } from "./routes/waiting.tsx";
@@ -33,9 +32,10 @@ import { Route as WaitingRoute } from "./routes/waiting.tsx";
 // before the page's first read; who is signed in asked more than once; the
 // frame's own reads (the AI providers' listing, the organization's name,
 // the chats' first page, the chat's models) sent after the page's rather
-// than beside it, or
-// the page shown before they answered, so they pop in after it; the
-// providers read for someone who never sees their banner; the onboarding's hold lost, or
+// than beside it, or the page shown before they answered, so they pop in
+// after it; the providers read for someone who never sees their banner;
+// the chats followed for the frame let go of before it shows, however
+// late, or tried again for a frame that never shows; the onboarding's hold lost, or
 // passed because asking again failed; a first answer of the onboarding
 // that never came waited on again on every page; the onboarding asked on
 // a page that doesn't need it (each call of Grasp's staff is in the
@@ -43,6 +43,8 @@ import { Route as WaitingRoute } from "./routes/waiting.tsx";
 
 /** How long a message takes from the page to core, or back. */
 const oneWayMs = 20;
+
+const minute = 60_000;
 
 const person = (role: Identity["role"]): Identity => ({
   userId: "user-ann",
@@ -68,6 +70,9 @@ interface Core {
 
 /** What core was asked, and when (ms after the tab opened). */
 type Asked = { call: string; at: number }[];
+
+/** Each tab's connection, ended as its test ends, which lets go of what it followed. */
+const connections: CoreConnection[] = [];
 
 /** One end of a socket in memory, each message there `oneWayMs` after it left. */
 const socketEnd = () => {
@@ -292,6 +297,7 @@ const openTab = async (
     clock: { now: () => Date.now(), visible: () => true },
     asksOnboarding: () => onShell,
   });
+  connections.push(connection);
   const root = createRootRouteWithContext<{ core: CoreConnection }>()();
   const { beforeLoad: check, loader: shellLoader } = ShellRoute.options;
   const { loader: pageLoader } = AppsRoute.options;
@@ -349,9 +355,6 @@ const openTab = async (
   })();
   await vi.advanceTimersByTimeAsync(core.providersMs + settleMs);
   await loading;
-  const shellData: unknown = router.state.matches.find(
-    ({ routeId }) => routeId === "/_shell"
-  )?.loaderData;
   return {
     asked,
     /** When the page's own read reached core, in round trips after the tab opened. */
@@ -361,7 +364,6 @@ const openTab = async (
       (2 * oneWayMs),
     shownAt,
     at: router.state.location.pathname,
-    shellData,
     whoami: asked.filter(({ call }) => call === "whoami").length,
     router,
     connection,
@@ -389,11 +391,7 @@ const goOn = async (
   await vi.advanceTimersByTimeAsync(10_000);
   await going;
   return {
-    // Not the chats' hold let go of meanwhile: no frame shows them here.
-    asked: tab.asked
-      .slice(from)
-      .map(({ call }) => call)
-      .filter((call) => call !== "chatsHold.release"),
+    asked: tab.asked.slice(from).map(({ call }) => call),
     tookMs,
     at: tab.router.state.location.pathname,
   };
@@ -404,10 +402,10 @@ describe("a tab opened on a page of the shell", () => {
     vi.useFakeTimers();
   });
 
-  afterEach(async () => {
-    // Nobody shows the chats the frame followed: let go of, as they are
-    // once nobody showed them for as long as a read may take.
-    await vi.advanceTimersByTimeAsync(timeoutMs);
+  afterEach(() => {
+    for (const connection of connections.splice(0)) {
+      connection.end("signed-out");
+    }
     vi.useRealTimers();
   });
 
@@ -447,8 +445,6 @@ describe("a tab opened on a page of the shell", () => {
       providersMs,
     });
 
-    // Read as the tab's clock says, whatever that is.
-    const whenever: unknown = expect.any(Number);
     const sentWith = (tab: typeof admin, call: string): number | undefined =>
       tab.asked.find((asked) => asked.call === call)?.at;
     const pageAt = sentWith(admin, "apps.overview");
@@ -461,53 +457,46 @@ describe("a tab opened on a page of the shell", () => {
       ].map((call) => sentWith(admin, call) === pageAt),
       // Shown as the listing came back, one way after core answered it.
       shownAt: admin.shownAt,
-      entered: admin.shellData,
       member: member.asked.some(({ call }) => call === "aiProviders.list"),
       memberShownAt: member.shownAt,
     }).toStrictEqual({
       beside: [true, true, true, true],
       shownAt: (pageAt ?? Number.NaN) + providersMs + oneWayMs,
-      entered: {
-        providers: {
-          state: "ready",
-          data: { source: "grasp", providers: [] },
-        },
-        organization: "Acme",
-        models: { state: "ready", data: { models: [], efforts: {} } },
-        at: whenever,
-      },
       member: false,
       // The page, the name, the chats and the models each one round trip.
       memberShownAt: 4 * oneWayMs,
     });
   });
 
-  it("lets go of the chats it followed for a frame that never showed, once nobody showed them for as long as a read may take", async () => {
+  it("keeps following the chats it followed for the frame until the frame shows, however late, asking core once", async () => {
     const tab = await openTab({
       role: "user",
       behind: () => true,
       providersMs: 0,
     });
-    const released = (): boolean =>
-      tab.asked.some(({ call }) => call === "chatsHold.release");
-    const before = released();
 
-    await vi.advanceTimersByTimeAsync(timeoutMs);
+    // Longer than anything the frame may wait for before it shows.
+    await vi.advanceTimersByTimeAsync(minute);
 
-    expect({ before, after: released() }).toStrictEqual({
-      before: false,
-      after: true,
-    });
+    expect(
+      tab.asked
+        .map(({ call }) => call)
+        .filter((call) => call.startsWith("chats"))
+    ).toStrictEqual(["chats.watchList", "chats.offered"]);
   });
 
-  it("shows the page as soon as core refused to follow the chats, not after a read's whole time", async () => {
+  it("shows the page as soon as core refused to follow the chats, not after a read's whole time, and asks no more for a frame that never shows", async () => {
     const tab = await openTab(
       { role: "user", behind: () => true, providersMs: 0, chatsFail: true },
-      { settleMs: 2 * timeoutMs }
+      { settleMs: minute }
     );
 
-    // The page, the name, the chats' refusal and the models each one round trip.
-    expect(tab.shownAt).toBe(4 * oneWayMs);
+    expect({
+      // The page, the name, the chats' refusal and the models each one round trip.
+      shownAt: tab.shownAt,
+      followed: tab.asked.filter(({ call }) => call === "chats.watchList")
+        .length,
+    }).toStrictEqual({ shownAt: 4 * oneWayMs, followed: 1 });
   });
 
   it("holds an admin at the setup and a member at the wait while the onboarding isn't behind the company, and nobody when core can't say", async () => {

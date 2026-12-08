@@ -24,9 +24,8 @@ import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { useChatToggles, useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { frameSidebar } from "../outline/outline.tsx";
-import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
+import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
-import type { FrameEntered } from "./frame-entered.ts";
 import { InFrame } from "./in-frame.ts";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
@@ -206,7 +205,6 @@ const useDockHeight = (on: boolean): number | null => {
 export const AppFrame = ({
   core,
   identity,
-  entered,
   dock,
   dockRoom = false,
   panels,
@@ -215,8 +213,6 @@ export const AppFrame = ({
 }: {
   core: CoreConnection;
   identity: Identity;
-  /** What it shows of core's from its first paint, read as it was entered. */
-  entered: FrameEntered;
   /** Over the page, centred at its foot: the chat's idle bar. */
   dock?: ReactNode;
   /** The page fills the card and the dock stands over its foot: the page keeps room for it. */
@@ -240,13 +236,7 @@ export const AppFrame = ({
     (placements.includes("floating") || placements.includes("docked"));
   const card = (
     <AppShellCard
-      banner={
-        <AiKeyBanner
-          entered={entered}
-          identity={identity}
-          providers={providersOf(core)}
-        />
-      }
+      banner={<AiKeyBanner core={core} identity={identity} />}
       covered={covered}
       overlay={
         <>
@@ -274,7 +264,7 @@ export const AppFrame = ({
     // mounts none of its own and calls Damsko's `toast`.
     <>
       <SidebarProvider {...frameSidebar}>
-        <AppSidebar core={core} entered={entered} identity={identity} />
+        <AppSidebar core={core} identity={identity} />
         {panels === undefined ? (
           card
         ) : (

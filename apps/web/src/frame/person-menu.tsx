@@ -59,15 +59,12 @@ export const initials = (name: string): string => {
 export const PersonMenu = ({
   core,
   identity,
-  organization: read,
 }: {
   core: CoreConnection;
   identity: Identity;
-  /** The organization's name, read before the frame showed (frame/frame-entered.ts). */
-  organization: string | undefined;
 }) => {
   const { t } = useLingui();
-  const organization = useOrganizationName(read);
+  const organization = useOrganizationName(core);
   // Read where it is kept, so a choice made in another tab shows here too.
   const theme = useSyncExternalStore(onThemeChange, () =>
     readTheme(identity.userId)

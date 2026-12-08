@@ -57,7 +57,8 @@ export const navigation = () =>
     defaultPreload: false,
     defaultPendingMs: 250,
     defaultPendingMinMs: 150,
-    ...(CSS.supports("selector(:active-view-transition-type(a))")
+    // Guarded as the router guards it: not every browser has `CSS.supports`.
+    ...(globalThis.CSS?.supports?.("selector(:active-view-transition-type(a))")
       ? { defaultViewTransition: pageTransition }
       : {}),
   }) as const;

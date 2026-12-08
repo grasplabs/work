@@ -14,11 +14,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import {
-  organizationNameOf,
-  useOrganizationName,
-} from "../frame/organization-name.tsx";
-import { tabOn } from "../test-core.ts";
+import { useOrganizationName } from "../frame/organization-name.tsx";
+import { useCore } from "../use-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
 // Settings › Workspace's card, its name against core's organization as the page
@@ -70,10 +67,39 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The sidebar's line: the name it shows, as read before the frame showed. */
-const Sidebar = ({ read }: { read: string | undefined }) => (
-  <p data-testid="sidebar">{useOrganizationName(read)}</p>
+/** The sidebar's line: the name it shows, over the page's connection. */
+const Sidebar = () => (
+  <p data-testid="sidebar">{useOrganizationName(useCore())}</p>
 );
+
+/** The card, and the sidebar beside it, on the name as the page last read it. */
+const Page = () => {
+  // The name as the page last read it: what core keeps.
+  const name = useRouterState({
+    select: (state) => {
+      const data: unknown = state.matches[0]?.loaderData;
+      return typeof data === "object" && data !== null && "name" in data
+        ? String(data.name)
+        : "";
+    },
+  });
+  return (
+    <>
+      <Sidebar />
+      <OrgCard
+        canChange
+        organization={{
+          name,
+          timeZone: "UTC",
+          dataRegion: "eu",
+          signInDomains: [],
+          inbox: null,
+          logo: null,
+        }}
+      />
+    </>
+  );
+};
 
 /** The name field, and the sidebar beside it, on what `organization` holds. */
 const shown = async (
@@ -84,39 +110,9 @@ const shown = async (
       action: (session: { organization: typeof organization }) => Promise<T>
     ): Promise<T> => await action({ organization }),
   };
-  const read = await organizationNameOf(
-    tabOn({ organization: { get: organization.get } })
-  );
   const rootRoute = createRootRoute({
     loader: async () => await organization.get(),
   });
-  const Page = () => {
-    // The name as the page last read it: what core keeps.
-    const name = useRouterState({
-      select: (state) => {
-        const data: unknown = state.matches[0]?.loaderData;
-        return typeof data === "object" && data !== null && "name" in data
-          ? String(data.name)
-          : "";
-      },
-    });
-    return (
-      <>
-        <Sidebar read={read} />
-        <OrgCard
-          canChange
-          organization={{
-            name,
-            timeZone: "UTC",
-            dataRegion: "eu",
-            signInDomains: [],
-            inbox: null,
-            logo: null,
-          }}
-        />
-      </>
-    );
-  };
   rootRoute.update({ component: Page });
   const router = createRouter({
     routeTree: rootRoute,
@@ -202,16 +198,14 @@ describe("Settings › Workspace › Name", () => {
   it("keeps the old name in the sidebar when core refuses the rename, and says why in the dialog", async () => {
     const { organization } = fakeOrganization("Noordkade Finance", true);
     await shown(organization);
-    // The name it shows: as read, or as renamed earlier on this page.
-    const before = sidebar();
 
     await rename("Somebody else");
 
     expect({
-      kept: sidebar() === before,
+      sidebar: sidebar(),
       said: document.body.textContent.includes(
         "You don't have permission to do this."
       ),
-    }).toStrictEqual({ kept: true, said: true });
+    }).toStrictEqual({ sidebar: "Noordkade Finance", said: true });
   });
 });

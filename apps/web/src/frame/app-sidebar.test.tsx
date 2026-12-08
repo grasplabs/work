@@ -26,7 +26,6 @@ import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
 import { AppSidebar } from "./app-sidebar.tsx";
-import { frameEntered } from "./frame-entered.ts";
 
 // The sidebar's rows mark the page being opened, from the click on
 // (current-page.ts), as the router's own links tell a screen reader: a
@@ -59,43 +58,19 @@ const boardWeek: ChatSummary = {
 };
 
 /**
- * Core signing `identity` in, listing one recent chat, naming the
- * organization, and answering none of the sidebar's other reads: each says
- * nothing, as while core can't be read.
+ * Core signing `identity` in, listing one recent chat, and answering
+ * none of the sidebar's other reads: each says nothing, as while core
+ * can't be read.
  */
 const coreListing = (): CoreConnection => {
-  const named = Promise.withResolvers<boolean>();
-  const organization = {
-    get: async () =>
-      await Promise.resolve({
-        name: "Noordkade Finance",
-        timeZone: "Europe/Amsterdam",
-        dataRegion: "eu",
-        signInDomains: [],
-        inbox: null,
-        logo: null,
-      }).finally(() => {
-        named.resolve(true);
-      }),
-  };
   const chats = {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
-      // Pushed after the watch was made, and after core named the
-      // organization: the last of what the frame reads to come.
-      void (async () => {
-        await named.promise;
-        const task = Promise.withResolvers<boolean>();
-        setTimeout(() => {
-          task.resolve(true);
-        }, 0);
-        await task.promise;
-        onUpdate({
-          kind: "first",
-          chats: [boardWeek],
-          archived: 0,
-          searchComplete: true,
-        });
-      })();
+      onUpdate({
+        kind: "first",
+        chats: [boardWeek],
+        archived: 0,
+        searchComplete: true,
+      });
       return await Promise.resolve({
         release: async () => {
           await Promise.resolve();
@@ -124,9 +99,6 @@ const coreListing = (): CoreConnection => {
                   }
                   if (part === "chats") {
                     return chats;
-                  }
-                  if (part === "organization") {
-                    return organization;
                   }
                   return new Proxy(
                     {},
@@ -210,13 +182,11 @@ const sidebarOn = async (start: string) => {
     connectors: Promise.withResolvers<boolean>(),
   };
   const core = coreListing();
-  // As the shell reads it as it is entered.
-  const entered = await frameEntered(core, identity);
   const workspace = testWorkspace();
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
-        <AppSidebar core={core} entered={entered} identity={identity} />
+        <AppSidebar core={core} identity={identity} />
         <Outlet />
       </SidebarProvider>
     ),
@@ -614,52 +584,6 @@ describe("the sidebar's rows", () => {
       found: true,
       said: null,
       home: { active: ["Chat"], current: ["Chat"] },
-    });
-  });
-});
-
-describe("the sidebar as the frame is entered", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
-
-  it("shows the person's recent chats and their organization's name from its first render, read before it showed", async () => {
-    const core = coreListing();
-    const entered = await frameEntered(core, identity);
-    const router = createRouter({
-      routeTree: createRootRoute({
-        component: () => (
-          <SidebarProvider>
-            <AppSidebar core={core} entered={entered} identity={identity} />
-          </SidebarProvider>
-        ),
-      }),
-      history: createMemoryHistory(),
-      context: { core },
-    });
-    await router.load();
-    const host = document.createElement("div");
-    document.body.append(host);
-    // Its first render alone, nothing after it.
-    act(() => {
-      root = createRoot(host);
-      root.render(
-        <I18nProvider i18n={i18n}>
-          <RouterProvider router={router} />
-        </I18nProvider>
-      );
-    });
-
-    expect({
-      chats: named('a[href^="/chats/"]'),
-      organization: named('[data-slot="organization-name"]'),
-    }).toStrictEqual({
-      chats: [boardWeek.title],
-      organization: ["Noordkade Finance"],
     });
   });
 });
