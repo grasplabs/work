@@ -38,6 +38,7 @@ export const nativeToolClasses: Readonly<
     "me.calendarView.list": "read-own",
     "me.chats.list": "read-others",
     "me.chats.messages.list": "read-others",
+    "me.drive.items.content.download": "read-own",
     "me.drive.root.content.upload": "change-own",
     "me.mailFolders.messages.list": "read-own",
     "me.onenote.pages.get": "read-own",

@@ -811,7 +811,11 @@ export const connectWithKeySchema = z
      * another host takes signing in again. Connect checks each against its
      * template.
      */
-    hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
+    // A host as long as the URL it may be typed as: one that is no host,
+    // or too long for one, is refused as such (`connection.host_invalid`).
+    hosts: z
+      .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
+      .optional(),
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
@@ -1023,16 +1027,29 @@ export interface ListedConnection extends ConnectionSummary {
 
 /**
  * Whether Grasp signs in to `connection` again itself: a native suite's
- * (`suite`), a native app's whose catalog entry signs in with a login
- * (`entry.login`), or a connector's made from a URL. Any other is
- * connected anew, or not here at all.
+ * (`suite`), a native app's whose catalog entry signs in with what an
+ * admin or person types (`entry.auth` `key`: a key, or a login), or a
+ * connector's made from a URL. Any other is connected anew, or not here
+ * at all.
+ *
+ * Not yet one at an address of the company's own (`entry.hosts`): nothing
+ * shows the address a connection uses, so signing in again would start
+ * from empty address fields, and a mistyped one would make a second
+ * connection while this one kept waiting. It is disconnected and
+ * connected anew until connection lists show each connection's host.
  */
 export const signsInAgainHere = (
   connection: Pick<ListedConnection, "source" | "suite">,
-  entry: Pick<CatalogEntry, "login"> | undefined
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+      }
+    | undefined
 ): boolean =>
   (connection.source === "native" &&
-    (connection.suite === true || entry?.login !== undefined)) ||
+    (connection.suite === true ||
+      (entry?.auth === "key" && entry.hosts === undefined))) ||
   connection.source === "connector";
 
 /**
@@ -1043,7 +1060,13 @@ export const signsInAgainHere = (
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+        offered: boolean;
+      }
+    | undefined,
   person: { role: string }
 ): boolean =>
   signsInAgainHere(connection, entry) &&
@@ -1202,16 +1225,29 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
-   * connector whose server takes a key in a header, with the `key`; or a
-   * native app that signs in with a login (`CatalogEntry.login`), with
-   * each of its `fields` by name. Core passes them on to connect and keeps,
+   * connector whose server takes a key in a header, or a native app that
+   * signs in with an API key, with the `key`; or a native app that signs
+   * in with a login (`CatalogEntry.login`), with each of its `fields` by
+   * name; a native app's `hosts` with either. Core passes them on to
+   * connect and keeps,
    * logs and audits nothing of them. The answer is where to send the
    * browser next, the app's page by default, with the connection.
    */
   connectWithKey: (
     request: {
+      /**
+       * Where the catalog lists it: a native app (a key or a login's
+       * fields) or a connector (a key).
+       */
+      source: "native" | "connector";
       provider: string;
       scope: ConnectionScope;
+      /**
+       * A native app's host for each of its host templates
+       * (`CatalogEntry.hosts`), by template: connect checks each against
+       * its template and seals it with the key or fields.
+       */
+      hosts?: Readonly<Record<string, string>>;
       returnTo?: string;
     } & (
       | { key: string; fields?: never }
@@ -1588,6 +1624,29 @@ export interface CatalogEntry {
    * `ConnectionsApi.connectWithKey`'s `fields`.
    */
   login?: CatalogLogin;
+  /**
+   * For a native app whose connector declares host templates, each of
+   * them, given a host as it is connected (`ConnectionsApi.connectWithKey`'s
+   * `hosts`): many business systems live at a company's own address.
+   */
+  hosts?: CatalogHost[];
+  /**
+   * Set where only an admin connects it, as a shared connection: a native
+   * app that signs in with a login, or whose host is a whole one
+   * (`CatalogHost.under` null), which could name any server.
+   */
+  sharedOnly?: true;
+}
+
+/**
+ * One of an app's host templates (runtime/connector's `hostTemplateOf`):
+ * `template` as `hosts` names it, and the fixed name the host goes under
+ * (`{company}.example.com` → `example.com`), or null for a whole host
+ * (`{host}`), which only an admin gives.
+ */
+export interface CatalogHost {
+  template: string;
+  under: string | null;
 }
 
 /** A login's fields, by name, and the one that names the account. */
@@ -3728,6 +3787,14 @@ export const connectionErrors = defineErrorFamily({
     "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
   "connection.key_rejected":
     "The service didn't accept these details. Check them and try again.",
+  /**
+   * A host given for one of an app's host templates
+   * (`connectWithKeySchema.hosts`) that isn't one it stands for: not a
+   * name (an IP address, a port, a path, userinfo, http), a special-use
+   * name, or not under the template's fixed name.
+   */
+  "connection.host_invalid":
+    "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",

@@ -105,6 +105,9 @@ export const microsoftAuth = auth.oauth2({
       "Read the transcripts of meetings you were in",
   },
   tenant: "guid",
+  // Entra's tenant of personal Microsoft accounts: no organization's, so
+  // never a company's directory, whether named or signed in to.
+  refusedTenants: ["9188040d-6c67-4c5b-b112-36a304b66dad"],
   // Its syncs name an account among an item's readers by its Entra object
   // ID, in lower case: the ID token's `oid`, the account's subject.
   ownReader: "subject",

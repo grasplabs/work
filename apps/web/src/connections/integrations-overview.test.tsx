@@ -111,7 +111,8 @@ const Tiles = ({
 const opened = async (
   connections: ListedConnection[],
   identity: { role: "admin" | "user"; userId: string } = admin,
-  known: Known = nothingKnown
+  known: Known = nothingKnown,
+  more: readonly Entry[] = []
 ) => {
   const integrations = integrationsOf(
     [
@@ -119,6 +120,7 @@ const opened = async (
       entry("google", "Google Workspace"),
       entry("acme-crm", "Acme CRM", "composio"),
       entry("ledger", "Ledger", "composio"),
+      ...more,
     ],
     connections
   );
@@ -268,6 +270,46 @@ describe("the Connectors overview", () => {
     expect(host.querySelector("section")?.textContent).toContain(
       "1 app waits for an admin"
     );
+  });
+
+  it("never tells a member their own lapsed connection waits for an admin", async () => {
+    // An app at the company's own name under the vendor's, which takes a
+    // key: its owner disconnects it and connects it again.
+    const books: Entry = {
+      ...entry("books", "Books", "composio"),
+      source: "native",
+      auth: "key",
+      hosts: [{ template: "{company}.books.test", under: "books.test" }],
+    };
+    const { host } = await opened(
+      [
+        {
+          id: "c-books",
+          source: "native",
+          provider: "books",
+          name: "books",
+          scope: "personal",
+          status: "needs_reauth",
+          ownerUserId: member.userId,
+          connectedBy: member.userId,
+          connectedByName: "Sanne",
+          accountName: "books-1",
+          createdAt: "2026-10-01T08:00:00.000Z",
+        },
+      ],
+      member,
+      nothingKnown,
+      [books]
+    );
+    const tile = [
+      ...host.querySelectorAll<HTMLElement>('ul[aria-label="Apps"] li'),
+    ].find((each) => heard(each).startsWith("Books"));
+    expect({
+      tile: tile === undefined ? "" : heard(tile),
+      band: host
+        .querySelector("section")
+        ?.textContent.includes("waits for an admin"),
+    }).toStrictEqual({ tile: "BooksConnect again", band: false });
   });
 
   it("opens an app over the page from its tile, saying where a connected one stands", async () => {

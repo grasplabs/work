@@ -1,10 +1,10 @@
-import { isPrivateHost } from "@grasp-os/shared/app-link-limits";
 import {
   connectionCallbackPath,
   connectionErrors,
   connectorClientMetadataPath,
 } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
+import { isPrivateHost } from "@grasp-os/shared/private-hosts";
 import { z } from "zod";
 
 import { modernRequest } from "./mcp.ts";

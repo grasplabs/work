@@ -16,6 +16,7 @@
     "GET /me/calendarView": "me.ListCalendarView",
     "GET /me/chats": "me.ListChats",
     "GET /me/chats/19:{rest}/messages": null,
+    "GET /me/drive/items/{item}/content": null,
     "GET /me/mailFolders/{folder}/messages": "me.mailFolders.ListMessages",
     "GET /me/onenote/pages/{page}": "me.onenote.GetPages",
     "GET /me/onenote/sections": "me.onenote.ListSections",
