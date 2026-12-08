@@ -1,6 +1,6 @@
 import {
   fitsTemplate,
-  hostOf,
+  typedHostOf,
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
@@ -737,6 +737,7 @@ const reconnect = async (
       provider: provider.id,
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
+      ...hostsDetail(tokens),
       outcome: "ok",
     }),
     { from: connections, where: stillWaiting },
@@ -813,6 +814,7 @@ const renewInPlace = async (
       provider: provider.id,
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
+      ...hostsDetail(tokens),
       outcome: "ok",
     }),
     { from: connections, where: stillActive },
@@ -1552,6 +1554,7 @@ const replaceKey = async (
       provider: provider.id,
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
+      ...hostsDetail(tokens),
       outcome: "ok",
     }),
     { from: connections, where: stillActive },
@@ -1738,6 +1741,45 @@ const refusalOf = (
     : connectionErrors.create(code);
 
 /**
+ * The host given for each of `templates`, a bare host as typed
+ * (`typedHostOf`), fitting its template (`fitsTemplate`, which every
+ * request meets again in the egress); each is sealed with the key
+ * (GRA-2350). A whole
+ * host (`{host}`) makes the app shared only (`appProvider`). Refused,
+ * and audited: a host for each template and no other, or the request is
+ * malformed (`connection.invalid`); one that doesn't fit is the person's
+ * to put right (`connection.host_invalid`).
+ */
+const hostsGiven = async (
+  templates: readonly string[],
+  given: Readonly<Record<string, string>>,
+  refuse: Refuse
+): Promise<Record<string, string>> => {
+  if (
+    Object.keys(given).length !== templates.length ||
+    !templates.every((template) => Object.hasOwn(given, template))
+  ) {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
+  const hosts = Object.fromEntries(
+    Object.entries(given).map(([template, host]) => [
+      template,
+      typedHostOf(host) ?? "",
+    ])
+  );
+  if (
+    !templates.every((template) =>
+      fitsTemplate(template, hosts[template] ?? "")
+    )
+  ) {
+    await refuse("connection.host_invalid");
+    throw connectionErrors.create("connection.host_invalid");
+  }
+  return hosts;
+};
+
+/**
  * Connects an app that signs in with what the person typed: an API key,
  * once the app's own lookup takes it and names its account; or a login's
  * fields, once the app answers its login with a session (`typedSignIn`).
@@ -1787,14 +1829,6 @@ export const connectWithKey = async (
   ) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
-  if (!givesWhatItAsks(provider, key, fields)) {
-    throw connectionErrors.create("connection.invalid");
-  }
-  // The HR platform's connection reads the whole company: the
-  // organization's, never a person's own.
-  if (provider.sharedOnly === true && scope !== "shared") {
-    throw connectionErrors.create("connection.invalid");
-  }
   const refuse: Refuse = async (
     reason,
     {
@@ -1810,27 +1844,18 @@ export const connectWithKey = async (
       connectionId
     );
   };
-  // A host for each of its connector's host templates, as a URL parser
-  // reads it, fitting the template, and nothing else; each is sealed with
-  // the key (GRA-2350). A whole host (`{host}`) makes the app shared only.
-  const templates = provider.hostTemplates ?? [];
-  const hosts = Object.fromEntries(
-    Object.entries(given).map(([template, host]) => [
-      template,
-      hostOf(host) ?? "",
-    ])
-  );
-  if (
-    Object.keys(hosts).length !== templates.length ||
-    !templates.every(
-      (template) =>
-        Object.hasOwn(hosts, template) &&
-        fitsTemplate(template, hosts[template] ?? "")
-    )
-  ) {
+  if (!givesWhatItAsks(provider, key, fields)) {
     await refuse("connection.invalid");
     throw connectionErrors.create("connection.invalid");
   }
+  // The HR platform's connection reads the whole company: the
+  // organization's, never a person's own.
+  if (provider.sharedOnly === true && scope !== "shared") {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
+  const templates = provider.hostTemplates ?? [];
+  const hosts = await hostsGiven(templates, given, refuse);
   const companyNetwork = await keyCompanyNetwork(
     env,
     provider,
