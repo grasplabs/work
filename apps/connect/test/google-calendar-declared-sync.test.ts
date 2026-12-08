@@ -3,6 +3,7 @@ import {
   syncModeMetaKey,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
@@ -364,6 +365,32 @@ const refusalOf = async (
   throw new Error("The poll was answered");
 };
 
+/** Core naming connection `connectionId` and the `syncs` it takes for the Brain. */
+const brainSync = async (
+  connectionId: string,
+  syncs: readonly string[]
+): Promise<void> => {
+  await exports.default.syncBrainSources({
+    connections: [connectionId],
+    syncs: [...syncs],
+  });
+};
+
+/** Where the Brain's sources on `connectionId` read the declared sync. */
+const brainSourcesOn = async (connectionId: string): Promise<string[]> => {
+  const rows = await drizzle(env.DB)
+    .select({ resource: eventSources.resource })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        eq(eventSources.type, declaredType),
+        eq(eventSources.consumer, "brain")
+      )
+    );
+  return rows.map(({ resource }) => resource);
+};
+
 /**
  * Has the declared sync's source for `place` listened for, as core's
  * listener makes it, and its index hold `ids`, as a page of them core
@@ -382,6 +409,7 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -845,6 +873,71 @@ describe("the grant the declared calendar sync needs", () => {
 });
 
 describe("what the declared calendar sync refuses", () => {
+  it("starts the Brain's source only where core takes the sync, and only at the account's own address", async () => {
+    const { connectionId, address } = await connected();
+    await brainSync(connectionId, []);
+    const untaken = await brainSourcesOn(connectionId);
+    await brainSync(connectionId, [declaredType]);
+    expect({
+      untaken,
+      taken: await brainSourcesOn(connectionId),
+    }).toStrictEqual({ untaken: [], taken: [address] });
+  });
+
+  it("stops the Brain's source once the address it reads is no longer the connection's own, and starts none at no address", async () => {
+    const { connectionId, address } = await connected();
+    const other = "other@acme.test";
+    const addressed = async (email: string | null) => {
+      await drizzle(env.DB)
+        .update(connections)
+        .set({ accountEmail: email })
+        .where(eq(connections.id, connectionId));
+      await brainSync(connectionId, [declaredType]);
+      return await brainSourcesOn(connectionId);
+    };
+    await brainSync(connectionId, [declaredType]);
+    const own = await brainSourcesOn(connectionId);
+    expect({
+      own,
+      moved: await addressed(other),
+      none: await addressed(null),
+      empty: await addressed(""),
+    }).toStrictEqual({ own: [address], moved: [other], none: [], empty: [] });
+  });
+
+  it("starts no Brain source of the calendar on a shared connection, though its account's address is set", async () => {
+    const admin = someone("admin");
+    const connectionId = await connectAccount(
+      providers,
+      admin,
+      { ...ownAccount(admin, "google"), granted: syncGrant },
+      { provider: "google", scope: "shared" }
+    );
+    await brainSync(connectionId, [declaredType]);
+    await expect(brainSourcesOn(connectionId)).resolves.toStrictEqual([]);
+  });
+
+  it("refuses a call naming more syncs than core may, and ignores a sync the release doesn't declare", async () => {
+    const { connectionId, address } = await connected();
+    let refused: unknown;
+    try {
+      await brainSync(
+        connectionId,
+        Array.from({ length: 101 }, (_, at) => `${declaredType}-${at}`)
+      );
+    } catch (error) {
+      refused = error;
+    }
+    await brainSync(connectionId, [
+      "google-workspace/no-such-sync",
+      declaredType,
+    ]);
+    expect({
+      refused: connectErrors.codeOf(refused),
+      started: await brainSourcesOn(connectionId),
+    }).toStrictEqual({ refused: "connect.invalid", started: [address] });
+  });
+
   it("reads nothing of a calendar that stopped being the person's primary one, neither its changes nor an event's content", async () => {
     const { connectionId, address } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
@@ -1102,9 +1195,11 @@ describe("what the declared calendar sync refuses", () => {
     const { connectionId } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
     await held(connectionId, colleague, ["review"]);
+    // Connect reads the Brain's calendar only at the account's own
+    // address (brain-places.ts), so it never asks Google.
     await expect(
       contentOf(connectionId, colleague, ["review"])
-    ).rejects.toMatchObject({ code: "sync.provider_failed" });
+    ).rejects.toMatchObject({ code: "sync.not_found" });
     expect(
       sent
         .filter(({ path }) => path.includes("/events"))
