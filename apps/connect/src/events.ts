@@ -3164,13 +3164,70 @@ const heldOf = async (
 };
 
 /**
+ * The picks of each sync of picked places core takes (`syncs`) on each
+ * shared connection it names, with the connection's version of them,
+ * read in one transaction so the two agree: connect's fact, which core's
+ * copy follows (core's brain-sync.ts `hideUnpickedPlaces`), a sync with
+ * none picked too.
+ */
+const brainPicksOf = async (
+  env: Env,
+  { connections: ids, syncs }: BrainSources
+): Promise<BrainSourcesHeld["picks"]> => {
+  const feeds = [
+    ...new Set(
+      syncs.flatMap((type) => {
+        const sync = declaredSyncOf(type);
+        return sync?.declared.places?.kind === "picked" ? [sync.name] : [];
+      })
+    ),
+  ];
+  const named = [...new Set(ids)];
+  if (named.length === 0 || feeds.length === 0) {
+    return [];
+  }
+  const db = drizzle(env.DB);
+  const [shared, picked] = await db.batch([
+    db
+      .select({ id: connections.id, version: connections.syncPicksVersion })
+      .from(connections)
+      .where(
+        and(
+          among(connections.id, named),
+          eq(connections.scope, "shared"),
+          not(connectionOwnerErased())
+        )
+      ),
+    db
+      .select({
+        connectionId: syncPicks.connectionId,
+        feed: syncPicks.feed,
+        place: syncPicks.place,
+      })
+      .from(syncPicks)
+      .where(among(syncPicks.connectionId, named)),
+  ]);
+  return shared.flatMap(({ id, version }) =>
+    feeds.map((feed) => ({
+      connectionId: id,
+      feed,
+      version: version ?? 0,
+      places: picked
+        .filter((pick) => pick.connectionId === id && pick.feed === feed)
+        .map(({ place }) => place),
+    }))
+  );
+};
+
+/**
  * `ConnectApi.syncBrainSources`: the Brain's sources, as
  * `syncEventSources` has the workflows': reconciled to where it reads the
  * syncs core names on the connections it names (`brainSourcesOf`), but
  * at no place core names as dropped, picked again or not, every other
  * source of the Brain's stopped, its index erased and its waiting pages
- * with it, before this call returns. Then which dropped places a stop
- * that failed left is read (`heldOf`), and the sources are polled, with a budget, a time and
+ * with it, before this call returns. Then what core's copy follows is
+ * read (`brainPicksOf`), and which dropped places a stop that failed left
+ * read (`heldOf`), and the sources are polled, with a budget, a time and
  * places of their own, into the Brain's lane of the outbox (`laneOf`), as
  * much as that lane has room for: a big listing for the Brain never holds
  * a workflow's events back, nor the reverse.
@@ -3197,12 +3254,15 @@ export const syncBrainSources = async (
   }
   const unstopped = await reconcile(env, "brain", wanted);
   await dropDisconnected(env, "brain");
-  const held = await heldOf(env, named.dropped);
+  const [held, picks] = await Promise.all([
+    heldOf(env, named.dropped),
+    brainPicksOf(env, named),
+  ]);
   const budget = requestBudget(requestsPerSync);
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
   await pollDue(env, "brain", budget, Date.now() + syncTimeMs, [], unstopped);
-  return { held };
+  return { picks, held };
 };
 
 /**

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1a08f29b-1e7d-4d6b-8621-c08bc9067662",
+  "id": "11c46649-8b89-4ff1-b133-2e14b8be201d",
   "prevId": "be46ca00-d73c-4ee0-b6a5-290bbbe9ccbd",
   "tables": {
     "access_revocations": {
@@ -3802,6 +3802,20 @@
         },
         "sequence": {
           "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "listed": {
+          "name": "listed",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

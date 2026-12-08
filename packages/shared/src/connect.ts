@@ -2883,11 +2883,19 @@ export type BrainSources = z.infer<typeof brainSourcesSchema>;
 
 /**
  * What connect answers core's `syncBrainSources`, as it holds it once the
- * call's sources are started and stopped: of the places core named as
- * dropped, those connect still reads (`held`: a stop that failed, tried
- * again at the next call).
+ * call's sources are started and stopped: the picks of each sync of picked
+ * places core takes on each connection it names (`picks`, the version of
+ * the connection's picks with them, connect's fact that core's copy
+ * follows), and of the places core named as dropped, those connect still
+ * reads (`held`: a stop that failed, tried again at the next call).
  */
 export interface BrainSourcesHeld {
+  picks: {
+    connectionId: string;
+    feed: string;
+    version: number;
+    places: string[];
+  }[];
   held: { connectionId: string; feed: string; place: string }[];
 }
 
@@ -2905,14 +2913,17 @@ export const brainPageStreams = ["listing", "changes", "deletions"] as const;
 /**
  * The payload of an event of a page of the Brain's sources
  * (`takeBrainPages`): a part of the page (`records.changed`), with the
- * stream it was read from (`stream`) and whether that stream has more
- * pages after this one (`more`). A listing's end is always told: its
- * last page, `more` false, has at least one part, with no records where
- * nothing it saw changed.
+ * stream it was read from (`stream`), whether that stream has more
+ * pages after this one (`more`), and the source that read it (`source`,
+ * connect's ID of it): a source started again at a place, its index
+ * erased, is another, whose first listing names all the place holds. A
+ * listing's end is always told: its last page, `more` false, has at least
+ * one part, with no records where nothing it saw changed.
  */
 export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
+  source: z.uuid(),
 });
 
 /** A part of a page of the Brain's sources, as its event carries it. */
@@ -3581,7 +3592,7 @@ export interface ConnectApi
    * connection and sync each time, so one it no longer names stops at this
    * call, its pages waiting in the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers
-   * the dropped places it still reads.
+   * the picks core's copy follows, and the dropped places it still reads.
    */
   syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
   /**

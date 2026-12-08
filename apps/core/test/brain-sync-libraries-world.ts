@@ -192,7 +192,7 @@ export const asNativeKeptIt = async (): Promise<void> => {
       `INSERT INTO brain_sync_sources (${columns.join(", ")}) SELECT ${columns.map((column) => listingRow[column] ?? column).join(", ")} FROM brain_sync_sources WHERE feed = ? GROUP BY connection_id`
     ).bind(feed),
     env.DB.prepare(
-      "UPDATE brain_sync_sources SET kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0 WHERE feed = ? AND place <> ':places'"
+      "UPDATE brain_sync_sources SET kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE feed = ? AND place <> ':places'"
     ).bind(feed),
     env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(feed),
     env.DB.prepare("DELETE FROM brain_sync_sequences WHERE feed = ?").bind(

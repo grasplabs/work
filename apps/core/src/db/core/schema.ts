@@ -2826,10 +2826,12 @@ export const connectionBrainErasures = sqliteTable(
  * `applyBrainPages`) is read by connect, which keeps where it stands:
  * here it has no cursor, is never due, and no kind, as each of its items
  * says its own (`kind` null, which no native sync's source has); the
- * sequence of the last of its pages core applied is kept beside it
- * (`brainSyncSequences`). Its listing is open
- * (`listingOpen`) only from the cut-over that moved its place from a
- * native sync until connect's first listing of it ends.
+ * last of its pages core applied, and the source at connect that read it,
+ * are kept beside it (`brainSyncSequences`). Its listing is open
+ * (`listingOpen`) from the first page of a source core hasn't applied a
+ * page of (connect's index of the place new: the cut-over, a place read
+ * again from nothing) until that source's first listing ends naming
+ * something.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2981,11 +2983,15 @@ export const brainSyncPicks = sqliteTable(
 );
 
 /**
- * The sequence of the last page core applied of each source of a declared
- * sync (brain-sync.ts `applyBrainPage`), by its place's row in
+ * The last page core applied of each place of a declared sync
+ * (brain-sync.ts `applyBrainPage`), by its place's row in
  * `brainSyncSources`, written in the batch that ends the page and gone
- * with that row: a page of that sequence or older changes nothing. None
- * before the first page is applied.
+ * with that row: its sequence, which connect's index of the place only
+ * moves on, a page of that sequence or older changing nothing; the source
+ * at connect that read it (`source`, connect's ID, compared for equality
+ * alone), a page of another opening a listing of the place, its index
+ * new; and whether the listing open at the place named any record so far
+ * (`listed`). None before the first page is applied.
  */
 export const brainSyncSequences = sqliteTable(
   "brain_sync_sequences",
@@ -2994,6 +3000,8 @@ export const brainSyncSequences = sqliteTable(
     feed: text().notNull(),
     place: text().notNull(),
     sequence: integer().notNull(),
+    source: text().notNull(),
+    listed: integer({ mode: "boolean" }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),

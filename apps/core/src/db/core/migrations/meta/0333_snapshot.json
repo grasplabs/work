@@ -1,6 +1,6 @@
 {
-  "id": "6f200001-fade-41c8-a794-8f86fad26144",
-  "prevId": "1a08f29b-1e7d-4d6b-8621-c08bc9067662",
+  "id": "3ac61496-66fd-4a4d-a76e-5a406a1387c2",
+  "prevId": "11c46649-8b89-4ff1-b133-2e14b8be201d",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
@@ -3802,6 +3802,20 @@
         },
         "sequence": {
           "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "listed": {
+          "name": "listed",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

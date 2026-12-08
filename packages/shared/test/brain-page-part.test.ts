@@ -9,6 +9,7 @@ const part = (fields: Record<string, unknown>) => ({
   parts: 1,
   records: [],
   deleted: [],
+  source: "0b9e3a52-4c4f-4d3a-9a51-6f1f3c0f2b11",
   ...fields,
 });
 
@@ -27,14 +28,16 @@ describe("a part of a page of the Brain's", () => {
     ).toStrictEqual([true, true, true]);
   });
 
-  it("refuses a part that leaves out its stream or whether more follow, or names a stream core isn't told", () => {
+  it("refuses a part that leaves out its stream, whether more follow or its source, or names a stream core isn't told", () => {
     expect(
       [
         part({ more: false }),
         part({ stream: "listing" }),
         part({ stream: "relist", more: false }),
         part({ stream: "listing", more: "no" }),
+        part({ stream: "listing", more: false, source: undefined }),
+        part({ stream: "listing", more: false, source: "a source" }),
       ].map((each) => brainPagePartSchema.safeParse(each).success)
-    ).toStrictEqual([false, false, false, false]);
+    ).toStrictEqual([false, false, false, false, false, false]);
   });
 });

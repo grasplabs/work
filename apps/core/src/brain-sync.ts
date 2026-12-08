@@ -1791,17 +1791,26 @@ const replayedSteps = async (
 };
 
 /**
- * Keeps `page`'s sequence as the last applied of its source, fenced by
- * the lease `write` holds (`brainSyncSequences`): never lowered.
+ * Keeps `page` as the last applied of its place, fenced by the lease
+ * `write` holds (`brainSyncSequences`): its sequence, never lowered, the
+ * source that read it and whether the listing open there named a record
+ * so far, all in one statement.
  */
 const sequenceWrite = (
   write: Writes,
-  page: { connectionId: string; feed: string; place: string; sequence: number }
+  page: {
+    connectionId: string;
+    feed: string;
+    place: string;
+    sequence: number;
+    source: string;
+    listed: boolean;
+  }
 ) =>
   write
     .insert(
       brainSyncSequences,
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${page.sequence}`
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${page.sequence}, ${page.source}, ${page.listed ? 1 : 0}`
     )
     .onConflictDoUpdate({
       target: [
@@ -1809,7 +1818,11 @@ const sequenceWrite = (
         brainSyncSequences.feed,
         brainSyncSequences.place,
       ],
-      set: { sequence: page.sequence },
+      set: {
+        sequence: page.sequence,
+        source: page.source,
+        listed: page.listed,
+      },
       setWhere: sql`${brainSyncSequences.sequence} < ${page.sequence}`,
     });
 
@@ -3310,8 +3323,8 @@ const completeSyncErasures = async (
 //   audience is refused on a personal connection), and only the syncs
 //   it takes (`brainSyncsTaken`), none a person's own, so connect starts
 //   no source of a person's own for the Brain, whose pages would name
-//   that person as their owner; a page that names an owner is rejected
-//   unread all the same. A person's own belongs in their own
+//   that person as their owner; a page any part of which names an owner
+//   is rejected unread all the same. A person's own belongs in their own
 //   store, which this doesn't write.
 // - A page of a sync core doesn't take (left in the outbox by a stop that
 //   failed): rejected before a place is added for it or any content read.
@@ -3325,6 +3338,11 @@ const completeSyncErasures = async (
 //   Brain reads (`takeBrainSource`), and every write of it is fenced by
 //   that row (`writesOf`). Connect names the connection, the sync and the
 //   place of every event itself.
+// - Core's picks behind connect's, a save core stopped short of learning
+//   of: the picks are connect's fact, and every run's call answers them,
+//   with their version, for core's copy to follow (`syncAtConnect`,
+//   `hideUnpickedPlaces`): what a save un-picked is dropped and erased,
+//   what it picked is read, at the next run at the latest.
 // - A place added after it was un-picked: a place's row is added only in
 //   a statement that finds the place among the picks core hid by last
 //   (`brainSyncPicks`, `addBrainSource`); an un-pick that lands after the
@@ -3339,27 +3357,31 @@ const completeSyncErasures = async (
 //   only once connect answers it reads it no more (`syncAtConnect`). A
 //   stop that fails costs a run's wait before the erase. A place picked
 //   again is then read from nothing.
-// - An item kept past its removal: a page's deletions are applied as a
-//   native page's gone items are (held for a move only where a native
-//   page's would be, `holds`), each item's parts with it
-//   (`unnamedParts`). Connect tells only what changed against its own
-//   index, and sends what a listing or its daily relist didn't see as
-//   deleted itself, so a relist takes nothing out here; but its index
-//   starts empty at the cut-over, which knows nothing the native sync
-//   kept and the place lost since its last read. So the cut-over opens a
-//   listing on each place it moves (`listingOpen`, which nothing else
-//   sets), and the end of connect's first listing, which connect always
-//   sends, takes out what it didn't name (`sweep`), as a native relist
-//   does, unless it named nothing at all, which an outage answers as
-//   readily as an empty place. The sweep takes only what is stamped with
-//   an older listing than its row's, and only the cut-over moves a row's
-//   listing on. An un-pick, an admin's erase and a disconnect erase as
-//   they do for a native sync's places.
-// - A page applied twice, or after a newer one: the sequence of the last
-//   page applied is kept beside its row (`brainSyncSequences`), written in
-//   the batch that ends the page; a page of that sequence or older is
-//   settled without a write. Within a page, each item's row says what is
-//   done (`add`, `leave`).
+// - Connect reading a place again from nothing while core keeps what it
+//   had (its source stopped while the connection had no audience, or
+//   anything else that erased its index): what the place lost meanwhile
+//   connect never tells as deleted. Each page names the source at connect
+//   that read it, and a page of a source core hasn't applied a page of at
+//   that place opens a listing there (`listingOpen`): that source's first
+//   listing names all the place holds, and its end takes out what it
+//   didn't name (`sweep`), once the listing named any record, one whose
+//   content can't be read too; a listing that named none (an outage
+//   answers no records as readily as an empty place) stays open for the
+//   next. The cut-over is that case: a place the native sync kept, with
+//   no source recorded. The sweep takes only what is stamped with an
+//   older listing than its row's.
+// - An item kept past its removal otherwise: a page's deletions are
+//   applied as a native page's gone items are (held for a move only where
+//   a native page's would be, `holds`), each item's parts with it
+//   (`unnamedParts`); connect sends what a listing or its daily relist of
+//   the same index didn't see as deleted itself. An un-pick, an admin's
+//   erase and a disconnect erase as they do for a native sync's places.
+// - A page applied twice, after a newer one, or of a source connect
+//   replaced: the last page applied is kept beside its row
+//   (`brainSyncSequences`, its sequence and source), written in the batch
+//   that ends the page; connect's index numbers a place's pages on across
+//   its sources, so a page of that sequence or older is settled without a
+//   write, or rejected if another source read it.
 // - A page too big to read whole: its content is read a read at a time,
 //   each read's items applied before the next is read (`applyPageItems`),
 //   so a run that dies or runs out of budget keeps what it applied, and
@@ -3397,6 +3419,8 @@ interface BrainPage {
   place: string;
   owner: string | null;
   sequence: number;
+  /** The source at connect that read it (`brainSyncSequences`). */
+  source: string;
   parts: number;
   stream: BrainPagePart["stream"];
   more: boolean;
@@ -3432,6 +3456,7 @@ const pagesOf = (
       type,
       resource,
       payload.data.sequence,
+      payload.data.source,
     ]);
     const page: BrainPage = pages.get(key) ?? {
       connectionId: connection,
@@ -3440,6 +3465,7 @@ const pagesOf = (
       place: resource,
       owner,
       sequence: payload.data.sequence,
+      source: payload.data.source,
       parts: payload.data.parts,
       stream: payload.data.stream,
       more: payload.data.more,
@@ -3447,6 +3473,9 @@ const pagesOf = (
       records: [],
       deleted: [],
     };
+    // An owner any part names is the page's: one part of a person's own
+    // makes the whole page theirs.
+    page.owner ??= owner;
     if (!page.events.has(payload.data.part)) {
       page.events.set(payload.data.part, id);
       page.records.push(...payload.data.records);
@@ -3659,43 +3688,63 @@ const applyPageItems = async (
   return true;
 };
 
-/** Whether the listing under way at `applying`'s place named anything it holds. */
-const listedAny = async ({
-  db,
-  budget,
-  source,
-}: Applying): Promise<boolean> => {
-  spend(budget, 1);
-  const named = await db
-    .select({ itemId: brainSyncItems.itemId })
-    .from(brainSyncItems)
-    .where(
-      sql`${itemsOfPlace(source)} AND ${brainSyncItems.listing} = ${source.listing} AND ${brainSyncItems.store} IS NOT NULL`
-    )
-    .limit(1);
-  return named.length > 0;
-};
+/** What became of a page core took: applied (or applied already), waiting, or refused. */
+type PageOutcome = "applied" | "waits" | "refused";
 
 /**
  * Applies `page` to the Brain through its source's row, which this run
- * took (`source`): unless it is one applied already (its sequence), any
- * erase a stopped run left first, then its deletions and what the Brain
- * holds at its version, then the rest, a read of content at a time, each
- * applied before the next is read, so a run that dies or runs out of
- * budget keeps what it applied (`applyPageItems`); where the listing the
- * cut-over opened ends, what it didn't name taken out; then the row moved
- * past it, in one batch with its one event. Whether it is applied; false
- * when its content waits.
+ * took (`taken`). A page of the sequence applied last or older is one
+ * applied already, of the same source, or of a source connect replaced
+ * since, refused. The first page of a source core hasn't applied a page
+ * of opens a listing of the place: connect's index of it is new (the
+ * cut-over, a place read again from nothing), so its first listing names
+ * all the place holds, and its end takes out what it didn't name, once
+ * the listing named a record (an outage answers no records as readily as
+ * an empty place), else the listing stays open. Then any erase a stopped
+ * run left, the page's deletions and what the Brain holds at its version,
+ * then the rest, a read of content at a time, each applied before the
+ * next is read, so a run that dies or runs out of budget keeps what it
+ * applied; then the row moved past the page, in one batch with its
+ * sequence, source and its one event.
  */
 const applyBrainPage = async (
   env: Env,
   db: Database,
   budget: Budget,
   page: BrainPage,
-  source: Source,
+  taken: Source,
   leaseId: string
-): Promise<boolean> => {
-  const write = pageWritesOf(db, source, leaseId);
+): Promise<PageOutcome> => {
+  const write = pageWritesOf(db, taken, leaseId);
+  spend(budget, 1);
+  const [recorded] = await db
+    .select()
+    .from(brainSyncSequences)
+    .where(
+      sql`${brainSyncSequences.connectionId} = ${page.connectionId} AND ${brainSyncSequences.feed} = ${page.feed} AND ${brainSyncSequences.place} = ${page.place}`
+    );
+  if (recorded !== undefined && page.sequence <= recorded.sequence) {
+    await write.update(
+      brainSyncSources,
+      { leaseId: null, leaseUntil: null },
+      brainSourceOf(page)
+    );
+    // Connect's index of a place numbers its pages on across its sources:
+    // an older page of another source is one read before the place was
+    // read again from nothing.
+    return page.source === recorded.source ? "applied" : "refused";
+  }
+  const opening = recorded?.source !== page.source;
+  let source = taken;
+  if (opening) {
+    spend(budget, 1);
+    await write.update(
+      brainSyncSources,
+      { listing: taken.listing + 1, listingOpen: true },
+      brainSourceOf(page)
+    );
+    source = { ...taken, listing: taken.listing + 1, listingOpen: true };
+  }
   const applying: Applying = {
     env,
     db,
@@ -3718,37 +3767,18 @@ const applyBrainPage = async (
     stepped: new Set(),
     replay: source.added + source.changed + source.removed > 0,
   };
-  spend(budget, 1);
-  const [applied] = await db
-    .select({ sequence: brainSyncSequences.sequence })
-    .from(brainSyncSequences)
-    .where(
-      sql`${brainSyncSequences.connectionId} = ${page.connectionId} AND ${brainSyncSequences.feed} = ${page.feed} AND ${brainSyncSequences.place} = ${page.place}`
-    );
-  if (page.sequence <= (applied?.sequence ?? 0)) {
-    await write.update(
-      brainSyncSources,
-      { leaseId: null, leaseUntil: null },
-      brainSourceOf(page)
-    );
-    return true;
-  }
   await finishOwedLeaves(applying);
   if (source.leavesOwed) {
     await finishHeldRemovals(applying);
   }
   if (!(await applyPageItems(applying, page))) {
-    return false;
+    return "waits";
   }
-  // The listing the cut-over opened (`*_libraries_cut_over.sql`, which
-  // moved the place here) ends with connect's first listing of the place,
-  // whose last part connect always sends, with no records if nothing it
-  // saw changed. A relist is a listing too, but never one under way here:
-  // connect itself deletes what a relist didn't see.
-  const listingEnds =
-    source.listingOpen && page.stream === "listing" && !page.more;
-  // A listing that named nothing may be an outage's: it takes nothing out.
-  if (listingEnds && (await listedAny(applying))) {
+  const listed =
+    (!opening && (recorded?.listed ?? false)) || page.records.length > 0;
+  const swept =
+    source.listingOpen && page.stream === "listing" && !page.more && listed;
+  if (swept) {
     await sweep(applying);
   }
   const applicable: Applicable = {
@@ -3761,17 +3791,18 @@ const applyBrainPage = async (
   await settle(
     applying,
     applicable,
-    { listingOpen: source.listingOpen && !listingEnds },
-    sequenceWrite(write, page)
+    { listingOpen: source.listingOpen && !swept },
+    sequenceWrite(write, { ...page, listed })
   );
-  return true;
+  return "applied";
 };
 
 /**
  * Applies the page `page`, if its connection is one the Brain reads:
  * through its source's row, taken for this run, added first if it has
- * none (`addBrainSource`), given up again however the page ends. Whether
- * it is applied.
+ * none (`addBrainSource`), given up again however the page ends. What
+ * became of it; waiting, where it has no row the Brain may keep anything
+ * through.
  */
 const applyTaken = async (
   env: Env,
@@ -3780,9 +3811,9 @@ const applyTaken = async (
   page: BrainPage,
   named: ReadonlySet<string>,
   leaseId: string
-): Promise<boolean> => {
+): Promise<PageOutcome> => {
   if (!named.has(page.connectionId)) {
-    return false;
+    return "waits";
   }
   let source = await takeBrainSource(db, budget, page, leaseId);
   if (source === undefined) {
@@ -3790,10 +3821,10 @@ const applyTaken = async (
     source = await takeBrainSource(db, budget, page, leaseId);
   }
   if (source === undefined) {
-    return false;
+    return "waits";
   }
   try {
-    const applied = await applyBrainPage(
+    const outcome = await applyBrainPage(
       env,
       db,
       budget,
@@ -3801,14 +3832,14 @@ const applyTaken = async (
       source,
       leaseId
     );
-    if (!applied) {
+    if (outcome === "waits") {
       await pageWritesOf(db, source, leaseId).update(
         brainSyncSources,
         { leaseId: null, leaseUntil: null },
         brainSourceOf(page)
       );
     }
-    return applied;
+    return outcome;
   } catch (error) {
     // Given up, never left held until its lease runs out.
     await pageWritesOf(db, source, leaseId).update(
@@ -3847,8 +3878,10 @@ interface AtConnect {
  * Names to connect what the Brain reads of declared syncs: the
  * connections (`brainConnections`), the syncs it takes, and the places
  * core dropped and hasn't erased yet, which connect reads no more from
- * this call on, its index of each erased. Of the dropped places, those
- * connect no longer reads may be erased: never one connect
+ * this call on, its index of each erased. Then core's copy of the picks
+ * follows connect's (`hideUnpickedPlaces`, by their version, so a save
+ * core stopped short of learning of still lands), and of the dropped
+ * places, those connect no longer reads may be erased: never one connect
  * still reads from an index that remembers what it sent, so a place
  * picked again is read from nothing. Undefined where connect can't be
  * reached: nothing of the declared syncs is done this run.
@@ -3888,6 +3921,16 @@ const syncAtConnect = async (
     log.warn("brain.sync.connect_failed", { errorName: errorName(error) });
     return undefined;
   }
+  for (const { connectionId, feed, version, places } of answer.picks) {
+    spend(budget, 1);
+    // oxlint-disable-next-line no-await-in-loop -- one connection's sync at a time
+    await hideUnpickedPlaces(env, {
+      connectionId,
+      feed,
+      picks: places,
+      version,
+    });
+  }
   const held = new Set(answer.held.map(placeKeyOf));
   return {
     named: new Set(connections),
@@ -3903,8 +3946,9 @@ const syncAtConnect = async (
  * (`applyBrainPage`), and settles what it took: a page applied, or one
  * applied already, as done; one whose source has no row the Brain may
  * keep anything through, whose content waits, or that failed, as failed,
- * taken again later; one core can't read, of a sync it doesn't take, or
- * of a person's connection, as rejected. A page of which not every part is taken yet waits for the
+ * taken again later; one core can't read, of a sync it doesn't take, of a
+ * person's connection, or of a source connect replaced since, as
+ * rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, or `budget` is spent: what was
  * applied is settled first.
  */
@@ -3938,8 +3982,10 @@ const applyBrainPages = async (
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        const applied = await applyTaken(env, db, budget, page, named, leaseId);
-        (applied ? done : failed).push(...ids);
+        const outcome = await applyTaken(env, db, budget, page, named, leaseId);
+        ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
+          ...ids
+        );
       } catch (error) {
         if (error instanceof SyncStoppedError && error.why === "budget") {
           stopped = error;
