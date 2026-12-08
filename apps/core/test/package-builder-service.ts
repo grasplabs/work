@@ -8,8 +8,8 @@
  *   on a local port (`npmRegistryUrl`), so both read one copy. Tests
  *   publish packages with names of their own (test/npm.ts), so files
  *   running at once never reach each other's.
- * - Core's `PACKAGE_BUILDER`: the real builder (packages/builder), its
- *   builds in a folder of the run's own outside the repo, answering its
+ * - Core's `PACKAGE_BUILDER`: the real builder (packages/builder), one a
+ *   runtime, its builds in a folder of its own outside the repo, answering its
  *   version and naming it as the gateway does (`versioned`). Each runtime
  *   (a Vitest worker's Miniflare) has its own controls
  *   (`PACKAGE_BUILDER_CONTROL`, test/package-builder.ts): the version it
@@ -321,24 +321,43 @@ interface BuilderState {
   waiting: (() => void)[];
 }
 
-/** The real builder for the run, made on first use, its folder removed as the process ends. */
-let runBuilder: Promise<(request: Request) => Promise<Response>> | undefined;
+/**
+ * Each runtime's real builder, made on first use, its folder removed as
+ * the process ends. One a runtime, as an install has its own: a builder
+ * builds one at a time, so one shared by every Vitest worker would make
+ * each file's builds wait behind every other file's.
+ */
+const builders = new WeakMap<
+  object,
+  Promise<(request: Request) => Promise<Response>>
+>();
 
-const builderOf = async (): Promise<
-  (request: Request) => Promise<Response>
-> => {
-  runBuilder ??= (async () => {
-    const workDir = mkdtempSync(path.join(tmpdir(), "grasp-core-builder-"));
-    process.once("exit", () => {
-      rmSync(workDir, { recursive: true, force: true });
-    });
-    return builderServer({
-      workDir,
-      packagesUrl: await npmRegistryUrl(),
-      limits: builderLimits,
-    });
-  })();
-  return await runBuilder;
+/** The builders' folders, each removed as the process ends. */
+const workDirs: string[] = [];
+
+const builderOf = async (
+  runtime: object
+): Promise<(request: Request) => Promise<Response>> => {
+  const made =
+    builders.get(runtime) ??
+    (async () => {
+      const workDir = mkdtempSync(path.join(tmpdir(), "grasp-core-builder-"));
+      if (workDirs.length === 0) {
+        process.once("exit", () => {
+          for (const each of workDirs) {
+            rmSync(each, { recursive: true, force: true });
+          }
+        });
+      }
+      workDirs.push(workDir);
+      return builderServer({
+        workDir,
+        packagesUrl: await npmRegistryUrl(),
+        limits: builderLimits,
+      });
+    })();
+  builders.set(runtime, made);
+  return await made;
 };
 
 /** The builder's version unless a test says otherwise. */
@@ -480,7 +499,7 @@ export const packageBuilderService = async (
     }
   }
   const answer = await versioned(
-    await builderOf(),
+    await builderOf(runtime),
     state.madeBy ?? state.version
   )(request);
   return state.cutAt !== null && answer.status === 200
