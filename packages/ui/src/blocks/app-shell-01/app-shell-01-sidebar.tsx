@@ -1155,9 +1155,22 @@ const RowTrigger = ({
 } & Record<string, unknown>) => draw(trigger);
 
 /**
+ * What a row's open tooltip says, decided once as it opens: the name and status it opened for, and
+ * whether the name was cut then. Kept as it closes, so its words stay while it fades.
+ */
+interface TipShown {
+  open: boolean;
+  label: string;
+  status: string | undefined;
+  nameCut: boolean;
+}
+
+/**
  * The row's tooltip: at the row's end, on a pointer's rest or on focus, never on a phone. Its whole
- * name while it is cut, and its status while it has one; open only while it has one of the two to
- * say, so it closes when a status goes while it shows.
+ * name while it is cut, and its status while it has one; it opens only with one of the two to say.
+ * What it says is measured as it opens. Should the row's name or status change while it is open, it
+ * closes, and the next rest or focus measures afresh: nothing it said goes stale, and nothing opens
+ * it again by itself.
  */
 const RowTip = ({
   label,
@@ -1170,15 +1183,22 @@ const RowTip = ({
 }) => {
   const { isMobile } = useSidebar();
   const node = useRef<HTMLElement | null>(null);
-  const [wanted, setWanted] = useState(false);
-  const [cut, setCut] = useState(false);
+  const [tip, setTip] = useState<TipShown>({
+    open: false,
+    label,
+    status,
+    nameCut: false,
+  });
+  if (tip.open && (tip.label !== label || tip.status !== status)) {
+    setTip({ ...tip, open: false });
+  }
   return (
     <Tooltip
       disabled={isMobile}
-      open={wanted && (cut || status !== undefined)}
+      open={tip.open}
       onOpenChange={(open, details) => {
         if (!open) {
-          setWanted(false);
+          setTip((now) => ({ ...now, open: false }));
           return;
         }
         const nameCut = isCut(node.current);
@@ -1186,8 +1206,7 @@ const RowTip = ({
           details.cancel();
           return;
         }
-        setCut(nameCut);
-        setWanted(true);
+        setTip({ open: true, label, status, nameCut });
       }}
     >
       <TooltipTrigger
@@ -1199,9 +1218,9 @@ const RowTip = ({
         <RowTrigger draw={draw} />
       </TooltipTrigger>
       <TooltipContent side="end">
-        {cut ? label : null}
-        {cut && status !== undefined ? <br /> : null}
-        {status}
+        {tip.nameCut ? tip.label : null}
+        {tip.nameCut && tip.status !== undefined ? <br /> : null}
+        {tip.status}
       </TooltipContent>
     </Tooltip>
   );
@@ -1300,7 +1319,7 @@ const RowButton = ({
   words: ReactNode[];
   /** Its unread dot shows (`dotShows`): its name stands out too. */
   unread: boolean;
-  /** The tooltip trigger's props (RowTip), when the row has its own. */
+  /** The props of the row's tooltip trigger (RowTip), which every row has. */
   trigger: Record<string, unknown>;
   describedBy: string | undefined;
   inert: boolean;
