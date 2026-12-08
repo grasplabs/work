@@ -17,6 +17,7 @@ import { useId, useState } from "react";
 
 import type { BuildAnswer } from "../chat/build-answered.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
+import { usePending } from "../chat/pending-question.ts";
 import { ItemBar } from "./item-shell.tsx";
 import type { Crumb } from "./site-header.tsx";
 
@@ -62,12 +63,14 @@ export type SetUp = "ready" | "setting-up" | "failed";
 
 /** What the docked chat about it says (global-chat.tsx, `useChatAbout`). */
 export interface SetUpChat {
-  /** Whether its agent works on it, or checks it. */
+  /** Whether its agent works on it, or checks it, as the chat last said. */
   busy: boolean;
-  /** Whether Grasp answered after the Build it that made it, or that isn't known yet. */
+  /** What the chat says of the Build it that made it (`BuildAnswer`). */
   built: BuildAnswer;
   /** Whether the chat's last question stopped short of an answer. */
   stopped: boolean;
+  /** Whether the chat's watch is out of reach for good: it says no more. */
+  unreachable: boolean;
 }
 
 /**
@@ -76,12 +79,13 @@ export interface SetUpChat {
  * Ready where it isn't new (`fresh`: a version, or not theirs to build),
  * once it `shows` something, and for good after on this page, as a later
  * change that breaks it shows as any change does. Otherwise being set up
- * while Grasp works on it, or while the chat hasn't said yet whether it
- * answered (a failure said before that would be a false alarm); not set
- * up once Grasp answered after the Build it that made it, or the chat
- * stopped short, and there is nothing to show (`shows` false). Nothing
- * else holds it: a builder's own first steps are theirs to go on with,
- * and what isn't known yet (`shows` unset) is never said to have failed.
+ * while Grasp works on it, or while the chat hasn't said yet what came of
+ * its Build it (a failure said before that would be a false alarm), unless
+ * the chat is out of reach, which says no more: then what it said last
+ * decides. Not set up only where a Build it made it and there is nothing
+ * to show (`shows` false): Grasp answered after it, or the chat stopped
+ * short of an answer. Anything not made by a Build it is ready, whatever
+ * its chat did: a builder's own first steps are theirs to go on with.
  */
 export const useSetUp = ({
   id,
@@ -97,20 +101,20 @@ export const useSetUp = ({
   /** Whether it has something to show now; unset while that isn't known. */
   shows: boolean | undefined;
 }): SetUp => {
-  // The one seen with something to show on this page.
+  // The new one seen with something to show on this page.
   const [shown, setShown] = useState<string>();
-  if (shows === true && shown !== id) {
+  if (fresh && shows === true && shown !== id) {
     setShown(id);
   }
   if (!fresh || shows === true || shown === id) {
     return "ready";
   }
-  if (chat.busy || chat.built === "unknown") {
+  if (!chat.unreachable && (chat.busy || chat.built === "unknown")) {
     return "setting-up";
   }
-  return (chat.built === "answered" || chat.stopped) && shows === false
-    ? "failed"
-    : "ready";
+  const built =
+    chat.built === "answered" || (chat.built === "unanswered" && chat.stopped);
+  return built && shows === false ? "failed" : "ready";
 };
 
 /**
@@ -152,19 +156,48 @@ export const SettingUpBar = ({ back, name }: { back: Crumb; name: string }) => {
 };
 
 /**
+ * Try again, which asks the chat to set `name` up again: off from the
+ * press while the question is on its way, and while the chat has it,
+ * until Grasp works on it, so a second press never queues a second turn.
+ */
+const TryAgain = ({ name }: { name: string }) => {
+  const { t } = useLingui();
+  const chat = useGlobalChat();
+  const pending = usePending(chat.chatId);
+  const [asking, setAsking] = useState(false);
+  return (
+    <Button
+      disabled={asking || pending !== undefined}
+      onClick={() => {
+        setAsking(true);
+        void (async () => {
+          await chat.ask(t`Try again to set up ${name}.`);
+          setAsking(false);
+        })();
+      }}
+    >
+      {t`Try again`}
+    </Button>
+  );
+};
+
+/**
  * In place of what is set up: "Setting up {name}…" while Grasp builds it,
  * or, once its turn ended without a version that works (`failed`), that
- * it isn't ready yet, with Try again, asked in the chat.
+ * it isn't ready yet, with Try again, asked in the chat; none while the
+ * chat is out of reach (`retries` false), where nothing would show what
+ * came of it, and the chat says why beside it.
  */
 export const SettingUp = ({
   name,
   failed,
+  retries,
 }: {
   name: string;
   failed: boolean;
+  retries: boolean;
 }) => {
   const { t } = useLingui();
-  const chat = useGlobalChat();
   return (
     <div {...stylex.props(styles.place)}>
       {failed ? (
@@ -174,15 +207,11 @@ export const SettingUp = ({
             <EmptyTitle>{t`${name} isn't ready yet`}</EmptyTitle>
             <EmptyDescription>{t`Grasp couldn't finish setting it up this time.`}</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button
-              onClick={() => {
-                void chat.ask(t`Try again to set up ${name}.`);
-              }}
-            >
-              {t`Try again`}
-            </Button>
-          </EmptyContent>
+          {retries ? (
+            <EmptyContent>
+              <TryAgain name={name} />
+            </EmptyContent>
+          ) : null}
         </Empty>
       ) : (
         <Empty>

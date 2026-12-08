@@ -580,7 +580,11 @@ const WorkflowResourceView = ({
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
         {/* What the person calls it: its chat's title, which the plan
           named, as its own name is one for good, in core's letters. */}
-        <SettingUp failed={setUp === "failed"} name={chat.title ?? label} />
+        <SettingUp
+          failed={setUp === "failed"}
+          name={chat.title ?? label}
+          retries={!chat.unreachable}
+        />
       </ItemShell>
     );
   }

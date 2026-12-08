@@ -40,9 +40,11 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { forgetActiveChats } from "../chat/active-chat.ts";
+import { forgetActiveChats, setActiveChat } from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
+import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
+import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { wordsOf } from "../test-words.ts";
 
@@ -267,6 +269,7 @@ const opened = async ({
   shared = () => sharedAt(0),
   definition = () => definitionAt(0, false),
   earlier = async () => await Promise.withResolvers<never>().promise,
+  sends = true,
 }: {
   role?: WorkflowResource["role"];
   forSubject?: () => Promise<ChatSummary | null>;
@@ -274,8 +277,10 @@ const opened = async ({
   shared?: () => DraftRead;
   definition?: () => WorkflowDraft;
   earlier?: (before: number) => Promise<ChatHistoryPage>;
-}): Promise<{ asked: string[] }> => {
-  const asked: string[] = [];
+  /** Whether core takes a question asked; else it refuses each. */
+  sends?: boolean;
+}): Promise<{ asked: ChatQuestion[] }> => {
+  const asked: ChatQuestion[] = [];
   const known = {
     workflowResources: {
       get: async () => await Promise.resolve(resourceAs(role)),
@@ -296,8 +301,13 @@ const opened = async ({
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
       send: async (_chatId: string, question: ChatQuestion) => {
-        asked.push(question.text);
         await Promise.resolve();
+        asked.push(question);
+        if (!sends) {
+          throw Object.assign(new Error("Grasp couldn't send that."), {
+            code: "agent.invalid_request",
+          });
+        }
       },
     },
   };
@@ -382,11 +392,54 @@ const settingUp = { settingUp: true, notReady: false, canvas: false };
 const notReady = { settingUp: false, notReady: true, canvas: false };
 const drawn = { settingUp: false, notReady: false, canvas: true };
 
-/** Presses the button named `name`. */
-const press = async (name: string): Promise<void> => {
-  const found = [...document.querySelectorAll("button")].find(
+/** Takes the page down, and lets the chat's watch go, as it does a moment after. */
+const takenDown = async (): Promise<void> => {
+  act(() => {
+    root?.unmount();
+    toast.dismiss();
+  });
+  root = undefined;
+  await act(async () => {
+    await vi.runOnlyPendingTimersAsync();
+  });
+  document.body.replaceChildren();
+};
+
+/** Core's answer to a watch it won't hold now: the chat says so beside the page. */
+const tooMany = async (): Promise<never> => {
+  await Promise.resolve();
+  throw Object.assign(
+    new Error("Too much is open on this page at once. Reload the page."),
+    { code: "agent.too_many_watches" }
+  );
+};
+
+/** Core's answer to a watch of a chat that isn't there: deleted, or not the person's. */
+const notFound = async (): Promise<never> => {
+  await Promise.resolve();
+  throw Object.assign(new Error("That chat isn't there."), {
+    code: "agent.chat_not_found",
+  });
+};
+
+/** Core's copy of `question`, as the chat's watch sends it once taken. */
+const copyOf = (id: number, question: ChatQuestion): ChatMessage => ({
+  id,
+  role: "user",
+  text: question.text,
+  key: question.key,
+  at: "2026-10-20T09:00:00.000Z",
+});
+
+/** The button named `name`, if there is one. */
+const buttonNamed = (name: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
     (each) => wordsOf(each) === name
   );
+
+/** Presses the button named `name`. */
+const press = async (name: string): Promise<void> => {
+  const found = buttonNamed(name);
   if (found === undefined) {
     throw new Error(`No button ${name}`);
   }
@@ -409,17 +462,8 @@ describe("a new workflow's page while Grasp builds it", () => {
   });
 
   afterEach(async () => {
-    act(() => {
-      root?.unmount();
-      toast.dismiss();
-    });
-    root = undefined;
-    // The chat's watch lets go a moment after its page.
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync();
-    });
+    await takenDown();
     vi.useRealTimers();
-    document.body.replaceChildren();
     forgetActiveChats();
   });
 
@@ -501,10 +545,28 @@ describe("a new workflow's page while Grasp builds it", () => {
       }
       const shown = shownAs();
       await press("Try again");
+      // Pressed again before Grasp took it up: nothing more is asked.
+      const pressedOff = buttonNamed("Try again")?.disabled;
+      await press("Try again");
+      // Core's copy of the question, and Grasp at work on it.
+      const [question] = asked;
+      if (question === undefined) {
+        throw new Error("Nothing was asked");
+      }
+      await send(
+        afterwards({ messages: [copyOf(43, question)], running: true })
+      );
 
-      expect({ shown, asked }).toStrictEqual({
+      expect({
+        shown,
+        pressedOff,
+        asked: asked.map(({ text }) => text),
+        after: shownAs(),
+      }).toStrictEqual({
         shown: notReady,
+        pressedOff: true,
         asked: ["Try again to set up Invoices."],
+        after: settingUp,
       });
     }
   );
@@ -549,22 +611,167 @@ describe("a new workflow's page while Grasp builds it", () => {
     });
   });
 
-  it("follows what the chat shows once its watch can't be reached, never set up for ever", async () => {
-    await opened({
-      watch: async () => {
-        await Promise.resolve();
-        // Core won't follow it: the chat says so beside the page.
-        throw Object.assign(
-          new Error("Too much is open on this page at once. Reload the page."),
-          { code: "agent.too_many_watches" }
-        );
-      },
-    });
+  it("shows it as it is once its chat's watch can't be reached, never set up for ever, the chat saying why", async () => {
+    // Core won't follow the chat: the chat says so beside the page.
+    await opened({ watch: tooMany });
 
     expect({
       ...shownAs(),
       chatSays: says("Too much is open on this page at once. Reload the page."),
-    }).toStrictEqual({ ...notReady, chatSays: true });
+    }).toStrictEqual({
+      settingUp: false,
+      notReady: false,
+      canvas: false,
+      chatSays: true,
+    });
+  });
+
+  it("keeps Publish off while the chat last showed Grasp at work, though its watch can't be reached now", async () => {
+    // Seen at work, then left: the tab keeps the chat as it was.
+    const { watch } = watchSending(update({ running: true }));
+    await opened({ watch });
+    await takenDown();
+    // Back, and core won't follow the chat now.
+    await opened({ watch: tooMany });
+    const shown = shownAs();
+    await press("Publish");
+    const dialog = document.querySelector("[role='dialog']");
+    const publish = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (each) => wordsOf(each) === "Publish"
+    );
+
+    expect({
+      shown,
+      says: dialog?.textContent.includes("Grasp is still working on it…"),
+      publishOff: publish?.disabled,
+    }).toStrictEqual({
+      shown: { settingUp: false, notReady: false, canvas: false },
+      says: true,
+      publishOff: true,
+    });
+  });
+
+  it("never sits on being set up while a chat the person started beside it can't be sent", async () => {
+    // No chat worked on it yet; the person asks in a new one, which core
+    // won't take.
+    const { asked } = await opened({
+      forSubject: async () => await Promise.resolve(null),
+      watch: notFound,
+      sends: false,
+    });
+    const box = document.querySelector("[role='textbox']");
+    if (box === null) {
+      throw new Error("No box to ask in");
+    }
+    await act(async () => {
+      typeInPrompt(box, "Make it run every morning");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      box.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      ...shownAs(),
+      asked: asked.map(({ text }) => text),
+    }).toStrictEqual({
+      settingUp: false,
+      notReady: false,
+      canvas: false,
+      asked: ["Make it run every morning"],
+    });
+  });
+
+  it("never shows it ready for a moment while the chat the tab held open for it is gone, and sets it up from the chat that builds it", async () => {
+    // The tab held a chat open for it that was deleted since.
+    setActiveChat("chat-gone", slotOf({ kind: "workflow", id: workflow }));
+    // Publish, the ready bar's, as each change put it on the page.
+    const ready: boolean[] = [];
+    const seen = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) {
+        for (const added of addedNodes) {
+          ready.push(
+            added instanceof Element &&
+              [added, ...added.querySelectorAll("button")].some(
+                (each) =>
+                  each.tagName === "BUTTON" && wordsOf(each) === "Publish"
+              )
+          );
+        }
+      }
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+    const { watch } = watchSending(update({ running: true }));
+    await opened({
+      watch: async (chatId, after, to) =>
+        chatId === "chat-gone"
+          ? await notFound()
+          : await watch(chatId, after, to),
+    });
+    seen.disconnect();
+
+    expect({ ...shownAs(), everReady: ready.includes(true) }).toStrictEqual({
+      ...settingUp,
+      everReady: false,
+    });
+  });
+
+  it("never says it isn't ready when the chat stopped short of a question that isn't its Build it", async () => {
+    const { watch } = watchSending(
+      update({
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "What can it do?",
+            at: "2026-10-20T08:00:00.000Z",
+          },
+        ],
+        stopped: {
+          code: "model.provider_missing",
+          message: "There's no AI provider to answer with.",
+        },
+      })
+    );
+    await opened({ watch });
+
+    expect(shownAs()).toStrictEqual({
+      settingUp: false,
+      notReady: false,
+      canvas: false,
+    });
+  });
+
+  it("shows it as being set up while the chat's earlier pages are read back for its Build it, and where it stands once read", async () => {
+    const earlier = Promise.withResolvers<ChatHistoryPage>();
+    const { watch } = watchSending(
+      update({
+        messages: [
+          {
+            id: 41,
+            role: "user",
+            text: "And the totals?",
+            at: "2026-10-20T09:00:00.000Z",
+          },
+          answer(42),
+        ],
+        older: true,
+      })
+    );
+    await opened({ watch, earlier: async () => await earlier.promise });
+    const reading = shownAs();
+    await act(async () => {
+      earlier.resolve({ messages: [buildIt, answer(2)], older: false });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ reading, read: shownAs() }).toStrictEqual({
+      reading: settingUp,
+      read: notReady,
+    });
   });
 
   it.each<[string, ChatSummary | null, ChatUpdate]>([

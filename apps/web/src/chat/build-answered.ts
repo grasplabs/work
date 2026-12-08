@@ -4,31 +4,32 @@ import { useEffect, useState } from "react";
 import { readBack } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 
-// Whether Grasp's turn after a Build it ended (frame/setting-up.tsx): read
-// from the chat itself, so a turn over before the page came, or a reload,
-// lands where a turn seen ending would. The messages the tab has say it;
-// one whose Build it lies before them reads the chat back to it, at most
-// `builtPagesMost` pages, only for what is new and has no version yet,
-// which is all this decides. Not known until the chat's watch answered:
-// a view kept from before may be behind. Once it answered, a read back
-// still on its way, failed or stopped short reads as answered: a new App
-// shows "isn't ready yet", never a broken preview first.
+// What a chat says of the Build it that made an App or a workflow
+// (frame/setting-up.tsx): read from the chat itself, so a turn over before
+// the page came, or a reload, lands where a turn seen ending would. The
+// messages the tab has say it; one whose Build it lies before them reads
+// the chat back to it, at most `builtPagesMost` pages, only for what is
+// new and has no version yet, which is all this decides. Not known until
+// the chat's watch answered (a view kept from before may be behind), nor
+// while the chat is read back. A read back that fails, or stops at the
+// most pages, reads as answered: something new shows "isn't ready yet",
+// never what may be broken.
 
 /**
- * What the chat says of the Build it that made something: answered after
- * it, not (none answered yet, or not made in this chat), or not known yet
- * (its watch hasn't answered).
+ * What the chat says of the Build it that made something: not known yet;
+ * none (no Build it of it in the chat); there and not answered yet; or
+ * answered after.
  */
-export type BuildAnswer = "answered" | "unanswered" | "unknown";
+export type BuildAnswer = "unknown" | "none" | "unanswered" | "answered";
 
 /** How many pages before the tab's own a Build it is looked for (`ChatsApi.history`). */
-export const builtPagesMost = 20;
+const builtPagesMost = 20;
 
 /**
  * Whether the agent answered after the last Build it of `messages` that
  * made `made`; `undefined` when none of them made it.
  */
-export const answeredAfterBuild = (
+const answeredAfterBuild = (
   messages: readonly ChatMessage[],
   made: ChatMade
 ): boolean | undefined => {
@@ -45,9 +46,9 @@ export const answeredAfterBuild = (
 /**
  * What reading chat `chatId` back found of the Build it it looked for:
  * answered after, not answered in what was read, none to its start, or
- * not known (the read failed, or stopped at `builtPagesMost` pages).
+ * not read (the read failed, or stopped at `builtPagesMost` pages).
  */
-type ReadBack = "answered" | "unanswered" | "none" | "unknown";
+type ReadBack = "answered" | "unanswered" | "none" | "unread";
 
 /** What reading back to `made`'s Build it found (`back`; none when the read failed). */
 const foundIn = (back: ChatView | undefined, made: ChatMade): ReadBack => {
@@ -56,23 +57,7 @@ const foundIn = (back: ChatView | undefined, made: ChatMade): ReadBack => {
   if (answered !== undefined) {
     return answered ? "answered" : "unanswered";
   }
-  return back?.older === false ? "none" : "unknown";
-};
-
-/**
- * Whether the page takes it as answered, the Build it not in the watch's
- * own `view`, from what reading back `found`.
- */
-const answeredAsRead = (view: ChatView, found: ReadBack): boolean => {
-  // The whole chat is in the view, without its Build it: not made here.
-  if (!view.older) {
-    return false;
-  }
-  if (found === "unanswered") {
-    // Every message of the view came after it: an answer among them.
-    return view.messages.some(({ role }) => role === "assistant");
-  }
-  return found !== "none";
+  return back?.older === false ? "none" : "unread";
 };
 
 /**
@@ -122,29 +107,34 @@ const useReadBack = (
 };
 
 /**
- * The Build it's answer, the Build it not among the messages the chat
- * shows: none to look for (`looked` false), or, following the chat
- * stopped before its watch answered (`current` false), answered, as a
- * read back that fails; else as reading back `found`.
+ * The Build it's answer, the Build it not among the messages of the
+ * watch's own `view`: none where it wasn't looked for (`looked`) or the
+ * view is the whole chat; not known while the read back is on its way
+ * (`found` unset); else as reading back found it, a read that failed or
+ * stopped short taken as answered.
  */
 const answerBeyond = ({
   looked,
-  current,
   view,
   found,
 }: {
   looked: boolean;
-  current: boolean;
   view: ChatView;
-  found: ReadBack;
+  found: ReadBack | undefined;
 }): BuildAnswer => {
-  if (!looked) {
-    return "unanswered";
+  if (!looked || !view.older) {
+    return "none";
   }
-  if (!current) {
-    return "answered";
+  if (found === undefined) {
+    return "unknown";
   }
-  return answeredAsRead(view, found) ? "answered" : "unanswered";
+  if (found === "unanswered") {
+    // Every message of the view came after it: an answer among them.
+    return view.messages.some(({ role }) => role === "assistant")
+      ? "answered"
+      : "unanswered";
+  }
+  return found === "unread" ? "answered" : found;
 };
 
 /**
@@ -152,20 +142,14 @@ const answerBeyond = ({
  * (`BuildAnswer`): from the tab's `view`, else, when `fresh` (`made` has
  * no version yet), from the chat read back to that Build it from the view
  * its watch sent (read again when that window changes). Not known while
- * its watch hasn't answered (`view` none yet, or kept from before), unless
- * following it stopped (`followFailed`): then what the chat shows decides.
- * Answered, as the page takes it, while the read back is on its way, and
- * when it fails or stops at `builtPagesMost` pages: a new App shows "isn't
- * ready yet" rather than a preview that may be broken. Not answered when
- * none made it, none answered yet, or the read back reached the chat's
- * start without its Build it.
+ * its watch hasn't answered (`view` none yet, or kept from before), nor
+ * while the read back is on its way. None without a chat or a subject.
  */
 export const useAnsweredAfterBuild = (
   chatId: string | undefined,
   view: ChatView,
   made: ChatMade | undefined,
-  fresh: boolean,
-  followFailed: boolean
+  fresh: boolean
 ): BuildAnswer => {
   const shown =
     made === undefined ? undefined : answeredAfterBuild(view.messages, made);
@@ -178,17 +162,18 @@ export const useAnsweredAfterBuild = (
   const needed =
     fresh && shown === undefined && current && view.older ? key : undefined;
   const read = useReadBack(needed, chatId, made);
-  // Not known until its watch answers: a kept view may be behind.
-  if (chatId !== undefined && !current && !followFailed) {
+  if (key === undefined) {
+    return "none";
+  }
+  if (!current) {
     return "unknown";
   }
   if (shown !== undefined) {
     return shown ? "answered" : "unanswered";
   }
   return answerBeyond({
-    looked: fresh && key !== undefined,
-    current,
+    looked: fresh,
     view,
-    found: read !== undefined && read.key === key ? read.found : "unknown",
+    found: read !== undefined && read.key === key ? read.found : undefined,
   });
 };

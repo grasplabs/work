@@ -39,6 +39,7 @@ import {
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
+import { startOf } from "./chat-starts.ts";
 import {
   slotOf,
   subjectOf,
@@ -251,6 +252,8 @@ const useGlobalChatValue = () => {
     chatId,
     view,
     failure,
+    /** Whether core has no such chat for the person (deleted, or not theirs): never one out of reach. */
+    gone: gone === true,
     /** Before anything is asked: a chat not made yet, or one made empty. */
     empty: chatId === undefined || (view.loaded && view.messages.length === 0),
     composer,
@@ -354,22 +357,25 @@ export const useChatToggles = (): boolean => {
 /**
  * What the page's chat says of the Build it that made its subject
  * (`BuildAnswer`): not known while its slot isn't the chat's yet or core
- * still finds its chat (`searching`); not answered where it has none, or
- * it isn't about a subject; else as the chat says (`answered`).
+ * still finds its chat (`searching`); none where it isn't about a subject,
+ * has no chat, or its chat is one this tab is only starting (`starting`),
+ * which no Build it made; else as the chat says (`answered`).
  */
 const builtOf = ({
   about,
   ours,
   searching,
+  starting,
   answered,
 }: {
   about: boolean;
   ours: boolean;
   searching: boolean;
+  starting: boolean;
   answered: BuildAnswer;
 }): BuildAnswer => {
-  if (!about) {
-    return "unanswered";
+  if (!about || starting) {
+    return "none";
   }
   if (!ours || searching) {
     return "unknown";
@@ -386,7 +392,7 @@ const builtOf = ({
  * whether its agent works on it (`running`), or checks it too (`busy`),
  * whether Grasp answered after the Build it that made it, or that isn't
  * known yet (`built`), whether its last question stopped short of an
- * answer (`stopped`), how
+ * answer (`stopped`), whether its watch is out of reach (`unreachable`), how
  * often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
@@ -410,32 +416,30 @@ export const useChatAbout = (
     };
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
-  // Following the chat stopped (out of reach): what it shows is all there
-  // is, as the chat itself says beside it, and no turn is followed.
-  const followFailed = ours && chat.failure !== undefined;
-  const running = ours && chat.view.running && !followFailed;
+  const running = ours && chat.view.running;
+  // The view its watch sent, not one kept from before.
+  const current = chat.view.loaded && chat.view.stale !== true;
   const answered = useAnsweredAfterBuild(
     ours ? chat.chatId : undefined,
     chat.view,
     subject,
-    fresh,
-    followFailed
+    fresh
   );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
-    busy: running || (ours && chat.view.checking && !followFailed),
+    busy: running || (ours && chat.view.checking),
     built: builtOf({
       about: subject !== undefined,
       ours,
       searching: chat.finding.searching,
+      starting: ours && startOf(chat.chatId) !== undefined,
       answered,
     }),
     // Not over a view kept from before, which may be behind.
-    stopped:
-      ours &&
-      chat.view.stopped !== null &&
-      (followFailed || (chat.view.loaded && chat.view.stale !== true)),
+    stopped: ours && current && chat.view.stopped !== null,
+    // Its watch out of reach for good: what it last said is all there is.
+    unreachable: ours && chat.failure !== undefined && !chat.gone,
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };

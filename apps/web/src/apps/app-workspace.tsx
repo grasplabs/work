@@ -42,7 +42,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { slotOf } from "../chat/chat-subject.ts";
@@ -737,14 +737,17 @@ const coverOf = ({
   running,
   failed,
   name,
+  retries,
 }: {
   setUp: SetUp;
   running: boolean;
   failed: boolean;
   name: string;
-}): ReactNode => {
+  /** Whether it isn't ready offers Try again: not while the chat is out of reach. */
+  retries: boolean;
+}): ReactElement | null => {
   if (setUp === "failed") {
-    return <SettingUp failed name={name} />;
+    return <SettingUp failed name={name} retries={retries} />;
   }
   if (setUp === "setting-up") {
     return <FirstBuild />;
@@ -758,7 +761,8 @@ const coverOf = ({
  * no version yet; a checkpoint or a version read-only when History
  * asked for one (`shown`). One frame throughout, so the chat's first
  * write, and each after it, comes into the App it shows in place. An App
- * with nothing written and no version asks what it should do instead.
+ * with nothing written and no version has no page to start a frame on:
+ * it asks what it should do instead, or shows where its set-up stands.
  * What fails is said in the frame (page-frame.tsx), with Fix with Grasp,
  * which asks the App's chat.
  */
@@ -774,6 +778,7 @@ const PreviewArea = ({
   shown,
   running,
   setUp,
+  retries,
   onFrame,
   onChanged,
   onMoved,
@@ -800,6 +805,8 @@ const PreviewArea = ({
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */
   setUp: SetUp;
+  /** Whether a new App that isn't ready offers Try again (`coverOf`). */
+  retries: boolean;
   /** Told each time its pages run, or failed to, at the draft's revision. */
   onFrame: (state: "running" | "failed", at: number) => void;
   /** Told once the draft changed here. */
@@ -834,13 +841,15 @@ const PreviewArea = ({
     return <DraftPreviewLoading width={width} />;
   }
   const ready = setUp === "ready";
-  // No page to preview: the App asks what it should do instead.
+  const cover = coverOf({ setUp, running, failed: startFailed, name, retries });
+  // No page to preview, and no frame started on none: where its set-up
+  // stands, else the App asks what it should do.
   if (
-    ready &&
     shown === undefined &&
-    (hasNoPage(app, draft) || (pagelessAt === revision && !hasChanges(draft)))
+    (hasNoPage(app, draft) ||
+      (ready && pagelessAt === revision && !hasChanges(draft)))
   ) {
-    return <NoPageYet app={app.id} running={running} />;
+    return cover ?? <NoPageYet app={app.id} running={running} />;
   }
   const fix: FrameFix = (failed, path) => {
     const message =
@@ -876,9 +885,7 @@ const PreviewArea = ({
       {/* Running unseen while Grasp sets it up, so it is there to fade
         in once its first version runs; and broken mid-turn, never the
         error while Grasp still works on it. */}
-      <FrameCover
-        cover={coverOf({ setUp, running, failed: startFailed, name })}
-      >
+      <FrameCover cover={cover}>
         <DraftPreview
           app={app.id}
           at={at}
@@ -1128,23 +1135,31 @@ interface FrameAt {
 }
 
 /**
- * Whether a new App has something to show (`useSetUp`'s `shows`): its
- * preview ran on this page; nothing, its preview failed at the draft's
- * revision; not known otherwise. `onFrame` is told each time its frame
- * ran, or failed to.
+ * Whether a new App has something to show (`useSetUp`'s `shows`): not
+ * known before its draft is read; nothing where it has no page yet, known
+ * without starting a frame; else whether its preview ran on this page, or,
+ * nothing, failed at the draft's revision, and not known before either.
+ * `onFrame` is told each time its frame ran, or failed to.
  */
 const useFrameShows = (
-  app: string,
+  app: App,
+  draft: Draft | undefined,
   revision: number
 ): {
   shows: boolean | undefined;
   onFrame: (state: "running" | "failed", at: number) => void;
 } => {
   const [frame, setFrame] = useState<FrameAt>();
-  const ours = frame?.app === app ? frame : undefined;
+  const ours = frame?.app === app.id ? frame : undefined;
   const onFrame = (state: "running" | "failed", at: number): void => {
-    setFrame({ app, state, at });
+    setFrame({ app: app.id, state, at });
   };
+  if (draft === undefined) {
+    return { shows: undefined, onFrame };
+  }
+  if (hasNoPage(app, draft)) {
+    return { shows: false, onFrame };
+  }
   if (ours?.state === "running") {
     return { shows: true, onFrame };
   }
@@ -1309,7 +1324,7 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
-  const { running, busy, built, stopped, worked } = useChatAbout(
+  const { running, busy, built, stopped, unreachable, worked } = useChatAbout(
     { kind: "app", id: app.id },
     app.name,
     app.currentVersion === null
@@ -1331,7 +1346,7 @@ const Building = ({
   const [shares, setShares] = useState(0);
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
   const members = membersRead?.state === "ready" ? membersRead.data : undefined;
-  const { shows, onFrame } = useFrameShows(app.id, revision ?? 0);
+  const { shows, onFrame } = useFrameShows(app, draft, revision ?? 0);
   // Where a new App's first version stands: being set up while Grasp
   // builds it, the App once its first version runs, or, its preview
   // failed once Grasp is done, "isn't ready yet" with Try again.
@@ -1343,7 +1358,8 @@ const Building = ({
       built,
       // A first build stopped before anything was written asks what the
       // App should do instead (app-start.tsx).
-      stopped: stopped && (revision ?? 0) > 0,
+      stopped: stopped && draft !== undefined && !hasNoPage(app, draft),
+      unreachable,
     },
     shows,
   });
@@ -1453,6 +1469,7 @@ const Building = ({
               onFrame={onFrame}
               onMoved={onMoved}
               onStatus={setStatus}
+              retries={!unreachable}
               running={running}
               setUp={setUp}
               shown={shown}

@@ -1246,20 +1246,32 @@ describe(AppWorkspace, () => {
 
   it("asks what the App should do where it has no page yet, never a card in its place", async () => {
     const said: Record<string, unknown> = {};
-    // Nothing written to it and no version: asked at once, with no
-    // preview to try.
+    // Nothing written to it and no version, its draft read before its
+    // chat's watch answers: no preview to try, ever, and asked once the
+    // chat says no Build it made it.
     const untouched = new PreviewingCore();
     socketsTo(untouched);
+    const answers = Promise.withResolvers<boolean>();
     await opened(
       fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-empty",
-      watchingQuiet,
+      watchSending(quietChat, answers.promise),
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", []))
     );
     await settled();
+    said.waiting = {
+      ...shownAs(),
+      previews: untouched.asked.length,
+    };
+    await act(async () => {
+      answers.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
     said.empty = {
+      ...shownAs(),
       asks: says("What should this App do?"),
       previews: untouched.asked.length,
     };
@@ -1281,10 +1293,113 @@ describe(AppWorkspace, () => {
     };
 
     expect({ said, reading }).toStrictEqual({
-      said: { empty: { asks: true, previews: 0 } },
+      said: {
+        // Not known yet whether a Build it made it.
+        waiting: {
+          settingUp: true,
+          notReady: false,
+          controls: false,
+          previews: 0,
+        },
+        empty: {
+          settingUp: false,
+          notReady: false,
+          controls: true,
+          asks: true,
+          previews: 0,
+        },
+      },
       reading: { loading: true, frame: null },
     });
   });
+
+  it.each([
+    // Grasp answered after its Build it and wrote nothing: not ready,
+    // whichever of the chat and the draft answers first.
+    ["answered, the chat first", "answered", "chat", "notReady"],
+    ["answered, the draft first", "answered", "draft", "notReady"],
+    // Its first build stopped before anything was written: what the App
+    // should do is asked instead.
+    ["stopped, the chat first", "stopped", "chat", "asks"],
+  ] as const)(
+    "shows a new App with nothing written where its Build it left it, on a reload too, never trying a preview (%s)",
+    async (_name, ended, first, expected) => {
+      onTestFinished(() => {
+        forgetActiveChats();
+      });
+      const untouched = new PreviewingCore();
+      socketsTo(untouched);
+      const draftRead = Promise.withResolvers<boolean>();
+      const watchAnswered = Promise.withResolvers<boolean>();
+      await opened(
+        fakeApps({ currentVersion: null }).apps,
+        builder,
+        `chat-nothing-${ended}-${first}`,
+        watchSending(
+          {
+            ...quietChat,
+            messages: [
+              {
+                id: 1,
+                role: "user",
+                text: "Build it",
+                built: {
+                  app: { id: "invoice-desk", name: "Invoices" },
+                  plan: "plan-1",
+                },
+                at: "2026-10-20T08:00:00.000Z",
+              },
+              ...(ended === "answered"
+                ? [
+                    {
+                      id: 2,
+                      role: "assistant" as const,
+                      text: "I couldn't make it.",
+                      code: [],
+                      tools: [],
+                      end: "done" as const,
+                      at: "2026-10-20T08:01:00.000Z",
+                    },
+                  ]
+                : []),
+            ],
+            stopped:
+              ended === "stopped"
+                ? { code: "model.provider_missing", message: "No AI provider." }
+                : null,
+          },
+          watchAnswered.promise
+        ),
+        undefined,
+        async () => {
+          await draftRead.promise;
+          return draftOf("invoice-desk", []);
+        }
+      );
+      for (const which of first === "chat"
+        ? ["chat", "draft"]
+        : ["draft", "chat"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one answer after the other
+        await act(async () => {
+          (which === "chat" ? watchAnswered : draftRead).resolve(true);
+          await Promise.resolve();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one answer after the other
+        await settled();
+      }
+      const shown = {
+        notReady: says("Invoices isn't ready yet"),
+        asks: says("What should this App do?"),
+        previews: untouched.asked.length,
+      };
+
+      expect(shown).toStrictEqual({
+        notReady: expected === "notReady",
+        asks: expected === "asks",
+        previews: 0,
+      });
+    }
+  );
 
   it("asks what the App should do where its live version has no page and nothing is changed over it, and previews the draft's next write", async () => {
     // A version of workflows alone: its preview finds no page to show.
@@ -3540,6 +3655,13 @@ describe(AppWorkspace, () => {
     controls: true,
     asked: [],
   };
+  /** A new App shown as being set up: nothing of it yet, nothing asked. */
+  const shownSettingUp = {
+    settingUp: true,
+    notReady: false,
+    controls: false,
+    asked: [],
+  };
   /** A new App shown as not ready, its Try again asking in the chat. */
   const shownNotReady = {
     settingUp: false,
@@ -3555,9 +3677,10 @@ describe(AppWorkspace, () => {
     // No Build it of it in the whole chat: not set up here, so shown as
     // ready, never "isn't ready yet".
     ["failsNotBuiltHere", "page.build_failed", shownReady],
-    // Not decided yet, its Build it past the most read back, or the read
-    // back failed: "isn't ready yet", never a broken preview.
-    ["failsDeciding", "page.build_failed", shownNotReady],
+    // Still read back: being set up until the read says where it stands.
+    ["failsDeciding", "page.build_failed", shownSettingUp],
+    // Its Build it past the most read back, or the read back failed:
+    // "isn't ready yet", never a broken preview.
     ["failsPastCap", "page.build_failed", shownNotReady],
     ["failsUnread", "page.build_failed", shownNotReady],
   ] as const)(
@@ -3666,7 +3789,8 @@ describe(AppWorkspace, () => {
         }
       }
       const shown = {
-        settingUp: says("Setting up Invoices…"),
+        settingUp:
+          document.querySelector('[aria-label="Grasp is building"]') !== null,
         notReady,
         controls: document.querySelector('[aria-label="Reload"]') !== null,
         asked: sent.map(({ question }) => question.text),
