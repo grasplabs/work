@@ -97,6 +97,15 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/**
+ * Whether the page draws a control named `name`: "Publish" is the
+ * workspace's alone, "Open full page" the live App's.
+ */
+const drawsControl = (host: HTMLElement, name: string): boolean =>
+  [...host.querySelectorAll("a, button")].some(
+    (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
+  );
+
 /** Time passing by `ms` on the router's clock, and all that follows it. */
 const pass = async (ms: number): Promise<void> => {
   await act(async () => {
@@ -303,22 +312,27 @@ describe("opening an App", () => {
 
   it("changes the page to the workspace itself, never to its loading view first", async () => {
     const { code, load } = workspaceCode(0);
-    const { link, drawn } = await shown({ appWorkspace: load });
+    const { host, link, drawn } = await shown({ appWorkspace: load });
     onRoutersClock();
     act(() => {
       link.click();
     });
     await offRoutersClock();
 
-    expect({ drawn, asked: code.asked }).toStrictEqual({
+    expect({
+      drawn,
+      asked: code.asked,
+      publish: drawsControl(host, "Publish"),
+    }).toStrictEqual({
       drawn: ["Invoices"],
       asked: 1,
+      publish: true,
     });
   });
 
   it("loads the workspace's code again on the click after it didn't come as the link was pointed at, and shows the workspace at once", async () => {
     const { code, load } = workspaceCode(1);
-    const { link, drawn } = await shown({ appWorkspace: load });
+    const { host, link, drawn } = await shown({ appWorkspace: load });
     onRoutersClock();
     act(() => {
       link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -330,9 +344,14 @@ describe("opening an App", () => {
     });
     await offRoutersClock();
 
-    expect({ drawn, asked: code.asked }).toStrictEqual({
+    expect({
+      drawn,
+      asked: code.asked,
+      publish: drawsControl(host, "Publish"),
+    }).toStrictEqual({
       drawn: ["Invoices"],
       asked: 2,
+      publish: true,
     });
   });
 
@@ -352,10 +371,15 @@ describe("opening an App", () => {
     });
     await offRoutersClock();
 
-    expect({ drawn, asked: code.asked }).toStrictEqual({
+    expect({
+      drawn,
+      asked: code.asked,
+      publish: drawsControl(host, "Publish"),
+    }).toStrictEqual({
       // The page's loading view while Try again reads it again.
       drawn: ["This page didn't load", "loading", "Invoices"],
       asked: 2,
+      publish: true,
     });
   });
 
@@ -370,17 +394,12 @@ describe("opening an App", () => {
       link.click();
     });
     await offRoutersClock();
-    const controls = new Set(
-      [...host.querySelectorAll("a, button")].map(
-        (each) => each.getAttribute("aria-label") ?? each.textContent
-      )
-    );
 
     expect({
       drawn,
       asked: code.asked,
-      fullPage: controls.has("Open full page"),
-      publish: controls.has("Publish"),
+      fullPage: drawsControl(host, "Open full page"),
+      publish: drawsControl(host, "Publish"),
     }).toStrictEqual({
       drawn: ["Invoices"],
       asked: 0,
