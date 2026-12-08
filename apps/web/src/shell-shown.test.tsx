@@ -328,12 +328,14 @@ const frameSays = () => ({
 
 describe("the shell", () => {
   afterEach(() => {
-    connection?.end("signed-out");
-    connection = undefined;
+    // The page first, then its connection: torn down in the order opposite
+    // to the one they were made in, so the connection's end changes no page.
     act(() => {
       root?.unmount();
     });
     root = undefined;
+    connection?.end("signed-out");
+    connection = undefined;
     document.body.replaceChildren();
     vi.useRealTimers();
   });
