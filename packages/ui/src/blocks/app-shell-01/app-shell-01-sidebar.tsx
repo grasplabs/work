@@ -85,7 +85,10 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../../components/sidebar";
-import { sidebarMenuItemMarker } from "../../components/sidebar.stylex";
+import {
+  sidebarMarker,
+  sidebarMenuItemMarker,
+} from "../../components/sidebar.stylex";
 import {
   Tooltip,
   TooltipContent,
@@ -122,6 +125,12 @@ const FORCED = media.forcedColors;
 // A row whose dots' menu is open.
 const HELD_OPEN = ":has([data-slot=sidebar-menu-action][aria-expanded=true])";
 const HIGHLIGHTED = ":is([data-highlighted])";
+// Folded to its icons, as Sidebar's own parts read it: a function the compiler calls.
+const onRail = () =>
+  stylex.when.ancestor(
+    '[data-state="collapsed"][data-collapsible="icon"]',
+    sidebarMarker
+  );
 
 /** How far the switch's track stands round its tabs, on all four sides, and between them. */
 const INSET = "2px";
@@ -245,9 +254,10 @@ const styles = stylex.create({
         colors.sidebarForeground,
     },
   },
-  // The Working mark at a row's end, in an icon's room, never squeezed.
+  // The mark at a row's end (its status, the Working mark, the unread dot), in an icon's room,
+  // never squeezed; folded to the icons it goes, as a row's action and its count do.
   working: {
-    display: "inline-flex",
+    display: { default: "inline-flex", [onRail()]: "none" },
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
@@ -777,15 +787,16 @@ export interface AppShellNavRow extends AppShellNavSubRow {
   /** Something works there now: the Working mark at the row's end, said as the I18nProvider's `appShell.working`. */
   working?: boolean;
   /**
-   * Something there not seen yet: a small dot at the row's end, where the Working mark stands,
-   * which wins while both hold; said as `appShell.unread`. While the dot shows, its name is in
-   * the semibold weight.
+   * Something there not seen yet: a small dot at the row's end, where the Working mark stands;
+   * the Working mark and a `status` each take its place while they hold. Said as
+   * `appShell.unread`. While the dot shows, its name is in the semibold weight.
    */
   unread?: boolean;
   /**
    * How things stand there, in the caller's own mark (`AppShellRowStatus`): its icon at the row's
    * end, where the Working mark and the unread dot stand, which it takes the place of while it is
    * given; said as its `label`, which the row's tooltip shows too, on a pointer's rest or on focus.
+   * One whose `label` is blank counts as none.
    */
   status?: AppShellRowStatus;
   /**
@@ -983,22 +994,18 @@ const MenuEntries = ({
   );
 };
 
-/**
- * Whether the row draws its name itself (a second line, a rename, the ink its dots hold, a status
- * its own tooltip tells), not as bare words.
- */
-const ownName = (row: AppShellNavRow) =>
-  row.detail !== undefined ||
-  row.onRename !== undefined ||
-  (row.actions?.length ?? 0) > 0 ||
-  row.status !== undefined;
+/** A row's status, when it has a name to say: one whose `label` is blank counts as none. */
+const statusOf = (row: AppShellNavRow): AppShellRowStatus | undefined =>
+  row.status === undefined || row.status.label.trim() === ""
+    ? undefined
+    : row.status;
 
 /**
  * Whether a row's unread dot shows: unread, and neither working nor with a status, whose marks
  * take the dot's place.
  */
 const dotShows = (row: AppShellNavRow): boolean =>
-  row.unread === true && row.working !== true && row.status === undefined;
+  row.unread === true && row.working !== true && statusOf(row) === undefined;
 
 /**
  * The one mark at a row's end, and what a screen reader hears of it: its status, which the caller
@@ -1010,15 +1017,16 @@ const endMarkOf = (
   unread: boolean,
   words: { working: string; unread: string }
 ): { slot: string; mark: ReactNode; said: string } | undefined => {
-  if (row.status !== undefined) {
+  const status = statusOf(row);
+  if (status !== undefined) {
     return {
       slot: "sidebar-row-status",
       mark: (
         <span {...stylex.props(styles.statusMark)}>
-          <Icon icon={row.status.icon} />
+          <Icon icon={status.icon} />
         </span>
       ),
-      said: row.status.label,
+      said: status.label,
     };
   }
   if (row.working === true) {
@@ -1064,12 +1072,10 @@ const EndMark = ({
 
 /**
  * A row's own words and what stands with them: its icon, its name, a second line, its end, its
- * status, Working mark or unread dot, and what a screen reader hears of them. A list, not an
- * element of its own, so a name given as bare words reaches SidebarMenuButton as such: it cuts it
- * with an ellipsis and shows it whole in a tooltip while it is cut. A name the row draws itself is marked
- * `data-row-name`, so the rename field stands where it does and the row's own tooltip reads whether
- * it is cut. Renaming, the name and what stands at the end are hidden in their places under the
- * field.
+ * status, Working mark or unread dot, and what a screen reader hears of them. The row always draws
+ * its name itself, marked `data-row-name`, so the rename field stands where it does, the row's own
+ * tooltip reads whether it is cut, and the row keeps one shape whatever its status. Renaming, the
+ * name and what stands at the end are hidden in their places under the field.
  */
 const rowWords = (
   row: AppShellNavRow,
@@ -1083,8 +1089,7 @@ const rowWords = (
   const end = endMarkOf(row, unread, words);
   return [
     row.icon === undefined ? null : <Icon icon={row.icon} key="icon" />,
-    ownName(row) ? null : row.label,
-    ownName(row) && row.detail === undefined ? (
+    row.detail === undefined ? (
       <span
         data-row-name=""
         key="name"
@@ -1136,7 +1141,10 @@ const rowWords = (
   ];
 };
 
-/** What a row's tooltip gives its trigger, less the description: the tooltip repeats the row's own name. */
+/**
+ * What a row's tooltip gives its trigger, less the description: the tooltip repeats the row's own
+ * name and its status, which its link says already.
+ */
 const RowTrigger = ({
   draw,
   "aria-describedby": _repeats,
@@ -1147,8 +1155,9 @@ const RowTrigger = ({
 } & Record<string, unknown>) => draw(trigger);
 
 /**
- * The row's tooltip, for a row that draws its name itself: at the row's end, on a pointer's rest or
- * on focus, never on a phone. Its whole name while it is cut, and its status.
+ * The row's tooltip: at the row's end, on a pointer's rest or on focus, never on a phone. Its whole
+ * name while it is cut, and its status while it has one; open only while it has one of the two to
+ * say, so it closes when a status goes while it shows.
  */
 const RowTip = ({
   label,
@@ -1161,12 +1170,15 @@ const RowTip = ({
 }) => {
   const { isMobile } = useSidebar();
   const node = useRef<HTMLElement | null>(null);
+  const [wanted, setWanted] = useState(false);
   const [cut, setCut] = useState(false);
   return (
     <Tooltip
       disabled={isMobile}
+      open={wanted && (cut || status !== undefined)}
       onOpenChange={(open, details) => {
         if (!open) {
+          setWanted(false);
           return;
         }
         const nameCut = isCut(node.current);
@@ -1175,6 +1187,7 @@ const RowTip = ({
           return;
         }
         setCut(nameCut);
+        setWanted(true);
       }}
     >
       <TooltipTrigger
@@ -1186,7 +1199,7 @@ const RowTip = ({
         <RowTrigger draw={draw} />
       </TooltipTrigger>
       <TooltipContent side="end">
-        {cut || status === undefined ? label : null}
+        {cut ? label : null}
         {cut && status !== undefined ? <br /> : null}
         {status}
       </TooltipContent>
@@ -1404,11 +1417,7 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
       {hasActions && (row.rows?.length ?? 0) === 0 ? (
         <span aria-hidden="true" {...stylex.props(styles.held)} />
       ) : null}
-      {ownName(row) ? (
-        <RowTip draw={button} label={row.label} status={row.status?.label} />
-      ) : (
-        button({})
-      )}
+      <RowTip draw={button} label={row.label} status={statusOf(row)?.label} />
       {at === undefined ? null : (
         <RenameField
           at={at}
