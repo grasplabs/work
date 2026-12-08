@@ -5,7 +5,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { OpenedApp } from "../apps/app-page.tsx";
 import { buildsApp } from "../apps/app-role.ts";
-import { loadAppWorkspace } from "../apps/app-workspace-load.ts";
+import { AppWorkspace } from "../apps/app-workspace-load.ts";
 import type { ReadOnlyShown, WorkspaceView } from "../apps/app-workspace.tsx";
 import type { PreviewWidth } from "../apps/preview-controls.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
@@ -185,14 +185,13 @@ export const Route = createFileRoute("/_shell/apps/$app")({
       return { app, contents };
     });
     // The workspace's code with the App, for one who builds it, so the
-    // workspace shows as the route does; one who uses it loads none
-    // (app-workspace-load.ts).
+    // route's first render draws the workspace and the page's fade lands
+    // on it, not on its loading view; one who uses it loads none
+    // (app-workspace-load.ts). A load that fails holds nothing up: the page
+    // then says so as for any page whose code didn't come (route-error.tsx),
+    // and Try again loads it again with the App.
     if (loaded.state === "ready" && buildsApp(loaded.data.app)) {
-      try {
-        await loadAppWorkspace();
-      } catch {
-        // The page loads it again as it shows, and says so if it can't.
-      }
+      await AppWorkspace.preload?.();
     }
     return loaded;
   },

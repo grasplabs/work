@@ -16,7 +16,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Await, useRouteContext, useRouter } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
@@ -127,7 +127,12 @@ export type MakeIdeas =
   | { kind: "app"; blueprints: Blueprint[] }
   | { kind: "workflow"; examples: MakeExample[] };
 
-/** The ideas, under the box, once they come: the question never waits for them. */
+/**
+ * The ideas, under the box, once they come: the question never waits for
+ * them. Their own boundary, as `Await` gives none for a `null` fallback:
+ * an unanswered read would otherwise hold the whole page in its route's
+ * loading view.
+ */
 const Ideas = ({
   ideas,
   onPick,
@@ -135,18 +140,20 @@ const Ideas = ({
   ideas: Promise<Loaded<MakeIdeas>>;
   onPick: (text: string) => void;
 }) => (
-  <Await fallback={null} promise={ideas}>
-    {(read) => {
-      if (read.state !== "ready") {
-        return null;
-      }
-      return read.data.kind === "app" ? (
-        <BlueprintIdeas blueprints={read.data.blueprints} onPick={onPick} />
-      ) : (
-        <WorkflowIdeas examples={read.data.examples} onPick={onPick} />
-      );
-    }}
-  </Await>
+  <Suspense fallback={null}>
+    <Await promise={ideas}>
+      {(read) => {
+        if (read.state !== "ready") {
+          return null;
+        }
+        return read.data.kind === "app" ? (
+          <BlueprintIdeas blueprints={read.data.blueprints} onPick={onPick} />
+        ) : (
+          <WorkflowIdeas examples={read.data.examples} onPick={onPick} />
+        );
+      }}
+    </Await>
+  </Suspense>
 );
 
 /** The page's question: what to look at, or, making something, what to get done. */

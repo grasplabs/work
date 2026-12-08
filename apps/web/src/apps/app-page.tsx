@@ -20,7 +20,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { PageLoading } from "../frame/page-states.tsx";
@@ -29,7 +29,7 @@ import { pageHref, useAppAddress } from "../pages/app-address.ts";
 import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameGuard, FrameStatus } from "../pages/page-frame.tsx";
 import { buildsApp } from "./app-role.ts";
-import { loadAppWorkspace } from "./app-workspace-load.ts";
+import { AppWorkspace } from "./app-workspace-load.ts";
 import type {
   ReadOnlyShown,
   WorkspaceEnv,
@@ -230,14 +230,6 @@ const LiveApp = ({
   );
 };
 
-// The workspace's code loads only for one who builds the App: with the
-// App, in its route's loader, or else behind the page's own loading view
-// (app-workspace-load.ts). One who uses it loads the live App alone.
-const AppWorkspace = lazy(async () => {
-  const { AppWorkspace: workspace } = await loadAppWorkspace();
-  return { default: workspace };
-});
-
 /**
  * An App, opened at its address: its workspace for one who builds it
  * (`buildsApp`), with Grasp's chat about it beside; the live App, with
@@ -264,6 +256,8 @@ export const OpenedApp = ({
   section: AppSettingsSection | undefined;
 }) =>
   buildsApp(app) ? (
+    // The route loaded the workspace's code with the App, so it draws at
+    // once (app-workspace-load.ts); the loading view is for where it didn't.
     <Suspense fallback={<PageLoading />}>
       <AppWorkspace
         app={app}

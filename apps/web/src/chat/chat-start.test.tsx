@@ -131,6 +131,7 @@ const shown = async (
     creates = [],
     taking = Promise.resolve(true),
     otherBuildLive = false,
+    ideasRead,
   }: {
     from?: Opportunity;
     /** What core says the models are, once it does. */
@@ -150,6 +151,8 @@ const shown = async (
      * which the page's next navigation loads anew for (newer-build.ts).
      */
     otherBuildLive?: boolean;
+    /** Core's read of the ideas, in place of `ideas` answered at once. */
+    ideasRead?: Promise<Loaded<MakeIdeas>>;
   } = {}
 ) => {
   const asked: string[] = [];
@@ -267,9 +270,10 @@ const shown = async (
     ),
   });
   const read: Promise<Loaded<MakeIdeas>> | undefined =
-    ideas === undefined
+    ideasRead ??
+    (ideas === undefined
       ? undefined
-      : Promise.resolve({ state: "ready", data: ideas });
+      : Promise.resolve({ state: "ready", data: ideas }));
   const page = createRoute({
     getParentRoute: () => shell,
     path: "/",
@@ -651,6 +655,22 @@ describe("Chat's page from Make something", () => {
       ],
       // The chat it made opens, over the page.
       open: "chat-1",
+    });
+  });
+
+  it("shows its question and its box while the ideas are still on their way, which never hold the page", async () => {
+    await shown({ kind: "app" }, undefined, {
+      ideasRead: Promise.withResolvers<never>().promise,
+    });
+
+    expect({
+      question: document.querySelector("h1")?.textContent,
+      box: document.querySelector('[role="textbox"]') !== null,
+      ideas: ideas(),
+    }).toStrictEqual({
+      question: "What do you want to get done?",
+      box: true,
+      ideas: [],
     });
   });
 
