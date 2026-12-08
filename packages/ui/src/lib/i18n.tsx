@@ -557,6 +557,12 @@ export interface I18nCatalog {
     saved: string;
     saving: string;
   };
+  item: {
+    /** Said after a row's title, by its status (`status`), unless the row is a toggle button. */
+    states: {
+      complete: string;
+    };
+  };
   inlineCitation: {
     /** The chip's words: the first source's host, and how many more ("example.com +2"). */
     trigger: (host: string, more: number) => string;
@@ -1375,6 +1381,11 @@ const english: I18nCatalog = {
     retryTip: "Could not save. Try again?",
     saved: "Saved",
     saving: "Saving",
+  },
+  item: {
+    states: {
+      complete: "done",
+    },
   },
   inlineCitation: {
     trigger: (host, more) => (more > 0 ? `${host} +${more}` : host),
