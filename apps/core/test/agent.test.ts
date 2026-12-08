@@ -177,12 +177,18 @@ describe("chat agent", () => {
   });
 
   it("stops a script past the input its calls may carry in all, before reading more of it, and answers on afterwards", async () => {
-    // Each about 1.2 million characters of JSON, 26 MB once parsed: 95 at
-    // once took the host down before.
+    // Each about 1.2 million characters of JSON, 26 MB once parsed: the
+    // second takes them past their bound in all, so the third is never
+    // read. Three, not more: QuickJS writes each one's JSON in about 60 ms
+    // before any reaches the chat, and plain workerd, which bounds no
+    // sandbox's CPU, runs the sandbox on the test's own thread. 95 took
+    // 6 s, past the 5 s a script may compute where its runtime or the
+    // on-prem supervisor ends it, and held the test past its wait on a
+    // loaded runner.
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
         `const big = { a: Array(399_000).fill({}) };
-          return await Promise.all(Array.from({ length: 95 }, async () => { try { await tools.chatInfo(big); return "answered"; } catch (error) { return error.message; } }));`
+          return await Promise.all(Array.from({ length: 3 }, async () => { try { await tools.chatInfo(big); return "answered"; } catch (error) { return error.message; } }));`
       ),
       says("Refused."),
       codeStep("return (await tools.chatInfo()).personId;"),
