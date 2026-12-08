@@ -206,6 +206,7 @@ describe("page checks", { timeout: 60_000 }, () => {
           message: `Type '"stuck"' is not assignable to type '"closed" | "open" | "waiting"'.`,
         },
       ],
+      packagesManifest: null,
     });
   });
 
@@ -289,6 +290,7 @@ export const Route = createFileRoute("/server")({ component: Server });
           message: "Cannot find name 'Person'.",
         },
       ],
+      packagesManifest: null,
     });
   });
 
