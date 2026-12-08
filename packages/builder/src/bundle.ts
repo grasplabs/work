@@ -177,31 +177,37 @@ const plain = (text: string): string =>
   text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
 
 /**
- * `text` without where the builder works: each path into the App's
- * packages from the package it is in on (`subject/index.js`), and the
- * folder its packages sit in (`dir`), as itself, as its real path or
- * from where the builder runs, gone.
+ * `text` without where the builder works: the folder its packages sit in
+ * (`dir`), as itself, as its real path or from where the builder runs,
+ * gone wherever it is named, a path into it or the folder alone (`.`);
+ * then each path into the App's packages from the package it is in on
+ * (`subject/index.js`).
  */
 const withoutWorkDir = (text: string, dir: string): string => {
+  const forms = [realpathSync(dir), dir, path.relative(process.cwd(), dir)];
+  let said = text;
+  // First, whole: a folder whose name has a space or a quote in it is
+  // still one path. The folder alone after its paths, which start with it,
+  // and never a bare word (`tree`) where the builder runs in its parent.
+  for (const at of forms) {
+    if (at.length > 0) {
+      said = said.replaceAll(`${at}${path.sep}`, "");
+    }
+  }
+  for (const at of forms) {
+    if (at.includes(path.sep)) {
+      said = said.replaceAll(at, ".");
+    }
+  }
   // Each path from after its last `node_modules/`, read in one pass: the
   // line may be as long as what it names.
-  let said = text
+  return said
     .split(/(?<cut>[\s"'`])/u)
     .map((part) => {
       const at = part.lastIndexOf("node_modules/");
       return at === -1 ? part : part.slice(at + "node_modules/".length);
     })
     .join("");
-  for (const at of [
-    realpathSync(dir),
-    dir,
-    path.relative(process.cwd(), dir),
-  ]) {
-    if (at.length > 0) {
-      said = said.replaceAll(`${at}${path.sep}`, "");
-    }
-  }
-  return said;
 };
 
 /** A file of a build, at its address: its manifest line and its bytes. */
@@ -311,11 +317,18 @@ const bundleOnce = async (
     name: "grasp-entries",
     resolveId: {
       order: "pre",
-      async handler(source) {
-        if (!source.startsWith(entryPrefix)) {
+      async handler(source, from) {
+        // Only Rolldown's own entries, each one this build takes: any
+        // other, a package's import above all, is the grasp plugin's to
+        // refuse.
+        const entry = source.slice(entryPrefix.length);
+        if (
+          !source.startsWith(entryPrefix) ||
+          from !== undefined ||
+          !taken.has(entry)
+        ) {
           return null;
         }
-        const entry = source.slice(entryPrefix.length);
         const resolved = await this.resolve(entry, importer, {
           kind: "import-statement",
           skipSelf: true,

@@ -521,6 +521,51 @@ const aliased = (data: string) =>
     }
   );
 
+/** From a package's folder in the layout (store.ts) up to the builder's `workDir`. */
+const upToWorkDir = "./../../../../../";
+
+/** An App of package `subject`, of `index` and its package.json's `own` fields, depending on package `b` of package.json fields `b`. */
+const withB = (
+  index: string,
+  b: Record<string, unknown>,
+  own: Record<string, unknown> = {}
+): FixtureApp => ({
+  name: "mapped",
+  packages: [
+    {
+      name: "subject",
+      version: "1.0.0",
+      dependencies: { b: "1.0.0" },
+      files: {
+        "package.json": JSON.stringify({
+          name: "subject",
+          version: "1.0.0",
+          main: "index.js",
+          ...own,
+        }),
+        "index.js": index,
+        "other.js": "export const value = 2;",
+      },
+    },
+    {
+      name: "b",
+      version: "1.0.0",
+      files: {
+        "package.json": JSON.stringify({ name: "b", version: "1.0.0", ...b }),
+        "index.js": "export const value = 3;",
+      },
+    },
+  ],
+  direct: { subject: "1.0.0" },
+  imports: { subject: ["value"] },
+  code: "",
+});
+
+/** Why package `subject` is refused `source`, which resolves to no file it may reach. */
+const notIn = (source: string): string[] => [
+  `subject@1.0.0 imports ${source}, which isn't in its package or the packages it depends on.`,
+];
+
 /** `app` asked of a builder held to `limits`: its status, what it says (a build's manifest), and how its record is found. */
 const askedOf = async (
   app: FixtureApp,
@@ -1029,6 +1074,21 @@ describe("the package builder", () => {
       expect(reason).toBe('"value" is not exported by "subject/index.js".');
     });
 
+    it("quotes what Rolldown says of a package it can't build never naming where the builder works, even where its folder's name has a space in it", async () => {
+      const workDir = mkdtempSync(path.join(work, "a space-"));
+      const answer = await built(
+        refusalApp({
+          "index.js": 'export { value } from "./other.js";',
+          "other.js": "export const another = 1;",
+        }),
+        builder({}, workDir)
+      );
+
+      expect(answer.refused.subject).toStrictEqual([
+        '"value" is not exported by "subject/index.js".',
+      ]);
+    });
+
     it("refuses a URL import, which is never fetched", async () => {
       const answer = await built(
         refusalApp({
@@ -1149,6 +1209,153 @@ describe("the package builder", () => {
           `subject@1.0.0 imports ${source}, which is outside its package and the packages it depends on.`,
         ])
       );
+    });
+
+    it("refuses a package that imports an entry's stand-in by the builder's own name for it, for an entry of the build or any other", async () => {
+      const refused: unknown[] = [];
+      for (const entry of ["elsewhere", "untaken"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+        const answer = await built(
+          refusalApp(
+            {
+              "index.js": `export { value } from ${JSON.stringify(`\0grasp-entry:${entry}`)};`,
+            },
+            {
+              packages: [
+                {
+                  name: "elsewhere",
+                  version: "1.0.0",
+                  files: { "index.js": "export const value = 1;" },
+                },
+                {
+                  name: "untaken",
+                  version: "1.0.0",
+                  files: { "index.js": "export const value = 2;" },
+                },
+              ],
+              direct: {
+                subject: "1.0.0",
+                elsewhere: "1.0.0",
+                untaken: "1.0.0",
+              },
+              imports: { subject: ["value"], elsewhere: ["value"] },
+            }
+          )
+        );
+        refused.push(answer.refused.subject);
+      }
+
+      expect(refused).toStrictEqual([
+        [
+          'subject@1.0.0 imports "\\u0000grasp-entry:elsewhere", which has a null character no import may have.',
+        ],
+        [
+          'subject@1.0.0 imports "\\u0000grasp-entry:untaken", which has a null character no import may have.',
+        ],
+      ]);
+    });
+
+    it("refuses a package's import with a null character anywhere in it", async () => {
+      const sources = ["\0grasp-missing:fs", "\0other", "./index.js\0"];
+
+      const refused: unknown[] = [];
+      for (const source of sources) {
+        // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+        refused.push(await importRefused(source));
+      }
+
+      expect(refused).toStrictEqual(
+        sources.map((source) => [
+          `subject@1.0.0 imports ${JSON.stringify(source)}, which has a null character no import may have.`,
+        ])
+      );
+    });
+
+    it("builds the App's entries from their stand-ins while refusing the package that imports one", async () => {
+      const answer = await built(
+        refusalApp(
+          { "index.js": 'export { value } from "\\0grasp-entry:elsewhere";' },
+          {
+            packages: [
+              {
+                name: "elsewhere",
+                version: "1.0.0",
+                files: { "index.js": "export const value = 1;" },
+              },
+            ],
+            direct: { subject: "1.0.0", elsewhere: "1.0.0" },
+            imports: { subject: ["value"], elsewhere: ["value"] },
+          }
+        )
+      );
+
+      expect({
+        refused: Object.keys(answer.refused),
+        entries: Object.fromEntries(
+          Object.entries(answer.manifest.entries).map(
+            ([entry, { exports }]) => [entry, exports]
+          )
+        ),
+      }).toStrictEqual({
+        refused: ["subject"],
+        entries: { elsewhere: ["value"] },
+      });
+    });
+
+    it("refuses an import a package.json maps out of its package in the same words whether the file it maps to is there or not: never saying what the machine holds", async () => {
+      const workDir = mkdtempSync(path.join(work, "builds-"));
+      writeFileSync(path.join(workDir, "there.js"), "export const value = 1;");
+      const maps: Record<string, (file: string) => FixtureApp> = {
+        "its own import map": (file) =>
+          withB(
+            'export { value } from "#value";',
+            {},
+            { imports: { "#value": `${upToWorkDir}${file}` } }
+          ),
+        "its browser field, for a file of its own": (file) =>
+          withB(
+            'export { value } from "./other.js";',
+            {},
+            { browser: { "./other.js": `${upToWorkDir}${file}` } }
+          ),
+        "its browser field, for a name": (file) =>
+          withB(
+            'export { value } from "c";',
+            {},
+            { browser: { c: `${upToWorkDir}${file}` } }
+          ),
+        "a dependency's exports": (file) =>
+          withB('export { value } from "b/value";', {
+            exports: { ".": "./index.js", "./value": `${upToWorkDir}${file}` },
+          }),
+        "a dependency's browser field": (file) =>
+          withB('export { value } from "b";', {
+            browser: { "./index.js": `${upToWorkDir}${file}` },
+          }),
+      };
+
+      const refused: Record<string, unknown> = {};
+      for (const [map, appOf] of Object.entries(maps)) {
+        // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+        const there = await built(appOf("there.js"), builder({}, workDir));
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const nowhere = await built(appOf("nowhere.js"), builder({}, workDir));
+        refused[map] = [there.refused.subject, nowhere.refused.subject];
+      }
+
+      expect(refused).toStrictEqual({
+        "its own import map": [notIn("#value"), notIn("#value")],
+        "its browser field, for a file of its own": [
+          notIn("./other.js"),
+          notIn("./other.js"),
+        ],
+        "its browser field, for a name": [
+          ["subject@1.0.0 imports c, which it doesn't depend on in the lock."],
+          ["subject@1.0.0 imports c, which it doesn't depend on in the lock."],
+        ],
+        "a dependency's exports": [notIn("b/value"), notIn("b/value")],
+        "a dependency's browser field": [notIn("b"), notIn("b")],
+      });
     });
 
     it("tells a CommonJS module of a package without a package.json by its own syntax, never by a package.json above the packages' folder", async () => {

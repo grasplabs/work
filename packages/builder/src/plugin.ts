@@ -38,6 +38,14 @@ const isBare = (specifier: string): boolean =>
 const outside = (who: string, source: string): string =>
   `${who} imports ${source}, which is outside its package and the packages it depends on.`;
 
+/**
+ * Why `who` may not import `source`, which resolves to no file it may
+ * reach: the same words whether a file is there outside what it may reach
+ * or not there at all, so no answer says what the machine holds.
+ */
+const notIn = (who: string, source: string): string =>
+  `${who} imports ${source}, which isn't in its package or the packages it depends on.`;
+
 /** Whether `manifest` (a package.json) lets its package do without `name`. */
 const isOptional = (manifest: unknown, name: string): boolean => {
   const named = (field: unknown): unknown =>
@@ -119,8 +127,8 @@ export const graspPlugin = (
    * may resolve into: its own folder for a path; its own folder or any of
    * its lock edges' for its own import map (`#`); for a name, its own
    * folder (its own name, or a browser field mapping a name to its own
-   * file) or the folder its own lock edge for that name leads to, never
-   * through `..`.
+   * file) or the folder its own lock edge for that name leads to (a name
+   * through `..` is refused before, by `leaves`).
    */
   const allowedFor = (
     source: string,
@@ -132,9 +140,6 @@ export const graspPlugin = (
     }
     if (!isBare(source)) {
       return [from?.root ?? lockDir];
-    }
-    if (source.split("/").includes("..")) {
-      return [];
     }
     const name = entryPackage(source);
     // Its own files, always (its own name, or a name its browser field
@@ -174,10 +179,11 @@ export const graspPlugin = (
       : undefined;
   };
   /**
-   * Whether path `source`, imported by `importer` (of version `from`),
-   * leaves its package: an absolute path always, a relative one that
-   * climbs out of its package's folder. Told before anything resolves it,
-   * so no answer says whether a file outside the packages exists.
+   * Whether `source`, imported by `importer` (of version `from`), leaves
+   * its package: an absolute path always, a relative one that climbs out
+   * of its package's folder, a name through `..`. Told before anything
+   * resolves it, so no answer says whether a file outside the packages
+   * exists.
    */
   const leaves = (
     source: string,
@@ -185,6 +191,9 @@ export const graspPlugin = (
     from: ReturnType<typeof versionOf>
   ): boolean => {
     if (path.isAbsolute(source) || source.startsWith("file:")) {
+      return true;
+    }
+    if (isBare(source) && source.split("/").includes("..")) {
       return true;
     }
     if (
@@ -197,45 +206,53 @@ export const graspPlugin = (
     const at = path.resolve(path.dirname(importer), source);
     return at !== from.root && !at.startsWith(from.root + path.sep);
   };
-  /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React is left outside a build, and nothing resolves outside the lock's layout. */
+  /**
+   * Whether `resolved` for `source` is the kit's React on a page: external,
+   * or, for a CommonJS require of it, exactly the module Rolldown's
+   * external-require plugin stands in with for that name; never a file.
+   */
+  const isKitReact = (source: string, resolved: ResolvedId): boolean =>
+    target === "browser" &&
+    kitPeers.includes(source) &&
+    (resolved.external !== false ||
+      resolved.id === `builtin:esm-external-require-${source}`);
+  /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React is left outside a build. */
   const refusedResolved = (
     source: string,
-    from: ReturnType<typeof versionOf>,
     who: string,
     resolved: ResolvedId
   ): string | undefined => {
-    // The kit's React on a page: external, or, for a CommonJS require of
-    // it, exactly the module Rolldown's external-require plugin stands in
-    // with for that name; never a file.
-    if (
-      target === "browser" &&
-      kitPeers.includes(source) &&
-      (resolved.external !== false ||
-        resolved.id === `builtin:esm-external-require-${source}`)
-    ) {
+    if (isKitReact(source, resolved)) {
+      return undefined;
+    }
+    if (resolved.external === false || kitPeers.includes(source)) {
       return undefined;
     }
     const node = nodeModuleOf(source);
-    if (resolved.external !== false && !kitPeers.includes(source)) {
-      return node === undefined
-        ? `${who} imports ${source}, which is never fetched.`
-        : needsNode(who, node);
-    }
-    if (resolved.external !== false || resolved.id.startsWith("\0")) {
-      return undefined;
-    }
-    // A package reaches its own files by path, and other packages only by
-    // name, through its own lock edges: by edge, never by where a file is.
-    return allowedFor(source, from).some((root) =>
-      resolved.id.startsWith(root + path.sep)
-    )
-      ? undefined
-      : outside(who, source);
+    return node === undefined
+      ? `${who} imports ${source}, which is never fetched.`
+      : needsNode(who, node);
   };
-  /** What `from` gets for a `source` nothing resolves: an optional dependency fails where it loads, anything else is refused. */
+  /**
+   * Whether `from` may reach `resolved` for `source`: the kit's React left
+   * outside, or a file inside the lock's layout. A package reaches its own files by path, and other packages
+   * only by name, through its own lock edges: by edge, never by where a
+   * file is.
+   */
+  const reaches = (
+    source: string,
+    from: ReturnType<typeof versionOf>,
+    resolved: ResolvedId
+  ): boolean =>
+    isKitReact(source, resolved) ||
+    resolved.external !== false ||
+    allowedFor(source, from).some((root) =>
+      resolved.id.startsWith(root + path.sep)
+    );
+  /** What `from` gets for a `source` that resolves to no file it may reach: an optional dependency fails where it loads, anything else is refused. */
   const unresolved = (
     source: string,
-    from: { key: string; root: string } | undefined,
+    from: ReturnType<typeof versionOf>,
     who: string,
     kind: string
   ): { refusal: string } | { id: string } => {
@@ -244,12 +261,23 @@ export const graspPlugin = (
       return { refusal: needsNode(who, node) };
     }
     if (!isBare(source)) {
-      return { refusal: `${who} imports ${source}, which isn't in it.` };
+      return { refusal: notIn(who, source) };
     }
     const name = entryPackage(source);
+    // Told by the lock alone, never by what a file is: a name it reaches
+    // (its own, or one of its lock edges) that leads to no file it may
+    // reach is not in it; any other is one it doesn't depend on.
+    const reachable =
+      name === from?.name ||
+      edgeOf(
+        from?.modules ?? path.join(lockDir, "app", "node_modules"),
+        name
+      ) !== undefined;
     if (from === undefined || !isOptional(manifestOf(from.root), name)) {
       return {
-        refusal: `${who} imports ${name}, which it doesn't depend on in the lock.`,
+        refusal: reachable
+          ? notIn(who, source)
+          : `${who} imports ${name}, which it doesn't depend on in the lock.`,
       };
     }
     return kind === "import-statement"
@@ -263,7 +291,11 @@ export const graspPlugin = (
     resolveId: {
       order: "pre",
       async handler(source, importer, extra) {
-        if (source.startsWith("\0")) {
+        // A name with a NUL in it is the mark of a module of the
+        // builder's own (an entry's stand-in): one of Rolldown's entries,
+        // which have no importer, the entry plugin's alone; anything that
+        // imports one is refused.
+        if (source.includes("\0") && importer === undefined) {
           return null;
         }
         const from = versionOf(importer);
@@ -272,6 +304,11 @@ export const graspPlugin = (
           refusals.push(text);
           return this.error(text);
         };
+        if (source.includes("\0")) {
+          return refuse(
+            `${who} imports ${JSON.stringify(source)}, which has a null character no import may have.`
+          );
+        }
         const outright = refusedOutright(source, who);
         if (outright !== undefined) {
           return refuse(outright);
@@ -284,9 +321,16 @@ export const graspPlugin = (
           skipSelf: true,
         });
         if (resolved !== null) {
-          const refusal = refusedResolved(source, from, who, resolved);
-          return refusal === undefined ? resolved : refuse(refusal);
+          const refusal = refusedResolved(source, who, resolved);
+          if (refusal !== undefined) {
+            return refuse(refusal);
+          }
+          if (reaches(source, from, resolved)) {
+            return resolved;
+          }
         }
+        // A file outside what it may reach is as no file: one answer
+        // whether it is there or not.
         const answer = unresolved(source, from, who, extra.kind);
         return "refusal" in answer ? refuse(answer.refusal) : answer.id;
       },
