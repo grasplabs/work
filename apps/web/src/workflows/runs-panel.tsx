@@ -20,6 +20,7 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { HistoryIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -34,7 +35,7 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "./activity-words.ts";
-import { useStartedBy } from "./run-detail.tsx";
+import { RunReadFailed, useStartedBy } from "./run-detail.tsx";
 import { useRunTitle } from "./run-page.tsx";
 import { runStatusLabels, runToneOf } from "./run-status.ts";
 
@@ -51,21 +52,22 @@ import { runStatusLabels, runToneOf } from "./run-status.ts";
 // reader, and its card goes as the page is read again, as the Inbox's item
 // does, the cards under it holding their answers a moment
 // (answer-pause.tsx); focus the answered card took with it goes on in the
-// panel, as the Inbox's does (inbox-page.tsx).
+// panel, as the Inbox's does (inbox-page.tsx): into the next card, its
+// heading while its answers are held, else to the runs. The runs and what
+// waits follow the runs that go on (live-runs.ts).
 
-/** The bar's width (frame/item-shell.tsx) below which Runs is its icon alone, as Share is (frame/setting-up.tsx). */
+/** The bar's width (frame/item-shell.tsx) below which Runs is its icon alone, as Publish is (drafts/share-with-team.tsx). */
 const narrowBar = "@container bar (width < 36rem)";
 
 const styles = stylex.create({
-  // Its words, hidden from the eye where the bar is narrow, still its
-  // name: the workflow's name keeps its room on a phone.
-  barWords: {
-    position: { default: null, [narrowBar]: "absolute" },
-    width: { default: null, [narrowBar]: 1 },
-    height: { default: null, [narrowBar]: 1 },
-    overflow: { default: null, [narrowBar]: "hidden" },
-    clipPath: { default: null, [narrowBar]: "inset(50%)" },
-    whiteSpace: { default: null, [narrowBar]: "nowrap" },
+  // Runs with its word where the bar has room; where it is narrow, its
+  // icon alone, named in the kit's own tooltip, so the workflow's name
+  // keeps its room on a phone.
+  wide: { display: { default: "contents", [narrowBar]: "none" } },
+  narrow: {
+    display: { default: "none", [narrowBar]: "inline-flex" },
+    alignItems: "center",
+    gap: space["1"],
   },
   // One element round the panel's content, to find where focus goes on
   // in, laid out as the content's own.
@@ -83,22 +85,33 @@ const focusFell = (): boolean => {
   );
 };
 
+/** What a person uses in a card or a run: a link, a button, a comment's box. */
+const usable = "a[href], button:not(:disabled), textarea:not(:disabled)";
+
 /**
- * Where focus goes on in the panel round `content`: the first thing in it
- * to use (in the next card, or a run), or, with nothing there, the
- * panel's heading, beside the canvas as in the sheet.
+ * Where focus goes on in the panel: in the next card that waits (`cards`)
+ * the first thing to use, or its heading while its answers are held a
+ * moment (answer-pause.tsx); with no card left, the first run, or, with
+ * nothing there, the panel's heading, beside the canvas as in the sheet.
  */
-const landIn = (content: HTMLElement | null): void => {
+const landIn = (
+  cards: HTMLElement | null,
+  content: HTMLElement | null
+): void => {
+  const card = cards?.firstElementChild;
   const next =
-    content?.querySelector<HTMLElement>("a[href], button:not(:disabled)") ??
-    content
-      ?.closest('[data-slot="side-panel"]')
-      ?.querySelector<HTMLElement>('[data-slot="side-panel-header"] h2');
+    card === null || card === undefined
+      ? (content?.querySelector<HTMLElement>(usable) ??
+        content
+          ?.closest('[data-slot="side-panel"]')
+          ?.querySelector<HTMLElement>('[data-slot="side-panel-header"] h2'))
+      : (card.querySelector<HTMLElement>(usable) ??
+        card.querySelector<HTMLElement>('[data-slot="card-title"]'));
   if (next === null || next === undefined) {
     return;
   }
-  // The heading takes focus from here only, never a Tab stop.
-  if (!next.hasAttribute("tabindex") && next.matches("h2")) {
+  // A heading takes focus from here only, never a Tab stop.
+  if (!next.hasAttribute("tabindex") && next.matches("h2, h3, h4")) {
     next.tabIndex = -1;
   }
   next.focus({ preventScroll: true });
@@ -226,33 +239,54 @@ export const RunsToggle = ({ waiting }: { waiting: number }) => {
   // Named as the Inbox's count is, whose words it shares.
   const count = waiting;
   const { shown, show } = usePagePanelShown();
+  const name = t({ message: "Runs", context: "a workflow's runs" });
+  const toggle = {
+    "aria-expanded": shown,
+    // Pressed while its panel shows, as a button whose popover is open.
+    "data-open": shown ? "" : undefined,
+    onClick: () => {
+      show(!shown);
+    },
+    variant: "ghost",
+  } as const;
+  // The number shown, the words said.
+  const number =
+    waiting > 0 ? (
+      <Badge aria-hidden size="sm">
+        {formatNumber(waiting)}
+      </Badge>
+    ) : null;
   return (
-    <Button
-      aria-expanded={shown}
-      // Pressed while its panel shows, as a button whose popover is open.
-      data-open={shown ? "" : undefined}
-      onClick={() => {
-        show(!shown);
-      }}
-      size="sm"
-      variant="ghost"
-    >
-      <Icon icon={HistoryIcon} />
-      <span {...stylex.props(styles.barWords)}>
-        {t({ message: "Runs", context: "a workflow's runs" })}
+    <>
+      <span {...stylex.props(styles.wide)}>
+        <Button {...toggle} size="sm">
+          <Icon icon={HistoryIcon} />
+          {name}
+          {number}
+          {waiting > 0 ? (
+            <span {...stylex.props(visuallyHidden)}>
+              {t`${plural(count, { one: "# thing waiting for you", other: "# things waiting for you" })}`}
+            </span>
+          ) : null}
+        </Button>
       </span>
-      {waiting > 0 ? (
-        <>
-          {/* The number shown, the words said. */}
-          <Badge aria-hidden size="sm">
-            {formatNumber(waiting)}
-          </Badge>
-          <span {...stylex.props(visuallyHidden)}>
-            {t`${plural(count, { one: "# thing waiting for you", other: "# things waiting for you" })}`}
-          </span>
-        </>
-      ) : null}
-    </Button>
+      <span {...stylex.props(styles.narrow)}>
+        <Button
+          {...toggle}
+          aria-label={
+            waiting > 0
+              ? t`${plural(count, { one: "Runs, # thing waiting for you", other: "Runs, # things waiting for you" })}`
+              : name
+          }
+          size="icon-sm"
+          // The kit's tooltip names it; the count shows beside it.
+          tooltip={name}
+        >
+          <Icon icon={HistoryIcon} />
+        </Button>
+        {number}
+      </span>
+    </>
   );
 };
 
@@ -267,9 +301,15 @@ export const WorkflowRunsPanel = ({
   names,
   builder,
   onAllRuns,
+  failure,
+  onRetry,
 }: {
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
+  /** Why what shows may be behind: a follow or a read of its runs failed (live-runs.ts). */
+  failure: string | undefined;
+  /** Reads its runs again, and follows them anew. */
+  onRetry: () => void;
   /** The answers its runs wait for that the reader may give. */
   decisions: readonly DecisionView[];
   names: Names;
@@ -280,6 +320,7 @@ export const WorkflowRunsPanel = ({
   const { t } = useLingui();
   const router = useRouter();
   const content = useRef<HTMLDivElement>(null);
+  const cards = useRef<HTMLDivElement>(null);
   const label = t({ message: "Runs", context: "a workflow's runs" });
   // The cards answered, gone at once: the outcome is said once, not read
   // again on the card while the page is read again.
@@ -293,7 +334,7 @@ export const WorkflowRunsPanel = ({
   const [landed, setLanded] = useState(0);
   useEffect(() => {
     if (landed > 0 && focusFell()) {
-      landIn(content.current);
+      landIn(cards.current, content.current);
     }
   }, [landed]);
   const answered = (id: string, said: string): void => {
@@ -301,8 +342,13 @@ export const WorkflowRunsPanel = ({
     pause.hold();
     announce(said);
     void (async () => {
-      // `sync` waits for the read, so focus goes on in what it shows.
-      await router.invalidate({ sync: true });
+      try {
+        // `sync` waits for the read, so focus goes on in what it shows.
+        await router.invalidate({ sync: true });
+      } catch {
+        // Not read again: the panel shows what it had, the answered card
+        // gone, and focus goes on in it all the same.
+      }
       setLanded((count) => count + 1);
     })();
   };
@@ -316,17 +362,19 @@ export const WorkflowRunsPanel = ({
           <div ref={content} {...stylex.props(styles.content)}>
             {waiting.length > 0 ? (
               <SidePanelSection card={false} title={t`Waiting for you`}>
-                {waiting.map((decision) => (
-                  <DecisionCard
-                    decision={decision}
-                    held={pause.held}
-                    key={decision.id}
-                    level={4}
-                    onAnswered={(said) => {
-                      answered(decision.id, said);
-                    }}
-                  />
-                ))}
+                <div ref={cards} {...stylex.props(styles.content)}>
+                  {waiting.map((decision) => (
+                    <DecisionCard
+                      decision={decision}
+                      held={pause.held}
+                      key={decision.id}
+                      level={4}
+                      onAnswered={(said) => {
+                        answered(decision.id, said);
+                      }}
+                    />
+                  ))}
+                </div>
               </SidePanelSection>
             ) : null}
             <SidePanelSection
@@ -348,6 +396,7 @@ export const WorkflowRunsPanel = ({
               }
               title={t`Recent runs`}
             >
+              <RunReadFailed failure={failure} retry={onRetry} />
               <Runs
                 names={names}
                 own={!builder}

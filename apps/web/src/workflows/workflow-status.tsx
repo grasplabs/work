@@ -17,7 +17,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { StatusBadge } from "../drafts/status-badge.tsx";
@@ -38,9 +38,12 @@ import { triggerBlockText } from "./trigger-block.ts";
 //
 // Pausing stops real work, so it asks first and says what it stops: core
 // refuses new starts while it is paused, and runs already going carry on.
-// After the yes it waits `graceSeconds` in the same place with Undo; only
-// then is core asked. Leaving the page in those seconds pauses it at once:
-// the yes was given (`useGrace`, the rule an answer in Today follows too).
+// After the yes it waits `graceSeconds` with Undo; only then is core
+// asked. The wait is the workflow page's (`usePausing`), not General's:
+// it goes on while another view or section shows, and Undo is there again
+// in General. Leaving the workflow in those seconds pauses it at once, as
+// the yes was given (`useGrace`, the rule an answer in Today follows too),
+// and the page then open is read again, so it shows it paused.
 
 /** How long a pause can be taken back before core is asked, in seconds. */
 const graceSeconds = 5;
@@ -173,28 +176,39 @@ const PauseQuestion = ({
   );
 };
 
+/** Pause and Resume of a workflow, as its page holds them (`usePausing`). */
+export interface Pausing {
+  /** The pause waiting to be taken back, with its seconds left; null when none. */
+  held: { left: number } | null;
+  busy: boolean;
+  /** Why the last change failed, if it did. */
+  failure: string | undefined;
+  /** Pauses it once the seconds are over, unless taken back. */
+  pause: () => void;
+  undo: () => void;
+  resume: () => void;
+}
+
 /**
- * Pause, or Resume while paused, beside Run, for its builders: nothing
- * before a version is live, as nothing runs to pause.
+ * Pause and Resume of workflow `workflow`, named `name`, held by its page
+ * so the seconds a pause can be taken back in run on whatever the page
+ * shows; `onChange` takes the workflow as core answered a change made
+ * here. Leaving the workflow first pauses it at once, and the page then
+ * open is read again.
  */
-export const PauseControl = ({
+export const usePausing = ({
   workflow,
   name,
-  live,
-  paused,
   onChange,
 }: {
   workflow: string;
   name: string;
-  /** Its live version; null before the first. */
-  live: number | null;
-  paused: boolean;
   onChange: (changed: WorkflowResource) => void;
-}) => {
+}): Pausing => {
   const { t } = useLingui();
   const core = useCore();
+  const router = useRouter();
   const { busy, failure, run } = useCoreAction();
-  const [asking, setAsking] = useState(false);
 
   const change = async (write: "pause" | "resume"): Promise<void> => {
     const changed = await run(
@@ -209,9 +223,9 @@ export const PauseControl = ({
     }
   };
 
-  // The pause is real: core is asked once the yes stands; once the page
-  // is gone, with nobody left on it to tell. The workflow's page says how
-  // it stands when it is opened again.
+  // The pause is real: core is asked once the yes stands; once the
+  // workflow's page is gone, with nobody left on it to tell, and the page
+  // open then is read again, so what it shows of the workflow is so.
   const { held, hold, undo } = useGrace<true>({
     seconds: graceSeconds,
     go: () => {
@@ -225,13 +239,56 @@ export const PauseControl = ({
           );
         } catch {
           // Nobody is left on the page to tell.
+          return;
         }
+        await router.invalidate();
       })();
     },
   });
 
+  return {
+    held: held === null ? null : { left: held.left },
+    busy,
+    failure,
+    pause: () => {
+      hold(true);
+    },
+    undo,
+    resume: () => {
+      void change("resume");
+    },
+  };
+};
+
+/**
+ * Pause, or Resume while paused, for its builders, as `pausing` holds
+ * them: nothing before a version is live, as nothing runs to pause.
+ */
+export const PauseControl = ({
+  name,
+  live,
+  paused,
+  pausing,
+}: {
+  name: string;
+  /** Its live version; null before the first. */
+  live: number | null;
+  paused: boolean;
+  pausing: Pausing;
+}) => {
+  const { t } = useLingui();
+  const [asking, setAsking] = useState(false);
+  const { held, busy, failure } = pausing;
+
   if (held !== null) {
-    return <PauseCountdown left={held.left} onUndo={undo} />;
+    return (
+      <PauseCountdown
+        left={held.left}
+        onUndo={() => {
+          pausing.undo();
+        }}
+      />
+    );
   }
   if (live === null && !paused) {
     return null;
@@ -243,7 +300,7 @@ export const PauseControl = ({
         <Button
           disabled={busy}
           onClick={() => {
-            void change("resume");
+            pausing.resume();
           }}
           size="sm"
           variant="ghost"
@@ -269,7 +326,7 @@ export const PauseControl = ({
         onOpenChange={setAsking}
         onPause={() => {
           setAsking(false);
-          hold(true);
+          pausing.pause();
         }}
         open={asking}
       />

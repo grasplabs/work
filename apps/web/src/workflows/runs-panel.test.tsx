@@ -122,6 +122,7 @@ const WorkflowPage = ({
       <WorkflowRunsPanel
         builder={builds}
         decisions={decisions}
+        failure={undefined}
         names={{ people: new Map([["ada", "Ada"]]), me: "max" }}
         onAllRuns={() => {
           void opening?.navigate({
@@ -129,6 +130,9 @@ const WorkflowPage = ({
             params: { workflow: "wf-invoices" },
             search: { view: "runs" },
           });
+        }}
+        onRetry={() => {
+          // Nothing failed here.
         }}
         runs={{ state: "ready", data: listed }}
         workflow="wf-invoices"
@@ -342,6 +346,12 @@ const card = (): Element | null =>
     (part) => part.textContent.includes(wait.description)
   ) ?? null;
 
+/** The headings of the cards that wait, in the panel. */
+const waitingCards = (): string[] =>
+  [...document.querySelectorAll('aside[aria-label="Runs"] h4')].map(
+    (heading) => heading.textContent
+  );
+
 describe("a workflow's runs beside its canvas", () => {
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", Watching);
@@ -529,6 +539,77 @@ describe("a workflow's runs beside its canvas", () => {
       card: card(),
       focus: document.activeElement === toggle(),
     }).toStrictEqual({ whileRead: null, card: null, focus: true });
+  });
+
+  it("take the first of two answers, and focus goes on to the next card's comment box while its answers wait a moment", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const next: DecisionView = {
+      ...wait,
+      id: "decision-2",
+      description: "Pay Initech the 200 it asked for?",
+      revision: "revision-2",
+    };
+    waiting = [wait, next];
+    const decisions = answering("approved");
+    await opened(1200, {
+      ...decisions,
+      answer: async () => {
+        const answered = await decisions.answer();
+        // The other still waits.
+        waiting = [next];
+        return answered;
+      },
+    });
+    const before = waitingCards();
+    // The person starts a comment on the second before answering the first.
+    await act(async () => {
+      [...document.querySelectorAll("button")]
+        .findLast((each) => each.textContent.trim() === "Add a comment")
+        ?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    await answer("Approve");
+    const landed = {
+      tag: document.activeElement?.tagName.toLowerCase(),
+      card: document.activeElement?.closest("section")?.querySelector("h4")
+        ?.textContent,
+    };
+    await paused();
+    expect({ before, after: waitingCards(), landed }).toStrictEqual({
+      before: [wait.description, next.description],
+      after: [next.description],
+      landed: { tag: "textarea", card: next.description },
+    });
+  });
+
+  it("take an answer whose page can't be read again, and focus still goes on in the panel", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    waiting = [wait];
+    await opened(1200, answering("approved"));
+    const unhandled: unknown[] = [];
+    const heard = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", heard);
+    if (opening === undefined) {
+      throw new Error("Not opened");
+    }
+    vi.spyOn(opening, "invalidate").mockRejectedValue(
+      new Error("Grasp can't be reached")
+    );
+    await answer("Approve");
+    await paused();
+    process.off("unhandledRejection", heard);
+    expect({
+      card: card(),
+      focus: document.activeElement?.getAttribute("href"),
+      unhandled,
+    }).toStrictEqual({
+      card: null,
+      focus: "/workflows/wf-invoices/runs/run-1",
+      unhandled: [],
+    });
   });
 
   it("take a rejection once, however often it is pressed, and keep the wait with why when core refuses it", async () => {

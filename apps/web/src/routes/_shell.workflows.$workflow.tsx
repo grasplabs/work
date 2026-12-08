@@ -50,19 +50,20 @@ import {
   PageNotLoaded,
 } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
-import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
 import { catalogOf, useStepCatalog } from "../workflows/canvas/step-app.tsx";
 import type { StepCatalog } from "../workflows/canvas/step-app.tsx";
+import { useLiveRuns } from "../workflows/live-runs.ts";
 import { workflowBlock } from "../workflows/overview.ts";
 import type { TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
 import type { WorkflowView } from "../workflows/page-search.ts";
 import { readWorkflowNames, workflowVersions } from "../workflows/reads.ts";
 import { RunsToggle, WorkflowRunsPanel } from "../workflows/runs-panel.tsx";
+import { testableOf, useSetUp } from "../workflows/set-up.ts";
 import type { WorkflowSettingsSection } from "../workflows/settings-sections.ts";
 import { StartIndependentRun } from "../workflows/start-run.tsx";
 import type { RunFace } from "../workflows/start-run.tsx";
@@ -71,7 +72,11 @@ import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
 import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
-import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
+import {
+  PauseControl,
+  usePausing,
+  WorkflowStatus,
+} from "../workflows/workflow-status.tsx";
 
 // One independent workflow (platform specification 13). It opens on its
 // canvas (`workflow-flow.tsx`), for anyone: for its builders its draft,
@@ -170,53 +175,6 @@ const usePaused = (resource: WorkflowResource) => {
     pauses: resource.role === "builder",
     onChange,
   };
-};
-
-/**
- * The revision a test on recent items runs: the draft's, while it passes
- * and has been written (revision 0 is the live version's definition).
- */
-const testableOf = (draft: WorkflowDraft | undefined): number | null =>
-  draft !== undefined && draft.revision > 0 && draft.diagram !== null
-    ? draft.revision
-    : null;
-
-/**
- * Where a new workflow Build it made stands, for its builders: being set
- * up while Grasp's agent draws its first draft in the chat beside it,
- * until a draft passes; not set up once the agent's turn ended without
- * one: seen ending here, or answered after the Build it that made it, so
- * a turn over before the page came, or a reload, lands there too. Any
- * other workflow, one with a version or a draft that passed, is ready,
- * and stays so while the page is open.
- */
-const useSetUp = (
-  resource: WorkflowResource,
-  latest: WorkflowDraft | undefined,
-  chat: { busy: boolean; built: boolean }
-): SetUp => {
-  // The workflow whose agent was seen at work on this page.
-  const [worked, setWorked] = useState<string>();
-  // The workflow whose draft was seen passing on this page.
-  const [passed, setPassed] = useState<string>();
-  if (chat.busy && worked !== resource.id) {
-    setWorked(resource.id);
-  }
-  if (testableOf(latest) !== null && passed !== resource.id) {
-    setPassed(resource.id);
-  }
-  if (
-    resource.role !== "builder" ||
-    resource.currentVersion !== null ||
-    passed === resource.id ||
-    testableOf(latest) !== null
-  ) {
-    return "ready";
-  }
-  if (chat.busy) {
-    return "setting-up";
-  }
-  return chat.built || worked === resource.id ? "failed" : "ready";
 };
 
 /**
@@ -534,7 +492,7 @@ const WorkflowResourceView = ({
   /** The chat the person came from, building it in Chat. */
   handedOver: string | undefined;
 }) => {
-  const { resource, draft, runs, activity, names } = read;
+  const { resource, draft, activity, names } = read;
   const navigate = useNavigate();
   const builder = resource.role === "builder";
   // What its builders build: none for anyone else.
@@ -555,6 +513,11 @@ const WorkflowResourceView = ({
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
   const { paused, pauses, onChange } = usePaused(resource);
+  // Held by the page, so a pause's seconds to take it back run on while
+  // another view or section shows (workflow-status.tsx).
+  const pausing = usePausing({ workflow: resource.id, name: label, onChange });
+  // Its runs and what waits, as they go (live-runs.ts).
+  const going = useLiveRuns(resource.id, read.runs, read.decisions);
   useEffect(() => {
     if (handedOver === undefined) {
       return;
@@ -584,7 +547,8 @@ const WorkflowResourceView = ({
       search: to,
     });
   };
-  const setUp = useSetUp(resource, latest, chat);
+  // Set up on its canvas alone: Runs and tests and Settings show as ever.
+  const setUp = useSetUp(resource, latest, chat, view);
   if (setUp !== "ready") {
     return (
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
@@ -631,7 +595,7 @@ const WorkflowResourceView = ({
           resource={resource}
           runs={
             view === undefined ? (
-              <RunsToggle waiting={read.decisions.length} />
+              <RunsToggle waiting={going.decisions.length} />
             ) : null
           }
           running={chat.busy}
@@ -651,12 +615,16 @@ const WorkflowResourceView = ({
       {view === undefined ? (
         <WorkflowRunsPanel
           builder={builder}
-          decisions={read.decisions}
+          decisions={going.decisions}
+          failure={going.failure}
           names={names}
           onAllRuns={() => {
             open({ view: "runs" });
           }}
-          runs={runs}
+          onRetry={() => {
+            going.retry();
+          }}
+          runs={going.runs}
           workflow={resource.id}
         />
       ) : null}
@@ -668,7 +636,7 @@ const WorkflowResourceView = ({
           latest={latest}
           names={names}
           run={run}
-          runs={runs}
+          runs={going.runs}
           trigger={firstTrigger(read.triggers)}
           view={view}
           workflow={resource.id}
@@ -692,9 +660,8 @@ const WorkflowResourceView = ({
               <PauseControl
                 live={live}
                 name={label}
-                onChange={onChange}
                 paused={paused}
-                workflow={resource.id}
+                pausing={pausing}
               />
             ) : null,
           }}

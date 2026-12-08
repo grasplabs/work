@@ -457,7 +457,6 @@ msgstr "{count, plural, one {# resultaat} other {# resultaten}}"
 msgid "{count, plural, one {# rule} other {# rules}}"
 msgstr "{count, plural, one {# regel} other {# regels}}"
 
-#: src/workflows/listed-count.tsx
 #: src/workflows/workflow-section.tsx
 msgid "{count, plural, one {# run} other {# runs}}"
 msgstr "{count, plural, one {# run} other {# runs}}"
@@ -546,6 +545,10 @@ msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
 msgstr "{count, plural, one {# workflow lezen} other {# workflows lezen}}"
+
+#: src/workflows/runs-panel.tsx
+msgid "{count, plural, one {Runs, # thing waiting for you} other {Runs, # things waiting for you}}"
+msgstr "{count, plural, one {Runs, # ding wacht op je} other {Runs, # dingen wachten op je}}"
 
 #: src/settings/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
@@ -1480,7 +1483,6 @@ msgstr "{shown} regels of meer"
 msgid "{shown} of {count}"
 msgstr "{shown} van {count}"
 
-#: src/workflows/listed-count.tsx
 #: src/workflows/workflow-section.tsx
 msgid "{shown} runs or more"
 msgstr "{shown} runs of meer"

@@ -387,6 +387,8 @@ export const useChatAbout = (
   );
   return {
     chatId: ours ? chat.chatId : undefined,
+    /** Whether it shows the subject's chat as its watch sent it last, not one kept from before. */
+    heard: ours && chat.view.loaded && chat.view.stale !== true,
     running,
     busy: running || (ours && chat.view.checking),
     built: ours && answered,
