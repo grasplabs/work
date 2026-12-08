@@ -23,16 +23,18 @@ import type { DeclaredEvent } from "./declared-events.ts";
 //   `reportsDeclared`), and never one whose read reaches others: a source
 //   reads every minute, unattended.
 // - A connection's account is read only by its own person, as the native
-//   syncs read (sync.ts `mayRead`): a sync of no places, whose read action
-//   takes none, reads the whole connection only on a personal connection.
+//   syncs read (sync.ts `mayRead`): a sync of no places reads a personal
+//   connection alone, the whole of it where its read action takes no
+//   place, and where it takes one, only the account's own address
+//   (`account_email`), the one place of it that is its person's (Google's
+//   primary calendar, whose connector checks it is that on every read).
 //   A shared connection's account is one person's mailbox or drive, never
 //   the company's: on it only a sync of picked places reads, at a place
 //   an admin has picked for it there, and a personal connection never
 //   reads one.
-// - Nothing else, failing closed: a sync whose read action takes a place
-//   but that says no places has none to read at, and a sync of places the
-//   account lists itself, which no sync of Brain items declares yet, would
-//   ask the vendor for them, which nothing here does.
+// - Nothing else, failing closed: a sync of places the account lists
+//   itself, which no sync of Brain items declares yet, would ask the
+//   vendor for them, which nothing here does.
 
 // Aliased, so a column the caller passes in (a source's, which may sit in
 // a query that joins `connections` or `sync_picks` itself) is never read
@@ -54,14 +56,16 @@ export interface BrainAt {
 const reportedOn = (
   at: BrainAt,
   sync: DeclaredEvent,
-  scope: "personal" | "shared"
+  scope: "personal" | "shared",
+  also: SQL = sql`1`
 ): SQL =>
   sql`EXISTS (SELECT 1 FROM ${connections} AS ${reporting}
     WHERE ${reporting.id} = ${at.connectionId}
       AND ${reporting.scope} = ${scope}
       AND ${reporting.serverKind} = 'native'
       AND ${reporting.server} = ${sync.connector.manifest.name}
-      AND ${reporting.provider} = ${sync.connector.manifest.provider})`;
+      AND ${reporting.provider} = ${sync.connector.manifest.provider}
+      AND ${also})`;
 
 /** That the Brain may read `sync` (of type `type`) at `at` now, as SQL, or nowhere. */
 const mayReadSync = (
@@ -76,9 +80,15 @@ const mayReadSync = (
     return undefined;
   }
   const kind = sync.declared.places?.kind;
-  if (kind === undefined && sync.action.resource === null) {
-    return sql`(${at.type} = ${type} AND ${at.resource} = ''
-      AND ${reportedOn(at, sync, "personal")})`;
+  if (kind === undefined) {
+    return sql`(${at.type} = ${type} AND ${reportedOn(
+      at,
+      sync,
+      "personal",
+      sync.action.resource === null
+        ? sql`${at.resource} = ''`
+        : sql`${reporting.accountEmail} = ${at.resource}`
+    )})`;
   }
   if (kind === "picked") {
     return sql`(${at.type} = ${type} AND ${reportedOn(at, sync, "shared")}

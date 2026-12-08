@@ -326,6 +326,7 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: "",
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,

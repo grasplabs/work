@@ -382,6 +382,7 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -845,6 +846,33 @@ describe("the grant the declared calendar sync needs", () => {
 });
 
 describe("what the declared calendar sync refuses", () => {
+  it("starts the Brain's source only where core takes the sync, and only at the account's own address", async () => {
+    const { connectionId, address } = await connected();
+    const brainSources = async () =>
+      await drizzle(env.DB)
+        .select({ type: eventSources.type, resource: eventSources.resource })
+        .from(eventSources)
+        .where(
+          and(
+            eq(eventSources.connectionId, connectionId),
+            eq(eventSources.consumer, "brain")
+          )
+        );
+    await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: [],
+    });
+    const untaken = await brainSources();
+    await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: [declaredType],
+    });
+    expect({ untaken, taken: await brainSources() }).toStrictEqual({
+      untaken: [],
+      taken: [{ type: declaredType, resource: address }],
+    });
+  });
+
   it("reads nothing of a calendar that stopped being the person's primary one, neither its changes nor an event's content", async () => {
     const { connectionId, address } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
@@ -1102,9 +1130,11 @@ describe("what the declared calendar sync refuses", () => {
     const { connectionId } = await connected();
     publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
     await held(connectionId, colleague, ["review"]);
+    // Connect reads the Brain's calendar only at the account's own
+    // address (brain-places.ts), so it never asks Google.
     await expect(
       contentOf(connectionId, colleague, ["review"])
-    ).rejects.toMatchObject({ code: "sync.provider_failed" });
+    ).rejects.toMatchObject({ code: "sync.not_found" });
     expect(
       sent
         .filter(({ path }) => path.includes("/events"))
