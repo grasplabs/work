@@ -31,7 +31,7 @@ import {
 } from "@ui-sdk/react/password-input";
 import type { PasswordInputState } from "@ui-sdk/react/password-input";
 import { useEffect, useRef } from "react";
-import type { ClipboardEvent, ComponentProps, Ref } from "react";
+import type { ClipboardEvent, ComponentProps, ReactNode, Ref } from "react";
 
 import { useRunsLong } from "../hooks/use-runs-long";
 import { useI18n } from "../lib/i18n";
@@ -54,7 +54,13 @@ import {
   size as sizes,
   space,
 } from "../lib/tokens.stylex";
-import { assignRef, className, isInvalid, warnUnnamed } from "../lib/utils";
+import {
+  assignRef,
+  className,
+  isBlank,
+  isInvalid,
+  warnUnnamed,
+} from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import { iconVars } from "../lib/vars.stylex";
 import { InputGroup, InputGroupButton, InputGroupInput } from "./input-group";
@@ -463,10 +469,13 @@ export const PasswordInput = ({
 
 // ---- SecretInput -----------------------------------------------------------------------------------
 
-/** Every prop a SecretInput takes: an Input's, but never its type, its secret or its autoComplete. */
+/**
+ * Every prop a SecretInput takes: an Input's, but never its type, its secret or its autoComplete,
+ * nor `mono` or `icon`: a masked key shows dots, in no face, and its label says what goes in.
+ */
 export type SecretInputProps = Omit<
   InputProps,
-  "type" | "secret" | "autoComplete"
+  "type" | "secret" | "autoComplete" | "mono" | "icon"
 > & {
   /**
    * The last characters of the key already saved ("9c1e"): the field then shows only them, read
@@ -475,6 +484,11 @@ export type SecretInputProps = Omit<
   maskedValue?: string;
   /** Runs when Replace is pressed: the host clears `maskedValue`, and the field is empty and focused. */
   onReplace?: () => void;
+  /**
+   * An action at the field's end, inside its edge: an InputGroupButton (a form's Connect, `type="submit"`),
+   * so the form keeps no row of buttons under it. Left out, the field alone.
+   */
+  children?: ReactNode;
 };
 
 // Each password manager's own mark for a field it must leave alone: 1Password, LastPass,
@@ -488,13 +502,18 @@ const unmanaged = {
 
 /** Pastes the clipboard's words whole, the spaces and line breaks round them taken off. */
 const pasteTrimmed = (event: ClipboardEvent<HTMLInputElement>) => {
+  const field = event.currentTarget;
+  // A field that can't be changed now (read only while its form is sent, or out of use) takes
+  // nothing from a paste.
+  if (field.readOnly || field.disabled) {
+    return;
+  }
   const pasted = event.clipboardData.getData("text");
   const trimmed = pasted.trim();
   if (trimmed === pasted) {
     return;
   }
   event.preventDefault();
-  const field = event.currentTarget;
   const start = field.selectionStart ?? field.value.length;
   const end = field.selectionEnd ?? field.value.length;
   field.setRangeText(trimmed, start, end, "end");
@@ -510,6 +529,7 @@ const pasteTrimmed = (event: ClipboardEvent<HTMLInputElement>) => {
 export const SecretInput = ({
   maskedValue,
   onReplace,
+  children,
   ref,
   ...rest
 }: SecretInputProps) => {
@@ -523,24 +543,55 @@ export const SecretInput = ({
       element.focus();
     }
   };
+  // Saved, or with an action at its end, the field stands in a group whose edge holds a button:
+  // the same SecretInput, at its size, found by its slot as the plain field is.
   if (maskedValue !== undefined && maskedValue !== "") {
     return (
-      <InputGroup style={rest.style}>
-        <InputGroupInput
-          readOnly
-          dir="ltr"
-          value={`…${maskedValue}`}
-          aria-label={rest["aria-label"]}
-        />
-        <InputGroupButton
-          onClick={() => {
-            replaced.current = true;
-            onReplace?.();
-          }}
-        >
-          {words.replace}
-        </InputGroupButton>
-      </InputGroup>
+      <div
+        data-slot="secret-input"
+        {...stylex.props(inputStyles.box, rest.style)}
+      >
+        <InputGroup size={rest.size}>
+          <InputGroupInput
+            readOnly
+            dir="ltr"
+            value={`…${maskedValue}`}
+            aria-label={rest["aria-label"]}
+          />
+          <InputGroupButton
+            onClick={() => {
+              replaced.current = true;
+              onReplace?.();
+            }}
+          >
+            {words.replace}
+          </InputGroupButton>
+        </InputGroup>
+      </div>
+    );
+  }
+  if (!isBlank(children)) {
+    const { style: _style, size, ...field } = rest;
+    return (
+      <div
+        data-slot="secret-input"
+        {...stylex.props(inputStyles.box, rest.style)}
+      >
+        <InputGroup size={size}>
+          <InputGroupInput
+            {...field}
+            {...unmanaged}
+            ref={attach}
+            dir="ltr"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            data-agent-secret=""
+            onPaste={pasteTrimmed}
+          />
+          {children}
+        </InputGroup>
+      </div>
     );
   }
   // A key reads left to right in every language: the field does too, in a right-to-left page.
