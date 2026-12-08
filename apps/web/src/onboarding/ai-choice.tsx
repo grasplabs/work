@@ -267,10 +267,10 @@ export const AiChoice = ({
   const keyBlock = (
     <>
       <TopError>{refusal}</TopError>
+      {/* On the page, no card: the step's own title and line already say what a card's would. */}
       <ConnectApiKey
+        aria-label={t`Your own key`}
         // Two and two: the four providers stand as a square, not three and one.
-        // On the page, no card: the step's own title and line already say what the card's would.
-        bare
         columns={2}
         connected={connected}
         // Sent by the step's own Continue in the foot, not a Connect of the block's.
@@ -331,7 +331,6 @@ export const AiChoice = ({
         }}
         onRefused={setRefusal}
         providers={providers}
-        title={t`Your own key`}
       />
     </>
   );
