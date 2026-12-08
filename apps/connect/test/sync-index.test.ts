@@ -1364,15 +1364,41 @@ describe("a sync source's index", () => {
   it("answers which ids it holds for the source that listed them, and none for an erased one, whatever its place picked again listed since", async () => {
     const index = freshSource();
     await apply(index, await listing(index, await records(["a", "b"])));
-    const before = await index().held(index.source, ["a", "c"]);
+    const before = await index().held(index.source, ["a", "c"], []);
     await index().erase(index.source);
     const again = pickedAgain(index);
     await apply(again, await listing(again, await records(["b", "c"])));
     expect({
       before,
-      erased: await index().held(index.source, ["a", "b", "c"]),
-      again: await again().held(again.source, ["a", "b", "c"]),
+      erased: await index().held(index.source, ["a", "b", "c"], []),
+      again: await again().held(again.source, ["a", "b", "c"], []),
     }).toStrictEqual({ before: ["a"], erased: "erased", again: ["b", "c"] });
+  });
+
+  it("holds a staged page's records beside the committed ones only while it is the page named as taken, until it is discarded", async () => {
+    const index = freshSource();
+    await apply(index, await listing(index, await records(["a", "b"])));
+    const { pageId } = await stage(
+      index,
+      await changes(index, await records(["c"]), {
+        deleted: ["a"],
+        checkpoint: "d1",
+      })
+    );
+    const asked = ["a", "b", "c"];
+    const taken = await index().held(index.source, asked, [pageId]);
+    const unnamed = await index().held(index.source, asked, ["another"]);
+    await index().discard(pageId, { limit: 10, retryAt: 0 });
+    expect({
+      taken,
+      unnamed,
+      discarded: await index().held(index.source, asked, [pageId]),
+    }).toStrictEqual({
+      // What the page deletes is held until it commits, as before it.
+      taken: ["a", "b", "c"],
+      unnamed: ["a", "b"],
+      discarded: ["a", "b"],
+    });
   });
 
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {
