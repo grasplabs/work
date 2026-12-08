@@ -9,7 +9,7 @@
 // exported here: refresh hooks into React as it loads, which no page
 // outside a preview, and no console, may have.
 
-export { bridge, bridgeTransport } from "./page-bridge.ts";
+export { bridge } from "./page-bridge.ts";
 export type {
   PageBridge,
   PreviewApplied,

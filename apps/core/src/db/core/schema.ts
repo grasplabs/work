@@ -1465,8 +1465,12 @@ export const appFrameCodes = sqliteTable(
   "app_frame_codes",
   {
     hash: text().primaryKey(),
-    /** What it does: opens the document (`open`), begins the entry (`enter`), finishes it (`seal`). */
-    use: text().$type<"open" | "enter" | "seal">().notNull(),
+    /**
+     * What it does: opens the document (`open`), begins the entry
+     * (`enter`), finishes it (`seal`), or gives a frame that entered the
+     * cookie of its person's session now (`renew`).
+     */
+    use: text().$type<"open" | "enter" | "seal" | "renew">().notNull(),
     appId: text("app_id")
       .notNull()
       .references(() => apps.id, { onDelete: "cascade" }),
@@ -3922,13 +3926,18 @@ export const eventSourceCounts = sqliteTable(
 );
 
 /**
- * The runs waiting now for an event source's event by a match
+ * The runs waiting now for an outside event by a match
  * (workflows/event-waits.ts): one row for each type an event wait at
  * engine step `step` of run `run_id` takes, through its binding, from
- * source `source_id`, by `match_hash` (the SHA-256 of the field it
- * matches and the value its enter step recorded). Written as the wait is
- * reached, deleted as it ends, and past `expires_at` (its deadline) taken
- * by nothing.
+ * `origin` (an event source, `source:<id>`, or a connection and part of
+ * it, `connection:` and the two as JSON), by `match_hash` (the SHA-256 of
+ * the field it matches and the value its enter step recorded; a personal
+ * connection's keyed by its owner's own key, workflows/event-waits.ts
+ * `keyedIn`, so nobody who reads D1 can guess it). Written as
+ * the wait is reached, deleted as it ends, and past `expires_at` (its
+ * deadline) taken by nothing. `tried_at` is when a hand-off to it last
+ * came to nothing it could keep (its run unreadable or not admitting the
+ * event), by which a delivery tries those never tried first.
  */
 export const eventWaits = sqliteTable(
   "event_waits",
@@ -3938,14 +3947,15 @@ export const eventWaits = sqliteTable(
     eventType: text("event_type").notNull(),
     workflowId: text("workflow_id").notNull(),
     binding: text().notNull(),
-    sourceId: text("source_id").notNull(),
+    origin: text().notNull(),
     matchHash: text("match_hash").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
+    triedAt: timestamp("tried_at"),
   },
   (table) => [
     primaryKey({ columns: [table.runId, table.step, table.eventType] }),
     index("event_waits_match").on(
-      table.sourceId,
+      table.origin,
       table.eventType,
       table.matchHash
     ),
@@ -3953,34 +3963,53 @@ export const eventWaits = sqliteTable(
 );
 
 /**
- * An event source's events, kept until `expires_at` (a day) for a wait
- * reached after it came (workflows/event-waits.ts): its ID is its
- * delivery's (the source and its `webhook-id`), its data the event's.
- * Each run takes one at most once (`kept_event_takes`), however many
- * runs take it. Deleted on the clock past `expires_at`, its data with it,
- * and once its source is deleted, which no run takes it from.
+ * Outside events, kept until `expires_at` (a day) for a wait reached
+ * after it came (workflows/event-waits.ts): its ID is its delivery's (an
+ * event source and its `webhook-id`, or a connection and the event's own
+ * ID, hashed), its origin as `event_waits` names it, its data the event's
+ * (a shared connection's: its payload), and for a connection's the read
+ * action whose data it carries, which a run's grant must allow. A
+ * personal connection's names its owner (`owner_id`) and has no data
+ * here: its payload is in the owner's own Workspace object
+ * (`kept_event_payloads`), read only once a wait of theirs took it here.
+ * Its `data_hash` is the same key's hash of its data, by which the same
+ * ID delivered again with other data is told apart. A run's own mail
+ * names the run that sent it (`stamped_run`), which never takes it. Each run takes one at most once (`kept_event_takes`),
+ * however many runs take it. Deleted on the clock past `expires_at`, its
+ * data with it (a payload in a Workspace object too); once its source is
+ * deleted, which no run takes it from; once its connection is
+ * disconnected; and a personal connection's with its owner's erasure.
  */
 export const keptEvents = sqliteTable(
   "kept_events",
   {
     id: text().primaryKey(),
-    sourceId: text("source_id").notNull(),
+    origin: text().notNull(),
     eventType: text("event_type").notNull(),
-    data: text().notNull(),
+    /** Null for a personal connection's (`owner_id`): see above. */
+    data: text(),
     receivedAt: timestamp("received_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
+    action: text(),
+    stampedRun: text("stamped_run"),
+    ownerId: text("owner_id"),
+    /** A personal connection's: its data's hash, keyed as its keys are. */
+    dataHash: text("data_hash"),
   },
   (table) => [
-    index("kept_events_source").on(table.sourceId, table.receivedAt),
+    index("kept_events_origin").on(table.origin, table.receivedAt),
     index("kept_events_expires").on(table.expiresAt),
+    index("kept_events_owner").on(table.ownerId),
   ]
 );
 
 /**
- * Which run took a kept event, and at which wait (workflows/event-
- * waits.ts): a run takes an event once (its primary key), and a wait
- * takes at most one (`run_id`, `step`), whether it was handed live or
- * taken kept. Deleted with its event.
+ * Which run took an outside event, and at which wait (workflows/event-
+ * waits.ts), recorded once its run answered it as taken (`handed`): so a
+ * run's later wait never takes it again, and no hand-off asks a run
+ * whose wait has its answer. What makes a run take an event once, and a
+ * wait one event, is its run's object (`fenceOf`), not this table.
+ * Deleted with its event, or past a day for one never kept.
  */
 export const keptEventTakes = sqliteTable(
   "kept_event_takes",
@@ -3999,7 +4028,8 @@ export const keptEventTakes = sqliteTable(
 /**
  * What a kept event may be matched by (workflows/event-waits.ts): the
  * SHA-256 of each JSON Pointer to a text, number or boolean in its data
- * and that value, within bounds. Deleted with its event.
+ * and that value, within bounds (a personal connection's keyed by its
+ * owner's key, as `event_waits.match_hash`). Deleted with its event.
  */
 export const keptEventKeys = sqliteTable(
   "kept_event_keys",
@@ -4012,6 +4042,41 @@ export const keptEventKeys = sqliteTable(
     index("kept_event_keys_match").on(table.matchHash),
   ]
 );
+
+/**
+ * Which run refused which outside event at which wait, for a reason of
+ * that event's own (its data doesn't fit the run's contract, or the run
+ * can't take it now: workflows/event-waits.ts `refused`): the event is
+ * never handed to that wait again, live or kept, so the waits behind it
+ * still get it. Deleted with the event, or past a day for one never kept.
+ */
+export const eventWaitRefusals = sqliteTable(
+  "event_wait_refusals",
+  {
+    eventId: text("event_id").notNull(),
+    runId: text("run_id").notNull(),
+    step: text().notNull(),
+    refusedAt: timestamp("refused_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.runId, table.step] }),
+    index("event_wait_refusals_refused").on(table.refusedAt),
+  ]
+);
+
+/**
+ * The connections a disconnect stopped (workflows/event-waits.ts
+ * `deleteKeptOfConnections`), written in the batch that deletes their
+ * kept events, before connect's record of it leaves its outbox: nothing
+ * of theirs is kept or taken after (`kept`, `claimKept`), however late an
+ * event read before the disconnect is delivered. Connect never makes a
+ * disconnected connection active again (a reconnect mends only one that
+ * needs it, and a new connection has a new ID), so it stays.
+ */
+export const stoppedConnections = sqliteTable("stopped_connections", {
+  connectionId: text("connection_id").primaryKey(),
+  stoppedAt: timestamp("stopped_at").notNull(),
+});
 
 /**
  * When each schedule trigger next starts its run (workflows/schedule-
@@ -4690,6 +4755,25 @@ export const workflowBindingApprovals = sqliteTable(
     approvedAt: timestamp("approved_at").notNull(),
     revokedBy: text("revoked_by"),
     revokedAt: timestamp("revoked_at"),
+    /**
+     * For an event binding whose target names a connection's grant
+     * (workflows/event-waits.ts): what connect said of the connection as
+     * it was approved, which it listens by (`EventListen`): its owner,
+     * for a personal one, and the read action of each of the contract's
+     * types it reports. Null for every other approval.
+     */
+    eventListen: text("event_listen"),
+    /**
+     * For an event binding on a personal connection's grant: the
+     * connection's owner, once they consented to this approval's use of
+     * their connection's events, and when. Their consent is to this
+     * approval alone: a new one has none. Only it lets connect listen
+     * there and core keep what it hears (workflows/event-waits.ts
+     * `consentedSql`); set today only when the owner approves it themself
+     * (workflow-bindings.ts `approveWorkflowBinding`).
+     */
+    ownerConsentedBy: text("owner_consented_by"),
+    ownerConsentedAt: timestamp("owner_consented_at"),
   },
   (table) => [
     // One active approval per binding: its alias's declaration.

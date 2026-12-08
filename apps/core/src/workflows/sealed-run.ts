@@ -2381,11 +2381,22 @@ class SealedRun implements SealedRunKind {
               // Loaded as it is reached: it admits to the run's inbox,
               // whose engine runs this host.
               const { enterMatchWait } = await import("./event-waits.ts");
-              await enterMatchWait(
-                this.#env,
-                { run: calling, step, binding, types, matchHash },
-                until
-              );
+              const { listened } = await import("./connector-events.ts");
+              try {
+                await enterMatchWait(
+                  this.#env,
+                  { run: calling, step, binding, types, matchHash },
+                  until,
+                  async (listeners) => await listened(this.#env, listeners)
+                );
+              } catch (error) {
+                // A refusal (its binding's authority, its owner's consent,
+                // connect not listening) is the same tried again: it
+                // fails the run at once, in plain words.
+                throw isExpectedError(error)
+                  ? namedError("NonRetryableError", error.message, error.code)
+                  : error;
+              }
             },
             left: async () => {
               const { leaveMatchWait } = await import("./event-waits.ts");

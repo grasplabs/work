@@ -529,6 +529,10 @@ msgstr "{count, plural, one {Dropped # event of a connection disconnected before
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
+msgstr "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
+
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
@@ -1933,7 +1937,7 @@ msgstr "A field of this kind can't be given a value here. Make it optional, or a
 msgid "a figure"
 msgstr "a figure"
 
-#: src/pages/page-files.ts
+#: src/error-words.ts
 msgid "A file is downloaded only when you ask for it, with a click."
 msgstr "A file is downloaded only when you ask for it, with a click."
 
@@ -2022,10 +2026,6 @@ msgstr "A page your team opens"
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "A person approves"
-
-#: src/pages/page-files.ts
-msgid "A preview keeps no files."
-msgstr "A preview keeps no files."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -3220,6 +3220,10 @@ msgstr "Answers the team's questions from what the company knows."
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
+
+#: src/workflows/binding-approvals.tsx
+msgid "Any event its connection reports of the types its contract admits"
+msgstr "Any event its connection reports of the types its contract admits"
 
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
@@ -6292,8 +6296,16 @@ msgid "Didn’t arrive"
 msgstr "Didn’t arrive"
 
 #: src/activity/audit-words.ts
+msgid "Didn't hand a connection's event to the run waiting for it"
+msgstr "Didn't hand a connection's event to the run waiting for it"
+
+#: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "Didn't hand a webhook event to the run waiting for it"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep a connection's event: it keeps as many as it may"
+msgstr "Didn't keep a connection's event: it keeps as many as it may"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -10445,6 +10457,10 @@ msgstr "Let {workflow} start when an email arrives?"
 #: src/activity/pending.tsx
 msgid "Let {workflow} start when its webhook is called?"
 msgstr "Let {workflow} start when its webhook is called?"
+
+#: src/activity/audit-words.ts
+msgid "Let a connection's events no run waited for expire"
+msgstr "Let a connection's events no run waited for expire"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
@@ -18066,10 +18082,6 @@ msgstr "That file is empty."
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
 msgstr "That is as long as the interview can run today. Come back tomorrow to go on."
 
-#: src/pages/page-files.ts
-msgid "That isn't a file call."
-msgstr "That isn't a file call."
-
 #: src/error-words.ts
 msgid "That isn't a time zone Grasp knows."
 msgstr "That isn't a time zone Grasp knows."
@@ -18600,6 +18612,10 @@ msgstr "The events its contract admits"
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 msgstr "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 
+#: src/pages/page-saves.ts
+msgid "The file wasn't saved. Try again."
+msgstr "The file wasn't saved. Try again."
+
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "The file's text couldn't be read just now. Attach it again in a moment."
@@ -18932,10 +18948,6 @@ msgstr "The team in {field}"
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "The test data wasn't reset. Try again."
-
-#: src/pages/page-files.ts
-msgid "The upload was cancelled."
-msgstr "The upload was cancelled."
 
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
@@ -19391,6 +19403,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "This App isn't allowed to open links to this site."
 
 #: src/error-words.ts
+msgid "This App keeps no records, so it keeps no files."
+msgstr "This App keeps no records, so it keeps no files."
+
+#: src/error-words.ts
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 
@@ -19651,7 +19667,6 @@ msgstr "This didn't finish at the service, so nothing changed. Try again."
 msgid "This didn't load"
 msgstr "This didn't load"
 
-#: src/pages/page-files.ts
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "This didn't reach Grasp. Try again."
@@ -19727,6 +19742,10 @@ msgstr "This file is too large. A document can be up to {chatFileMax} MB, with u
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
+
+#: src/error-words.ts
+msgid "This file no longer exists, or it isn't shared with you."
+msgstr "This file no longer exists, or it isn't shared with you."
 
 #: src/error-words.ts
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
@@ -20013,6 +20032,14 @@ msgstr "This request changed since you opened it. Reload the page, then decide."
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
 msgstr "This request no longer exists. Reload the page."
+
+#: src/error-words.ts
+msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
+msgstr "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
+
+#: src/error-words.ts
+msgid "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
+msgstr "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
 
 #: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
@@ -20563,10 +20590,6 @@ msgstr "Too many Apps are open in this tab. Close some, then try again."
 #: src/error-words.ts
 msgid "Too many events for one export. Narrow the time range or the filter."
 msgstr "Too many events for one export. Narrow the time range or the filter."
-
-#: src/pages/page-files.ts
-msgid "Too many files are moving at once. Try again shortly."
-msgstr "Too many files are moving at once. Try again shortly."
 
 #: src/error-words.ts
 msgid "Too many interviews are running right now. Try again in a few minutes."

@@ -27,14 +27,17 @@ import {
 import { sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { agentWriting } from "./draft-writers.ts";
+import type { FrameSocket } from "./page-client.ts";
+import { enteredFrame, frameSocket } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import type { signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // An App's preview of its one shared draft, as a test drives it
 // (draft-runs.ts, app-preview.ts): the draft written as a chat's agent
-// writes it, and calls of its functions as a page of the draft sends them,
-// on every page's call path under the preview's lease, by references read
-// from the draft sealed as its preview seals it.
+// writes it, and calls of its functions as a frame of the draft sends them,
+// over its socket at the draft's address, by references read from the
+// draft sealed as its preview seals it.
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
@@ -154,66 +157,83 @@ export const requestFor = async (
   });
 };
 
-/** The leases previews opened with, by person and App. */
-const leases = new Map<string, Promise<string>>();
+/** The frames previews opened, with their sockets, by person and App. */
+const frames = new Map<string, Promise<PreviewFrame>>();
+
+/** A preview's frame at the draft's address, and its socket to the App. */
+interface PreviewFrame {
+  readonly frame: AppFrame;
+  readonly socket: FrameSocket;
+}
 
 /**
- * The lease `person`'s preview of `app` opens with: opened once, as a
- * frame keeps its lease across the draft's writes.
+ * `person`'s preview of `app` as its frame runs it: opened once, entered
+ * at the draft's address, its socket open, as a frame keeps its build's
+ * mark and its socket across the draft's writes.
  */
-export const previewLease = async (
+export const previewFrame = async (
   person: Person,
   app: string
-): Promise<string> => {
+): Promise<PreviewFrame> => {
   const key = JSON.stringify([person.userId, app]);
   const kept =
-    leases.get(key) ??
+    frames.get(key) ??
     (async () => {
-      const { lease } = await person.api.apps.preview.open(app);
-      if (lease === undefined) {
-        throw new Error("The preview opened with no lease.");
-      }
-      return lease;
+      const frame = await enteredFrame(await person.api.apps.preview.open(app));
+      return { frame, socket: await frameSocket(frame) };
     })();
-  leases.set(key, kept);
+  frames.set(key, kept);
   try {
     return await kept;
   } catch (error) {
-    leases.delete(key);
+    frames.delete(key);
     throw error;
   }
 };
 
+/** `socket`, or the socket of `person`'s preview of `app` (`previewFrame`). */
+const socketOf = async (
+  person: Person,
+  app: string,
+  socket: FrameSocket | undefined
+): Promise<FrameSocket> => {
+  if (socket !== undefined) {
+    return socket;
+  }
+  const preview = await previewFrame(person, app);
+  return preview.socket;
+};
+
 /**
- * A call of `person`'s preview of `app`, as its frame's page sends it: on
- * every page's call path, over the page's connection on a frame opened
- * with the preview's lease (read as the preview opens, unless given).
- * Answers what core answered; rejects with core's refusal.
+ * A call of `person`'s preview of `app`, as its frame's runtime sends it:
+ * over its socket to the draft's address, on every frame's call path
+ * (the preview's own, unless given `socket`). Answers what core
+ * answered; rejects with core's refusal.
  */
 export const previewCall = async (
   person: Person,
   app: string,
   request: string,
-  lease?: string
-): Promise<unknown> =>
-  await person.api.pages
-    .frame(app, lease ?? (await previewLease(person, app)))
-    .call(request);
+  socket?: FrameSocket
+): Promise<unknown> => {
+  const { api } = await socketOf(person, app, socket);
+  return await api.call(request);
+};
 
 /**
  * Follows a live query of `person`'s preview of `app`, as its frame does:
- * over the page's socket, on a frame opened with the preview's lease.
+ * over its socket to the draft's address.
  */
 export const previewWatch = async (
   person: Person,
   app: string,
   request: string,
   onSnapshot: (push: QuerySnapshotPush) => void,
-  lease?: string
-) =>
-  await person.api.pages
-    .frame(app, lease ?? (await previewLease(person, app)))
-    .watchQuery(request, onSnapshot);
+  socket?: FrameSocket
+) => {
+  const { api } = await socketOf(person, app, socket);
+  return await api.watchQuery(request, onSnapshot);
+};
 
 /** What a call of a preview's function answered: its value, or its error's code. */
 export const outcome = (answer: unknown): unknown => {

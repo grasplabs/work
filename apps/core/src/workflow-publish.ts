@@ -30,6 +30,11 @@ import {
   requireWorkflowRole,
   workflowFile,
 } from "./workflow-resources.ts";
+import {
+  bindingConnectionsSql,
+  deletedPayloadsGone,
+  unusedKeptDeleted,
+} from "./workflows/kept-events.ts";
 
 // Publishing an independent workflow (GRA-1665): its steps of
 // publish.ts's publish (`workflowSteps`); nothing else changes what it
@@ -166,10 +171,22 @@ const activate = async (
       ),
     ...triggers,
     ...(await alongside(live)),
+    // A personal connection's events kept under its owner's consent to
+    // the version live before, no run of which is still under way: that
+    // consent is to that version alone (kept-events.ts `consented`).
+    // Last, so the batch's last results are the events it deleted.
+    ...unusedKeptDeleted(
+      db,
+      bindingConnectionsSql(
+        sql`approval.workflow_resource_id = ${workflow.id} AND approval.status = 'active'`
+      )
+    ),
   ] as const;
-  const [changed] = await retriedBatch(
+  const results = await retriedBatch(
     async () => await auditedBatch(env, db, statements)
   );
+  await deletedPayloadsGone(env, results);
+  const [changed] = results;
   if (changed.length > 0) {
     return label;
   }

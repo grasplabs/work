@@ -1,11 +1,7 @@
 import { z } from "zod";
 
 import { fileLimits, fileTypes, notInFileName } from "./app-file-limits.ts";
-import type {
-  FileDescription,
-  FileType,
-  FrameFileMessage,
-} from "./app-file-limits.ts";
+import type { FileDescription, FileType } from "./app-file-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { platformLimits } from "./platform-limits.ts";
 
@@ -14,14 +10,13 @@ import { platformLimits } from "./platform-limits.ts";
 // (`{ id }`) and reads, downloads or deletes again. Core keeps them in the
 // App's store: their record in the store's database (core's
 // file-host.ts), their bytes in the deployment's private R2, in chunks.
-// What core, the page around a page's frame and the SDK say to each
-// other about them is here and in app-file-limits.ts: the paths of core's
-// file channel, the limits, the types a file may be and how its bytes
-// show which, and the messages of the frame's file port.
+// What core and the SDK in a page's frame say to each other about them is
+// here and in app-file-limits.ts: the paths of core's file channel, the
+// limits, the types a file may be and how its bytes show which.
 //
-// Bytes never travel in a JSON call: the frame hands the page the file it
-// picked (a `Blob`, over a port of its own), and the page sends it to core
-// in bounded chunks (`appFilesPath`). Reading goes the same way back.
+// Bytes never travel in a JSON call: the frame sends the file it picked
+// to core at its App's own address, in bounded chunks (`appFilesPath`).
+// Reading goes the same way back.
 
 export const fileTypeSchema = z.enum(
   // SAFETY: the keys of `fileTypes`, which `FileType` is.
@@ -128,37 +123,3 @@ export const fileErrors = defineErrorFamily({
   "file.referenced":
     "This file is still used in a record. Remove it from the record first.",
 });
-
-const callSchema = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
-
-/**
- * What a frame may send over its file port (`FrameFileMessage`), read by
- * the page before anything else. The file of an upload must be a `File`:
- * its name and type are only what the frame says, checked again by core.
- */
-export const frameFileMessageSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("upload"),
-    call: callSchema,
-    resource: fileResourceSchema,
-    file: z.instanceof(Blob),
-    name: z.string().max(1024),
-  }),
-  z.strictObject({ type: z.enum(["cancel", "stop"]), call: callSchema }),
-  z.strictObject({
-    type: z.enum(["read", "download"]),
-    call: callSchema,
-    resource: fileResourceSchema,
-    file: fileIdSchema,
-  }),
-  z.strictObject({
-    type: z.literal("delete"),
-    call: callSchema,
-    resource: fileResourceSchema,
-    file: fileIdSchema,
-    idempotencyKey: z
-      .string()
-      .regex(/^[ -~]{1,128}$/u)
-      .optional(),
-  }),
-]) satisfies z.ZodType<FrameFileMessage>;

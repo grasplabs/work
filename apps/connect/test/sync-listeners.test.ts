@@ -156,7 +156,7 @@ describe("which syncs a workflow's listener has connect read", () => {
         ),
         listener(
           crm,
-          "sample-deals/pipeline.notes",
+          "sample-deals/pipeline-notes",
           "pipelines.deals.list",
           "p1"
         ),
@@ -174,7 +174,7 @@ describe("which syncs a workflow's listener has connect read", () => {
 
   it("stops a source started for a sync once the release declares it as the Brain's items, while its trigger still listens there", async () => {
     const crm = await connected("sample-deals", "shared");
-    const type = "sample-deals/pipeline.notes";
+    const type = "sample-deals/pipeline-notes";
     // Started under an earlier release, which declared it as a plain sync.
     const now = Date.now();
     await env.DB.prepare(
@@ -308,6 +308,27 @@ describe("which syncs a workflow's listener has connect read", () => {
       sources: [`${personal}:sample-places/folders:inbox`],
       recorded: ["connection.events.started sample-places/folders"],
     });
+  });
+
+  it("says it listens for a sync at a place of a connection only until the connection is disconnected", async () => {
+    const personal = await connected("sample-places", "personal");
+    const before = await exports.default.listensOn(
+      personal,
+      "sample-places/folders",
+      "inbox"
+    );
+    await exports.default.disconnect({
+      person: owner,
+      connectionId: personal,
+    });
+    expect({
+      before,
+      after: await exports.default.listensOn(
+        personal,
+        "sample-places/folders",
+        "inbox"
+      ),
+    }).toStrictEqual({ before: true, after: false });
   });
 
   it("never reads a sync whose read reaches others, on either connection, starting and recording nothing for it", async () => {

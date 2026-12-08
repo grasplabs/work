@@ -286,9 +286,12 @@ export const rewrite = async (
     .where(eq(sdkResourceBindings.resourceId, app));
 };
 
-/** Whether `path` is of sealed pages: their build, a kit file, or the older format's. */
+/** Whether `path` is of sealed pages: their build, a kit file, or an older format's. */
 const isPagesPath = (path: string): boolean =>
-  path === "pages.json" || path.startsWith("pages/") || path.startsWith("kit/");
+  path === "pages.json" ||
+  path.startsWith("pages/") ||
+  path.startsWith("addressed-pages/") ||
+  path.startsWith("kit/");
 
 /**
  * Puts `artifacts` (text by path) in place of the pages `app`'s version 1
@@ -361,11 +364,13 @@ export const sealedPagesOf = async (
  */
 export const rewritePages = async (
   app: AppId,
-  { kitCode, ...own }: FrameCode
+  code: FrameCode,
+  folder = "addressed-pages"
 ): Promise<string> => {
+  const { kitCode, ...own } = code;
   const artifact = await pageArtifact("production", own);
   await rewritePagesArtifacts(app, {
-    [`pages/${artifact}.json`]: canonicalText(own),
+    [`${folder}/${artifact}.json`]: canonicalText(own),
     ...Object.fromEntries(
       Object.entries(kitCode).map(([file, text]) => [`kit/${file}.js`, text])
     ),
@@ -374,12 +379,28 @@ export const rewritePages = async (
 };
 
 /**
- * Seals the pages of `app`'s version 1 again as releases did before
- * their pages were named by their build: one `pages.json` of their code,
- * the kit's code in it, and its build (`rewritePagesArtifacts`).
+ * The formats releases sealed their pages in before this one: before
+ * their pages were named by their build (`unnamed`: one `pages.json` of
+ * their code, the kit's code in it, and its build), and before they called
+ * their App's own address (`page-reached`: `pages/<artifact>.json`, their
+ * runtime reaching the App through Grasp's page alone).
  */
-export const sealInOlderFormat = async (app: AppId): Promise<void> => {
+export const olderPageFormats = ["unnamed", "page-reached"] as const;
+
+/**
+ * Seals the pages of `app`'s version 1 again in `format`, one of the
+ * formats of releases before (`olderPageFormats`), as they were sealed
+ * then (`rewritePagesArtifacts`).
+ */
+export const sealInOlderFormat = async (
+  app: AppId,
+  format: (typeof olderPageFormats)[number] = "unnamed"
+): Promise<void> => {
   const { artifact, code } = await sealedPagesOf(app);
+  if (format === "page-reached") {
+    await rewritePages(app, code, "pages");
+    return;
+  }
   await rewritePagesArtifacts(app, {
     "pages.json": canonicalText({ code, artifact }),
   });

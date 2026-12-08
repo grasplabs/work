@@ -109,8 +109,10 @@ describe("a step of the setup opened while signed out", () => {
     document.body.replaceChildren();
   });
 
-  it("sends the admin to sign in and back to that step, a refused sign-in's error going to the sign-in page", async () => {
-    const router = await shown("/setup?step=leads&error=access_denied");
+  it("sends the admin to sign in and back to that step, a refused sign-in's error going to the sign-in page and its description nowhere", async () => {
+    const router = await shown(
+      "/setup?step=leads&error=access_denied&error_description=AADSTS65004%3A+User+declined"
+    );
     const search = new URLSearchParams(router.state.location.searchStr);
     expect({
       at: router.state.location.pathname,

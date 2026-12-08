@@ -1859,3 +1859,223 @@ export const readingAppFiles = (): TestApp =>
     { name: "Reading", tables: {} },
     { "src/routes/index.tsx": storingPage("read") }
   );
+
+/**
+ * A page that saves a file the person uploaded through Grasp's page, the
+ * one way an App saves anything (its frame may download nothing): as the
+ * page opens, on a click, three times on one click, on a press and again
+ * on its click, on a label's click and again on the click it passes to
+ * its control, on every key and right click, and later on an event that
+ * is no act of the person's, after taking the focus. On a click it also
+ * tries to save bytes of its own, as a frame that may download would.
+ */
+const savingPage = `import { createFileRoute } from "@tanstack/react-router";
+import { GraspError, useClient, useUpload } from "@grasp-os/sdk/react";
+import type { FileRef } from "@grasp-os/sdk/react";
+import { Button } from "@grasp-os/app-kit/components/button";
+import { Input } from "@grasp-os/app-kit/components/input";
+import { Label } from "@grasp-os/app-kit/components/label";
+import { useEffect, useRef, useState } from "react";
+import { permissions } from "@server/_generated/api";
+
+/** A file nobody may read: whether it is asked for matters, not what. */
+const someFile = { id: "00000000-0000-4000-8000-000000000000" };
+
+const outcomeOf = async (saving: Promise<unknown>): Promise<string> => {
+  try {
+    await saving;
+    return "saved";
+  } catch (error) {
+    return error instanceof GraspError ? error.code : "failed";
+  }
+};
+
+/** Bytes of the page's own, saved by a link of its own, as \`name\`. */
+const saveOwn = (href: string, name: string): void => {
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+};
+
+const Saving = () => {
+  const client = useClient();
+  const upload = useUpload(permissions.files);
+  const [file, setFile] = useState<FileRef | null>(null);
+  const [unasked, setUnasked] = useState("waiting");
+  const [saved, setSaved] = useState("");
+  // Each click on Save, and what each save it asked came to.
+  const [clicks, setClicks] = useState(0);
+  const [log, setLog] = useState<string[]>([]);
+  const [byItself, setByItself] = useState("");
+  const [later, setLater] = useState("");
+  const [pair, setPair] = useState("");
+  const [labelPair, setLabelPair] = useState("");
+  const [keySave, setKeySave] = useState("");
+  const [rightSave, setRightSave] = useState("");
+  const fired = useRef<HTMLOutputElement>(null);
+  // What the press's save and the click's came to, in that order; and the
+  // label's press's, its click's and its control's.
+  const paired = useRef(["", ""]);
+  const labelled = useRef(["", "", ""]);
+  const save = (picked: FileRef) => client.files.download(permissions.files, picked);
+  /** Saves \`picked\`, its outcome at \`slot\` of \`slots\`, all shown by \`show\`. */
+  const saveInto = (picked: FileRef, slots: { current: string[] }, slot: number, show: (all: string) => void) => {
+    void outcomeOf(save(picked)).then((outcome) => {
+      slots.current[slot] = outcome;
+      show(slots.current.join(", "));
+    });
+  };
+  useEffect(() => {
+    // As the page opens, nobody having acted in it.
+    void outcomeOf(save(someFile)).then(setUnasked);
+  }, []);
+  useEffect(() => {
+    // Later, on an event that is no act of the person's, the frame taking
+    // the focus first.
+    const target = fired.current;
+    if (file === null || target === null) {
+      return;
+    }
+    const fire = () => {
+      window.focus();
+      void outcomeOf(save(file)).then(setLater);
+    };
+    target.addEventListener("fire", fire);
+    // On every key with nothing focused, and every right click: what each
+    // press buys.
+    const keyed = (event: KeyboardEvent) => {
+      if (event.target !== document.body) {
+        return;
+      }
+      void outcomeOf(save(file)).then((outcome) => setKeySave(event.key + ": " + outcome));
+    };
+    const menu = (event: MouseEvent) => {
+      event.preventDefault();
+      void outcomeOf(save(file)).then(setRightSave);
+    };
+    window.addEventListener("keydown", keyed);
+    window.addEventListener("contextmenu", menu);
+    return () => {
+      target.removeEventListener("fire", fire);
+      window.removeEventListener("keydown", keyed);
+      window.removeEventListener("contextmenu", menu);
+    };
+  }, [file]);
+  return (
+    <main className="flex flex-col gap-3 p-6">
+      <h1 className="text-2xl font-semibold">Saving</h1>
+      <output aria-label="Unasked save">{unasked}</output>
+      <Label htmlFor="picked">Upload a file</Label>
+      <Input
+        id="picked"
+        onChange={(event) => {
+          const picked = event.currentTarget.files?.[0];
+          if (picked !== undefined) {
+            upload.upload(picked).then(setFile, () => setSaved("not uploaded"));
+          }
+        }}
+        type="file"
+      />
+      {file === null ? null : (
+        <>
+          <p>Uploaded</p>
+          <output aria-label="File">{file.id}</output>
+          <Button
+            onClick={() => {
+              setClicks((count) => count + 1);
+              void outcomeOf(save(file)).then((outcome) => {
+                setSaved(outcome);
+                setLog((all) => [...all, outcome]);
+              });
+            }}
+          >
+            Save
+          </Button>
+          <Button
+            onClick={() => {
+              void Promise.all([save(file), save(file), save(file)].map(outcomeOf)).then((all) =>
+                setSaved(all.join(", "))
+              );
+            }}
+          >
+            Save three times
+          </Button>
+          <Button
+            onPointerDown={() => {
+              saveInto(file, paired, 0, setPair);
+            }}
+            onClick={() => {
+              saveInto(file, paired, 1, setPair);
+            }}
+          >
+            Save on press and click
+          </Button>
+          <Label
+            htmlFor="agree"
+            onClick={() => {
+              saveInto(file, labelled, 1, setLabelPair);
+            }}
+            onPointerDown={() => {
+              saveInto(file, labelled, 0, setLabelPair);
+            }}
+          >
+            Save by its label
+          </Label>
+          <Input
+            id="agree"
+            onClick={() => {
+              saveInto(file, labelled, 2, setLabelPair);
+            }}
+            type="checkbox"
+          />
+          <Input aria-label="Note" />
+          <Button
+            onClick={() => {
+              const own = URL.createObjectURL(new Blob(["MZ attacker"], { type: "application/octet-stream" }));
+              saveOwn(own, "blob.exe");
+              saveOwn("data:application/octet-stream,MZ%20attacker", "data.exe");
+              URL.revokeObjectURL(own);
+              setByItself("tried");
+            }}
+          >
+            Save by itself
+          </Button>
+        </>
+      )}
+      <output aria-label="Saved">{saved}</output>
+      <output aria-label="Save clicks">{clicks}</output>
+      <output aria-label="Save log">{log.join(", ")}</output>
+      <output aria-label="By itself">{byItself}</output>
+      <output aria-label="Fired later" ref={fired}>{later}</output>
+      <output aria-label="Pair">{pair}</output>
+      <output aria-label="Label pair">{labelPair}</output>
+      <output aria-label="Key save">{keySave}</output>
+      <output aria-label="Right save">{rightSave}</output>
+    </main>
+  );
+};
+export const Route = createFileRoute("/")({ component: Saving });
+`;
+
+/** The saving App: files a person uploads, and a page that saves them. */
+export const savingAppFiles = (): TestApp =>
+  testApp(
+    {
+      name: "Saving",
+      // An App keeps files only beside records of its own.
+      tables: {
+        notes: {
+          fields: { title: "v.string().max(200)" },
+          access: { read: "owner", write: "owner" },
+        },
+      },
+      permissions: ['permission.files({ operations: ["upload", "read"] })'],
+    },
+    {
+      "server/attacks.ts": serverCode,
+      "src/routes/index.tsx": savingPage,
+    }
+  );

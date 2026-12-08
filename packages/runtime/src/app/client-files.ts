@@ -14,10 +14,11 @@ import type { FileTransport, TransferProgress } from "./file-transport.ts";
 // The session client's files: what `useUpload`, `useFile`
 // and `client.files` do with a files resource the App declared, over the
 // transport the platform gives the client (`FileTransport`). Bytes never
-// travel in a JSON call: the transport hands the file itself to the
-// trusted page, which moves its bytes over core's file channel, and
-// hands back a file's preview as a `Blob`. Nothing here ever holds a URL
-// to a file's bytes elsewhere, or anything that would let one be fetched.
+// travel in a JSON call: the transport moves them over core's file
+// channel at the App's own address (file-channel.ts), hands back a file's
+// preview as a `Blob`, and has Grasp's page save a download. Nothing here
+// ever holds a URL to a file's bytes elsewhere, or anything that would
+// let one be fetched.
 // Failure modes, and how each is closed:
 //
 // - A page names a resource or operation its App didn't declare: the
@@ -159,7 +160,10 @@ export class ClientFiles {
   /**
    * Hands `file` to the browser's own download. Resolves once the browser
    * accepted it, which doesn't say it was saved. No idempotency key: a
-   * download changes nothing.
+   * download changes nothing. Its signal only stops the caller waiting:
+   * a save Grasp's page already took goes on. Call it in a click's
+   * handler, once a click: asked any other time (a press's handler,
+   * later) it is refused with `file.gesture_required`.
    */
   async download<Reference extends FilesReference>(
     resource: Declaring<Reference, "read">,
@@ -170,10 +174,50 @@ export class ClientFiles {
     const { id } = readFileRef(file);
     const { signal } = readSignal(options, signalOnly);
     const startedUnder = this.#generation();
+    const transport = required(this.#transport);
+    await this.#waited(signal, startedUnder, async () => {
+      await transport.download(alias, id);
+    });
+  }
+
+  /**
+   * Waits for `work`, started unless `signal` stopped it before, until
+   * it settles or `signal` stops the waiting; its failure, or the stop,
+   * as the client's (`#failure`).
+   */
+  async #waited(
+    signal: AbortSignal | undefined,
+    startedUnder: number,
+    work: () => Promise<void>
+  ): Promise<void> {
+    if (signal?.aborted === true) {
+      throw this.#failure(stoppedWaiting(), startedUnder);
+    }
+    const working = (async (): Promise<{ readonly failed?: unknown }> => {
+      try {
+        await work();
+        return {};
+      } catch (error) {
+        return { failed: error };
+      }
+    })();
+    const { promise: stopped, resolve: stop } =
+      Promise.withResolvers<"stopped">();
+    const onAbort = (): void => {
+      stop("stopped");
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let outcome: { readonly failed?: unknown } | "stopped";
     try {
-      await required(this.#transport).download(alias, id, signal);
-    } catch (error) {
-      throw this.#failure(error, startedUnder);
+      outcome = await Promise.race([working, stopped]);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+    if (outcome === "stopped") {
+      throw this.#failure(stoppedWaiting(), startedUnder);
+    }
+    if ("failed" in outcome) {
+      throw this.#failure(outcome.failed, startedUnder);
     }
   }
 
@@ -192,52 +236,15 @@ export class ClientFiles {
     const { signal, idempotencyKey } = readSignal(options, signalAndKey);
     const startedUnder = this.#generation();
     const transport = required(this.#transport);
-    // Stopped before it was sent: nothing is sent, so nothing is done.
-    if (signal?.aborted === true) {
-      throw this.#failure(stoppedWaiting(), startedUnder);
-    }
+    // Stopped before it was sent, nothing is sent, so nothing is done.
     // Sent, the deletion runs to its own end whatever the caller's signal
     // (which only stops the caller waiting): its views read the file
     // again once core answered, never before core recorded it.
-    const deleting = this.#deleting(transport, alias, id, idempotencyKey);
-    const { promise: stopped, resolve: stop } =
-      Promise.withResolvers<"stopped">();
-    const onAbort = (): void => {
-      stop("stopped");
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    let outcome: { readonly failed?: unknown } | "stopped";
-    try {
-      outcome = await Promise.race([deleting, stopped]);
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-    }
-    if (outcome === "stopped") {
-      throw this.#failure(stoppedWaiting(), startedUnder);
-    }
-    if ("failed" in outcome) {
-      throw this.#failure(outcome.failed, startedUnder);
-    }
-  }
-
-  /**
-   * Deletes file `id` through `alias` to its end, then has its views read
-   * it again (`deleted`); settles with why it failed, never rejecting.
-   */
-  async #deleting(
-    transport: FileTransport,
-    alias: string,
-    id: string,
-    idempotencyKey: string | undefined
-  ): Promise<{ readonly failed?: unknown }> {
-    try {
+    await this.#waited(signal, startedUnder, async () => {
       await transport.delete(alias, id, idempotencyKey);
-    } catch (error) {
-      return { failed: error };
-    }
-    // Gone: each view of it shows it so.
-    this.#deleted(id);
-    return {};
+      // Gone: each view of it shows it so.
+      this.#deleted(id);
+    });
   }
 
   /** What `useFile` reads: the description and preview of `file`. */
