@@ -48,7 +48,6 @@ import {
   font,
   media,
   radius,
-  shadow,
   size,
   space,
 } from "../lib/tokens.stylex";
@@ -252,18 +251,22 @@ const styles = stylex.create({
     // where fills and shadows go, its edge is an outline: the system's text colour, and its highlight,
     // stronger, while files are over it.
     cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
-    backgroundColor: {
-      default: colors.muted,
-      ":is([data-dragging])": colors.accentActive,
+    // Its ground stays solid in every state: the drag's tint is laid over it, so nothing behind the
+    // zone shows through. Its edge is drawn inside it in every state, so it never grows past the
+    // zone's box or is cut off by a parent that clips.
+    backgroundColor: colors.muted,
+    backgroundImage: {
+      default: "none",
+      ":is([data-dragging])": `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
     },
     boxShadow: {
-      default: size.borderStrong,
+      default: `inset 0 0 0 ${size.hairline} ${colors.borderStrongColor}`,
       ":hover:not([data-disabled], [data-dragging], [data-drag-reject])": {
         default: null,
-        [HOVER]: `0 0 0 1px ${colors.inputBorderHover}`,
+        [HOVER]: `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}`,
       },
-      ":is([data-dragging]):not([data-drag-reject])": `0 0 0 1px ${colors.inputBorderHover}`,
-      ":is([data-drag-reject])": shadow.smDestructive,
+      ":is([data-dragging]):not([data-drag-reject])": `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}`,
+      ":is([data-drag-reject])": `inset 0 0 0 ${size.hairline} ${colors.destructiveBorder}`,
     },
     outline: {
       default: "none",
@@ -276,7 +279,7 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    transitionProperty: "background-color, box-shadow",
+    transitionProperty: "box-shadow",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },

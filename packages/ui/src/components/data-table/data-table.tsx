@@ -2474,9 +2474,12 @@ const MENU = "[data-row-actions] button";
 const CHECK = "[data-select] [role=checkbox]";
 const BOX = "[data-slot=table-container]";
 
-/** The rows of a body that hold data: a detail open under a row is part of that row, not one. */
+/**
+ * The rows of a body that hold data: a detail open under a row is part of that row, not one. Read
+ * from the body's own row children, not `rows.rows`, which a test DOM (happy-dom) does not have.
+ */
 const dataRows = (rows: HTMLTableSectionElement) =>
-  [...rows.rows].filter(
+  [...rows.querySelectorAll<HTMLTableRowElement>(":scope > tr")].filter(
     (each) => each.querySelector(":scope > td > [data-detail]") === null
   );
 
