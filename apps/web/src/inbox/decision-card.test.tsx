@@ -19,7 +19,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { DecisionCard } from "./decision-card.tsx";
 
@@ -136,25 +143,13 @@ const shown = async (api: Readonly<Record<string, unknown>>) => {
   };
 };
 
-/** Waits `ms`, letting renders settle: past the dialog's delay. */
-const waited = async (ms: number): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, ms);
-    await promise;
-  });
-  await settle();
-};
-
 /** The card's answer buttons, by their text. */
 const answerButtons = (): string[] =>
   [...document.querySelectorAll("button")]
     .map((button) => button.textContent.trim())
     .filter((text) => text === "Approve" || text === "Decline");
 
-/** Presses the button whose text is `label`. */
+/** Presses the button whose text is `label`, focused first as a press does. */
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find(
     (each) => each.textContent.trim() === label
@@ -163,11 +158,45 @@ const press = async (label: string): Promise<void> => {
     throw new TypeError(`No ${label} button`);
   }
   await act(async () => {
+    button.focus();
     button.click();
     await Promise.resolve();
   });
   await settle();
 };
+
+/** Lets the confirmation's delay pass on the faked clock, so Confirm can be pressed. */
+const pastDelay = async (): Promise<void> => {
+  await act(async () => {
+    vi.advanceTimersByTime(1000);
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** Presses Escape where focus is. */
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** What has focus: the card's heading, or a button's words. */
+const focused = (): string => {
+  const active = document.activeElement;
+  if (active?.matches("[data-item-heading]") === true) {
+    return `heading: ${active.textContent.trim()}`;
+  }
+  return active?.textContent.trim() ?? "";
+};
+
+/** A review of `approved` that asks the person to confirm it. */
+const reviewing = async (_id: string, answer: { approved: boolean }) =>
+  await Promise.resolve({ state: "review", decision: asked, response: answer });
 
 /** What the person sees of the card. */
 const seen = () => {
@@ -194,6 +223,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("shows the decision as core serves it now once an approval is refused: the prompt gone, the note, Decline alone", async () => {
@@ -294,6 +324,8 @@ describe("a decision's card, its ask withheld while it is open", () => {
   });
 
   it("shows the decision as core serves it once a confirmed approval is refused: the prompt gone, the note, Decline alone", async () => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await shown({
       review: async (_id: string, answer: { approved: boolean }) =>
         await Promise.resolve({
@@ -309,8 +341,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
     });
 
     await press("Approve");
-    // Past the confirmation's delay.
-    await waited(1100);
+    await pastDelay();
     await press("Confirm");
 
     expect(seen()).toStrictEqual({
@@ -371,5 +402,99 @@ describe("a decision's card, its ask withheld while it is open", () => {
       revised: text.includes("Pay Initech the 12,000 it asked for?"),
       before: text.includes(prompt),
     }).toStrictEqual({ revised: true, before: false });
+  });
+});
+
+describe("focus on a decision's card as it is answered", () => {
+  beforeEach(() => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  it("stays on the card's heading while a confirmed approval is on its way, and once it is recorded", async () => {
+    const { promise: through, resolve } = Promise.withResolvers<boolean>();
+    await shown({
+      review: reviewing,
+      confirm: async () => {
+        await through;
+        return { confirmation: "confirmation-1" };
+      },
+      answer: async () =>
+        await Promise.resolve({
+          ...asked,
+          status: "approved",
+          decided: {
+            by: { userId: "user-1", name: "Max" },
+            at: "2026-11-20T08:30:00.000Z",
+          },
+        }),
+    });
+
+    await press("Approve");
+    await pastDelay();
+    await press("Confirm");
+    const onItsWay = focused();
+    await act(async () => {
+      resolve(true);
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect({
+      onItsWay,
+      recorded: focused(),
+      outcome: document.body.textContent.includes("Approved by Max"),
+    }).toStrictEqual({
+      onItsWay: `heading: ${prompt}`,
+      recorded: `heading: ${prompt}`,
+      outcome: true,
+    });
+  });
+
+  it("stays on the card's heading once a confirmed approval is refused", async () => {
+    await shown({
+      review: reviewing,
+      confirm: async () => {
+        await Promise.resolve();
+        throw decisionErrors.create("decision.withheld");
+      },
+      get: async () => await Promise.resolve(withheld),
+    });
+
+    await press("Approve");
+    await pastDelay();
+    await press("Confirm");
+
+    expect({
+      focus: focused(),
+      refused: document.body.textContent.includes(note),
+    }).toStrictEqual({
+      focus: `heading: ${withheld.description}`,
+      refused: true,
+    });
+  });
+
+  it("goes back to Approve on Cancel, and to Decline on Escape", async () => {
+    await shown({ review: reviewing });
+
+    await press("Approve");
+    // Cancel takes no wait.
+    await press("Cancel");
+    const cancelled = focused();
+    await press("Decline");
+    await escape();
+
+    expect({ cancelled, escaped: focused() }).toStrictEqual({
+      cancelled: "Approve",
+      escaped: "Decline",
+    });
   });
 });

@@ -4,8 +4,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { checkedInCall, noteCall } from "../src/call-context.ts";
-import { PageFrameRpc } from "../src/pages-rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole, whoami } from "./sign-in.ts";
 import { callWaitMs, sessionMethods, targetMethods } from "./target-methods.ts";
@@ -108,7 +108,7 @@ describe("a call over a connection", () => {
             check,
             userId: identity.userId,
             app: appIdSchema.parse(crypto.randomUUID()),
-            lease: undefined,
+            run: undefined,
             // SAFETY: never reached: the App doesn't exist, so nothing
             // follows a query.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -120,7 +120,8 @@ describe("a call over a connection", () => {
     );
 
     expect(session.called).toBeGreaterThan(100);
-    expect(frame.called).toBeGreaterThan(5);
+    // A frame's calls and live queries, at least.
+    expect(frame.called).toBeGreaterThan(1);
     expect({ session: session.answered, frame: frame.answered }).toStrictEqual({
       session: [],
       frame: [],

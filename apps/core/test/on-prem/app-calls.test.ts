@@ -18,7 +18,7 @@ import { mockIdp } from "../idp.ts";
 import { makeLive } from "../live-version.ts";
 import { signedInApi } from "../sign-in.ts";
 
-// `env.appsCall` in a chat's code on-prem: the code runs in a sandbox
+// `tools.appsCall` in a chat's code on-prem: the code runs in a sandbox
 // session, and each App function it calls in a child session of the run's,
 // through core's real AppsApi (agent-apps.ts), with `SANDBOX_HOST` bound to
 // the sandbox supervisor this project starts.
@@ -109,11 +109,9 @@ const run = async (
 
 /** Code that runs `calls` (each a call's JSON), all at once, and returns their results. */
 const allAtOnce = (calls: string[]): string =>
-  `export default async (self, env) => {
-    const calls = ${JSON.stringify(calls)};
-    const answers = await Promise.all(calls.map((call) => env.appsCall({ app: APP, request: JSON.parse(call) })));
-    return answers.map((answer) => answer.result);
-  };`;
+  `const calls = ${JSON.stringify(calls)};
+    const answers = await Promise.all(calls.map((call) => tools.appsCall({ app: APP, request: JSON.parse(call) })));
+    return answers.map((answer) => answer.result);`;
 
 describe("a chat's App calls on-prem", () => {
   it("runs an App function a run calls, nesting two more, in a child of the run's session", async () => {
@@ -145,16 +143,13 @@ describe("a chat's App calls on-prem", () => {
     const others = Array.from({ length: 19 }, (_, index) =>
       callOf(notes.release, "notes.create", { title: `note ${index}` })
     );
-    // The first call held open in the App until the other 19 have arrived:
-    // it and 7 more queue, the other 12 find the queue full. Each call's
+    // The first call, which pi starts first, held open in the App until
+    // the other 19 have arrived: it and 7 more queue, the other 12 find the
+    // queue full (a script has no timers to wait with). Each call's
     // outcome: whether it ran and succeeded, or why it was refused.
-    const code = `export default async (self, env) => {
-      const call = (text) => env.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(text) });
-      const first = call(${JSON.stringify(held)});
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const settled = await Promise.allSettled([first, ...${JSON.stringify(others)}.map(call)]);
-      return settled.map((one) => one.status === "fulfilled" ? { ok: one.value.result.ok } : { refused: one.reason.message });
-    };`;
+    const code = `const call = (text) => tools.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(text) });
+      const settled = await Promise.allSettled([call(${JSON.stringify(held)}), ...${JSON.stringify(others)}.map(call)]);
+      return settled.map((one) => one.status === "fulfilled" ? { ok: one.value.result.ok } : { refused: one.reason.message });`;
     const outcomes = z
       .array(
         z.object({ ok: z.boolean() }).or(z.object({ refused: z.string() }))

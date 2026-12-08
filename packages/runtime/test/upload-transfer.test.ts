@@ -8,9 +8,8 @@ import type {
 } from "../src/app/file-transport.ts";
 import { UploadTransfer } from "../src/app/upload-transfer.ts";
 
-// One `useUpload` hook's transfer (spec 10.7.5), against the page's side
-// of the file port, which these tests play: the page is outside the
-// frame, and what it answers (progress, a published file, a cancellation
+// One `useUpload` hook's transfer (spec 10.7.5), against the file
+// transport, which these tests play: what it answers (progress, a published file, a cancellation
 // that won or lost) is what the transfer must show, no more. One upload
 // at a time; a cancellation that publication beat resolves completed. A
 // fence (the person's access or the page's build changed) cancels the
@@ -24,7 +23,7 @@ interface PageUpload {
   readonly refuse: (code: string) => void;
 }
 
-/** The page, as the frame's file port reaches it: uploads only. */
+/** The file transport, as the client reaches it: uploads only. */
 const page = () => {
   const uploads: PageUpload[] = [];
   const files: FileTransport = {
@@ -314,6 +313,48 @@ describe("an upload's transfer", () => {
       refused: "file.referenced",
       toldAfterRefusal: [],
       told: [id, other],
+    });
+  });
+
+  it("stops waiting for a download its caller stopped, while Grasp's page goes on with a save it took, and sends none stopped before it began", async () => {
+    const saving = Promise.withResolvers<null>();
+    const asked: string[] = [];
+    const client = new GraspClient({
+      call: async () => await Promise.reject(new Error("No calls here")),
+      watch: async () => await Promise.reject(new Error("No follows here")),
+      files: {
+        upload: async () => await Promise.reject(new Error("Not here")),
+        read: async () => await Promise.reject(new Error("Not here")),
+        download: async (_resource, file) => {
+          asked.push(file);
+          await saving.promise;
+        },
+        delete: async () => {
+          await Promise.reject(new Error("Not here"));
+        },
+      },
+    });
+    const files = { ...resource, operations: ["read"] } as const;
+    const id = crypto.randomUUID();
+    const stopping = new AbortController();
+    const stopped = codeOf(
+      client.files.download(files, { id }, { signal: stopping.signal })
+    );
+    stopping.abort();
+    const stoppedCode = await stopped;
+    const before = await codeOf(
+      client.files.download(
+        files,
+        { id: crypto.randomUUID() },
+        { signal: stopping.signal }
+      )
+    );
+    saving.resolve(null);
+
+    expect({ stoppedCode, before, asked }).toStrictEqual({
+      stoppedCode: "file.stopped",
+      before: "file.stopped",
+      asked: [id],
     });
   });
 

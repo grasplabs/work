@@ -29,7 +29,6 @@ export const AppStart = ({ app }: { app: string }) => {
           {...composer}
           label={t`Describe the App`}
           placeholder={t`An App that… (what it shows, and for whom)`}
-          running={false}
         />
       }
       question={t`What should this App do?`}

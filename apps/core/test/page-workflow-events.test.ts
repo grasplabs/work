@@ -36,6 +36,8 @@ import {
   settles,
 } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
+import { enteredFrame, frameApi, frameCall } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { liveStatus } from "./runs.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -307,19 +309,9 @@ const invoicesApp = async (
   };
 };
 
-/** A page of `person`'s on the App, opened: its frame's lease. */
-const pageOf = async (person: Person, app: string): Promise<string> => {
-  const { lease } = await person.api.pages.open(app);
-  return lease;
-};
-
-/** A call of the page's, over its frame on the page's connection: its answer. */
-const called = async (
-  person: Person,
-  app: string,
-  lease: string,
-  request: string
-): Promise<unknown> => await person.api.pages.frame(app, lease).call(request);
+/** A page of `person`'s on the App, opened: its frame. */
+const pageOf = async (person: Person, app: string): Promise<AppFrame> =>
+  await enteredFrame(await person.api.pages.open(app));
 
 const resultSchema = z.union([
   z.object({ ok: z.literal(true), value: z.unknown() }),
@@ -340,9 +332,7 @@ const isEvent = (answer: unknown): boolean =>
 
 /** Starts a run of `review` on job `jobId` from `person`'s page: its ID. */
 const startedRun = async (
-  person: Person,
-  app: string,
-  lease: string,
+  frame: AppFrame,
   reference: Reference,
   jobId = "job-1"
 ): Promise<string> => {
@@ -350,10 +340,8 @@ const startedRun = async (
     .object({ runId: z.string() })
     .parse(
       outcomeOf(
-        await called(
-          person,
-          app,
-          lease,
+        await frameCall(
+          frame,
           mutationCall(reference, "start", { args: { jobId } })
         )
       )
@@ -431,22 +419,22 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
       ["start"],
       ["send"],
     ]);
-    const lease = await pageOf(builder, app);
-    const runId = await startedRun(builder, app, lease, reference);
+    const frame = await pageOf(builder, app);
+    const runId = await startedRun(frame, reference);
     const text = sendText(reference, runId);
 
     let ended: unknown;
     const audited = await auditedDuring(async () => {
-      const first = outcomeOf(await called(builder, app, lease, text));
+      const first = outcomeOf(await frameCall(frame, text));
       // Its answer lost, the same send again: the same event, at once and
       // once the run took it and ended.
-      const again = outcomeOf(await called(builder, app, lease, text));
+      const again = outcomeOf(await frameCall(frame, text));
       ended = await runStatus(runId);
-      const afterEnd = outcomeOf(await called(builder, app, lease, text));
+      const afterEnd = outcomeOf(await frameCall(frame, text));
       // Its key again with other data, once the run ended: another event
       // under a key already used, never the first one's ID.
       const otherData = outcomeOf(
-        await called(builder, app, lease, withData(text, { jobId: "job-2" }))
+        await frameCall(frame, withData(text, { jobId: "job-2" }))
       );
       expect({
         again,
@@ -472,9 +460,7 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
       .bind(workflow)
       .first<{ runs: number }>();
     // A fresh send, under a key of its own.
-    const late = outcomeOf(
-      await called(builder, app, lease, sendText(reference, runId))
-    );
+    const late = outcomeOf(await frameCall(frame, sendText(reference, runId)));
     const runs = await env.DB.prepare(
       "SELECT COUNT(*) AS runs FROM workflow_resource_runs WHERE workflow_resource_id = ?"
     )
@@ -519,13 +505,13 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
       ["start"],
       ["send"],
     ]);
-    const lease = await pageOf(builder, app);
-    const runId = await startedRun(builder, app, lease, reference);
+    const frame = await pageOf(builder, app);
+    const runId = await startedRun(frame, reference);
+    // Every send over the frame's one socket, as its runtime keeps it.
+    const socket = await frameApi(frame);
     const send = async (fields: Record<string, unknown>) =>
-      outcomeOf(
-        await called(builder, app, lease, sendText(reference, runId, fields))
-      );
-    const adminLease = await pageOf(admin, app);
+      outcomeOf(await socket.call(sendText(reference, runId, fields)));
+    const adminFrame = await pageOf(admin, app);
 
     const refused = {
       source: await send({ source: "urn:grasp:app:forged" }),
@@ -545,7 +531,7 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
       unknownAlias: await send({ event: "otherEvents" }),
       noSuchRun: await send({ runId: crypto.randomUUID() }),
       anotherPerson: outcomeOf(
-        await called(admin, app, adminLease, sendText(reference, runId))
+        await frameCall(adminFrame, sendText(reference, runId))
       ),
     };
     const sent = isEvent(await send({}));
@@ -583,27 +569,27 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
     const { admin, builder, app, workflow, reference } = await invoicesApp([
       ["start", "read"],
     ]);
-    const lease = await pageOf(builder, app);
-    const first = await startedRun(builder, app, lease, reference);
+    const frame = await pageOf(builder, app);
+    const first = await startedRun(frame, reference);
     const send = async (runId: string) =>
-      outcomeOf(await called(builder, app, lease, sendText(reference, runId)));
+      outcomeOf(await frameCall(frame, sendText(reference, runId)));
 
     const refusedWithout = await auditedDuring(async () => {
       await expect(send(first)).resolves.toBe("workflow.event_denied");
     });
     const grant = await granted(admin, builder, app, workflow, ["send"]);
     const accepted = sendText(reference, first);
-    const withSend = outcomeOf(await called(builder, app, lease, accepted));
-    const second = await startedRun(builder, app, lease, reference, "job-2");
+    const withSend = outcomeOf(await frameCall(frame, accepted));
+    const second = await startedRun(frame, reference, "job-2");
     await revokePermission(env, admin.acting, grant);
     const refusedRevoked = await auditedDuring(async () => {
       await expect(send(second)).resolves.toBe("workflow.event_denied");
     });
     // A send the run took before the revocation, its answer lost: still
     // the event it was.
-    const resent = outcomeOf(await called(builder, app, lease, accepted));
+    const resent = outcomeOf(await frameCall(frame, accepted));
     const resentOther = outcomeOf(
-      await called(builder, app, lease, withData(accepted, { jobId: "job-9" }))
+      await frameCall(frame, withData(accepted, { jobId: "job-9" }))
     );
 
     expect({
@@ -651,23 +637,15 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
       app,
       reference,
     }: Awaited<ReturnType<typeof invoicesApp>>) => {
-      const lease = await pageOf(builder, app);
-      const pageRun = await startedRun(builder, app, lease, reference);
-      const mutationRun = await startedRun(
-        builder,
-        app,
-        lease,
-        reference,
-        "job-2"
-      );
+      const frame = await pageOf(builder, app);
+      const pageRun = await startedRun(frame, reference);
+      const mutationRun = await startedRun(frame, reference, "job-2");
       const sent = outcomeOf(
-        await called(builder, app, lease, sendText(reference, pageRun))
+        await frameCall(frame, sendText(reference, pageRun))
       );
       const committed = outcomeOf(
-        await called(
-          builder,
-          app,
-          lease,
+        await frameCall(
+          frame,
           JSON.stringify({
             reference: { name: "jobs.jobDone", kind: "mutation" },
             args: { runId: mutationRun, jobId: "job-2" },

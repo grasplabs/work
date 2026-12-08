@@ -1,25 +1,35 @@
-// Connect API key: connect a service by its key, in one card. Nothing chosen: one line that opens
-// the card, in the serif, the providers as tiles, as many in a row as fit, and under them a quiet
-// line for one that runs at an address of your own. Chosen: its row with Change, an address first when it asks for one, then its key (a
-// SecretInput, read from the form as it is sent and never held in state) and Connect. The product
-// tests the key in `onConnect`: a refusal stands under the key in the service's own words and the
-// key is cleared, as a secret's should be. Connected: its
-// row with the key's last four, Replace key, and Disconnect in its menu, which asks first.
+// Connect API key: connect a service by its key, in one place with no dialog. Nothing chosen: one
+// line that opens it, in the serif, the providers as tiles, as many in a row as fit (or at most
+// `columns`), and under them a quiet line for one that runs at an address of your own. Chosen: its
+// row with Change, which goes back to every provider, an address first when it asks for one, then
+// its key (a SecretInput, read from the form as it is sent and never held in state) with Connect
+// inside the key's field, at its end. The product tests the key in `onConnect`: a refusal stands
+// under the key in the service's own words (or goes to `onRefused`) and the key is cleared, as a
+// secret's should be. Connected: its row with the key's last four, Replace key, and Disconnect in
+// its menu, which asks first.
 //
-//   <ConnectApiKey
-//     title="AI provider"
-//     providers={[{ id: "acme", name: "Acme AI", logo: acmeLogo, placeholder: "sk-…" }]}
-//     connected={saved}
-//     onConnect={async ({ provider, key }) => { await addAndTest(provider, key); }}
-//     onDisconnect={remove}
-//   />
+// It draws no card of its own: the page sets it in one (a Card with the title), or on the page
+// itself where the page's own title already says what a card's would (a step of a setup).
+//
+//   <Card>
+//     <CardHeader><CardTitle level={2}>AI provider</CardTitle></CardHeader>
+//     <CardContent>
+//       <ConnectApiKey
+//         aria-label="AI provider"
+//         providers={[{ id: "acme", name: "Acme AI", logo: acmeLogo, placeholder: "sk-…" }]}
+//         connected={saved}
+//         onConnect={async ({ provider, key }) => { await addAndTest(provider, key); }}
+//         onDisconnect={remove}
+//       />
+//     </CardContent>
+//   </Card>
 //
 // A block: install it and edit it. The providers, their marks and the copy are the product's.
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import type { ClipboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -32,12 +42,6 @@ import {
 } from "../../components/alert-dialog";
 import { BrandIcon } from "../../components/brand-icon";
 import { Button } from "../../components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "../../components/card";
 import { DropdownMenuMore } from "../../components/dropdown-menu";
 import {
   Field,
@@ -46,12 +50,8 @@ import {
   FieldLabel,
 } from "../../components/field";
 import { Form } from "../../components/form";
-import { Input } from "../../components/input";
-import {
-  InputGroup,
-  InputGroupButton,
-  InputGroupInput,
-} from "../../components/input-group";
+import { Input, SecretInput } from "../../components/input";
+import { InputGroupButton } from "../../components/input-group";
 import {
   Item,
   ItemActions,
@@ -163,22 +163,16 @@ export interface ConnectApiKeyProvider {
 
 /** Every prop a ConnectApiKey takes. */
 export interface ConnectApiKeyProps {
-  /** The card's title ("AI provider"); without the card, still the name of the list of tiles. */
-  title: string;
-  /**
-   * Without its card: the tiles, the form and the connected row stand on the page itself, for a
-   * page whose own title already says what the card's would (a step of a setup). In a list of
-   * settings it keeps its card, as every setting there has one.
-   * @default false
-   */
-  bare?: boolean;
-  /** One line that opens the card, over the tiles, in the serif. */
+  /** The name of its list of providers, said with it ("AI provider"). */
+  "aria-label": string;
+  /** One line that opens it, over the tiles, in the serif. */
   description?: ReactNode;
   /** The providers, as tiles, in order. */
   providers: readonly ConnectApiKeyProvider[];
   /**
-   * The most tiles in a row, so four stand two and two and not three and one; fewer where they do
-   * not fit, one a row on a phone. Without it, as many as fit.
+   * The most tiles in a row, so four stand two and two, not three and one: so many wherever its
+   * width holds them at a tile's least width (`connect-tile`), fewer where it doesn't, one a row on
+   * a phone. Left out, as many as fit.
    */
   columns?: 2 | 3;
   /** The provider connected now, if any: never its key, only the key's last four characters. */
@@ -193,13 +187,19 @@ export interface ConnectApiKeyProps {
     address?: string;
   }) => Promise<void>;
   /**
-   * Where a refusal is said, for a page that says every error in one place of its own (a bar at
-   * the top): given, the reason goes here and nothing stands under the key, which is cleared still.
+   * Where a refused key's reason goes, for a page that says every error in one place of its own (a
+   * bar at its top): given, the reason goes here and nothing stands under the key, which is still
+   * cleared. The block then says only Not connected itself: the page's place for errors says the
+   * reason, so make it a live region (an Alert), and clear it yourself on the next attempt. Left
+   * out, the reason stands under the key.
    */
   onRefused?: (reason: string) => void;
   /** Disconnects the connected provider, once asked and answered. Return a Promise to wait on it. */
   onDisconnect?: () => unknown;
-  /** Its form's id, for a page that also sends it with a button of its own (a setup's Continue, with `form` set to it). */
+  /**
+   * The key form's id, for a page that also sends it with a button of its own (a setup's Continue,
+   * with `form` set to it).
+   */
   formId?: string;
   /** What disconnecting loses, in the question before it. */
   disconnectDetail?: ReactNode;
@@ -211,9 +211,6 @@ export interface ConnectApiKeyProps {
 
 const styles = stylex.create({
   form: { display: "grid", rowGap: space["5"] },
-  // Connect stands in from the field's end as Change stands in from its row's (Item sm's inline
-  // padding), so the two buttons line up one above the other.
-  keyAction: { marginInlineEnd: space["4"] },
   lead: { marginBlockEnd: space["4"] },
   // The tiles: equal, as many in a row as fit at their least width, one a row on a phone; every
   // tile in a row as tall as the tallest, a long name wrapping inside.
@@ -245,14 +242,15 @@ const styles = stylex.create({
   own: { display: "grid", justifyItems: "start", marginBlockStart: space["3"] },
 });
 
-// At most so many in a row: a tile is never narrower than its share of the row less a gap, so one
-// more never fits beside them, and still never narrower than its least width.
+// At most so many tiles a row, by its own width: a tile is never narrower than the width shared out
+// among them (less the gaps), so no more fit, nor than its least width, so fewer stand where that
+// is wider; as ItemGrid's `columns`.
 const atMost = stylex.create({
   2: {
-    gridTemplateColumns: `repeat(auto-fit, minmax(min(max(${size.connectTile}, calc(100% / 2 - ${space["3"]})), 100%), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fit, minmax(min(max(${size.connectTile}, calc((100% - ${space["3"]} * 1) / 2)), 100%), 1fr))`,
   },
   3: {
-    gridTemplateColumns: `repeat(auto-fit, minmax(min(max(${size.connectTile}, calc(100% / 3 - ${space["3"]})), 100%), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fit, minmax(min(max(${size.connectTile}, calc((100% - ${space["3"]} * 2) / 3)), 100%), 1fr))`,
   },
 });
 
@@ -263,36 +261,20 @@ const Logo = ({ provider }: { provider: ConnectApiKeyProvider }) => (
   </ItemMedia>
 );
 
-/** Pastes the clipboard's key whole, the spaces and line breaks round it taken off. */
-const pasteTrimmed = (event: ClipboardEvent<HTMLInputElement>) => {
-  const pasted = event.clipboardData.getData("text");
-  const trimmed = pasted.trim();
-  if (trimmed === pasted) {
-    return;
-  }
-  event.preventDefault();
-  const field = event.currentTarget;
-  const start = field.selectionStart ?? field.value.length;
-  const end = field.selectionEnd ?? field.value.length;
-  field.setRangeText(trimmed, start, end, "end");
-  // Told as typing is, so the form hears it.
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-};
-
 /** The form: the chosen provider with Change, its address when it asks, its key, and Connect. */
 const ConnectForm = ({
   provider,
   onConnect,
   onRefused,
   onChange,
-  words,
   formId,
+  words,
 }: {
-  formId: string | undefined;
   provider: ConnectApiKeyProvider;
   onConnect: ConnectApiKeyProps["onConnect"];
   onRefused: ConnectApiKeyProps["onRefused"];
   onChange: () => void;
+  formId: string | undefined;
   words: ConnectApiKeyLabels;
 }) => {
   const [refused, setRefused] = useState<string | null>(null);
@@ -313,17 +295,16 @@ const ConnectForm = ({
       ...(address === undefined ? {} : { address }),
     });
     if (!result.ok && !("busy" in result)) {
-      // The service's own reason under the key, and the key cleared: a secret that did not work
-      // is not kept in the page.
+      // The service's own reason under the key (or where the page says its errors), and the key
+      // cleared: a secret that did not work is not kept in the page.
       const reason =
         result.error instanceof Error && result.error.message !== ""
           ? result.error.message
           : words.notConnected;
-      if (onRefused === undefined) {
-        setRefused(reason);
-      } else {
-        onRefused(reason);
-      }
+      // The field is marked wrong either way; its words stand under it only when the page has
+      // no place of its own for errors.
+      setRefused(reason);
+      onRefused?.(reason);
       const field =
         form.current?.querySelector<HTMLInputElement>("[type=password]");
       if (field) {
@@ -382,39 +363,34 @@ const ConnectForm = ({
           </Field>
         )}
         {/* Invalid only when refused: left out otherwise, so the browser's own check still says a missing key. */}
-        <Field name="key" {...(refused === null ? {} : { invalid: true })}>
+        <Field
+          name="key"
+          {...(refused === null ? {} : { "data-invalid": true })}
+        >
           <FieldLabel>{words.key}</FieldLabel>
-          {/* Connect inside the key's field, at its end: the form keeps no button row under it. */}
-          <InputGroup>
-            <InputGroupInput
-              type="password"
-              required
-              dir="ltr"
-              autoComplete="off"
-              spellCheck={false}
-              data-agent-secret=""
-              data-1p-ignore=""
-              data-lpignore="true"
-              readOnly={connect.status === "loading"}
-              placeholder={provider.placeholder}
-              onPaste={pasteTrimmed}
-              onValueChange={() => {
-                setRefused(null);
-              }}
-            />
-            {/* InputGroup's own button, as Damsko sets one in a field (ghost, its size and inset): only
-                its working state, no success or error words, whose widest would set its width. */}
+          <SecretInput
+            required
+            readOnly={connect.status === "loading"}
+            placeholder={provider.placeholder}
+            onValueChange={() => {
+              setRefused(null);
+            }}
+          >
+            {/* Connect inside the key's field, at its end: the form keeps no row of buttons under
+                it. Only its working state: no words for done or failed, whose widest would set its
+                width (they are said by the action, and a refusal under the key). */}
             <InputGroupButton
               type="submit"
               status={connect.status === "loading" ? "loading" : "idle"}
-              style={styles.keyAction}
             >
               {words.connect}
             </InputGroupButton>
-          </InputGroup>
+          </SecretInput>
           <FieldDescription>{words.keyNote}</FieldDescription>
           <FieldError match="valueMissing">{words.keyMissing}</FieldError>
-          {refused !== null && <FieldError match>{refused}</FieldError>}
+          {refused !== null && onRefused === undefined && (
+            <FieldError match>{refused}</FieldError>
+          )}
         </Field>
       </div>
     </Form>
@@ -518,20 +494,19 @@ const Connected = ({
   );
 };
 
-/** Connect a service by its key, in one card: the tiles, the form, the connected row. */
+/** Connect a service by its key, in one place: the tiles, the form, the connected row. */
 export const ConnectApiKey = ({
-  title,
+  "aria-label": listLabel,
   description,
-  bare = false,
   providers,
   columns,
   connected,
   onConnect,
   onRefused,
   onDisconnect,
+  formId,
   disconnectDetail,
   labels,
-  formId,
   style,
 }: ConnectApiKeyProps) => {
   const words = { ...LABELS, ...labels };
@@ -568,12 +543,13 @@ export const ConnectApiKey = ({
   const placeOf = (id: string | null) =>
     [...tiles, ...lines].findIndex((provider) => provider.id === id);
   // Change: back to every provider, also while a key is replaced, so another one can be chosen.
+  // The focus goes to the tile it came from.
   const change = () => {
     focusNext.current = placeOf(chosen);
     setChosen(null);
   };
-  const views = (
-    <>
+  return (
+    <div ref={body} data-slot="connect-api-key" {...stylex.props(style)}>
       {live !== undefined && connected !== undefined && connected !== null && (
         <Connected
           provider={live}
@@ -617,8 +593,8 @@ export const ConnectApiKey = ({
           }}
           onRefused={onRefused}
           onChange={change}
-          words={words}
           formId={formId}
+          words={words}
         />
       )}
       {live === undefined && form === undefined && (
@@ -633,7 +609,7 @@ export const ConnectApiKey = ({
           <ul
             // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
             role="list"
-            aria-label={title}
+            aria-label={listLabel}
             {...stylex.props(
               styles.tiles,
               columns !== undefined && atMost[columns]
@@ -685,25 +661,6 @@ export const ConnectApiKey = ({
           )}
         </>
       )}
-    </>
-  );
-  if (bare) {
-    return (
-      <div ref={body} data-slot="connect-api-key" {...stylex.props(style)}>
-        {views}
-      </div>
-    );
-  }
-  return (
-    <Card style={style}>
-      <CardHeader>
-        <CardTitle level={2}>{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div ref={body} data-slot="connect-api-key">
-          {views}
-        </div>
-      </CardContent>
-    </Card>
+    </div>
   );
 };

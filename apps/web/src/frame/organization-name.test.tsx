@@ -13,6 +13,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { CoreConnection } from "../core-connection.ts";
 import { tabOn } from "../test-core.ts";
 import {
   organizationRenamed,
@@ -21,7 +22,9 @@ import {
 
 // The organization's name in the sidebar against core's answer to its read of the
 // organization, faked: the organization's name once core says it;
-// "Grasp" when it has none or core can't say.
+// "Grasp" when it has none or core can't say; a rename saved on the page
+// in its place, in a sidebar mounted again too, and on that connection
+// alone.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -51,15 +54,8 @@ const settled = async (): Promise<void> => {
   await promise;
 };
 
-/**
- * The name shown once core answered `organization`'s read, and
- * `then` (a rename on the page, say) ran.
- */
-const textWith = async (
-  organization: () => Promise<Organization>,
-  then?: () => void
-): Promise<string> => {
-  const core = tabOn({ organization: { get: organization } });
+/** Mounts the name over `core`, and shows it once core answered. */
+const mountedOn = async (core: CoreConnection) => {
   const Name = () => (
     <span data-slot="organization-name">{useOrganizationName(core)}</span>
   );
@@ -81,20 +77,48 @@ const textWith = async (
     // oxlint-disable-next-line no-await-in-loop -- one turn after another
     await act(settled);
   }
-  if (then !== undefined) {
-    act(then);
-  }
-  const text =
-    host.querySelector('[data-slot="organization-name"]')?.textContent ?? "";
-  act(() => {
-    root.unmount();
+  return {
+    text: () =>
+      host.querySelector('[data-slot="organization-name"]')?.textContent ?? "",
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    },
+  };
+};
+
+/**
+ * The name shown once core answered `organization`'s read, and `then` (a
+ * rename on the page, say) ran; with `again`, in a sidebar mounted anew
+ * after that.
+ */
+const textWith = async (
+  organization: (core: CoreConnection) => Promise<Organization>,
+  then?: (core: CoreConnection) => void,
+  { again = false } = {}
+): Promise<string> => {
+  const core: CoreConnection = tabOn({
+    organization: { get: async () => await organization(core) },
   });
-  host.remove();
+  let shown = await mountedOn(core);
+  if (then !== undefined) {
+    act(() => {
+      then(core);
+    });
+  }
+  if (again) {
+    shown.unmount();
+    shown = await mountedOn(core);
+  }
+  const text = shown.text();
+  shown.unmount();
   return text;
 };
 
 describe("the organization's name in the sidebar", () => {
-  it("names the organization once core says it, and its new name once renamed, and says Grasp alone when it has none or core can't say", async () => {
+  it("names the organization once core says it, and its new name once renamed, also mounted again, on that connection alone, and says Grasp alone when it has none or core can't say", async () => {
     expect({
       named: await textWith(async () => {
         await settled();
@@ -113,13 +137,29 @@ describe("the organization's name in the sidebar", () => {
           await settled();
           return organizationNamed("Noordkade Finance");
         },
-        () => {
-          organizationRenamed("Noordkade Group");
+        (core) => {
+          organizationRenamed(core, organizationNamed("Noordkade Group"));
         }
       ),
+      // Mounted again after the rename, as on a change of language.
+      renamedThenMounted: await textWith(
+        async () => {
+          await settled();
+          return organizationNamed("Noordkade Finance");
+        },
+        (core) => {
+          organizationRenamed(core, organizationNamed("Noordkade Group"));
+        },
+        { again: true }
+      ),
+      // Another connection, after the renames on the others.
+      otherConnection: await textWith(async () => {
+        await settled();
+        return organizationNamed("Noordkade Finance");
+      }),
       // Renamed while the read is still out: its older answer doesn't undo it.
-      renamedFirst: await textWith(async () => {
-        organizationRenamed("Noordkade Group");
+      renamedFirst: await textWith(async (core) => {
+        organizationRenamed(core, organizationNamed("Noordkade Group"));
         await settled();
         return organizationNamed("Noordkade Finance");
       }),
@@ -133,6 +173,8 @@ describe("the organization's name in the sidebar", () => {
       unnamed: "Grasp",
       unanswered: "Grasp",
       renamed: "Noordkade Group",
+      renamedThenMounted: "Noordkade Group",
+      otherConnection: "Noordkade Finance",
       renamedFirst: "Noordkade Group",
       mountedAgain: "Grasp",
     });

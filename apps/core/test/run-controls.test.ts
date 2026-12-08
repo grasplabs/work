@@ -85,23 +85,15 @@ const pageAsking = async (
   app: string,
   reference: WorkflowReference
 ) => {
-  const lease = await pageOf(person, app);
+  const frame = await pageOf(person, app);
   return {
     start: async (): Promise<string> =>
-      startedOf(await called(person, app, lease, startCommand(reference)))
-        .runId,
+      startedOf(await called(frame, startCommand(reference))).runId,
     control: async (
       command: "pause" | "resume" | "cancel",
       runId: string
     ): Promise<unknown> =>
-      outcomeOf(
-        await called(
-          person,
-          app,
-          lease,
-          controlCommand(reference, command, runId)
-        )
-      ),
+      outcomeOf(await called(frame, controlCommand(reference, command, runId))),
   };
 };
 
@@ -384,14 +376,12 @@ describe(
 
     it("refuses a control the workflow has no mutation for, keeping no receipt and auditing nothing of the run", async () => {
       const { builder, app, reference, page, runId } = await holding();
-      const lease = await pageOf(builder, app);
+      const frame = await pageOf(builder, app);
       let answer: unknown;
       const events = await auditedDuring(async () => {
         answer = outcomeOf(
           await called(
-            builder,
-            app,
-            lease,
+            frame,
             JSON.stringify({
               reference: {
                 name: `${reference.name}.mutations.restart`,

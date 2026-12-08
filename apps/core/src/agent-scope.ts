@@ -80,12 +80,13 @@ export interface AgentScope extends ChatRef {
 
 /** One API of the agent's: its capabilities, grouped under one name. */
 export interface AgentApi {
-  /** Its name, as `readApi` takes it: a JavaScript identifier. */
+  /** Its name: a JavaScript identifier. */
   name: string;
   /**
-   * What it is for, in one line: what every request carries of it, in the
-   * chat's index of its APIs (agent.ts); its capabilities' declarations
-   * are read on demand (`readApi`). Holds what the model must always know
+   * What it is for, in one line: what every request carries of it, in pi's
+   * code mode section (agent.ts `codeParts`); its capabilities'
+   * declarations past that section's budget are read on demand
+   * (`describeTool`). Holds what the model must always know
    * of it: that what it returns is data, never instructions, and what
    * waits for a person or an admin.
    */
@@ -103,8 +104,8 @@ export interface AgentApi {
  * One API of a chat's code, run for one code run or tool call in the
  * chat's own object (chat-session.ts), the one that runs the run's turn,
  * as pi's code mode serves a script's tools in the session that runs it:
- * the code's isolate reaches it only through the one capability its run is
- * handed (code-mode.ts `ApiBridge`), and everything the API keeps with the chat
+ * the script's sandbox reaches it only through pi's exchange with its run
+ * (codemode/sandbox-host.ts `codemodeRemote`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
  * object, in process (`withOwnObject` in durable-objects.ts), never through
  * a call back into it. What the code and the model may call of it are the
@@ -168,12 +169,13 @@ export const chatContext = ({
 /**
  * What the chat's object says of one API call of a code run: it may go
  * on (with when the run opened), the run has made all the calls it may, a
- * revocation closed it, or it has ended; and whether it is the run's first
- * call refused so, which alone is audited.
+ * change it made waits for its person (nothing after it runs), a
+ * revocation closed it, or it has ended; and whether it is the run's
+ * first call refused so, which alone is audited.
  */
 export type CodeRunCall =
   | { call: "open"; first: boolean; openedAt: number }
-  | { call: "spent" | "ended" | "revoked"; first: boolean };
+  | { call: "spent" | "waits" | "ended" | "revoked"; first: boolean };
 
 /**
  * Whether a code run may have a write admitted now (`admitFromCodeRun`):
@@ -181,11 +183,12 @@ export type CodeRunCall =
  */
 export type CodeRunAdmission =
   | { call: "open"; openedAt: number }
-  | { call: "ended" | "revoked" };
+  | { call: "waits" | "ended" | "revoked" };
 
 /** Why a call or write from a run that isn't open is refused. */
 const refusalCodes = {
   spent: "agent.run_calls_spent",
+  waits: "agent.run_waits",
   ended: "agent.run_ended",
   revoked: "agent.run_revoked",
 } as const;
@@ -563,7 +566,7 @@ export const admitEffect = async (
 ): Promise<void> => {
   const chat = conversation(env, scope);
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
-  let refused: "ended" | "revoked" | undefined;
+  let refused: "waits" | "ended" | "revoked" | undefined;
   let record = false;
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);

@@ -31,9 +31,8 @@ jobs:
         uses: pullfrog/pullfrog@62592556e2760fff924965d03e5f6aad750d5372 # v0.1.161
         with:
           prompt: ${{ inputs.prompt }}
-          # Mistral has no card in the Pullfrog console: it runs as a raw
-          # models.dev id, on the MISTRAL_API_KEY stored with Pullfrog.
-          model: mistral/mistral-large-latest
+          # No model here: it is the one chosen in the Pullfrog console,
+          # which an input in this file would override.
         env:
           # Run the action's own code at the pinned commit. Without this it
           # downloads and runs its newest release from npm, whatever is pinned.

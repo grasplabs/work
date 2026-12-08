@@ -19,8 +19,8 @@
 //
 // A press on the shade does nothing and there is no close button: the safe answer or Escape is the
 // way out. Focus starts on the safe answer, stays inside, and goes back to what opened it (UI SDK's
-// AlertDialog, and hooks/use-return-focus for one opened by `open` with no trigger). Work that runs
-// before it closes is a Button in the footer whose press returns a Promise, as in a Dialog.
+// AlertDialog, for one opened by `open` with no trigger too). Work that runs before it closes is a
+// Button in the footer whose press returns a Promise, as in a Dialog.
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
@@ -42,7 +42,6 @@ import { mergeProps } from "@ui-sdk/react/primitive";
 import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { useReturnFocus } from "../hooks/use-return-focus";
 import { useI18n } from "../lib/i18n";
 import { shadeProps, watchBody, watchPanel } from "../lib/layer";
 import {
@@ -73,8 +72,11 @@ export interface AlertDialogProps extends Omit<RootProps, "children"> {
   /** The trigger and the content. */
   children: ReactNode;
   /**
-   * Open now. Pass it with `onOpenChange` to open and close it yourself. It may be mounted only
-   * while open: focus still goes back to what opened it.
+   * Open now. Pass it with `onOpenChange` to open and close it yourself, and keep the
+   * content drawn under it, so focus goes back to what opened it, or to its neighbour when the
+   * answer takes that away. Content drawn only while open falls to the page when the answer
+   * replaces the opener's container (an emptied list's empty state): name the place with
+   * `finalFocus` on AlertDialogContent there.
    */
   open?: boolean;
   /**
@@ -100,11 +102,9 @@ export interface AlertDialogProps extends Omit<RootProps, "children"> {
 }
 
 /** The root: holds the trigger and the content, and renders nothing of its own. */
-export const AlertDialog = ({ children, ...rest }: AlertDialogProps) => {
-  // Opened by `open` with no trigger: focus goes back to what had it (hooks/use-return-focus).
-  useReturnFocus(rest.open);
-  return <RootPrimitive {...rest}>{children}</RootPrimitive>;
-};
+export const AlertDialog = ({ children, ...rest }: AlertDialogProps) => (
+  <RootPrimitive {...rest}>{children}</RootPrimitive>
+);
 
 /** Every prop an AlertDialogTrigger takes: these, and the rest of UI SDK's AlertDialogTrigger. */
 export interface AlertDialogTriggerProps extends Omit<

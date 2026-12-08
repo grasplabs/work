@@ -545,6 +545,27 @@ type AuditedDatabase = DrizzleD1Database & { $client: D1Database };
  * most (take, note, settle); a batch whose note fails is held for the
  * clock's drain, which tries each alone.
  */
+/**
+ * Whether `query` is a statement of the drain a write starts in the
+ * background (`drainSoon`): its take and settle of core's outbox and its
+ * notes of what is handed over. A write's own event goes into the outbox
+ * by an insert, in the write's batch, which is not one. For work that
+ * charges the drains it starts at their most (`drainQueries`) rather than
+ * as they happen to land.
+ */
+export const isDrainQuery = (query: string): boolean =>
+  /^\s*(?:select|delete)\b[\s\S]*\baudit_outbox\b/iu.test(query) ||
+  /\b(?:audit_outbox_rejected|brain_hand_overs)\b/iu.test(query);
+
+/**
+ * Whether `query` stores an event in core's outbox: each write that runs
+ * one, alone or in its batch (`auditedBatch`, `keepEvent`), starts one
+ * drain in the background (`drainSoon`). For work that charges the drains
+ * it starts by those it really started.
+ */
+export const isOutboxWrite = (query: string): boolean =>
+  /^\s*insert\s+into\s+"?audit_outbox"?[\s(]/iu.test(query);
+
 const drainSoon = (env: OutboxEnv): void => {
   waitUntil(drainLogged(env, coreOutbox(env, 0), 1));
 };

@@ -221,7 +221,7 @@ describe("a chat's code runs in its own object", () => {
       }),
     }).toStrictEqual({
       events: [{ callId: "call_test", method: "chat.info", outcome: "ok" }],
-      end: { status: "completed", readFrom: [told], held: [] },
+      end: { status: "completed", readFrom: [told] },
       held: ["connection-1"],
       runOf: { turnId: turn, callId: "call_test" },
     });

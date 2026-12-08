@@ -1,4 +1,3 @@
-import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   AppShellCard,
@@ -24,9 +23,8 @@ import type { ChatPanels } from "../chat/chat-panel.tsx";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { useChatToggles, useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { frameSidebar } from "../outline/outline.tsx";
-import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
+import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import { InFrame } from "./in-frame.ts";
 import { PageWithPanel } from "./page-panel.tsx";
@@ -207,7 +205,6 @@ const useDockHeight = (on: boolean): number | null => {
 export const AppFrame = ({
   core,
   identity,
-  providersRead,
   dock,
   dockRoom = false,
   panels,
@@ -216,11 +213,6 @@ export const AppFrame = ({
 }: {
   core: CoreConnection;
   identity: Identity;
-  /**
-   * The AI providers' listing, the banner's first read, as the shell
-   * started it on being entered (the banner's `entered`).
-   */
-  providersRead?: Promise<Loaded<AiProvidersListing>>;
   /** Over the page, centred at its foot: the chat's idle bar. */
   dock?: ReactNode;
   /** The page fills the card and the dock stands over its foot: the page keeps room for it. */
@@ -244,13 +236,7 @@ export const AppFrame = ({
     (placements.includes("floating") || placements.includes("docked"));
   const card = (
     <AppShellCard
-      banner={
-        <AiKeyBanner
-          entered={providersRead}
-          identity={identity}
-          providers={providersOf(core)}
-        />
-      }
+      banner={<AiKeyBanner core={core} identity={identity} />}
       covered={covered}
       overlay={
         <>

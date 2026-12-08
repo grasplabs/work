@@ -11,6 +11,7 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -54,6 +55,7 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
 import { HeadLogo, stepAppOf } from "./canvas/step-app.tsx";
@@ -65,6 +67,7 @@ import {
   useStepLine,
   WorkflowCanvas,
 } from "./canvas/workflow-canvas.tsx";
+import type { RunFace } from "./start-run.tsx";
 import { stepFieldsAt } from "./step-body.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
@@ -380,12 +383,14 @@ const Caption = ({ drawn }: { drawn: boolean }) => {
 };
 
 /** Nothing to draw: `words`, in the middle of the room the canvas would take. */
-const Nothing = ({ words }: { words: string }) => (
+const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
   <div {...stylex.props(styles.nothing)}>
     <Empty size="sm" style={styles.empty}>
       <EmptyHeader>
         <EmptyDescription>{words}</EmptyDescription>
       </EmptyHeader>
+      {/* Run stays at hand with no drawing to carry its bar. */}
+      {run === undefined ? null : <EmptyContent>{run}</EmptyContent>}
     </Empty>
   </div>
 );
@@ -438,10 +443,13 @@ const useOpenStep = (diagram: WorkflowDiagram | null) => {
 export const WorkflowFlow = ({
   draft,
   trigger,
+  run,
   catalog,
 }: {
   draft: WorkflowDraft;
   trigger: TriggerKind | null | undefined;
+  /** Run, which starts its live version by hand, in the face asked for; none before one is live. */
+  run?: (face: RunFace) => ReactNode;
   catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
@@ -452,8 +460,9 @@ export const WorkflowFlow = ({
       {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
-        // tell Grasp how the work runs, in its chat beside the Flow.
+        // tell Grasp how the work runs, in its chat beside the canvas.
         <Nothing
+          run={run?.("words")}
           words={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
         />
       ) : (
@@ -486,7 +495,7 @@ export const WorkflowFlow = ({
                   onClose: close,
                 }
           }
-          source={draft.source}
+          run={run?.("icon")}
           trigger={trigger}
         />
       )}
@@ -502,9 +511,12 @@ export const WorkflowFlow = ({
  */
 export const LiveFlow = ({
   published,
+  run,
   catalog,
 }: {
   published: WorkflowPublishedDiagram | null;
+  /** Run, which starts it by hand, in the face asked for. */
+  run?: (face: RunFace) => ReactNode;
   catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
@@ -522,6 +534,7 @@ export const LiveFlow = ({
           diagram={published.diagram}
           label={t`Diagram`}
           onStep={open}
+          run={run?.("icon")}
           panel={
             step === null
               ? undefined

@@ -120,4 +120,21 @@ describe("an isolate the quiet Loader keeps", () => {
       )
     ).toThrow("A kept isolate has no env, tails or outbound of its own.");
   });
+
+  it("refuses settings that leave its network out, which would be its parent's", () => {
+    // Its type asks for `globalOutbound: null`; a caller it doesn't type
+    // is refused as it loads.
+    const left = { ...settingsAt(1000) };
+    Reflect.deleteProperty(left, "globalOutbound");
+    expect(() =>
+      quietLoader(env.LOADER).kept(
+        "kept-isolates-test",
+        "answer-1",
+        left,
+        async () => await Promise.resolve(modules)
+      )
+    ).toThrow(
+      "A kept isolate has no network: its settings say `globalOutbound: null`."
+    );
+  });
 });

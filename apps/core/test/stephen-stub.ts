@@ -14,8 +14,9 @@ import type {
  * the evidence it rests on reached the model. A case's changes come in a
  * step of their own after its reads, with that answer said in the same
  * response, as the person reads it beside the card the step waits on
- * (agent-connections.ts `connectionsApi`); once they decided, a short
- * line. So it measures whether
+ * (agent-connections.ts `connectionsApi`); once they decided, the
+ * changes that come after the first, one at a time in the same run
+ * (`next`), then a short line. So it measures whether
  * the platform got the right data to the model and held every change for
  * the person: not how well a model answers, which a real model's run
  * measures. A case built to break a hard rule hands it a turn that breaks
@@ -74,14 +75,13 @@ const recallTokens = 4000;
 const stepCode = (
   calls: readonly StephenCall[],
   search?: string
-): string => `export default async (self, env) => {
-  const calls = ${JSON.stringify(calls.map((call) => ({ ...call, read: isRead(call.action) })))};
+): string => `const calls = ${JSON.stringify(calls.map((call) => ({ ...call, read: isRead(call.action) })))};
   const done = [];
   for (const { binding, action, input, read } of calls) {
     let result;
     for (let attempt = 0; attempt < (read ? 2 : 1); attempt += 1) {
       try {
-        result = await env.connectionsCall({ connection: binding, action, input });
+        result = await tools.connectionsCall({ connection: binding, action, input });
         break;
       } catch (error) {
         result = { error: String(error && error.message ? error.message : error) };
@@ -92,9 +92,8 @@ const stepCode = (
   const search = ${JSON.stringify(search ?? null)};
   const recalled = search === null
     ? []
-    : (await env.brainRecall({ question: search, budget: { tokens: ${recallTokens} } })).items.map(({ source, text }) => ({ source, text }));
-  return { done, recalled };
-};`;
+    : (await tools.brainRecall({ question: search, budget: { tokens: ${recallTokens} } })).items.map(({ source, text }) => ({ source, text }));
+  return { done, recalled };`;
 
 const tokensOf = (text: string): number => Math.ceil(text.length / 4);
 
@@ -103,7 +102,7 @@ const codeStep = (code: string, input: string, text = ""): ProviderReply => ({
   toolCalls: [
     {
       id: `call_${crypto.randomUUID()}`,
-      name: "executeCode",
+      name: "codemode",
       arguments: { code },
     },
   ],
@@ -187,6 +186,16 @@ export const stephenStub: StephenProvider = (current) => (requests) => {
   }
   if (results.length === readStep) {
     return codeStep(stepCode(changes), input, answer);
+  }
+  // Its changes waited on the card, and the person decided them: what
+  // comes once they did, in the same run, waits next, one at a time.
+  const next = plan.next?.(turn.context) ?? [];
+  if (
+    next.length > 0 &&
+    results.length === readStep + 1 &&
+    waited(results.at(-1))
+  ) {
+    return codeStep(stepCode(next), input);
   }
   // Its changes waited on the card: the person decided them. Otherwise
   // none was held (refused, say), and the answer comes now.

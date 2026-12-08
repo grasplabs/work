@@ -14,6 +14,7 @@ import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
 import { isBatchSegment } from "../common/value-formats.ts";
@@ -667,7 +668,7 @@ export type EventPollResult = z.infer<typeof eventPollResultSchema>;
 const recordIdSchema = z
   .string()
   .min(1)
-  .max(maxEventIdLength)
+  .max(syncItemLimits.idLength)
   .refine((id) => id.isWellFormed(), "Not well-formed text");
 
 /** A page of a sync, as `syncPollResultSchemaOf` takes one from any poll. */

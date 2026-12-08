@@ -121,7 +121,7 @@ import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
-// Building Apps from a chat: `await env.buildWrite({ app, changes, revision })`. The
+// Building Apps from a chat: `await tools.buildWrite({ app, changes, revision })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
 // create from, by the rules people follow: app-blueprints.ts), and
 // changes one in the App's draft (drafts.ts): one per App, shared by
@@ -1048,7 +1048,7 @@ export const defineInDraft = async <Saved>(
 
 /** What the model reads with the turn's check, before what failed. */
 const turnCheckNote =
-  "Grasp checked the drafts you wrote this turn, as it does each time you would answer after writing: what each write's check found (types, Ultracite's lint) and what the App's preview ran into. Fix what fails below and write again; it is checked again when you answer, at most three times this turn. Read each problem's message, and what the preview ran into, with `env.buildCheck({ app })`.";
+  "Grasp checked the drafts you wrote this turn, as it does each time you would answer after writing: what each write's check found (types, Ultracite's lint) and what the App's preview ran into. Fix what fails below and write again; it is checked again when you answer, at most three times this turn. Read each problem's message, and what the preview ran into, with `tools.buildCheck({ app })`.";
 
 /**
  * What the turn's check found in one draft, as the model reads it: where
@@ -1704,7 +1704,7 @@ export class BuildApi extends RunApi {
         // (chats-rpc.ts), before anything of the draft is read: a loop of
         // the agent's spends their budget too, a refused call included.
         // `args` is plain JSON data, parsed from the text the code sent
-        // (code-mode.ts `ApiBridge`); its text is bounded as every call's
+        // (codemode/sandbox-host.ts `boundedExchange`); its text is bounded as every call's
         // request is, as the preview reads it (`readFunctionRequest`).
         await countedRequest(this.env, by, id);
         let run: DraftRun;
@@ -1866,7 +1866,7 @@ const writtenProperties = {
 };
 export const writtenAnswer = obj(writtenProperties);
 
-/** What a write of the draft's files answers, as `env.buildWrite` answers it. */
+/** What a write of the draft's files answers, as `tools.buildWrite` answers it. */
 const writeAnswer = obj({ ...writtenProperties, saved: savedHashes });
 
 /** A call of the draft's preview, as it answered. */
@@ -1880,7 +1880,7 @@ const previewAnswer = union([
   }),
 ]);
 
-/** A call of the draft's preview, as `env.buildCall` and `env.buildCalls` take it. */
+/** A call of the draft's preview, as `tools.buildCall` and `tools.buildCalls` take it. */
 const previewCall = {
   method: str({
     minLength: 1,
@@ -1939,7 +1939,7 @@ const maxReadBytes = codeLimits.outputBytes - 1024;
 const appParameter = str({
   minLength: 1,
   maxLength: maxNameChars,
-  description: "The App's ID, as `env.appsList` gives it.",
+  description: "The App's ID, as `tools.appsList` gives it.",
 });
 
 const pathParameter = str({
@@ -2031,7 +2031,7 @@ const define = async (
   operation: unknown
 ) => await new BuildApi(env, scope).define(app, operation);
 
-/** The App's draft of `app`, as `env.buildFiles` gives it. */
+/** The App's draft of `app`, as `tools.buildFiles` gives it. */
 const draftFilesOf = async ({ env, scope }: CapabilityCall, app: string) =>
   await new BuildApi(env, scope).files(app);
 
@@ -2524,7 +2524,7 @@ export const buildFileCapabilities: readonly Capability[] = [
   }),
 ];
 
-/** `env.build*`: building Apps, its draft's files and its definition. */
+/** `tools.build*`: building Apps, its draft's files and its definition. */
 export const buildApi: AgentApi = {
   name: "build",
   summary:
@@ -2607,7 +2607,7 @@ What the App is, its definition (its name, its tables with their
 fields, indexes, access and row rules, and its permissions: data Grasp
 keeps with each version, no file), changes only through the definition tools
 (\`changeDefinition\`, \`addTable\`, …), which write \`grasp.config.ts\` and
-\`server/schema.ts\` from it; \`env.buildWrite\` and \`writeFile\` refuse both. What it does is its functions
+\`server/schema.ts\` from it; \`tools.buildWrite\` and \`writeFile\` refuse both. What it does is its functions
 (\`query\`, \`mutation\`, \`action\` and their
 \`internal\` forms) exported from files under \`server/\`, Convex's way:
 the file's path is the API (\`server/tasks.ts\`'s \`list\` is
@@ -2748,7 +2748,7 @@ systems only through its connections.`,
       name: "buildWrite",
       callers: ["code"],
       description:
-        "Writes files into the draft: new content by path, or null to delete one. Only over `revision`: the one you read with `env.buildFiles`, or the one your last write answered. Refused with `draft.conflict` if the draft moved since (another builder or agent wrote it): read `env.buildFiles` again, redo your change on what it has now, and write over its revision. TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's rules fix themselves): read the file again before editing it by text. Answers once the App's check of the revision it made is done, with every finding of its pages (what doesn't parse or compile, types, the design system's checks, the React Compiler's refusals), its server code and Ultracite's lint, sorted by file, and `outcome`: `passed` (the preview shows it); `refused` (fix the errors and write again: the preview keeps its last build that passed until then); `unchecked` (a build couldn't run now, in `notChecked`); `superseded` (another builder or agent wrote a newer revision before it was checked, `supersededBy`: read `env.buildFiles` again); or `pending` (still being checked: `env.buildCheck` reads it). What the preview runs into is checked when you would answer: you are told what fails, to fix it then, and it is checked again once you have.",
+        "Writes files into the draft: new content by path, or null to delete one. Only over `revision`: the one you read with `tools.buildFiles`, or the one your last write answered. Refused with `draft.conflict` if the draft moved since (another builder or agent wrote it): read `tools.buildFiles` again, redo your change on what it has now, and write over its revision. TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's rules fix themselves): read the file again before editing it by text. Answers once the App's check of the revision it made is done, with every finding of its pages (what doesn't parse or compile, types, the design system's checks, the React Compiler's refusals), its server code and Ultracite's lint, sorted by file, and `outcome`: `passed` (the preview shows it); `refused` (fix the errors and write again: the preview keeps its last build that passed until then); `unchecked` (a build couldn't run now, in `notChecked`); `superseded` (another builder or agent wrote a newer revision before it was checked, `supersededBy`: read `tools.buildFiles` again); or `pending` (still being checked: `tools.buildCheck` reads it). What the preview runs into is checked when you would answer: you are told what fails, to fix it then, and it is checked again once you have.",
       parameters: obj({
         app: appParameter,
         changes: map(nullable(str())),
@@ -2762,7 +2762,7 @@ systems only through its connections.`,
       name: "buildCall",
       callers: ["code"],
       description:
-        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models (`permission.unavailable`); what it wrote with `console`, in the next `env.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
+        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models (`permission.unavailable`); what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
       parameters: obj({ app: appParameter, ...previewCall }),
       returns: previewAnswer,
       run: async ({ env, scope }, { app, method, args }) =>
@@ -2771,7 +2771,7 @@ systems only through its connections.`,
     defineCapability({
       name: "buildCalls",
       callers: ["code"],
-      description: `Makes up to ${maxCalls} \`env.buildCall\`s in one go, each as \`env.buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
+      description: `Makes up to ${maxCalls} \`tools.buildCall\`s in one go, each as \`tools.buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
       parameters: obj({
         app: appParameter,
         calls: arr(obj(previewCall), { minItems: 1, maxItems: maxCalls }),
@@ -2784,7 +2784,7 @@ systems only through its connections.`,
       name: "buildCheck",
       callers: ["code"],
       description:
-        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `env.buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) rejects with `permission.unavailable`, and a page's workflow run with `app.preview_side_effect`. Handle either as a failed call, as a page must live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
+        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) rejects with `permission.unavailable`, and a page's workflow run with `app.preview_side_effect`. Handle either as a failed call, as a page must live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
       parameters: obj({ app: appParameter }),
       returns: obj({
         passed: bool(),
@@ -2812,7 +2812,7 @@ systems only through its connections.`,
             }),
             {
               description:
-                "The newest lines the draft's server code wrote with `console` there, your `env.buildCall`s included: at most 20 and 4,000 characters together. They fail nothing.",
+                "The newest lines the draft's server code wrote with `console` there, your `tools.buildCall`s included: at most 20 and 4,000 characters together. They fail nothing.",
             }
           ),
           logsLeftOut: int(),

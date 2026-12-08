@@ -117,10 +117,6 @@ const act$ = async (run: () => void): Promise<void> => {
 const panel = (): string | undefined =>
   document.querySelector("[aria-label='Step']")?.textContent ?? undefined;
 
-/** Whether the workflow's document is shown, in its popover. */
-const shownSource = (): boolean =>
-  document.querySelector("pre")?.textContent.includes("greet") ?? false;
-
 /** The tab named `name` of the open step's panel. */
 const tab = (name: string): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>("[role='tab']")].find(
@@ -247,25 +243,6 @@ describe("a workflow's Flow", () => {
         panel: panel(),
         focused: document.activeElement === card("Greet"),
       }).toStrictEqual({ panel: undefined, focused: true });
-    });
-
-    it("pressed on the document's button closes only its popover", async () => {
-      await greetOpened();
-      const documentButton = document.querySelector<HTMLButtonElement>(
-        "button[aria-label='The workflow as a document']"
-      );
-      await act$(() => {
-        documentButton?.focus();
-        documentButton?.click();
-      });
-      const before = shownSource();
-      await escapeOn(documentButton);
-
-      expect({
-        before,
-        source: shownSource(),
-        panel: panel() !== undefined,
-      }).toStrictEqual({ before: true, source: false, panel: true });
     });
 
     it("pressed outside the canvas stays that place's: not taken, the panel open", async () => {

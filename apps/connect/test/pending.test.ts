@@ -23,6 +23,7 @@ import {
   expireHeldActions,
   heldFor as heldRowFor,
   take,
+  takeToSend,
 } from "../src/pending.ts";
 import {
   addConnection,
@@ -122,17 +123,21 @@ const confirm = async (
     inputHash = held.inputHash,
     signed = {},
     call = {},
+    via,
   }: {
     authority?: Authority;
     inputHash?: string;
     signed?: Signed;
     call?: Partial<Call>;
+    /** The chat platform it was pressed on, if not Grasp's own app. */
+    via?: string;
   } = {}
 ): Promise<ConnectResult> =>
   await exports.default.confirmAction({
     person,
     id: held.id,
     inputHash,
+    via,
     capability: await signedAs(authority, {
       connectionId: held.connectionId,
       resource: held.resource ?? undefined,
@@ -175,6 +180,13 @@ const decline = async (
 ): Promise<void> => {
   await exports.default.declineAction({ person, id: held.id });
 };
+
+/** What a held call's card names it by, and how it stands. */
+const named = ({ title, connectionName, state }: HeldCall) => ({
+  title,
+  connectionName,
+  state,
+});
 
 /** Where an App's call comes from, as core signs it. */
 const appOrigin = {
@@ -367,6 +379,48 @@ describe("a side effect from chat", () => {
     await expect(
       exports.default.pendingAction({ person: anna, id: held.id })
     ).resolves.toStrictEqual(held);
+  });
+
+  it("names a chat's held call as its card did once it is decided too: its tool's title and the connection's name, never its input", async () => {
+    const anna = someone();
+    const connectionId = await addConnection({
+      provider: "microsoft",
+      serverKind: "native",
+      server: "microsoft-365",
+      accountName: "anna@acme.test",
+    });
+    const sent = await hold(inChat(anna), {
+      connectionId,
+      action: "users.sendMail",
+      input: { mailbox: "anna@acme.test", message: { subject: "Invoice" } },
+    });
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: sent.pending?.id ?? "",
+    };
+    const waiting = await exports.default.heldCall(chat);
+    await decline(anna, await heldFor(anna));
+    const declined = await exports.default.heldCall(chat);
+    expect({
+      waiting: named(waiting),
+      declined: named(declined),
+      input: JSON.stringify(declined).includes("Invoice"),
+    }).toStrictEqual({
+      waiting: {
+        title: "Send an email",
+        connectionName: "Microsoft 365 (anna@acme.test)",
+        state: "waiting",
+      },
+      declined: {
+        title: "Send an email",
+        connectionName: "Microsoft 365 (anna@acme.test)",
+        state: "declined",
+      },
+      input: false,
+    });
   });
 
   it("describes a held call of a tool written on the SDK with what it shows, where its nested args hold each value", async () => {
@@ -675,15 +729,15 @@ describe("a side effect from chat", () => {
     const neverHeld = crypto.randomUUID();
     // Core asks again after a crash, not knowing the first one landed.
     const first = await exports.default.declineUnwaited({
-      person: anna,
+      userId: anna.userId,
       id: held.id,
     });
     const again = await exports.default.declineUnwaited({
-      person: anna,
+      userId: anna.userId,
       id: held.id,
     });
     const unknown = await exports.default.declineUnwaited({
-      person: anna,
+      userId: anna.userId,
       id: neverHeld,
     });
     const events = await audit.events();
@@ -706,9 +760,9 @@ describe("a side effect from chat", () => {
     });
     await expect(eventsFor(connectionId)).resolves.toStrictEqual([
       { action: "connection.call", actor: "agent", outcome: "held" },
-      { action: "connection.action.declined", actor: "person", outcome: null },
+      { action: "connection.action.declined", actor: "system", outcome: null },
     ]);
-    // The one decline, whole: by Anna, of her held action.
+    // The one decline, whole: core's own, of Anna's held action.
     const made: unknown = expect.any(String);
     expect(
       events.filter(({ action }) => action === "connection.action.declined")
@@ -717,7 +771,7 @@ describe("a side effect from chat", () => {
         id: made,
         at: made,
         source: "connect",
-        actor: { type: "person", userId: anna.userId },
+        actor: { type: "system" },
         action: "connection.action.declined",
         target: { type: "connection", id: connectionId },
         provenance: [],
@@ -771,7 +825,7 @@ describe("a side effect from chat", () => {
             await pressed;
           }),
         },
-        { person: anna, id: held.id }
+        { userId: anna.userId, id: held.id }
       );
     };
     const afterConfirm = await declinedAs(
@@ -809,7 +863,7 @@ describe("a side effect from chat", () => {
     await hold(inChat(anna), mail(connectionId));
     const held = await heldFor(anna);
     const byBen = await outcome(
-      exports.default.declineUnwaited({ person: ben, id: held.id })
+      exports.default.declineUnwaited({ userId: ben.userId, id: held.id })
     );
     const events = await audit.events();
     const stillWaiting = await waitingFor(anna);
@@ -828,7 +882,7 @@ describe("a side effect from chat", () => {
       stillWaiting: [held.id],
       refused: [
         {
-          actor: { type: "person", userId: ben.userId },
+          actor: { type: "system" },
           pendingActionId: held.id,
           reason: "connect.pending_not_found",
         },
@@ -962,9 +1016,11 @@ describe("a side effect from chat", () => {
     }).toStrictEqual({
       sent: {
         connectionId,
+        connectionName: "mail",
         resource: null,
         action: "mail.send",
         idempotencyKey: `chat-1:${id}`,
+        state: "waiting",
       },
       whileWaiting: { state: "waiting" },
       others: others.map(() => "connect.pending_not_found"),
@@ -1012,6 +1068,99 @@ describe("a side effect from chat", () => {
       declined: [
         { action: "mail.archive", output: "declined", provenance: null },
       ],
+    });
+  });
+
+  it("is never nowhere as its confirmation takes it: read between its taking and its send, it is being sent, and it is sent once", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const { idempotencyKey: _key, ...call } = mail(connectionId);
+    const sent = await hold(inChat(anna), call);
+    const id = sent.pending?.id ?? "";
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id,
+    };
+    // The confirmation's call stops at its first look at the server, after
+    // the action was taken: the moment the chat once read as nowhere.
+    const gate = { reached: false, open: false };
+    server.listGate = async () => {
+      if (gate.reached) {
+        return;
+      }
+      gate.reached = true;
+      await vi.waitFor(
+        () => {
+          if (!gate.open) {
+            throw new Error("Not yet");
+          }
+        },
+        { timeout: 10_000, interval: 1 }
+      );
+    };
+    const confirming = confirm(anna, await heldFor(anna));
+    await vi.waitFor(() => {
+      if (!gate.reached) {
+        throw new Error("Not yet");
+      }
+    });
+    const between = await exports.default.heldCall(chat);
+    const read = await readOutcome(inChat(anna), between, {});
+    gate.open = true;
+    const confirmed = await confirming;
+    const after = await exports.default.heldCall(chat);
+    expect({
+      between: between.state,
+      read,
+      confirmed: confirmed.output,
+      after: after.state,
+      ran: server.ran.length,
+    }).toStrictEqual({
+      between: "sending",
+      read: { state: "sending" },
+      confirmed: '{"sent":"ben@acme.test"}',
+      after: "done",
+      ran: 1,
+    });
+  });
+
+  it("confirmed, and refused before it went out, says why it wasn't sent: never nowhere, never sent", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const { idempotencyKey: _key, ...call } = mail(connectionId);
+    const sent = await hold(inChat(anna), call);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: sent.pending?.id ?? "",
+    };
+    // The server turns connect's look at its tools away, once the action
+    // was taken.
+    server.refuseList = true;
+    const refused = await outcome(confirm(anna, await heldFor(anna)));
+    const held = await exports.default.heldCall(chat);
+    expect({
+      refused,
+      state: held.state,
+      // Why, as its card says it however often it is read again.
+      reason: held.reason,
+      read: await readOutcome(inChat(anna), held, {}),
+      ran: server.ran.length,
+    }).toStrictEqual({
+      refused: "connect.server_unavailable",
+      state: "failed",
+      reason: "connect.server_unavailable",
+      read: {
+        state: "failed",
+        reason: "connect.server_unavailable",
+        output: null,
+      },
+      ran: 0,
     });
   });
 
@@ -1535,6 +1684,48 @@ describe("a side effect from chat", () => {
     });
   });
 
+  it("reads as of unknown outcome at once when something unexpected fails after it was taken, never as being sent", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const { idempotencyKey: _key, ...call } = mail(connectionId);
+    const sent = await hold(inChat(anna), call);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: sent.pending?.id ?? "",
+    };
+    // The mail goes out, its answer lost on the way back, and the database
+    // fails the first write that would end the call's claim.
+    server.network = "drop";
+    const prepare = env.DB.prepare.bind(env.DB);
+    let failed = false;
+    vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+      if (!failed && query.startsWith('update "idempotent_calls" set')) {
+        failed = true;
+        throw new Error("D1 is unavailable");
+      }
+      return prepare(query);
+    });
+    const confirmed = await outcome(confirm(anna, await heldFor(anna)));
+    vi.restoreAllMocks();
+    const held = await exports.default.heldCall(chat);
+    expect({
+      failed,
+      confirmed,
+      state: held.state,
+      read: await readOutcome(inChat(anna), held, {}),
+      ran: server.ran.length,
+    }).toStrictEqual({
+      failed: true,
+      confirmed: "connect.outcome_unknown",
+      state: "unknown",
+      read: { state: "unknown", reason: "connect.outcome_unknown" },
+      ran: 1,
+    });
+  });
+
   it("frees its key when the server turns it away before it was taken", async () => {
     const anna = someone();
     const connectionId = await addConnection();
@@ -1786,6 +1977,151 @@ describe("a write held from a chat platform", () => {
     });
   });
 
+  it("is never taken to be sent once its day ended, though the press was checked before it did: declined as expired, nothing claimed", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const held = await holdFromTeams(anna, connectionId, Date.now() + hourMs);
+    // Read as the press is checked, still in its day; taken after it.
+    const row = await heldRowFor(env, anna, held.id, "confirm");
+    later(hourMs + 1);
+    const taken = await outcome(
+      takeToSend(env, anna, row, { input: null, origin: "{}" })
+    );
+    const left = await leftFor(connectionId);
+    expect({
+      taken,
+      ran: server.ran,
+      held: left.held,
+      answers: left.answers.map(({ state, output }) => ({ state, output })),
+    }).toStrictEqual({
+      taken: "connect.pending_expired",
+      ran: [],
+      held: [],
+      answers: [{ state: "declined", output: "expired" }],
+    });
+  });
+
+  it("reads as expired to the chat that held it once its day ended, before connect's clock drops it, and is declined as expired there and then, once however many read it", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const midnight = Date.now() + hourMs;
+    const held = await holdFromTeams(anna, connectionId, midnight);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      ...originChat,
+      id: held.id,
+    };
+    const before = await exports.default.heldCall(chat);
+    later(hourMs + 1);
+    // Read twice at once: the chat, and a page of it.
+    const after = await Promise.all([
+      exports.default.heldCall(chat),
+      exports.default.heldCall(chat),
+    ]);
+    const left = await leftFor(connectionId);
+    // Connect's clock comes by after: nothing is left for it.
+    await runMaintenance();
+    expect({
+      before: { state: before.state, endsAt: before.endsAt },
+      after: after.map(({ state, endsAt }) => ({ state, endsAt })),
+      stillHeld: left.held.map(({ id }) => id),
+      spent: left.answers.map(({ state, output }) => ({ state, output })),
+      pressed: await outcome(confirm(anna, held)),
+      ran: server.ran,
+    }).toStrictEqual({
+      before: { state: "waiting", endsAt: midnight },
+      after: [
+        { state: "expired", endsAt: undefined },
+        { state: "expired", endsAt: undefined },
+      ],
+      stillHeld: [],
+      spent: [{ state: "declined", output: "expired" }],
+      pressed: "connect.pending_not_found",
+      ran: [],
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      {
+        action: "connection.action.expired",
+        actor: "system",
+        outcome: "expired",
+      },
+    ]);
+  });
+
+  it("reads as sent to the chat that held it once its person's Confirm took it just before its day ended, read after it ended: sent once, never expired", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const held = await holdFromTeams(anna, connectionId, Date.now() + hourMs);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      ...originChat,
+      id: held.id,
+    };
+    // The chat's read finds the action still held. Its person's Confirm
+    // takes it, still in its day, before the read goes on, which it does
+    // only after the day ended.
+    const prepare = env.DB.prepare.bind(env.DB);
+    let raced = false;
+    const thenConfirmed = (
+      statement: D1PreparedStatement
+    ): D1PreparedStatement =>
+      new Proxy(statement, {
+        get: (target, property) => {
+          const value: unknown = Reflect.get(target, property);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (property === "bind") {
+            return (...values: unknown[]) =>
+              thenConfirmed(target.bind(...values));
+          }
+          return async (...args: unknown[]): Promise<unknown> => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            if (!raced) {
+              raced = true;
+              await confirm(anna, held);
+              later(hourMs + 1);
+            }
+            return answer;
+          };
+        },
+      });
+    vi.spyOn(env.DB, "prepare").mockImplementation((query) =>
+      !raced &&
+      query.includes('from "pending_actions" left join "connections"') &&
+      query.includes('"pending_actions"."idempotency_key" = ?')
+        ? thenConfirmed(prepare(query))
+        : prepare(query)
+    );
+    const read = await exports.default.heldCall(chat);
+    vi.restoreAllMocks();
+    // Connect's clock comes by after: nothing is left for it.
+    await runMaintenance();
+    const again = await exports.default.heldCall(chat);
+    const left = await leftFor(connectionId);
+    expect({
+      raced,
+      state: read.state,
+      again: again.state,
+      ran: server.ran.length,
+      stillHeld: left.held,
+    }).toStrictEqual({
+      raced: true,
+      state: "done",
+      again: "done",
+      ran: 1,
+      stillHeld: [],
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.confirmed", actor: "person", outcome: null },
+      { action: "connection.call", actor: "agent", outcome: "ok" },
+    ]);
+  });
+
   it("runs nothing pressed after its day ended, is declined as expired, and is audited", async () => {
     const anna = someone();
     const connectionId = await addConnection();
@@ -1837,6 +2173,31 @@ describe("a write held from a chat platform", () => {
       },
       // The second press finds nothing: refused as for any action gone.
     ]);
+  });
+
+  it("records a press after its day ended as made on the chat platform it was pressed on", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const held = await holdFromTeams(anna, connectionId, Date.now() + hourMs);
+    later(hourMs + 1);
+    const pressed = await outcome(confirm(anna, held, { via: "teams" }));
+    const events = await audit.events();
+    const byAnna = { type: "person", userId: anna.userId, via: "teams" };
+    expect({
+      pressed,
+      decided: events
+        .filter(
+          ({ target, action }) =>
+            target?.id === connectionId && action !== "connection.call"
+        )
+        .map(({ action, actor }) => ({ action, actor })),
+    }).toStrictEqual({
+      pressed: "connect.pending_expired",
+      decided: [
+        { action: "connection.action.expired", actor: byAnna },
+        { action: "connection.action.confirm_refused", actor: byAnna },
+      ],
+    });
   });
 
   it("is declined as expired by connect's clock once its day ended, pressed or not", async () => {
@@ -1929,7 +2290,7 @@ describe("a write held from a chat platform", () => {
           await expired;
         }),
       },
-      { person: anna, id: held.id }
+      { userId: anna.userId, id: held.id }
     );
     expect({ declined, waiting: await waitingFor(anna) }).toStrictEqual({
       declined: false,

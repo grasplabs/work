@@ -82,8 +82,7 @@ const callsOf = async (agentId: string, count: number): Promise<AuditEvent[]> =>
 
 /** Code that makes each call in turn: what it returned, or its message. */
 const tryEach = (calls: Record<string, string>): string =>
-  `export default async (self, env) => {
-    const tried = async (call) => { try { return await call(); } catch (error) { return error.message; } };
+  `const tried = async (call) => { try { return await call(); } catch (error) { return error.message; } };
     const results = {};
     ${Object.entries(calls)
       .map(
@@ -91,15 +90,14 @@ const tryEach = (calls: Record<string, string>): string =>
           `results[${JSON.stringify(name)}] = await tried(async () => ${call});`
       )
       .join("\n    ")}
-    return results;
-  };`;
+    return results;`;
 
 /** Every call of the App, as the code makes them. */
 const everyCall = (app: string) =>
   tryEach({
-    apps: "(await env.appsList()).map(({ id }) => id)",
-    files: `Object.keys(await env.appsFiles({ app: ${JSON.stringify(app)} })).includes("grasp.config.ts")`,
-    versions: `(await env.appsVersions({ app: ${JSON.stringify(app)} })).map(({ version }) => version)`,
+    apps: "(await tools.appsList()).map(({ id }) => id)",
+    files: `Object.keys(await tools.appsFiles({ app: ${JSON.stringify(app)} })).includes("grasp.config.ts")`,
+    versions: `(await tools.appsVersions({ app: ${JSON.stringify(app)} })).map(({ version }) => version)`,
   });
 
 describe("a chat's Apps", () => {

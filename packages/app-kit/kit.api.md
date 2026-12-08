@@ -2162,7 +2162,7 @@ interface FileTransport {
     preview: Blob | null;
   }>;
 
-  download: (resource: string, file: string, signal?: AbortSignal) => Promise<void>;
+  download: (resource: string, file: string) => Promise<void>;
 
   delete: (resource: string, file: string, idempotencyKey?: string, signal?: AbortSignal) => Promise<void>;
 }

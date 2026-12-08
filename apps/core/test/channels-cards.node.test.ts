@@ -378,6 +378,15 @@ const of = (writes: HeldWriteView[]) =>
     )
   );
 
+/** The last line of a Teams card of `writes` that stopped as `outcome`. */
+const footOf = (
+  writes: HeldWriteView[],
+  outcome: PressOutcome
+): string | undefined =>
+  inTeams(
+    heldWritesCard({ locale: "en", platform: "teams", writes, outcome })
+  ).texts.at(-1);
+
 describe("Stephen's cards in Teams", () => {
   it("are all within Teams' size, action, version and element limits", () => {
     expect(
@@ -471,6 +480,40 @@ describe("Stephen's cards in Teams", () => {
       tooMany: { presses: [cancelAction], links: 0, saysTooLong: true },
       running: { presses: [], links: 0, saysTooLong: false },
       ended: { presses: [], links: 0, saysTooLong: false },
+    });
+  });
+
+  it("says truly how a press stopped: that nothing after the change that failed was made only when one came after it, and where to check one of unknown outcome", () => {
+    expect({
+      alone: footOf([write(1, { state: "failed" })], "stoppedRefused"),
+      first: footOf(
+        [write(1, { state: "failed" }), write(2, { state: "skipped" })],
+        "stoppedRefused"
+      ),
+      last: footOf(
+        [write(1, { state: "done" }), write(2, { state: "failed" })],
+        "stopped"
+      ),
+      unsupported: footOf(
+        [write(1, { state: "failed" })],
+        "stoppedUnsupported"
+      ),
+      named: footOf(
+        [{ ...write(1, { state: "unknown" }), where: "Excel" }],
+        "unknownOutcome"
+      ),
+      unnamed: footOf([write(1, { state: "unknown" })], "unknownOutcome"),
+    }).toStrictEqual({
+      alone: "A service turned down one change, so I stopped there.",
+      first:
+        "A service turned down one change, so I stopped there. Nothing after it was changed.",
+      last: "One change didn't work, so I stopped there.",
+      unsupported:
+        "The service for one change works in a way Grasp doesn't support yet, so I stopped there. Connecting it again won't help: contact Grasp support.",
+      named:
+        "I can't tell whether one change went through. Check Excel before you ask for it again.",
+      unnamed:
+        "I can't tell whether one change went through. Check whether it was made before you ask for it again.",
     });
   });
 

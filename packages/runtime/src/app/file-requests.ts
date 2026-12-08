@@ -1,33 +1,21 @@
 import { appFilesPath, fileLimits } from "@grasp-os/shared/app-file-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
-import {
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/page-limits";
 
 import { refusal, retryDelay, sleep } from "./client-shared.ts";
 import { readState } from "./file-answers.ts";
 import type { UploadState } from "./file-answers.ts";
 import { following, stallWatch } from "./stall-watch.ts";
 
-// How the file channel (file-channel.ts) sends its requests to core: each
-// under the page's lease and for its person, none waiting forever, and a
-// lost one sent again unchanged, so the same upload under the same key.
+// How the file channel (file-channel.ts) sends its requests to its App's
+// address, over the frame's own link (frame-link.ts): none waiting
+// forever, and a lost one sent again unchanged, so the same upload under
+// the same key.
 
-/** How the channel reaches core: a path on its origin, and the request. */
+/** How the channel reaches core: a path on the frame's own address, and the request. */
 export type CoreFetch = (path: string, init: RequestInit) => Promise<Response>;
 
-/** What one App's page's file requests go under: its lease and person. */
+/** How one frame's file requests are sent. */
 export interface FileRequestsOptions {
-  readonly app: string;
-  readonly lease: string;
-  /**
-   * The person the frame was opened for, named on every request so core
-   * refuses one whose session is someone else's (core's `personRefusal`).
-   * Asked per request: a page whose connection turned out to be someone
-   * else's throws, and nothing is sent.
-   */
-  readonly person: () => Promise<string>;
   readonly fetch: CoreFetch;
   /**
    * How long one request of an upload (a chunk's, the longest, among
@@ -78,51 +66,18 @@ export const isLost = (error: unknown): boolean => {
 export const bodyOf = async (response: Response): Promise<unknown> =>
   await response.json();
 
-/**
- * What `waiting` answers, or `signal`'s reason once it aborts first: a
- * wait the request's cancel and time limit stop, as they stop `fetch`.
- */
-const unlessAborted = async <T>(
-  waiting: Promise<T>,
-  signal: AbortSignal | null | undefined
-): Promise<T> => {
-  if (signal === null || signal === undefined) {
-    return await waiting;
-  }
-  signal.throwIfAborted();
-  const { promise: aborted, reject } = Promise.withResolvers<never>();
-  const abort = (): void => {
-    reject(signal.reason);
-  };
-  signal.addEventListener("abort", abort, { once: true });
-  try {
-    return await Promise.race([waiting, aborted]);
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
-};
+/** The path of `resource`'s files, under which every request goes. */
+const base = (resource: string): string =>
+  `${appFilesPath}/${encodeURIComponent(resource)}`;
 
-/** The requests of one App's page's file channel. */
+/** The requests of one frame's file channel. */
 export const fileRequests = ({
-  app,
-  lease,
-  person,
   fetch,
   chunkMs = fileLimits.chunkSendMs,
 }: FileRequestsOptions) => {
-  /** The path of `resource`'s files, under which every request goes. */
-  const base = (resource: string): string =>
-    `${appFilesPath}/${encodeURIComponent(app)}/${encodeURIComponent(resource)}`;
-
   /** One request; core's refusal thrown with its code, a lost one without. */
   const send = async (path: string, init: ChannelInit): Promise<Response> => {
     const headers = new Headers(init.headers);
-    headers.set(pageLeaseHeader, lease);
-    // The person can wait on a connection coming back: the request's cancel
-    // and time limit stop that wait too, not only the fetch after it.
-    // A request stopped before it starts asks for no one.
-    init.signal?.throwIfAborted();
-    headers.set(pagePersonHeader, await unlessAborted(person(), init.signal));
     const { json, ...rest } = init;
     if (json !== undefined) {
       headers.set("content-type", "application/json");
@@ -231,5 +186,5 @@ export const fileRequests = ({
   return { base, attempt, sendAgain, stateAt };
 };
 
-/** The requests of one App's page's file channel. */
+/** The requests of one frame's file channel. */
 export type FileRequests = ReturnType<typeof fileRequests>;

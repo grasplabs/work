@@ -1,8 +1,4 @@
-import { linkChannel } from "@grasp-os/runtime/host";
-import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { pagePersonHeader } from "@grasp-os/shared/page-limits";
-import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,12 +11,13 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { notesFiles, notesSpec } from "./notes-client-app.ts";
+import { enteredFrame, markedBuild } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import { openRpc, signedInApi } from "./sign-in.ts";
 
-// An App's external links (spec 10.7.7, 32.3), through core's link channel
-// as a running page's page reaches it (app-link-route.ts): which URL may
+// An App's external links (spec 10.7.7, 32.3), as Grasp's page around a
+// running App's frame asks core over the tab's own connection
+// (`PagesApi.checkLink`, `openLink`; core's page-links.ts): which URL may
 // open through the App's `permission.links` declaration, for whom, through
 // which build, and the record of each opened. From the threat model on
 // GRA-762: adversarial URLs (userinfo, Unicode names and punycode, ports,
@@ -67,67 +64,30 @@ const released = async (
 };
 
 /**
- * `person`'s open page of `app`: its lease, the page's link channel,
- * and raw requests of the channel as a page that doesn't follow the
- * protocol would send them.
+ * `person`'s open page of `app`: the build its frame runs, as the page
+ * names it, and what the page asks core of a link for it, over a
+ * connection of the person's (one answered by core as `coreEnv` has it,
+ * when given).
  */
-const pageOf = async (
-  person: Person,
-  app: string,
-  /** Core's env each request reaches, as it is sent: core's own unless a test holds part of it. */
-  coreEnv: () => Env = () => env
-) => {
-  const { lease } = await person.api.pages.open(app);
-  const fetch = async (path: string, init: RequestInit) => {
-    const headers = new Headers(init.headers);
-    // The page's own origin, unless the request says otherwise: `none`
-    // sends none.
-    if (!headers.has("origin")) {
-      headers.set("origin", clientOrigin);
-    } else if (headers.get("origin") === "none") {
-      headers.delete("origin");
-    }
-    headers.set("cookie", person.session);
-    if (!headers.has(pagePersonHeader)) {
-      headers.set(pagePersonHeader, person.userId);
-    }
-    return await routed(path, { ...init, headers }, coreEnv());
+const pageOf = async (person: Person, app: string, coreEnv?: Env) => {
+  const build = markedBuild(
+    await enteredFrame(await person.api.pages.open(app))
+  );
+  const held =
+    coreEnv === undefined
+      ? undefined
+      : await openRpc(person.session, { coreEnv });
+  const { pages } = held?.core.authenticate() ?? person.api;
+  const channel = {
+    check: async (resource: string, url: string) =>
+      await pages.checkLink(app, build, resource, url),
+    open: async (
+      resource: string,
+      url: string,
+      intent: "activation" | "confirmation"
+    ) => await pages.openLink(app, build, resource, url, intent),
   };
-  const channel = linkChannel({
-    app,
-    lease,
-    person: async () => await Promise.resolve(person.userId),
-    fetch,
-  });
-  const raw = async (
-    resource: string,
-    kind: string,
-    body: unknown,
-    headers: Record<string, string> = {},
-    onApp: string = app
-  ) => {
-    const response = await fetch(
-      `${appLinksPath}/${onApp}/${resource}/${kind}`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          [pageLeaseHeader]: lease,
-          ...headers,
-        },
-        body: JSON.stringify(body),
-      }
-    );
-    const answer: unknown = await response.json();
-    return {
-      status: response.status,
-      code:
-        typeof answer === "object" && answer !== null && "code" in answer
-          ? answer.code
-          : undefined,
-    };
-  };
-  return { lease, channel, raw };
+  return { build, channel };
 };
 
 /**
@@ -159,7 +119,7 @@ const openedApp = async (
 
 /**
  * Core's database with the first read of App `app`'s page delivery held
- * once it is reached (page-delivery.ts `standingOf`): a link request
+ * once it is reached (page-delivery.ts `standingOf`): a link's ask
  * waits there, past its admission and before its decision, until
  * `release`.
  */
@@ -422,19 +382,23 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     });
   });
 
-  it("opens nothing through a request admitted before its App was archived, decided after", async () => {
+  it("opens nothing through an ask admitted before its App was archived, decided after", async () => {
     const { app, builder } = await openedApp();
-    let reaching: Env = env;
-    const page = await pageOf(builder, app, () => reaching);
     const url = "https://help.example.com/";
     // Admitted while the App is in use, held before its decision while
     // the App is archived, then let go.
-    const across = async (ask: () => Promise<unknown>): Promise<unknown> => {
+    const across = async (
+      ask: (
+        channel: Awaited<ReturnType<typeof pageOf>>["channel"]
+      ) => Promise<unknown>
+    ): Promise<unknown> => {
       const paused = pausedAtTrust(app);
-      reaching = { ...env, DB: paused.db };
-      const answer = outcomeOf(ask());
+      const { channel } = await pageOf(builder, app, {
+        ...env,
+        DB: paused.db,
+      });
+      const answer = outcomeOf(ask(channel));
       await paused.reached;
-      reaching = env;
       await builder.api.apps.archive(app);
       paused.release();
       const decided = await answer;
@@ -443,9 +407,9 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     };
 
     expect({
-      check: await across(async () => await page.channel.check("links", url)),
+      check: await across(async (channel) => await channel.check("links", url)),
       open: await across(
-        async () => await page.channel.open("links", url, "activation")
+        async (channel) => await channel.open("links", url, "activation")
       ),
     }).toStrictEqual({ check: "app.archived", open: "app.archived" });
   });
@@ -490,89 +454,34 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     });
   });
 
-  it("answers only a page of the person's own, from the deployment's own page", async () => {
-    const { builder, page } = await openedApp();
-    const body = { url: "https://help.example.com/" };
-
-    expect({
-      noLease: await page.raw("links", "check", body, {
-        [pageLeaseHeader]: "",
-      }),
-      forgedLease: await page.raw("links", "check", body, {
-        [pageLeaseHeader]: `${page.lease.split(".")[0]}.AAAA`,
-      }),
-      crossSite: await page.raw("links", "check", body, {
-        "sec-fetch-site": "cross-site",
-      }),
-      someoneElse: await page.raw("links", "check", body, {
-        [pagePersonHeader]: `${builder.userId}x`,
-      }),
-      openWithoutIntent: await page.raw("links", "open", body),
-      unknownIntent: await page.raw("links", "open", {
-        ...body,
-        intent: "wish",
-      }),
-      extraField: await page.raw("links", "check", {
-        ...body,
-        target: "_top",
-      }),
-      otherOrigin: await page.raw("links", "check", body, {
-        origin: "https://evil.test",
-      }),
-      noOrigin: await page.raw("links", "check", body, { origin: "none" }),
-      ownPage: await page.raw("links", "check", body),
-    }).toStrictEqual({
-      noLease: { status: 403, code: "request.forbidden" },
-      forgedLease: { status: 403, code: "request.forbidden" },
-      crossSite: { status: 403, code: "request.forbidden" },
-      someoneElse: { status: 401, code: "auth.principal_changed" },
-      openWithoutIntent: { status: 422, code: "link.invalid" },
-      unknownIntent: { status: 422, code: "link.invalid" },
-      extraField: { status: 422, code: "link.invalid" },
-      otherOrigin: { status: 403, code: "request.forbidden" },
-      noOrigin: { status: 403, code: "request.forbidden" },
-      ownPage: { status: 200, code: undefined },
-    });
-  });
-
-  it("opens nothing through another App's path with this App's lease, though the person may open both", async () => {
-    const { builder, page } = await openedApp();
-    const { id: other } = await builder.api.apps.create({ name: "Other" });
-    await released(builder, other, linkedFiles());
-
-    await expect(
-      page.raw(
-        "links",
-        "check",
-        { url: "https://help.example.com/" },
-        {},
-        other
-      )
-    ).resolves.toStrictEqual({ status: 403, code: "request.forbidden" });
-  });
-
   it("refuses a person's checks past their burst of requests, before reading anything", async () => {
     const { page } = await openedApp();
-    const body = { url: "https://help.example.com/" };
-    const statuses: number[] = [];
+    const answers: unknown[] = [];
     // The clock stands still, so no request comes back to the burst while
     // the test sends: on a slow runner, 30 requests take long enough for
     // one to.
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     try {
       for (let attempt = 0; attempt < 30; attempt += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- one after another, as a loop in a page sends them
-        const { status } = await page.raw("links", "check", body);
-        statuses.push(status);
+        answers.push(
+          // oxlint-disable-next-line no-await-in-loop -- one after another, as a loop in a page sends them
+          await outcomeOf(
+            page.channel.check("links", "https://help.example.com/")
+          )
+        );
       }
     } finally {
       vi.useRealTimers();
     }
 
     expect({
-      firstAllowed: statuses[0],
-      limited: statuses.includes(429),
-      lastLimited: statuses.at(-1),
-    }).toStrictEqual({ firstAllowed: 200, limited: true, lastLimited: 429 });
+      firstAllowed: answers[0],
+      limited: answers.includes("page.rate_limited"),
+      lastLimited: answers.at(-1),
+    }).toStrictEqual({
+      firstAllowed: "opened",
+      limited: true,
+      lastLimited: "page.rate_limited",
+    });
   });
 });
