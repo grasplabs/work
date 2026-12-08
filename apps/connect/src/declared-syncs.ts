@@ -30,7 +30,7 @@ import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
-import { and, eq, not, sql } from "drizzle-orm";
+import { and, eq, ne, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { brainMayRead } from "./brain-places.ts";
@@ -674,18 +674,33 @@ const pageDigest = async (page: ReadPage): Promise<string> =>
   );
 
 /**
- * Whether `connection` is still there to read for: not removed, nor its
- * owner's erasure begun.
+ * Whether `source` of `connection` is still there to read for, as its
+ * page is about to be staged: its connection not removed nor
+ * disconnected, nor its owner's erasure begun; and a source of the
+ * Brain's still where it may read (brain-places.ts `brainMayRead`), so a
+ * place an admin unpicked while the vendor answered stages nothing.
  */
 const stillReadFor = async (
   env: Env,
-  connection: Connection
+  connection: Connection,
+  source: EventSource
 ): Promise<boolean> =>
   (await drizzle(env.DB)
     .select({ id: connections.id })
     .from(connections)
     .where(
-      and(eq(connections.id, connection.id), not(ownerErased(connection.id)))
+      and(
+        eq(connections.id, connection.id),
+        ne(connections.status, "disconnected"),
+        not(ownerErased(connection.id)),
+        source.consumer === "brain"
+          ? brainMayRead({
+              connectionId: source.connectionId,
+              type: source.type,
+              resource: source.resource,
+            })
+          : undefined
+      )
     )
     .get()) !== undefined;
 
@@ -867,7 +882,7 @@ export const readSyncPage = async (
     }
     return await restartOf(index, source, began, error);
   }
-  if (!(await stillReadFor(env, connection))) {
+  if (!(await stillReadFor(env, connection, source))) {
     return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
