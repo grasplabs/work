@@ -1,14 +1,18 @@
-import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
-import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
+import {
+  GlobalChatProvider,
+  offeredModels,
+  useGlobalChat,
+} from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { providersOf } from "../frame/ai-key-banner.tsx";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { frameReadsIn } from "../frame/frame-entered.ts";
+import { readUnlessFresh } from "../frame/frame-read.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 
@@ -26,7 +30,6 @@ const ShellFrame = () => {
   // A page about the chat's subject fills the card (an App's workspace):
   // on a phone, where its chat is a bar to open, it ends above the bar.
   const { stage, subject } = useGlobalChat();
-  const { providers } = Route.useLoaderData();
   return (
     <AppFrame
       core={core}
@@ -34,7 +37,6 @@ const ShellFrame = () => {
       dockRoom={stage.bar && subject.about !== undefined}
       identity={identity}
       panels={panels}
-      providersRead={providers}
     >
       <Outlet />
     </AppFrame>
@@ -106,17 +108,18 @@ export const Route = createFileRoute("/_shell")({
     }
     return { identity };
   },
-  // The AI providers, for the banner over every page (an admin's): read
-  // with the page, beside its own loader, and not waited for, so the page
-  // shows without them and the banner as they come. Only as the shell is
-  // entered: moving within it, preloading and `invalidate` (which runs
-  // this loader again whatever `shouldReload` says) read nothing, as the
-  // banner keeps itself current, reading again every minute.
-  loader: ({ cause, context: { core, identity } }) => ({
-    providers:
-      cause === "enter" && isAdmin(identity.role)
-        ? providersOf(core)()
-        : undefined,
-  }),
+  // What the frame shows of core's from its first paint, and the chat's
+  // models, which say over the page whether anything can be asked: read
+  // with the page, beside its own loader, and waited for, so they come in
+  // the one fade from the empty frame. Each is kept for every part that
+  // shows it (frame/frame-read.ts): only what isn't kept, is old or
+  // didn't load is read, so a later load (`invalidate`, a link read ahead)
+  // waits for nothing.
+  loader: async ({ context: { core, identity } }) => {
+    await Promise.all([
+      frameReadsIn(core, identity),
+      readUnlessFresh(core, offeredModels),
+    ]);
+  },
   component: Shell,
 });

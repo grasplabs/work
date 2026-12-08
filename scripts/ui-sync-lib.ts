@@ -750,9 +750,14 @@ export const carry = ({
     return { kind: "removed", content: ours };
   }
   const merged = merge(was ?? new Uint8Array(), ours, now);
-  return merged.clean
-    ? { kind: "kept", content: merged.content }
-    : { kind: "conflict", content: merged.content };
+  if (!merged.clean) {
+    return { kind: "conflict", content: merged.content };
+  }
+  // Damsko took the change in along with changes of its own: nothing is
+  // left that is this repository's.
+  return sameContent(merged.content, now)
+    ? { kind: "dropped" }
+    : { kind: "kept", content: merged.content };
 };
 
 /** local-changes.json's entries; refused, with each reason, where one isn't right. */

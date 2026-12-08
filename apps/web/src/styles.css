@@ -103,3 +103,33 @@
 :root[data-frameless] #outline {
   display: none;
 }
+
+/*
+ * A page arrives softly (navigation.ts `defaultViewTransition`): the
+ * browser's own cross-fade of the window, as quick as a control's words
+ * swapping in place (Damsko's swap, on its drawer ease), opacity alone: no
+ * part grows or glides into place, and the window takes no press or
+ * scroll while it fades, so it is kept short. The window fades whole, no
+ * part of it named apart: what stands alike before and after (the frame,
+ * the sidebar, the chat's bar) shows no change, what changes fades, and
+ * whatever lies over the page (a dialog, the search, the onboarding's
+ * picture) stays over it. A sidebar level that comes in moves as it
+ * always does, under the fade. On the first page the window fades from
+ * the empty frame index.html drew, which stands as the app's does, so
+ * what fades in is what that frame had not drawn: the sidebar's rows, its
+ * chats, the person and the page, all in the one fade, as the shell waits
+ * for what it reads on entry (frame/frame-entered.ts). Under reduced
+ * motion nothing fades.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--damsko-duration-swap);
+  animation-timing-function: var(--damsko-ease-drawer);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}

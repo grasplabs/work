@@ -13,14 +13,23 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { frameReadMs } from "../core-connection.ts";
-import { frameChanged, useFrameRead } from "./frame-read.ts";
+import {
+  frameChanged,
+  readNow,
+  readUnlessFresh,
+  useFrameRead,
+} from "./frame-read.ts";
+import type { FrameRead } from "./frame-read.ts";
 
 // What the frame reads beside every page (the sidebar's counts, the chat
 // dock's models), in a router as the shell's: read once, not on every
 // click, but again after a change on a page and once it is old. How it
 // could go wrong, each tried below: a read on every click; a change on a
 // page left out of the count; a count that never catches up with what
-// others changed; a filter typed into reading it on every key.
+// others changed; a filter typed into reading it on every key; a loader
+// let through with an old answer while a newer read is on its way, or
+// with an answer a newer read replaced; a read that failed never asked
+// again.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -56,8 +65,12 @@ const opened = async ({ held = false }: { held?: boolean } = {}) => {
     }
     return mine;
   };
+  const counted: FrameRead<number> = { name: "count", read };
+  // SAFETY: the read stands in for core and never touches it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const core = {} as never;
   const Frame = () => {
-    const { value, readAgain } = useFrameRead(read);
+    const { value, readAgain } = useFrameRead(counted);
     return (
       <>
         <output>{value}</output>
@@ -84,9 +97,7 @@ const opened = async ({ held = false }: { held?: boolean } = {}) => {
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/a"] }),
-    // SAFETY: the read stands in for core and never touches it.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    context: { core: {} as never },
+    context: { core },
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -97,6 +108,11 @@ const opened = async ({ held = false }: { held?: boolean } = {}) => {
   });
   return {
     router,
+    /** As the shell's loader waits for it: what the frame shows once it is let through. */
+    loaded: async (): Promise<string | null | undefined> => {
+      await readUnlessFresh(core, counted);
+      return document.querySelector("output")?.textContent;
+    },
     /** Goes to `href`, as a click on a link to it does. */
     go: async (href: string): Promise<void> => {
       act(() => {
@@ -204,6 +220,79 @@ describe("what the frame reads beside every page", () => {
     expect({ reads: frame.reads(), shown: frame.shown() }).toStrictEqual({
       reads: 2,
       shown: "2",
+    });
+  });
+
+  it("lets a loader through only with the answer of a read again under way, once what it holds is old", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const frame = await opened({ held: true });
+    await frame.answer(1);
+    vi.setSystemTime(Date.now() + frameReadMs);
+    // On the way to another page the frame reads again; it is still out.
+    await frame.go("/b");
+
+    const loading = frame.loaded();
+    await frame.answer(2);
+
+    expect({ shown: await loading, reads: frame.reads() }).toStrictEqual({
+      shown: "2",
+      reads: 2,
+    });
+  });
+
+  it("lets a loader through only once the newest read answered, not the one it first waited for", async () => {
+    const frame = await opened({ held: true });
+    const loading = frame.loaded();
+    // A page's own read changed what the frame shows: read again.
+    act(() => {
+      frameChanged();
+    });
+
+    await frame.answer(1);
+    await frame.answer(2);
+
+    expect({ shown: await loading, reads: frame.reads() }).toStrictEqual({
+      shown: "2",
+      reads: 2,
+    });
+  });
+});
+
+describe("a frame read that fails outright", () => {
+  it("is read again on the next ask, not held failed for good", async () => {
+    let reads = 0;
+    const flaky: FrameRead<string> = {
+      name: "flaky",
+      read: async () => {
+        reads += 1;
+        await Promise.resolve();
+        if (reads === 1) {
+          throw new Error("Core went away mid-read.");
+        }
+        return "answered";
+      },
+    };
+    // SAFETY: the read stands in for core and never touches it.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const core = {} as never;
+    let first = "settled";
+    try {
+      await readNow(core, flaky);
+    } catch {
+      first = "rejected";
+    }
+
+    let next = "settled";
+    try {
+      await readUnlessFresh(core, flaky);
+    } catch {
+      next = "rejected";
+    }
+
+    expect({ first, next, reads }).toStrictEqual({
+      first: "settled",
+      next: "settled",
+      reads: 2,
     });
   });
 });

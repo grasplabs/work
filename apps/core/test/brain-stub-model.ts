@@ -225,12 +225,19 @@ export const transcriptOf = (body: unknown): TranscriptPart[] => [
   ),
 ];
 
+/**
+ * Whether `block` is a person's words: text, but not the chat's note of how
+ * they decided a change (`<decided>`), which the run reads in place.
+ */
+const personWrote = ({ type, text }: Block): boolean =>
+  type === "text" && !(typeof text === "string" && text.startsWith("<decided"));
+
 /** The tool results the model got since the person last wrote. */
 export const resultsSinceQuestion = (body: unknown): string[] => {
   const messages = messagesOf(body);
   const asked = messages.findLastIndex(
     ({ role, content }) =>
-      role === "user" && blocksOf(content).some(({ type }) => type === "text")
+      role === "user" && blocksOf(content).some((block) => personWrote(block))
   );
   return messages
     .slice(asked + 1)

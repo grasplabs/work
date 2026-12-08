@@ -21,7 +21,7 @@
 //
 // UI SDK's Drawer moves the panel as it is dragged and springs it back; the sheet slides it in from
 // its side and back out. The page behind is inert and does not scroll, Tab stays inside, and focus
-// goes back to what opened it (hooks/use-return-focus for one opened by `open`). Its body, its
+// goes back to what opened it (UI SDK's, for one opened by `open` too). Its body, its
 // description and its footer wear Dialog's look (dialog.tsx's `dialogStyles`), so the layers are
 // one family.
 "use client";
@@ -40,7 +40,6 @@ import type { DrawerDismissAttemptDetails } from "@ui-sdk/react/drawer";
 import { createContext, use, useLayoutEffect, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { useReturnFocus } from "../hooks/use-return-focus";
 import { useI18n } from "../lib/i18n";
 import { Icon, XIcon } from "../lib/icons";
 import { keepBodyPut, shadeProps, useLayerBody } from "../lib/layer";
@@ -101,8 +100,11 @@ export interface SheetProps extends Omit<
   /** The trigger and the content. */
   children: ReactNode;
   /**
-   * Open now. Pass it with `onOpenChange` to open and close the sheet yourself. It may be mounted
-   * only while open: focus still goes back to what opened it.
+   * Open now. Pass it with `onOpenChange` to open and close the sheet yourself, and keep the
+   * content drawn under it, so focus goes back to what opened it, or to its neighbour when the
+   * answer takes that away. Content drawn only while open falls to the page when the answer
+   * replaces the opener's container (an emptied list's empty state): name the place with
+   * `finalFocus` on SheetContent there.
    */
   open?: boolean;
   /**
@@ -129,8 +131,6 @@ export interface SheetProps extends Omit<
 /** The root: holds the trigger and the content, and renders nothing of its own. */
 export const Sheet = ({ children, ...rest }: SheetProps) => {
   const [side, setSide] = useState<Side>("end");
-  // Opened by `open` with no trigger: focus goes back to what had it (hooks/use-return-focus).
-  useReturnFocus(rest.open);
   return (
     <SideContext value={setSide}>
       <RootPrimitive {...rest} side={side}>

@@ -3,6 +3,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
 import { eq, is, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
@@ -294,13 +295,23 @@ export interface Standing {
 /** A record's hash, as `recordHash` writes it. */
 const hashSchema = z.string().regex(/^[\da-f]{64}$/u);
 
-const indexedRecordSchema = z.strictObject({
-  id: z.string().min(1),
-  hash: hashSchema,
-});
+const indexedRecordSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    hash: hashSchema,
+    // The record it is part of (a Brain item's `partOf`): none for most.
+    partOf: z.string().min(1).nullable().default(null),
+  })
+  .refine((record) => record.partOf !== record.id, {
+    message: "A record is not part of itself",
+  });
 
-/** A record as the index knows it: its id and the hash of it (`recordHash`). */
-export type IndexedRecord = z.infer<typeof indexedRecordSchema>;
+/**
+ * A record as the index knows it: its id, the hash of it (`recordHash`),
+ * and the record it is part of, if any, never itself, which takes it with
+ * it when it goes.
+ */
+export type IndexedRecord = z.input<typeof indexedRecordSchema>;
 
 /**
  * One page a sync read: the event source that read it, the stream, where
@@ -310,8 +321,11 @@ export type IndexedRecord = z.infer<typeof indexedRecordSchema>;
  * page), the checkpoint it leads to (null for none), and whether the
  * stream has more, which it can only with a checkpoint to read on from. A
  * page of changes always leads somewhere: none would start the stream
- * over. An id both among the records and deleted is deleted; one among
- * them and kept, as the page says it.
+ * over. Only a page of changes deletes: a listing's or relist's deletes
+ * what it didn't see once it ends, as runtime/connector's `sync` refuses
+ * a listing that names any deleted. An id both among the records and
+ * deleted is deleted, and so is a record part of one it deletes; one
+ * among them and kept, as the page says it.
  */
 const indexPageSchema = z
   .strictObject({
@@ -347,6 +361,9 @@ const indexPageSchema = z
   })
   .refine((page) => page.stream !== "changes" || page.checkpoint !== null, {
     message: "A page of changes names the checkpoint to read on from",
+  })
+  .refine((page) => page.stream === "changes" || page.deleted.length === 0, {
+    message: "Only a page of changes deletes",
   });
 
 export type IndexPage = z.input<typeof indexPageSchema>;
@@ -644,8 +661,22 @@ const replaceStaged = (tx: Tx, page: typeof staged.$inferInsert): void => {
 };
 
 /**
+ * Deletes every record that is part of one of `parents` (a query of IDs),
+ * as it goes: a message's attachments with their message. Core removes the
+ * parts of each item it is told is gone with it, one level (shared's
+ * `syncItemSchema` `partOf`), so they are told it as no deletion of their
+ * own; a part that comes back is then told again as new. One level here
+ * too: what `parents` names goes with none of the records it deletes.
+ */
+const goWithParents = (tx: Tx, parents: SQL): void => {
+  tx.run(sql`DELETE FROM ${records} WHERE part_of IN (${parents})`);
+};
+
+/**
  * Applies the staged page's records at `generation`: each it has, added or
- * changed and seen by it (no longer a tombstone), each it deletes, gone.
+ * changed and seen by it (no longer a tombstone), with the record it is
+ * part of written whether or not it changed; each it deletes, gone, and
+ * every record that is part of one it deletes with it (`goWithParents`).
  * A page of changes, `changedIn` its sequence, marks each it writes as
  * changed in it; a listing's or relist's (`null`) marks none ([changes]).
  */
@@ -655,22 +686,34 @@ const applyRecords = (
   changedIn: number | null
 ): void => {
   tx.run(sql`
-    INSERT INTO ${records} (id, hash, generation, changed_in)
-    SELECT id, hash, ${generation}, ${changedIn ?? 0} FROM ${stagedRecords}
+    INSERT INTO ${records} (id, hash, generation, changed_in, part_of)
+    SELECT id, hash, ${generation}, ${changedIn ?? 0}, part_of FROM ${stagedRecords}
     WHERE hash IS NOT NULL
     ON CONFLICT (id) DO UPDATE SET
       hash = excluded.hash, generation = excluded.generation,
+      part_of = excluded.part_of,
       changed_in = ${changedIn === null ? sql`${records.changedIn}` : sql`excluded.changed_in`}`);
   tx.run(sql`
     DELETE FROM ${tombstones}
     WHERE id IN (SELECT id FROM ${stagedRecords} WHERE hash IS NOT NULL)`);
-  tx.run(sql`
-    DELETE FROM ${records}
-    WHERE id IN (SELECT id FROM ${stagedRecords} WHERE hash IS NULL)`);
+  const deleted = sql`SELECT id FROM ${stagedRecords} WHERE hash IS NULL`;
+  goWithParents(tx, deleted);
+  tx.run(sql`DELETE FROM ${records} WHERE id IN (${deleted})`);
 };
 
-/** Turns every record a listing of `generation` didn't see into a tombstone. */
+/**
+ * Turns every record a listing of `generation` didn't see into a
+ * tombstone, but a part of one that is part of none, which goes with it
+ * (`goWithParents`): core takes it with its record's deletion. So only a
+ * part's own record takes it with it, never a part's part, nor two
+ * records parts of each other, which would go with no deletion told.
+ */
 const tombstoneUnseen = (tx: Tx, generation: number): void => {
+  goWithParents(
+    tx,
+    sql`SELECT id FROM ${records}
+      WHERE generation < ${generation} AND part_of IS NULL`
+  );
   tx.run(sql`
     INSERT INTO ${tombstones} (id)
     SELECT id FROM ${records} WHERE generation < ${generation}
@@ -693,10 +736,12 @@ const holdsTombstones = (tx: Tx, skipped = 0): boolean =>
  * [newer]: the staged page of the relist under way, as the changes read
  * since it began leave it. A record a page of changes wrote since its
  * first page is staged as the index has it, seen and unchanged; one a
- * page of changes deleted since, and none brought back, is left out,
- * unseen. In the transaction that stages the page, whose commit applies
- * it only while the index still stands there. Each of the page's IDs is
- * looked up by its key: the page's size, never the index's.
+ * page of changes deleted since, or part of one deleted since as the
+ * relist's page has it (the index may never have held it, or held it as
+ * part of none), and none brought back, is left out, unseen. In the
+ * transaction that stages the page, whose commit applies it only while
+ * the index still stands there. Each of the page's IDs is looked up by
+ * its key: the page's size, never the index's.
  */
 const keepNewer = (tx: Tx): void => {
   const since = stateOf(tx).relistSince ?? 0;
@@ -704,20 +749,22 @@ const keepNewer = (tx: Tx): void => {
     WHERE r.id = ${stagedRecords.id} AND r.changed_in > ${since})`;
   tx.run(sql`
     DELETE FROM ${stagedRecords}
-    WHERE EXISTS (SELECT 1 FROM ${relistGone} g WHERE g.id = ${stagedRecords.id})
+    WHERE EXISTS (SELECT 1 FROM ${relistGone} g
+        WHERE g.id IN (${stagedRecords.id}, ${stagedRecords.partOf}))
       AND NOT ${newer}`);
   tx.run(sql`
     UPDATE ${stagedRecords}
-    SET hash = (SELECT r.hash FROM ${records} r WHERE r.id = ${stagedRecords.id})
+    SET (hash, part_of) = (SELECT r.hash, r.part_of FROM ${records} r WHERE r.id = ${stagedRecords.id})
     WHERE ${newer}`);
 };
 
-/** How many records the index holds that the staged page doesn't delete. */
+/**
+ * How many records the index holds: what the last page of a listing or
+ * relist keeps, which deletes nothing itself (`indexPageSchema`).
+ */
 const keptCount = (tx: Tx): number =>
-  tx.get<{ count: number }>(
-    sql`SELECT count(*) AS count FROM ${records}
-      WHERE id NOT IN (SELECT id FROM ${stagedRecords} WHERE hash IS NULL)`
-  )?.count ?? 0;
+  tx.get<{ count: number }>(sql`SELECT count(*) AS count FROM ${records}`)
+    ?.count ?? 0;
 
 /** What committing a page of `stream` sets in `state` besides its generation. */
 const stateAfter = (
@@ -779,14 +826,16 @@ const openFull = (tx: Tx, stream: "listing" | "relist"): void => {
 };
 
 /**
- * [newer]: the IDs the staged page of changes deletes, while a relist goes
- * on, stay gone for it.
+ * [newer]: the IDs the staged page of changes deletes, and the records
+ * part of them, while a relist goes on, stay gone for it.
  */
 const keepGone = (tx: Tx): void => {
   if (checkpointOf(tx, "relist") !== null) {
+    const deleted = sql`SELECT id FROM ${stagedRecords} WHERE hash IS NULL`;
     tx.run(sql`
       INSERT INTO ${relistGone} (id)
-      SELECT id FROM ${stagedRecords} WHERE hash IS NULL
+      SELECT id FROM (${deleted})
+      UNION SELECT id FROM ${records} WHERE part_of IN (${deleted})
       ON CONFLICT (id) DO NOTHING`);
   }
 };
@@ -994,21 +1043,29 @@ export class SyncIndex extends DurableObject<Env> {
       // The last of an id the page names twice counts; a deletion over
       // all.
       tx.run(sql`
-        INSERT INTO ${stagedRecords} (id, hash)
-        SELECT json_extract(value, '$.id'), json_extract(value, '$.hash')
+        INSERT INTO ${stagedRecords} (id, hash, part_of)
+        SELECT json_extract(value, '$.id'), json_extract(value, '$.hash'),
+          json_extract(value, '$.partOf')
         FROM json_each(${JSON.stringify(valid.records)}) WHERE true
-        ON CONFLICT (id) DO UPDATE SET hash = excluded.hash`);
+        ON CONFLICT (id) DO UPDATE SET
+          hash = excluded.hash, part_of = excluded.part_of`);
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash)
         SELECT value, NULL FROM json_each(${JSON.stringify(valid.deleted)})
         WHERE true
-        ON CONFLICT (id) DO UPDATE SET hash = NULL`);
+        ON CONFLICT (id) DO UPDATE SET hash = NULL, part_of = NULL`);
       // Each id left out that the index has, as it has it: seen, unchanged.
       tx.run(sql`
-        INSERT INTO ${stagedRecords} (id, hash)
-        SELECT id, hash FROM ${records}
+        INSERT INTO ${stagedRecords} (id, hash, part_of)
+        SELECT id, hash, part_of FROM ${records}
         WHERE id IN (SELECT value FROM json_each(${JSON.stringify(valid.kept)}))
         ON CONFLICT (id) DO NOTHING`);
+      // A record part of one the page deletes goes with it, as its commit
+      // and core have it (`goWithParents`): it is no record of the page.
+      tx.run(sql`
+        DELETE FROM ${stagedRecords}
+        WHERE hash IS NOT NULL
+          AND part_of IN (SELECT id FROM ${stagedRecords} WHERE hash IS NULL)`);
       if (valid.stream === "relist" && valid.from !== null) {
         keepNewer(tx);
       }
@@ -1021,13 +1078,16 @@ export class SyncIndex extends DurableObject<Env> {
           ORDER BY s.id`
         )
         .map(({ id }) => id);
-      // Only what core has: an id it was never told of, it needn't forget.
+      // Only what core has, itself or a part of it, which core removes
+      // with it (`goWithParents`): an id core was never told of, nor any
+      // part of, it needn't forget.
       const deleted = tx
         .all<{ id: string }>(
           sql`
           SELECT s.id FROM ${stagedRecords} s
-          JOIN ${records} r ON r.id = s.id
           WHERE s.hash IS NULL
+            AND (EXISTS (SELECT 1 FROM ${records} r WHERE r.id = s.id)
+              OR EXISTS (SELECT 1 FROM ${records} r WHERE r.part_of = s.id))
           ORDER BY s.id`
         )
         .map(({ id }) => id);

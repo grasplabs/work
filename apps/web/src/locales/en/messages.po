@@ -1853,6 +1853,10 @@ msgstr "A blocked tool can't be allowed on any connection, a person's own too, a
 msgid "A change applies to runs that start after it."
 msgstr "A change applies to runs that start after it."
 
+#: src/error-words.ts
+msgid "A change is waiting for your OK. Decide on it first, then send your message again."
+msgstr "A change is waiting for your OK. Decide on it first, then send your message again."
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"
@@ -6523,6 +6527,11 @@ msgstr "Don’t allow it while this record links to it"
 #: src/onboarding/setup-steps.tsx
 msgid "Don’t let it hold you up, you can set it up later in Settings."
 msgstr "Don’t let it hold you up, you can set it up later in Settings."
+
+#: src/frame/ui-words.tsx
+msgctxt "a row's status, after its name"
+msgid "done"
+msgstr "done"
 
 #: src/frame/ui-words.tsx
 msgctxt "a step's state"
@@ -13672,6 +13681,10 @@ msgstr "Otherwise"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Outcome unknown"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook mail and calendars, and files in OneDrive and SharePoint."
@@ -17137,6 +17150,10 @@ msgstr "Something kept changing while the name was being freed up. Try again in 
 msgid "Something to fix first"
 msgstr "Something to fix first"
 
+#: src/error-words.ts
+msgid "Something went wrong, so the answer stopped."
+msgstr "Something went wrong, so the answer stopped."
+
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -18429,6 +18446,10 @@ msgstr "The catalog of connectors couldn't be read, so this page shows only what
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "The change that was waiting couldn't be cancelled. Try again."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
@@ -19503,6 +19524,10 @@ msgid "This change couldn't be saved. Try again, and contact Grasp support if it
 msgstr "This change couldn't be saved. Try again, and contact Grasp support if it keeps happening."
 
 #: src/error-words.ts
+msgid "This change may or may not have been made. Check before you ask for it again."
+msgstr "This change may or may not have been made. Check before you ask for it again."
+
+#: src/error-words.ts
 msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
 msgstr "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
 
@@ -19790,6 +19815,10 @@ msgstr "This is a great moment to give me some context. A process doc, onboardin
 #: src/error-words.ts
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
+
+#: src/chat/thread.tsx
+msgid "This is answered once you decide on the change."
+msgstr "This is answered once you decide on the change."
 
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
@@ -21088,6 +21117,11 @@ msgstr "Use the work account your link was sent to."
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Use your own API key"
+
+#. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
+#: src/chat/thread.tsx
+msgid "Used {name}"
+msgstr "Used {name}"
 
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"

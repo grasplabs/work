@@ -31,6 +31,35 @@ import { sampleDealsHeader, sampleDealsHost } from "./app.ts";
 
 const status = v.enum(["open", "won", "lost"]);
 
+/** A pipeline's notes as the app lists them, and those deleted since. */
+const NotesAnswer = v.object({
+  data: v.array(v.object({ id: v.string(), attachments: v.array(v.string()) })),
+  deleted: v.array(v.string()),
+});
+
+/** A note as the Brain's items: the note, then each attachment, `partOf` it. */
+const noteItems = ({
+  id,
+  attachments,
+}: Infer<typeof NotesAnswer>["data"][number]) => {
+  const item = {
+    kind: "file" as const,
+    version: "1",
+    changedAt: "2026-12-01T09:00:00Z",
+    readers: null,
+    changedBy: null,
+  };
+  return [
+    { ...item, id, title: `Note ${id}`, partOf: null },
+    ...attachments.map((attachment) => ({
+      ...item,
+      id: `${id}/${attachment}`,
+      title: attachment,
+      partOf: id,
+    })),
+  ];
+};
+
 const Deal = v.object({
   id: v.number().integer(),
   title: v.string(),
@@ -549,7 +578,9 @@ export default defineConnector({
           : await feedAfter(api, place, checkpoint),
     }),
     // A pipeline's notes, as the Brain's items, and their attachments,
-    // `<note>/<attachment>`: content read by item in the pipeline, as a
+    // `<note>/<attachment>`, each `partOf` its note: listed as the app
+    // lists them now, with the notes it says were deleted since in
+    // changes (test/declared-syncs.test.ts); content read by item in the pipeline, as a
     // file the app redirects to its storage for, or as an attachment by
     // its note's and its own ID. Some reach past what they were asked for,
     // which connect's egress holds (test/declared-syncs.test.ts): `sneak`
@@ -570,6 +601,7 @@ export default defineConnector({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",
       place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/notes"],
       choices: {
         routes: ["GET /pipelines"],
         list: async (_, api) => {
@@ -591,12 +623,18 @@ export default defineConnector({
         },
       },
       record: brainItem,
-      read: async () =>
-        await Promise.resolve({
-          records: [],
+      read: async ({ mode, args: { place } }, api) => {
+        const { data, deleted } = await api.get("/pipelines/{pipeline}/notes", {
+          path: { pipeline: place },
+          returns: NotesAnswer,
+        });
+        return {
+          records: data.flatMap(noteItems),
+          ...(mode === "changes" ? { deleted } : {}),
           checkpoint: "read",
           hasMore: false,
-        }),
+        };
+      },
       content: {
         routes: [
           "GET /pipelines/{pipeline}/notes/{item}",

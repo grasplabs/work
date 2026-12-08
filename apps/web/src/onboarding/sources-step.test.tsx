@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
+import { setupChoicesSchema } from "@grasp-os/shared/onboarding-choices";
 import type {
   SetupChoices,
   SetupChoicesInput,
@@ -14,7 +15,7 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -94,13 +95,48 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** What core holds of the admin's choices, as the step reads it again after each change. */
+const held: { choices: SetupChoices; readers: Set<() => void> } = {
+  choices,
+  readers: new Set(),
+};
+
+const readHeld = (reader: () => void) => {
+  held.readers.add(reader);
+  return () => {
+    held.readers.delete(reader);
+  };
+};
+
+/** The sources step, showing `given` with the choices core holds. */
+const Step = ({ given }: { given: SetupData }) => {
+  const shownChoices = useSyncExternalStore(readHeld, () => held.choices);
+  return (
+    <SetupStepBody
+      data={{ ...given, choices: shownChoices }}
+      askedFor={0}
+      go={() => {}}
+      message={null}
+      onMessage={() => {}}
+      onSettle={() => {}}
+      onward={async () => {}}
+      path={steps}
+      settled={[]}
+      step="sources"
+      today="2026-11-23"
+    />
+  );
+};
+
 /**
  * The sources step, showing `given`, with `connected` the connections core
- * lists; what core is asked to keep.
+ * lists; what core is asked to keep. `live`, the step shows what core kept
+ * once it is read again; else it keeps showing `given`'s choices.
  */
 const shown = async (
   given: SetupData = data,
-  connected: ListedConnection[] = []
+  connected: ListedConnection[] = [],
+  live = false
 ): Promise<SetupChoicesInput[]> => {
   // The voice refused, as when it can't be reached: no line goes out to be spoken.
   vi.stubGlobal(
@@ -117,6 +153,7 @@ const shown = async (
   );
   i18n.loadAndActivate({ locale: "en", messages: {} });
   const kept: SetupChoicesInput[] = [];
+  held.choices = given.choices;
   const core = {
     withSession: async <T,>(
       action: (session: {
@@ -133,7 +170,13 @@ const shown = async (
         onboarding: {
           saveChoices: async (next) => {
             kept.push(next);
-            return await Promise.resolve(choices);
+            if (live) {
+              held.choices = setupChoicesSchema.parse(next);
+              for (const reader of held.readers) {
+                reader();
+              }
+            }
+            return await Promise.resolve(live ? held.choices : choices);
           },
         },
         // Grasp offers nothing to sign in to here: every place is one to note, unless already connected.
@@ -144,23 +187,7 @@ const shown = async (
       }),
   };
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <SetupStepBody
-          data={given}
-          askedFor={0}
-          go={() => {}}
-          message={null}
-          onMessage={() => {}}
-          onSettle={() => {}}
-          onward={async () => {}}
-          path={steps}
-          settled={[]}
-          step="sources"
-          today="2026-11-23"
-        />
-      ),
-    }),
+    routeTree: createRootRoute({ component: () => <Step given={given} /> }),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -266,6 +293,65 @@ describe("a place pressed again on the sources step", () => {
       shown: true,
       pressable: false,
       kept: [{ sources: [], sourcesWanted: ["Acme Wiki"], hr: null }],
+    });
+  });
+});
+
+/** What a screen reader hears of each place's press: its name, and whether it is pressed. */
+const placesHeard = (): { name: string; pressed: string | null }[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Where your documents live"] button'
+    ),
+  ].map((each) => {
+    const copy = each.cloneNode(true);
+    if (copy instanceof Element) {
+      for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+        hidden.remove();
+      }
+    }
+    return {
+      name: (copy.textContent ?? "").replaceAll(/\s+/gu, " ").trim(),
+      pressed: each.getAttribute("aria-pressed"),
+    };
+  });
+
+/** Every place as heard, with Box `box`. */
+const heard = (box: { name: string; pressed: string }) => [
+  { name: "SharePoint", pressed: null },
+  { name: "OneDrive", pressed: null },
+  { name: "Microsoft Teams", pressed: null },
+  { name: "Google Drive", pressed: null },
+  { name: "Confluence, noted", pressed: null },
+  { name: "Notion", pressed: null },
+  { name: "Dropbox", pressed: "false" },
+  box,
+  { name: "Basecamp, requested", pressed: null },
+  { name: "Something else", pressed: null },
+];
+
+describe("what each place on the sources step says", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+      stopSpeaking();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+  });
+
+  it("names its state once, and Box and Dropbox say whether they are asked for as they are pressed", async () => {
+    await shown(data, [], true);
+    const before = placesHeard();
+    await pressPlace("Box");
+    const asked = placesHeard();
+    await pressPlace("Box");
+    const again = placesHeard();
+    expect({ before, asked, again }).toStrictEqual({
+      before: heard({ name: "Box", pressed: "false" }),
+      asked: heard({ name: "Box, requested", pressed: "true" }),
+      again: heard({ name: "Box", pressed: "false" }),
     });
   });
 });

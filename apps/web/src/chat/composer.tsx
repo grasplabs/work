@@ -55,6 +55,7 @@ import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
+import type { AnswerUnderWay, PromptStatus } from "./chat-states.ts";
 import { useOwnComposerLook } from "./composer-look.ts";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { useDictation } from "./dictation.ts";
@@ -289,6 +290,7 @@ const BoxTools = ({
   speech,
   stop,
   running,
+  status,
   children,
 }: {
   attaches: boolean;
@@ -303,6 +305,8 @@ const BoxTools = ({
    * and Stop stands of its own before it.
    */
   running: boolean;
+  /** Where Send (or Stop) stands: Stop while the answer hasn't ended and nothing is typed. */
+  status: PromptStatus;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -337,7 +341,10 @@ const BoxTools = ({
             <Icon icon={SquareIcon} />
           </Button>
         ) : null}
-        <PromptInputSubmit {...(stop === undefined ? {} : { onStop: stop })} />
+        <PromptInputSubmit
+          status={status}
+          {...(stop === undefined ? {} : { onStop: stop })}
+        />
         {children}
       </PromptInputTools>
     </>
@@ -664,6 +671,24 @@ const noteOf = (said: string | undefined, reconnecting: boolean): ReactNode => {
   return reconnecting ? <Reconnecting /> : undefined;
 };
 
+/**
+ * Where the box and its Send stand (`promptStatusOf`) while the answer is
+ * `answer`: waiting on its person, Grasp works on nothing, so Send is Stop
+ * still, with no working light on the box.
+ */
+const statusesOf = ({
+  answer,
+  ...box
+}: Omit<Parameters<typeof promptStatusOf>[0], "running"> & {
+  answer: AnswerUnderWay | undefined;
+}): { box: PromptStatus; send: PromptStatus } => {
+  const send = promptStatusOf({ running: answer !== undefined, ...box });
+  return {
+    box: answer === "waiting" && send === "streaming" ? "ready" : send,
+    send,
+  };
+};
+
 /** The box to ask in. Controlled: the page keeps the text and the model. */
 export const Composer = ({
   text,
@@ -678,7 +703,7 @@ export const Composer = ({
   effort,
   onEffort,
   unavailable,
-  running,
+  answer,
   busy,
   failure,
   reconnecting = false,
@@ -724,8 +749,8 @@ export const Composer = ({
   onEffort?: (effort: ModelEffort) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
-  /** Whether Grasp is answering in this chat now. */
-  running: boolean;
+  /** Grasp's answer in this chat while it hasn't ended: none otherwise. */
+  answer?: AnswerUnderWay;
   /** Whether a question or a stop is on its way to core. */
   busy: boolean;
   /** Why the last question didn't go, under the box; its words are kept. */
@@ -779,6 +804,12 @@ export const Composer = ({
   const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
+  const status = statusesOf({
+    answer,
+    typed,
+    busy: busy || held,
+    failed: failed !== undefined,
+  });
   const answerer = (
     <Answerer
       effort={effort}
@@ -809,12 +840,7 @@ export const Composer = ({
         onText(textOf(next));
         onMentions?.(mentionsOf(next));
       }}
-      status={promptStatusOf({
-        running,
-        typed,
-        busy: busy || held,
-        failed: failed !== undefined,
-      })}
+      status={status.box}
       {...(style === undefined ? {} : { style })}
       value={value}
     >
@@ -845,7 +871,8 @@ export const Composer = ({
           speech={dictation.speech}
           // Stop lets a held question go; else it stops the answer, where one can be.
           stop={held ? letGo : onStop}
-          running={running}
+          running={answer !== undefined}
+          status={status.send}
         >
           {children}
         </BoxTools>
