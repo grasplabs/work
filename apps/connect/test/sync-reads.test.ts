@@ -5122,7 +5122,7 @@ describe("a sync connect reads where a listener names it", () => {
     ]);
   });
 
-  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting it against the relist alone, its changes read next", async () => {
+  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting no failure, its changes read next while the limit lasts", async () => {
     const { id, listener } = await listedThenDue(150);
     const { quiet: quietPolls } = await theSource(id);
     // The relist's page rate limited, what its listing asks before it not.

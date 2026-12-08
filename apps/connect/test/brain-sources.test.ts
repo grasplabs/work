@@ -529,6 +529,69 @@ const pastRelistTime = async (connection: string): Promise<void> => {
 };
 
 /**
+ * Core's clocks every 15 minutes, `rounds` of them, the Brain's run and
+ * the workflows' sync of `pages` in turn, each taking and settling what
+ * it read: both sources list and then read their changes. Each source's
+ * index as it then stands: whether it is the relist's turn, as it is
+ * once a page of its changes committed.
+ */
+const readBoth = async (
+  connection: string,
+  pages: EventListener,
+  rounds = 8
+) => {
+  for (let round = 0; round < rounds; round += 1) {
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    // oxlint-disable-next-line no-await-in-loop -- one round at a time
+    await run(connection);
+    // oxlint-disable-next-line no-await-in-loop -- one round at a time
+    await exports.default.syncEventSources({
+      listeners: [pages],
+      classesOn: [],
+    });
+    // oxlint-disable-next-line no-await-in-loop -- one round at a time
+    const taken = await exports.default.takeConnectorEvents();
+    // oxlint-disable-next-line no-await-in-loop -- one round at a time
+    await exports.default.ackConnectorEvents({
+      done: idsOf(taken),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+  }
+  const turns = await Promise.all(
+    [notes, notesPages].map(async (feed) => {
+      const standing = await syncIndex(env, {
+        connectionId: connection,
+        feed,
+        place: "",
+      }).standing();
+      return standing.relistTurn;
+    })
+  );
+  return turns;
+};
+
+/** The clock where both sources' relists on `connection` are due. */
+const relistsDue = async (connection: string): Promise<void> => {
+  const dues = await Promise.all(
+    [notes, notesPages].map(async (feed) => {
+      const { listedAt } = await syncIndex(env, {
+        connectionId: connection,
+        feed,
+        place: "",
+      }).standing();
+      return await relistDueAt(
+        { connectionId: connection, type: feed, resource: "" },
+        listedAt
+      );
+    })
+  );
+  vi.setSystemTime(Math.max(Date.now(), ...dues));
+};
+
+/**
  * The audit log's tells of sources the app has rate limited for over a
  * day, by their type: how many each.
  */
@@ -814,6 +877,50 @@ describe("the Brain's sources", () => {
         `brain ${personal}:${notes}:`,
         `workflows ${personal}:${notesPages}:`,
       ],
+      told: { byADay: {}, after: { [notes]: 1, [notesPages]: 1 } },
+    });
+  });
+
+  it.each(["brain", "workflows"] as const)(
+    "tells of each sync source on a connection its app rate limits for over a day once each, though both read their changes with a relist's turn to come, the source read first the %s",
+    async (first) => {
+      const personal = await connected("personal");
+      const pages = listener(personal, notesPages, "notes.list");
+      const turns = await readBoth(personal, pages);
+      const brain = async () => {
+        await syncBrain([personal]);
+      };
+      const workflows = async () => {
+        await exports.default.syncEventSources({
+          listeners: [pages],
+          classesOn: [],
+        });
+      };
+      const told = await limitedHours(async () => {
+        await (first === "brain" ? brain() : workflows());
+        await (first === "brain" ? workflows() : brain());
+      }, 30);
+      expect({ turns, told }).toStrictEqual({
+        turns: [true, true],
+        told: { byADay: {}, after: { [notes]: 1, [notesPages]: 1 } },
+      });
+    }
+  );
+
+  it("tells of each sync source on a connection its app rate limits for over a day once each when the limit begins with both their relists due", async () => {
+    const personal = await connected("personal");
+    const pages = listener(personal, notesPages, "notes.list");
+    const turns = await readBoth(personal, pages);
+    await relistsDue(personal);
+    const told = await limitedHours(async () => {
+      await syncBrain([personal]);
+      await exports.default.syncEventSources({
+        listeners: [pages],
+        classesOn: [],
+      });
+    }, 30);
+    expect({ turns, told }).toStrictEqual({
+      turns: [true, true],
       told: { byADay: {}, after: { [notes]: 1, [notesPages]: 1 } },
     });
   });

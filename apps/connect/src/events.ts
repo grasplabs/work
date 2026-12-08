@@ -1746,8 +1746,8 @@ const keepRead = async (
 /**
  * Puts off a source whose connection is paused (`connect.rate_limited`)
  * until the pause ends, with no failure counted: its vendor asked every
- * caller to wait, not this source alone. A sync's read but the relist's
- * waits it out as its own rate limit instead (`waitedOutLimit`). Only while `held`, the read's
+ * caller to wait, not this source alone. A sync's read waits it out as its
+ * own rate limit instead (`waitedOutLimit`). Only while `held`, the read's
  * hold on the source (by default its cursor as read). Whether it was
  * paused.
  */
@@ -1937,8 +1937,8 @@ const limitOf = (
  * Puts off a sync's source whose read was rate limited (`limitOf`) for
  * as long as the limit asks, but a day at least for one read only daily,
  * with no failure counted, while the read holds its lease (`leased`).
- * Whether it was rate limited. Never a read of the daily relist, which
- * waits as its own (`failRelistRead`, `waitedOutPause`).
+ * Whether it was rate limited. A read of the daily relist too, which
+ * then gives way to the source's changes (`syncReadFailed`).
  *
  * As a rate limit counts no failure, a source limited on every read
  * would never reach `syncFailedLimit`, however long it lasts: the source
@@ -2478,7 +2478,11 @@ const nextQuietPoll = async (
  * A sync's read that failed (`readSyncSource`), holding its lease
  * (`leased`), begun at `readAt` where `began` says: a rate limit, the
  * vendor's or its connection's pause, is waited out as the source's own
- * (`waitedOutLimit`), but for the relist's; a failure that was its
+ * (`waitedOutLimit`), the relist's too: it starts the source's stretch of
+ * limits, and no relist is read while that lasts (declared-syncs.ts
+ * `syncPositionOf`), so the next read is of its changes, which counts
+ * toward telling; a relist read only behind a pause would never reach
+ * it. A failure that was its
  * connection's waits with it (`waitedForConnection`); any other fails
  * the read (`failSyncRead`).
  */
@@ -2495,10 +2499,7 @@ const syncReadFailed = async (
 ): Promise<void> => {
   const { source } = polled;
   const { refusals, leased, began, readAt } = read;
-  if (
-    began?.stream !== "relist" &&
-    (await waitedOutLimit(env, source, error, leased))
-  ) {
+  if (await waitedOutLimit(env, source, error, leased)) {
     return;
   }
   if (!(await waitedForConnection(env, polled, error, refusals, leased))) {
