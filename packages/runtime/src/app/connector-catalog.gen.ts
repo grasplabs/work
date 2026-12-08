@@ -152,6 +152,12 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ chatType?: string | null; id: string; lastUpdatedDateTime?: string | null; members?: Array<{ displayName?: string | null }> | null; topic?: string | null; webUrl?: string | null }>; next: string | null };
     };
   };
+  readonly "microsoft-365.me.drive.items.content@1": {
+    readonly download: {
+      readonly input: { as?: "text" | "base64"; item: string };
+      readonly output: { content: string; contentType: string; encoding: "text" | "base64"; id: string; name: string; size: number };
+    };
+  };
   readonly "microsoft-365.me.drive.root.content@1": {
     readonly upload: {
       readonly input: { format: "word" | "text"; name: string; text: string };
