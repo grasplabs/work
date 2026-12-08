@@ -81,6 +81,10 @@ const mayReadSync = (
   }
   const kind = sync.declared.places?.kind;
   if (kind === undefined) {
+    // The account's own address is for Google's declared calendar alone,
+    // whose read takes the person's address as its place. Once that sync
+    // takes no place, this case goes, with the address candidate in
+    // events.ts `brainCandidatesOf`, as a hard cut.
     return sql`(${at.type} = ${type} AND ${reportedOn(
       at,
       sync,
