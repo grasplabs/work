@@ -243,11 +243,10 @@ const asksFor = (
   opener,
   replies: [
     (said) =>
-      calls("askpackages", "executeCode", {
-        code: `export default async (self, env) => {
-  const request = await env.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...${JSON.stringify({ purpose, dependencies })} });
-  return request.id;
-};`,
+      calls("askpackages", "codemode", {
+        code: `// Looking it up
+const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...${JSON.stringify({ purpose, dependencies })} });
+  return request.id;`,
       }),
     says("I asked for the packages it needs: approve them on the card."),
     says("They are approved, so the page uses them now."),
@@ -301,52 +300,54 @@ export const modelScripts = {
   readsLinear: {
     opener: "Which issues are open in Linear?",
     replies: [
-      calls("asklinear", "executeCode", {
-        code: `export default async (self, env) => {
-  const all = await env.connectionsAvailable();
+      calls("asklinear", "codemode", {
+        code: `// Looking it up
+const all = await tools.connectionsAvailable();
   const linear = all.find((each) => each.actions.includes("list_issues"));
-  return await env.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
-};`,
+  return await tools.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });`,
       }),
       says(linearAsked),
-      calls("listlinear", "executeCode", {
-        code: `export default async (self, env) => {
-  const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
-  return output;
-};`,
+      calls("listlinear", "codemode", {
+        code: `// Looking it up
+const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
+  return output;`,
       }),
       (said) => says(`The first open one is ${readIn(said, linearIssue)}.`),
     ],
   },
   /**
    * The agent asks for the person's own Microsoft 365; once they granted
-   * it and say so, one step of its code puts an event in their calendar
-   * and adds a task to their To Do, which connect holds for them, and the
-   * step waits for their decision; once both are declined, it says
-   * neither was added.
+   * it and say so, a step of its code puts an event in their calendar,
+   * which connect holds for them, and the turn waits for their decision;
+   * once it is declined, the next turn's step adds a task to their To Do,
+   * held too; once that is declined, it says neither was added.
    */
   plansReview: {
     opener: "Put the invoice review in my calendar and on my To Do list.",
     replies: [
-      calls("askoffice", "executeCode", {
-        code: `export default async (self, env) => {
-  const all = await env.connectionsAvailable();
+      calls("askoffice", "codemode", {
+        code: `// Looking it up
+const all = await tools.connectionsAvailable();
   const office = all.find((each) => each.scope === "personal" && each.actions.includes("me.todo.lists.tasks.create"));
-  return await env.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
-};`,
+  return await tools.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });`,
       }),
       says(reviewAsked),
       {
-        ...calls("addreview", "executeCode", {
-          code: `export default async (self, env) => {
-  const office = (await env.connectionsList()).find((each) => each.name === "OFFICE");
-  const mailbox = office.account;
-  const event = await env.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
-  const task = await env.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
-  return [event.pending?.id ?? null, task.pending?.id ?? null];
-};`,
+        ...calls("addreview", "codemode", {
+          code: `// Putting the review in your calendar
+const office = (await tools.connectionsList()).find((each) => each.name === "OFFICE");
+  const event = await tools.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox: office.account, ...${JSON.stringify(reviewEvent)} } });
+  return event.pending?.id ?? null;`,
         }),
-        text: "Both wait for your OK.",
+        text: "The event waits for your OK.",
+      },
+      {
+        ...calls("addtask", "codemode", {
+          code: `// Adding the task to your To Do
+const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
+  return task.pending?.id ?? null;`,
+        }),
+        text: "The task waits for your OK.",
       },
       says(reviewDeclined),
     ],

@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
-import type { PendingAction } from "./connect.ts";
+import type { HeldCall, HeldOutcome, PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { lazy } from "./lazy.ts";
 import type {
   ModelEffort,
   ModelErrorCode,
@@ -238,7 +239,7 @@ export interface ChatSearchHit {
 // Files attached to a question: the person attaches each to the chat
 // (`ChatsApi.attachFile`), core reads its text then, with Knowledge's
 // extractor, and the question that names it (`ChatQuestion.files`) carries
-// it. Its agent reads the text as data (`env.chatReadFile`), never as its
+// it. Its agent reads the text as data (`tools.chatReadFile`), never as its
 // instructions. Only the text is kept, with the chat, and goes with it.
 // A picture (a pasted screenshot) is kept whole instead, told by its
 // bytes, never its name: the model sees it with the question, where it
@@ -510,11 +511,49 @@ export interface PreviewProblem {
   stack?: string;
 }
 
+/** Most characters of a code step's description (`scriptDescription`). */
+export const chatCodeDescriptionMax = 100;
+
+// On first use: making the first segmenter of a kind loads its break rules.
+const characters = lazy(
+  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
+);
+
+/** pi's line of options a script may start with (pi-codemode's source.ts). */
+const scriptOptionsLine = /^\s*\/\/ @options:/u;
+
+/**
+ * What a script says it does: its first comment line (`// Counting this
+ * month's invoices`, as core's agent.ts `codeSection` asks), after pi's
+ * line of options if it starts with one, without control and format
+ * characters; cut to
+ * {@link chatCodeDescriptionMax} characters. Empty for a script that
+ * starts with none, or as far as it has streamed in.
+ */
+export const scriptDescription = (code: string): string => {
+  const [first = "", second = ""] = code.trimStart().split("\n");
+  const line = scriptOptionsLine.test(first) ? second : first;
+  // Without characters nobody sees, which could hide or turn its words.
+  const said = (/^\s*\/\/(?<said>.*)$/u.exec(line)?.groups?.said ?? "")
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim();
+  // Cut between characters, never inside one.
+  const kept = [...characters().segment(said)].slice(0, chatCodeDescriptionMax);
+  return kept.map(({ segment }) => segment).join("");
+};
+
 /** Code the agent ran, or is writing, in a code step. */
+
 export interface ChatCode {
   /** Pairs the code with its result. */
   callId: string;
   code: string;
+  /**
+   * What the step does, in the model's words for the person: the step's
+   * label (`scriptDescription`). Empty while it hasn't arrived yet, or for
+   * a step without one.
+   */
+  description: string;
 }
 
 /**
@@ -1017,6 +1056,12 @@ export type ChatMessage =
        * no model wrote (core's own words, after a restart).
        */
       usage?: ChatReplyUsage;
+      /**
+       * How long the model took to write it, in ms, as pi times a
+       * response: from its request to its end (`at`). None for one no model
+       * wrote.
+       */
+      durationMs?: number;
       at: string;
     }
   | {
@@ -1072,8 +1117,11 @@ export interface ChatProvenance {
 export interface ChatPartialUpdate {
   from: number;
   text: string;
-  /** Every code step of the response, each as its own text is. */
-  code: { callId: string; from: number; code: string }[];
+  /**
+   * Every code step of the response, each as its own text is, and its
+   * description, sent whole: it is short.
+   */
+  code: { callId: string; from: number; code: string; description: string }[];
   /** Every other tool call of the response, whole: their texts are cut short. */
   tools: ChatToolCall[];
   /** What the model thought, as `from` and `text` are for its answer. */
@@ -1097,13 +1145,14 @@ export const applyPartial = (
   }
   return {
     text: extended(shown?.text ?? "", update.from, update.text),
-    code: update.code.map(({ callId, from, code }) => ({
+    code: update.code.map(({ callId, from, code, description }) => ({
       callId,
       code: extended(
         shown?.code.find((step) => step.callId === callId)?.code ?? "",
         from,
         code
       ),
+      description,
     })),
     tools: update.tools,
     reasoning: extended(
@@ -1492,19 +1541,44 @@ export interface HeldAppCall {
   expiresAt: string;
 }
 
-/** The signed-in person's chats with the organization's agent. */
-/** A code step that waits on the person's decision on the calls it held. */
+/**
+ * The code step whose write to an outside system the chat waits on its
+ * person's decision on: its call, which connect holds
+ * (`ChatWaitingKinds.action`), decided through `ChatsApi.decide`. Once
+ * the chat's agent read the decision, the step stays, as connect decided
+ * it, until its person's next question starts: its card says what became
+ * of it, and why one failed, for as long as it shows.
+ */
 export interface ChatHeldStep {
-  /** The step's call, which `decide` names. */
+  /** The step's tool call. */
   step: string;
   calls: {
     /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
     id: string;
-    state: "waiting" | "decided";
-    /** Why it waits again: its confirmation was refused as it ran. */
-    reason: string | null;
+    /**
+     * How the call stands, as connect's one record of it says now
+     * (`HeldCall.state`): only one that waits can be decided; one being
+     * sent (`sending`) can't be cancelled. One connect has no record of is
+     * of unknown outcome. Every page draws it from this, a reload too.
+     */
+    state: HeldOutcome["state"];
+    /**
+     * What connect's record names the call by (`HeldCall`), which its card
+     * says whatever became of it, as decided calls leave connect's list
+     * of what waits (`ChatWaitingKinds.action`): none for one connect has
+     * no record of.
+     */
+    named?: HeldCallNamed;
+    /** For one that `failed`: why, as an error's code. */
+    reason?: string;
   }[];
 }
+
+/** What a held call is named by on its card (`ChatHeldStep`), as connect's record has it. */
+export type HeldCallNamed = Pick<
+  HeldCall,
+  "action" | "connectionId" | "connectionName" | "title"
+>;
 
 /** The person's decision on one held call of a step (`ChatsApi.decide`). */
 export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
@@ -1518,20 +1592,27 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
 ]);
 export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
 
-/** How one decision was taken (`ChatsApi.decide`). */
+/**
+ * How one decision was taken (`ChatsApi.decide`): decided; decided before
+ * (`duplicate`); refused before anything was taken, with why, as an
+ * error's code; or taken, and then sent with no word of whether it took
+ * effect (`unknown`), or failed with why (`failed`).
+ */
 export type ChatHeldDecided =
-  | { id: string; outcome: "decided" | "duplicate" }
-  | { id: string; outcome: "refused"; reason: string };
+  | { id: string; outcome: "decided" | "duplicate" | "unknown" }
+  | { id: string; outcome: "refused" | "failed"; reason: string };
 
 /**
  * How `ChatsApi.decide` took each decision, and the change of what waits
- * from which a read shows them all (`ChatWaits.at`).
+ * from which a read shows them all (`ChatWaits.at`): `null` when the chat
+ * couldn't be asked after them, so the next change of what waits does.
  */
 export interface ChatHeldAnswer {
   decided: ChatHeldDecided[];
-  at: number;
+  at: number | null;
 }
 
+/** The signed-in person's chats with the organization's agent. */
 export interface ChatsApi {
   /**
    * The models a question may name, the default first, with the efforts
@@ -1656,18 +1737,24 @@ export interface ChatsApi {
    */
   sendNow: (chatId: string) => Promise<void>;
   /**
-   * Decides calls the chat's code step `step` waits on: one press, or
-   * Approve all and Decline all. Each answers at once, before anything is
-   * carried out: `decided`, `duplicate` for one decided already (another
-   * press, another tab: not an error, the decision that stands holds), or
-   * `refused` with core's reason. Once every call of the step is decided,
-   * the step runs those approved, with the input the person was shown
-   * (`inputHash`), and the agent goes on in the same turn. `at`: the
-   * change of what waits whose read first shows them (`ChatWaits.at`).
+   * Decides the write the chat waits on (`ChatWaits.step`), as the Inbox
+   * decides one: with connect, which takes it once whoever decides it,
+   * runs one approved with the input the person was shown (`inputHash`),
+   * and the chat then tells its agent, whose run waited on it in the turn
+   * that held it and goes on there. Only a write
+   * held in that very chat, the person's own: another chat's or an App's
+   * is refused, and so is any through a chat that isn't theirs (or is
+   * being deleted), as no such chat. Each answers once connect did:
+   * `decided`, `duplicate` for one decided already (another press, another
+   * tab, the Inbox: not an error, the decision that stands holds),
+   * `refused` with why, before anything was taken (its permission gone,
+   * its input changed: it still waits); or, once connect took it,
+   * `unknown` when it was sent with no word of whether it took effect, and
+   * `failed` with why. `at`: the change of what waits whose read first
+   * shows it (`ChatWaits.at`), 0 should the chat not say.
    */
   decide: (
     chatId: string,
-    step: string,
     decisions: ChatHeldDecision[]
   ) => Promise<ChatHeldAnswer>;
   /**

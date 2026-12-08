@@ -51,7 +51,7 @@ import { conversation } from "./durable-objects.ts";
 import { filesOfObject } from "./object-drafts.ts";
 
 // The company's own connectors for a chat's code, in a chat that builds
-// (agent-apis.ts `buildingApiNames`): `await env.connectorBuildList()`.
+// (agent-apis.ts `buildingApiNames`): `await tools.connectorBuildList()`.
 // Each call acts as the chat's person, who must be an admin or a builder,
 // with the agent as the audit log's actor, under the same rules as their
 // own calls (client-connectors.ts). Threat model, and how each is closed:
@@ -72,7 +72,7 @@ import { filesOfObject } from "./object-drafts.ts";
 //   were generated.
 // - A spec read from another chat's file, or another person's: a file is
 //   read only from the chat the code runs in, its person's own, as
-//   `env.chatReadFile` reads one (agent-chat-files.ts), and only once its
+//   `tools.chatReadFile` reads one (agent-chat-files.ts), and only once its
 //   person is let to build.
 
 /** A connector's ID, as the model passes it. */
@@ -167,7 +167,7 @@ export class ConnectorBuildApi extends RunApi {
   /**
    * Creates a connector from a spec: `request.spec`'s text, or the text of
    * `request.file`, a file attached to this chat, which core reads itself
-   * (`chatFileOf`, as `env.chatReadFile` reads one) within this one call,
+   * (`chatFileOf`, as `tools.chatReadFile` reads one) within this one call,
    * so a spec never passes through the code. Both, or neither, is
    * `connector.invalid`; the other fields are checked before a file is
    * read, and its ID is in the call's audit event.
@@ -251,7 +251,7 @@ export class ConnectorBuildApi extends RunApi {
   }
 }
 
-/** `env.connectorBuild*`. */
+/** `tools.connectorBuild*`. */
 export const connectorBuildApi: AgentApi = {
   name: "connectorBuild",
   summary:

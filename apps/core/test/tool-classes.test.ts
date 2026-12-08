@@ -224,13 +224,11 @@ const chatCalling = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => {
-        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+      `const tried = async (action, input) => { try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox)} }),
           send: await tried("users.sendMail", { mailbox: ${JSON.stringify(mailbox)}, message: { toRecipients: [{ emailAddress: { address: "ben@acme.test" } }], subject: ${JSON.stringify(subject)}, body: { content: "Attached." } } }),
-        };
-      };`
+        };`
     ),
     says("Done.")
   );
@@ -349,7 +347,7 @@ const chatSending = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action: "gmail.users.messages.send", input: ${JSON.stringify(mail)} }); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
+      `try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "gmail.users.messages.send", input: ${JSON.stringify(mail)} }); return pending === null ? "sent" : "held"; } catch (error) { return error.message; }`
     ),
     says("Done.")
   );
@@ -643,7 +641,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { try { await env.connectionsCall({ connection: ${JSON.stringify(id)}, action: ${JSON.stringify(tool)}, input: { userId: ${JSON.stringify(mailbox)} } }); return "read"; } catch (error) { return error.message; } };`
+        `try { await tools.connectionsCall({ connection: ${JSON.stringify(id)}, action: ${JSON.stringify(tool)}, input: { userId: ${JSON.stringify(mailbox)} } }); return "read"; } catch (error) { return error.message; }`
       ),
       says("Done.")
     );
@@ -721,9 +719,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          try { await env.connectionsCall({ connection: "TEAMS", action: "me.chats.list", input: {} }); return "read"; } catch (error) { return error.message; }
-        };`
+        `try { await tools.connectionsCall({ connection: "TEAMS", action: "me.chats.list", input: {} }); return "read"; } catch (error) { return error.message; }`
       ),
       says("Done.")
     );

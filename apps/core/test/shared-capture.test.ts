@@ -46,12 +46,12 @@ const markerOf = (): string => `shr${crypto.randomUUID().replaceAll("-", "")}`;
 
 /** Code that calls `action` on `binding` with `input`, giving its output. */
 const calling = (binding: string, action: string, input: unknown) =>
-  `(await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output`;
+  `(await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output`;
 
 /** A code step running `calls` in order, returning what the last gave. */
 const step = (...calls: string[]) =>
   codeStep(
-    `export default async (self, env) => { let last; ${calls.map((call) => `last = ${call};`).join(" ")} return last; };`
+    `let last; ${calls.map((call) => `last = ${call};`).join(" ")} return last;`
   );
 
 /** The toolkit's tools: a read of the company's deals, and one of others' mail. */

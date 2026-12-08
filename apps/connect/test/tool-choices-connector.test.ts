@@ -261,7 +261,15 @@ describe("a connector's tool chosen as Write", () => {
     const connectionId = await connectLinear(await addLinear(), ada, "shared");
     const agent = chatAgent(ada);
     await set(ada, connectionId, "list_issues", "write");
-    const call = { connectionId, action: "list_issues", input: {} };
+    const call = {
+      connectionId,
+      action: "list_issues",
+      input: {},
+      // A key of the agent's own, freed for the same call again: the one
+      // connect makes for a chat keeps why its send was refused instead,
+      // for the chat to read (pending.ts `keyMadeFor`).
+      idempotencyKey: crypto.randomUUID(),
+    };
     const held = await callAsIs(agent, call);
     const [listed] = await exports.default.listPendingActions(ada, "grasp");
     // Its list read again on the confirmed call, after its choice was

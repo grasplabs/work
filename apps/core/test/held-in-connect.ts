@@ -5,9 +5,8 @@ import { env } from "cloudflare:workers";
 import { expect } from "vite-plus/test";
 
 import { personOf } from "../src/connections.ts";
-import { turnEnded, waitingStep } from "./agent-chat.ts";
+import { decidedNotes, decidedTurnEnded, waitingStep } from "./agent-chat.ts";
 import type { chatOf } from "./agent-chat.ts";
-import { stepIn, waitsOf } from "./chat-follow.ts";
 import type { signedInApi } from "./sign-in.ts";
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
@@ -29,6 +28,26 @@ export const heldFor = async (
   );
 
 /**
+ * `connect` unable to decline a held call (`declineUnwaited`), as one out
+ * of reach is, every other call as it is.
+ */
+export const declineUnreachable = (connect: Env["CONNECT"]): Env["CONNECT"] =>
+  new Proxy(connect, {
+    get: (target, name): unknown => {
+      if (name === "declineUnwaited") {
+        return async (): Promise<never> => {
+          await Promise.resolve();
+          throw new Error("Connect is out of reach");
+        };
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+
+/**
  * The writes held for `person` to decide, as the Inbox shows them
  * (`waiting.list`, its `heldWrite` items), the newest first. Throws when
  * the Inbox couldn't read them, rather than showing none.
@@ -48,8 +67,8 @@ export const inboxHeld = async (person: {
 
 /**
  * Approves the one call the step `asked` in `chat` holds, once `meanwhile`
- * ran (the person left an audience, say), then declines it as it waits
- * again: why its confirmation was refused, and the call, once the turn
+ * ran (the person left an audience, say), then declines it as it still
+ * waits: why its confirmation was refused, and the call, once the turn
  * ended.
  */
 export const refusedOnApproval = async (
@@ -61,26 +80,24 @@ export const refusedOnApproval = async (
   const waiting = await asked;
   expect(waiting.outcome).toBe("waiting");
   const {
-    step,
     held: [held],
   } = await waitingStep(person, chat.chat.id);
   if (held === undefined) {
     throw new Error("Expected a held call");
   }
   await meanwhile();
-  await person.api.chats.decide(chat.chat.id, step.step, [
+  const {
+    decided: [approved],
+  } = await person.api.chats.decide(chat.chat.id, [
     { id: held.id, decision: "approve", inputHash: held.inputHash },
   ]);
-  const again = stepIn(
-    await waitsOf(
-      person.api.chats,
-      chat.chat.id,
-      (now) => typeof stepIn(now)?.calls[0]?.reason === "string"
-    )
-  );
-  await person.api.chats.decide(chat.chat.id, again?.step ?? "", [
+  const heard = decidedNotes(chat.provider).length;
+  await person.api.chats.decide(chat.chat.id, [
     { id: held.id, decision: "decline" },
   ]);
-  await turnEnded(chat);
-  return { held, refused: again?.calls[0]?.reason };
+  await decidedTurnEnded(chat, heard);
+  return {
+    held,
+    refused: approved?.outcome === "refused" ? approved.reason : undefined,
+  };
 };

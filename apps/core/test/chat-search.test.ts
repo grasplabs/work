@@ -154,7 +154,7 @@ describe("what a search looks through", () => {
         {
           type: "toolCall",
           id: "call_1",
-          name: "executeCode",
+          name: "codemode",
           arguments: { code: "await leases.find()" },
         },
       ],
@@ -175,7 +175,7 @@ describe("what a search looks through", () => {
     const result: Message = {
       role: "toolResult",
       toolCallId: "call_1",
-      toolName: "executeCode",
+      toolName: "codemode",
       content: [{ type: "text", text: "lease row 42" }],
       isError: false,
       timestamp: 0,

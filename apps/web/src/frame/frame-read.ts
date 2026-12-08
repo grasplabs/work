@@ -1,9 +1,183 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { frameReadMs } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { tellEach } from "../listeners.ts";
+import { hasNotLoaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+
+// What the frame shows of core's (the sidebar's counts, the organization's
+// name, the AI providers' banner, the chat dock's models): one answer per
+// read on each of the tab's connections, kept here as the chat list keeps
+// its own (chat/chat-list.ts). Whatever reads it writes it, and every part
+// that shows it sees it at once: a loader before the frame first shows
+// (frame/frame-entered.ts), a part's own rules after that, a rename.
+// Stale while it fails: a read that fails after one that loaded leaves
+// what loaded shown, beside the failure, until a read loads again; only a
+// read that never loaded shows as failed.
+
+/**
+ * A read of something the frame shows, kept on each connection under its
+ * `name`: one name, one read, defined once (not per person or render),
+ * as what differs per person is the connection.
+ */
+export interface FrameRead<T> {
+  name: string;
+  read: (core: CoreConnection) => Promise<T>;
+}
+
+/** What one read last answered on one connection. */
+interface Kept {
+  /** Whether it answered since it was last forgotten. */
+  answered: boolean;
+  /** What is shown: the last answer that loaded, else the last answer. */
+  value: unknown;
+  /** Whether the last answer didn't load (shown or not). */
+  failed: boolean;
+  /** When the read whose answer is held began. */
+  at: number;
+  /** Reads begun, and what was written: only the newest one's answer is kept. */
+  begun: number;
+  /** The newest read, while it is under way. */
+  reading?: Promise<void>;
+  listeners: Set<() => void>;
+  subscribe: (listener: () => void) => () => void;
+}
+
+const kept = new WeakMap<CoreConnection, Map<string, Kept>>();
+
+const keptOf = (core: CoreConnection, name: string): Kept => {
+  let reads = kept.get(core);
+  if (reads === undefined) {
+    reads = new Map();
+    kept.set(core, reads);
+  }
+  let one = reads.get(name);
+  if (one === undefined) {
+    const listeners = new Set<() => void>();
+    one = {
+      answered: false,
+      value: undefined,
+      failed: false,
+      at: Number.NEGATIVE_INFINITY,
+      begun: 0,
+      listeners,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    reads.set(name, one);
+  }
+  return one;
+};
+
+/** Holds `value` as answered (or forgets what was answered), unshown yet. */
+const hold = (one: Kept, answered: boolean, value?: unknown): void => {
+  const failed = answered && hasNotLoaded(value);
+  // What loaded stays shown through a failure after it.
+  const loaded = one.answered && !hasNotLoaded(one.value);
+  if (!(failed && loaded)) {
+    one.value = value;
+  }
+  one.answered = answered;
+  one.failed = failed;
+};
+
+/** Waits for the newest read under way, following each begun while it waits. */
+const newest = async (one: Kept): Promise<void> => {
+  let waited: Promise<void> | undefined;
+  while (one.reading !== undefined && one.reading !== waited) {
+    waited = one.reading;
+    // oxlint-disable-next-line no-await-in-loop -- each newer read in turn
+    await waited;
+  }
+};
+
+/**
+ * Keeps `value` as what `frameRead` answers on `core`, as a rename saved
+ * on the page says it: a read begun before it doesn't undo it.
+ */
+export const keepRead = <T>(
+  core: CoreConnection,
+  { name }: FrameRead<T>,
+  value: T
+): void => {
+  const one = keptOf(core, name);
+  one.begun += 1;
+  delete one.reading;
+  hold(one, true, value);
+  one.at = Date.now();
+  tellEach(one.listeners);
+};
+
+/**
+ * Reads `frameRead` on `core` now, keeping its answer unless a newer read
+ * was begun; resolves once the newest read answered.
+ */
+export const readNow = async <T>(
+  core: CoreConnection,
+  { name, read }: FrameRead<T>
+): Promise<void> => {
+  const one = keptOf(core, name);
+  one.begun += 1;
+  const mine = one.begun;
+  const began = Date.now();
+  one.reading = (async () => {
+    let answered = false;
+    try {
+      const answer = await read(core);
+      if (mine === one.begun) {
+        hold(one, true, answer);
+        one.at = began;
+        answered = true;
+      }
+    } catch {
+      // Nothing answered: what was shown stays, and the next read asks again.
+    } finally {
+      if (mine === one.begun) {
+        delete one.reading;
+      }
+    }
+    if (answered) {
+      tellEach(one.listeners);
+    }
+  })();
+  await newest(one);
+};
+
+/**
+ * Reads `frameRead` on `core` unless its last answer loaded, from a read
+ * begun less than `ms` ago; else waits for the newest read under way:
+ * what a loader awaits, and a part as it mounts. A read whose last answer
+ * didn't load is read again.
+ */
+export const readUnlessFresh = async <T>(
+  core: CoreConnection,
+  frameRead: FrameRead<T>,
+  ms = frameReadMs
+): Promise<void> => {
+  const one = keptOf(core, frameRead.name);
+  const fresh = one.answered && !one.failed && Date.now() - one.at < ms;
+  if (!fresh) {
+    await (one.reading === undefined ? readNow(core, frameRead) : newest(one));
+  }
+};
+
+/** What `frameRead` last answered on `core`, as it changes; nothing before. */
+export const useKept = <T>(
+  core: CoreConnection,
+  { name }: FrameRead<T>
+): T | undefined => {
+  const one = keptOf(core, name);
+  const value = useSyncExternalStore(one.subscribe, () => one.value);
+  // SAFETY: kept under its read's name, so what that read answered, or nothing yet.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return value as T | undefined;
+};
 
 /** Every frame read shown now, each told to read again. */
 const readers = new Set<() => void>();
@@ -22,69 +196,49 @@ export const frameChanged = (): void => {
 
 /**
  * What the frame reads for itself beside every page (the sidebar's counts,
- * the chat dock's models): read once it is shown; again after a change on
- * a page (the router reads that page again, its address unchanged), or
- * when a page's own read changed it ({@link frameChanged}); and on
- * the way to another page once what was read is older than
- * {@link frameReadMs}, for what others changed meanwhile. Not on every
- * click: a page of its own reads what it shows. `readAgain` forgets what was read and reads it now, as after core was
- * out of reach. Only the latest read's answer is kept, and none once the
- * frame is gone. `read` must be the same function on every render (one
- * outside the component).
+ * the chat dock's models): read as it is shown unless read less than
+ * {@link frameReadMs} ago; again after a change on a page (the router
+ * reads that page again, its address unchanged), or when a page's own
+ * read changed it ({@link frameChanged}); and on the way to another page
+ * once what was read is older than that, or didn't load. Not on every
+ * click: a page of its own reads what it shows. `readAgain` forgets what
+ * was read and reads it now, as after core was out of reach.
  */
 export const useFrameRead = <T>(
-  read: (core: CoreConnection, signal: AbortSignal) => Promise<T>
+  frameRead: FrameRead<T>
 ): { value: T | undefined; readAgain: () => void } => {
   const router = useRouter();
   const core = useCore();
-  const [value, setValue] = useState<T>();
-  // The read the effect guards, for `readAgain`; none once the frame is gone.
-  const again = useRef<(() => void) | null>(null);
+  const value = useKept(core, frameRead);
   useEffect(() => {
-    const left = new AbortController();
-    let latest = 0;
-    let readAt = 0;
-    const readNow = async (): Promise<void> => {
-      latest += 1;
-      const mine = latest;
-      readAt = Date.now();
-      const answer = await read(core, left.signal);
-      if (mine === latest && !left.signal.aborted) {
-        setValue(answer);
-      }
-    };
-    void readNow();
-    again.current = () => {
-      setValue(undefined);
-      void readNow();
-    };
+    void readUnlessFresh(core, frameRead);
     const told = (): void => {
-      void readNow();
+      void readNow(core, frameRead);
     };
     readers.add(told);
     // Not when only the search changes, as a filter typed into does.
     const unsubscribe = router.subscribe(
       "onResolved",
       ({ pathChanged, hrefChanged }) => {
-        const changed = !hrefChanged;
-        const old = pathChanged && Date.now() - readAt >= frameReadMs;
-        if (changed || old) {
-          void readNow();
+        if (!hrefChanged) {
+          told();
+        } else if (pathChanged) {
+          void readUnlessFresh(core, frameRead);
         }
       }
     );
     return () => {
-      // Nothing read after this is shown.
-      left.abort();
       unsubscribe();
       readers.delete(told);
-      again.current = null;
     };
-  }, [router, core, read]);
+  }, [router, core, frameRead]);
   return {
     value,
     readAgain: () => {
-      again.current?.();
+      const one = keptOf(core, frameRead.name);
+      hold(one, false);
+      tellEach(one.listeners);
+      void readNow(core, frameRead);
     },
   };
 };

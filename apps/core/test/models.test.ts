@@ -1020,7 +1020,7 @@ describe("model gateway for agents", () => {
   beforeEach(makeWork);
 
   const codeTool = {
-    name: "executeCode",
+    name: "codemode",
     description: "Runs code.",
     parameters: obj({ code: str() }, { open: true }),
   };
@@ -1041,7 +1041,7 @@ describe("model gateway for agents", () => {
         {
           text: "Let me check.",
           toolCalls: [
-            { id: "call_1", name: "executeCode", arguments: { code: "1 + 1" } },
+            { id: "call_1", name: "codemode", arguments: { code: "1 + 1" } },
           ],
           inputTokens: 1000,
           outputTokens: 100,
@@ -1073,7 +1073,7 @@ describe("model gateway for agents", () => {
       }).toStrictEqual({
         streamed: true,
         stopReason: "toolUse",
-        toolCalls: [["executeCode", { code: "1 + 1" }]],
+        toolCalls: [["codemode", { code: "1 + 1" }]],
         offered: true,
       });
       const [event] = await auditedFor(trigger.userId, 1);
@@ -1092,7 +1092,7 @@ describe("model gateway for agents", () => {
         {
           text: "",
           toolCalls: [
-            { id: "call_1", name: "executeCode", arguments: { code: "1 + 1" } },
+            { id: "call_1", name: "codemode", arguments: { code: "1 + 1" } },
           ],
           inputTokens: 1000,
           outputTokens: 100,
@@ -1119,7 +1119,7 @@ describe("model gateway for agents", () => {
           {
             role: "toolResult",
             toolCallId: toolCall?.id ?? "",
-            toolName: "executeCode",
+            toolName: "codemode",
             content: [{ type: "text", text: "2" }],
             isError: false,
             timestamp: Date.now(),
@@ -1407,7 +1407,7 @@ describe("model gateway for agents", () => {
             toolCalls: [
               {
                 id: "call_half",
-                name: "executeCode",
+                name: "codemode",
                 arguments: { code: "countEveryInvoiceOfTheYear()" },
               },
             ],

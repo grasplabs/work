@@ -228,7 +228,7 @@ export const packageRequestsOf = async (
   chatId: string
 ): Promise<DependencyRequest[]> => await foundOf(chats, chatId, "packages");
 
-/** The code step of chat `chatId` that waits on its held calls, if one does (`foundOf`). */
+/** The code step of chat `chatId` whose write the chat waits on, if any (`foundOf`). */
 export const heldStepOf = async (
   chats: Watching,
   chatId: string
