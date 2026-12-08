@@ -31,15 +31,23 @@ import {
 // (session-check.ts), so nothing reaches a person more than that after
 // their session ended.
 
-/** The tag of a connection's socket among the object's others. */
+/** The tag of a connection's socket among the object's others: a tab's own (rpc.ts). */
 const connectionTag = "connection";
+
+/**
+ * The tag of an App frame's socket's (app-frame-rpc.ts): kept apart from
+ * the tabs' own, so however many sockets an App's frames open, they push
+ * out only each other, never the connection of Grasp's own page.
+ */
+const frameTag = "frame";
 
 /** The tag of a socket that follows the person's list of chats. */
 const listTag = "list";
 
 /**
- * Most sockets of each kind (connections, list follows) the object holds
- * for the person at once: past it, their oldest is let go of. A connection
+ * Most sockets of each kind (connections, frames, list follows) the
+ * object holds for the person at once: past it, their oldest of that
+ * kind is let go of. A connection
  * let go of reads its session on each call and push as any does, without
  * the telling's speed; a list follow let go of ends (`watchEnds.displaced`).
  */
@@ -53,8 +61,9 @@ export const recheckFrameSchema = z.object({ recheck: z.literal(true) });
 
 /**
  * Accepts a socket of `personId`'s (the object's own person), opened by
- * core's Worker (upstream.ts): a connection's (`/connection`), or one
- * that follows their list of chats (`/list`), which gets the list's first
+ * core's Worker (upstream.ts): a tab's connection's (`/connection`), an
+ * App frame's (`/frame`), or one that follows their list of chats
+ * (`/list`), which gets the list's first
  * page (`firstOf`) at once and each change after (`pushList`). Answers
  * the upgrade.
  */
@@ -64,9 +73,11 @@ export const acceptPersonSocket = (
   personId: string,
   firstOf: (personId: string) => ChatListUpdate
 ): Response => {
-  const tag = { "/connection": connectionTag, "/list": listTag }[
-    new URL(request.url).pathname
-  ];
+  const tag = {
+    "/connection": connectionTag,
+    "/frame": frameTag,
+    "/list": listTag,
+  }[new URL(request.url).pathname];
   if (
     request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
     personId === "" ||
@@ -114,13 +125,11 @@ export const endListFollows = (ctx: DurableObjectState): void => {
   }
 };
 
-/** Tells every connection of the person to read its session again now. */
+/** Tells every connection of the person, a tab's or a frame's, to read its session again now. */
 export const recheckConnections = (ctx: DurableObjectState): void => {
-  for (const { socket } of watchersOf(
-    ctx,
-    personWatcherSchema,
-    connectionTag
-  )) {
-    sendFrame(socket, recheckFrame);
+  for (const tag of [connectionTag, frameTag]) {
+    for (const { socket } of watchersOf(ctx, personWatcherSchema, tag)) {
+      sendFrame(socket, recheckFrame);
+    }
   }
 };

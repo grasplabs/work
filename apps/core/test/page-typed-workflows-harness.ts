@@ -17,9 +17,11 @@ import {
   staged,
   startCommand,
   startedOf,
+  watched,
   workflowQuery,
 } from "./json-workflow-apps.ts";
 import type { Person, WorkflowReference } from "./json-workflow-apps.ts";
+import type { AppFrame } from "./page-frames.ts";
 
 // What page-typed-workflows*.test.ts share: the IdP, the App whose page
 // starts the typed workflow, and how they read its runs. Each file has the
@@ -95,14 +97,9 @@ export const settledOf = (answered: unknown): unknown => {
  * whether one may start as its `run` and `canStart` queries, followed
  * live over the frame.
  */
-export const pageRuns = (
-  person: Person,
-  app: string,
-  lease: string,
-  reference: WorkflowReference
-) => {
+export const pageRuns = (frame: AppFrame, reference: WorkflowReference) => {
   const call = async (text: string): Promise<unknown> =>
-    settledOf(outcomeOf(await called(person, app, lease, text)));
+    settledOf(outcomeOf(await called(frame, text)));
   const runs = new Map<string, Shown<z.infer<typeof snapshotSchema> | null>>();
   let canStart: Shown<boolean> = {
     value: undefined,
@@ -139,9 +136,7 @@ export const pageRuns = (
         },
       }
     );
-    const subscribed = person.api.pages
-      .frame(app, lease)
-      .watchQuery(JSON.stringify(query), callback);
+    const subscribed = watched(frame, query, callback);
     return () => {
       // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
       void subscribed.then(async (subscription) => {
