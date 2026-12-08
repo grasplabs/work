@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "226d54e5-67ea-4384-813d-cc13bb1b9d7e",
+  "id": "69171bd7-735b-46f0-8e4d-55488fb5fedd",
   "prevId": "60a43758-3d34-418d-a7b0-311c0818f2e1",
   "tables": {
     "checkpoints": {
@@ -115,7 +115,8 @@
           "columns": [
             "part_of"
           ],
-          "isUnique": false
+          "isUnique": false,
+          "where": "\"records\".\"part_of\" IS NOT NULL"
         }
       },
       "foreignKeys": {},

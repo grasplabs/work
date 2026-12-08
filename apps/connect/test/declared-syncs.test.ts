@@ -10,7 +10,7 @@ import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
@@ -816,6 +816,11 @@ const noteRequests = (): string[] =>
     .map(({ host: to, path }) => `${to}${path}`);
 
 describe("a sync of Brain items' content", () => {
+  // The notes the sample CRM lists, as one test left them: none.
+  beforeEach(() => {
+    pipelineNotes = { data: [], deleted: [] };
+  });
+
   it("tells core again of a note's attachments when the note comes back, which its deletion took with it", async () => {
     const id = await crmConnected();
     pipelineNotes = {

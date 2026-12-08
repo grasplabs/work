@@ -299,8 +299,9 @@ const idOf = (record: Record<string, Json>): string => {
 /**
  * The record `record` of `sync` is part of, as a Brain item names it
  * (`partOf`: an attachment's message), for the index to take it with that
- * one; null for one that names none, and for any record of a sync that
- * carries no Brain items, whose fields mean what its connector says.
+ * one; null for one that names none or itself, which core takes as
+ * none, and for any record of a sync that carries no Brain items, whose
+ * fields mean what its connector says.
  */
 const partOfRecord = (
   sync: DeclaredEvent,
@@ -309,7 +310,8 @@ const partOfRecord = (
   const { partOf } = record;
   return sync.declared.record === "brainItem" &&
     typeof partOf === "string" &&
-    partOf !== ""
+    partOf !== "" &&
+    partOf !== idOf(record)
     ? partOf
     : null;
 };
