@@ -5,6 +5,7 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
+import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -809,6 +810,27 @@ describe("a person's own OneDrive's content", () => {
     }).toStrictEqual({ both: ["a"], alone: [["b", "file"]] });
   });
 
+  it("reads no content of a drive whose owner isn't the signed-in person, downloading nothing", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    drive.owner = colleague;
+    const refused = await contentOf(connectionId, ["plan"])
+      .then(() => "answered")
+      .catch((error: unknown) => syncErrors.codeOf(error) ?? String(error));
+    expect({
+      refused,
+      read: sentToGraph()
+        .map(({ path }) => path)
+        .filter((path) => path.startsWith(`${drivePath}/items/`)),
+      downloads: internet.sent.filter(({ host }) => host === storageHost),
+    }).toStrictEqual({
+      refused: "sync.provider_failed",
+      read: [],
+      downloads: [],
+    });
+  });
+
   // The content read's own function, with a stub API: connect's isolate
   // sets the deadline itself, so no read through connect can be handed one
   // already past, and Graph's fake can't make time pass without a wall
@@ -841,8 +863,11 @@ describe("a person's own OneDrive's content", () => {
       if (route === "/me/drive") {
         return await Promise.resolve({
           id: driveId,
-          owner: { user: { id: ownerId() } },
+          owner: { user: { id: colleague } },
         });
+      }
+      if (route === "/me") {
+        return await Promise.resolve({ id: colleague });
       }
       vi.setSystemTime(deadline);
       return await Promise.resolve({
@@ -860,7 +885,7 @@ describe("a person's own OneDrive's content", () => {
       const read = await onedriveContent({ ids: ["a", "b"], deadline }, api);
       expect({ read, asked }).toStrictEqual({
         read: [],
-        asked: ["/me/drive", "/me/drive/items/{item}"],
+        asked: ["/me/drive", "/me", "/me/drive/items/{item}"],
       });
     } finally {
       vi.useRealTimers();

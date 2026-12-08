@@ -78,39 +78,43 @@ const OwnDrive = v.object({
 /** The signed-in person: their Entra object ID. */
 const Me = v.object({ id: v.string().min(1) });
 
-/** The person's drive, as its ID and owner. */
-const ownDrive = async (api: Api) =>
-  await api.get(driveRoute, {
-    query: { $select: "id,owner" },
-    returns: OwnDrive,
-  });
-
 /**
- * The person's own drive's delta feed, read by the person alone, and only
- * while they own it: a drive whose owner isn't the signed-in person fails.
+ * The person's drive, as its ID, and the person, as their Entra object ID
+ * in lower case: two requests, read before anything of the drive, by its
+ * listing and its content reads alike. A drive whose owner isn't the
+ * signed-in person fails.
  */
+const ownDrive = async (
+  api: Api
+): Promise<{ driveId: string; person: string }> => {
+  const [own, me] = await Promise.all([
+    api.get(driveRoute, { query: { $select: "id,owner" }, returns: OwnDrive }),
+    api.get(meRoute, { query: { $select: "id" }, returns: Me }),
+  ]);
+  const person = me.id.toLowerCase();
+  if (own.owner?.user?.id?.toLowerCase() !== person) {
+    throw new ToolError("This drive isn't the signed-in person's own", {
+      code: "failed",
+    });
+  }
+  return { driveId: own.id, person };
+};
+
+/** The person's own drive's delta feed, read by the person alone. */
 const ownFeed = (api: Api): DriveFeed => ({
   delta: deltaRoute,
   path: {},
   headers: { prefer: "hierarchicalsharing", deltaexcludeparent: "true" },
   open: async () => {
-    const [own, me] = await Promise.all([
-      ownDrive(api),
-      api.get(meRoute, { query: { $select: "id" }, returns: Me }),
-    ]);
-    const person = me.id.toLowerCase();
-    if (own.owner?.user?.id?.toLowerCase() !== person) {
-      throw new ToolError("This drive isn't the signed-in person's own", {
-        code: "failed",
-      });
-    }
-    return { driveId: own.id, readers: [{ kind: "account", id: person }] };
+    const { driveId, person } = await ownDrive(api);
+    return { driveId, readers: [{ kind: "account", id: person }] };
   },
 });
 
 /**
  * The content of `ids` (drive-delta.ts `driveContent`), with every request
- * of the call but the drive's own left for it. Exported for connect's test
+ * of the call but the two that check the drive is the person's left for
+ * it. Exported for connect's test
  * of its deadline alone, which the isolate sets itself and no test can
  * pass.
  */
@@ -122,15 +126,15 @@ export const onedriveContent = async (
   if (ids.length === 0 || Date.now() >= deadline) {
     return [];
   }
-  const own = await ownDrive(api);
+  const { driveId } = await ownDrive(api);
   return await driveContent(
     api,
     {
-      driveId: own.id,
+      driveId,
       routes: { item: itemRoute, content: contentRoute },
       path: {},
     },
-    { ids, deadline, requests: requestsPerRead - 1 }
+    { ids, deadline, requests: requestsPerRead - 2 }
   );
 };
 
