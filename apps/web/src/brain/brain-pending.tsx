@@ -10,16 +10,11 @@ import {
   colors,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useOpenedAt } from "../current-page.ts";
-import { SiteHeader } from "../frame/site-header.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
-import { brainSections } from "./brain-sections.ts";
 import { brainStyles } from "./brain-styles.ts";
-import { groupLabel } from "./brain.ts";
 import { PageSkeletonCards, PageSkeletonList } from "./page-skeletons.tsx";
 
 // The Brain while its records are read on the way in (the layout's
@@ -101,27 +96,26 @@ type BrainPage =
  * whose skeleton this is, as the page shown is still the last one until
  * the brain is read.
  */
-const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
+const useBrainPage = (): BrainPage => {
   const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
   if (at("/brain/activity")) {
-    return { page: "activity", section: undefined };
+    return "activity";
   }
   // Memories and Skills: each a list of records under its title.
   if (at("/brain/memories") || at("/brain/skills")) {
-    return { page: "memory", section: undefined };
+    return "memory";
   }
   if (at("/brain/opportunities")) {
-    return { page: "opportunities", section: undefined };
+    return "opportunities";
   }
   if (at("/brain/sources")) {
-    return { page: "sources", section: undefined };
+    return "sources";
   }
-  const section = opened({ to: "/brain/sections/$sectionId" });
-  if (section !== false) {
-    return { page: "section", section: section.sectionId };
+  if (opened({ to: "/brain/sections/$sectionId" }) !== false) {
+    return "section";
   }
-  return { page: at("/brain") ? "map" : "note", section: undefined };
+  return at("/brain") ? "map" : "note";
 };
 
 /** A note's page before it arrives: its title, then its text. */
@@ -198,56 +192,18 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
 
 /**
  * The Brain while its records are read on the way in: the page the
- * address names, under its bar. Its crumbs where the address alone says
- * them; a note's need its records, so they wait.
+ * address names, calmly inset without a top bar.
  */
 export const BrainPending = () => {
-  const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
-  const { page, section } = useBrainPage();
-  const brain = t`Brain`;
-  const shown = brainSections.find((candidate) => candidate.slug === section);
-  const crumbsOf: Record<BrainPage, Crumb[]> = {
-    map: [{ label: brain }],
-    activity: [
-      { label: brain, to: "/brain" },
-      { label: t({ message: "Activity", context: "the brain's log" }) },
-    ],
-    // As the layout says them while they show: the Brain alone.
-    memory: [{ label: brain }],
-    opportunities: [
-      { label: brain, to: "/brain" },
-      {
-        label: t({
-          message: "Opportunities",
-          context: "the Brain's opportunities page",
-        }),
-      },
-    ],
-    sources: [
-      { label: brain, to: "/brain" },
-      { label: t({ message: "Sources", context: "the Brain's sources page" }) },
-    ],
-    section:
-      shown === undefined
-        ? [{ label: brain, to: "/brain" }]
-        : [
-            { label: brain, to: "/brain" },
-            { label: i18n._(groupLabel[shown.group]) },
-          ],
-    // A note's crumbs need its records: the bar waits with the Brain alone.
-    note: [{ label: brain, to: "/brain" }],
-  };
+  const page = useBrainPage();
   return (
-    <>
-      <SiteHeader crumbs={crumbsOf[page]} />
-      <div
-        {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
-      >
-        <div {...stylex.props(brainStyles.page)}>
-          <BrainBody page={page} />
-        </div>
+    <div
+      {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
+    >
+      <div {...stylex.props(brainStyles.page)}>
+        <BrainBody page={page} />
       </div>
-    </>
+    </div>
   );
 };

@@ -1,6 +1,5 @@
 import { firstAgentId } from "@grasp-os/shared/agents";
 import { isAdmin } from "@grasp-os/shared/roles";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Container } from "@grasp-os/ui/components/container";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect } from "@tanstack/react-router";
@@ -12,8 +11,9 @@ import { agentTabOf } from "../agents/tabs.tsx";
 import type { AgentTab } from "../agents/tabs.tsx";
 import { agentInstructionsFor } from "../agents/unsaved-instructions.ts";
 import type { Session } from "../core.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore, nullIfRefused, orNull } from "../load-from-core.tsx";
 
 // One agent's page (agents/agent-page.tsx): one of the company's for its
@@ -78,47 +78,40 @@ const AgentRoutePage = () => {
   } = page.data;
   const mine = agent.ownerId !== null;
   return (
-    <>
-      <SiteHeader crumbs={[...crumbs, { label: agent.name }]} />
-      <AgentPage
-        agent={agent}
-        apps={apps}
-        documents={documents}
-        editable={mine || isAdmin(identity.role)}
-        instructions={instructions}
-        unsaved={unsaved}
-        first={agent.id === firstAgentId}
-        key={agent.id}
-        models={models}
-        people={people}
-        settings={agent.settings ?? undefined}
-        tab={agentTabOf(tab)}
-        teams={teams}
-        userId={identity.userId}
-        firstAccess={firstAccess}
-        wakes={agent.wakes}
-      />
-    </>
+    <AgentPage
+      agent={agent}
+      apps={apps}
+      documents={documents}
+      editable={mine || isAdmin(identity.role)}
+      instructions={instructions}
+      unsaved={unsaved}
+      first={agent.id === firstAgentId}
+      key={agent.id}
+      models={models}
+      people={people}
+      settings={agent.settings ?? undefined}
+      tab={agentTabOf(tab)}
+      teams={teams}
+      userId={identity.userId}
+      firstAccess={firstAccess}
+      wakes={agent.wakes}
+    />
   );
 };
 
 /**
- * An agent's page before it arrives: its crumbs, then a settings page's
+ * An agent's page before it arrives: its breadcrumb, then a settings page's
  * skeleton in the page's own column, as #2503 has it: seven rows and one.
  */
 const AgentLoading = () => {
   const { t } = useLingui();
   return (
-    <>
-      <SiteHeader
-        crumbs={[{ label: t`Agents`, to: "/agents" }, { label: t`Agent` }]}
-      />
-      <AppShellPage>
-        <Container size="sm">
-          <SettingsSkeleton sections={[7, 1]} />
-        </Container>
-      </AppShellPage>
-    </>
+    <CalmPage>
+      <Container size="sm">
+        <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
+        <SettingsSkeleton sections={[7, 1]} />
+      </Container>
+    </CalmPage>
   );
 };
 

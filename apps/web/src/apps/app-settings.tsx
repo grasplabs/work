@@ -177,6 +177,8 @@ const styles = stylex.create({
     paddingTop: `calc(${space[7]} + ${space[2]})`,
     paddingInline: space[6],
   },
+  // Standalone settings pages render borderless crumbs above with top clearance.
+  settingsPageTop: { paddingTop: space[3] },
   // What scrolls runs to the card's foot, its usual room at its own end,
   // so the last section still scrolls clear of the chat's bar.
   scroll: {
@@ -1011,7 +1013,12 @@ export const AppSettings = ({
   // anything else opens General.
   const section = asked ?? "general";
   return (
-    <div {...stylex.props(styles.settings)}>
+    <div
+      {...stylex.props(
+        styles.settings,
+        within === "page" && styles.settingsPageTop
+      )}
+    >
       {/* In the workspace the sections are the sidebar's rows (app-section.tsx). */}
       {within === "page" ? (
         <TabsNav aria-label={t`Settings sections`} variant="line">

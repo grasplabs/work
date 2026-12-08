@@ -7,8 +7,8 @@ import type { ComposioReason } from "@grasp-os/shared/connect";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -66,9 +66,10 @@ import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // Integrations: what Grasp can reach. A slim band says it at a glance,
@@ -559,6 +560,42 @@ const crumbsOf = (integrations: string, kind: string | undefined) =>
     ? [{ label: integrations }]
     : [{ label: integrations, to: "/connectors" as const }, { label: kind }];
 
+const ConnectorsHeader = ({
+  group,
+  kind,
+  q,
+  identity,
+  onRequest,
+}: {
+  group: CatalogGroup | undefined;
+  kind: string | undefined;
+  q: string | undefined;
+  identity: Identity;
+  onRequest: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <PageHeader
+      actions={
+        <div {...stylex.props(styles.actions)}>
+          <Search q={q} />
+          <AddConnector identity={identity} />
+          <Button onClick={onRequest} size="sm" variant="outline">
+            <Icon icon={PlusIcon} />
+            {t`Request app`}
+          </Button>
+        </div>
+      }
+      breadcrumb={
+        group === undefined ? undefined : (
+          <PageCrumbs crumbs={[{ label: t`Connectors`, to: "/connectors" }]} />
+        )
+      }
+      title={kind ?? t`Connectors`}
+    />
+  );
+};
+
 const Integrations = () => {
   const { catalog, connections, known, requests, toRevoke, uses } =
     Route.useLoaderData();
@@ -614,26 +651,15 @@ const Integrations = () => {
         onOpenChange={setRequesting}
         open={requesting}
       />
-      <SiteHeader crumbs={crumbs} />
-      <AppShellPage>
-        <PageHeader
-          actions={
-            <div {...stylex.props(styles.actions)}>
-              <Search q={q} />
-              <AddConnector identity={identity} />
-              <Button
-                onClick={() => {
-                  setRequesting(true);
-                }}
-                size="sm"
-                variant="outline"
-              >
-                <Icon icon={PlusIcon} />
-                {t`Request app`}
-              </Button>
-            </div>
-          }
-          title={kind ?? t`Connectors`}
+      <CalmPage>
+        <ConnectorsHeader
+          group={group}
+          identity={identity}
+          kind={kind}
+          onRequest={() => {
+            setRequesting(true);
+          }}
+          q={q}
         />
         <Returned connection={connection} integrations={integrations} />
         <Notices
@@ -713,7 +739,7 @@ const Integrations = () => {
             <RequestedApps requests={requests} />
           ) : null}
         </div>
-      </AppShellPage>
+      </CalmPage>
       {opened === undefined ? null : (
         <IntegrationPanel
           from={from}

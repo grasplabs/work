@@ -6,7 +6,7 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link as RouterLink } from "@tanstack/react-router";
@@ -18,8 +18,8 @@ import { CoreTimeoutError } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { GraspMark } from "../frame/grasp-mark.ts";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import { decisionSource } from "../inbox/decision-source.ts";
@@ -53,7 +53,7 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     gap: space["4"],
-    paddingBlockStart: space["7"],
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
     paddingBlockEnd: space["24"],
     paddingInline: space["6"],
   },
@@ -130,8 +130,10 @@ const DecisionInFrame = ({
   const { core } = Route.useRouteContext();
   return (
     <AppFrame core={core} identity={identity}>
-      <SiteHeader crumbs={crumbs} />
-      <div {...stylex.props(styles.inFrame)}>{children}</div>
+      <div {...stylex.props(styles.inFrame)}>
+        {crumbs.length > 1 ? <PageCrumbs crumbs={crumbs.slice(0, -1)} /> : null}
+        {children}
+      </div>
     </AppFrame>
   );
 };

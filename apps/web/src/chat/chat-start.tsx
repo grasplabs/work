@@ -20,6 +20,7 @@ import { useEffect, useRef } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
+import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
@@ -237,6 +238,7 @@ export const ChatStart = ({
   // The column the backdrop keeps clear of.
   const column = useRef<HTMLDivElement>(null);
   // With no bar over the page, the sidebar's trigger where the sidebar is away.
+  useOwnSidebarTrigger();
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);

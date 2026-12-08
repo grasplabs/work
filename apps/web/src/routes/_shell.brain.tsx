@@ -1,3 +1,4 @@
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
@@ -6,14 +7,8 @@ import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
 import type { BrainData } from "../brain/brain-data.ts";
 import { BrainPending } from "../brain/brain-pending.tsx";
-import { brainSections } from "../brain/brain-sections.ts";
 import { brainStyles } from "../brain/brain-styles.ts";
-import {
-  buildBrain,
-  folderName,
-  folderTree,
-  groupLabel,
-} from "../brain/brain.ts";
+import { buildBrain, folderName, folderTree } from "../brain/brain.ts";
 import type { Folder, Note } from "../brain/brain.ts";
 import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
@@ -21,8 +16,8 @@ import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -99,23 +94,37 @@ const crumbsTo = (
   return crumbs;
 };
 
+const noteBarStyles = stylex.create({
+  row: {
+    boxSizing: "border-box",
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["4"],
+    width: "100%",
+    maxWidth: {
+      default: `calc(44rem + ${space["16"]})`,
+      [media.maxSm]: "44rem",
+    },
+    marginInline: "auto",
+    paddingInlineStart: { default: space["16"], [media.maxSm]: 0 },
+  },
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    flexShrink: 0,
+  },
+});
+
 const BrainLayout = () => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
-  // The bar names the page shown (current-page.ts): the one beneath it,
-  // its skeleton included, never one still being opened or one left.
   const shown = useShownPage();
   const noteId =
     shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
-  const sectionId =
-    shown.route === "/brain/sections/$sectionId"
-      ? shown.params.sectionId
-      : undefined;
-  // The brain's log and its sources, each a page of its own beside the brain.
-  const activity = shown.route === "/brain/activity";
-  const sources = shown.route === "/brain/sources";
-  const opportunities = shown.route === "/brain/opportunities";
   const brainLabel = t`Brain`;
   if (loaded.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: brainLabel }]} page={loaded} />;
@@ -126,59 +135,29 @@ const BrainLayout = () => {
     noteId === undefined
       ? undefined
       : brain.notes.find((candidate) => candidate.id === noteId);
-  const section = brainSections.find(
-    (candidate) => candidate.slug === sectionId
-  );
-  let crumbs: Crumb[] = [{ label: brainLabel }];
-  if (note) {
-    crumbs = crumbsTo(note, folderTree(brain.notes), atlas, brainLabel);
-  } else if (section) {
-    crumbs = [
-      { label: brainLabel, to: "/brain" },
-      { label: i18n._(groupLabel[section.group]) },
-    ];
-  } else if (activity) {
-    crumbs = [
-      { label: brainLabel, to: "/brain" },
-      { label: t({ message: "Activity", context: "the brain's log" }) },
-    ];
-  } else if (sources) {
-    crumbs = [
-      { label: brainLabel, to: "/brain" },
-      { label: t({ message: "Sources", context: "the Brain's sources page" }) },
-    ];
-  } else if (opportunities) {
-    crumbs = [
-      { label: brainLabel, to: "/brain" },
-      {
-        label: t({
-          message: "Opportunities",
-          context: "the Brain's opportunities page",
-        }),
-      },
-    ];
-  }
+  const noteCrumbs = note
+    ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
+    : undefined;
   return (
-    <>
-      <SiteHeader
-        actions={
-          // A Brain page's actions; a team's or a subject's article keeps its own.
-          note === undefined || onArticle(note) ? undefined : (
-            <NoteActions note={note} workspace={workspace} />
-          )
-        }
-        crumbs={crumbs}
-      />
-      <div
-        {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
-      >
-        {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
-        <div {...stylex.props(brainStyles.page)}>
-          <Outlet />
-          <NoteReveal />
-        </div>
+    <div
+      {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
+    >
+      {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
+      <div {...stylex.props(brainStyles.page)}>
+        {note === undefined ? null : (
+          <div {...stylex.props(noteBarStyles.row)}>
+            <PageCrumbs crumbs={noteCrumbs ?? []} />
+            {onArticle(note) ? null : (
+              <div {...stylex.props(noteBarStyles.actions)}>
+                <NoteActions note={note} workspace={workspace} />
+              </div>
+            )}
+          </div>
+        )}
+        <Outlet />
+        <NoteReveal />
       </div>
-    </>
+    </div>
   );
 };
 
@@ -206,7 +185,7 @@ export const Route = createFileRoute("/_shell/brain")({
   // reads it again. As the App's page does.
   shouldReload: ({ cause }) => (cause === "stay" ? false : undefined),
   // Every page of the brain waits for this read on the way in: the
-  // skeleton is the page the address names, under its bar.
+  // skeleton is the page the address names, keeping the same top room.
   pendingComponent: BrainPending,
   component: BrainLayout,
 });

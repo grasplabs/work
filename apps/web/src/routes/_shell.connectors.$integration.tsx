@@ -1,8 +1,8 @@
 import type { ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useSettled } from "../connections/app-of.tsx";
@@ -22,10 +22,11 @@ import {
   parseIntegrationKey,
 } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
 import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -111,6 +112,14 @@ const Notices = ({
   );
 };
 
+const columnStyles = stylex.create({
+  crumbs: {
+    width: "100%",
+    maxWidth: "40rem",
+    marginInline: "auto",
+  },
+});
+
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
 const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const { held, tools, catalog, uses, connectorTools } = Route.useLoaderData();
@@ -131,51 +140,46 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   // of one that stopped working (`returnedOf`).
   const returned = returnedOf(integration.connections, connection);
   return (
-    <>
-      <SiteHeader
-        crumbs={[
-          { label: t`Connectors`, to: "/connectors" },
-          { label: integration.name },
-        ]}
+    <CalmPage>
+      <div {...stylex.props(columnStyles.crumbs)}>
+        <PageCrumbs crumbs={[{ label: t`Connectors`, to: "/connectors" }]} />
+      </div>
+      <ConnectedToast
+        again={again || returned.again}
+        app={integration.name}
+        connection={returned.connection}
+        onShown={() => {
+          void navigate({
+            replace: true,
+            search: (last) => ({
+              ...last,
+              connection: undefined,
+              again: undefined,
+            }),
+          });
+        }}
       />
-      <AppShellPage>
-        <ConnectedToast
-          again={again || returned.again}
-          app={integration.name}
-          connection={returned.connection}
-          onShown={() => {
-            void navigate({
-              replace: true,
-              search: (last) => ({
-                ...last,
-                connection: undefined,
-                again: undefined,
-              }),
-            });
-          }}
-        />
-        <IntegrationAppPage
+      <IntegrationAppPage
+        audiences={audiences}
+        blockable={blockable}
+        identity={identity}
+        integration={integration}
+        tools={read}
+        uses={used}
+      >
+        <Notices catalog={catalog} integration={integration} tools={read} />
+        <HeldNotLoaded held={held} />
+        <ConnectionsAccess
           audiences={audiences}
-          blockable={blockable}
+          held={held}
           identity={identity}
           integration={integration}
-          tools={read}
-          uses={used}
-        >
-          <Notices catalog={catalog} integration={integration} tools={read} />
-          <HeldNotLoaded held={held} />
-          <ConnectionsAccess
-            audiences={audiences}
-            held={held}
-            identity={identity}
-            integration={integration}
-          />
-          {blockable === undefined ? null : (
-            <PartNotLoaded page={blockable} what={t`Which tools are blocked`} />
-          )}
-        </IntegrationAppPage>
-      </AppShellPage>
-    </>
+        />
+        {blockable === undefined ? null : (
+          <PartNotLoaded page={blockable} what={t`Which tools are blocked`} />
+        )}
+      </IntegrationAppPage>
+    </CalmPage>
   );
 };
 

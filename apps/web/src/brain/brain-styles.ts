@@ -5,16 +5,16 @@ import * as stylex from "@stylexjs/stylex";
 // for the brain to be read, so nothing moves when it arrives.
 
 export const brainStyles = stylex.create({
-  // The page, filling the card under its bar in the room a page keeps
-  // (#2503's padded App shell): its sides, the bar's gap above it, and
-  // a page's usual room below, so its panes scroll inside it.
+  // The page, filling the card in the calm room a page keeps (#2503's
+  // padded App shell, with extra top air where there is no bar): its
+  // sides, top breathing room, and a page's usual room below.
   body: {
     display: "flex",
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
     minHeight: 0,
-    paddingBlockStart: space["7"],
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
     paddingBlockEnd: space["8"],
     paddingInline: size.appShellPageInline,
   },

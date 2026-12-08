@@ -21,11 +21,11 @@ import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 import { Route as settingsRoute } from "../routes/_shell.settings.tsx";
 import { untilShown } from "../test-dom.ts";
 
-// Settings' bar and header name the section shown (current-page.ts): they
-// change in the same frame as the section beneath them, its skeleton
-// included, never ahead of it; and leaving Settings for a page that reads
-// first leaves them as they are until that page's skeleton replaces
-// Settings.
+// Settings' header names the section shown (current-page.ts), with no top
+// bar: it changes in the same frame as the section beneath it, its
+// skeleton included, never ahead of it; and leaving Settings for a page
+// that reads first leaves it as it is until that page's skeleton
+// replaces Settings.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -46,22 +46,20 @@ const shownNow = (selector: string): boolean =>
   document.querySelector(selector) !== null;
 
 /**
- * The bar's crumbs and the page's header, as read; none when no bar shows
- * (React hides a page left while the next one's skeleton shows:
- * `display: none`).
+ * Whether any top bar renders and the page's visible heading, as read;
+ * none when no heading shows (React hides a page left while the next
+ * one's skeleton shows: `display: none`).
  */
-const named = (): { bar: string; header: string } | null => {
-  const header = [...document.querySelectorAll("header")].find(
-    (each) =>
-      each.querySelector("nav") !== null &&
-      each.closest('[style*="display: none"]') === null
+const named = (): { bar: boolean; header: string } | null => {
+  const heading = [...document.querySelectorAll("h1")].find(
+    (each) => each.closest('[style*="display: none"]') === null
   );
-  if (header === undefined) {
+  if (heading === undefined) {
     return null;
   }
   return {
-    bar: header.querySelector("nav")?.textContent ?? "",
-    header: document.querySelector("h1")?.textContent ?? "",
+    bar: document.querySelector('[data-slot="app-shell-header"]') !== null,
+    header: heading.textContent ?? "",
   };
 };
 
@@ -173,7 +171,7 @@ const settingsOn = async (start: string) => {
   return { gates, go };
 };
 
-describe("Settings' bar and header", () => {
+describe("Settings' header", () => {
   // The layout's own code, which its component brings in a file of its
   // own: fetched before the tests, never in the time one is given.
   beforeAll(async () => {
@@ -188,10 +186,10 @@ describe("Settings' bar and header", () => {
     document.body.replaceChildren();
   });
 
-  it("name a section that reads first exactly when its skeleton shows, not before", async () => {
+  it("names a section that reads first exactly when its skeleton shows, not before", async () => {
     const { gates, go } = await settingsOn("/settings/profile");
     const opened = go("/settings/teams");
-    // Asked for, but Profile still shows: its bar and header with it.
+    // Asked for, but Profile still shows: its header with it.
     const asked = {
       named: named(),
       profile: shownNow('[data-page="Profile"]'),
@@ -205,15 +203,15 @@ describe("Settings' bar and header", () => {
 
     expect({ asked, skeleton, shown: named() }).toStrictEqual({
       asked: {
-        named: { bar: "Settings/Profile", header: "Profile" },
+        named: { bar: false, header: "Profile" },
         profile: true,
       },
-      skeleton: { bar: "Settings/Teams", header: "Teams" },
-      shown: { bar: "Settings/Teams", header: "Teams" },
+      skeleton: { bar: false, header: "Teams" },
+      shown: { bar: false, header: "Teams" },
     });
   });
 
-  it("stay while Settings shows, leaving it for a page that reads first, until that page's skeleton shows", async () => {
+  it("stays while Settings shows, leaving it for a page that reads first, until that page's skeleton shows", async () => {
     const { gates, go } = await settingsOn("/settings/profile");
     const left = go("/apps");
     const asked = {
@@ -229,14 +227,14 @@ describe("Settings' bar and header", () => {
 
     expect({ asked, skeleton }).toStrictEqual({
       asked: {
-        named: { bar: "Settings/Profile", header: "Profile" },
+        named: { bar: false, header: "Profile" },
         profile: true,
       },
       skeleton: null,
     });
   });
 
-  it("name the section they end on: after a link that leads on, a section that failed, and two asked for in a row", async () => {
+  it("names the section it ends on: after a link that leads on, a section that failed, and two asked for in a row", async () => {
     const { gates, go } = await settingsOn("/settings/security");
     await go("/settings/billing");
     await untilShown('[data-page="Profile"]');
@@ -256,9 +254,9 @@ describe("Settings' bar and header", () => {
     await untilShown('[data-page="Security"]');
 
     expect({ ledOn, failed, twoInARow: named() }).toStrictEqual({
-      ledOn: { bar: "Settings/Profile", header: "Profile" },
-      failed: { bar: "Settings/Workspace", header: "Workspace" },
-      twoInARow: { bar: "Settings/Security", header: "Security" },
+      ledOn: { bar: false, header: "Profile" },
+      failed: { bar: false, header: "Workspace" },
+      twoInARow: { bar: false, header: "Security" },
     });
   });
 });

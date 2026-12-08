@@ -17,7 +17,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { PagePanel } from "../frame/page-panel.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { inboxStyles } from "./inbox-styles.ts";
 
 // The Inbox before what waits is read, as the reference's (#2503's
@@ -54,7 +53,6 @@ export const InboxPending = () => {
   return (
     <div {...stylex.props(inboxStyles.page)}>
       <div {...stylex.props(inboxStyles.column)}>
-        <SiteHeader crumbs={[{ label: t`Inbox` }]} />
         <div {...stylex.props(inboxStyles.list)}>
           <ItemGroup aria-label={t`What waits on you`}>
             {Array.from({ length: rows }, (_, index) => (
