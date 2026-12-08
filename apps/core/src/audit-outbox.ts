@@ -557,6 +557,15 @@ export const isDrainQuery = (query: string): boolean =>
   /^\s*(?:select|delete)\b[\s\S]*\baudit_outbox\b/iu.test(query) ||
   /\b(?:audit_outbox_rejected|brain_hand_overs)\b/iu.test(query);
 
+/**
+ * Whether `query` stores an event in core's outbox: each write that runs
+ * one, alone or in its batch (`auditedBatch`, `keepEvent`), starts one
+ * drain in the background (`drainSoon`). For work that charges the drains
+ * it starts by those it really started.
+ */
+export const isOutboxWrite = (query: string): boolean =>
+  /^\s*insert\s+into\s+"?audit_outbox"?[\s(]/iu.test(query);
+
 const drainSoon = (env: OutboxEnv): void => {
   waitUntil(drainLogged(env, coreOutbox(env, 0), 1));
 };

@@ -19,7 +19,9 @@ import { z } from "zod";
 
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { isOutboxWrite } from "../src/audit-outbox.ts";
 import { personOf } from "../src/connections.ts";
+import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { createEventSource } from "../src/event-sources.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
@@ -47,6 +49,7 @@ import {
   pumpConnectorEvents,
   startQueries,
 } from "../src/workflows/connector-events.ts";
+import { maxHeldMs } from "../src/workflows/connector-triggers.ts";
 import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
   connectorEventIdOf,
@@ -65,6 +68,7 @@ import {
 import { keptPerStatement } from "../src/workflows/kept-events.ts";
 import { stampedEventRun, stampedMail } from "../src/workflows/mail-stamps.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
+import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { consentCode, graphControlUrl } from "./connect-providers.ts";
@@ -2707,12 +2711,12 @@ describe("what one delivery hands, past its bound and its refusals", () => {
 });
 
 /**
- * A trigger of `admin`'s starting a workflow of theirs on each mail
- * received at `connectionId`, granted to hear it: its ID.
+ * A published workflow of `admin`'s that takes a mail's subject, as text
+ * or, refusing every mail's start for good, as a number.
  */
-const mailTrigger = async (
+const triggeredWorkflow = async (
   admin: Identity,
-  connectionId: string
+  subject: "string" | "number" = "string"
 ): Promise<string> => {
   const workflow = await createWorkflowResource(env, admin, `file-${unique()}`);
   await publishDefinition(
@@ -2721,13 +2725,26 @@ const mailTrigger = async (
     workflow.id,
     JSON.stringify({
       $schema: workflowSchemaUrl,
-      args: objectSchema({ subject: { kind: "string" } }),
+      args: objectSchema({ subject: { kind: subject } }),
       steps: [],
     })
   );
+  return workflow.id;
+};
+
+/**
+ * A connector trigger of `admin`'s starting `workflowId` with each mail
+ * `connectionId` receives, its subject the input, granted to start it and
+ * to hear the connection.
+ */
+const triggerOf = async (
+  admin: Identity,
+  workflowId: string,
+  connectionId: string
+): Promise<string> => {
   const trigger = await createTriggerResource(env, admin, {
     kind: "connector",
-    workflowId: workflow.id,
+    workflowId,
     config: {
       connection: { connectionId },
       event: received,
@@ -2742,7 +2759,7 @@ const mailTrigger = async (
     subject,
     object: {
       type: "workflow",
-      workflowId: workflowResourceIdSchema.parse(workflow.id),
+      workflowId: workflowResourceIdSchema.parse(workflowId),
     },
     actions: ["start"],
   });
@@ -2755,6 +2772,46 @@ const mailTrigger = async (
     actions: [readAction],
   });
   return trigger.id;
+};
+
+/**
+ * A trigger of `admin`'s starting a workflow of theirs on each mail
+ * received at `connectionId`, granted to hear it: its ID.
+ */
+const mailTrigger = async (
+  admin: Identity,
+  connectionId: string
+): Promise<string> => {
+  const workflow = await triggeredWorkflow(admin);
+  return await triggerOf(admin, workflow, connectionId);
+};
+
+/** `count` triggers of one workflow on `connectionId`, in the order they take an event (by ID). */
+const triggersOn = async (
+  admin: Identity,
+  connectionId: string,
+  count: number
+): Promise<string[]> => {
+  const workflow = await triggeredWorkflow(admin);
+  const ids: string[] = [];
+  for (let at = 0; at < count; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one trigger after another
+    ids.push(await triggerOf(admin, workflow, connectionId));
+  }
+  return ids.toSorted();
+};
+
+const hourMs = 60 * 60 * 1000;
+
+/** Trigger `id` at its hourly limit: as many places taken in the last hour as it may. */
+const atHourlyLimit = async (id: string): Promise<void> => {
+  await env.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO trigger_hour_slots (trigger_id, event_key, taken_at)
+      SELECT ?, 'filler-' || i, ? FROM n`
+  )
+    .bind(triggeredRunsPerHour, id, Date.now())
+    .run();
 };
 
 /** How many runs trigger `id` started. */
@@ -2902,11 +2959,17 @@ const handOffCalls = 2;
 
 /**
  * One minute's delivery (`pumpConnectorEvents`), measured: the D1 queries
- * it made (`countingQueries`, the audit drain apart), and its other
- * subrequests, connect's calls and its calls to Durable Objects.
+ * it made (`countingQueries`, the audit drain apart), the drains its
+ * audited writes started (`isOutboxWrite`), and its other subrequests,
+ * connect's calls and its calls to Durable Objects.
  */
-const pumpMeasured = async (): Promise<{ queries: number; calls: number }> => {
-  const { db, queries } = countingQueries();
+const pumpMeasured = async (): Promise<{
+  queries: number;
+  calls: number;
+  drains: number;
+}> => {
+  const { db: counted, queries } = countingQueries();
+  const { db, queries: drains } = countingOf(counted, isOutboxWrite);
   let calls = 0;
   /** `target`, counting each method called on it (`calls`). */
   const callsOf = <T extends object>(target: T): T =>
@@ -2961,7 +3024,7 @@ const pumpMeasured = async (): Promise<{ queries: number; calls: number }> => {
     },
   });
   await pumpConnectorEvents(measured);
-  return { queries: queries(), calls };
+  return { queries: queries(), calls, drains: drains() };
 };
 
 describe("a minute's delivery", () => {
@@ -3149,28 +3212,25 @@ describe("a minute's delivery", () => {
       }
       return runs;
     };
-    const minutes: { queries: number; starts: number }[] = [];
+    const minutes: { queries: number; drains: number }[] = [];
     let first:
       | { runs: number[]; outbox: Awaited<ReturnType<typeof outboxOf>> }
       | undefined;
-    let before = 0;
     let { held } = await outboxOf(busy);
     while (held > 0 && minutes.length < 10) {
       // oxlint-disable-next-line no-await-in-loop -- one minute after another
-      const { queries } = await pumpMeasured();
+      const { queries, drains } = await pumpMeasured();
+      minutes.push({ queries, drains });
       // oxlint-disable-next-line no-await-in-loop -- as above
       const runs = await startedPerEvent();
-      const total = runs.reduce((sum, each) => sum + each, 0);
-      minutes.push({ queries, starts: total - before });
-      before = total;
       // oxlint-disable-next-line no-await-in-loop -- as above
       const outbox = await outboxOf(busy);
       first ??= { runs, outbox };
       ({ held } = outbox);
     }
     // A minute's most: its share, then one more start (the minute's own
-    // few queries with it), each start's drain charged at its most.
-    const minuteMost = startQueries + one.queries + drainQueries;
+    // few queries with it), each drain started charged at its most.
+    const minuteMost = startQueries + one.queries + one.drains * drainQueries;
     const firstRuns = first?.runs ?? [];
     // Oldest first: every event before the last one reached started all
     // its triggers, none after it any.
@@ -3188,7 +3248,7 @@ describe("a minute's delivery", () => {
       // What it didn't reach waits where it was, no attempt counted.
       firstAttempts: first?.outbox.attempts,
       withinShare: minutes.every(
-        ({ queries, starts }) => queries + starts * drainQueries <= minuteMost
+        ({ queries, drains }) => queries + drains * drainQueries <= minuteMost
       ),
       left: await outboxOf(busy),
       // Each trigger started each event's run once.
@@ -3202,6 +3262,182 @@ describe("a minute's delivery", () => {
       left: { held: 0, putOff: 0, attempts: 0 },
       runs: Array.from({ length: events }, () => 3),
       perTrigger: [events, events, events],
+    });
+  });
+
+  it("charges a minute's starts the drains their audited writes start, however many each start makes", async () => {
+    const admin = await person("admin");
+    // What one start refused for good costs a minute, its audited writes
+    // and their drains with it.
+    const alone = await connection();
+    await triggerOf(admin, await triggeredWorkflow(admin, "number"), alone);
+    await outboxed([mail(alone, "conv-alone")]);
+    const one = await pumpMeasured();
+    // More such starts than a minute's share holds.
+    const busy = await connection();
+    await triggerOf(admin, await triggeredWorkflow(admin, "number"), busy);
+    await outboxed(
+      Array.from({ length: 40 }, (_, at) => mail(busy, `conv-${at}`))
+    );
+    const most = await pumpMeasured();
+    const { held } = await outboxOf(busy);
+    console.info("a minute of refused starts", { one, most });
+
+    expect({
+      cutOff: held > 0,
+      withinShare:
+        most.queries + most.drains * drainQueries <=
+        startQueries + one.queries + one.drains * drainQueries,
+    }).toStrictEqual({ cutOff: true, withinShare: true });
+  });
+
+  it("leaves an event the share ran out in as connect handed it, though a trigger of it was held back, and routes it to its waiting run only once every trigger had its turn", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const runId = await waitingRun(mailing, "conv-1");
+    await reachesWait(mailing, runId, "conv-1");
+    // More triggers than a minute's share starts, the first to take its
+    // turn at its hourly limit.
+    const [limited = "", ...others] = await triggersOn(
+      admin,
+      mailing.connectionId,
+      20
+    );
+    await atHourlyLimit(limited);
+    await outboxed([mail(mailing.connectionId, "conv-1")]);
+    await pumpConnectorEvents(env);
+    const firstRuns = await Promise.all(others.map(startedBy));
+    const first = {
+      outbox: await outboxOf(mailing.connectionId),
+      inbox: await inboxOf(runId),
+    };
+    await pumpConnectorEvents(env);
+
+    expect({
+      cutOff: firstRuns.includes(1) && firstRuns.includes(0),
+      // Neither routed nor settled, no attempt counted.
+      first,
+      runs: await Promise.all(others.map(startedBy)),
+      limited: await startedBy(limited),
+      // Every trigger had its turn: routed, and delivered again for the
+      // one held back, its attempt counted now.
+      outbox: await outboxOf(mailing.connectionId),
+      inbox: await inboxOf(runId),
+    }).toStrictEqual({
+      cutOff: true,
+      first: { outbox: { held: 1, putOff: 0, attempts: 0 }, inbox: [] },
+      runs: others.map(() => 1),
+      limited: 0,
+      outbox: { held: 1, putOff: 0, attempts: 1 },
+      inbox: ["conv-1"],
+    });
+  });
+
+  it("counts an attempt for an event whose triggers, every one held back at its hourly limit, spent the minute's share alone, and starts the next event's the minute after", async () => {
+    const admin = await person("admin");
+    // More triggers than a minute's share tries, each held back for two
+    // queries, all at their hourly limit: of two people, each keeping
+    // fewer live triggers than a person may.
+    const limited = await connection();
+    const half = startQueries / 4 + 1;
+    const held = [
+      ...(await triggersOn(admin, limited, half)),
+      ...(await triggersOn(await person("admin"), limited, half)),
+    ];
+    await Promise.all(held.map(atHourlyLimit));
+    const quiet = await connection();
+    const next = await mailTrigger(admin, quiet);
+    await outboxed([mail(limited, "conv-held")]);
+    await outboxed([mail(quiet, "conv-next")], { retryAt: 1 });
+    await pumpConnectorEvents(env);
+    const first = {
+      limited: await outboxOf(limited),
+      quiet: await outboxOf(quiet),
+      next: await startedBy(next),
+    };
+    await pumpConnectorEvents(env);
+
+    expect({ ...first, later: await startedBy(next) }).toStrictEqual({
+      // Delivered again, so connect gives up on it in time rather than
+      // hold every minute's share.
+      limited: { held: 1, putOff: 0, attempts: 1 },
+      quiet: { held: 1, putOff: 0, attempts: 0 },
+      next: 0,
+      later: 1,
+    });
+  });
+
+  it("starts an event's other triggers when one's start throws before its turn, and delivers it again", async () => {
+    const admin = await person("admin");
+    const mailbox = await connection();
+    const [broken = "", sound = ""] = await triggersOn(admin, mailbox, 2);
+    await env.DB.prepare(
+      "UPDATE trigger_resources SET input_mapping = '{' WHERE id = ?"
+    )
+      .bind(broken)
+      .run();
+    await outboxed([mail(mailbox, "conv-1")]);
+    await pumpConnectorEvents(env);
+
+    expect({
+      broken: await startedBy(broken),
+      sound: await startedBy(sound),
+      outbox: await outboxOf(mailbox),
+    }).toStrictEqual({
+      broken: 0,
+      sound: 1,
+      outbox: { held: 1, putOff: 0, attempts: 1 },
+    });
+  });
+
+  it("takes no place in a new hour for an event delivered again that its triggers started, refused for good, or held back past its day", async () => {
+    const admin = await person("admin");
+    const mailbox = await connection();
+    const startedOne = await mailTrigger(admin, mailbox);
+    const refused = await triggerOf(
+      admin,
+      await triggeredWorkflow(admin, "number"),
+      mailbox
+    );
+    const held = await mailTrigger(admin, mailbox);
+    await atHourlyLimit(held);
+    const event = mail(mailbox, "conv-1");
+    await outboxed([event]);
+    await pumpConnectorEvents(env);
+    // A day and an hour on: every place taken has left the hour, the
+    // hold is past its day.
+    const ids = JSON.stringify([startedOne, refused, held]);
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE trigger_hour_slots SET taken_at = taken_at - ? WHERE trigger_id IN (SELECT value FROM json_each(?))"
+      ).bind(maxHeldMs + hourMs, ids),
+      env.DB.prepare(
+        "UPDATE connector_trigger_holds SET held_since = held_since - ? WHERE trigger_id = ?"
+      ).bind(maxHeldMs, held),
+    ]);
+    await outboxed([event]);
+    await pumpConnectorEvents(env);
+    const places = await env.DB.prepare(
+      "SELECT COUNT(*) AS taken FROM trigger_hour_slots WHERE trigger_id IN (SELECT value FROM json_each(?)) AND taken_at > ?"
+    )
+      .bind(ids, Date.now() - hourMs)
+      .first<{ taken: number }>();
+    const settled = await env.DB.prepare(
+      "SELECT trigger_id AS id, settled FROM connector_trigger_holds WHERE trigger_id IN (SELECT value FROM json_each(?))"
+    )
+      .bind(ids)
+      .all<{ id: string; settled: string | null }>();
+
+    expect({
+      places: places?.taken,
+      runs: await Promise.all([startedOne, refused, held].map(startedBy)),
+      settled: Object.fromEntries(
+        settled.results.map(({ id, settled: as }) => [id, as])
+      ),
+    }).toStrictEqual({
+      places: 0,
+      runs: [1, 0, 0],
+      settled: { [refused]: "refused", [held]: "dropped" },
     });
   });
 

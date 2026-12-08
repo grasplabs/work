@@ -345,13 +345,16 @@ export interface HeardEvent {
 /**
  * For each of `heard`, the live, enabled connector triggers that take it
  * and may hear it, but for those it started already or was settled for:
- * in two queries however many events and triggers, the triggers of every
- * event in one statement, each one's grant to hear in one batch. A filter
- * only: each start reads its receipt and tombstone again in the statement
- * that takes its place (`turnOf`), and is admitted only while it still
- * hears (`also`). Leaving out the started is what lets an event left over
- * part-way (connector-events.ts, its minute's share spent) go on the next
- * minute where it stopped, its started triggers costing nothing again.
+ * in one statement however many events and triggers, each trigger's grant
+ * to hear read in it by the rule `hearsSql` follows (active, the trigger's
+ * own, held everywhere rather than in a chat, on its connection and part,
+ * listing the event's read action). A filter only: each start reads its receipt
+ * and tombstone again in the statement that takes its place (`turnOf`),
+ * and is admitted only while it still hears (`also`). Leaving out the
+ * started is what lets an event left over part-way (connector-events.ts,
+ * its minute's share spent) go on the next minute where it stopped, its
+ * started triggers costing nothing again. The events go in as one bound
+ * parameter, so no number of them passes D1's limit on those.
  */
 export const connectorTakers = async (
   env: Env,
@@ -360,7 +363,6 @@ export const connectorTakers = async (
   if (heard.length === 0) {
     return [];
   }
-  const db = drizzle(env.DB);
   const asked = JSON.stringify(
     heard.map(({ event, same }) => [
       event.connection,
@@ -368,9 +370,10 @@ export const connectorTakers = async (
       event.resource ?? null,
       event.owner,
       same,
+      event.action,
     ])
   );
-  const rows = await db.all<{
+  const rows = await drizzle(env.DB).all<{
     place: number;
     id: string;
     workflowId: string;
@@ -389,9 +392,20 @@ export const connectorTakers = async (
           AND ${triggerResources.connectionResource} IS ${part("$[2]")}
           AND (${part("$[3]")} IS NULL
             OR ${triggerResources.principalBinding} = ${part("$[3]")})
-      WHERE NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+      WHERE EXISTS (SELECT 1 FROM ${permissions}
+          WHERE ${permissions.subjectType} = 'trigger'
+            AND ${permissions.subjectId} = ${triggerResources.id}
+            AND ${permissions.status} = 'active'
+            AND ${permissions.objectType} = 'connection'
+            AND ${permissions.objectId} = ${part("$[0]")}
+            AND ${permissions.resource} IS ${part("$[2]")}
+            AND ${permissions.chatId} IS NULL
+            AND EXISTS (SELECT 1 FROM json_each(${permissions.actions})
+              WHERE value = ${part("$[5]")}))
+        AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
           WHERE ${workflowStartReceipts.invokerType} = 'trigger'
             AND ${workflowStartReceipts.invokerId} = ${triggerResources.id}
+            AND ${workflowStartReceipts.principalId} = ${triggerResources.principalBinding}
             AND ${workflowStartReceipts.idempotencyKey} =
               ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${part("$[4]")})
         AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
@@ -400,44 +414,9 @@ export const connectorTakers = async (
             AND ${connectorTriggerHolds.settled} IS NOT NULL)
       ORDER BY asked.key, ${triggerResources.id}`
   );
-  // Each trigger's grant to hear, once for each event it would take: its
-  // connection, part and type are the trigger's own, its read action the
-  // event's.
-  const found = rows.flatMap(({ place, ...taker }) => {
-    const at = heard[place];
-    return at === undefined
-      ? []
-      : [
-          {
-            place,
-            taker,
-            event: at.event,
-            check: JSON.stringify([
-              taker.id,
-              at.event.resource ?? null,
-              at.event.action,
-            ]),
-          },
-        ];
-  });
-  const checks = [...new Map(found.map((each) => [each.check, each])).values()];
-  const [first, ...rest] = checks.map(({ taker, event }) =>
-    db
-      .select({ hears: sql<number>`${hearsSql(taker.id, event)}` })
-      .from(triggerResources)
-      .where(eq(triggerResources.id, taker.id))
-  );
-  const hears = first === undefined ? [] : await db.batch([first, ...rest]);
-  const heardBy = new Set(
-    checks.flatMap(({ check }, at) =>
-      hears[at]?.[0]?.hears === 1 ? [check] : []
-    )
-  );
   const takers: Taker[][] = heard.map(() => []);
-  for (const { place, taker, check } of found) {
-    if (heardBy.has(check)) {
-      takers[place]?.push(taker);
-    }
+  for (const { place, ...taker } of rows) {
+    takers[place]?.push(taker);
   }
   return takers;
 };

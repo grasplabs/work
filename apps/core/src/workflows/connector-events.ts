@@ -17,7 +17,7 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { isDrainQuery } from "../audit-outbox.ts";
+import { isDrainQuery, isOutboxWrite } from "../audit-outbox.ts";
 import { countingQueries, queriesPerInvocationMax } from "../db/d1.ts";
 import { classesOn } from "../tool-classes.ts";
 import {
@@ -26,7 +26,7 @@ import {
   triggerListenerCount,
   triggerListeners,
 } from "./connector-triggers.ts";
-import type { Taker } from "./connector-triggers.ts";
+import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   connectorEventsInUse,
   deliveryQueries,
@@ -209,21 +209,27 @@ interface Read {
 }
 
 // What starting connector triggers costs core's D1, out of the queries
-// one invocation may make (`queriesPerInvocationMax`, 1,000), which every
-// task of the clock's alarm shares: the minute's delivery has three
-// tenths, 300, for trigger starts, beside routing's tenth
-// (event-waits.ts `deliveryQueries`). Measured through the real path with
-// a counting D1 (connector-event-waits.test.ts, "a minute's delivery"): a
-// new start makes 16 queries (where its turn stands, in one batch, 1; its
-// decision 10, its admission 3 and its run 2), and its audit's drain soon
-// up to 3 more (`drainQueries`), so the share starts about 15 runs a
-// minute; one held back at its trigger's hourly limit makes 2. Finding
-// every event's triggers is two queries for the whole minute
-// (`connectorTakers`), and a stamped event's stamp read 3
-// (`stampQueries`). Each turn is charged what it made and its drain at its
-// most, and none starts once the share is spent: at most 299 and one
-// turn's most. With routing's share and the minute's own few queries, the
-// delivery stays under half the invocation, its other tasks the rest.
+// one invocation may make (`queriesPerInvocationMax`, 1,000, Cloudflare's
+// documented limit), which every task of the clock's alarm shares: the
+// minute's delivery has three tenths, 300, for trigger starts, beside
+// routing's tenth (event-waits.ts `deliveryQueries`). Measured through the
+// real path with a counting D1 (connector-event-waits.test.ts, "a
+// minute's delivery"): a new start makes 16 queries and starts one audit
+// drain (up to 3 more, `drainQueries`), so the share starts about 15 runs
+// a minute; one held back at its trigger's hourly limit makes 2 and
+// starts none; one refused for good makes 9 and starts two. Finding every
+// event's triggers is one query for the whole minute (`connectorTakers`),
+// and a stamped event's stamp read 3 (`stampQueries`). Each turn is
+// charged what it made and the drains it started, at their most, and none
+// starts once the share is spent: at most 299 and one turn's most. By the
+// code, not measured, the costliest turn is a stamped event's start
+// refused as stale, its grant revoked as it was admitted: about 20
+// queries and three drains' 9, so about 30. The delivery's worst minute
+// is then its own 4 queries (whom connect listens for, which events have
+// a use), 299 and 30 here, and routing's 190 (its share and one more
+// routing at its most): about 525 of the 1,000. The clock's other tasks
+// have no share of their own, so on a busy minute the alarm as a whole
+// can still pass 1,000.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
@@ -239,17 +245,49 @@ interface Started {
 }
 
 /**
+ * `taker`'s turn at `heard` (`startConnectorTrigger`); one that throws
+ * before its start's own refusals take it (its input mapping unreadable,
+ * core's database failing) is logged and tried again with the event,
+ * never keeping the event's other triggers from their turns.
+ */
+const turnAt = async (
+  env: Env,
+  taker: Taker,
+  heard: Read["read"],
+  stamped: Stamped
+): Promise<Outcome> => {
+  try {
+    return await startConnectorTrigger(env, taker, heard, stamped);
+  } catch (error) {
+    log.error("workflow.trigger_failed", {
+      type: "connector",
+      trigger: taker.id,
+      // A parse error's message quotes what it couldn't parse.
+      ...(error instanceof SyntaxError ? {} : errorFields(error)),
+    });
+    return "retry";
+  }
+};
+
+/**
  * Starts the triggers of each of `read` whose triggers haven't started,
  * in the order connect hands them (oldest due first), one trigger's turn
  * at a time, while the minute's share lasts (`startQueries`): each turn
  * is charged the D1 queries it made, counted on a copy of `env` whose `DB`
- * counts them, and the audit drain it may start (`drainQueries`). Once the
- * share is spent, no other turn starts: the event it stopped in, and every
- * event after it, is left as connect handed it (`left`), not acknowledged,
- * so connect hands it again the next minute, counting no attempt; the
- * triggers that started drop out of its takers then (`connectorTakers`).
- * An event any of whose triggers may start another time is delivered
- * again whole (`failed`), as before.
+ * counts them, and at their most (`drainQueries`) the audit drains its
+ * writes started, one for each statement or batch storing an event in the
+ * outbox (`isOutboxWrite`). Once the share is spent, no other turn starts:
+ * the event it stopped in, and every event after it, is left as connect
+ * handed it (`left`), not acknowledged, neither routed nor settled, so
+ * connect hands it again the next minute, counting no attempt; the
+ * triggers that started drop out of its takers then (`connectorTakers`),
+ * and those held back take their turn again first. An event cut off
+ * where it was the minute's first to take turns, none of them getting
+ * anywhere (each to be tried again: held back at its hourly limit, core
+ * failing), is delivered again (`failed`), its attempt counted: left, it
+ * would spend every minute's share the same way, and connect would never
+ * give up on it. An event all of whose triggers had their turn, one of
+ * which may go another time, is delivered again whole (`failed`).
  */
 const triggersStarted = async (
   env: Env,
@@ -261,12 +299,12 @@ const triggersStarted = async (
     stampedOf: new Map(),
   };
   const counting = countingQueries(env.DB, (query) => !isDrainQuery(query));
+  const drains = countingQueries(counting.db, isOutboxWrite);
   const counted = new Proxy(env, {
     get: (target, key): unknown =>
-      key === "DB" ? counting.db : Reflect.get(target, key),
+      key === "DB" ? drains.db : Reflect.get(target, key),
   });
-  let drains = 0;
-  const spent = () => counting.queries() + drains * drainQueries;
+  const spent = () => counting.queries() + drains.queries() * drainQueries;
   const fresh = read.filter(({ outboxed: each }) => !each.triggered);
   let takers: Taker[][];
   try {
@@ -281,14 +319,16 @@ const triggersStarted = async (
     }
     return started;
   }
+  // Whether an event before took turns this minute.
+  let turned = false;
   for (const [place, { outboxed: each, read: delivered }] of fresh.entries()) {
     const its = takers[place] ?? [];
     if (its.length > 0 && spent() >= startQueries) {
       started.left.add(each.id);
       continue;
     }
+    const first = !turned;
     try {
-      let retry = false;
       const stamped =
         its.length === 0
           ? undefined
@@ -297,30 +337,31 @@ const triggersStarted = async (
       if (its.length > 0) {
         started.stampedOf.set(each.id, stamped);
       }
+      let retry = false;
+      let moved = false;
       let stopped = false;
       for (const taker of its) {
         if (spent() >= startQueries) {
           stopped = true;
           break;
         }
-        drains += 1;
+        turned = true;
         // oxlint-disable-next-line no-await-in-loop -- one turn at a time, each charged
-        const outcome = await startConnectorTrigger(
-          counted,
-          taker,
-          delivered,
-          stamped
-        );
+        const outcome = await turnAt(counted, taker, delivered, stamped);
         retry ||= outcome === "retry";
+        moved ||= outcome !== "retry";
       }
-      if (retry) {
-        started.failed.add(each.id);
-      } else if (stopped) {
-        // Stopped part-way: taken again next minute, its started triggers
-        // left out then.
+      // The minute's first to take turns, which spent its share on turns
+      // that all go another time.
+      const stuck = first && retry && !moved;
+      if (stopped && !stuck) {
+        // Taken again next minute, its started triggers left out then.
         started.left.add(each.id);
+      } else if (retry) {
+        started.failed.add(each.id);
       }
-    } catch {
+    } catch (error) {
+      log.error("workflow.trigger_failed", errorFields(error));
       started.failed.add(each.id);
     }
   }
