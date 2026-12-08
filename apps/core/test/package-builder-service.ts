@@ -421,7 +421,12 @@ const changed = (state: BuilderState): void => {
   }
 };
 
-/** Once `state`'s builds held, types requests held, version asks held and version asks reach `held`, `heldTypes`, `heldVersions` and `asked`. */
+/**
+ * Once `state`'s builds held, types requests held, version asks held and
+ * version asks reach `held`, `heldTypes`, `heldVersions` and `asked`; or
+ * once `signal` gives up on it, or `state` is no longer the runtime's
+ * (`current`).
+ */
 const waited = async (
   state: BuilderState,
   {
@@ -429,20 +434,31 @@ const waited = async (
     heldTypes,
     heldVersions,
     asked,
-  }: { held: number; heldTypes: number; heldVersions: number; asked: number }
+  }: { held: number; heldTypes: number; heldVersions: number; asked: number },
+  signal: AbortSignal,
+  current: () => boolean
 ): Promise<void> => {
   while (
-    state.held.length < held ||
-    state.heldTypes.length < heldTypes ||
-    state.heldVersions.length < heldVersions ||
-    state.asked < asked
+    !signal.aborted &&
+    current() &&
+    (state.held.length < held ||
+      state.heldTypes.length < heldTypes ||
+      state.heldVersions.length < heldVersions ||
+      state.asked < asked)
   ) {
     const { promise, resolve } = Promise.withResolvers<true>();
-    state.waiting.push(() => {
+    const woken = (): void => {
       resolve(true);
-    });
-    // oxlint-disable-next-line no-await-in-loop -- until the next change
-    await promise;
+    };
+    state.waiting.push(woken);
+    // Given up on by the test, or the builder reset: nothing waits on.
+    signal.addEventListener("abort", woken, { once: true });
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- until the next change
+      await promise;
+    } finally {
+      signal.removeEventListener("abort", woken);
+    }
   }
 };
 
@@ -565,12 +581,17 @@ export const packageBuilderControl = async (
     return new Response(null, { status: 204 });
   }
   const { searchParams } = new URL(request.url);
-  await waited(state, {
-    held: Number(searchParams.get("held") ?? 0),
-    heldTypes: Number(searchParams.get("heldTypes") ?? 0),
-    heldVersions: Number(searchParams.get("heldVersions") ?? 0),
-    asked: Number(searchParams.get("asked") ?? 0),
-  });
+  await waited(
+    state,
+    {
+      held: Number(searchParams.get("held") ?? 0),
+      heldTypes: Number(searchParams.get("heldTypes") ?? 0),
+      heldVersions: Number(searchParams.get("heldVersions") ?? 0),
+      asked: Number(searchParams.get("asked") ?? 0),
+    },
+    request.signal,
+    () => states.get(runtime) === state
+  );
   return Response.json({
     builds: state.builds,
     types: state.types,

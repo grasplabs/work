@@ -26,9 +26,10 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // Worker Loader asks for the isolate's modules, which it then keeps under
 // the isolate's name, so a warm isolate's calls read nothing; on-prem for
 // each call, whose modules go to the sandbox with it (release-runner.ts).
-// Nothing is kept here after: what a read takes in memory is the
-// isolate's `packageTextBudget`, given out in order, for as long as the
-// texts are being read and handed over.
+// Nothing is kept here after: what a read takes in memory is leased of
+// the isolate's `packageTextBudget`, taken at once or looked for until the
+// caller's deadline, for as long as the texts are being read and handed
+// over (byte-budget.ts).
 
 /** A package file an App's server code loads: its name in the isolate, and its bytes' SHA-256 and size. */
 export interface ServerPackage {

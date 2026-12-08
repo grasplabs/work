@@ -294,7 +294,8 @@ export const serverPackageTextCost = 3;
  * `packageTextBudget`), for every call and App together; nothing is kept
  * after. Room for one App's whole server packages at their most
  * (`serverPackageBytes` at `serverPackageTextCost`) and a third as much
- * again, so a read of any App's always fits once those before it are done.
+ * again, so a read of any App's fits once the reads holding room now are
+ * done; reads take it at once or look again, in no order.
  */
 export const serverPackageTextsBytes =
   (serverPackageTextCost + 1) * serverPackageBytes;

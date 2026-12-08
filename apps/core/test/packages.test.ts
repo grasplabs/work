@@ -1578,13 +1578,20 @@ describe("the package builder", () => {
     await builderAsked({ held: 1 });
     // The App's page asks while its server's build is with the builder.
     const askedAgain = new AbortController();
+    const asking = (async () => {
+      try {
+        await builderAsked({ held: 2, signal: askedAgain.signal });
+        return "asked the builder again";
+      } catch {
+        return "not asked again";
+      }
+    })();
     const second = await Promise.race([
       outcome(builtFor(app, "browser", entries)),
-      builderAsked({ held: 2, signal: askedAgain.signal }).then(
-        () => "asked the builder again"
-      ),
+      asking,
     ]);
     askedAgain.abort();
+    await asking;
     await setBuilder({ hold: false });
 
     expect({ down, first: await first, second }).toStrictEqual({
@@ -1611,13 +1618,20 @@ describe("the package builder", () => {
     const first = builds(app, entries);
     await builderAsked({ heldVersions: 1 });
     const askedAgain = new AbortController();
+    const asking = (async () => {
+      try {
+        await builderAsked({ heldVersions: 2, signal: askedAgain.signal });
+        return "asked the builder again";
+      } catch {
+        return "not asked again";
+      }
+    })();
     const second = await Promise.race([
       outcome(builtFor(app, "browser", entries)),
-      builderAsked({ heldVersions: 2, signal: askedAgain.signal }).then(
-        () => "asked the builder again"
-      ),
+      asking,
     ]);
     askedAgain.abort();
+    await asking;
     await setBuilder({ holdVersions: false });
 
     expect({ down, first: await first, second }).toStrictEqual({

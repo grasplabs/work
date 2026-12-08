@@ -197,18 +197,30 @@ const unlessHeld = async <T>(
   if (held !== undefined && Date.now() - held.at < builderHoldMs) {
     throw held.error;
   }
-  hold.notNow = probing(held);
+  const mine = probing(held);
+  hold.notNow = mine;
+  /**
+   * A "not now" this ask found holds from now, whoever set the one
+   * before; an answer lets go only of the hold this ask set, never one
+   * another ask found meanwhile.
+   */
+  const settled = (next: NotNow | undefined): void => {
+    if (next !== undefined || hold.notNow === mine) {
+      hold.notNow = next;
+    }
+  };
   try {
     const answer = await ask();
     const error = notNowOf(answer);
-    hold.notNow = error === undefined ? undefined : { error, at: Date.now() };
+    settled(error === undefined ? undefined : { error, at: Date.now() });
     return answer;
   } catch (error) {
-    hold.notNow =
+    settled(
       error instanceof Error &&
-      dependencyErrors.codeOf(error) === "dependency.unchecked"
+        dependencyErrors.codeOf(error) === "dependency.unchecked"
         ? { error, at: Date.now() }
-        : undefined;
+        : undefined
+    );
     throw error;
   }
 };
@@ -247,24 +259,35 @@ const versionFor = async (
   if (held !== undefined && Date.now() - held.at < builderHoldMs) {
     throw held.error;
   }
-  const again = probing(held);
-  if (again === undefined) {
-    versionHolds.delete(app);
-  } else {
-    versionHolds.set(app, again);
+  const mine = probing(held);
+  versionHolds.delete(app);
+  if (mine !== undefined) {
+    versionHolds.set(app, mine);
   }
+  /** Lets go of the hold this read set, never one another read set meanwhile. */
+  const letGo = (): void => {
+    if (versionHolds.get(app) === mine) {
+      versionHolds.delete(app);
+    }
+  };
   try {
     const version = await builderVersion(env);
-    versionHolds.delete(app);
+    letGo();
     return version;
   } catch (error) {
-    if (error instanceof Error) {
-      const [oldest] = versionHolds.keys();
-      if (oldest !== undefined && versionHolds.size >= versionHoldsMax) {
-        versionHolds.delete(oldest);
-      }
-      versionHolds.set(app, { error, at: Date.now() });
+    if (!(error instanceof Error)) {
+      letGo();
+      throw error;
     }
+    // Its own entry first, so the oldest let go of is another App's.
+    versionHolds.delete(app);
+    for (const oldest of versionHolds.keys()) {
+      if (versionHolds.size < versionHoldsMax) {
+        break;
+      }
+      versionHolds.delete(oldest);
+    }
+    versionHolds.set(app, { error, at: Date.now() });
     throw error;
   }
 };
