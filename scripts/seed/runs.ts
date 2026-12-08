@@ -21,7 +21,13 @@ const dayMs = 24 * hourMs;
 /** How far back the history goes. */
 const historyDays = 30;
 
-/** How many runs start at once: the local engine takes more, slowly. */
+/**
+ * How many runs start at once. Each start waits for its run to end, or to
+ * wait for its decision, before the next one starts, so runs still going
+ * pile up no further than this, under the most core admits of one
+ * workflow for one person (`maxLiveRunsPerPrincipal`, 20), however slowly
+ * the local engine runs them.
+ */
 const startsAtOnce = 6;
 
 /** How long a run may take to end, or to wait for its decision. */
@@ -354,9 +360,10 @@ export const seedRuns = async ({
     if (runId === null) {
       throw new Error(`A run of ${run.workflow.id} wasn't admitted`);
     }
-    started.push({ ...run, id: runId });
+    const each = { ...run, id: runId };
+    await settled(db, [each]);
+    started.push(each);
   });
-  await settled(db, started);
 
   const decisionOf = db.prepare(
     "SELECT id FROM workflow_decisions WHERE resource_run_id = ? AND status = 'open'"
