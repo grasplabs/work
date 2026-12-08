@@ -36,7 +36,8 @@ import { setUpOf } from "./set-up.ts";
 // it: the draft and its watch, and the chats. Whatever the chat docked
 // beside it does says nothing of the set-up: a new chat started there, a
 // second chat that only answers a question, the chat deleted, its watch
-// dropping, the page opened again.
+// dropping, the page opened again. Set-up is its first making alone: once
+// a draft of it passed, a later build shows its canvas throughout.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -101,10 +102,13 @@ const updateOf = (running: boolean): ChatUpdate => ({
 
 /**
  * Core, faked: the workflow's draft as its object keeps it, with the
- * build (`open`, `end`), told to the page's watch as core tells it, which
- * can drop (`drop`) and then reads again; and the person's chats, each
- * sending its updates to the page that follows it (`chatSays`), or gone
- * (`chatGone`).
+ * build (`build`) and whether a draft of it ever passed (`ready`), told
+ * to the page's watch as core tells it, which can drop (`drop`) and then
+ * reads again; and the person's chats, each sending its updates to the
+ * page that follows it (`chatSays`), or gone (`chatGone`). A question
+ * about the workflow in the chat that built it opens its build again
+ * while it was never ready and its build is over, as core's does
+ * (draft-store.ts `startBuild`).
  */
 const fakeCore = (build?: DraftBuild) => {
   let kept = build;
@@ -173,9 +177,18 @@ const fakeCore = (build?: DraftBuild) => {
       },
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
-      send: async (_chatId: string, question: ChatQuestion) => {
+      send: async (chatId: string, question: ChatQuestion) => {
         sent.push(question);
         await Promise.resolve();
+        if (
+          chatId === building &&
+          question.subject?.id === subject.id &&
+          kept?.ended === true &&
+          !kept.ready
+        ) {
+          kept = { ended: false, ready: false };
+          tell();
+        }
       },
       summary: async () => await Promise.withResolvers<never>().promise,
       history: async () => await Promise.withResolvers<never>().promise,
@@ -190,7 +203,7 @@ const fakeCore = (build?: DraftBuild) => {
     sent,
     /** The build opens (`ended: false`) or ends, as the draft's object keeps it, and tells the page. */
     build: async (ended: boolean, told = true) => {
-      kept = { ended };
+      kept = { ended, ready: kept?.ready ?? false };
       if (told) {
         await act(async () => {
           tell();
@@ -331,7 +344,7 @@ describe("a new workflow's set-up on its canvas", () => {
   });
 
   it("stays setting up while a new chat is started beside it mid-build, and says it isn't ready once the build ends", async () => {
-    const fake = fakeCore({ ended: false });
+    const fake = fakeCore({ ended: false, ready: false });
     await opened(fake);
     await fake.chatSays(building, true);
     const working = shows();
@@ -353,7 +366,7 @@ describe("a new workflow's set-up on its canvas", () => {
   });
 
   it("says it isn't ready once the chat building it is deleted mid-build", async () => {
-    const fake = fakeCore({ ended: false });
+    const fake = fakeCore({ ended: false, ready: false });
     await opened(fake);
     await fake.chatSays(building, true);
     const working = shows();
@@ -368,7 +381,7 @@ describe("a new workflow's set-up on its canvas", () => {
   });
 
   it("finds the build ended once the draft's watch dropped as it ended, its telling lost", async () => {
-    const fake = fakeCore({ ended: false });
+    const fake = fakeCore({ ended: false, ready: false });
     await opened(fake);
     const working = shows();
     // Ended as the connection went: the telling never came.
@@ -384,7 +397,7 @@ describe("a new workflow's set-up on its canvas", () => {
   });
 
   it("stays setting up while a second chat only answers a question", async () => {
-    const fake = fakeCore({ ended: false });
+    const fake = fakeCore({ ended: false, ready: false });
     await opened(fake, "chat-question");
     await fake.chatSays("chat-question", true);
     const asking = shows();
@@ -394,7 +407,7 @@ describe("a new workflow's set-up on its canvas", () => {
   });
 
   it("says it isn't ready, with Try again, once the build ended without a draft that passes, its chat not beside it", async () => {
-    const fake = fakeCore({ ended: false });
+    const fake = fakeCore({ ended: false, ready: false });
     await opened(fake, "chat-other");
     await fake.build(true);
     const ended = shows();
@@ -415,8 +428,50 @@ describe("a new workflow's set-up on its canvas", () => {
     });
   });
 
+  it("shows it isn't ready, with Try again, once its first build ended without a draft that passes, and setting up again once Try again asks the chat that built it", async () => {
+    const fake = fakeCore({ ended: false, ready: false });
+    await opened(fake);
+    await fake.build(true);
+    const ended = shows();
+    await act(async () => {
+      [...document.querySelectorAll("button")]
+        .find((each) => each.textContent.trim() === "Try again")
+        ?.click();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      ended,
+      asked: fake.sent.map(({ text, subject: about }) => ({ text, about })),
+      again: shows(),
+    }).toStrictEqual({
+      ended: "not set up, Try again",
+      asked: [{ text: "Try again to set up Invoices.", about: subject }],
+      again: "setting up",
+    });
+  });
+
+  it("keeps its canvas once a draft of it passed, while a later build leaves it not passing and after it ends", async () => {
+    // Never published; a draft of it passed once, and the one now doesn't.
+    const fake = fakeCore({ ended: true, ready: true });
+    await opened(fake);
+    const before = shows();
+    await fake.build(false);
+    await fake.chatSays(building, true);
+    const changing = shows();
+    await fake.build(true);
+    await fake.chatSays(building, false);
+
+    expect([before, changing, shows()]).toStrictEqual([
+      "the canvas",
+      "the canvas",
+      "the canvas",
+    ]);
+  });
+
   it("still shows it setting up once the page is reloaded while it builds", async () => {
-    const fake = fakeCore({ ended: false });
+    const fake = fakeCore({ ended: false, ready: false });
     await opened(fake);
     await fake.chatSays(building, true);
     const before = shows();

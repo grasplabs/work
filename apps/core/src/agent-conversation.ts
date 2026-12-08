@@ -2018,21 +2018,53 @@ export class AgentConversation {
 
   /**
    * Turn `turn` gets under way, Build it having asked it to build
-   * `built`: kept, so what it builds ends once it is over (`#turnOver`),
-   * and each of `built` told this turn builds it, before pi has the
-   * question, so the page Build it lands on finds it being set up. One
-   * not told is set up from the agent's first write of it instead.
+   * `built`, or asked about `again`, which this chat built (its Try
+   * again): kept, so what it builds ends once it is over (`#turnOver`),
+   * and each of `built` told this turn builds it, and each of `again`
+   * that it builds it again while it was never ready, before pi has the
+   * question, so the page finds it being set up. One not told is set up
+   * from the agent's first write of it instead.
    */
-  async #building(turn: string, built: readonly ChatSubject[]): Promise<void> {
-    this.#ctx.storage.kv.put(turnBuildsKey, { turn, built });
-    if (built.length === 0) {
-      return;
+  async #building(
+    turn: string,
+    built: readonly ChatSubject[],
+    again: readonly ChatSubject[] = []
+  ): Promise<void> {
+    this.#ctx.storage.kv.put(turnBuildsKey, {
+      turn,
+      built: [...built, ...again],
+    });
+    const told = await Promise.allSettled([
+      ...(built.length === 0
+        ? []
+        : [buildsStarted(this.#env, this.ref(), turn, built)]),
+      ...(again.length === 0
+        ? []
+        : [buildsStarted(this.#env, this.ref(), turn, again, true)]),
+    ]);
+    for (const each of told) {
+      if (each.status === "rejected") {
+        log.warn("chat.build_unstarted", errorFields(each.reason));
+      }
     }
-    try {
-      await buildsStarted(this.#env, this.ref(), turn, built);
-    } catch (error) {
-      log.warn("chat.build_unstarted", errorFields(error));
-    }
+  }
+
+  /**
+   * What a question about `subject` (`Question.subject`, the page it was
+   * asked on) asks this chat to build again: the subject, when this chat
+   * worked on it and Build it didn't just make it (`built`).
+   */
+  #againOf(
+    subject: ChatSubject | undefined,
+    built: readonly ChatSubject[]
+  ): ChatSubject[] {
+    const same = (one: ChatSubject): boolean =>
+      one.kind === subject?.kind && one.id === subject.id;
+    return subject !== undefined &&
+      this.#worked.list().some(same) &&
+      !built.some(same)
+      ? [{ kind: subject.kind, id: subject.id }]
+      : [];
   }
 
   /**
@@ -3166,7 +3198,12 @@ export class AgentConversation {
       live.underWay.resolve(true);
       await this.#surface.tellList?.();
       await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
-      await this.#building(live.id, builtOf(parsed.data.built));
+      const built = builtOf(parsed.data.built);
+      await this.#building(
+        live.id,
+        built,
+        this.#againOf(parsed.data.subject, built)
+      );
       // Once pi has it, pi tells when it is over (`ChatHost.turnOver`).
       let taken = false;
       let end: SessionTurnEnd;

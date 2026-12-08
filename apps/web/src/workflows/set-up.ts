@@ -11,6 +11,10 @@ import type { WorkflowView } from "./page-search.ts";
 // while a chat's agent builds it, not set up once that build ended without
 // a draft that passes, as its draft's object keeps the build (core's
 // draft-store.ts `build`) and tells its page as it changes (`useDraft`).
+// Set-up is its first making alone: ready once (a version live, or a
+// draft that passed, which the object keeps for good), it shows its canvas
+// from then on, whatever a later build leaves; the canvas says itself when
+// a draft doesn't pass yet.
 // Never from the chat docked beside it: another chat there, the chat
 // deleted, or a page opened again tells the same. Runs and tests and
 // Settings show as they always do, so a workflow whose set-up failed can
@@ -27,10 +31,11 @@ export const testableOf = (draft: WorkflowDraft | undefined): number | null =>
 
 /**
  * What the page of `resource` shows of its set-up on `view`: on its
- * canvas, ready once it has a version or a draft that passes (`latest`);
- * setting up while a chat's agent builds it (`draft.build`); failed once
- * that build ended without one; ready otherwise, a draft not read yet too.
- * Any other view shows itself (`ready`).
+ * canvas, ready once it has a version, a draft that passes (`latest`), or
+ * had one (`draft.build.ready`); before that, setting up while a chat's
+ * agent builds it (`draft.build`), failed once that build ended without
+ * one; ready otherwise, a draft not read yet too. Any other view shows
+ * itself (`ready`).
  */
 export const setUpOf = (
   resource: WorkflowResource,
@@ -43,7 +48,8 @@ export const setUpOf = (
     resource.role !== "builder" ||
     resource.currentVersion !== null ||
     testableOf(latest) !== null ||
-    draft?.build === undefined
+    draft?.build === undefined ||
+    draft.build.ready
   ) {
     return "ready";
   }

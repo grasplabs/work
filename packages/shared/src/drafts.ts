@@ -17,11 +17,15 @@ import type { WorkflowResourceVersion } from "./workflow-resources.ts";
  * A chat's agent building the subject (`Draft.build`), as its draft's
  * object keeps it: open from the turn that Build it started, or that
  * wrote the draft, until that turn is over, the chat gave it up or the
- * chat was deleted (`ended`). Kept for the subject's page to say it is
- * being set up, or that its set-up didn't finish.
+ * chat was deleted (`ended`); and whether the subject was ever ready
+ * (`ready`: a draft of it passed), set once and never unset. Kept for
+ * the subject's page to say it is being set up, or that its set-up didn't
+ * finish, until it was ready once: from then on a build is a change like
+ * any other.
  */
 export interface DraftBuild {
   ended: boolean;
+  ready: boolean;
 }
 
 /** A subject's draft as it is now (`DraftsApi.get`). */

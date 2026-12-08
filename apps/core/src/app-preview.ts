@@ -517,9 +517,9 @@ export class AppPreview extends CoreObject {
   }
 
   /** Chat `chat`'s turn `turn` builds the App (draft-store.ts `startBuild`): its pages hear so. */
-  startBuild(chat: ChatRef, turn: string): void {
+  startBuild(chat: ChatRef, turn: string, again = false): void {
     const store = this.#store();
-    if (store.startBuild(chat, turn)) {
+    if (store.startBuild(chat, turn, again)) {
       this.#followers.tellBuild(store.stored().revision);
     }
   }

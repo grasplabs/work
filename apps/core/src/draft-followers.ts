@@ -76,7 +76,7 @@ export const draftToldSchema = z.object({
   seq: z.int(),
   revision: z.int(),
   preview: previewToldSchema.optional(),
-  build: z.strictObject({ ended: z.boolean() }).nullable(),
+  build: z.strictObject({ ended: z.boolean(), ready: z.boolean() }).nullable(),
 });
 
 type DraftTold = z.infer<typeof draftToldSchema>;

@@ -15,7 +15,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
-import { draftWatch } from "./durable-objects.ts";
+import { callObject, draftWatch } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted, Publishable } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
@@ -149,6 +149,22 @@ const readText = async (
   return { revision, source: textOf(files) };
 };
 
+/**
+ * A written draft of workflow `id` passed its check: its draft's object
+ * keeps that it was ready once (draft-store.ts `markReady`), so its page
+ * shows its canvas from now on, whatever a later build leaves. One that
+ * couldn't be told is told by the next check that passes.
+ */
+const markedReady = async (env: Env, id: string): Promise<void> => {
+  try {
+    await callObject(async () => {
+      await draftWatch(env, id).markReady();
+    });
+  } catch (error) {
+    log.warn("workflow.ready_untold", { workflow: id, ...errorFields(error) });
+  }
+};
+
 /** What a draft whose check couldn't run is answered with (`shown`). */
 const uncheckedProblem: WorkflowDefinitionProblem = {
   code: uncheckedProblemCode,
@@ -192,6 +208,9 @@ const shown = async (
       ...errorFields(error),
     });
     problems = [uncheckedProblem];
+  }
+  if (problems.length === 0 && revision > 0) {
+    await markedReady(env, id);
   }
   return {
     revision,

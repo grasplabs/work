@@ -72,7 +72,9 @@ import { ObjectOutbox } from "./object-outbox.ts";
 // agent writes the draft (`write`), and ended by that chat alone, once
 // that turn is over or the chat is gone (`endBuild`). The subject's page
 // reads from it whether the subject is being set up, as its pages follow
-// it (draft-followers.ts), never from the chat beside it.
+// it (draft-followers.ts), never from the chat beside it. With it, whether
+// the subject was ever ready (`ready`: a draft of it passed its check),
+// set once (`markReady`) and never unset: set up once, it never is again.
 
 /**
  * What core read live of the subject for this call, in the batch that
@@ -143,6 +145,9 @@ export interface DraftChange {
 /** Where the last build by a chat's agent is kept, in the object's key-value storage. */
 const buildKey = "draft.build";
 
+/** Where it is kept that the subject was ever ready (`markReady`): true once set. */
+const readyKey = "draft.ready";
+
 /**
  * The last build of the subject by a chat's agent: the chat, its turn
  * that builds it, and whether that turn is over (`ended`).
@@ -159,7 +164,9 @@ export const draftBuild = (
   storage: DurableObjectStorage
 ): DraftBuild | undefined => {
   const build = buildSchema.safeParse(storage.kv.get(buildKey)).data;
-  return build === undefined ? undefined : { ended: build.ended };
+  return build === undefined
+    ? undefined
+    : { ended: build.ended, ready: storage.kv.get(readyKey) === true };
 };
 
 /** Whether `one` and `other` name the same chat. */
@@ -799,12 +806,23 @@ export class DraftStore {
 
   /**
    * Turn `turn` of chat `chat` builds the subject from now: Build it made
-   * it, and asked that turn to build it. Whether that changed the build
-   * its pages see; nothing once the subject was erased.
+   * it, and asked that turn to build it; or, `again`, the chat that built
+   * it was asked about it again (its Try again), which opens a build only
+   * while the subject was never ready and its last build is over. Whether
+   * that changed the build its pages see; nothing once the subject was
+   * erased.
    */
-  startBuild(chat: ChatRef, turn: string): boolean {
+  startBuild(chat: ChatRef, turn: string, again = false): boolean {
     return this.#ctx.storage.transactionSync(() => {
-      if (this.#ctx.storage.kv.get(erasedKey) === true) {
+      const { kv } = this.#ctx.storage;
+      if (kv.get(erasedKey) === true) {
+        return false;
+      }
+      const last = buildSchema.safeParse(kv.get(buildKey)).data;
+      if (
+        again &&
+        (kv.get(readyKey) === true || last === undefined || !last.ended)
+      ) {
         return false;
       }
       const before = JSON.stringify(draftBuild(this.#ctx.storage));
@@ -834,6 +852,22 @@ export class DraftStore {
       }
       this.#ctx.storage.kv.put(buildKey, { ...build, ended: true });
       return true;
+    });
+  }
+
+  /**
+   * A draft of the subject passed its check: it was ready once, for good.
+   * Whether that changed the build its pages see (only while it has one);
+   * nothing once the subject was erased.
+   */
+  markReady(): boolean {
+    return this.#ctx.storage.transactionSync(() => {
+      const { kv } = this.#ctx.storage;
+      if (kv.get(erasedKey) === true || kv.get(readyKey) === true) {
+        return false;
+      }
+      kv.put(readyKey, true);
+      return draftBuild(this.#ctx.storage) !== undefined;
     });
   }
 
@@ -964,6 +998,7 @@ export class DraftStore {
         this.#db.delete(table).run();
       }
       this.#ctx.storage.kv.delete(buildKey);
+      this.#ctx.storage.kv.delete(readyKey);
       this.#ctx.storage.kv.put(erasedKey, true);
     });
     // Its audit outbox stays until the log has it.

@@ -157,9 +157,9 @@ export abstract class SubjectDraftObject extends CoreObject {
   }
 
   /** Chat `chat`'s turn `turn` builds the subject (draft-store.ts `startBuild`): its pages hear so. */
-  startBuild(chat: ChatRef, turn: string): void {
+  startBuild(chat: ChatRef, turn: string, again = false): void {
     const store = this.#store();
-    if (store.startBuild(chat, turn)) {
+    if (store.startBuild(chat, turn, again)) {
       this.#followers.tellBuild(store.stored().revision);
     }
   }
@@ -168,6 +168,14 @@ export abstract class SubjectDraftObject extends CoreObject {
   endBuild(chat: ChatRef, turn: string | null): void {
     const store = this.#store();
     if (store.endBuild(chat, turn)) {
+      this.#followers.tellBuild(store.stored().revision);
+    }
+  }
+
+  /** A draft of the subject passed its check (draft-store.ts `markReady`): its pages hear so. */
+  markReady(): void {
+    const store = this.#store();
+    if (store.markReady()) {
       this.#followers.tellBuild(store.stored().revision);
     }
   }

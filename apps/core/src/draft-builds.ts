@@ -27,19 +27,22 @@ const allTold = async (tellings: Promise<void>[]): Promise<void> => {
 
 /**
  * Turn `turn` of chat `chat` builds each of `subjects`: Build it made
- * them and asked that turn to build them. Each object tried, whatever
- * another does; throws when any couldn't be told.
+ * them and asked that turn to build them, or, `again`, the chat that
+ * built them was asked about them again, which each object takes only
+ * while its subject was never ready (draft-store.ts `startBuild`). Each
+ * object tried, whatever another does; throws when any couldn't be told.
  */
 export const buildsStarted = async (
   env: Env,
   chat: ChatRef,
   turn: string,
-  subjects: readonly ChatSubject[]
+  subjects: readonly ChatSubject[],
+  again = false
 ): Promise<void> => {
   await allTold(
     subjects.map(async (subject) => {
       await callObject(async () => {
-        await objectOf(env, subject).startBuild(chat, turn);
+        await objectOf(env, subject).startBuild(chat, turn, again);
       });
     })
   );
