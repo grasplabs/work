@@ -453,6 +453,40 @@ const run = async (connection: string) => {
   return partsOf(taken);
 };
 
+/**
+ * Each part `parts` names (`partsOf`) as core reads where a listing
+ * ends: its stream, whether more of it follow, whether it ends a complete
+ * listing, and the IDs it deletes.
+ */
+const endsOf = async (connection: string, count: number) => {
+  const ends: [string, boolean, boolean, string[]][] = [];
+  for (let at = 0; at < count; at += 1) {
+    vi.setSystemTime(Date.now() + pollIntervalMs);
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    await syncBrain([connection]);
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    const taken = await exports.default.takeBrainPages();
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    await exports.default.ackBrainPages({
+      done: idsOf(taken),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    for (const { event } of taken) {
+      const { payload } = brainEventSchema.parse(JSON.parse(event));
+      ends.push([
+        payload.stream,
+        payload.more,
+        payload.complete,
+        payload.deleted,
+      ]);
+    }
+  }
+  return ends;
+};
+
 /** Runs of core's clock (`run`) a minute apart, `count` of them, every part taken in order. */
 const runs = async (connection: string, count: number) => {
   const told: ReturnType<typeof partsOf> = [];
@@ -1338,6 +1372,34 @@ describe("the Brain's sources", () => {
     expect({ end, droppingSince: row?.dropping_since }).toStrictEqual({
       end: [["listing", false, [], []]],
       droppingSince: since,
+    });
+  });
+
+  it("tells a listing's end complete only where its index deletes what the listing didn't see: one that saw every record and some, never an empty one, nor a relist that left out a record it couldn't name", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    const listing = await endsOf(personal, 2);
+    // A relist that reads a note with no ID it can be named by.
+    notePages = { first: { ids: ["n1", ""], next: null } };
+    await pastRelistTime(personal);
+    const cut = await endsOf(personal, 3);
+    notePages = {};
+    await pastRelistTime(personal);
+    const empty = await endsOf(personal, 3);
+    notePages = { first: { ids: ["n1"], next: null } };
+    await pastRelistTime(personal);
+    const whole = await endsOf(personal, 3);
+    expect({ listing, cut, empty, whole }).toStrictEqual({
+      listing: [
+        ["listing", true, false, []],
+        ["listing", false, true, []],
+      ],
+      cut: [["listing", false, false, []]],
+      empty: [["listing", false, false, []]],
+      whole: [
+        ["listing", false, true, []],
+        ["deletions", false, false, ["n2", "n3"]],
+      ],
     });
   });
 

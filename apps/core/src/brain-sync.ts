@@ -1792,9 +1792,8 @@ const replayedSteps = async (
 
 /**
  * Keeps `page` as the last applied of its place, fenced by the lease
- * `write` holds (`brainSyncSequences`): its sequence, never lowered, the
- * source that read it and whether the listing open there named a record
- * so far, all in one statement.
+ * `write` holds (`brainSyncSequences`): its sequence, never lowered, and
+ * the source that read it, in one statement.
  */
 const sequenceWrite = (
   write: Writes,
@@ -1804,13 +1803,12 @@ const sequenceWrite = (
     place: string;
     sequence: number;
     source: string;
-    listed: boolean;
   }
 ) =>
   write
     .insert(
       brainSyncSequences,
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${page.sequence}, ${page.source}, ${page.listed ? 1 : 0}`
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${page.sequence}, ${page.source}`
     )
     .onConflictDoUpdate({
       target: [
@@ -1818,11 +1816,7 @@ const sequenceWrite = (
         brainSyncSequences.feed,
         brainSyncSequences.place,
       ],
-      set: {
-        sequence: page.sequence,
-        source: page.source,
-        listed: page.listed,
-      },
+      set: { sequence: page.sequence, source: page.source },
       setWhere: sql`${brainSyncSequences.sequence} < ${page.sequence}`,
     });
 
@@ -3362,14 +3356,20 @@ const completeSyncErasures = async (
 //   anything else that erased its index): what the place lost meanwhile
 //   connect never tells as deleted. Each page names the source at connect
 //   that read it, and a page of a source core hasn't applied a page of at
-//   that place opens a listing there (`listingOpen`): that source's first
-//   listing names all the place holds, and its end takes out what it
-//   didn't name (`sweep`), once the listing named any record, one whose
-//   content can't be read too; a listing that named none (an outage
-//   answers no records as readily as an empty place) stays open for the
-//   next. The cut-over is that case: a place the native sync kept, with
-//   no source recorded. The sweep takes only what is stamped with an
-//   older listing than its row's.
+//   that place opens a listing there (`listingOpen`): that source's
+//   listings name all the place holds, and the end of the first that
+//   connect tells complete takes out what it didn't name (`sweep`).
+//   Complete is connect's index's fact, the one by which it deletes what
+//   a listing didn't see itself: a listing or relist that saw every
+//   record of the place, one whose content can't be read too, and at
+//   least one. Never an empty one (an outage answers no records as
+//   readily as an empty place), one given up and started again (its
+//   count starts again with it), or a relist that left out a record it
+//   couldn't name: each leaves the listing open for the next complete
+//   one, whatever pages of changes named meanwhile. The cut-over is that
+//   case: a place the native sync kept, with no source recorded. The
+//   sweep takes only what is stamped with an older listing than its
+//   row's.
 // - An item kept past its removal otherwise: a page's deletions are
 //   applied as a native page's gone items are (held for a move only where
 //   a native page's would be, `holds`), each item's parts with it
@@ -3424,6 +3424,8 @@ interface BrainPage {
   parts: number;
   stream: BrainPagePart["stream"];
   more: boolean;
+  /** Whether it ends a listing that saw every record of its place, and some. */
+  complete: boolean;
   /** Each part's event's ID at connect, by its part. */
   events: Map<number, string>;
   records: z.infer<typeof brainRecordSchema>[];
@@ -3469,6 +3471,7 @@ const pagesOf = (
       parts: payload.data.parts,
       stream: payload.data.stream,
       more: payload.data.more,
+      complete: payload.data.complete,
       events: new Map(),
       records: [],
       deleted: [],
@@ -3698,9 +3701,11 @@ type PageOutcome = "applied" | "waits" | "refused";
  * since, refused. The first page of a source core hasn't applied a page
  * of opens a listing of the place: connect's index of it is new (the
  * cut-over, a place read again from nothing), so its first listing names
- * all the place holds, and its end takes out what it didn't name, once
- * the listing named a record (an outage answers no records as readily as
- * an empty place), else the listing stays open. Then any erase a stopped
+ * all the place holds, and the end of a listing connect tells complete
+ * (one that saw every record of the place, and some: as its index deletes
+ * what that listing didn't see) takes out what it didn't name; an empty
+ * listing, as an outage answers one, or a relist cut short, leaves the
+ * listing open for the next complete one. Then any erase a stopped
  * run left, the page's deletions and what the Brain holds at its version,
  * then the rest, a read of content at a time, each applied before the
  * next is read, so a run that dies or runs out of budget keeps what it
@@ -3774,10 +3779,11 @@ const applyBrainPage = async (
   if (!(await applyPageItems(applying, page))) {
     return "waits";
   }
-  const listed =
-    (!opening && (recorded?.listed ?? false)) || page.records.length > 0;
   const swept =
-    source.listingOpen && page.stream === "listing" && !page.more && listed;
+    source.listingOpen &&
+    page.stream === "listing" &&
+    !page.more &&
+    page.complete;
   if (swept) {
     await sweep(applying);
   }
@@ -3792,7 +3798,7 @@ const applyBrainPage = async (
     applying,
     applicable,
     { listingOpen: source.listingOpen && !swept },
-    sequenceWrite(write, { ...page, listed })
+    sequenceWrite(write, page)
   );
   return "applied";
 };
@@ -3866,6 +3872,40 @@ const applyTaken = async (
  */
 const brainSyncsTaken = ["microsoft-365/libraries"];
 
+/**
+ * The version of the picks core holds (`brainSyncPicks`) of each
+ * connection's sync `picks` names, by `placeKeyOf` with no place, in one
+ * statement.
+ */
+const picksVersionsOf = async (
+  db: Database,
+  budget: Budget,
+  picks: BrainSourcesHeld["picks"]
+): Promise<Map<string, number>> => {
+  if (picks.length === 0) {
+    return new Map();
+  }
+  spend(budget, 1);
+  const rows = await db
+    .select({
+      connectionId: brainSyncPicks.connectionId,
+      feed: brainSyncPicks.feed,
+      version: brainSyncPicks.version,
+    })
+    .from(brainSyncPicks)
+    .where(
+      sql`${brainSyncPicks.connectionId} IN (SELECT value FROM json_each(${JSON.stringify(
+        [...new Set(picks.map(({ connectionId }) => connectionId))]
+      )}))`
+    );
+  return new Map(
+    rows.map(({ connectionId, feed, version }) => [
+      placeKeyOf({ connectionId, feed, place: "" }),
+      version,
+    ])
+  );
+};
+
 /** What core and connect settled of the Brain's declared syncs at a run. */
 interface AtConnect {
   /** The connections core named. */
@@ -3921,7 +3961,15 @@ const syncAtConnect = async (
     log.warn("brain.sync.connect_failed", { errorName: errorName(error) });
     return undefined;
   }
+  const heldPicks = await picksVersionsOf(db, budget, answer.picks);
   for (const { connectionId, feed, version, places } of answer.picks) {
+    // Core holds these picks, or newer, hidden already in their batch.
+    if (
+      (heldPicks.get(placeKeyOf({ connectionId, feed, place: "" })) ?? -1) >=
+      version
+    ) {
+      continue;
+    }
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- one connection's sync at a time
     await hideUnpickedPlaces(env, {

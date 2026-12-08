@@ -243,8 +243,8 @@ const utf8Length = (text: string): number =>
  * The most bytes of a part's JSON around its records and IDs: the widest
  * sequence, part numbers no wider than a page's records and IDs, as each
  * part holds one at least, and a page of the Brain's widest stream,
- * whether more follow and its source, a UUID (`brainPagePartSchema`). All
- * ASCII.
+ * whether more follow, whether it ends a complete listing and its source,
+ * a UUID (`brainPagePartSchema`). All ASCII.
  */
 const partBaseLength = utf8Length(
   JSON.stringify({
@@ -255,6 +255,7 @@ const partBaseLength = utf8Length(
     deleted: [],
     stream: "deletions",
     more: false,
+    complete: false,
     source: "00000000-0000-0000-0000-000000000000",
   } satisfies BrainPagePart)
 );
@@ -553,15 +554,19 @@ export const relistReadAt = async (
 /**
  * What each part of a page of the Brain's says of the page beside its
  * records (`brainPagePartSchema`): the stream it was read from, a relist
- * told as the listing it is, whether that stream has more pages, and the
+ * told as the listing it is, whether that stream has more pages, whether
+ * it ends a listing that saw every record of its place, and some, and the
  * source that read it.
  */
-type BrainTold = Pick<BrainPagePart, "stream" | "more" | "source">;
+type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
 
 /**
  * What a page of `source`, read from `stream` with `hasMore` after it,
  * tells core beside its records: for a source of the Brain's, its stream,
- * whether more follow and the source itself (`BrainTold`), so core knows a
+ * whether more follow, whether it ends a listing that saw every record of
+ * its place, and some (`complete`: as its index deletes what that listing
+ * didn't see, sync-index.ts `endsComplete`, core may take out what it
+ * didn't name), and the source itself (`BrainTold`), so core knows a
  * source started again, its index erased, from the one it applied pages
  * of; nothing for a workflow's, whose triggers get its records alone
  * (`recordsChangedSchema`).
@@ -569,7 +574,7 @@ type BrainTold = Pick<BrainPagePart, "stream" | "more" | "source">;
 const toldOf = (
   source: Pick<EventSource, "consumer" | "id">,
   stream: IndexStream | "deletions",
-  hasMore: boolean
+  { hasMore, complete }: { hasMore: boolean; complete: boolean }
 ): BrainTold | undefined => {
   if (source.consumer !== "brain") {
     return undefined;
@@ -577,6 +582,7 @@ const toldOf = (
   return {
     stream: stream === "relist" ? "listing" : stream,
     more: hasMore,
+    complete,
     source: source.id,
   };
 };
@@ -773,7 +779,7 @@ const deletionsRead = async (
       page.pageId,
       page.sequence,
       { records: [], deleted: page.deleted },
-      toldOf(source, "deletions", page.hasMore)
+      toldOf(source, "deletions", { hasMore: page.hasMore, complete: false })
     ),
     provenance: page.deleted,
     changed: 0,
@@ -943,7 +949,10 @@ export const readSyncPage = async (
   const records = page.records.filter((record) => changed.has(idOf(record)));
   const gone = new Set(staged.deleted);
   const deleted = page.deleted.filter((id) => gone.has(id));
-  const brain = toldOf(source, began.stream, page.hasMore);
+  const brain = toldOf(source, began.stream, {
+    hasMore: page.hasMore,
+    complete: staged.complete === true,
+  });
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's
   // too, a listing to core. Never an empty page of changes.

@@ -9,6 +9,7 @@ const part = (fields: Record<string, unknown>) => ({
   parts: 1,
   records: [],
   deleted: [],
+  complete: false,
   source: "0b9e3a52-4c4f-4d3a-9a51-6f1f3c0f2b11",
   ...fields,
 });
@@ -18,6 +19,7 @@ describe("a part of a page of the Brain's", () => {
     expect(
       [
         part({ stream: "listing", more: false }),
+        part({ stream: "listing", more: false, complete: true }),
         part({
           stream: "changes",
           more: true,
@@ -25,10 +27,10 @@ describe("a part of a page of the Brain's", () => {
         }),
         part({ stream: "deletions", more: false, deleted: ["n2"] }),
       ].map((each) => brainPagePartSchema.safeParse(each).success)
-    ).toStrictEqual([true, true, true]);
+    ).toStrictEqual([true, true, true, true]);
   });
 
-  it("refuses a part that leaves out its stream, whether more follow or its source, or names a stream core isn't told", () => {
+  it("refuses a part that leaves out its stream, whether more follow, whether it ends a complete listing or its source, or names a stream core isn't told", () => {
     expect(
       [
         part({ more: false }),
@@ -37,7 +39,8 @@ describe("a part of a page of the Brain's", () => {
         part({ stream: "listing", more: "no" }),
         part({ stream: "listing", more: false, source: undefined }),
         part({ stream: "listing", more: false, source: "a source" }),
+        part({ stream: "listing", more: false, complete: undefined }),
       ].map((each) => brainPagePartSchema.safeParse(each).success)
-    ).toStrictEqual([false, false, false, false, false, false]);
+    ).toStrictEqual([false, false, false, false, false, false, false]);
   });
 });

@@ -2949,15 +2949,20 @@ export const brainPageStreams = ["listing", "changes", "deletions"] as const;
  * The payload of an event of a page of the Brain's sources
  * (`takeBrainPages`): a part of the page (`records.changed`), with the
  * stream it was read from (`stream`), whether that stream has more
- * pages after this one (`more`), and the source that read it (`source`,
- * connect's ID of it): a source started again at a place, its index
- * erased, is another, whose first listing names all the place holds. A
- * listing's end is always told: its last page, `more` false, has at least
- * one part, with no records where nothing it saw changed.
+ * pages after this one (`more`), whether it ends a listing that saw
+ * every record of its place, and some (`complete`: connect's index deletes
+ * what it didn't see; never an empty listing, as an outage answers one,
+ * nor a relist that left out a record it couldn't name), and the source
+ * that read it (`source`, connect's ID of it): a source started again at
+ * a place, its index erased, is another, whose first listing names all
+ * the place holds. A listing's end is always told: its last page, `more`
+ * false, has at least one part, with no records where nothing it saw
+ * changed.
  */
 export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
+  complete: z.boolean(),
   source: z.uuid(),
 });
 

@@ -2990,8 +2990,7 @@ export const brainSyncPicks = sqliteTable(
  * moves on, a page of that sequence or older changing nothing; the source
  * at connect that read it (`source`, connect's ID, compared for equality
  * alone), a page of another opening a listing of the place, its index
- * new; and whether the listing open at the place named any record so far
- * (`listed`). None before the first page is applied.
+ * new. None before the first page is applied.
  */
 export const brainSyncSequences = sqliteTable(
   "brain_sync_sequences",
@@ -3001,7 +3000,6 @@ export const brainSyncSequences = sqliteTable(
     place: text().notNull(),
     sequence: integer().notNull(),
     source: text().notNull(),
-    listed: integer({ mode: "boolean" }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),

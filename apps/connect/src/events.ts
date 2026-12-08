@@ -3165,36 +3165,39 @@ const heldOf = async (
 
 /**
  * The picks of each sync of picked places core takes (`syncs`) on each
- * shared connection it names, with the connection's version of them,
- * read in one transaction so the two agree: connect's fact, which core's
- * copy follows (core's brain-sync.ts `hideUnpickedPlaces`), a sync with
- * none picked too.
+ * shared connection it names that reports that sync (a native connection
+ * to its connector, for its provider, as `brainMayRead` has it), with the
+ * connection's version of them, read in one transaction so the two agree:
+ * connect's fact, which core's copy follows (core's brain-sync.ts
+ * `hideUnpickedPlaces`), a sync with none picked too.
  */
 const brainPicksOf = async (
   env: Env,
   { connections: ids, syncs }: BrainSources
 ): Promise<BrainSourcesHeld["picks"]> => {
-  const feeds = [
-    ...new Set(
-      syncs.flatMap((type) => {
-        const sync = declaredSyncOf(type);
-        return sync?.declared.places?.kind === "picked" ? [sync.name] : [];
-      })
-    ),
-  ];
+  const picking = [...new Set(syncs)].flatMap((type) => {
+    const sync = declaredSyncOf(type);
+    return sync?.declared.places?.kind === "picked" ? [sync] : [];
+  });
   const named = [...new Set(ids)];
-  if (named.length === 0 || feeds.length === 0) {
+  if (named.length === 0 || picking.length === 0) {
     return [];
   }
   const db = drizzle(env.DB);
   const [shared, picked] = await db.batch([
     db
-      .select({ id: connections.id, version: connections.syncPicksVersion })
+      .select({
+        id: connections.id,
+        version: connections.syncPicksVersion,
+        server: connections.server,
+        provider: connections.provider,
+      })
       .from(connections)
       .where(
         and(
           among(connections.id, named),
           eq(connections.scope, "shared"),
+          eq(connections.serverKind, "native"),
           not(connectionOwnerErased())
         )
       ),
@@ -3207,15 +3210,23 @@ const brainPicksOf = async (
       .from(syncPicks)
       .where(among(syncPicks.connectionId, named)),
   ]);
-  return shared.flatMap(({ id, version }) =>
-    feeds.map((feed) => ({
-      connectionId: id,
-      feed,
-      version: version ?? 0,
-      places: picked
-        .filter((pick) => pick.connectionId === id && pick.feed === feed)
-        .map(({ place }) => place),
-    }))
+  return shared.flatMap(({ id, version, server, provider }) =>
+    picking.flatMap(({ name, connector: { manifest } }) =>
+      server === manifest.name && provider === manifest.provider
+        ? [
+            {
+              connectionId: id,
+              feed: name,
+              version: version ?? 0,
+              places: picked
+                .filter(
+                  (pick) => pick.connectionId === id && pick.feed === name
+                )
+                .map(({ place }) => place),
+            },
+          ]
+        : []
+    )
   );
 };
 

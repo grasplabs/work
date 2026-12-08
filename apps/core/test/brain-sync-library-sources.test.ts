@@ -27,10 +27,13 @@ import {
   heldOf,
   pick,
   pickedLibrary,
+  rootOf,
   runOnce,
   settle,
+  versionsOf,
   worldOf,
 } from "./brain-sync-libraries-world.ts";
+import type { PickedLibrary } from "./brain-sync-libraries-world.ts";
 import {
   connectSharedGoogle,
   connectSharedLibraries,
@@ -47,6 +50,7 @@ import {
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import type { LibraryFeedPage } from "./sharepoint-libraries-fake.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -131,6 +135,38 @@ const pickLostByCore = async (
     })
   );
 };
+
+/** `library`'s feed at connect from now on: its pages, by token. */
+const feedNow = async (
+  library: PickedLibrary,
+  pages: Record<string, LibraryFeedPage>
+): Promise<void> => {
+  const world = worldOf({ [library.docs]: library.files }, library.contents);
+  world.feeds[library.docs] = pages;
+  await sharePointHolds(library.subject, world);
+};
+
+/**
+ * `library` read, then as the native sync kept it, cut over: connect
+ * reads it from nothing, its feed `pages` from now on.
+ */
+const cutOverWith = async (
+  library: PickedLibrary,
+  pages: Record<string, LibraryFeedPage>
+): Promise<void> => {
+  await settle(library.connectionId);
+  await asNativeKeptIt();
+  await feedNow(library, pages);
+  await cutOver();
+};
+
+/** Whether core applied a page of `connectionId`'s since the cut-over. */
+const pageApplied = async (connectionId: string): Promise<boolean> =>
+  (await env.DB.prepare(
+    "SELECT 1 FROM brain_sync_sequences WHERE connection_id = ?"
+  )
+    .bind(connectionId)
+    .first()) !== null;
 
 /** A page of the Brain's as connect would outbox it, of `parts` parts. */
 const pageEvent = (
@@ -392,6 +428,113 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
         rejected: [left.id],
         contentReads: 0,
         places: [],
+      });
+    }
+  );
+
+  it(
+    "keeps picks of a sync only for the connections that report it, none of SharePoint's libraries for a Google connection",
+    setUpTime,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      const teamId = await newTeam(admin.userId);
+      const google = await connectSharedGoogle(admin);
+      await chooseAudience(admin.api, google, { kind: "team", teamId });
+      const { connectionId: libraries } = await pickedLibrary();
+      await tick();
+      const { results } = await env.DB.prepare(
+        "SELECT connection_id AS connectionId FROM brain_sync_picks WHERE feed = ? AND connection_id IN (?, ?) ORDER BY connection_id = ?"
+      )
+        .bind(feed, google, libraries, libraries)
+        .all();
+      expect(results).toStrictEqual([{ connectionId: libraries }]);
+    }
+  );
+
+  it(
+    "takes nothing out when a listing that named no record ends, though a change named one since the listing opened",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, contents, docs, planId, notesId } = library;
+      await settle(connectionId);
+      const notesOf = async () => {
+        const versions = await versionsOf(connectionId);
+        return versions.find(({ itemId }) => itemId === notesId)?.marker;
+      };
+      const notesBefore = await notesOf();
+      // Connect's first listing answers nothing, as an outage can; then
+      // a change, read on from where the listing began, names the notes.
+      await cutOverWith(library, {
+        "": { entries: [rootOf(docs)], end: "t1" },
+        latest: { entries: [], end: "t1" },
+        t1: {
+          entries: [fileIn(docs, notesId, contents[notesId] ?? "", 2)],
+          end: "t2",
+        },
+        t2: { entries: [], end: "t2" },
+      });
+      await settle(connectionId);
+      const changed = (await notesOf()) !== notesBefore;
+      // Its delta link no longer answers (410): connect lists it again,
+      // and the listing answers nothing again.
+      await feedNow(library, {
+        "": { entries: [rootOf(docs)], next: "rest" },
+        rest: { entries: [], end: "t3" },
+        t3: { entries: [], end: "t3" },
+        latest: { entries: [], end: "t3" },
+      });
+      await settle(connectionId);
+      const stored = await storedOf(connectionId);
+
+      expect({
+        changed,
+        stored: stored.toSorted(),
+      }).toStrictEqual({
+        changed: true,
+        stored: [notesId, planId].toSorted(),
+      });
+    }
+  );
+
+  it(
+    "takes nothing out when a listing connect started again from the start ends having named no record, though the one it gave up named one",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, docs, files, planId, notesId } = library;
+      const [planFile] = files;
+      // Connect's first listing names the plan on its first page; its
+      // next page no longer answers (410).
+      await cutOverWith(library, {
+        "": {
+          entries: [
+            rootOf(docs),
+            ...(planFile === undefined ? [] : [planFile]),
+          ],
+          next: "gone",
+        },
+        latest: { entries: [], end: "t1" },
+      });
+      let firstPage = false;
+      for (let run = 0; run < 4 && !firstPage; run += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
+        await runOnce(connectionId);
+        // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
+        firstPage = await pageApplied(connectionId);
+      }
+      // The listing started again answers nothing, as an outage can.
+      await feedNow(library, {
+        "": { entries: [rootOf(docs)], end: "t1" },
+        t1: { entries: [], end: "t1" },
+        latest: { entries: [], end: "t1" },
+      });
+      await settle(connectionId);
+      const stored = await storedOf(connectionId);
+
+      expect({ firstPage, stored: stored.toSorted() }).toStrictEqual({
+        firstPage: true,
+        stored: [notesId, planId].toSorted(),
       });
     }
   );

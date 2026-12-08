@@ -3813,13 +3813,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "listed": {
-          "name": "listed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
         }
       },
       "indexes": {},
