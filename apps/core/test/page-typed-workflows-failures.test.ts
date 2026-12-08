@@ -27,6 +27,7 @@ import {
   startedOf,
   workflowQuery,
 } from "./json-workflow-apps.ts";
+import { enteredFrame } from "./page-frames.ts";
 import {
   boundApp,
   failingOf,
@@ -41,10 +42,10 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
 // page-workflows.ts; the threat model is on GRA-626): its starts and
-// controls as calls of the workflow reference's mutations, relayed over
-// the page's connection to core, and its run and whether it may start one as the
+// controls as calls of the workflow reference's mutations, sent over
+// the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the
-// frame's own capability (`pages.frame`), each answer and push checked by
+// frame's own socket to its App, each answer and push checked by
 // the descriptors the SDK generates.
 
 mockIdpWith(idp);
@@ -58,8 +59,8 @@ describe(
     it("keeps showing a page's run on its own version once a newer version of the workflow goes live", async () => {
       const fixture = await boundApp({ hold: "1 hour" });
       const { builder, app, reference } = fixture;
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const watched = await channel.start({ who: "Ada" });
       const other = await channel.start({ who: "Bo" });
       const stopRun = channel.followRun(watched.runId, () => {
@@ -109,8 +110,8 @@ describe(
       const { builder, app, reference } = await boundApp({
         definition: failingOf,
       });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -173,17 +174,12 @@ describe(
       const appB = await boundApp({ sharing: appA.sharing });
       const { builder } = appA;
       const leaseA = await pageOf(builder, appA.app);
-      const handle = await pageRuns(
-        builder,
-        appA.app,
-        leaseA,
-        appA.reference
-      ).start({ who: "Ada" });
-      const leaseB = await pageOf(builder, appB.app);
+      const handle = await pageRuns(leaseA, appA.reference).start({
+        who: "Ada",
+      });
+      const frameB = await pageOf(builder, appB.app);
       const watched = await following(
-        builder,
-        appB.app,
-        leaseB,
+        frameB,
         workflowQuery(appB.reference, "run", { runId: handle.runId })
       );
       await vi.waitFor(() => {
@@ -194,9 +190,7 @@ describe(
         seen: watched.received[0]?.outcome,
         cancel: outcomeOf(
           await called(
-            builder,
-            appB.app,
-            leaseB,
+            frameB,
             controlCommand(appB.reference, "cancel", handle.runId, keyOf())
           )
         ),
@@ -210,15 +204,12 @@ describe(
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
       // A real run of the App's, which the preview never shows.
       const live = await pageOf(builder, app);
-      const { runId } = startedOf(
-        await called(builder, app, live, startCommand(reference))
+      const { runId } = startedOf(await called(live, startCommand(reference)));
+      const frame = await enteredFrame(
+        await builder.api.apps.preview.open(app)
       );
-      const { lease } = await builder.api.apps.preview.open(app);
-      if (lease === undefined) {
-        throw new Error("The preview opened with no lease.");
-      }
       const previewed = async (request: string) =>
-        outcomeOf(await called(builder, app, lease, request));
+        outcomeOf(await called(frame, request));
       expect({
         // As `useWorkflow` reads them before a first start: the page
         // renders as it does published, never at its error boundary.
@@ -279,8 +270,9 @@ describe(
     it("fences a page whose release was revoked at its run's next change", async () => {
       const fixture = await boundApp({ hold: "1 hour" });
       const { builder, app, reference } = fixture;
-      const { lease, version } = await builder.api.pages.open(app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const opened = await builder.api.pages.open(app);
+      const { version } = opened;
+      const channel = pageRuns(await enteredFrame(opened), reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -313,8 +305,8 @@ describe(
 
     it("applies a cancel whose stop never went out at the next repair, settling its receipt", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -376,8 +368,8 @@ describe(
     it("cancels a run the engine refuses to terminate at once: it runs nothing more, and ends cancelled with its receipt applied, with no repair", async () => {
       // Its wait is over well before a minute's repair would come.
       const { builder, app, reference } = await boundApp({ hold: "2 seconds" });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -436,8 +428,8 @@ describe(
 
     it("settles a cancel as superseded, auditing no stop, when its run completed before the stop went out", async () => {
       const { builder, app, reference } = await boundApp();
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -478,18 +470,18 @@ describe(
 
     it("starts one run for a key sent twice at once, and keeps one cancel receipt for a run however many keys ask, never changed after", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
+      const frame = await pageOf(builder, app);
       const start = startCommand(reference, { who: "Ada" });
       const [one, two] = await Promise.all([
-        called(builder, app, lease, start),
-        called(builder, app, lease, start),
+        called(frame, start),
+        called(frame, start),
       ]);
       const handle = z.object({ runId: z.string() }).parse(outcomeOf(one));
       const cancel = () =>
         controlCommand(reference, "cancel", handle.runId, keyOf());
       const cancels = await Promise.all([
-        called(builder, app, lease, cancel()),
-        called(builder, app, lease, cancel()),
+        called(frame, cancel()),
+        called(frame, cancel()),
       ]);
       const receipts = await env.DB.prepare(
         "SELECT id, state FROM workflow_resource_run_controls WHERE run_id = ?"

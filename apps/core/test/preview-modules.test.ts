@@ -1,9 +1,12 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { fromHex, sha256HexOfBytes, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { App } from "../src/app.ts";
+import { appHost } from "../src/durable-objects.ts";
 import { packageFileKey } from "../src/packages/files.ts";
 import { frameKey, stageFrame } from "../src/page-frame.ts";
 import { release } from "./apps.ts";
@@ -576,6 +579,36 @@ describe(
         served: { status: 200, cache: "private, max-age=31536000, immutable" },
         missing: { status: 404, cache: "no-store" },
       });
+    });
+
+    it("serves a person no more of an App's modules than their frames may load", async () => {
+      // The bucket fills again with time (`pageLimits.modules`), so the
+      // clock is stopped: what is admitted is then exact.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const builder = await signedInApi(idp, "builder");
+        const { app } = await deskDraft(builder);
+        const frame = await framed(await builder.api.apps.preview.open(app));
+        const own = modulePartsOf(pageModuleOf(frame));
+        const within = await asked(frame, own);
+        // The rest of what the person's frames may load now, taken as
+        // the module route takes it, one module at a time.
+        await runInDurableObject(
+          appHost(env, appIdSchema.parse(app)),
+          (host: App) => {
+            while (host.admitModule(builder.userId)) {
+              // One more module's place taken.
+            }
+          }
+        );
+
+        expect({ within, past: await asked(frame, own) }).toStrictEqual({
+          within: 200,
+          past: 429,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
   }
 );

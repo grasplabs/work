@@ -5,11 +5,7 @@ import { GraspError } from "@grasp-os/runtime/page";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { appFunctionPath } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
@@ -25,13 +21,14 @@ import { commitApp } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
 import { personApi } from "./page-client.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed } from "./sign-in.ts";
+import type { FrameSocket } from "./page-client.ts";
+import { enteredFrame, fromOwnFrame, frameSocket } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 
 // Foreground streaming actions' tests' App and how they reach it
 // (page-stream.test.ts, page-stream-invocation.test.ts): the Writer
-// App, a page's transport to core's real routes, and the invocation's
-// own Durable Object.
+// App, a frame's transport to its App's real address, and the
+// invocation's own Durable Object.
 
 export const files: TestApp = testApp(
   {
@@ -270,8 +267,8 @@ export const openedApp = async (
   // Its first version, published: open to the people it is shared with.
   const { version } = await commitApp(builder.api, id, files);
   await makeLive(env, await builder.api.whoami(), id, version);
-  const { lease } = await builder.api.pages.open(id);
-  const { lease: adminLease } = await admin.api.pages.open(id);
+  const builderFrame = await enteredFrame(await builder.api.pages.open(id));
+  const adminFrame = await enteredFrame(await admin.api.pages.open(id));
   const release = await loadRelease(env, id, version);
   return {
     app: id,
@@ -279,49 +276,28 @@ export const openedApp = async (
     admin,
     builderApi: builder,
     builderId: builder.userId,
-    builder: {
-      lease,
-      cookie: builder.session,
-      person: builder.userId,
-      pages: builder.api.pages,
-    },
-    other: {
-      lease: adminLease,
-      cookie: admin.session,
-      person: admin.userId,
-      pages: admin.api.pages,
-    },
+    builder: builderFrame,
+    other: adminFrame,
   };
 };
 
 export type Opened = Awaited<ReturnType<typeof openedApp>>;
 
-export interface Seat {
-  readonly lease: string;
-  readonly cookie: string;
-  /** Who the frame is for, as the page names them (`pagePersonHeader`). */
-  readonly person: string;
-  /** The person's connection's pages, which the page's calls go over. */
-  readonly pages: Person["api"]["pages"];
-}
+/** A frame of the App, as its runtime holds it: where its requests go, and with what. */
+export type Seat = AppFrame;
 
+/** Posts `request` to the frame's streams at `suffix` (`/stream`, `/attach`, `/cancel`). */
 export const post = async (
-  app: string,
   seat: Seat,
   suffix: string,
   request: string
 ): Promise<Response> =>
-  await routed(`${appFunctionPath}/${app}${suffix}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: seat.cookie,
-      [pageLeaseHeader]: seat.lease,
-      [pagePersonHeader]: seat.person,
-    },
-    body: request,
-  });
+  await fromOwnFrame(
+    seat,
+    `${appFunctionPath}${suffix}`,
+    { method: "POST", body: request },
+    { "content-type": "application/json" }
+  );
 
 /** A refusal before any call ran, as the page throws it. */
 export const refusal = async (response: Response): Promise<Error> => {
@@ -330,15 +306,14 @@ export const refusal = async (response: Response): Promise<Error> => {
 };
 
 /**
- * What the page does for a page (apps/web's page-host.ts and
- * page-stream.ts): calls over the page's connection, streams through
- * core's routes, frames read as lines
- * and handed on, `{ type: "closed" }` once the connection ends without a
- * result. `cut()` drops the connection after the next progress frame.
+ * What a frame's runtime does (runtime's frame-link.ts): calls over its
+ * socket, streams as requests of its own, frames read as lines and handed
+ * on, `{ type: "closed" }` once the connection ends without a result.
+ * `cut()` drops the connection after the next progress frame.
  */
-export const pageTransport = (app: string, seat: Seat) => {
-  // The frame's one way to its App, as the page holds it.
-  let pageFrame: ReturnType<Seat["pages"]["frame"]> | undefined;
+export const pageTransport = (seat: Seat) => {
+  // The frame's socket to its App.
+  let socket: Promise<FrameSocket> | undefined;
   let cutting = false;
   let refusingAttaches = 0;
   const opened: string[] = [];
@@ -349,8 +324,9 @@ export const pageTransport = (app: string, seat: Seat) => {
       throw new Error("Nothing here follows a query.");
     },
     call: async (request) => {
-      pageFrame ??= seat.pages.frame(app, seat.lease);
-      return await pageFrame.call(request);
+      socket ??= frameSocket(seat);
+      const { api } = await socket;
+      return await api.call(request);
     },
     stream: async (what, request, onFrame): Promise<StreamLink> => {
       opened.push(what);
@@ -362,7 +338,7 @@ export const pageTransport = (app: string, seat: Seat) => {
           details: { retryAfterMs: 50 },
         });
       }
-      const response = await post(app, seat, `/${what}`, request);
+      const response = await post(seat, `/${what}`, request);
       if (!response.ok || response.body === null) {
         throw await refusal(response);
       }
@@ -417,7 +393,7 @@ export const pageTransport = (app: string, seat: Seat) => {
       };
     },
     cancelStream: async (request) => {
-      const response = await post(app, seat, "/cancel", request);
+      const response = await post(seat, "/cancel", request);
       if (!response.ok) {
         throw await refusal(response);
       }
@@ -438,7 +414,7 @@ export const pageTransport = (app: string, seat: Seat) => {
 };
 
 export const clientFor = (opened: Opened, seat: Seat = opened.builder) => {
-  const page = pageTransport(opened.app, seat);
+  const page = pageTransport(seat);
   return { client: new GraspClient(page.transport), page };
 };
 

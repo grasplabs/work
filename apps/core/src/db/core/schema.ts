@@ -1462,8 +1462,12 @@ export const appFrameCodes = sqliteTable(
   "app_frame_codes",
   {
     hash: text().primaryKey(),
-    /** What it does: opens the document (`open`), begins the entry (`enter`), finishes it (`seal`). */
-    use: text().$type<"open" | "enter" | "seal">().notNull(),
+    /**
+     * What it does: opens the document (`open`), begins the entry
+     * (`enter`), finishes it (`seal`), or gives a frame that entered the
+     * cookie of its person's session now (`renew`).
+     */
+    use: text().$type<"open" | "enter" | "seal" | "renew">().notNull(),
     appId: text("app_id")
       .notNull()
       .references(() => apps.id, { onDelete: "cascade" }),

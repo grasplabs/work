@@ -2,6 +2,7 @@ import type { FunctionReference, ReferenceKind } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import type { GraspError } from "@grasp-os/runtime/page";
+import { frameSocketClosed } from "@grasp-os/shared/page-limits";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -18,11 +19,13 @@ import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import type { apiOf } from "./notes-client-app.ts";
 import { notesFiles as files } from "./notes-client-app.ts";
-import { openRpc, signedInApi } from "./sign-in.ts";
+import { enteredFrame, frameSocket } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // What the session client's tests share (page-client*.test.ts): a Notes
-// App's page opened, the page's transport to core over its real
-// connection, and how a test reads what a live query shows or what a raw
+// App's page opened, its frame's transport to its App over its real
+// socket at the App's address, and how a test reads what a live query shows or what a raw
 // subscription was pushed.
 
 /**
@@ -50,7 +53,8 @@ export const personApi = async (role: Role) => {
 
 /**
  * A builder's Notes App, made current, its page opened by its builder
- * and an admin: the release, the page's lease, and the builder's session.
+ * and an admin: the release, each one's frame at the App's address, and
+ * the builder's session.
  */
 export const openedApp = async (appFiles: TestSource = files) => {
   const builder = await personApi("builder");
@@ -58,58 +62,70 @@ export const openedApp = async (appFiles: TestSource = files) => {
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, appFiles);
   await makeLive(env, await builder.api.whoami(), id, version);
-  const { lease } = await builder.api.pages.open(id);
-  const { lease: adminLease } = await admin.api.pages.open(id);
+  const frame = await enteredFrame(await builder.api.pages.open(id));
+  const adminFrame = await enteredFrame(await admin.api.pages.open(id));
   const release = await loadRelease(env, id, version);
   return {
     app: id,
-    lease,
+    frame,
     cookie: builder.session,
     userId: builder.userId,
     release,
     builder,
     pages: builder.api.pages,
     builderId: builder.userId,
-    admin: { ...admin, lease: adminLease, cookie: admin.session },
+    admin: { ...admin, frame: adminFrame, cookie: admin.session },
   };
 };
 
 export type Opened = Awaited<ReturnType<typeof openedApp>>;
 
-/** Where a page's live queries go: one connection's `pages`. */
+/** Where a page's own calls go: one connection's `pages`. */
 export type Pages = Opened["pages"];
 
+/** A frame's socket to its App (`frameSocket`). */
+export type FrameSocket = Awaited<ReturnType<typeof frameSocket>>;
+
 /**
- * What the page does with a call the frame sends (apps/web's
- * page-host.ts): sends it over the frame's way to its App on the page's
- * connection, opened with the page's lease, answers core's answer, and
- * rejects a refusal with its code; and follows a query over that same
- * frame (`watchQuery`), as the page's frame does, the callback's disposal
- * telling the client core let go of it. A call whose connection broke
- * under it rejects with no code, as an answer lost; given `connectAgain`,
- * the next call goes over the connection it makes, as the page connects
- * again with the browser's cookie (apps/web core-connection.ts), and so
- * does every query followed from then on.
+ * What the frame's runtime does with a call or a live query of its
+ * client: sends it over its socket to its App at its own address, opened
+ * with its cookie and its build's mark, and rejects a refusal with its
+ * code; the callback's disposal telling the client core let go of a
+ * query. A call whose socket broke under it rejects with no code, as an
+ * answer lost; the next call goes over a socket opened again, as the
+ * runtime connects again, and so does every query followed from then on.
+ * A socket closed as the session ended (`frameSocketClosed.sessionEnded`)
+ * has the runtime renew its cookie through Grasp's page first, which in
+ * these tests ends only with the person's session or access at Grasp, so
+ * the renewal is refused: the next call is refused as signed out. Each
+ * socket is opened by `connect`: as the frame opens it, unless a test
+ * opens it otherwise.
  */
 export const pageTransport = (
-  { app, lease }: Pick<Opened, "app" | "lease">,
-  pages: Pages,
-  connectAgain?: () => Promise<{ readonly pages: Pages }>
+  frame: AppFrame,
+  connect: () => Promise<FrameSocket> = async () => await frameSocket(frame)
 ): ClientTransport => {
-  let connection = pages;
+  let socket: Promise<FrameSocket> | undefined;
   let broken = false;
-  // The frame's one way to its App on the connection, as the page holds it.
-  let frame: ReturnType<Pages["frame"]> | undefined;
+  let ended = false;
+  const open = async (): Promise<FrameSocket> => {
+    const opened = await connect();
+    void (async () => {
+      ended ||= (await opened.closed) === frameSocketClosed.sessionEnded;
+    })();
+    return opened;
+  };
   return {
     watch: async (request, onSnapshot, onLost) => {
-      // What the page answers core with: a test's network may answer
+      // What the frame answers core with: a test's network may answer
       // only once it delivered the push (`slowNetwork`), as a frame does.
       const callback = Object.assign(
         (push: unknown): unknown => onSnapshot(push),
         { [Symbol.dispose]: onLost }
       );
-      frame ??= connection.frame(app, lease);
-      const subscription = await frame.watchQuery(request, callback);
+      socket ??= open();
+      const { api } = await socket;
+      const subscription = await api.watchQuery(request, callback);
       return {
         release: () => {
           // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
@@ -120,14 +136,19 @@ export const pageTransport = (
       };
     },
     call: async (request) => {
-      if (broken && connectAgain !== undefined) {
+      if (broken) {
         broken = false;
-        ({ pages: connection } = await connectAgain());
-        frame = undefined;
+        socket = undefined;
+        if (ended) {
+          throw Object.assign(new Error("Signed out."), {
+            code: "auth.unauthenticated",
+          });
+        }
       }
-      frame ??= connection.frame(app, lease);
+      socket ??= open();
+      const { api } = await socket;
       try {
-        return await frame.call(request);
+        return await api.call(request);
       } catch (error) {
         // Cap'n Web fails a call whose connection broke with no code.
         const code: unknown =
@@ -278,29 +299,9 @@ const network = (transport: ClientTransport) => {
   };
 };
 
-/**
- * A client over the page's transport, as the frame's runtime mounts it:
- * the builder's, or the admin's with `asAdmin`.
- */
-export const clientFor = (
-  opened: Opened,
-  pages: Pages = opened.pages,
-  asAdmin = false
-) => {
-  const seat = asAdmin
-    ? {
-        app: opened.app,
-        lease: opened.admin.lease,
-        cookie: opened.admin.cookie,
-        userId: opened.admin.userId,
-      }
-    : opened;
-  const net = network(
-    pageTransport(seat, pages, async () => {
-      const { core } = await openRpc(seat.cookie);
-      return { pages: core.authenticate().pages };
-    })
-  );
+/** A client over `frame`'s transport, as the frame's runtime mounts it. */
+export const clientFor = (frame: AppFrame) => {
+  const net = network(pageTransport(frame));
   return { client: new GraspClient(net.transport), net };
 };
 
@@ -518,7 +519,7 @@ export const silentlyRetitle = async (opened: Opened, title: string) => {
   });
 };
 
-/** A member of `opened`'s App, with their own page's lease and client. */
+/** A member of `opened`'s App, with their own page's frame and client. */
 export const memberOf = async (opened: Opened) => {
   const member = await personApi("builder");
   const them = { type: "person", id: member.userId } as const;
@@ -526,12 +527,9 @@ export const memberOf = async (opened: Opened) => {
     ...them,
     role: "user",
   });
-  const { lease } = await member.api.pages.open(opened.app);
-  const { client } = clientFor(
-    { ...opened, lease, cookie: member.session, userId: member.userId },
-    member.api.pages
-  );
-  return { member, them, lease, client };
+  const frame = await enteredFrame(await member.api.pages.open(opened.app));
+  const { client } = clientFor(frame);
+  return { member, them, frame, client };
 };
 
 /**

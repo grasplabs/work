@@ -464,9 +464,11 @@ const artifactText = async (
  * the text its hash covers, so whoever reads the manifest, as every open
  * does, knows which build the pages are without reading them.
  */
-const sealedPagesPath = (artifact: string): string => `pages/${artifact}.json`;
+const sealedPagesPath = (artifact: string): string =>
+  `addressed-pages/${artifact}.json`;
 
-const sealedPagesPattern = /^pages\/(?<artifact>[0-9a-f]{64})\.json$/u;
+const sealedPagesPattern =
+  /^addressed-pages\/(?<artifact>[0-9a-f]{64})\.json$/u;
 
 /**
  * Where a release keeps each kit file its pages load, by its name, the
@@ -479,15 +481,22 @@ const sealedPagesPattern = /^pages\/(?<artifact>[0-9a-f]{64})\.json$/u;
 const kitArtifactPath = (file: string): string => `kit/${file}.js`;
 
 /**
- * Where releases sealed before their pages were named by their build kept
- * them, the kit's code in them: a format this release doesn't read,
- * refused as such (`version.format_unsupported`), to publish again.
+ * Where releases sealed before kept their pages: before their pages were
+ * named by their build (`pages.json`, the kit's code in them), and before
+ * they called their App's own address, their runtime reaching the App
+ * through Grasp's page alone (`pages/<artifact>.json`). A runtime a
+ * release seals stays the one its pages load, so a format this release
+ * doesn't run, refused as such (`version.format_unsupported`): the App's
+ * builders publish it again, which seals the runtime of now. Its server
+ * code still runs.
  */
-const olderPagesPath = "pages.json";
+const olderPagesPattern = /^pages(?:\.json|\/[0-9a-f]{64}\.json)$/u;
 
 /** Whether `path` is of a release's sealed pages: their build, or its kit files. */
 const isPagesPath = (path: string): boolean =>
-  sealedPagesPattern.test(path) || path.startsWith("kit/");
+  sealedPagesPattern.test(path) ||
+  olderPagesPattern.test(path) ||
+  path.startsWith("kit/");
 
 const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -1002,7 +1011,7 @@ export const readBackRelease = async (
  * hash of them, the build against its name too, never built;
  * `version.artifact_corrupt` when their bytes are missing or changed.
  * Undefined when the release seals no pages; `version.format_unsupported`
- * for pages sealed in the older format (`olderPagesPath`), and the
+ * for pages sealed in an older format (`olderPagesPattern`), and the
  * refusals of a release that can't load (`checkedManifest`), read now. A
  * page's open reads this every time, and the pages only when their frame
  * isn't staged (page-frame.ts `stageSealedFrame`).
@@ -1022,7 +1031,7 @@ export const sealedPages = async (
   | undefined
 > => {
   const { manifest } = await checkedManifest(env, app, version);
-  if (manifest.artifacts.some(({ path }) => path === olderPagesPath)) {
+  if (manifest.artifacts.some(({ path }) => olderPagesPattern.test(path))) {
     throw versionErrors.create("version.format_unsupported");
   }
   const entry = manifest.artifacts.find(({ path }) =>

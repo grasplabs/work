@@ -148,23 +148,16 @@ describe("an independent workflow's run object", { timeout: 60_000 }, () => {
     const { builder, app, workflow, reference } = await boundApp({
       hold: "1 hour",
     });
-    const lease = await pageOf(builder, app);
+    const frame = await pageOf(builder, app);
     const runIn = async () => {
-      const { runId } = startedOf(
-        await called(builder, app, lease, startCommand(reference))
-      );
+      const { runId } = startedOf(await called(frame, startCommand(reference)));
       await sleeping(runId, "hold:task");
       return runId;
     };
     const cancelled = async (runId: string) =>
       staged(
         outcomeOf(
-          await called(
-            builder,
-            app,
-            lease,
-            controlCommand(reference, "cancel", runId)
-          )
+          await called(frame, controlCommand(reference, "cancel", runId))
         )
       );
     const refusedCancel = async (runId: string) =>

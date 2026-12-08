@@ -26,7 +26,7 @@ import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   outcome,
   previewCall,
-  previewLease,
+  previewFrame,
   previewOf,
   previewWatch,
 } from "./previews.ts";
@@ -116,7 +116,7 @@ const titles = JSON.stringify({
 describe("a draft's seal", { timeout: 180_000 }, () => {
   it("is made as the draft changes, so a call of it seals nothing", async () => {
     const { builder, app, revision, write } = await setUp();
-    const lease = await previewLease(builder, app);
+    const { socket } = await previewFrame(builder, app);
     await write(
       {
         "server/notes.ts":
@@ -135,7 +135,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     );
 
     const { called, inspections } = await withSandbox({}, async (sandbox) => ({
-      called: outcome(await previewCall(builder, app, titles, lease)),
+      called: outcome(await previewCall(builder, app, titles, socket)),
       inspections: sandbox.inspections(),
     }));
 
@@ -254,7 +254,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
 
   it("of a draft whose code throws as it registers is never run: its calls and live queries run the build the preview shows, sealing nothing", async () => {
     const { builder, app, revision, write } = await setUp();
-    const lease = await previewLease(builder, app);
+    const { socket } = await previewFrame(builder, app);
     await write(
       {
         "server/notes.ts": `${notesFiles("throws").files["server/notes.ts"] ?? ""}\nthrow new Error("The notes don't register.");\n`,
@@ -264,10 +264,10 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
 
     const { answers, inspections } = await withSandbox({}, async (sandbox) => {
       const live = livePushes();
-      await previewWatch(builder, app, titles, live.push, lease);
+      await previewWatch(builder, app, titles, live.push, socket);
       const burst = await Promise.all(
         Array.from({ length: 5 }, async () =>
-          outcome(await previewCall(builder, app, titles, lease))
+          outcome(await previewCall(builder, app, titles, socket))
         )
       );
       await live.until((latest) => {

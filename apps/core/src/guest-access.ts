@@ -1,7 +1,7 @@
 import { authErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { identify, signedInSession } from "./auth/identity.ts";
+import { signedInSession } from "./auth/identity.ts";
 import type { SignedInSession } from "./auth/identity.ts";
 import type { SessionCheck } from "./session-check.ts";
 
@@ -10,9 +10,11 @@ import type { SessionCheck } from "./session-check.ts";
 // Apps by an admin or a builder, and an App's user in each; the platform
 // otherwise answers them exactly as nobody signed in (identity.ts
 // `sessionIdentity`). Default deny: what a guest may ask is listed below,
-// and only what asks with a name from these lists ever reads a guest's
+// and only what asks with a name from this list ever reads a guest's
 // identity. Everything else, a namespace or route added later included,
-// keeps refusing them. Threat model on GRA-2235.
+// keeps refusing them. An App's calls, streams and files are its own
+// address's (app-hosts.ts), which answers whoever may use the App there,
+// a guest included. Threat model on GRA-2235.
 //
 // Besides these, Better Auth's `GET /get-session` and `POST /sign-out`
 // (auth/routes.ts) answer a guest as anyone signed in: their own session,
@@ -28,46 +30,23 @@ export const guestRpc = [
   "whoami",
   // The live Apps shared with them, to open.
   "pages.opensApps",
-  // An App's page, its frame (its live queries and the decisions its
-  // runs ask on the page), and its version followed.
+  // An App's page, its version followed, how its build stands, the
+  // decisions its runs ask on the page, its frame's cookie renewed, its
+  // links and its files saved, as far as its user gets them.
   "pages.open",
-  "pages.frame",
   "pages.watchVersion",
-  // A problem in that page, to the App's error log its builders read.
-  "pages.report",
+  "pages.delivery",
+  "pages.reviewDecision",
+  "pages.confirmDecision",
+  "pages.decide",
+  "pages.renew",
+  "pages.checkLink",
+  "pages.openLink",
+  "pages.saveFile",
 ] as const;
 
 /** One of `guestRpc`. */
 export type GuestRpc = (typeof guestRpc)[number];
-
-/** Core's own routes a guest may call, as their operations name them. */
-export const guestRoutes = [
-  // An App's streaming actions (page-calls.ts); its other calls go over
-  // the page's connection (`pages.frame`).
-  "app.functions.stream",
-  // An App's files and links, as far as its user gets them.
-  "app.files",
-  "app.links",
-] as const;
-
-/** One of `guestRoutes`. */
-export type GuestRoute = (typeof guestRoutes)[number];
-
-/**
- * Who a request to `route` comes from, as `identify` says, or a guest
- * when `route` is open to guests. For the routes `guestRoutes` lists.
- */
-export const identifyAppUser = async (
-  env: Env,
-  headers: Headers,
-  route: GuestRoute
-): Promise<Identity | undefined> => {
-  if (!guestRoutes.includes(route)) {
-    return await identify(env, headers);
-  }
-  const signedIn = await signedInSession(env, headers, { guests: true });
-  return signedIn?.person;
-};
 
 /**
  * The session behind a connection's cookie and who it is (rpc.ts), a
@@ -95,7 +74,7 @@ const checked = (
 
 /**
  * `check`, answering a guest as nobody (`auth.unauthenticated`), as every
- * route outside `guestRoutes` does: what every namespace of a connection
+ * route of core's does: what every namespace of a connection
  * checks with, but for the methods `guestRpc` names.
  */
 export const membersOnly = (check: SessionCheck): SessionCheck =>

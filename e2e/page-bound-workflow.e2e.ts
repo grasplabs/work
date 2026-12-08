@@ -191,8 +191,10 @@ test("a page starts and cancels a bound workflow's run, and a reload during a st
   const { app, workflow } = await boundApp(builder, admin);
   const page = await pageOf(builder);
   // Core's answers to the page's calls of the workflow's `start` mutation,
-  // held back once asked to.
-  const starts = await callGate(page, ".mutations.start");
+  // over the frame's own connection to its App, held back once asked to.
+  const starts = await callGate(page, ".mutations.start", {
+    on: /\/_grasp\/live/u,
+  });
   const appPage = await openDesk(page, app);
 
   // Nothing runs until asked; the binding and the grant let them start one.

@@ -16,7 +16,7 @@ import {
 import { uuidSql } from "./db/d1.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
-// data-policy): calls that carry no lease core signed, which the gate
+// data-policy): calls that carry no mark of a build core made, which the gate
 // (page-delivery.ts) hands the App's data only
 // once an admin classified it `ordinary` (data-policy-rpc.ts). An App's
 // own pages, which core serves into a sandboxed frame, get it whatever

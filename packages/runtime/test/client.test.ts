@@ -1064,8 +1064,8 @@ describe("the session client and lost access", () => {
         // unknown (a lost answer would be sent again for its receipt).
         return failedWith("function.sandbox_lost", "uncertain");
       }
-      // The page relays core's refusal: the browser's session is someone
-      // else's than the page's now.
+      // Core's refusal: the browser's session is someone else's than the
+      // page's now.
       throw Object.assign(new Error("Someone else signed in."), {
         code: "auth.principal_changed",
       });
@@ -1526,7 +1526,7 @@ describe("the session client and frames that arrive after the caller left", () =
       watch: unwatched,
       call: async () => await Promise.reject(new Error("Not this.")),
       stream: async (_what, _request, onFrame) => {
-        // The page relays frames as they come, before the open resolves.
+        // Frames come as they come, before the open resolves.
         delivering.resolve(onFrame);
         await opening.promise;
         return { release: () => null };
