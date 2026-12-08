@@ -667,7 +667,7 @@ const NativeConnect = ({
       : t({
           message: `You sign in at ${host}. The access stays in your deployment, and Grasp uses it only for what you allow.`,
           comment:
-            "{host} is the web address of the sign-in page, e.g. login.microsoftonline.com.",
+            "{host} is the web address of the sign-in page, e.g. login.example.com.",
         });
   };
   return (
