@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -1504,8 +1505,8 @@ describe("the package builder", () => {
 
       await expect(Promise.all(answers.map(said))).resolves.toStrictEqual([
         { status: 422, body: { refusal: tooLargeToBuild, final: false } },
-        { status: 422, body: { refusal: tooLargeToBuild } },
-        { status: 422, body: { refusal: tooLargeToBuild } },
+        { status: 422, body: { refusal: tooLargeToBuild, final: true } },
+        { status: 422, body: { refusal: tooLargeToBuild, final: true } },
       ]);
     });
 
@@ -1521,7 +1522,7 @@ describe("the package builder", () => {
         said(await build(tarball, { entries: 10 }))
       ).resolves.toStrictEqual({
         status: 422,
-        body: { refusal: tooLargeToBuild },
+        body: { refusal: tooLargeToBuild, final: true },
       });
     });
 
@@ -1542,6 +1543,7 @@ describe("the package builder", () => {
       expect([conflicting.status, repeated.status]).toStrictEqual([422, 422]);
       await expect(repeated.json()).resolves.toStrictEqual({
         refusal: "subject@1.0.0 can't be unpacked.",
+        final: true,
       });
     });
 
@@ -1554,6 +1556,7 @@ describe("the package builder", () => {
       expect(response.status).toBe(422);
       await expect(response.json()).resolves.toStrictEqual({
         refusal: "subject@1.0.0 can't be unpacked.",
+        final: true,
       });
     });
 
@@ -1740,9 +1743,35 @@ describe("the package builder", () => {
       });
       await expect(askedOf(long, { buildHeapMb: 8 })).resolves.toStrictEqual({
         status: 422,
-        body: { refusal: tooLargeToBuild },
+        body: { refusal: tooLargeToBuild, final: true },
         found: ["warn", "too large", "memory"],
       });
+    });
+
+    it("builds what a process answers whole after printing heap words of its own, never refusing it as too large", async () => {
+      // Node.js as a host may start it: its own words about a heap first,
+      // then the build, which ends well.
+      const node = path.join(mkdtempSync(path.join(work, "node-")), "node");
+      writeFileSync(
+        node,
+        `#!/bin/sh\necho "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" >&2\nexec "${process.execPath}" "$@"\n`
+      );
+      chmodSync(node, 0o755);
+      const handle = builderServer({
+        packagesUrl: registryUrl,
+        workDir: mkdtempSync(path.join(work, "builds-")),
+        limits: builderLimits,
+        node,
+      });
+      const response = await ask(handle, "/build", {
+        lock: await lockOf(fixture),
+        target: "browser",
+        imports: fixture.imports,
+      });
+
+      expect(response.status).toBe(200);
+      const answer = await readBuild(response);
+      expect(Object.keys(answer.manifest.entries)).toStrictEqual(["subject"]);
     });
 
     it("answers a build whose process something else killed as too large for now, never for good: the machine's memory isn't the packages' verdict", async () => {

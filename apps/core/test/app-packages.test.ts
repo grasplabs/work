@@ -5,7 +5,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { checkTypesBytes, packageErrors } from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
@@ -14,7 +14,7 @@ import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
-  heldRefusalMs,
+  builderHoldMs,
   newPackageWork,
   packageTypesKept,
   preparePackageTypes,
@@ -30,7 +30,6 @@ import {
   appFiles,
   approved,
   chart,
-  crowdedOut,
   checkedAs,
   common,
   copiesIn,
@@ -85,13 +84,42 @@ import { startedChat } from "./started-chats.ts";
 // holds): imported, type-checked, scanned and revoked. How a build takes
 // of them only what the App's code imports: app-packages-bundling.test.ts.
 
+/**
+ * Every R2 key under `prefix` that `kept` keeps, a listing after
+ * another: one listing holds at most 1,000, and a file's tests before
+ * may keep more.
+ */
+const keysUnder = async (
+  prefix: string,
+  kept: (key: string) => boolean = () => true
+): Promise<string[]> => {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each listing goes on from the last
+    const listed = await env.FILES.list({ prefix, cursor });
+    keys.push(...listed.objects.map(({ key }) => key).filter(kept));
+    if (!listed.truncated) {
+      return keys;
+    }
+    ({ cursor } = listed);
+  }
+};
+
+/** Deletes `keys` from R2, at most the 1,000 one delete takes at a time. */
+const deleteKeys = async (keys: readonly string[]): Promise<void> => {
+  for (let at = 0; at < keys.length; at += 1000) {
+    // oxlint-disable-next-line no-await-in-loop -- one batch after another
+    await env.FILES.delete(keys.slice(at, at + 1000));
+  }
+};
+
 /** Forgets every package bundle in the build cache (`bundleCached`): the next build bundles its graph. */
 const forgetCachedBundles = async (): Promise<void> => {
-  const listed = await env.FILES.list({ prefix: buildCachePrefix });
-  await env.FILES.delete(
-    listed.objects
-      .map(({ key }) => key)
-      .filter((key) => key.includes("/package-modules/"))
+  await deleteKeys(
+    await keysUnder(buildCachePrefix, (key) =>
+      key.includes("/package-modules/")
+    )
   );
 };
 
@@ -106,29 +134,19 @@ const keptTypesAs = (key: string): "entry" | "object" | undefined => {
 };
 
 /** The R2 keys of every graph's kept package types' objects. */
-const keptTypeObjects = async (): Promise<string[]> => {
-  const listed = await env.FILES.list({ prefix: packageFilesPrefix });
-  return listed.objects
-    .map(({ key }) => key)
-    .filter((key) => keptTypesAs(key) === "object");
-};
+const keptTypeObjects = async (): Promise<string[]> =>
+  await keysUnder(packageFilesPrefix, (key) => keptTypesAs(key) === "object");
 
 /** Forgets every graph's kept package types. */
 const forgetKeptTypes = async (): Promise<void> => {
-  const listed = await env.FILES.list({ prefix: buildCachePrefix });
-  await env.FILES.delete(
-    listed.objects
-      .map(({ key }) => key)
-      .filter((key) => keptTypesAs(key) !== undefined)
+  await deleteKeys(
+    await keysUnder(buildCachePrefix, (key) => keptTypesAs(key) !== undefined)
   );
 };
 
-/** The compiler released anew: nothing kept under its version is found. Whether more was kept than one listing holds. */
-const released = async (): Promise<boolean> => {
-  const prefix = `${buildCachePrefix}${compilerVersion}/`;
-  const listed = await env.FILES.list({ prefix });
-  await env.FILES.delete(listed.objects.map(({ key }) => key));
-  return listed.truncated;
+/** The compiler released anew: nothing kept under its version is found. */
+const released = async (): Promise<void> => {
+  await deleteKeys(await keysUnder(`${buildCachePrefix}${compilerVersion}/`));
 };
 
 /** The warning that what a file uses from `name` isn't type-checked, as the App's packages' types are too large together. */
@@ -178,16 +196,15 @@ describe("an App's approved packages", () => {
       return { ok: pages.ok, asks: after - before };
     };
     const first = await built();
-    const truncated = await released();
+    await released();
     const afterRelease = await built();
     await released();
     await setBuilder({ version: "another" });
     const afterBuilder = await built();
 
     // Two builds each time it builds: the pages' and the server code's.
-    expect({ first, truncated, afterRelease, afterBuilder }).toStrictEqual({
+    expect({ first, afterRelease, afterBuilder }).toStrictEqual({
       first: { ok: true, asks: 2 },
-      truncated: false,
       afterRelease: { ok: true, asks: 0 },
       afterBuilder: { ok: true, asks: 2 },
     });
@@ -371,7 +388,7 @@ const shown = double("2");`),
       return {
         asked: after - before,
         made: made.map(({ status }) => status),
-        kept: await packageTypesKept(env, request.graphHash),
+        kept: await packageTypesKept(env, fixture.app, request.graphHash),
       };
     };
     const failed = { asked: 1, made: ["rejected", "rejected"], kept: false };
@@ -439,7 +456,7 @@ const shown = double("2");`),
           request.graphHash
         ),
       ]);
-      const kept = await packageTypesKept(env, request.graphHash);
+      const kept = await packageTypesKept(env, fixture.app, request.graphHash);
       await setBuilder({ typesAnswer: null });
       return kept;
     };
@@ -488,14 +505,17 @@ const shown = double("2");`),
     });
   });
 
-  it("hold a refusal of the App's package types in its object, as a build's: asked again, the builder is asked nothing, until the builder changes, then once", async () => {
+  it("keep a final refusal of the App's package types, as a build's: asked again in its object, the builder is asked nothing, until the builder changes, then once", async () => {
     const name = await typed();
     const fixture = await appWith(
       withPage(showing("const shown = 1;")),
       "Charts"
     );
     await setBuilder({
-      typesAnswer: { status: 422, body: { refusal: "Not these types." } },
+      typesAnswer: {
+        status: 422,
+        body: { refusal: "Not these types.", final: true },
+      },
     });
     // Its approval makes them, here, to its end: refused.
     const request = await withTypes(fixture, [name]);
@@ -515,21 +535,24 @@ const shown = double("2");`),
       again,
       changed,
       changedAgain,
-      kept: await packageTypesKept(env, request.graphHash),
+      kept: await packageTypesKept(env, fixture.app, request.graphHash),
     }).toStrictEqual({ again: 0, changed: 1, changedAgain: 0, kept: false });
   });
 
-  it("keep a final refusal of the App's package types, as a build's: another object asking answers it, the builder asked nothing, until the builder changes", async () => {
+  it("answer a final refusal of the App's package types kept to another object asking, the builder asked nothing, until the builder changes", async () => {
     const name = await typed();
     const fixture = await appWith(
       withPage(showing("const shown = 1;")),
       "Charts"
     );
     await setBuilder({
-      typesAnswer: { status: 422, body: { refusal: "Not these types." } },
+      typesAnswer: {
+        status: 422,
+        body: { refusal: "Not these types.", final: true },
+      },
     });
     const request = await withTypes(fixture, [name]);
-    /** How many times the builder is asked for types as a new object (its own held refusals) makes them. */
+    /** How many times the builder is asked for types as a new object, holding nothing, makes them. */
     const asked = async (): Promise<number> => {
       const { types: before } = await builderAsked();
       await preparePackageTypes(
@@ -1985,6 +2008,53 @@ export default appTest(schema, {
     expect(published.version).toBe(1);
   });
 
+  it("pass the App's own tests once the package builder is back from a short outage, a minute on, with no explicit ask: the seals between ask it once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const [page, server, date] = [await chart(), await maths(), await dates()];
+    const files = withFiles(appFiles(page, server), {
+      "tests/dates.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+import { expect } from "vitest";
+import { add } from ${JSON.stringify(date)};
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "adds": async () => {
+    expect(add(1)).toBe("added 1");
+  },
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, server, date]);
+    // Another builder, so the tests' packages are built again.
+    await setBuilder({
+      version: `outage-${crypto.randomUUID()}`,
+      build: { status: 503, body: { unavailable: true } },
+    });
+    const builds = async (): Promise<number> => {
+      const { entryBuilds } = await builderAsked({ entry: date });
+      return entryBuilds;
+    };
+    const start = await builds();
+    const down = [
+      await failure(async () => await seal(fixture)),
+      await failure(async () => await seal(fixture)),
+    ];
+    const askedDown = (await builds()) - start;
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    const published = await makeLive(env, fixture.owner, fixture.app, 1);
+
+    expect({ down, askedDown, version: published.version }).toStrictEqual({
+      down: ["dependency.unchecked", "dependency.unchecked"],
+      askedDown: 1,
+      version: 1,
+    });
+  });
+
   it("seal again once the files its server code loads were lost, its tests importing a package its server code doesn't: the manifest that named them forgotten, the builder asked again, never stuck", async () => {
     const [page, server, date] = [
       await chart(),
@@ -2015,9 +2085,8 @@ export default appTest(schema, {
         await env.FILES.delete(packageFileKey(sha256));
       })
     );
-    // Their texts no longer held by core either, and its server code
-    // changed where no import is, as its next version: its seal reads them.
-    await crowdedOut(page);
+    // Its server code changed where no import is, as its next version:
+    // its seal reads them.
     await commitDefined(
       env,
       fixture.owner,
@@ -2067,7 +2136,7 @@ export default appTest(schema, {
     let whileUp: number;
     let after: unknown;
     try {
-      vi.setSystemTime(Date.now() + heldRefusalMs);
+      vi.setSystemTime(Date.now() + builderHoldMs);
       await setBuilder({ build: null });
       const up = await asked();
       await reported(3);
@@ -2085,7 +2154,7 @@ export default appTest(schema, {
     });
   });
 
-  it("run a held preview's calls again once the files of its packages were swept: its draft is built again, which asks the builder again, never a dead end", async () => {
+  it("keep running a preview's calls once the files of its packages were swept: its started isolate reads none of them again, nothing built again", async () => {
     const [page, server] = [await chart(), await mathsOf(64 * 1024)];
     const fixture = await appWith(appFiles(page, server), "Charts");
     // Its approval's own build run to its end here: nothing of it lands
@@ -2093,21 +2162,15 @@ export default appTest(schema, {
     await withTypes(fixture, [page, server]);
     const before = await previewed(fixture);
     await packageFilesSwept();
-    // Their texts no longer held by core either: its next call reads them.
-    await crowdedOut(page);
     // Builds that ask for its server code's package alone.
     const { entryBuilds: asked } = await builderAsked({ entry: server });
     const after = await previewed(fixture);
     const { entryBuilds: askedAfter } = await builderAsked({ entry: server });
 
-    expect({
-      before,
-      after,
-      askedAgain: askedAfter > asked,
-    }).toStrictEqual({
+    expect({ before, after, asked: askedAfter - asked }).toStrictEqual({
       before: { ok: true, value: 42 },
       after: { ok: true, value: 42 },
-      askedAgain: true,
+      asked: 0,
     });
   });
 

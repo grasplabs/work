@@ -67,8 +67,8 @@ import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import {
-  askedAgain,
   bundleHeld,
+  checkedExplicitly,
   currentApproval,
   forgetManifests,
   newPackageWork,
@@ -1207,17 +1207,12 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * Forgets every verdict of the draft: what decides them (the App's
-   * approved packages) changed under the same revision. A build under way
-   * keeps nothing, and the draft is built again after it; the build kept
-   * stays while it is still approved (`#kept`).
+   * Forgets every verdict of the draft, and what was built of it: it is
+   * built again. What decides them (the App's approved packages) may have
+   * changed under the same revision: a build under way keeps nothing, and
+   * the draft is built again after it; the build kept stays while it is
+   * still approved (`#kept`).
    */
-  #dropBuilt(): void {
-    this.#dropVerdicts();
-    this.#packageWork.refused.clear();
-  }
-
-  /** Forgets every verdict of the draft, and what was built of it: it is built again. */
   #dropVerdicts(): void {
     this.#results.drop();
     this.#gate.dropVerdicts();
@@ -1247,7 +1242,7 @@ export class AppPreview extends CoreObject {
    * again.
    */
   async packagesApproved(graphHash: string): Promise<void> {
-    const kept = await packageTypesKept(this.#env, graphHash);
+    const kept = await packageTypesKept(this.#env, this.#app, graphHash);
     await this.prepare({ packages: true });
     if (kept) {
       return;
@@ -1268,7 +1263,8 @@ export class AppPreview extends CoreObject {
       return;
     }
     // Their verdicts again, with the types: what the builder answered of
-    // the builds a moment ago, refusals too, stays held.
+    // the builds a moment ago stays, a final refusal kept, its "not now"
+    // held.
     await this.prepare({ types: true });
   }
 
@@ -1280,8 +1276,8 @@ export class AppPreview extends CoreObject {
    * `forgetManifests`), so its build asks the builder again, which puts
    * the files again, and it seals again. One recovery at a time: a report
    * while one runs joins it, forgetting and building nothing. An ask like
-   * any other: a refusal of the builder held under a minute answers again
-   * (packages/build.ts `askedAgain`). Its frame keeps showing the last
+   * any other: the builder's "not now" held under a minute answers again
+   * (packages/build.ts `unlessHeld`). Its frame keeps showing the last
    * build meanwhile. Answers once that build is under way, which an ask of
    * `prepare` then waits for.
    */
@@ -1291,7 +1287,6 @@ export class AppPreview extends CoreObject {
     }
     this.#recovering = true;
     await forgetManifests(this.#env, manifests);
-    askedAgain(this.#packageWork.refused);
     this.ctx.waitUntil(
       (async () => {
         try {
@@ -1312,8 +1307,8 @@ export class AppPreview extends CoreObject {
   /**
    * Whether the types of the App's approved packages are kept, once made
    * here (packages/build.ts `preparedInBackground`): the making under way
-   * waited for, else one started, a failure held under a minute answered
-   * as held, never asking the builder. False where it has none, or they
+   * waited for, else one started, the builder's "not now" held under a
+   * minute answered as held, never asking it. False where it has none, or they
    * can't be had or read now (logged).
    */
   async #typesMade(): Promise<boolean> {
@@ -1331,7 +1326,7 @@ export class AppPreview extends CoreObject {
         this.#app,
         graphHash
       );
-      return await packageTypesKept(this.#env, graphHash);
+      return await packageTypesKept(this.#env, this.#app, graphHash);
     } catch (error) {
       log.warn("packages.types_unread", {
         appId: this.#app,
@@ -1344,9 +1339,8 @@ export class AppPreview extends CoreObject {
   /**
    * The App's approved graph `graphHash` (`lock`) built for `target` down
    * to what is taken of it (`imports`), here, whoever asks
-   * (packages/build.ts `bundleHeld`) by builder version `version`: what
-   * didn't build is held (`#packageWork`), and answered again to the same
-   * ask.
+   * (packages/build.ts `bundleHeld`) by builder version `version`, the
+   * same build asked at once shared (`#packageWork`).
    */
   async packageModules(
     version: string,
@@ -1381,7 +1375,7 @@ export class AppPreview extends CoreObject {
     types,
   }: { packages?: true; types?: true } = {}): Promise<Prepared | undefined> {
     if (packages === true) {
-      this.#dropBuilt();
+      this.#dropVerdicts();
     } else if (types === true) {
       this.#dropVerdicts();
     }
@@ -1871,15 +1865,15 @@ export class AppPreview extends CoreObject {
    * fixing it reads beside the findings.
    *
    * `asked`: an explicit ask, the agent's check (`build.check`) or
-   * publishing, never a write's own check or the turn's: a refusal of
-   * the App's packages held a minute or more is asked again
-   * (packages/build.ts `askedAgain`), and a verdict checked without the
+   * publishing, never a write's own check or the turn's: a final refusal
+   * of the App's packages kept before it is asked again
+   * (packages/build.ts `checkedExplicitly`), and a verdict checked without the
    * App's package types is checked again once they are made, as making
    * them is waited for, within the build wait (`#typesMade`).
    */
   async checked(revision: number, asked?: true): Promise<GateAnswer> {
     if (asked === true) {
-      askedAgain(this.#packageWork.refused);
+      checkedExplicitly(this.#packageWork);
     }
     const answered = await withinBuildWait(this.#env, async () => {
       const first = await this.#checked(revision);
@@ -2055,7 +2049,7 @@ export class AppPreview extends CoreObject {
     }
     if (await bundlesRevoked(this.#env, kept.graphs)) {
       this.#results.letGoKept();
-      this.#dropBuilt();
+      this.#dropVerdicts();
       return undefined;
     }
     return kept;

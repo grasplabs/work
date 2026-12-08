@@ -322,8 +322,10 @@ const ran = async (
   if (stopped) {
     return { why: "stopped", stderrBytes };
   }
-  // Its heap full: the builder's own limit, the memory the build needs.
-  if (heapFull) {
+  // Its heap full, and it ended without an answer for it: the builder's
+  // own limit, the memory the build needs. What it printed of its heap
+  // and then answered whole is no verdict.
+  if (heapFull && code !== 0) {
     return { why: "memory", stderrBytes };
   }
   // Killed by something else (the kernel, as the machine ran out of
@@ -380,7 +382,7 @@ const noAnswer: Record<
 > = {
   // A busier moment may have caused it: never the packages' answer for good.
   time: [422, { refusal: tookTooLong, final: false }, "too long"],
-  memory: [422, { refusal: tooLargeToBuild }, "too large"],
+  memory: [422, { refusal: tooLargeToBuild, final: true }, "too large"],
   killed: [422, { refusal: tooLargeToBuild, final: false }, "too large"],
   stopped: [503, { unavailable: true }, "unavailable"],
 };

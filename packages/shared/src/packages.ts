@@ -268,8 +268,8 @@ export const resolveMaxUnifyPasses = 8;
 /**
  * The most an App's server code takes of its approved packages' files
  * together: each runs in the App's server isolate, which the Worker
- * Loader is handed as text (core reads it before the Loader is asked,
- * server-packages.ts `withPackageTexts`), and which parses it within
+ * Loader is handed as text (core reads it as the Loader asks for the
+ * isolate's modules, server-packages.ts `withPackageTexts`), and which parses it within
  * the second a Worker's start has, in an isolate of 128 MB beside the
  * App's own code and the text core holds as it hands it over. On-prem
  * the text goes to the sandbox in one message with the App's modules,
@@ -280,6 +280,24 @@ export const resolveMaxUnifyPasses = 8;
  * (`tooLargeTogetherSentence`), for good; core keeps no build that is.
  */
 export const serverPackageBytes = 8 * 1024 * 1024;
+
+/**
+ * The most memory one byte of a server package file takes in core while
+ * it is read and handed over: the byte as read, and its text, which holds
+ * a character in two bytes where the text has any past U+00FF.
+ */
+export const serverPackageTextCost = 3;
+
+/**
+ * The most memory a core isolate gives at once to reading server package
+ * files and handing their texts over (server-packages.ts
+ * `packageTextBudget`), for every call and App together; nothing is kept
+ * after. Room for one App's whole server packages at their most
+ * (`serverPackageBytes` at `serverPackageTextCost`) and a third as much
+ * again, so a read of any App's always fits once those before it are done.
+ */
+export const serverPackageTextsBytes =
+  (serverPackageTextCost + 1) * serverPackageBytes;
 
 /**
  * The most one file of an approved package's build for a page may be: a
@@ -739,7 +757,7 @@ export const packageFileName = (entry: string): string =>
  * deployed apart (the gateway's builder, each client's release) never
  * read each other's other shape. A new shape is the next number.
  */
-export const packageBuilderContract = 3;
+export const packageBuilderContract = 4;
 
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 

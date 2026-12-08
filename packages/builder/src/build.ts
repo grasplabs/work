@@ -151,7 +151,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         status: 422,
         body:
           error.kind === "refused"
-            ? { refusal: error.message }
+            ? { refusal: error.message, final: true }
             : { refusal: error.message, final: false },
         outcome: error.message === tooLargeToBuild ? "too large" : "refused",
         downloads,

@@ -1,6 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appKind, draftDefinition } from "../src/apps.ts";
@@ -9,6 +9,7 @@ import { draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
+import { builderHoldMs } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appCodeAndTestFiles } from "../src/pages.ts";
@@ -21,7 +22,7 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
-import { setBuilder } from "./package-builder.ts";
+import { builderAsked, setBuilder } from "./package-builder.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   outcome,
@@ -433,6 +434,48 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
       inspections: 1,
       unapproved: "version.build_failed",
       revoked: "dependency.revoked",
+    });
+  });
+
+  it("is made once the package builder is back from a short outage, a minute on, with no explicit ask: the calls between ask it nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const server = await maths();
+    const fixture = await appWith(packagedFiles(server), "Sums");
+    await approved(fixture, [server]);
+    const { app } = fixture;
+    const draft = await previewOf(app).draft();
+    // Another builder, so its server code's packages are built again.
+    await setBuilder({
+      version: `outage-${crypto.randomUUID()}`,
+      build: { status: 503, body: { unavailable: true } },
+    });
+    const builds = async (): Promise<number> => {
+      const { entryBuilds } = await builderAsked({ entry: server });
+      return entryBuilds;
+    };
+    const start = await builds();
+    const down = [
+      await codeOf(draftRelease(env, app, draft)),
+      await codeOf(draftRelease(env, app, draft)),
+    ];
+    const askedDown = (await builds()) - start;
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    const back = await draftRelease(env, app, draft);
+
+    expect({
+      down,
+      askedDown,
+      back: back?.manifestHash === undefined ? "none" : "sealed",
+      asked: (await builds()) - start - askedDown,
+    }).toStrictEqual({
+      down: ["dependency.unchecked", "dependency.unchecked"],
+      askedDown: 1,
+      back: "sealed",
+      asked: 1,
     });
   });
 

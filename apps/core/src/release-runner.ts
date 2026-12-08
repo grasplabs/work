@@ -8,7 +8,7 @@ import {
 import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import { whenAborted } from "@grasp-os/shared/deadline";
+import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
@@ -698,6 +698,213 @@ const isolateOf = async (
 };
 
 /**
+ * How long before a call's time is up its wait for room to read its
+ * packages' files ends: its caller is then told the App is busy
+ * (server-packages.ts `PackageTextsBusyError`), before the call's own
+ * deadline answers for it.
+ */
+const busyAnswerMs = 1000;
+
+/** The most isolates whose cold read failed this core isolate remembers. */
+const coldReadFailuresMax = 256;
+
+/**
+ * The isolates (by name and content hash, `isolateOf`) whose package files
+ * couldn't be read or checked as the Loader started them: the Loader keeps
+ * that failure under the isolate's name for every later call, so the next
+ * call asks for it under the next generation, and the failure every call
+ * that waited on that start fails with. Only core's own read or check
+ * moves it on: the App's code failing as it loads never does, so such an
+ * isolate is never started again under new names. Bounded, the oldest
+ * going first.
+ */
+const coldReadFailures = new Map<
+  string,
+  { readonly generation: number; readonly failure: unknown }
+>();
+
+/** That the start of isolate `loaded` at `generation` couldn't read its packages' files: `failure`. */
+const coldReadFailed = (
+  loaded: string,
+  generation: number,
+  failure: unknown
+): void => {
+  const known = coldReadFailures.get(loaded)?.generation ?? 0;
+  if (known > generation) {
+    return;
+  }
+  coldReadFailures.delete(loaded);
+  coldReadFailures.set(loaded, { generation: generation + 1, failure });
+  for (const oldest of coldReadFailures.keys()) {
+    if (coldReadFailures.size <= coldReadFailuresMax) {
+      break;
+    }
+    coldReadFailures.delete(oldest);
+  }
+};
+
+/** What a call hands its isolate. */
+interface IsolateCall {
+  readonly path: string;
+  readonly args: Json;
+  readonly isolateChannel: IsolateChannel;
+  readonly start: MutationStart | undefined;
+}
+
+/**
+ * Runs `call` in the isolate the Loader keeps for `release`'s server code
+ * and `kind`, its packages' texts handed over only as the Loader starts it
+ * (`withPackageTexts`, waiting for its turn until `waitFor` aborts). A
+ * start whose read failed fails every call that waited on it as core's
+ * failure, and the next call starts it afresh (`coldReadFailures`).
+ */
+const inLoader = async (
+  env: Pick<Env, "LOADER" | "CLIENT_ID" | "RUNTIME_PROFILE">,
+  {
+    release,
+    owner,
+    kind,
+    modules,
+    waitFor,
+  }: {
+    release: ServerCode;
+    owner: string;
+    kind: IsolateKind;
+    modules: Readonly<Record<string, string>>;
+    waitFor: AbortSignal | undefined;
+  },
+  {
+    path,
+    args,
+    isolateChannel,
+    start,
+    signal,
+  }: IsolateCall & { readonly signal: AbortSignal | undefined }
+): Promise<unknown> => {
+  const { name, contentHash } = await isolateOf(env, owner, kind, release);
+  const loaded = `${name}\u0000${contentHash}`;
+  const generation = coldReadFailures.get(loaded)?.generation ?? 0;
+  const entrypoint = quietLoader(env.LOADER)
+    .kept(
+      name,
+      generation === 0 ? contentHash : `${contentHash}:${generation}`,
+      functionSandbox,
+      async () => {
+        try {
+          return await withPackageTexts(
+            release.readPackages,
+            release.packages,
+            async (texts) =>
+              await Promise.resolve({
+                mainModule: runModule,
+                modules: { ...texts, ...modules },
+              }),
+            waitFor
+          );
+        } catch (error) {
+          coldReadFailed(loaded, generation, error);
+          throw error;
+        }
+      }
+    )
+    .getEntrypoint<RunEntrypoint>("Run");
+  return await Promise.race([
+    (async () => {
+      try {
+        return await entrypoint.run(path, args, isolateChannel, start ?? null);
+      } catch (error) {
+        const failed = coldReadFailures.get(loaded);
+        if (failed !== undefined && failed.generation > generation) {
+          // Its start couldn't read its packages' files: core's failure,
+          // the App's code never ran.
+          throw packageFilesFailure(failed.failure);
+        }
+        // `Run` answers everything as data: a throw is the runtime
+        // ending its isolate (a neighbour's memory or CPU, an
+        // eviction), which the host runs once more where it may.
+        throw new IsolateLostError(error);
+      }
+    })(),
+    // Given up on: settled at once, its call left to the runtime, as
+    // nothing of core's is held for it.
+    ...(signal === undefined ? [] : [whenAborted(signal)]),
+  ]);
+};
+
+/**
+ * Runs `call` in a sandbox session on-prem, whose modules go with each
+ * call: its packages' texts read, checked and decoded for it in their
+ * turn (`withPackageTexts`, until `waitFor` aborts), held as the session
+ * holds the call, and their room given back once it ends.
+ */
+const inSessionWithPackages = async (
+  host: Fetcher,
+  release: ServerCode,
+  modules: Readonly<Record<string, string>>,
+  {
+    path,
+    args,
+    isolateChannel,
+    start,
+    owner,
+    wallMs,
+  }: IsolateCall & { readonly owner: string; readonly wallMs: number },
+  {
+    signal,
+    call,
+    waitFor,
+  }: {
+    signal: AbortSignal | undefined;
+    call: RunnerCall | undefined;
+    waitFor: AbortSignal | undefined;
+  }
+): Promise<unknown> => {
+  let inHand = false;
+  try {
+    return await withPackageTexts(
+      release.readPackages,
+      release.packages,
+      async (texts) => {
+        inHand = true;
+        return await inSession(
+          host,
+          {
+            mainModule: runModule,
+            modules: { ...texts, ...modules },
+            entrypoint: "Run",
+            method: "run",
+            args: [
+              { value: path },
+              { value: args },
+              { capability: capability(isolateChannel) },
+              { value: start ?? null },
+            ],
+            owner,
+            // Each call's own clock, randomness and console, as
+            // `functionSandbox` gives it.
+            asyncContext: true,
+            cpuMs: sandbox.limits.cpuMs,
+            // The host's own deadline ends the invocation before this
+            // (function-host.ts), and frees the process (`signal`); this
+            // only bounds the session.
+            wallMs,
+          },
+          { signal, call }
+        );
+      },
+      waitFor
+    );
+  } catch (error) {
+    // Only what reading its packages' files threw is core's: a file gone
+    // or changed, or no room to read them in time.
+    if (inHand) {
+      throw error;
+    }
+    throw packageFilesFailure(error);
+  }
+};
+
+/**
  * `given`, what a call of `method` wrote as its isolate handed it back, as
  * an App's server log keeps it: none where it isn't lines within their
  * bounds (`linesSchema`).
@@ -751,14 +958,12 @@ export const releaseRunner =
     logs?: (path: string, lines: ServerLog[]) => Promise<void>
   ): Runner =>
   async (path, args, channel, signal, call, start) => {
-    // Read before the Loader is asked, where the Loader would keep a
-    // failure under the isolate's name for every later call: a failed read
-    // fails this call alone. The App's modules can still fail as they load,
-    // which sealing refuses (call-modules.ts). The platform's modules
-    // last: no App module takes one's name. Its packages' files too, on
-    // every call, from what this core isolate holds of them where it does
-    // (server-packages.ts), checked against their hashes as they are read:
-    // `getModules` only hands over what is in hand, and never fails.
+    // The platform's modules last: no App module takes one's name. The
+    // App's modules can still fail as they load, which sealing refuses
+    // (call-modules.ts). Its packages' files are read, checked and decoded
+    // only as an isolate of them starts (server-packages.ts), in their
+    // turn for this isolate's room, until a moment before the call's time
+    // is up (`busyAnswerMs`).
     const modules: Record<string, string> = {
       ...release.modules,
       ...release.sdk,
@@ -766,93 +971,49 @@ export const releaseRunner =
       [runModule]: runMain,
     };
     const isolateChannel = new IsolateChannel(channel);
+    const turn =
+      call?.deadline === undefined
+        ? undefined
+        : deadline(
+            Math.max(0, call.deadline - Date.now() - busyAnswerMs),
+            signal
+          );
+    const waitFor = turn?.signal ?? signal;
     // On-prem, in a sandbox session, where a busy loop costs only its own
     // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
     // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
-    const called = async (all: Record<string, string>): Promise<unknown> => {
-      if (host === undefined) {
-        const { name, contentHash } = await isolateOf(
-          env,
-          owner,
-          kind,
-          release
-        );
-        const entrypoint = quietLoader(env.LOADER)
-          .kept(
-            name,
-            contentHash,
-            functionSandbox,
-            async () =>
-              // Nothing awaited that can fail: see `modules`.
-              await Promise.resolve({ mainModule: runModule, modules: all })
-          )
-          .getEntrypoint<RunEntrypoint>("Run");
-        return await Promise.race([
-          (async () => {
-            try {
-              return await entrypoint.run(
+    let answered: unknown;
+    try {
+      answered =
+        host === undefined
+          ? await inLoader(
+              env,
+              { release, owner, kind, modules, waitFor },
+              {
                 path,
                 args,
                 isolateChannel,
-                start ?? null
-              );
-            } catch (error) {
-              // `Run` answers everything as data: a throw is the runtime
-              // ending its isolate (a neighbour's memory or CPU, an
-              // eviction), which the host runs once more where it may.
-              throw new IsolateLostError(error);
-            }
-          })(),
-          // Given up on: settled at once, its call left to the runtime, as
-          // nothing of core's is held for it.
-          ...(signal === undefined ? [] : [whenAborted(signal)]),
-        ]);
-      }
-      return await inSession(
-        host,
-        {
-          mainModule: runModule,
-          modules: all,
-          entrypoint: "Run",
-          method: "run",
-          args: [
-            { value: path },
-            { value: args },
-            { capability: capability(isolateChannel) },
-            { value: start ?? null },
-          ],
-          owner,
-          // Each call's own clock, randomness and console, as
-          // `functionSandbox` gives it.
-          asyncContext: true,
-          cpuMs: sandbox.limits.cpuMs,
-          // The host's own deadline ends the invocation before this
-          // (function-host.ts), and frees the process (`signal`); this only
-          // bounds the session.
-          wallMs: callTimeoutMs(env),
-        },
-        { signal, call }
-      );
-    };
-    let inHand = false;
-    let answered: unknown;
-    try {
-      answered = await withPackageTexts(
-        release.readPackages,
-        release.packages,
-        async (packages) => {
-          inHand = true;
-          return await called({ ...packages, ...modules });
-        }
-      );
-    } catch (error) {
-      // Only what reading its packages' files threw is core's: a file gone
-      // or changed, or too much of them in use at once.
-      if (inHand) {
-        throw error;
-      }
-      throw packageFilesFailure(error);
+                start,
+                signal,
+              }
+            )
+          : await inSessionWithPackages(
+              host,
+              release,
+              modules,
+              {
+                path,
+                args,
+                isolateChannel,
+                start,
+                owner,
+                wallMs: callTimeoutMs(env),
+              },
+              { signal, call, waitFor }
+            );
+    } finally {
+      turn?.clear();
     }
     const answer = settledSchema.safeParse(answered);
     if (!answer.success) {

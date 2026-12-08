@@ -26,13 +26,7 @@ import {
 } from "../src/db/core/schema.ts";
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
-import {
-  appFiles,
-  approved,
-  chart,
-  crowdedOut,
-  mathsOf,
-} from "./app-packages-harness.ts";
+import { appFiles, approved, chart, mathsOf } from "./app-packages-harness.ts";
 import { withR2 } from "./app-preview-harness.ts";
 import {
   artifactAt,
@@ -316,8 +310,6 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
     await approved(fixture, [page, server]);
     const release = await seal(fixture);
     await makeLive(env, fixture.owner, fixture.app, 1);
-    // Its packages' texts no longer held: its next call reads them.
-    await crowdedOut(page);
     // The files of the packages its server code imports, each an artifact
     // of the release's own, under the graph they were approved in.
     const packaged = release.manifest.artifacts.filter(({ path }) =>
@@ -374,8 +366,6 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
     await approved(fixture, [page, server]);
     const release = await seal(fixture);
     await makeLive(env, fixture.owner, fixture.app, 1);
-    // Its packages' texts no longer held: its next call reads them.
-    await crowdedOut(page);
     const packaged = new Set(
       await Promise.all(
         release.manifest.artifacts

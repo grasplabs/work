@@ -61,10 +61,13 @@ import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 //   the builder between the two never files one builder's answer under
 //   another's key: it is the packages unchecked for now, nothing kept.
 // - A builder that can't answer now (busy, its limit per organization
-//   reached, a container that didn't start, a registry down): never a
-//   verdict on the packages. It is `dependency.unchecked`, nothing is
-//   kept, and the next need asks again; an App keeps its last working
-//   build meanwhile.
+//   reached, a container that didn't start, a registry down), or refuses
+//   a build for now (`final` other than true): never a verdict on the
+//   packages. Nothing is kept, and the App that asked asks the builder
+//   nothing more for a minute (build.ts `unlessHeld`), then again by the
+//   next need; an App keeps its last working build meanwhile. Only a
+//   refusal the builder says is final is one of the packages (build.ts
+//   keeps it).
 
 /** What core reads of the package builder: its binding, and where it keeps the builder's files. */
 export interface BuilderEnv {
@@ -117,10 +120,10 @@ export type BuildRequest =
   | { lock: GraspLock; target: PackageTarget; imports: PackageImports }
   | { lock: GraspLock; types: PackageTypesLock };
 
-/** A refusal of a whole build, as the builder answers it (422). */
+/** A refusal of a whole build, as the builder answers it (422): final only where it says so. */
 const refusalSchema = z.object({
   refusal: z.string().min(1).max(500),
-  final: z.literal(false).optional(),
+  final: z.boolean().optional(),
 });
 
 /**
@@ -325,12 +328,8 @@ const asked = async (
   }
 };
 
-/**
- * The version of `env`'s builder (`GET /version`), which what core keeps
- * of its work is keyed by: on Cloudflare the gateway answers it without
- * a container. `dependency.unchecked` where it can't be read now.
- */
-export const builderVersion = async (env: BuilderEnv): Promise<string> => {
+/** The version of `env`'s builder, read (`builderVersion`). */
+const versionRead = async (env: BuilderEnv): Promise<string> => {
   let response: Response;
   try {
     response = await env.PACKAGE_BUILDER.fetch("https://builder/version", {
@@ -357,6 +356,14 @@ export const builderVersion = async (env: BuilderEnv): Promise<string> => {
   }
   return parsed.data.version;
 };
+
+/**
+ * The version of `env`'s builder (`GET /version`), which what core keeps
+ * of its work is keyed by: on Cloudflare the gateway answers it without
+ * a container. `dependency.unchecked` where it can't be read now.
+ */
+export const builderVersion = async (env: BuilderEnv): Promise<string> =>
+  await versionRead(env);
 
 /** A file an answer streams after its manifest: where it is kept, its SHA-256 and size. */
 interface AnswerFile {
@@ -416,7 +423,7 @@ const askBuilder = async <T>(
     }
     return {
       refusal: refused.data.refusal,
-      final: refused.data.final === undefined,
+      final: refused.data.final === true,
     };
   }
   if (status !== 200) {

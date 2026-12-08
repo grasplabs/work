@@ -11,7 +11,7 @@ import {
 } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { heldRefusalMs } from "../src/packages/build.ts";
+import { builderHoldMs, packageTypesKept } from "../src/packages/build.ts";
 import { packageFilesPrefix } from "../src/packages/files.ts";
 import { frameKey } from "../src/page-frame.ts";
 import {
@@ -335,7 +335,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
      */
     const changed = async (marker: string, build: BuilderControls["build"]) => {
       await setBuilder({ build });
-      vi.setSystemTime(Date.now() + heldRefusalMs);
+      vi.setSystemTime(Date.now() + builderHoldMs);
       const revision = await writeDraft(builder, app, {
         "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
       });
@@ -450,7 +450,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const back = await reloads(good, 2);
       const beforeRetry = await asked(0);
       // A minute on, the same explicit ask asks again.
-      vi.setSystemTime(Date.now() + heldRefusalMs);
+      vi.setSystemTime(Date.now() + builderHoldMs);
       const retried = await previewOf(app).checked(revision, true);
       const retryAsks = await asked(beforeRetry);
       const shown = await apps.preview.open(app);
@@ -513,33 +513,78 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     }).toStrictEqual({ gone: journey, limited: journey });
   });
 
-  it("lets go of every refusal it holds once the App's approved packages change: the next build asks again, within the minute", async () => {
+  it("asks the package builder no more often while it is down as the draft's imports of a package change, and builds the last change once it is back a minute on, unasked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
+    const { apps } = builder.api;
     const [chart, more] = [await chartPackage(), await chartPackage()];
     const request = await approvedQuietly(builder, app, [chart, more]);
     await previewOf(app).packagesApproved(request.graphHash);
-    await setBuilder({
-      build: { status: 503, body: { unavailable: true } },
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
     });
-    const revision = await writeDraft(builder, app, {
-      "src/routes/index.tsx": deskCharting(more),
-    });
-    const written = await buildsOf(more, 0);
-    await previewOf(app).checked(revision, true);
-    const held = (await buildsOf(more, 0)) - written;
-    // What an approval tells the App's object, of the same graph.
-    await previewOf(app).packagesApproved(request.graphHash);
-    const changed = (await buildsOf(more, 0)) - written - held;
+    const { artifact: good } = await apps.preview.open(app);
+    await setBuilder({ build: { status: 503, body: { unavailable: true } } });
+    const start = await buildsOf(more, 0);
+    // The same package taken by name, then whole, then beside another.
+    const changes = [
+      deskCharting(more),
+      `import { createFileRoute } from "@tanstack/react-router";
+import * as charts from ${JSON.stringify(more)};
 
-    expect({ written, held, changed }).toStrictEqual({
-      written: 1,
-      held: 0,
-      changed: 1,
+export const Route = createFileRoute("/")({ component: () => <charts.Bars /> });
+`,
+      `import { createFileRoute } from "@tanstack/react-router";
+import { Bars } from ${JSON.stringify(chart)};
+import * as charts from ${JSON.stringify(more)};
+
+export const Route = createFileRoute("/")({
+  component: () => (
+    <>
+      <Bars />
+      <charts.Bars />
+    </>
+  ),
+});
+`,
+    ];
+    let revision = 0;
+    for (const change of changes) {
+      // oxlint-disable-next-line no-await-in-loop -- one change after another, as the agent writes them
+      revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": change,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await previewOf(app).checked(revision);
+    }
+    const down = await buildsOf(more, start);
+    const shownDown = await apps.preview.open(app);
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    // The turn's own check, no explicit ask.
+    const back = await previewOf(app).checked(revision);
+    const shownBack = await apps.preview.open(app);
+
+    expect({
+      down,
+      shownDown: shownDown.artifact === good ? "good" : "changed",
+      back: back.outcome,
+      asked: (await buildsOf(more, start)) - down,
+      shownBack: shownBack.artifact === good ? "good" : "changed",
+    }).toStrictEqual({
+      down: 1,
+      shownDown: "good",
+      back: "passed",
+      asked: 1,
+      shownBack: "changed",
     });
   });
 
-  it("finds a refusal for good in the package cache alone: an explicit check and a restart read it there, asking nothing, and a new builder version is asked again", async () => {
+  it("finds a final refusal in the package cache alone until an explicit check or a new builder version: a check, a restart and reloads read it there, asking nothing, each of those asks again once", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -554,7 +599,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       return entryBuilds - from;
     };
     await setBuilder({
-      build: { status: 422, body: { refusal: tooLargeToBuild } },
+      build: { status: 422, body: { refusal: tooLargeToBuild, final: true } },
     });
     const start = await asked(0);
     const revision = await writeDraft(builder, app, {
@@ -572,22 +617,30 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await apps.preview.open(app);
     await apps.preview.open(app);
     const kept = (await asked(start)) - written;
+    // The agent's explicit check asks again, then reads the refusal kept
+    // anew, as every check after it does.
+    const explicit = await previewOf(app).checked(revision, true);
+    await previewOf(app).checked(revision, true);
+    await previewOf(app).checked(revision);
+    const checkedAgain = (await asked(start)) - written - kept;
     await setBuilder({ version: "next" });
     const next = await previewOf(app).checked(revision);
-    const upgraded = (await asked(start)) - written - kept;
+    const upgraded = (await asked(start)) - written - kept - checkedAgain;
 
     expect({
       written,
       kept,
+      checkedAgain,
       upgraded,
       said: saidOf(checked)?.includes(tooLargeToBuild),
-      outcomes: [checked.outcome, next.outcome],
+      outcomes: [checked.outcome, explicit.outcome, next.outcome],
     }).toStrictEqual({
       written: 1,
       kept: 0,
+      checkedAgain: 2,
       upgraded: 1,
       said: true,
-      outcomes: ["refused", "refused"],
+      outcomes: ["refused", "refused", "refused"],
     });
   });
 
@@ -644,7 +697,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     // Released: it refuses what the version before built.
     await setBuilder({
       version: "released",
-      build: { status: 422, body: { refusal: tooLargeToBuild } },
+      build: { status: 422, body: { refusal: tooLargeToBuild, final: true } },
     });
     const released = await previewOf(app).checked(revision);
 
@@ -654,7 +707,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     }).toStrictEqual({ passed: "passed", released: "refused" });
   });
 
-  it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more on reloads, checks or a change of the draft, until an explicit ask a minute on", async () => {
+  it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more on reloads, checks, a change of the draft or an explicit ask within the minute, and makes them in the background a minute on, unasked", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -691,8 +744,10 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     // Asked explicitly within a minute: answered as held.
     await previewOf(app).checked(changed, true);
     const held = await builderAsked({ entry: chart });
-    vi.setSystemTime(Date.now() + heldRefusalMs);
-    await previewOf(app).checked(changed, true);
+    // A minute on, the builder back: the background making asks by itself.
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ typesAnswer: null });
+    await previewOf(app).prepareTypes(request.graphHash);
     const asked = await builderAsked({ entry: chart });
 
     expect({
@@ -700,7 +755,14 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       types: after.entryTypes - before.entryTypes,
       held: held.entryTypes - after.entryTypes,
       asked: asked.entryTypes - held.entryTypes,
-    }).toStrictEqual({ first: "passed", types: 0, held: 0, asked: 1 });
+      kept: await packageTypesKept(env, app, request.graphHash),
+    }).toStrictEqual({
+      first: "passed",
+      types: 0,
+      held: 0,
+      asked: 1,
+      kept: true,
+    });
   });
 
   it("keeps nothing of a build under way as the App's approved packages change: the build after it builds again, with the packages approved now", async () => {

@@ -36,7 +36,6 @@ import type { TestSource } from "./app-definitions.ts";
 import {
   appFiles,
   chart,
-  crowdedOut,
   mathsOf,
   packageFilesSwept,
 } from "./app-packages-harness.ts";
@@ -618,8 +617,6 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
     await release(builder, app, appFiles(page, server));
     await packageFilesSwept();
-    // What core held of their texts let go of too: a call reads them.
-    await crowdedOut(page);
 
     const frame = await loadFrame(await builder.api.pages.open(app));
     const called = await callAppFunction(

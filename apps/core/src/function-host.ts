@@ -108,7 +108,10 @@ import type { OpenChannel } from "./function-channel.ts";
 import type { InvocationOrigin } from "./resource-adapter.ts";
 import { sandboxVerdictOf } from "./sandbox-session.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
-import { PackageFilesUnreadError } from "./server-packages.ts";
+import {
+  PackageFilesUnreadError,
+  PackageTextsBusyError,
+} from "./server-packages.ts";
 import { readConsistently, StoreReader } from "./store-reader.ts";
 import { valueFiles } from "./store-references.ts";
 import type { WorkflowEventSends } from "./workflow-event-sends.ts";
@@ -1273,6 +1276,12 @@ const sandboxFailureOf = (
   thrown: unknown,
   { requestId, path, depth }: { requestId: string; path: string; depth: number }
 ): Error | undefined => {
+  if (thrown instanceof PackageTextsBusyError) {
+    // Others' package files took this isolate's room for reading them
+    // past the call's own time: nothing of it ran, to try again.
+    log.warn("function.packages_busy", { requestId, path, depth });
+    return hostError(functionErrors.create("function.sandbox_busy"));
+  }
   if (thrown instanceof SandboxUnavailableError) {
     log.error("function.sandbox_unavailable", {
       requestId,
@@ -3126,7 +3135,11 @@ const runHandler = async (
       fresh(args),
       open.channel,
       stopped.signal,
-      { tree: run.call, nested: run.depth > 0 },
+      {
+        tree: run.call,
+        nested: run.depth > 0,
+        deadline: run.invocation.deadline,
+      },
       start
     )
   );

@@ -32,7 +32,7 @@ import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
-import { appPackageModules, heldRefusalMs } from "../src/packages/build.ts";
+import { appPackageModules, builderHoldMs } from "../src/packages/build.ts";
 import { builtByBuilder } from "../src/packages/builder.ts";
 import type {
   BuilderFilesEnv,
@@ -56,6 +56,7 @@ import {
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
+import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import {
   advise,
   daysAgo,
@@ -1361,13 +1362,20 @@ const dueCount = async (at: Date): Promise<number> => {
 /**
  * What `by`'s build of App `app`'s graph `graphHash` comes to twice with
  * the builder set to `controls` under a version of its own, and how many
- * builds it asked for; the controls undone after.
+ * builds it asked for; the controls undone after, and the clock a minute
+ * on, so what either App held of the builder's "not now" is let go of.
  */
 const buildsTwice = async (
   apps: readonly [Built, Built],
   version: string,
   controls: BuilderControls
 ): Promise<{ said: string[]; asks: number; kept: boolean }> => {
+  if (!vi.isFakeTimers()) {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
   await setBuilder({ version, ...controls });
   const said: string[] = [];
   const asks = await buildsDuring(async () => {
@@ -1377,6 +1385,7 @@ const buildsTwice = async (
     }
   });
   await setBuilder({ versionStatus: null, build: null, madeBy: null });
+  vi.setSystemTime(Date.now() + builderHoldMs);
   const [{ request }] = apps;
   const key = await cacheKeyOf(
     "package-modules",
@@ -1472,7 +1481,7 @@ describe("the package builder", () => {
       }),
       tooLarge: await twice(
         "too-large",
-        refusing({ refusal: tooLargeToBuild })
+        refusing({ refusal: tooLargeToBuild, final: true })
       ),
       built: await twice("built", {}),
       // Last: its graph's builds answered as held for a minute after.
@@ -1513,9 +1522,52 @@ describe("the package builder", () => {
     });
   });
 
-  it("asks the builder its version once a minute while it can't answer it: the builds of the graph between answered as held, the builder asked nothing", async () => {
+  it("lets a refusal the builder doesn't say is final block nobody a minute on: the App that asked and another build the same graph once it builds it", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const name = await published();
+    const [first, second] = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ];
+    // A "no" with nothing saying it is final: never the packages' verdict.
+    await setBuilder({
+      version: `unsure-${unique()}`,
+      ...refusing({ refusal: tooLargeToBuild }),
+    });
+    const said: string[] = [];
+    const down = await buildsDuring(async () => {
+      said.push(
+        await builds(first.app, first.request.lock.entries),
+        await builds(first.app, first.request.lock.entries)
+      );
+    });
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    const back = await buildsDuring(async () => {
+      said.push(
+        await builds(first.app, first.request.lock.entries),
+        await builds(second.app, second.request.lock.entries)
+      );
+    });
+
+    expect({ said, down, back }).toStrictEqual({
+      said: ["package.refused", "package.refused", "ok", "ok"],
+      down: 1,
+      back: 1,
+    });
+  });
+
+  it("asks the builder its version once a minute while it can't answer it: an App's builds between answered as held, the builder asked nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const { APP_PREVIEWS: previews } = env;
+    // The approval's own preparation reaches nothing: every version asked
+    // for below is a build's.
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+    onTestFinished(() => {
+      env.APP_PREVIEWS = previews;
       vi.useRealTimers();
     });
     const { app, request } = await approvedPackage(await published());
@@ -1528,7 +1580,7 @@ describe("the package builder", () => {
       said.push(await builds(app, request.lock.entries));
     }
     const { versions: held } = await builderAsked();
-    vi.setSystemTime(Date.now() + heldRefusalMs);
+    vi.setSystemTime(Date.now() + builderHoldMs);
     await setBuilder({ versionStatus: null });
     said.push(await builds(app, request.lock.entries));
     const { versions: after } = await builderAsked();
@@ -1682,7 +1734,7 @@ describe("the package builder", () => {
         await answer({ files: [`export const a = "${half}";\n`, half] })
       ),
       otherVersionsRefusal: await twice("other-versions-refusal", {
-        ...refusing({ refusal: tooLargeToBuild }),
+        ...refusing({ refusal: tooLargeToBuild, final: true }),
         madeBy: "older",
       }),
     }).toStrictEqual({
@@ -1702,7 +1754,7 @@ describe("the package builder", () => {
     ];
     await setBuilder({
       version: "kept-refusal",
-      ...refusing({ refusal: tooLargeToBuild }),
+      ...refusing({ refusal: tooLargeToBuild, final: true }),
     });
     const key = await cacheKeyOf(
       "package-modules",
@@ -1736,8 +1788,8 @@ describe("the package builder", () => {
 
     // Past its manifest line, into its files: the builder gone midway.
     const cut = await buildsTwice(apps, "cut", { cutAt: 10 });
-    // The next ask, of objects that hold nothing of the cut (the Apps
-    // that asked hold it a minute, as any answer for now).
+    // The next ask, of Apps that hold nothing of the cut (the Apps that
+    // asked hold it a minute, as any answer for now).
     const next = await buildsTwice(
       [await approvedPackage(name), await approvedPackage(name)],
       "cut",

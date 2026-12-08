@@ -3,10 +3,7 @@ import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import {
-  packageManifestSchema,
-  serverPackageBytes,
-} from "@grasp-os/shared/packages";
+import { packageManifestSchema } from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -34,7 +31,6 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import { named, npmAdvisoriesAnswer, osvAnswers, publish } from "./npm.ts";
-import { appWith, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
 // An App's approved npm packages, from GRA-1636's threat model: imported
@@ -652,27 +648,6 @@ export const previewChecked = async (
       return await compiled.check();
     }
   );
-
-/**
- * Seals two Apps whose server code each takes nearly the most package
- * text an App's may (`serverPackageBytes`): reading the second's, with
- * the first's held, is past what core holds of package texts
- * (server-packages.ts `withPackageTexts`), so every text used before is
- * let go of, and a release's next call reads its packages' files from
- * storage again.
- */
-export const crowdedOut = async (page: string): Promise<void> => {
-  for (const _ of [1, 2]) {
-    // oxlint-disable-next-line no-await-in-loop -- one App after the other
-    const server = await mathsOf(serverPackageBytes - 16 * 1024);
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    const fixture = await appWith(appFiles(page, server), "Charts");
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    await approved(fixture, [page, server]);
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    await seal(fixture);
-  }
-};
 
 /**
  * The clock's sweep (pages.ts `sweepBuilds`) a day past how long a

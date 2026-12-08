@@ -50,12 +50,7 @@ import {
   typesByBuilder,
   keptTypesHeadOf,
 } from "./builder.ts";
-import type {
-  Answered,
-  BuildRequest,
-  BuilderEnv,
-  PackageTarget,
-} from "./builder.ts";
+import type { BuildRequest, BuilderEnv, PackageTarget } from "./builder.ts";
 import {
   packageManifestMaxAgeMs,
   packageTypesBlobKey,
@@ -105,10 +100,18 @@ export type PackageBuildEnv = BuilderEnv &
 //   build (app-preview.ts).
 // - A build started by a call that ends before it does (a call over core's
 //   Worker's `/rpc` ends with its connection): every build runs in the
-//   App's own object (`bundleInObject`), which outlives whoever asks, and
-//   which holds what was refused (`HeldRefusals`). An object that resets
-//   or goes under a build answers the packages couldn't be checked now;
-//   the next ask, in the object as it is then, builds at once.
+//   App's own object (`bundleInObject`), which outlives whoever asks. An
+//   object that resets or goes under a build answers the packages
+//   couldn't be checked now; the next ask, in the object as it is then,
+//   builds at once.
+// - A builder asked over and over while it can't answer: its "not now"
+//   (unavailable, or a refusal it doesn't say is final) is held a minute
+//   for the App that had it, whatever build (or, apart, types) it asks
+//   for, never by graph or import names (`unlessHeld`, `versionFor`), so
+//   no edit, reload or check of it asks again meanwhile; past the minute,
+//   its next ask, whichever, asks. Only a refusal the builder says is final
+//   is kept, by graph and builder version: a new builder, or an explicit
+//   check (`checkedExplicitly`), asks again.
 // - Package bytes held whole: never. The builder's files go from its
 //   answer into storage by stream (builder.ts), a build of App code is
 //   handed their manifest alone (at most `packageManifestBytes`), and a
@@ -116,13 +119,20 @@ export type PackageBuildEnv = BuilderEnv &
 //   an App's object holds for its packages, whatever their size: a
 //   manifest, and one piece of an answer as it streams.
 
-/** What a refusal kept for good under a build's key reads: never a manifest's shape (`packageManifestSchema`). */
+/**
+ * What a final refusal kept under a build's key reads: the builder's
+ * reason, and when it was kept (`at`, ms), so an explicit check after it
+ * asks again (`checkedExplicitly`). Never a manifest's shape
+ * (`packageManifestSchema`).
+ */
 const keptRefusalSchema = z.strictObject({
   refusal: z.string().min(1).max(500),
+  at: z.number().int().nonnegative(),
 });
+type KeptRefusal = z.infer<typeof keptRefusalSchema>;
 
-/** The builder's reason a refusal kept for good under a key (`keptRefusalSchema`) gives: none for any other line. */
-const keptRefusalOf = (line: string): string | undefined => {
+/** A final refusal kept under a key (`keptRefusalSchema`): none for any other line. */
+const keptRefusalOf = (line: string): KeptRefusal | undefined => {
   let refused: unknown;
   try {
     refused = JSON.parse(line);
@@ -130,7 +140,110 @@ const keptRefusalOf = (line: string): string | undefined => {
     return undefined;
   }
   const refusal = keptRefusalSchema.safeParse(refused);
-  return refusal.success ? refusal.data.refusal : undefined;
+  return refusal.success ? refusal.data : undefined;
+};
+
+/** `refusal`, final, as it is kept under a key, from now. */
+const refusalLine = (refusal: string): string =>
+  JSON.stringify({ refusal, at: Date.now() });
+
+/** `package.refused`, with the builder's reason and whether it is final. */
+const refusedWith = (refusal: string, final: boolean): Error =>
+  packageErrors.create("package.refused", { refusals: [refusal], final });
+
+/**
+ * How long the builder's "not now" is held for an App (`unlessHeld`,
+ * `versionFor`): its sentences say to try again in a minute.
+ */
+export const builderHoldMs = 60_000;
+
+/** The builder's "not now" an App had, and when. */
+interface NotNow {
+  readonly error: Error;
+  readonly at: number;
+}
+
+/** Where an App's "not now" of its builds, or of its types, is held: in its object's `PackageWork`. */
+interface NotNowHold {
+  notNow: NotNow | undefined;
+}
+
+/**
+ * `ask` of the builder for the App whose hold `hold` is, unless its
+ * "not now" is held under `builderHoldMs`: that thrown again instead,
+ * the builder asked nothing. Past it, `ask` asks. The builder unavailable
+ * (`dependency.unchecked`), or what `notNowOf` makes of a refusal for
+ * now, held from then: a "not now" of the builder, never of what was
+ * asked, so asking anything else of it within the minute asks nothing.
+ */
+const unlessHeld = async <T>(
+  hold: NotNowHold,
+  ask: () => Promise<T>,
+  notNowOf: (answer: T) => Error | undefined
+): Promise<T> => {
+  const held = hold.notNow;
+  if (held !== undefined && Date.now() - held.at < builderHoldMs) {
+    throw held.error;
+  }
+  hold.notNow = undefined;
+  try {
+    const answer = await ask();
+    const error = notNowOf(answer);
+    if (error !== undefined) {
+      hold.notNow = { error, at: Date.now() };
+    }
+    return answer;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      dependencyErrors.codeOf(error) === "dependency.unchecked"
+    ) {
+      hold.notNow = { error, at: Date.now() };
+    }
+    throw error;
+  }
+};
+
+/** A refusal for now as it is held (`unlessHeld`): none for an answer, or a final refusal. */
+const refusedForNow = (
+  answered: { refusal: string; final: boolean } | { line: string }
+): Error | undefined =>
+  "refusal" in answered && !answered.final
+    ? refusedWith(answered.refusal, false)
+    : undefined;
+
+/** How many Apps' failures to read the builder's version an isolate holds (`versionFor`), the oldest let go of first. */
+const versionHoldsMax = 1024;
+
+/**
+ * The failures to read the builder's version (builder.ts
+ * `builderVersion`) this isolate holds, by the App that asked, and when:
+ * answered again within `builderHoldMs`, whatever the App asks it for.
+ */
+const versionHolds = new Map<string, NotNow>();
+
+/** The builder's version, as App `app` asks it: a failure to read it held (`versionHolds`). */
+const versionFor = async (
+  env: PackageBuildEnv,
+  app: string
+): Promise<string> => {
+  const held = versionHolds.get(app);
+  if (held !== undefined && Date.now() - held.at < builderHoldMs) {
+    throw held.error;
+  }
+  versionHolds.delete(app);
+  try {
+    return await builderVersion(env);
+  } catch (error) {
+    if (error instanceof Error) {
+      const [oldest] = versionHolds.keys();
+      if (oldest !== undefined && versionHolds.size >= versionHoldsMax) {
+        versionHolds.delete(oldest);
+      }
+      versionHolds.set(app, { error, at: Date.now() });
+    }
+    throw error;
+  }
 };
 
 /** The manifest of a build of nothing: none is asked for where nothing is imported. */
@@ -146,12 +259,15 @@ const takesAny = (lock: GraspLock, imports: PackageImports): boolean =>
  */
 const keptLineBytes = packageManifestBytes + 1024;
 
+/** What is kept under a build's key: its manifest line, as the builder answered it, or a final refusal. */
+type KeptBuild = { line: string; manifest: PackageManifest } | KeptRefusal;
+
 /** What a key with nothing usable kept under it answers. */
-const noAnswer: Answered<PackageManifest> | undefined = undefined;
+const noAnswer: KeptBuild | undefined = undefined;
 
 /**
  * The answer kept under `key` for `request`: a build's manifest line, as
- * the builder answered it, or a refusal for good. None where nothing is
+ * the builder answered it, or a final refusal. None where nothing is
  * kept, or it is older than `packageManifestMaxAgeMs` (files.ts), so
  * every file it names is still kept; anything else kept there (not in
  * its shape) is deleted, and none answered. A manifest is at most
@@ -161,7 +277,7 @@ const keptAnswer = async (
   env: PackageBuildEnv,
   key: string,
   request: Extract<BuildRequest, { target: unknown }>
-): Promise<Answered<PackageManifest> | undefined> => {
+): Promise<KeptBuild | undefined> => {
   const line = await readCache(env, key, {
     refresh: false,
     maxBytes: keptLineBytes,
@@ -176,64 +292,24 @@ const keptAnswer = async (
   }
   const refusal = keptRefusalOf(line);
   if (refusal !== undefined) {
-    return { refusal, final: true };
+    return refusal;
   }
   log.error("packages.kept_not_whole", { key });
   await forgetCache(env, key);
   return noAnswer;
 };
 
-/** How long a refusal held in an App's object is answered again to an explicit ask: its sentence says to try again in a minute. */
-export const heldRefusalMs = 60_000;
-
-/** How many refusals an App's object holds (`HeldRefusals`), the oldest let go of first. */
-const heldRefusalsMax = 256;
-
-/** How many failures to read the builder's version an isolate holds (`versionOf`), the oldest let go of first. */
-const versionFailuresMax = 1024;
-
 /**
- * The failures to read the builder's version (builder.ts
- * `builderVersion`) this isolate holds, by the graph a build or its types
- * asked it for, and when: answered again for a minute
- * (`heldRefusalMs`), as a refusal of the builder held for now is, the
- * builder asked nothing, so no reload asks it again meanwhile.
+ * The builder's version as App `app`'s code built against an approved
+ * graph is checked by (`currentApproval`): `unread` where it can't be
+ * read now, so no verdict kept by a version is used.
  */
-const versionFailures = new Map<string, { error: unknown; at: number }>();
-
-/** The builder's version for a build or the types of graph `graphHash`: a failure to read it held (`versionFailures`). */
-const versionOf = async (
+const builderVersionFor = async (
   env: PackageBuildEnv,
-  graphHash: string
-): Promise<string> => {
-  const held = versionFailures.get(graphHash);
-  if (held !== undefined && Date.now() - held.at < heldRefusalMs) {
-    throw held.error;
-  }
-  versionFailures.delete(graphHash);
-  try {
-    return await builderVersion(env);
-  } catch (error) {
-    const [oldest] = versionFailures.keys();
-    if (oldest !== undefined && versionFailures.size >= versionFailuresMax) {
-      versionFailures.delete(oldest);
-    }
-    versionFailures.set(graphHash, { error, at: Date.now() });
-    throw error;
-  }
-};
-
-/**
- * The builder's version as App code built against approved graph
- * `graphHash` is checked by (`currentApproval`): `unread`
- * where it can't be read now, so no verdict kept by a version is used.
- */
-export const builderVersionFor = async (
-  env: PackageBuildEnv,
-  graphHash: string
+  app: string
 ): Promise<string> => {
   try {
-    return await versionOf(env, graphHash);
+    return await versionFor(env, app);
   } catch {
     return "unread";
   }
@@ -255,97 +331,44 @@ export const currentApproval = async (
   const graph = await latestApproval(env, { type: "app", id: app });
   return graph === undefined
     ? null
-    : `${graph}@${await builderVersionFor(env, graph)}`;
+    : `${graph}@${await builderVersionFor(env, app)}`;
 };
 
 /**
- * What an App's object holds of its packages' builds and types that
- * didn't come, in memory, by their key (`bundleHeld`,
- * `preparePackageTypes`): the refusal, for good or for now, or the
- * builder unavailable, and when. Asked the same again, it answers that
- * again, the builder asked nothing, until an explicit ask finds it a
- * minute old (`askedAgain`).
- */
-export type HeldRefusals = Map<string, { error: Error; at: number }>;
-
-/**
- * What an App's object keeps of its packages' builds and types: what
- * didn't come (`refused`), and the runs under way, by key, so two that
- * ask the same at once share one ask of the builder (`sharedRun`). Only
- * ever in an App's object (app-preview.ts), which outlives what it
- * starts; a new object holds none, and asks at once.
+ * What an App's object keeps of its packages' builds and types: the runs
+ * under way, by key, so two that ask the same at once share one ask of
+ * the builder (`sharedRun`); the builder's last "not now" of its builds
+ * and of its types, each held apart (`unlessHeld`), as a check needs its
+ * build and never waits for its types; and when it was last checked
+ * explicitly (`checkedAt`, ms), before which no final refusal kept is
+ * answered: it is asked again. Only ever in an App's object
+ * (app-preview.ts), which outlives what it starts; a new object holds
+ * none.
  */
 export interface PackageWork {
-  readonly refused: HeldRefusals;
   readonly builds: Map<string, SharedRun<string>>;
   readonly types: Map<string, SharedRun<PackageTypesHead>>;
+  readonly buildsHeld: NotNowHold;
+  readonly typesHeld: NotNowHold;
+  checkedAt: number;
 }
 
 /** An App's object's `PackageWork`, empty. */
 export const newPackageWork = (): PackageWork => ({
-  refused: new Map(),
   builds: new Map(),
   types: new Map(),
+  buildsHeld: { notNow: undefined },
+  typesHeld: { notNow: undefined },
+  checkedAt: 0,
 });
 
 /**
- * An explicit ask (app-preview.ts `checked`, asked): every refusal held
- * at least `heldRefusalMs` asked again by the next build, one held less
- * answered again as it is, the builder asked nothing.
+ * An explicit ask (app-preview.ts `checked`, asked): every final refusal
+ * kept before it asked again by the next build or types of the App, as
+ * the agent may have changed what the builder sees since.
  */
-export const askedAgain = (refused: HeldRefusals): void => {
-  const now = Date.now();
-  for (const [key, { at }] of refused) {
-    if (now - at >= heldRefusalMs) {
-      refused.delete(key);
-    }
-  }
-};
-
-/**
- * What `run` answers, held in `work` under `key` should it throw a
- * refusal or the builder unavailable (`HeldRefusals`); one held already
- * is thrown again, `run` not run.
- */
-const held = async <T>(
-  work: PackageWork,
-  key: string,
-  run: () => Promise<T>
-): Promise<T> => {
-  const before = work.refused.get(key);
-  if (before !== undefined) {
-    throw before.error;
-  }
-  try {
-    return await run();
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      (dependencyErrors.codeOf(error) !== undefined ||
-        packageErrors.codeOf(error) !== undefined)
-    ) {
-      const [oldest] = work.refused.keys();
-      if (oldest !== undefined && work.refused.size >= heldRefusalsMax) {
-        work.refused.delete(oldest);
-      }
-      work.refused.set(key, { error, at: Date.now() });
-    }
-    throw error;
-  }
-};
-
-/**
- * `answered`'s manifest line; a refusal of the whole build thrown as
- * `package.refused`, with the builder's reason and whether it is final.
- */
-const lineOf = (answered: Answered<PackageManifest>): string => {
-  if ("refusal" in answered) {
-    throw packageErrors.create("package.refused", {
-      refusals: [answered.refusal],
-      final: answered.final,
-    });
-  }
-  return answered.line;
+export const checkedExplicitly = (work: PackageWork): void => {
+  work.checkedAt = Date.now();
 };
 
 /** Where graph `graphHash`'s build for `target` of what `imports` takes is kept, by builder version `version`. */
@@ -372,10 +395,11 @@ const packageModulesKey = async (
  * (`packageModulesKey`), so the same build is made once for every App,
  * outlives a release of core, and is made again by a new builder. A
  * refusal of the whole build is `package.refused`, with the builder's
- * reason and whether it is final (`final`), kept where it is final; the
- * builder unavailable is `dependency.unchecked`, nothing kept. Either is
- * held by the object under the same key (`HeldRefusals`), so the same
- * ask answers it again.
+ * reason and whether it is final (`final`), kept where it is final and
+ * answered from there until an explicit check after it
+ * (`checkedExplicitly`); the builder unavailable is
+ * `dependency.unchecked`, nothing kept; either held a minute for the App
+ * (`unlessHeld`), whatever build it asks for.
  */
 export const bundleHeld = async (
   env: PackageBuildEnv,
@@ -388,36 +412,37 @@ export const bundleHeld = async (
 ): Promise<string> => {
   const request = { lock, target, imports };
   const key = await packageModulesKey(graphHash, target, imports, version);
-  return await held(work, key, async () => {
-    const line = await sharedRun(
-      work.builds,
-      key,
-      builderRunMs,
-      async (): Promise<string> => {
-        // Kept: answered as it is, never written again, so it ages with
-        // the files it names (files.ts `packageManifestMaxAgeMs`).
-        const kept = await keptAnswer(env, key, request);
-        if (kept !== undefined) {
-          return lineOf(kept);
-        }
-        const answered = await builtByBuilder(env, request, version);
-        if ("refusal" in answered) {
-          if (answered.final) {
-            await writeCache(
-              env,
-              key,
-              JSON.stringify({ refusal: answered.refusal })
-            );
-          }
-          return lineOf(answered);
-        }
-        // Last, once every file it names is kept: a cut answer keeps none.
-        await writeCache(env, key, answered.line);
-        return answered.line;
+  return await sharedRun(
+    work.builds,
+    key,
+    builderRunMs,
+    async (): Promise<string> => {
+      // Kept: answered as it is, never written again, so it ages with
+      // the files it names (files.ts `packageManifestMaxAgeMs`); a final
+      // refusal kept before an explicit check asked again.
+      const kept = await keptAnswer(env, key, request);
+      if (kept !== undefined && "line" in kept) {
+        return kept.line;
       }
-    );
-    return line;
-  });
+      if (kept !== undefined && kept.at >= work.checkedAt) {
+        throw refusedWith(kept.refusal, true);
+      }
+      const answered = await unlessHeld(
+        work.buildsHeld,
+        async () => await builtByBuilder(env, request, version),
+        refusedForNow
+      );
+      if ("refusal" in answered) {
+        if (answered.final) {
+          await writeCache(env, key, refusalLine(answered.refusal));
+        }
+        throw refusedWith(answered.refusal, answered.final);
+      }
+      // Last, once every file it names is kept: a cut answer keeps none.
+      await writeCache(env, key, answered.line);
+      return answered.line;
+    }
+  );
 };
 
 /**
@@ -461,8 +486,8 @@ const bundleInObject = async (
  * (`package.scan_overdue` past it); the key its manifest is kept under
  * (`packageModulesKey`), which carries the builder's version; and the
  * manifest (`line`): as kept, read with no call of the App's object, or
- * else made by its object (`bundleInObject`). None is asked for where
- * nothing is taken.
+ * else made by its object (`bundleInObject`), which answers a final
+ * refusal kept there too. None is asked for where nothing is taken.
  */
 const packagesBuilt = async (
   env: PackageBuildEnv,
@@ -498,13 +523,14 @@ const packagesBuilt = async (
   if (!takesAny(lock, imports)) {
     return { approval, key: "none", line: nothingBuilt, lock };
   }
-  const version = await versionOf(env, graphHash);
+  const version = await versionFor(env, subject.id);
   const key = await packageModulesKey(graphHash, target, imports, version);
   const request = { lock, target, imports };
   const kept = await keptAnswer(env, key, request);
   const line =
-    kept === undefined
-      ? await bundleInObject(
+    kept !== undefined && "line" in kept
+      ? kept.line
+      : await bundleInObject(
           env,
           subject.id,
           version,
@@ -512,8 +538,7 @@ const packagesBuilt = async (
           lock,
           target,
           imports
-        )
-      : lineOf(kept);
+        );
   return { approval, key, line, lock };
 };
 
@@ -682,9 +707,10 @@ const pinnedTypesOf = async (
 /** Where graph `graphHash`'s package types made by builder version `version` are kept: their head, in the build cache. */
 const typesKeyOf = async (
   env: PackageBuildEnv,
+  app: string,
   graphHash: string
 ): Promise<{ key: string; version: string }> => {
-  const version = await versionOf(env, graphHash);
+  const version = await versionFor(env, app);
   const key = await cacheKeyOf(
     "package-types",
     [graphHash],
@@ -696,14 +722,14 @@ const typesKeyOf = async (
 /**
  * The types head kept under `key` (`packageTypesHeadSchema`): what a
  * check of them is handed and keyed by, at most `packageManifestBytes`;
- * or the builder's refusal of them kept for good (`keptRefusalOf`), as a
+ * or the builder's final refusal of them (`keptRefusalOf`), as a
  * build's is. None where nothing is kept, it is older than
  * `packageManifestMaxAgeMs` (files.ts), or it can't be read now (logged).
  */
 const keptTypesHead = async (
   env: PackageBuildEnv,
   key: string
-): Promise<PackageTypesHead | { refusal: string } | undefined> => {
+): Promise<PackageTypesHead | KeptRefusal | undefined> => {
   const line = await readCache(env, key, {
     refresh: false,
     maxBytes: keptLineBytes,
@@ -718,7 +744,7 @@ const keptTypesHead = async (
   }
   const refusal = keptRefusalOf(line);
   if (refusal !== undefined) {
-    return { refusal };
+    return refusal;
   }
   log.error("packages.kept_not_whole", { key });
   await forgetCache(env, key);
@@ -728,10 +754,11 @@ const keptTypesHead = async (
 /** The head graph `graphHash`'s package types are kept under for the builder now; none where it, or the builder's version, can't be read now (logged). */
 const keptTypesOf = async (
   env: PackageBuildEnv,
+  app: string,
   graphHash: string
 ): Promise<PackageTypesHead | undefined> => {
   try {
-    const { key } = await typesKeyOf(env, graphHash);
+    const { key } = await typesKeyOf(env, app, graphHash);
     const kept = await keptTypesHead(env, key);
     return kept === undefined || "refusal" in kept ? undefined : kept;
   } catch (error) {
@@ -763,10 +790,11 @@ const blobKept = async (
  * cache, under the builder's version; two that ask at once share one
  * call of the builder (`sharedRun`). Run once a graph is approved, and by
  * a check that finds them not ready, never in its way. What fails is
- * held in the object (`HeldRefusals`), as a build's is, and thrown; a
- * final refusal kept under their key too, as a build's (`bundleHeld`),
- * answered from there by every object until the builder changes. An
- * explicit ask asks again one held a minute or more (`askedAgain`).
+ * thrown; a final refusal kept under their key, as a build's
+ * (`bundleHeld`), answered from there by every object until the builder
+ * changes or the App is checked explicitly after it
+ * (`checkedExplicitly`); the builder's "not now" held a minute by the
+ * builder (builder.ts `unlessHeld`).
  */
 export const preparePackageTypes = async (
   env: PackageBuildEnv,
@@ -774,53 +802,43 @@ export const preparePackageTypes = async (
   app: string,
   graphHash: string
 ): Promise<PackageTypesHead> => {
-  const { key, version } = await typesKeyOf(env, graphHash);
-  return await held(
-    work,
+  const { key, version } = await typesKeyOf(env, app, graphHash);
+  return await sharedRun(
+    work.types,
     key,
-    async () =>
-      await sharedRun(
-        work.types,
-        key,
-        builderRunMs,
-        async (): Promise<PackageTypesHead> => {
-          const kept = await keptTypesHead(env, key);
-          // Refused for good, kept: answered as it is, the builder asked
-          // nothing.
-          if (kept !== undefined && "refusal" in kept) {
-            throw packageErrors.create("package.refused", {
-              refusals: [kept.refusal],
-              final: true,
-            });
-          }
-          // Their head kept, and the blob it names: made. Their blob gone
-          // or changed: made again, their head written over last.
-          if (kept !== undefined && (await blobKept(env, kept))) {
-            return kept;
-          }
-          const subject: DependencySubject = { type: "app", id: app };
-          const { lock } = await approvedLock(env, subject, graphHash);
-          const types = await pinnedTypesOf(env, subject, graphHash, lock);
-          const answered = await typesByBuilder(env, { lock, types }, version);
-          if ("refusal" in answered) {
-            // Kept for good where final, as a build's refusal is.
-            if (answered.final) {
-              await writeCache(
-                env,
-                key,
-                JSON.stringify({ refusal: answered.refusal })
-              );
-            }
-            throw packageErrors.create("package.refused", {
-              refusals: [answered.refusal],
-              final: answered.final,
-            });
-          }
-          // Last, once their blob is kept: a cut answer keeps none.
-          await writeCache(env, key, answered.line);
-          return answered.manifest;
+    builderRunMs,
+    async (): Promise<PackageTypesHead> => {
+      const kept = await keptTypesHead(env, key);
+      // Refused for good, kept since the last explicit check: answered
+      // as it is, the builder asked nothing.
+      if (kept !== undefined && "refusal" in kept) {
+        if (kept.at >= work.checkedAt) {
+          throw refusedWith(kept.refusal, true);
         }
-      )
+      } else if (kept !== undefined && (await blobKept(env, kept))) {
+        // Their head kept, and the blob it names: made. Their blob gone
+        // or changed: made again, their head written over last.
+        return kept;
+      }
+      const subject: DependencySubject = { type: "app", id: app };
+      const { lock } = await approvedLock(env, subject, graphHash);
+      const types = await pinnedTypesOf(env, subject, graphHash, lock);
+      const answered = await unlessHeld(
+        work.typesHeld,
+        async () => await typesByBuilder(env, { lock, types }, version),
+        refusedForNow
+      );
+      if ("refusal" in answered) {
+        // Kept where final, as a build's refusal is.
+        if (answered.final) {
+          await writeCache(env, key, refusalLine(answered.refusal));
+        }
+        throw refusedWith(answered.refusal, answered.final);
+      }
+      // Last, once their blob is kept: a cut answer keeps none.
+      await writeCache(env, key, answered.line);
+      return answered.manifest;
+    }
   );
 };
 
@@ -956,7 +974,7 @@ const madeAndRead = async (
   graphHash: string
 ): Promise<PackageTypesHanded | undefined> => {
   await typesWanted(env, app, graphHash);
-  const head = await keptTypesOf(env, graphHash);
+  const head = await keptTypesOf(env, app, graphHash);
   return head === undefined ? undefined : await handedOf(env, graphHash, head);
 };
 
@@ -966,7 +984,7 @@ export const packageTypesOf = async (
   app: string,
   graphHash: string
 ): Promise<PackageTypesNow> => {
-  const head = await keptTypesOf(env, graphHash);
+  const head = await keptTypesOf(env, app, graphHash);
   if (head === undefined) {
     waitUntil(typesWanted(env, app, graphHash));
     return {
@@ -1027,9 +1045,10 @@ export const packageTypesNow = async (
  */
 export const packageTypesKept = async (
   env: PackageBuildEnv,
+  app: string,
   graphHash: string
 ): Promise<boolean> => {
-  const head = await keptTypesOf(env, graphHash);
+  const head = await keptTypesOf(env, app, graphHash);
   if (head === undefined) {
     return false;
   }
