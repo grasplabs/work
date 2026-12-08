@@ -160,6 +160,7 @@ const syncBrain = async (
   await exports.default.syncBrainSources({
     connections: [...connections],
     syncs: [...syncs],
+    dropped: [],
   });
 };
 

@@ -9,7 +9,9 @@ import {
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainPlace,
   BrainSources,
+  BrainSourcesHeld,
   CompanyToolClass,
   ConnectionEvent,
   EventListener,
@@ -3114,35 +3116,93 @@ const outboxedSchema = z.object({
   triggered: z.number(),
 });
 
+/** A place of a sync of the Brain's, as core and its answer name it. */
+const brainPlaceKey = (connectionId: string, feed: string, place: string) =>
+  JSON.stringify([connectionId, feed, place]);
+
+/** The name of the sync of `type` (`<connector>/<sync>`), as core names it. */
+const feedOfType = (type: string): string => type.slice(type.indexOf("/") + 1);
+
+/**
+ * Of the places core named as dropped (`dropped`), those connect still
+ * reads for the Brain: a source's stop that failed, tried again at the
+ * next call. Core erases none of them until then.
+ */
+const heldOf = async (
+  env: Env,
+  dropped: readonly BrainPlace[]
+): Promise<BrainSourcesHeld["held"]> => {
+  if (dropped.length === 0) {
+    return [];
+  }
+  const asked = new Set(
+    dropped.map(({ connectionId, feed, place }) =>
+      brainPlaceKey(connectionId, feed, place)
+    )
+  );
+  const rows = await drizzle(env.DB)
+    .select({
+      connectionId: eventSources.connectionId,
+      type: eventSources.type,
+      resource: eventSources.resource,
+    })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        among(eventSources.connectionId, [
+          ...new Set(dropped.map(({ connectionId }) => connectionId)),
+        ])
+      )
+    );
+  return rows.flatMap(({ connectionId, type, resource }) => {
+    const feed = feedOfType(type);
+    return asked.has(brainPlaceKey(connectionId, feed, resource))
+      ? [{ connectionId, feed, place: resource }]
+      : [];
+  });
+};
+
 /**
  * `ConnectApi.syncBrainSources`: the Brain's sources, as
  * `syncEventSources` has the workflows': reconciled to where it reads the
- * syncs core names on the connections it names (`brainSourcesOf`), every
- * other source of the Brain's stopped, its waiting pages with it, before
- * this call returns, then polled, with a
- * budget, a time and places of their own, into the Brain's lane of the
- * outbox (`laneOf`), as much as that lane has room for: a big listing
- * for the Brain never holds a workflow's events back, nor the reverse.
+ * syncs core names on the connections it names (`brainSourcesOf`), but
+ * at no place core names as dropped, picked again or not, every other
+ * source of the Brain's stopped, its index erased and its waiting pages
+ * with it, before this call returns. Then which dropped places a stop
+ * that failed left is read (`heldOf`), and the sources are polled, with a budget, a time and
+ * places of their own, into the Brain's lane of the outbox (`laneOf`), as
+ * much as that lane has room for: a big listing for the Brain never holds
+ * a workflow's events back, nor the reverse.
  */
 export const syncBrainSources = async (
   env: Env,
   request: unknown
-): Promise<void> => {
+): Promise<BrainSourcesHeld> => {
   const named = connectErrors.parse(
     "connect.invalid",
     brainSourcesSchema,
     request
   );
-  const unstopped = await reconcile(
-    env,
-    "brain",
-    await brainSourcesOf(env, named)
+  const dropped = new Set(
+    named.dropped.map(({ connectionId, feed, place }) =>
+      brainPlaceKey(connectionId, feed, place)
+    )
   );
+  const wanted = await brainSourcesOf(env, named);
+  for (const [key, { connectionId, type, resource }] of wanted) {
+    if (dropped.has(brainPlaceKey(connectionId, feedOfType(type), resource))) {
+      wanted.delete(key);
+    }
+  }
+  const unstopped = await reconcile(env, "brain", wanted);
   await dropDisconnected(env, "brain");
+  const held = await heldOf(env, named.dropped);
   const budget = requestBudget(requestsPerSync);
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
   await pollDue(env, "brain", budget, Date.now() + syncTimeMs, [], unstopped);
+  return { held };
 };
 
 /**

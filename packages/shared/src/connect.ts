@@ -2842,6 +2842,22 @@ export const brainConnectionsMax = eventListenersMax;
 /** Most syncs core names for the Brain at once (`syncBrainSources`). */
 export const brainSyncsMax = 100;
 
+/** Most places core names as dropped at once (`syncBrainSources`). */
+export const brainDroppedMax = eventListenersMax;
+
+/**
+ * A place of a sync of a connection the Brain reads, as core keeps it: the
+ * sync by its name (`feed`, as its picks are kept), not its type.
+ */
+export const brainPlaceSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  feed: z.string().min(1).max(64),
+  place: z.string().max(256),
+});
+
+/** A place of a sync of the Brain's (`brainPlaceSchema`). */
+export type BrainPlace = z.infer<typeof brainPlaceSchema>;
+
 /**
  * What the Brain reads, as core names it, all of it each time
  * (`syncBrainSources`): the connections it reads into the Brain, by its
@@ -2850,15 +2866,30 @@ export const brainSyncsMax = 100;
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
  * (its events.ts): a sync core no longer names stops as one the release no
- * longer declares as the Brain's does.
+ * longer declares as the Brain's does. And the places core dropped and
+ * hasn't erased yet (`dropped`): connect reads none of them at this call,
+ * picked again or not, and stops its source there, its index erased, so
+ * core erases a place only once connect reads it no more, and a place
+ * picked again is read from nothing.
  */
 export const brainSourcesSchema = z.strictObject({
   connections: z.array(connectionIdSchema).max(brainConnectionsMax),
   syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+  dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
 });
 
 /** What core names for the Brain (`brainSourcesSchema`). */
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
+
+/**
+ * What connect answers core's `syncBrainSources`, as it holds it once the
+ * call's sources are started and stopped: of the places core named as
+ * dropped, those connect still reads (`held`: a stop that failed, tried
+ * again at the next call).
+ */
+export interface BrainSourcesHeld {
+  held: { connectionId: string; feed: string; place: string }[];
+}
 
 /**
  * Which stream of its source a page of the Brain's was read from, as its
@@ -3548,10 +3579,11 @@ export interface ConnectApi
    * the Brain's, then reads the pages due into the Brain's own lane of the
    * outbox, with reads, requests and time of its own. Core names every
    * connection and sync each time, so one it no longer names stops at this
-   * call, its pages waiting in the outbox with it. Never a workflow's
-   * source, nor its events.
+   * call, its pages waiting in the outbox with it, as each place core names
+   * as dropped does. Never a workflow's source, nor its events. Answers
+   * the dropped places it still reads.
    */
-  syncBrainSources: (sources: BrainSources) => Promise<void>;
+  syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
