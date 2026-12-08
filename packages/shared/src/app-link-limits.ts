@@ -1,6 +1,6 @@
 // An App's external links (spec 10.7.7, 32.3): which URL a page may ask
 // the page to open through its App's `permission.links` declaration, decided
-// the same way by core (app-link-route.ts), which alone decides, and by
+// the same way by core (page-links.ts), which alone decides, and by
 // the SDK as a declaration is checked. Apart and with nothing imported:
 // the runtime in every page's frame carries the message types, and
 // can't bring Zod along (app-links.ts has the schemas).
@@ -25,9 +25,6 @@
 //   (`originRefusal`) count, whatever a manifest says.
 // - Nothing is fetched or followed: a redirect is the declared origin's own.
 
-/** Where core's link channel is: `<path>/<app>/<resource alias>/<check|open>`. */
-export const appLinksPath = "/api/app-links";
-
 /** The limits of a link, by what they bound. */
 export const linkLimits = {
   /** The most UTF-16 code units of one URL. */
@@ -36,29 +33,6 @@ export const linkLimits = {
 
 /** How a link was asked for: a click in the frame, or the host's dialog. */
 export type LinkIntent = "activation" | "confirmation";
-
-/** What a frame sends over its link port: one open, by its call number. */
-export interface FrameLinkMessage {
-  readonly type: "open";
-  readonly call: number;
-  readonly resource: string;
-  readonly url: string;
-}
-
-/** A refusal, as the frame hears it: its code and message, nothing else. */
-export interface LinkFailure {
-  readonly code: string;
-  readonly message: string;
-}
-
-/** What the page answers a frame's open with. */
-export type PageLinkMessage =
-  | { readonly type: "opened"; readonly call: number }
-  | {
-      readonly type: "failed";
-      readonly call: number;
-      readonly error: LinkFailure;
-    };
 
 /** Why a URL is no link to open. */
 export type LinkRefusal =

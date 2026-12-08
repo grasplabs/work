@@ -1937,7 +1937,7 @@ msgstr "Een veld van deze soort kan hier geen waarde krijgen. Maak het optioneel
 msgid "a figure"
 msgstr "een getal"
 
-#: src/pages/page-files.ts
+#: src/error-words.ts
 msgid "A file is downloaded only when you ask for it, with a click."
 msgstr "Een bestand wordt alleen gedownload als je erom vraagt, met een klik."
 
@@ -2026,10 +2026,6 @@ msgstr "Een pagina die je team opent"
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Een persoon keurt goed"
-
-#: src/pages/page-files.ts
-msgid "A preview keeps no files."
-msgstr "Een voorbeeld bewaart geen bestanden."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -18090,10 +18086,6 @@ msgstr "Dat bestand is leeg."
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
 msgstr "Langer kan het interview vandaag niet duren. Kom morgen terug om verder te gaan."
 
-#: src/pages/page-files.ts
-msgid "That isn't a file call."
-msgstr "Dat is geen bestandsaanroep."
-
 #: src/error-words.ts
 msgid "That isn't a time zone Grasp knows."
 msgstr "Die tijdzone kent Grasp niet."
@@ -18624,6 +18616,10 @@ msgstr "De gebeurtenissen die zijn contract toelaat"
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 msgstr "Het snelst is om ons eigen systeem te gebruiken, dan kun je direct door. Werken jullie liever met een eigen aanbieder, dan kun je hier jullie eigen API-sleutel invullen."
 
+#: src/pages/page-saves.ts
+msgid "The file wasn't saved. Try again."
+msgstr "Het bestand is niet opgeslagen. Probeer het opnieuw."
+
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "De tekst van het bestand kon nu niet worden gelezen. Voeg het zo opnieuw toe."
@@ -18960,10 +18956,6 @@ msgstr "Het team in {field}"
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "De testgegevens zijn niet teruggezet. Probeer het opnieuw."
-
-#: src/pages/page-files.ts
-msgid "The upload was cancelled."
-msgstr "De upload is geannuleerd."
 
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
@@ -19419,6 +19411,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Deze app mag geen links naar deze site openen."
 
 #: src/error-words.ts
+msgid "This App keeps no records, so it keeps no files."
+msgstr "Deze App bewaart geen gegevens, dus ook geen bestanden."
+
+#: src/error-words.ts
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden. Met mensen in het bedrijf kan hij nog wel gedeeld worden."
 
@@ -19679,7 +19675,6 @@ msgstr "Dit is bij de dienst niet afgerond, dus er is niets gewijzigd. Probeer h
 msgid "This didn't load"
 msgstr "Dit is niet geladen"
 
-#: src/pages/page-files.ts
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "Dit heeft Grasp niet bereikt. Probeer het opnieuw."
@@ -19755,6 +19750,10 @@ msgstr "Dit bestand is te groot. Een document mag tot {chatFileMax} MB zijn, met
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Dit bestand is te groot. Een bestand mag tot {chatFileMax} MB zijn, met tot 1 MB tekst, en een afbeelding tot {pictureMax} MB en {picturePixels} pixels per zijde."
+
+#: src/error-words.ts
+msgid "This file no longer exists, or it isn't shared with you."
+msgstr "Dit bestand bestaat niet meer, of het is niet met je gedeeld."
 
 #: src/error-words.ts
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
@@ -20599,10 +20598,6 @@ msgstr "Er zijn te veel apps open in dit tabblad. Sluit er een paar en probeer h
 #: src/error-words.ts
 msgid "Too many events for one export. Narrow the time range or the filter."
 msgstr "Te veel events voor één export. Beperk de periode of het filter."
-
-#: src/pages/page-files.ts
-msgid "Too many files are moving at once. Try again shortly."
-msgstr "Er worden te veel bestanden tegelijk overgedragen. Probeer het zo opnieuw."
 
 #: src/error-words.ts
 msgid "Too many interviews are running right now. Try again in a few minutes."

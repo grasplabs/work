@@ -406,9 +406,9 @@ const stallMs = 1000;
 /**
  * The tab's one connection to core (spec 11.2), which everything the page
  * asks of core goes over: loaders, actions, its status, followed chats,
- * notifications, and the App frames it runs, a draft's preview among
- * them (pages/tab-link.ts), each of which reaches its App through a
- * capability of its own on it (core's `pages.frame`). It opens when first
+ * notifications, and what the page asks for the App frames it runs, a
+ * draft's preview among them (pages/tab-link.ts), each of which reaches
+ * its App itself, at the App's own address. It opens when first
  * used and connects again whenever it drops, for as long as it takes,
  * while the tab is shown or the person's work is under way: an idle
  * hidden tab connects again once it is shown (`#untilShown`), a socket

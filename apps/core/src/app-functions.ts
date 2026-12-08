@@ -393,9 +393,9 @@ export const readFunctionRequest = (request: unknown): FunctionRequest => {
  * release that answers the call: refused as one that doesn't exist
  * (`function.not_found`) when there is none or it is internal, and
  * `function.kind_mismatch` for another kind. A page's calls always name
- * the App's current release, whatever build it runs (its lease only
- * says who opened it and what core served), so an old page, a replayed
- * lease or a forged name reaches only the current code's public
+ * the App's current release, whatever build it runs (its mark only says
+ * what core served), so an old page, a replayed mark or a forged name
+ * reaches only the current code's public
  * functions, with what their own validators accept; a page whose
  * function is gone hears so and switches to the new version.
  */

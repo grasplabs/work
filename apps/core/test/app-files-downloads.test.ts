@@ -1,9 +1,11 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { signInConfig } from "../src/auth/config.ts";
 import type { DataStore } from "../src/data-store.ts";
 import {
   finishClaimMs,
@@ -12,9 +14,11 @@ import {
   sweepPage as sweepPageSize,
 } from "../src/file-host.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { savedFilePolicy } from "../src/security-headers.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
+  contentOf,
   appsOf,
   answerOf,
   begunFile,
@@ -27,9 +31,11 @@ import {
   gatedReads,
   lossyChunkAnswers,
   onStore,
+  pageOf,
   png,
   rawChannel,
   refusal,
+  savedFrom,
   sha256,
   statusOf,
   storedObjects,
@@ -39,10 +45,13 @@ import {
 } from "./app-files.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { fromOwnFrame, pathOf } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
-import { callAuth } from "./sign-in.ts";
+import { testAppsOrigin } from "./sign-in-config.ts";
+import { callAuth, openRpc, signedIn } from "./sign-in.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5) from the threat model (core's
 // file-host.ts and app-file-route.ts): a cancellation that lost to
@@ -51,16 +60,249 @@ import { callAuth } from "./sign-in.ts";
 // rest of a download after its file was deleted, a person's and a store's
 // budgets, and a chunk's write that settled late or not at all.
 
-const { openedApp, colleagueOf } = appsOf(mockIdp());
+const idp = mockIdp();
+const { openedApp, colleagueOf, releasedApp } = appsOf(idp);
+
+/** Grasp's own address, which alone may frame what an App's address answers. */
+const graspOrigin = signInConfig(env)?.origin ?? "";
 
 describe("an App's files", { timeout: 120_000 }, () => {
+  it("saves a file through the address core signs for the person's page: core's attachment, framed by Grasp alone, for as long as the address holds", async () => {
+    const { page } = await openedApp();
+    const bytes = png(64);
+    const id = await upload(page.channel, blobOf(bytes, "image/png"));
+    const address = await page.save("files", id);
+
+    const saved = await savedFrom(page.own, address);
+    const again = await savedFrom(page.own, address);
+
+    expect({
+      at: new URL(address).origin,
+      status: saved.status,
+      disposition: saved.headers.get("content-disposition")?.split(";")[0],
+      sniffed: saved.headers.get("x-content-type-options"),
+      policy: saved.headers.get("content-security-policy"),
+      bytes: new Uint8Array(await saved.arrayBuffer()),
+      again: [again.status, await again.bytes()],
+    }).toStrictEqual({
+      at: page.own.address,
+      status: 200,
+      disposition: "attachment",
+      sniffed: "nosniff",
+      policy: savedFilePolicy(graspOrigin),
+      bytes,
+      again: [200, bytes],
+    });
+  });
+
+  it("saves nothing through an address followed for another file, by another person, at another App's address, without the cookie, by the App's own frame, as a fetch, as a tab, or past its time", async () => {
+    const { builder, app, client, api, page } = await openedApp();
+    const colleague = await colleagueOf(builder, app);
+    // The same person, at the address of another App of theirs.
+    const another = await releasedApp(builder);
+    const elsewhere = await pageOf(builder, another.app);
+    const id = await upload(page.channel, blobOf(png(64), "image/png"));
+    const other = await upload(page.channel, blobOf(png(65), "image/png"));
+    // The colleague reads the file too, through a note: an address of
+    // their own saves it, so only the address they were handed is wrong.
+    const note = await client.mutation(api.create, { title: "Shared" });
+    await client.mutation(api.attachFile, { id: note, file: { id } });
+    const colleagueOwn = await savedFrom(
+      colleague.page.own,
+      await colleague.page.save("files", id)
+    );
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+      const address = await page.save("files", id);
+      const outcomes = {
+        otherFile: await savedFrom(page.own, address.replace(id, other)),
+        otherPerson: await savedFrom(colleague.page.own, address),
+        otherAddress: await savedFrom(elsewhere.own, address),
+        noCookie: await savedFrom(page.own, address, { cookie: null }),
+        // The App's own frame, reading it, or following it itself.
+        ownFetch: await fromOwnFrame(page.own, pathOf(address)),
+        ownNavigation: await savedFrom(page.own, address, {
+          "sec-fetch-site": "same-origin",
+        }),
+        // Another site's script, with the cookie.
+        fetch: await savedFrom(page.own, address, {
+          "sec-fetch-mode": "cors",
+          "sec-fetch-dest": "empty",
+        }),
+      };
+      const asTab = await savedFrom(page.own, address, {
+        "sec-fetch-dest": "document",
+      });
+      // Past the time the address itself says it holds until.
+      vi.setSystemTime(Number(new URL(address).searchParams.get("until")) + 1);
+      const pastItsTime = await savedFrom(page.own, address);
+      const statuses = Object.fromEntries(
+        await Promise.all(
+          Object.entries(outcomes).map(
+            async ([why, response]): Promise<[string, [number, string]]> => [
+              why,
+              [response.status, await response.text()],
+            ]
+          )
+        )
+      );
+      await colleagueOwn.body?.cancel();
+      await asTab.body?.cancel();
+
+      expect({
+        colleagueOwn: colleagueOwn.status,
+        ...statuses,
+        asTab: [
+          asTab.status,
+          asTab.headers.get("location")?.endsWith(`/apps/${app}`),
+        ],
+        pastItsTime: pastItsTime.status,
+      }).toStrictEqual({
+        colleagueOwn: 200,
+        // What a host no App has answers: a document, which the page's
+        // hidden frame loads, so the page tells the person.
+        otherFile: [404, "Not found"],
+        otherPerson: [404, "Not found"],
+        otherAddress: [404, "Not found"],
+        noCookie: [404, "Not found"],
+        ownFetch: [403, expect.any(String)],
+        ownNavigation: [403, expect.any(String)],
+        fetch: [403, expect.any(String)],
+        asTab: [303, true],
+        pastItsTime: 404,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("saves through an address the page asked for after its person signed in again elsewhere, though the frame's cookie is still of the session before", async () => {
+    const { builder, app, page } = await openedApp();
+    const bytes = png(64);
+    const id = await upload(page.channel, blobOf(bytes, "image/png"));
+    // The page's connection now runs on the person's new session; the
+    // frame keeps the cookie it entered with.
+    const again = await signedIn(idp, "microsoft", builder.person);
+    const { core } = await openRpc(again);
+    const api = core.authenticate();
+    const { artifact, version } = await api.pages.open(app);
+    const address = await api.pages.saveFile(
+      app,
+      { artifact, version },
+      "files",
+      id
+    );
+
+    const saved = await savedFrom(page.own, address);
+
+    expect({
+      status: saved.status,
+      bytes: new Uint8Array(await saved.arrayBuffer()),
+    }).toStrictEqual({ status: 200, bytes });
+  });
+
+  it("refuses an address core didn't sign before counting or reading anything, as a host with no App answers, logging nothing, the person's requests of the App untouched", async () => {
+    // The bucket fills again with time (`pageLimits.requests`): the clock
+    // stopped, what is admitted is exact.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const logged = vi.spyOn(console, "info");
+    try {
+      const { page } = await openedApp();
+      const id = await upload(page.channel, blobOf(png(64), "image/png"));
+      const address = new URL(await page.save("files", id));
+      const unsigned = new URL(address);
+      unsigned.searchParams.set("mac", "A".repeat(43));
+      const bare = new URL(address);
+      bare.search = "";
+      // The same request at an address no App has.
+      const noApp = {
+        ...page.own,
+        address: testAppsOrigin.replace("*", "abcdefghijklmnop"),
+      };
+      const answered = async (
+        frame: typeof page.own,
+        at: URL
+      ): Promise<{ answer: [number, string]; read: string[] }> => {
+        const { db, asked } = countingRequests();
+        const response = await savedFrom(
+          frame,
+          at.href,
+          {},
+          { ...env, DB: db }
+        );
+        return {
+          answer: [response.status, await response.text()],
+          read: [...asked],
+        };
+      };
+      const elsewhere = await answered(noApp, bare);
+      const outcomes = {
+        unsigned: await answered(page.own, unsigned),
+        bare: await answered(page.own, bare),
+      };
+      // As many more as the person may ask of the App at once.
+      for (let sent = 0; sent < pageLimits.requests.burst; sent += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, as a frame sends them
+        const response = await savedFrom(page.own, unsigned.href);
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        await response.body?.cancel();
+      }
+      const signed = await savedFrom(page.own, address.href);
+      await signed.body?.cancel();
+      const refusedSaves = logged.mock.calls.filter(
+        ([fields]: unknown[]) =>
+          typeof fields === "object" &&
+          fields !== null &&
+          Reflect.get(fields, "event") === "app_host.save_refused"
+      );
+
+      expect({
+        ...outcomes,
+        signed: signed.status,
+        refusedSaves,
+      }).toStrictEqual({
+        unsigned: elsewhere,
+        bare: elsewhere,
+        signed: 200,
+        refusedSaves: [],
+      });
+      expect(elsewhere.answer).toStrictEqual([404, "Not found"]);
+    } finally {
+      logged.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("signs no address for a file the person can't read, nor for a name that isn't core's", async () => {
+    const { builder, app, page } = await openedApp();
+    const colleague = await colleagueOf(builder, app);
+    const id = await upload(page.channel, blobOf(png(64), "image/png"));
+
+    const refused = {
+      notTheirs: await codeOf(colleague.page.save("files", id)),
+      undeclared: await codeOf(page.save("photos", id)),
+      traversal: await codeOf(page.save("../files", id)),
+      query: await codeOf(page.save("files", `${id}?until=1`)),
+      path: await codeOf(page.save("files", `${id}/../../renew`)),
+    };
+
+    expect(refused).toStrictEqual({
+      notTheirs: "file.not_found",
+      undeclared: "file.operation_denied",
+      traversal: "file.invalid",
+      query: "file.invalid",
+      path: "file.invalid",
+    });
+  });
+
   it("delivers none of a download's remaining bytes once its file is deleted", async () => {
     const { page } = await openedApp();
     const id = await upload(
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     const first: ReadableStreamReadResult<Uint8Array> | undefined =
       await reader?.read();
@@ -81,7 +323,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       id: note,
       file: { id },
     });
-    const response = await colleague.page.channel.content("files", id);
+    const response = await contentOf(colleague.page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     // Detached: the colleague reads it through no record any more.
@@ -98,7 +340,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     await callAuth("/sign-out", builder.session, {});
@@ -111,7 +353,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     // The same files under a second version.
@@ -134,7 +376,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     await revokeRelease(
@@ -159,7 +401,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     );
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const response = await page.channel.content("files", id);
+      const response = await contentOf(page, "files", id);
       const reader = response.body?.getReader();
       await reader?.read();
       vi.setSystemTime(Date.now() + fileLimits.downloadMs + 1);
@@ -172,14 +414,14 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("saves a file under its checked type's extension, never one a browser would run", async () => {
-    const { app, page } = await openedApp();
+    const { page } = await openedApp();
     const disposition = async (
       name: string,
       type: string,
       bytes: Uint8Array<ArrayBuffer>
     ) => {
       const id = await upload(page.channel, blobOf(bytes, type), name);
-      const response = await page.channel.content("files", id);
+      const response = await contentOf(page, "files", id);
       await response.body?.cancel();
       return {
         disposition: response.headers.get("content-disposition"),
@@ -197,7 +439,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ).resolves.toStrictEqual({
       disposition: `attachment; filename="Q3-report.html.txt"; filename*=UTF-8''Q3-report.html.txt`,
       type: "text/plain; charset=utf-8",
-      policy: "default-src 'none'; sandbox",
+      policy: savedFilePolicy(graspOrigin),
       resourcePolicy: "same-origin",
     });
     await expect(
@@ -207,7 +449,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     });
     // A name with a bidi override or another invisible character is no
     // file's name at all.
-    const raw = rawChannel(page, app);
+    const raw = rawChannel(page);
     const refused = await Promise.all(
       [
         `invoice${String.fromCodePoint(0x20_2e)}txt.exe`,
@@ -318,8 +560,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("gives chunks a budget of their own, a refused one counting too", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const file = crypto.randomUUID();
     // Twice the burst at once: each charged before anything else, so the
     // budget runs out whatever each costs after.
@@ -335,8 +577,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("keeps a chunk once recorded: a late write removes only its own object", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -387,7 +629,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     await expect(
       statusOf(raw.put(file, 0, other, await sha256(other)))
     ).resolves.toBe(409);
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     const objects = await storedObjects(release);
     expect({
       bytes: await content.bytes(),
@@ -399,8 +641,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("records one of two writes of a chunk sent at once, and publishes only what it recorded", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const mine = png(100);
     const theirs = png(100).fill(9, 8);
     const file = await begunFile(
@@ -427,13 +669,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
       // The other write was recorded: rejected, never published.
       return;
     }
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     await expect(content.bytes()).resolves.toStrictEqual(mine);
   });
 
   it("keeps a chunk sent again while its first write still ran, whichever is recorded first", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -503,8 +745,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("keeps a chunk whose recording committed though its answer was lost", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -537,13 +779,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
     await expect(answerOf(await raw.finish(file))).resolves.toMatchObject({
       state: "published",
     });
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     await expect(content.bytes()).resolves.toStrictEqual(bytes);
   });
 
   it("removes a write's object once it had time to settle, when neither its recording nor the check after answered", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -607,13 +849,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
       before: 2,
       after: 1,
     });
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     await expect(content.bytes()).resolves.toStrictEqual(bytes);
   });
 
   it("removes a losing write's object once it had time to settle, though its writer never did", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -663,7 +905,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
 
   it("removes every byte of an upload under way when its App's data is reset, a chunk landing after included", async () => {
     const { app, release, page, builder, admin } = await openedApp();
-    const raw = rawChannel(page, app);
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -715,8 +957,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("removes again a write's object that lands after the alarm removed it", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -745,8 +987,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("tries again at the alarm's next try to remove a write's object whose removal failed", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -818,8 +1060,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("tries a failed removal again only after the retry's wait, however often the alarm comes", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -875,8 +1117,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("tries again a failed removal behind a full page of writes removed already and kept for late puts", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -930,8 +1172,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("ends only its own finish claim, never one another finish took once its own expired", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -979,8 +1221,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("checks an upload's bytes once however many finishes arrive at once, answering each with the file", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(

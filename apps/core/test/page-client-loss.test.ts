@@ -21,11 +21,12 @@ import {
   memberOf,
   withSecrets,
 } from "./page-client.ts";
+import { frameApi, frameWatch } from "./page-frames.ts";
 import { outcome } from "./sign-in.ts";
 
 // Live queries (spec 11) under loss: nothing a page was owed goes out
-// after a refusal, a subscription is checked against its frame's own
-// lease, a query core lets go of is followed again ever more slowly, and
+// after a refusal, a subscription is checked against the mark of its
+// frame's own build, a query core lets go of is followed again ever more slowly, and
 // a page that leaves no room for a result is read again once there is
 // room. page-client-load.test.ts has live queries under load.
 
@@ -35,7 +36,7 @@ describe("live queries under loss", { timeout: 180_000 }, () => {
   it("sends nothing a page was owed once a refusal ended its subscription", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { them, lease, member } = await memberOf(opened);
+    const { them, frame } = await memberOf(opened);
     const received: Push[] = [];
     const stalled = {
       first: Promise.withResolvers<null>(),
@@ -54,13 +55,11 @@ describe("live queries under loss", { timeout: 180_000 }, () => {
         await stalled.refusal.promise;
       }
     };
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(requestOf(api.list, { pagination: {} }), callback);
+    await frameWatch(frame, requestOf(api.list, { pagination: {} }), callback);
     await eventually(() => {
       expect(received).toHaveLength(1);
     });
-    const owner = clientFor(opened).client;
+    const owner = clientFor(opened.frame).client;
     // A read the page owes, waiting behind the first.
     await owner.mutation(api.create, { title: "Elsewhere" });
     await scheduler.wait(1500);
@@ -88,19 +87,18 @@ describe("live queries under loss", { timeout: 180_000 }, () => {
     ]);
   });
 
-  it("checks a subscription against the following frame's own lease", async () => {
+  it("checks a subscription against the following frame's own build's mark", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    // The builder's own lease names the build core served; this frame's
-    // is one core never signed.
+    // The builder's own frame's mark names the build core served; this
+    // frame's is one core never made.
     await expect(
       outcome(
-        opened.pages
-          .frame(opened.app, "not-a-lease-core-signed")
-          .watchQuery(
-            requestOf(api.list, { pagination: {} }),
-            pageFollower().callback
-          )
+        frameWatch(
+          { ...opened.frame, build: "not-a-mark-core-made" },
+          requestOf(api.list, { pagination: {} }),
+          pageFollower().callback
+        )
       )
     ).resolves.toBe("page.unreviewed");
   });
@@ -108,7 +106,7 @@ describe("live queries under loss", { timeout: 180_000 }, () => {
   it("backs off following a query that core lets go of after every push", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const page = pageTransport(opened, opened.pages);
+    const page = pageTransport(opened.frame);
     let follows = 0;
     // Core lets go of each subscription right after its first push.
     const client = new GraspClient({
@@ -201,7 +199,10 @@ describe(
     it("reads a query held back by what other subscriptions waited on once those are released", async () => {
       const opened = await openedApp();
       const api = apiOf(opened.release);
-      const { client } = clientFor(opened);
+      const { client } = clientFor(opened.frame);
+      // The page's frame's socket to its App: one connection, whose room
+      // its queries share.
+      const page = await frameApi(opened.frame);
       // Two notes near a body's bound: a list of them near an answer's.
       for (const title of ["One", "Two"]) {
         // oxlint-disable-next-line no-await-in-loop -- one after the other
@@ -216,23 +217,19 @@ describe(
       const subscriptions = [];
       for (const pageSize of [10, 11]) {
         // oxlint-disable-next-line no-await-in-loop -- one after the other
-        const subscription = await opened.pages
-          .frame(opened.app, opened.lease)
-          .watchQuery(
-            requestOf(api.list, { pagination: { pageSize } }),
-            holding
-          );
+        const subscription = await page.watchQuery(
+          requestOf(api.list, { pagination: { pageSize } }),
+          holding
+        );
         subscriptions.push(subscription);
       }
       await scheduler.wait(1500);
       // A third: no room left for its first result.
       const third = pageFollower();
-      await opened.pages
-        .frame(opened.app, opened.lease)
-        .watchQuery(
-          requestOf(api.list, { pagination: { pageSize: 12 } }),
-          third.callback
-        );
+      await page.watchQuery(
+        requestOf(api.list, { pagination: { pageSize: 12 } }),
+        third.callback
+      );
       await scheduler.wait(1500);
       expect(third.received).toStrictEqual([]);
 
@@ -252,7 +249,10 @@ describe(
     it("reads a query whose result found no room again only once there is room for it", async () => {
       const opened = await openedApp(withSecrets());
       const api = apiOf(opened.release);
-      const { client } = clientFor(opened);
+      const { client } = clientFor(opened.frame);
+      // The page's frame's socket to its App: one connection, whose room
+      // its queries share.
+      const page = await frameApi(opened.frame);
       for (const title of ["One", "Two"]) {
         // oxlint-disable-next-line no-await-in-loop -- one after the other
         await client.mutation(api.create, { title, body: "x".repeat(100_000) });
@@ -264,23 +264,19 @@ describe(
       };
       for (const pageSize of [10, 11]) {
         // oxlint-disable-next-line no-await-in-loop -- one after the other
-        await opened.pages
-          .frame(opened.app, opened.lease)
-          .watchQuery(
-            requestOf(api.list, { pagination: { pageSize } }),
-            holding
-          );
+        await page.watchQuery(
+          requestOf(api.list, { pagination: { pageSize } }),
+          holding
+        );
       }
       await scheduler.wait(1500);
       // A third list finds no room; a small query of another table is
       // taken at once.
       const third = pageFollower();
-      await opened.pages
-        .frame(opened.app, opened.lease)
-        .watchQuery(
-          requestOf(api.list, { pagination: { pageSize: 12 } }),
-          third.callback
-        );
+      await page.watchQuery(
+        requestOf(api.list, { pagination: { pageSize: 12 } }),
+        third.callback
+      );
       const secrets = referenceTo<Record<never, never>, unknown, "query">(
         opened.release,
         "notes.secrets"
@@ -290,9 +286,7 @@ describe(
         "notes.tell"
       );
       const small = pageFollower();
-      await opened.pages
-        .frame(opened.app, opened.lease)
-        .watchQuery(requestOf(secrets, {}), small.callback);
+      await page.watchQuery(requestOf(secrets, {}), small.callback);
       await scheduler.wait(1500);
 
       // Each small push the page takes leaves no more room for the third.

@@ -1,5 +1,6 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
+  brainSourcesSchema,
   connectErrors,
   connectorEventDayMs,
   connectorEventsAckSchema,
@@ -8,6 +9,7 @@ import {
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainSources,
   CompanyToolClass,
   ConnectionEvent,
   EventListener,
@@ -27,6 +29,7 @@ import {
   isNull,
   lt,
   lte,
+  ne,
   not,
   notExists,
   or,
@@ -43,11 +46,12 @@ import {
   oneRow,
   provenanceGroups,
   recordEventIf,
-  recordEvents,
   recordEventsIf,
   recordEventWith,
 } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
+import { brainMayRead } from "./brain-places.ts";
+import type { BrainAt } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
 import {
   connections,
@@ -55,6 +59,7 @@ import {
   eventSources,
   syncPicks,
 } from "./db/schema.ts";
+import type { SourceConsumer } from "./db/schema.ts";
 import {
   declaredEventOf,
   declaredSyncOf,
@@ -79,7 +84,7 @@ import {
 } from "./declared-syncs.ts";
 import type { NotStaged, SyncRead } from "./declared-syncs.ts";
 import { declaredTypeSeparator } from "./declared-types.ts";
-import { ownerErased } from "./erased-people.ts";
+import { connectionOwnerErased, ownerErased } from "./erased-people.ts";
 import {
   SourceError,
   backoffMs,
@@ -149,6 +154,63 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // than the most parts a page is written as (declared-syncs.ts
 // `pagePartsMax`), each an event like any other.
 //
+// The Brain reads a release's syncs of Brain items the same way, through
+// sources of its own (`consumer`: `brain`), never a workflow's listener:
+// core names the connections it reads into the Brain and the syncs it
+// takes (`syncBrainSources`), and connect starts a source of each of those
+// syncs on them where the Brain's rule lets it (brain-places.ts
+// `brainMayRead`, `brainSourcesOf`), its pages going to
+// the Brain's own lane of the outbox (`laneOf`), which core takes and
+// settles apart (`takeBrainPages`, `ackBrainPages`). What could go wrong,
+// and what stops it:
+//
+// - Someone but core naming a connection for the Brain: these are RPC
+//   methods of connect's entrypoint, which only core reaches, through
+//   its service binding; core names every connection each time, so one
+//   left out stops at the next call.
+// - A sync core can't apply read for it: core names the syncs it takes
+//   each time too, and connect reads no other. One it stops naming is
+//   wanted nowhere, so that call's reconcile stops its sources, their
+//   waiting pages with them, before it returns (`stopSource`): none is
+//   taken after it. A stop that fails (its index unreachable) leaves the
+//   source for the next call, as an unpick's did, unpolled meanwhile.
+// - The Brain reading where it may no longer, as an admin unpicks a place
+//   or a release changes a sync: the one rule of where it reads
+//   (`brainMayRead`) is read in the statement of every step of its
+//   sources (starting one, its poll, keeping what a read found, core's
+//   take, its content reads), so each stops at once, before the next call
+//   stops the source.
+// - A workflow starting, stopping or reading a Brain source, or the
+//   reverse: each consumer reconciles only its own sources, and a
+//   workflow's listener never starts one of a sync of Brain items
+//   (`mayReadSync`). An event's lane is its source's consumer, fixed when
+//   the source starts: each take hands out, and each ack settles, only its
+//   own lane's events, ignoring the other's IDs; and only a source of the
+//   Brain's has its items' content read (declared-syncs.ts
+//   `readSyncContent`).
+// - One consumer's index handed to the other, as a release makes a sync
+//   one of Brain items, or no longer one: a source starts only where no
+//   source of either consumer is (the key leaves the consumer out), and
+//   the consumer that no longer wants it stops its own, erasing its index
+//   before its row goes (`stopSource`). The other's then lists from the
+//   start.
+// - A page counted as the Brain's before it has it: a page commits only
+//   once core acked its last event, as a workflow's (`commitTakenPages`);
+//   a page taken and never acked is taken again, and read again if its
+//   index replaced it; an ack of a source stopped since commits nothing.
+// - Content read for what the Brain doesn't hold: only the records of a
+//   source of the Brain's that its committed pages told core, or that
+//   the one page its lane holds for core names, bound to that page in
+//   the index's transaction, so not once it is discarded, given up,
+//   replaced or its source stopped (declared-syncs.ts `readSyncContent`).
+// - The Brain starving the workflows, or the reverse: each has its own
+//   call with its own budget, time and places, and room in the outbox is
+//   counted by lane (`outboxHeld`).
+// - A person erased whose Brain sources live on: their erasure erases the
+//   index of every source of their connections, the Brain's too, before
+//   their sources go (person-erasure.ts), and no source of theirs starts
+//   once it began.
+//
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more waits
 // for the next read (`hasMore`), which is due at once, so the next sync
@@ -205,6 +267,20 @@ const isSyncSql = (): SQL =>
 
 /** The source an outboxed event was read from, as SQL: its key's first item. */
 const sourceOfEventSql = sql<string>`json_extract(${connectorEvents.key}, '$[0]')`;
+
+/**
+ * That an outboxed event is `consumer`'s, as SQL: read by a source of the
+ * Brain's, or, for the workflows, by any other, or by a source that ended
+ * since (one of connect's own types leaves its events behind; a sync's,
+ * the Brain's every one, go with it: `stopSource`). A source's consumer
+ * is fixed when it starts, so an event is never in both lanes, nor moves.
+ */
+const laneOf = (consumer: SourceConsumer): SQL => {
+  const brain = sql`EXISTS (SELECT 1 FROM ${eventSources}
+    WHERE ${eventSources.id} = ${sourceOfEventSql}
+      AND ${eventSources.consumer} = 'brain')`;
+  return consumer === "brain" ? brain : sql`NOT ${brain}`;
+};
 
 /**
  * A source that has no position yet and is primed before it is read, as
@@ -625,7 +701,11 @@ const mayListen = (
 const among = (column: SQLiteColumn, ids: readonly string[]): SQL =>
   sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
-/** The connections `ids` name. */
+/**
+ * The connections `ids` name, but for one whose owner's erasure began:
+ * connect listens on none of theirs, for a workflow or for the Brain, from
+ * the moment it begins, not only once their connection is disconnected.
+ */
 const connectionsOf = async (
   db: D1Database,
   ids: readonly string[]
@@ -633,28 +713,8 @@ const connectionsOf = async (
   const rows = await drizzle(db)
     .select()
     .from(connections)
-    .where(among(connections.id, ids));
+    .where(and(among(connections.id, ids), not(connectionOwnerErased())));
   return new Map(rows.map((row) => [row.id, row]));
-};
-
-/** The places picked on `connectionIds` (`sync_picks`), for any sync. */
-const picksOf = async (
-  db: D1Database,
-  connectionIds: readonly string[]
-): Promise<Picked> => {
-  const rows = await drizzle(db)
-    .select({
-      connectionId: syncPicks.connectionId,
-      feed: syncPicks.feed,
-      place: syncPicks.place,
-    })
-    .from(syncPicks)
-    .where(among(syncPicks.connectionId, connectionIds));
-  return new Set(
-    rows.map(({ connectionId, feed, place }) =>
-      pickKey(connectionId, feed, place)
-    )
-  );
 };
 
 /** The pick a source of a sync of picked places starts at. */
@@ -663,6 +723,20 @@ interface SourcePick {
   feed: string;
   place: string;
 }
+
+/** The places picked on `connectionIds` (`sync_picks`), for any sync. */
+const picksOf = async (
+  db: D1Database,
+  connectionIds: readonly string[]
+): Promise<SourcePick[]> =>
+  await drizzle(db)
+    .select({
+      connectionId: syncPicks.connectionId,
+      feed: syncPicks.feed,
+      place: syncPicks.place,
+    })
+    .from(syncPicks)
+    .where(among(syncPicks.connectionId, connectionIds));
 
 /**
  * That `pick` is still picked, as SQL, for a source starting at it: true
@@ -712,6 +786,14 @@ export const connectionEvents = async (
   );
 };
 
+/** The places `picks` picked, each as `pickKey` names it. */
+const pickedOf = (picks: readonly SourcePick[]): Picked =>
+  new Set(
+    picks.map(({ connectionId, feed, place }) =>
+      pickKey(connectionId, feed, place)
+    )
+  );
+
 /**
  * Whether connect would listen for `type` on `part` of connection
  * `connectionId` (null: all of it), as a listener there that it allows
@@ -741,13 +823,30 @@ export const listensOn = async (
     listened !== undefined &&
     connection !== undefined &&
     connection.status !== "disconnected" &&
-    fitsSource(listened, connection, part, await picksOf(env.DB, [id.data]))
+    fitsSource(
+      listened,
+      connection,
+      part,
+      pickedOf(await picksOf(env.DB, [id.data]))
+    )
   );
 };
 
 type SourceKey = Pick<EventSource, "connectionId" | "type" | "resource">;
 
-/** What the audit log says of a source: its connection, type and resource. */
+/**
+ * Whose source an audit event is of, as core reads it
+ * (`SourceEventDetail.consumer`): named only for the Brain's, so an event
+ * without it is a workflows' source's, as every one recorded before.
+ * Core tells no trigger's owner of a source of the Brain's.
+ */
+const consumerOf = (consumer: SourceConsumer): { consumer?: "brain" } =>
+  consumer === "brain" ? { consumer } : {};
+
+/**
+ * What the audit log says of a source: its connection, type and resource,
+ * and whose it is (`consumerOf`).
+ */
 const sourceEntry = (
   action:
     | "connection.events.started"
@@ -757,7 +856,12 @@ const sourceEntry = (
     | "connection.events.primed_late"
     | "connection.events.truncated"
     | "connection.events.dropped",
-  { connectionId, type, resource }: SourceKey,
+  {
+    connectionId,
+    type,
+    resource,
+    consumer,
+  }: SourceKey & Pick<EventSource, "consumer">,
   detail: Record<string, number | string | boolean> = {}
 ): AuditEntry => ({
   actor: { type: "system" },
@@ -768,6 +872,7 @@ const sourceEntry = (
     ...({
       type,
       ...(resource === "" ? {} : { resource }),
+      ...consumerOf(consumer),
     } satisfies SourceEventDetail),
     ...detail,
   },
@@ -833,29 +938,22 @@ const stopSource = async (env: Env, source: EventSource): Promise<void> => {
   );
 };
 
+/** A source a consumer wants, by its key, with the pick it starts at, if any. */
+type Wanted = Map<string, SourceKey & { pick?: SourcePick }>;
+
 /**
- * Starts listening where the listeners want it and connect doesn't yet,
- * and stops where no listener is left (`stopSource`), each recorded in
- * the audit log exactly when it happens. A source that can't be stopped
- * now (its index unreachable) stays, for the next sync, and the others
- * go on; its ID is returned, so this sync doesn't poll it.
- *
- * A sync of picked places is wanted only at a place picked when the picks
- * are read here, and starts only where it is still picked, read in the
- * statement that starts it. An admin's unpick after that read leaves a
- * running source until the next sync's reconcile, which reads the picks
- * afresh before it polls anything and stops it: what is read meanwhile
- * is at most this sync's one poll of it.
+ * Where the workflows' `listeners` may have connect listen
+ * (`mayListen`), each place once.
  */
-const reconcile = async (
+const listenedFor = async (
   env: Env,
   listeners: readonly EventListener[]
-): Promise<string[]> => {
-  const db = drizzle(env.DB);
+): Promise<Wanted> => {
   const ids = [...new Set(listeners.map(({ connection }) => connection))];
   const found = await connectionsOf(env.DB, ids);
-  const picked = await picksOf(env.DB, ids);
-  const wanted = new Map<string, SourceKey & { pick?: SourcePick }>();
+  const picks = await picksOf(env.DB, ids);
+  const picked = pickedOf(picks);
+  const wanted: Wanted = new Map();
   for (const listener of listeners) {
     const listened = listenedOf(listener.type);
     const connection = found.get(listener.connection);
@@ -880,7 +978,161 @@ const reconcile = async (
       });
     }
   }
-  const existing = await db.select().from(eventSources);
+  return wanted;
+};
+
+/**
+ * The places `sync` could be read at on `connection`, before the Brain's
+ * rule says where it may (`brainMayRead`): the whole connection (`''`),
+ * its account's own address, and each place an admin picked for it
+ * there, a place being one (`syncPlaceSchema`). None of a sync that isn't
+ * of Brain items.
+ */
+const brainCandidatesOf = (
+  sync: DeclaredEvent,
+  connection: Connection,
+  picks: readonly SourcePick[]
+): string[] =>
+  sync.declared.record === "brainItem"
+    ? [
+        "",
+        ...(connection.accountEmail === null || connection.accountEmail === ""
+          ? []
+          : [connection.accountEmail]),
+        ...picks.flatMap(({ connectionId, feed, place }) =>
+          connectionId === connection.id &&
+          feed === sync.name &&
+          syncPlaceSchema.safeParse(place).success
+            ? [place]
+            : []
+        ),
+      ]
+    : [];
+
+/**
+ * Where the Brain reads, of the connections and syncs core names for it:
+ * each release sync of Brain items core takes, at each place of it
+ * (`brainCandidatesOf`)
+ * the Brain's rule allows (`brainMayRead`, read in one statement), on
+ * each of them connect has that isn't disconnected. A sync of picked
+ * places starts only where it is still picked, as a workflow's does.
+ */
+const brainSourcesOf = async (
+  env: Env,
+  { connections: ids, syncs }: BrainSources
+): Promise<Wanted> => {
+  const named = [...new Set(ids)];
+  const found = await connectionsOf(env.DB, named);
+  const picks = await picksOf(env.DB, named);
+  // Of the release's, only those core takes: one it no longer names is
+  // wanted nowhere, so reconcile stops its sources as it would a sync the
+  // release no longer declares as the Brain's.
+  const taken = new Set(syncs);
+  const candidates = [...found.values()].flatMap((connection) =>
+    connection.status === "disconnected"
+      ? []
+      : declaredSyncTypes().flatMap((type) => {
+          const sync = taken.has(type) ? declaredSyncOf(type) : undefined;
+          return sync === undefined
+            ? []
+            : brainCandidatesOf(sync, connection, picks).map((resource) => ({
+                connectionId: connection.id,
+                type,
+                resource,
+                sync,
+              }));
+        })
+  );
+  const candidate = sql`json_each(${JSON.stringify(
+    candidates.map(({ connectionId, type, resource }) => [
+      connectionId,
+      type,
+      resource,
+    ])
+  )})`;
+  const wanted: Wanted = new Map();
+  if (candidates.length === 0) {
+    return wanted;
+  }
+  const rows = await drizzle(env.DB).all<{ at: number }>(
+    sql`SELECT key AS at FROM ${candidate} WHERE ${brainMayRead({
+      connectionId: sql`json_extract(value, '$[0]')`,
+      type: sql`json_extract(value, '$[1]')`,
+      resource: sql`json_extract(value, '$[2]')`,
+    })}`
+  );
+  const allowed = new Set(rows.map(({ at }) => at));
+  for (const [
+    at,
+    { connectionId, type, resource, sync },
+  ] of candidates.entries()) {
+    if (!allowed.has(at)) {
+      continue;
+    }
+    wanted.set(keyOf(connectionId, type, resource), {
+      connectionId,
+      type,
+      resource,
+      ...(sync.declared.places?.kind === "picked"
+        ? { pick: { connectionId, feed: sync.name, place: resource } }
+        : {}),
+    });
+  }
+  return wanted;
+};
+
+/**
+ * That `consumer` may read a source at `at` now, as SQL: for the Brain,
+ * its rule (`brainMayRead`); a workflow's listener says its own.
+ */
+const consumerMayRead = (consumer: SourceConsumer, at: BrainAt): SQL =>
+  consumer === "brain" ? brainMayRead(at) : sql`1`;
+
+/** Where `source` is, as values, for `consumerMayRead`. */
+const atOf = ({ connectionId, type, resource }: SourceKey): BrainAt => ({
+  connectionId,
+  type,
+  resource,
+});
+
+/** Where the source of a row of `event_sources` is, as SQL. */
+const sourceAtSql: BrainAt = {
+  connectionId: eventSources.connectionId,
+  type: eventSources.type,
+  resource: eventSources.resource,
+};
+
+/**
+ * Starts `consumer`'s sources where it wants them (`wanted`) and connect
+ * doesn't read for it yet, and stops every other of its own
+ * (`stopSource`), each recorded in the audit log exactly when it happens;
+ * never a source of the other consumer's. A source that can't be stopped
+ * now (its index unreachable) stays, for the next sync, and the others go
+ * on; its ID is returned, so this sync doesn't poll it.
+ *
+ * A source starts only where no source of either consumer is (the key
+ * leaves the consumer out): the two never hold one place at once, nor its
+ * index. A release that makes a sync one of Brain items, or no longer
+ * one, has the consumer that wanted it stop its source, its index erased
+ * with it, before the other starts its own, which lists from the start.
+ *
+ * A sync of picked places is wanted only at a place picked when the picks
+ * are read, and starts only where it is still picked, read in the
+ * statement that starts it. An admin's unpick after that read leaves a
+ * running source until the next sync's reconcile, which reads the picks
+ * afresh before it polls anything and stops it: what is read meanwhile
+ * is at most this sync's one poll of it.
+ */
+const reconcile = async (
+  env: Env,
+  consumer: SourceConsumer,
+  wanted: Wanted
+): Promise<string[]> => {
+  const db = drizzle(env.DB);
+  const existing = await db
+    .select()
+    .from(eventSources)
+    .where(eq(eventSources.consumer, consumer));
   const kept = new Set<string>();
   // Sources whose stop failed: none is polled in this sync, which may not
   // have moved its next read past the lease (`stopSource`'s first step).
@@ -919,34 +1171,45 @@ const reconcile = async (
         connectionId: source.connectionId,
         type: source.type,
         resource: source.resource,
+        consumer,
       }),
       {
         from: connections,
-        // Nowhere for a connection whose owner's erasure began, nor at a
-        // place unpicked since the picks were read.
+        // Nowhere for a connection disconnected or whose owner's erasure
+        // began, nor at a place unpicked since the picks were read, nor
+        // for the Brain where its rule no longer allows.
         where:
           and(
             eq(connections.id, source.connectionId),
+            ne(connections.status, "disconnected"),
             notExists(db.select().from(eventSources).where(same)),
             sql`NOT ${ownerErased(source.connectionId)}`,
-            stillPickedSql(source.pick)
+            stillPickedSql(source.pick),
+            consumerMayRead(consumer, atOf(source))
           ) ?? sql`0`,
       },
       // Under the same condition in its own statement: the event's
-      // condition gates only the event, and a connection whose owner's
-      // erasure began starts listening nowhere (person-erasure.ts), nor a
-      // sync of picked places at a place no longer picked: the pick is
-      // read in the statement that starts the source, never only before
-      // it.
+      // condition gates only the event, and a connection disconnected
+      // since it was read, or whose owner's erasure began
+      // (person-erasure.ts), starts listening nowhere, nor a sync of picked
+      // places at a place no longer picked: each is read in the statement
+      // that starts the source, never only before it.
       [
         db
           .insert(eventSources)
           .select(
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
-              0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL, NULL
-              WHERE NOT ${ownerErased(source.connectionId)}
+              0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL,
+              ${consumer}, NULL
+              WHERE EXISTS (
+                  SELECT 1 FROM ${connections}
+                  WHERE ${connections.id} = ${source.connectionId}
+                    AND ${connections.status} != 'disconnected'
+                )
+                AND NOT ${ownerErased(source.connectionId)}
                 AND ${stillPickedSql(source.pick)}
+                AND ${consumerMayRead(consumer, atOf(source))}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${eventSources}
                   WHERE ${eventSources.connectionId} = ${source.connectionId}
@@ -963,7 +1226,10 @@ const reconcile = async (
 
 /**
  * Takes the source for one read: moves its next read past the lease, only
- * if no one else did first. Whether it was taken.
+ * if no one else did first, its consumer may still read there
+ * (`consumerMayRead`: an admin's unpick since this sync listed it leaves
+ * it unread) and its connection's owner's erasure hasn't begun, all read
+ * in the statement that takes it. Whether it was taken.
  */
 const takeSource = async (
   db: D1Database,
@@ -976,7 +1242,9 @@ const takeSource = async (
     .where(
       and(
         eq(eventSources.id, source.id),
-        eq(eventSources.pollAt, source.pollAt)
+        eq(eventSources.pollAt, source.pollAt),
+        consumerMayRead(source.consumer, atOf(source)),
+        not(ownerErased(source.connectionId))
       )
     )
     .returning({ id: eventSources.id });
@@ -1220,16 +1488,21 @@ const holdOf = (
 
 /**
  * That a read is still to be kept, as SQL: it still holds its source
- * (`hold`, as `holdOf` says); and for a sync's page, its connection's
- * owner's erasure not begun, as its events' own condition says too.
+ * (`hold`, as `holdOf` says), its consumer may still read there
+ * (`consumerMayRead`); and for a sync's page, its connection's owner's
+ * erasure not begun.
  */
 const keptWhere = (
   hold: SQL,
+  source: EventSource,
   connection: Connection,
   sync: KeptPage | undefined
 ): SQL =>
-  (sync === undefined ? hold : and(hold, not(ownerErased(connection.id)))) ??
-  sql`0`;
+  and(
+    hold,
+    consumerMayRead(source.consumer, atOf(source)),
+    sync === undefined ? undefined : not(ownerErased(connection.id))
+  ) ?? sql`0`;
 
 /**
  * What a read that left `dropped` records out and kept `kept` events sets
@@ -1323,7 +1596,13 @@ const keepRead = async (
   const { dropped = 0 } = found;
   // When the source began leaving records out, as this read leaves it.
   const droppingSince = sql`coalesce(${eventSources.droppingSince}, ${done.getTime()})`;
-  const dropping = droppingOf(dropped, events.length, droppingSince);
+  // What a sync's page kept is the records it told, not its events: a
+  // listing's end told the Brain with nothing changed keeps none.
+  const dropping = droppingOf(
+    dropped,
+    sync === undefined ? events.length : sync.changed + sync.deleted,
+    droppingSince
+  );
   const update = db
     .update(eventSources)
     .set({
@@ -1338,7 +1617,7 @@ const keepRead = async (
       ...dropping,
       ...lostOf(sync, done.getTime()),
     })
-    .where(keptWhere(hold, connection, sync))
+    .where(keptWhere(hold, source, connection, sync))
     .returning({ id: eventSources.id });
   // Never for a connection whose owner's erasure began: a read that was
   // out as it began keeps nothing of theirs after it (person-erasure.ts).
@@ -1364,14 +1643,15 @@ const keepRead = async (
           })},
           0, ${done.getTime()}, ${done.getTime()}, NULL
           WHERE NOT ${ownerErased(connection.id)}
-            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${hold})`
+            AND EXISTS (SELECT 1 FROM ${eventSources}
+              WHERE ${keptWhere(hold, source, connection, sync)})`
       )
       .onConflictDoNothing()
   );
   // Read on the source's row as it stood before this read's update.
   const kept = {
     from: eventSources,
-    where: keptWhere(hold, connection, sync),
+    where: keptWhere(hold, source, connection, sync),
     ...(dropped > 0
       ? {
           counted: { droppingSince },
@@ -1403,7 +1683,34 @@ const keepRead = async (
   const where = {
     type: source.type,
     ...(source.resource === "" ? {} : { resource: source.resource }),
+    ...consumerOf(source.consumer),
   };
+  // A listing of the Brain's that saw nothing still tells core its end
+  // (declared-syncs.ts): the gap is recorded as when it tells nothing.
+  const empty = emptyOf(sync);
+  const gap =
+    Object.keys(empty).length === 0
+      ? []
+      : [
+          {
+            from: kept.from,
+            where: kept.where,
+            entry: sourceEntry("connection.events.truncated", source, empty),
+          },
+        ];
+  const others = [
+    ...rest.map((group) => ({
+      from: kept.from,
+      where: kept.where,
+      entry: {
+        ...common,
+        action: "connection.events.read.provenance",
+        provenance: group,
+        detail: where,
+      },
+    })),
+    ...gap,
+  ];
   const writes = [...inserts, update];
   // Every event's condition is read before the update moves the cursor:
   // the writes go with the last of them.
@@ -1421,18 +1728,11 @@ const keepRead = async (
           ...(dropped > 0 ? { dropped } : {}),
         },
       },
-      writes: rest.length === 0 ? writes : [],
+      writes: others.length === 0 ? writes : [],
     },
-    ...rest.map((group, at) => ({
-      from: kept.from,
-      where: kept.where,
-      entry: {
-        ...common,
-        action: "connection.events.read.provenance",
-        provenance: group,
-        detail: where,
-      },
-      writes: at === rest.length - 1 ? writes : [],
+    ...others.map((other, at) => ({
+      ...other,
+      writes: at === others.length - 1 ? writes : [],
     })),
   ]);
   return wrote;
@@ -2443,18 +2743,23 @@ const primeSource = async (
 const eventsPerRead = Math.max(readMaxItems + 50, pagePartsMax);
 
 /**
- * What the outbox holds of events whose triggers haven't started, up to
- * `outboxMax`: the room a read needs. Those core put off (`triggered_at`)
- * don't count: they leave within a day, dropped by core, and one busy
- * connection's waits never stop reading for every source.
+ * What the outbox holds of `consumer`'s lane (`laneOf`) whose triggers
+ * haven't started, up to `outboxMax`: the room a read needs. Those core
+ * put off (`triggered_at`) don't count: they leave within a day, dropped
+ * by core, and one busy connection's waits never stop reading for every
+ * source.
  */
-const outboxHeld = async (db: D1Database): Promise<number> => {
-  const row = await db
-    .prepare(
-      "SELECT count(*) AS held FROM (SELECT 1 FROM connector_events WHERE triggered_at IS NULL LIMIT ?)"
-    )
-    .bind(outboxMax)
-    .first<{ held: number }>();
+const outboxHeld = async (
+  db: D1Database,
+  consumer: SourceConsumer
+): Promise<number> => {
+  const [row] = await drizzle(db).all<{ held: number }>(
+    sql`SELECT count(*) AS held FROM (
+      SELECT 1 FROM ${connectorEvents}
+      WHERE ${connectorEvents.triggeredAt} IS NULL AND ${laneOf(consumer)}
+      LIMIT ${outboxMax}
+    )`
+  );
   return row?.held ?? 0;
 };
 
@@ -2506,6 +2811,7 @@ type Places = Record<"prime" | "read", number>;
  */
 const dueSources = async (
   db: D1Database,
+  consumer: SourceConsumer,
   places: Places,
   reading: boolean,
   polled: readonly string[],
@@ -2533,7 +2839,16 @@ const dueSources = async (
       .select({ source: eventSources, connection: connections })
       .from(eventSources)
       .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-      .where(and(lte(eventSources.pollAt, new Date()), eligible, where))
+      .where(
+        and(
+          eq(eventSources.consumer, consumer),
+          consumerMayRead(consumer, sourceAtSql),
+          lte(eventSources.pollAt, new Date()),
+          not(connectionOwnerErased()),
+          eligible,
+          where
+        )
+      )
       .orderBy(eventSources.pollAt)
       .limit(limit);
     return rows.map((row) => ({ ...row, place }));
@@ -2578,13 +2893,14 @@ const dueSources = async (
  */
 const pollDue = async (
   env: Env,
+  consumer: SourceConsumer,
   budget: RequestBudget,
   until: number,
   classesOn: readonly CompanyToolClass[],
   skipped: readonly string[]
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  let room = outboxMax - (await outboxHeld(env.DB));
+  let room = outboxMax - (await outboxHeld(env.DB, consumer));
   let reading = room >= eventsPerRead;
   if (!reading) {
     log.warn("events.outbox_full", { room });
@@ -2593,7 +2909,7 @@ const pollDue = async (
   const places: Places = { prime: primesPerSync, read: readsPerSync };
   const polled: string[] = [...skipped];
   const refusals: Refusals = { classesOn, stopped: new Set() };
-  let due = await dueSources(env.DB, places, reading, polled, []);
+  let due = await dueSources(env.DB, consumer, places, reading, polled, []);
   for (let next = due.shift(); next !== undefined; next = due.shift()) {
     const { source, connection, place } = next;
     if (budget.left < requestsPerPrime) {
@@ -2687,21 +3003,36 @@ const pollDue = async (
     }
     if (shares.count(listened?.connector, started)) {
       // oxlint-disable-next-line no-await-in-loop -- once a connector, bounded
-      due = await dueSources(env.DB, places, reading, polled, shares.spent());
+      due = await dueSources(
+        env.DB,
+        consumer,
+        places,
+        reading,
+        polled,
+        shares.spent()
+      );
     }
   }
 };
 
 /**
- * Drops the events of connections that were disconnected (or no longer
- * exist) before core took them, recorded in the audit log, one event per
- * connection. Core never gets them meanwhile (`takeConnectorEvents`).
+ * Drops the events of `consumer`'s lane (`laneOf`) of connections that
+ * were disconnected (or no longer exist) before its consumer took them,
+ * recorded in the audit log, one event per connection. Its consumer never
+ * gets them meanwhile (`takeConnectorEvents`, `takeBrainPages`). Each connection's events go in one
+ * batch with their event, which is recorded only if any are still there
+ * and counts them in the same transaction: of two drops at once, one
+ * records it, with the count it removed.
  */
-const dropDisconnected = async (env: Env): Promise<void> => {
+const dropDisconnected = async (
+  env: Env,
+  consumer: SourceConsumer
+): Promise<void> => {
   const db = drizzle(env.DB);
+  const lane = laneOf(consumer);
   // Each connection the outbox holds events of, one index seek after
   // another (a skip-scan), so a day of put-off events isn't read whole
-  // every minute; counted only for one gone.
+  // every minute; its events of this lane dropped only for one gone.
   const { results } = await env.DB.prepare(
     `WITH RECURSIVE held(id) AS (
         SELECT min(connection_id) FROM connector_events
@@ -2709,32 +3040,39 @@ const dropDisconnected = async (env: Env): Promise<void> => {
         SELECT (SELECT min(x.connection_id) FROM connector_events AS x
           WHERE x.connection_id > held.id)
         FROM held WHERE held.id IS NOT NULL)
-      SELECT held.id AS connectionId,
-        (SELECT count(*) FROM connector_events AS y
-          WHERE y.connection_id = held.id) AS count
+      SELECT held.id AS connectionId
       FROM held LEFT JOIN connections AS c ON c.id = held.id
       WHERE held.id IS NOT NULL AND (c.id IS NULL OR c.status = 'disconnected')`
   ).all();
-  const gone = z
-    .array(z.object({ connectionId: z.string(), count: z.number() }))
+  const candidates = z
+    .array(z.object({ connectionId: z.string() }))
     .parse(results);
-  for (const { connectionId, count } of gone) {
+  for (const { connectionId } of candidates) {
+    const gone =
+      and(
+        eq(connectorEvents.connectionId, connectionId),
+        lane,
+        sql`NOT EXISTS (SELECT 1 FROM ${connections}
+        WHERE ${connections.id} = ${connectionId}
+          AND ${connections.status} != 'disconnected')`
+      ) ?? sql`0`;
     // oxlint-disable-next-line no-await-in-loop -- one connection at a time, each audited
-    await recordEvents(
+    await recordEventIf(
       env,
-      [
-        {
-          actor: { type: "system" },
-          action: "connection.events.dropped",
-          target: { type: "connection", id: connectionId },
-          detail: { reason: "disconnected", count },
+      {
+        actor: { type: "system" },
+        action: "connection.events.dropped",
+        target: { type: "connection", id: connectionId },
+        detail: { reason: "disconnected" },
+      },
+      {
+        from: connectorEvents,
+        where: gone,
+        counted: {
+          count: sql`SELECT count(*) FROM ${connectorEvents} WHERE ${gone}`,
         },
-      ],
-      [
-        db
-          .delete(connectorEvents)
-          .where(eq(connectorEvents.connectionId, connectionId)),
-      ]
+      },
+      [db.delete(connectorEvents).where(gone)]
     );
   }
 };
@@ -2764,10 +3102,12 @@ const dropExpiredPutOff = async (env: Env, now: number): Promise<void> => {
     .parse(results);
   const db = drizzle(env.DB);
   const changes = stopped.flatMap(({ connectionId }): GuardedChange[] => {
+    // Only the workflows' lane puts events off (`laneOf`).
     const owed = and(
       eq(connectorEvents.connectionId, connectionId),
       isNotNull(connectorEvents.triggeredAt),
-      lte(connectorEvents.createdAt, new Date(now - connectorEventDayMs))
+      lte(connectorEvents.createdAt, new Date(now - connectorEventDayMs)),
+      laneOf("workflows")
     );
     return owed === undefined
       ? []
@@ -2804,11 +3144,22 @@ export const syncEventSources = async (
     syncEventSourcesSchema,
     request
   );
-  const unstopped = await reconcile(env, listeners);
-  await dropDisconnected(env);
+  const unstopped = await reconcile(
+    env,
+    "workflows",
+    await listenedFor(env, listeners)
+  );
+  await dropDisconnected(env, "workflows");
   await dropExpiredPutOff(env, Date.now());
   const budget = requestBudget(requestsPerSync);
-  await pollDue(env, budget, Date.now() + syncTimeMs, classesOn, unstopped);
+  await pollDue(
+    env,
+    "workflows",
+    budget,
+    Date.now() + syncTimeMs,
+    classesOn,
+    unstopped
+  );
 };
 
 /** An outboxed event as connect hands it to core. */
@@ -2820,8 +3171,41 @@ const outboxedSchema = z.object({
 });
 
 /**
- * `ConnectApi.takeConnectorEvents`, of active connections only (a
- * disconnected connection's events never start a run or wake one), in two
+ * `ConnectApi.syncBrainSources`: the Brain's sources, as
+ * `syncEventSources` has the workflows': reconciled to where it reads the
+ * syncs core names on the connections it names (`brainSourcesOf`), every
+ * other source of the Brain's stopped, its waiting pages with it, before
+ * this call returns, then polled, with a
+ * budget, a time and places of their own, into the Brain's lane of the
+ * outbox (`laneOf`), as much as that lane has room for: a big listing
+ * for the Brain never holds a workflow's events back, nor the reverse.
+ */
+export const syncBrainSources = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const named = connectErrors.parse(
+    "connect.invalid",
+    brainSourcesSchema,
+    request
+  );
+  const unstopped = await reconcile(
+    env,
+    "brain",
+    await brainSourcesOf(env, named)
+  );
+  await dropDisconnected(env, "brain");
+  const budget = requestBudget(requestsPerSync);
+  // No class is weighed as on: a poll of the Brain's the vendor refuses
+  // marks no connection (`markIfRefusedForRights`), and fails as any other.
+  await pollDue(env, "brain", budget, Date.now() + syncTimeMs, [], unstopped);
+};
+
+/**
+ * `ConnectApi.takeConnectorEvents`: the workflows' events, never of a
+ * source of the Brain's (`laneOf`), of active connections only, none
+ * whose owner's erasure began (a disconnected connection's events, or an
+ * erased person's, never start a run or wake one), in two
  * queues read in one batch: the oldest due whose triggers haven't started,
  * in order, at most `connectorEventsTakeMax`, so a trigger start never
  * waits behind an event's routing to waiting runs; then, as many at most,
@@ -2840,6 +3224,10 @@ export const takeConnectorEvents = async (
         FROM connector_events AS e
         JOIN connections AS c ON c.id = e.connection_id
         WHERE e.retry_at <= ? AND c.status = 'active' AND e.triggered_at IS NULL
+          AND NOT (c.scope = 'personal' AND EXISTS (SELECT 1 FROM erased_people AS p
+            WHERE p.user_id = c.owner_user_id))
+          AND NOT EXISTS (SELECT 1 FROM event_sources AS s
+            WHERE s.id = json_extract(e.key, '$[0]') AND s.consumer = 'brain')
         ORDER BY e.retry_at
         LIMIT ?`
     ).bind(now, connectorEventsTakeMax),
@@ -2860,10 +3248,14 @@ export const takeConnectorEvents = async (
               ORDER BY e.retry_at, e.id) AS place
           FROM owed
           JOIN connections AS c ON c.id = owed.id AND c.status = 'active'
+            AND NOT (c.scope = 'personal' AND EXISTS (SELECT 1 FROM erased_people AS p
+              WHERE p.user_id = c.owner_user_id))
           JOIN connector_events AS e ON e.id IN (
             SELECT y.id FROM connector_events AS y
             WHERE y.connection_id = owed.id AND y.triggered_at IS NOT NULL
               AND y.retry_at <= ?
+              AND NOT EXISTS (SELECT 1 FROM event_sources AS s
+                WHERE s.id = json_extract(y.key, '$[0]') AND s.consumer = 'brain')
             ORDER BY y.retry_at, y.id
             LIMIT ?))
         ORDER BY place, retry_at
@@ -2874,6 +3266,49 @@ export const takeConnectorEvents = async (
     const { id, event, createdAt, triggered } = outboxedSchema.parse(row);
     return { id, event, createdAt, triggered: triggered === 1 };
   });
+};
+
+/**
+ * `ConnectApi.takeBrainPages`: the oldest events of the Brain's lane due
+ * (`laneOf`), in order, of active connections only, none whose owner's
+ * erasure began: such a connection's events never reach the Brain. Only
+ * of a source the Brain's rule still allows (`brainMayRead`), read in the
+ * same statement: a page of a place unpicked, or of a sync a release no
+ * longer lets it read there, waits untaken until the next sync's
+ * reconcile stops its source and drops it (`stopSource`).
+ */
+export const takeBrainPages = async (
+  env: Env
+): Promise<OutboxedConnectorEvent[]> => {
+  const rows = await drizzle(env.DB)
+    .select({
+      id: connectorEvents.id,
+      event: connectorEvents.event,
+      createdAt: connectorEvents.createdAt,
+    })
+    .from(connectorEvents)
+    .innerJoin(connections, eq(connections.id, connectorEvents.connectionId))
+    .where(
+      and(
+        lte(connectorEvents.retryAt, new Date()),
+        eq(connections.status, "active"),
+        not(connectionOwnerErased()),
+        isNull(connectorEvents.triggeredAt),
+        laneOf("brain"),
+        sql`EXISTS (SELECT 1 FROM ${eventSources}
+          WHERE ${eventSources.id} = ${sourceOfEventSql}
+            AND ${brainMayRead(sourceAtSql)})`
+      )
+    )
+    .orderBy(connectorEvents.retryAt)
+    .limit(connectorEventsTakeMax);
+  // Never put off: the Brain starts no trigger.
+  return rows.map(({ id, event, createdAt }) => ({
+    id,
+    event,
+    createdAt: createdAt.getTime(),
+    triggered: false,
+  }));
 };
 
 /** Deliveries an event gets before it is dropped: about two days of tries. */
@@ -2908,8 +3343,16 @@ const droppedEntry = (
   };
 };
 
-/** The outboxed events `ids` name, with their attempts so far. */
-const outboxedRows = async (db: D1Database, ids: readonly string[]) =>
+/**
+ * The outboxed events `ids` name of `consumer`'s lane (`laneOf`), with
+ * their attempts so far: one of the other lane's is left out, as one
+ * settled already is.
+ */
+const outboxedRows = async (
+  db: D1Database,
+  consumer: SourceConsumer,
+  ids: readonly string[]
+) =>
   ids.length === 0
     ? []
     : await drizzle(db)
@@ -2923,7 +3366,7 @@ const outboxedRows = async (db: D1Database, ids: readonly string[]) =>
           triggeredAt: connectorEvents.triggeredAt,
         })
         .from(connectorEvents)
-        .where(among(connectorEvents.id, ids));
+        .where(and(among(connectorEvents.id, ids), laneOf(consumer)));
 
 type OutboxedRow = Awaited<ReturnType<typeof outboxedRows>>[number];
 
@@ -2993,9 +3436,7 @@ const unsettled = (row: Pick<OutboxedRow, "triggeredAt">): boolean =>
 
 /** What core took in an ack: done, and put off once triggered. */
 interface Taken {
-  done: readonly string[];
   doneRows: readonly OutboxedRow[];
-  triggered: readonly string[];
   triggeredRows: readonly OutboxedRow[];
 }
 
@@ -3023,12 +3464,14 @@ interface Taken {
  */
 const commitTakenPages = async (
   env: Env,
-  { done, doneRows, triggered, triggeredRows }: Taken,
+  { doneRows, triggeredRows }: Taken,
   syncs: Map<string, OutboxedSync>,
   dropping: ReadonlyMap<string, unknown>
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const writes: BatchItem<"sqlite">[] = [];
+  const done = doneRows.map(({ id }) => id);
+  const triggered = triggeredRows.map(({ id }) => id);
   if (done.length > 0) {
     writes.push(
       db.delete(connectorEvents).where(among(connectorEvents.id, done))
@@ -3120,8 +3563,10 @@ const commitTakenPages = async (
 };
 
 /**
- * `ConnectApi.ackConnectorEvents`: removes the events done, and has each
- * that failed wait before it is taken again, longer after each attempt,
+ * Settles the events of `consumer`'s lane (`laneOf`) that core took, as
+ * `ackConnectorEvents` and `ackBrainPages` say; an ID of the other lane's
+ * is ignored, as one settled already is. Removes the events done, and has
+ * each that failed wait before it is taken again, longer after each attempt,
  * up to an hour: a workflow at its hourly limit, say, gets it later. One
  * that failed `maxDeliveryAttempts` times, or that core will never take
  * (`rejected`), is dropped, and the audit log says so, so it doesn't hold
@@ -3138,8 +3583,9 @@ const commitTakenPages = async (
  * core put off past the day it routes in (`expired`) is dropped, one
  * audit event a connection saying how many.
  */
-export const ackConnectorEvents = async (
+const settleEvents = async (
   env: Env,
+  consumer: SourceConsumer,
   request: unknown
 ): Promise<void> => {
   const { done, failed, triggered, expired, rejected } = connectErrors.parse(
@@ -3147,19 +3593,23 @@ export const ackConnectorEvents = async (
     connectorEventsAckSchema,
     request
   );
+  // The Brain starts no trigger, so puts no event off, nor lets one expire.
+  if (consumer === "brain" && triggered.length + expired.length > 0) {
+    throw connectErrors.create("connect.invalid");
+  }
   const db = drizzle(env.DB);
   const now = Date.now();
   // Each with its statements as a list, which the retry joins below.
   const changes: (GuardedChange & {
     writes: Extract<GuardedChange["writes"], readonly unknown[]>;
   })[] = [];
-  const doneRows = await outboxedRows(env.DB, done);
-  const refusedRows = await outboxedRows(env.DB, rejected);
-  const triggeredRows = await outboxedRows(env.DB, triggered);
+  const doneRows = await outboxedRows(env.DB, consumer, done);
+  const refusedRows = await outboxedRows(env.DB, consumer, rejected);
+  const triggeredRows = await outboxedRows(env.DB, consumer, triggered);
   // One audit event a connection for those put off past their day, with
   // how many were still there to drop.
   const expiredOf = new Map<string, string[]>();
-  for (const row of await outboxedRows(env.DB, expired)) {
+  for (const row of await outboxedRows(env.DB, consumer, expired)) {
     if (row.triggeredAt !== null) {
       expiredOf.set(row.connectionId, [
         ...(expiredOf.get(row.connectionId) ?? []),
@@ -3189,7 +3639,7 @@ export const ackConnectorEvents = async (
       });
     }
   }
-  const failedRows = await outboxedRows(env.DB, failed);
+  const failedRows = await outboxedRows(env.DB, consumer, failed);
   const last = failedRows.filter(
     ({ attempts }) => attempts + 1 >= maxDeliveryAttempts
   );
@@ -3268,7 +3718,7 @@ export const ackConnectorEvents = async (
   // A dropped page's events go, and no other of its source: one of a
   // later page, kept since this ack read the outbox, waits for its own
   // ack. The audit event counts those core didn't take as they go.
-  const taken = new Set([...done, ...triggered]);
+  const taken = new Set([...doneRows, ...triggeredRows].map(({ id }) => id));
   for (const [id, { pages, first }] of dropping) {
     const ofPages = (syncs.get(id)?.outboxed ?? [])
       .filter(({ page }) => pages.has(page))
@@ -3308,10 +3758,21 @@ export const ackConnectorEvents = async (
   } else if (retried.length > 0) {
     await retry;
   }
-  await commitTakenPages(
-    env,
-    { done, doneRows, triggered, triggeredRows },
-    syncs,
-    dropping
-  );
+  await commitTakenPages(env, { doneRows, triggeredRows }, syncs, dropping);
+};
+
+/** `ConnectApi.ackConnectorEvents`: settles the workflows' events (`settleEvents`). */
+export const ackConnectorEvents = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  await settleEvents(env, "workflows", request);
+};
+
+/** `ConnectApi.ackBrainPages`: settles the events of the Brain's pages (`settleEvents`). */
+export const ackBrainPages = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  await settleEvents(env, "brain", request);
 };

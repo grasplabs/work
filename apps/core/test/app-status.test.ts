@@ -144,14 +144,8 @@ const startedFrom = async (
   { app, reference }: Holding,
   person: Signed
 ): Promise<string> =>
-  startedOf(
-    await called(
-      person,
-      app,
-      await pageOf(person, app),
-      startCommand(reference)
-    )
-  ).runId;
+  startedOf(await called(await pageOf(person, app), startCommand(reference)))
+    .runId;
 
 /** A run of the App's workflow, started from its page, asleep in its hold. */
 const holdingRun = async (holding: Holding): Promise<string> => {

@@ -8,9 +8,8 @@ export interface TransferProgress {
 }
 
 /**
- * What the client needs of the platform to move files: the page's file
- * channel, through the frame's file port (page-runtime.ts), or a host's
- * own. Each rejects with a coded refusal (`{ code, message }`), as the
+ * What the client needs of the platform to move files: the frame's file
+ * channel to its App's own address (file-channel.ts), or a host's own. Each rejects with a coded refusal (`{ code, message }`), as the
  * function transport does; one without a code is a lost answer.
  */
 export interface FileTransport {
@@ -36,11 +35,7 @@ export interface FileTransport {
     signal?: AbortSignal
   ) => Promise<{ description: FileDescription; preview: Blob | null }>;
   /** Hands file `file` to the browser's own download, once it accepts it. */
-  download: (
-    resource: string,
-    file: string,
-    signal?: AbortSignal
-  ) => Promise<void>;
+  download: (resource: string, file: string) => Promise<void>;
   /** Deletes file `file`, resolving on core's durable record of it. */
   delete: (
     resource: string,

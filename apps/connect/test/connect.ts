@@ -326,6 +326,50 @@ export const callAs = async (
 export const connectWith = (vars: Partial<Env>): Connect =>
   new Connect(createExecutionContext(), { ...env, ...vars });
 
+/** A method of an index, as a steered one calls on to it. */
+export type IndexMethod = (...args: unknown[]) => Promise<unknown>;
+
+/**
+ * Connect, each sync index it reaches steered: a method `steer` names
+ * runs as it says, given the index's own.
+ */
+export const steeredIndexes = (
+  steer: Partial<
+    Record<string, (own: IndexMethod, args: unknown[]) => Promise<unknown>>
+  >,
+  vars: Partial<Env> = {}
+) =>
+  connectWith({
+    ...vars,
+    SYNC_INDEX: new Proxy(env.SYNC_INDEX, {
+      get: (namespace, property): unknown =>
+        property === "getByName"
+          ? (name: string) =>
+              new Proxy(namespace.getByName(name), {
+                get: (stub, method): unknown => {
+                  const own: unknown = Reflect.get(stub, method, stub);
+                  if (typeof own !== "function") {
+                    return own;
+                  }
+                  const call: IndexMethod = async (...args) => {
+                    const answer: unknown = await Reflect.apply(
+                      own,
+                      stub,
+                      args
+                    );
+                    return answer;
+                  };
+                  const steered =
+                    typeof method === "string" ? steer[method] : undefined;
+                  return steered === undefined
+                    ? call
+                    : async (...args: unknown[]) => await steered(call, args);
+                },
+              })
+          : Reflect.get(namespace, property, namespace),
+    }),
+  });
+
 /**
  * Runs connect's clock tasks once, as its alarm does every minute, on an
  * env with `vars`, for now.

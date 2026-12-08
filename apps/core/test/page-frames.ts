@@ -1,21 +1,40 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import {
+  pageBuildHeader,
   pageEnterPath,
   pageEnteredPath,
+  pageLivePath,
+  pageLiveProtocol,
   pageOpenPath,
+  pageProblemsPath,
 } from "@grasp-os/shared/pages";
-import type { PageFrameOpen } from "@grasp-os/shared/pages";
+import type {
+  PageBuild,
+  PageFrameApi,
+  PageFrameOpen,
+  QuerySnapshotPush,
+} from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
+import { newWebSocketRpcSession } from "capnweb";
+import type { RpcStub } from "capnweb";
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 
 import { appAddress } from "../src/app-addresses.ts";
+import { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { openFrame } from "../src/app-hosts.ts";
+import core from "../src/index.ts";
+import type { FrameRun } from "../src/page-delivery.ts";
 import { frameKey } from "../src/page-frame.ts";
 import type { FrameCode } from "../src/page-frame.ts";
+import { pageReads, QuerySubscriptions } from "../src/query-subscriptions.ts";
+import { closeWhenTestEnds, untilAnswered } from "./open-sockets.ts";
 
 // What a browser loads for a page's frame, through core's own routes, at
 // the App's own address (app-hosts.ts): the frame's document for a build,
@@ -184,6 +203,8 @@ export interface LoadedFrame {
   status: number;
   /** The cookie its entry set, which its requests carry. */
   cookie: string;
+  /** Its build's mark (`buildMarkOf`), which its socket and requests name. */
+  build: string | undefined;
   /** Whether it entered, forgetting what the address kept first. */
   wipe: boolean;
   /** The frame's policy, by directive. */
@@ -387,6 +408,274 @@ export const pathOf = (address: string): string => {
   return `${pathname}${search}`;
 };
 
+/** The mark of its build a frame's document `html` hands its runtime (core's app-hosts.ts `frameMarkOf`), if any. */
+export const buildMarkOf = (html: string): string | undefined => {
+  const page = z
+    .object({ build: z.string() })
+    .safeParse(jsonIn(pagePattern, html));
+  return page.success ? page.data.build : undefined;
+};
+
+/**
+ * As a frame's bootstrap does once the page started it: enters the App's
+ * address, unless the open carried the cookie already (`entered`). The
+ * cookie the frame's requests then carry; null when the entry was refused.
+ */
+const enteredCookie = async (
+  framed: Framed,
+  entered: boolean,
+  kept: string | undefined
+): Promise<string | null> => {
+  if (entered) {
+    return kept ?? "";
+  }
+  const entering = await enterFrame(framed, { cookie: kept });
+  if (entering.status !== 200) {
+    return null;
+  }
+  const { seal } = sealSchema.parse(await entering.json());
+  const sealed = await sealFrame(framed, seal, { cookie: kept });
+  return sealed.status === 200 ? cookieOf(sealed) : null;
+};
+
+/**
+ * A frame running at its App's address, as its runtime holds it: the
+ * address, the cookie its entry set, and the mark of the build its
+ * document was handed, which it sends with its socket and requests.
+ */
+export interface AppFrame {
+  readonly address: string;
+  readonly cookie: string;
+  readonly build: string | undefined;
+}
+
+/**
+ * `framed`'s document, opened and entered as the page and the frame's
+ * bootstrap do, with `cookie`, the one the browser kept for the App's
+ * address, if any: the frame its runtime then runs in.
+ */
+export const enteredFrame = async (
+  framed: Framed,
+  { cookie: kept }: { cookie?: string } = {}
+): Promise<AppFrame> => {
+  const response = await frameDocument(framed, { cookie: kept });
+  if (response.status !== 200) {
+    throw new Error(`The frame's document was refused: ${response.status}`);
+  }
+  const html = await response.text();
+  const { entered } = z
+    .object({ entered: z.boolean() })
+    .parse(jsonIn(pagePattern, html));
+  const cookie = await enteredCookie(framed, entered, kept);
+  if (cookie === null) {
+    throw new Error("The frame's entry was refused");
+  }
+  return { address: framed.frame.address, cookie, build: buildMarkOf(html) };
+};
+
+/**
+ * A request of `frame`'s own to its App's address, at `path`, as its
+ * runtime sends one: same-origin, with its cookie and its build's mark;
+ * `headers` may say otherwise (null: none). Answered by core as
+ * `coreEnv` has it.
+ */
+export const fromOwnFrame = async (
+  frame: AppFrame,
+  path: string,
+  init: RequestInit = {},
+  headers: Record<string, string | null> = {},
+  coreEnv: Env = env
+): Promise<Response> => {
+  const sent = new Headers({
+    cookie: frame.cookie,
+    origin: frame.address,
+    "sec-fetch-site": "same-origin",
+    "sec-fetch-dest": "empty",
+    ...(frame.build === undefined ? {} : { [pageBuildHeader]: frame.build }),
+  });
+  for (const [name, value] of new Headers(init.headers)) {
+    sent.set(name, value);
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === null) {
+      sent.delete(name);
+    } else {
+      sent.set(name, value);
+    }
+  }
+  sent.set(routerSecretHeader, env.ROUTER_SECRET);
+  const request = new Request(`${frame.address}${path}`, {
+    redirect: "manual",
+    ...init,
+    headers: sent,
+  });
+  return await untilAnswered(
+    `${request.method} ${path}`,
+    core.fetch(request, coreEnv, createExecutionContext())
+  );
+};
+
+/**
+ * A problem `frame`'s page ran into, reported as its runtime does
+ * (`pageProblemsPath`), at `path`: what core answered, `ok` or the code
+ * it refused it with.
+ */
+export const reported = async (
+  frame: AppFrame,
+  problem: unknown,
+  path: unknown = "/"
+): Promise<string> => {
+  const response = await fromOwnFrame(frame, pageProblemsPath, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ path, problem }),
+  });
+  if (response.ok) {
+    await response.body?.cancel();
+    return "ok";
+  }
+  return errorPayloadSchema.parse(await response.json()).code;
+};
+
+/**
+ * `frame`'s socket to its App (`pageLivePath`), as its start-up script
+ * opens it: from its own address, with its cookie and its build's mark
+ * offered beside core's subprotocol (`pageLiveProtocol`); `origin`,
+ * `cookie` and `build` (null: none) may say otherwise. `closed` is the
+ * code core closed it with, `reason` its reason, and `protocol` the
+ * subprotocol core answered with.
+ */
+export const frameSocket = async (
+  frame: AppFrame,
+  {
+    origin = frame.address,
+    cookie = frame.cookie,
+    build = frame.build ?? null,
+    coreEnv = env,
+  }: {
+    origin?: string;
+    cookie?: string;
+    build?: string | null;
+    coreEnv?: Env;
+  } = {}
+) => {
+  const url = new URL(pageLivePath, frame.address);
+  const response = await core.fetch(
+    new Request(url, {
+      headers: {
+        upgrade: "websocket",
+        origin,
+        cookie,
+        "sec-websocket-protocol":
+          build === null ? pageLiveProtocol : `${pageLiveProtocol}, ${build}`,
+        [routerSecretHeader]: env.ROUTER_SECRET,
+      },
+    }),
+    coreEnv,
+    createExecutionContext()
+  );
+  const socket = response.webSocket;
+  if (socket === null) {
+    throw new Error(`Expected a WebSocket, got ${response.status}`);
+  }
+  const closed = Promise.withResolvers<number>();
+  const reason = Promise.withResolvers<string>();
+  socket.addEventListener("close", (event) => {
+    closed.resolve(event.code);
+    reason.resolve(event.reason);
+  });
+  socket.accept();
+  closeWhenTestEnds(socket);
+  const api = newWebSocketRpcSession<PageFrameApi>(socket);
+  return {
+    api,
+    socket,
+    closed: closed.promise,
+    reason: reason.promise,
+    protocol: response.headers.get("sec-websocket-protocol"),
+  };
+};
+
+/** The code core closes `frame`'s socket with, opened as `frameSocket` says. */
+export const closedWith = async (
+  frame: AppFrame,
+  options: Parameters<typeof frameSocket>[1] = {}
+): Promise<number> => {
+  const { closed } = await frameSocket(frame, options);
+  return await closed;
+};
+
+/** `frame`'s socket to its App: the way its calls and live queries go. */
+export const frameApi = async (
+  frame: AppFrame,
+  options: Parameters<typeof frameSocket>[1] = {}
+): Promise<RpcStub<PageFrameApi>> => {
+  const { api } = await frameSocket(frame, options);
+  return api;
+};
+
+/** What `frame`'s mark names (`<artifact>.<version, or d>.<MAC>`), if it has one. */
+const markedRun = (frame: AppFrame): FrameRun | undefined => {
+  if (frame.build === undefined) {
+    return undefined;
+  }
+  const [artifact = "", target = ""] = frame.build.split(".");
+  return target === "d"
+    ? { kind: "draft", artifact }
+    : { kind: "release", build: { artifact, version: Number(target) } };
+};
+
+/** A call over a socket of `frame`'s own to its App, opened for it. */
+export const frameCall = async (
+  frame: AppFrame,
+  request: string
+): Promise<unknown> => {
+  const api = await frameApi(frame);
+  return await api.call(request);
+};
+
+/** Follows a live query over a socket of `frame`'s own to its App, opened for it. */
+export const frameWatch = async (
+  frame: AppFrame,
+  request: string,
+  onSnapshot: (push: QuerySnapshotPush) => unknown
+) => {
+  const api = await frameApi(frame);
+  return await api.watchQuery(request, onSnapshot);
+};
+
+/**
+ * `frame`'s connection to `app` as core holds it, its person's session
+ * read by `check` alone (a reading that never expires, unless `check`
+ * says otherwise), over `coreEnv`: what a call costs on top of the
+ * connection's own reading of the session, and what a connection whose
+ * reading still holds does.
+ */
+export const heldFrame = (
+  frame: AppFrame,
+  app: string,
+  check: () => Promise<Identity>,
+  userId: string,
+  coreEnv: Env = env
+): PageFrameRpc =>
+  new PageFrameRpc({
+    env: coreEnv,
+    check,
+    userId,
+    app: appIdSchema.parse(app),
+    run: markedRun(frame),
+    queries: new QuerySubscriptions(coreEnv, pageReads(coreEnv, check)),
+  });
+
+/** The release's build `frame` runs, as the page names it to core (`PagesApi.delivery`). */
+export const markedBuild = (frame: AppFrame): PageBuild => {
+  const run = markedRun(frame);
+  if (run?.kind !== "release") {
+    throw new Error("The frame runs no release's build");
+  }
+  return run.build;
+};
+
 /**
  * The frame core serves for a build, with every module it names fetched
  * from its address: what a browser's frame runs. Null when core serves no
@@ -410,20 +699,9 @@ export const loadFrame = async (
   // SAFETY: as above, core's own document.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const page = jsonIn(pagePattern, html) as LoadedFrame["page"];
-  // As the bootstrap does once the page started it: enter, unless the
-  // open carried the cookie already.
-  let cookie = kept ?? "";
-  if (!page.entered) {
-    const entering = await enterFrame(framed, { cookie: kept });
-    if (entering.status !== 200) {
-      return null;
-    }
-    const { seal } = sealSchema.parse(await entering.json());
-    const entered = await sealFrame(framed, seal, { cookie: kept });
-    if (entered.status !== 200) {
-      return null;
-    }
-    cookie = cookieOf(entered);
+  const cookie = await enteredCookie(framed, page.entered, kept);
+  if (cookie === null) {
+    return null;
   }
   // The App's modules, which import each other by address beside the
   // page's own, by the names core staged them under.
@@ -470,6 +748,7 @@ export const loadFrame = async (
   return {
     status: response.status,
     cookie,
+    build: buildMarkOf(html),
     wipe: !page.entered,
     policy: policyOf(response),
     page,

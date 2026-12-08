@@ -1,6 +1,4 @@
 import { recallBudgetMax } from "@grasp-os/brain-next/contract";
-import { appFilesPath } from "@grasp-os/shared/app-file-limits";
-import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
@@ -8,7 +6,6 @@ import { chatFilePath } from "@grasp-os/shared/chat";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { organizationLogoPath } from "@grasp-os/shared/organization";
-import { appFunctionPath, pageLeaseHeader } from "@grasp-os/shared/page-limits";
 import { guestRole } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { runFilesPath } from "@grasp-os/shared/run-files";
@@ -91,13 +88,12 @@ const answerOf = async (response: Response): Promise<string> => {
 };
 
 /**
- * Headers of the client's own page, with `cookie` when given: a lease of
- * a page, as an App's page sends its file and link requests with.
+ * Headers of the client's own page, with `cookie` when given, as Grasp's
+ * page sends its own requests with.
  */
 const pageHeaders = (cookie: string | undefined, json = false) => ({
   origin: clientOrigin,
   "sec-fetch-site": "same-origin",
-  [pageLeaseHeader]: "lease-none",
   ...(json ? { "content-type": "application/json" } : {}),
   ...(cookie === undefined ? {} : { cookie }),
 });
@@ -126,16 +122,6 @@ const got = async (path: string, cookie: string | undefined) =>
  */
 const routeAnswers = async (cookie?: string) => ({
   rpc: await outcome(whoami(cookie)),
-  pageStream: await posted(`${appFunctionPath}/app-none/stream`, cookie, {
-    function: "list",
-    args: {},
-  }),
-  file: await got(
-    `${appFilesPath}/app-none/store-none/files/file-none`,
-    cookie
-  ),
-  upload: await posted(`${appFilesPath}/app-none/store-none/uploads`, cookie),
-  link: await posted(`${appLinksPath}/app-none/store-none/check`, cookie),
   runDownload: await got(
     `${runFilesPath}/workflow-none/run-none/file-none/content`,
     cookie
@@ -185,16 +171,11 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (guest-access.ts): who they are, and an App's
-    // streaming actions, files and links, answered as a member's are for an App that
-    // isn't theirs.
-    const openToGuests = [
-      "rpc",
-      "pageStream",
-      "file",
-      "upload",
-      "link",
-    ] as const;
+    // Open to guests (guest-access.ts): who they are, answered as a
+    // member's are. An App's links are asked over their connection, and
+    // its calls, streams and files are its own address's
+    // (guest-apps.test.ts).
+    const openToGuests = ["rpc"] as const;
     expect(asGuest).toStrictEqual({
       ...nobody,
       ...Object.fromEntries(
