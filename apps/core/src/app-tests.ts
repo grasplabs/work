@@ -8,7 +8,6 @@ import {
   kitModuleName,
   workflowSdkModules,
 } from "@grasp-os/compiler";
-import type { AppCodeBuild, Diagnostic } from "@grasp-os/compiler";
 import { declaredPermission, manifestText } from "@grasp-os/runtime/host";
 import {
   appTestTimeoutMs,
@@ -29,10 +28,6 @@ import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { loweredLimit } from "@grasp-os/shared/lowered-limit";
-import {
-  serverPackageBytes,
-  tooLargeTogetherSentence,
-} from "@grasp-os/shared/packages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
@@ -48,9 +43,8 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
-import { checkedCode, withPackagesKept } from "./app-inspection.ts";
 import { fixturePeople } from "./app-people.ts";
-import { loadRelease, sealedSourceOf } from "./app-releases.ts";
+import { loadRelease, sealedTests } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { releaseIdsOf } from "./apps.ts";
 import { sweptBoth } from "./cleanup.ts";
@@ -60,9 +54,6 @@ import type { OpenStore } from "./data-stores.ts";
 import { appTestFixtures } from "./db/core/schema.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation } from "./function-host.ts";
-import { buildAppTests } from "./pages.ts";
-import type { WithManifest } from "./pages.ts";
-import { platformPlaceWaitMs } from "./platform-sandbox.ts";
 import { QuerySubscriptions } from "./query-subscriptions.ts";
 import type {
   LiveRead,
@@ -94,13 +85,8 @@ import {
   sessionHost,
 } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
-import {
-  loadPackages,
-  packageFilesReader,
-  packageRoomWaitMs,
-  serverPackagesOf,
-} from "./server-packages.ts";
-import type { PackageLoad, PackageReader } from "./server-packages.ts";
+import { loadPackages, packageRoomWaitMs } from "./server-packages.ts";
+import type { PackageLoad } from "./server-packages.ts";
 import { Subscription } from "./subscription.ts";
 import { openTestTransaction } from "./test-transactions.ts";
 import type { TestTransaction } from "./test-transactions.ts";
@@ -2188,50 +2174,12 @@ const suiteFailures = async (
   );
 };
 
-/** The tests and server code of a release's revision, compiled again; or why its tests don't build. */
-type Built =
-  | {
-      readonly tests: Extract<WithManifest<AppCodeBuild>, { ok: true }>;
-      readonly code: Awaited<ReturnType<typeof checkedCode>>;
-    }
-  | { readonly failed: readonly Diagnostic[] };
-
 /**
- * Why a version's tests don't run where its code compiles otherwise now
- * than as it was sealed (`sameAsSealed`), as Grasp's compiler changed
- * since: its tests would check other code than the version runs.
+ * Why a version's tests don't run where its release was sealed without
+ * them: sealed before releases held their tests.
  */
-export const notAsSealedMessage =
-  "this version's code builds differently with Grasp as it is now than when it was sealed, so its tests can't check it: publish the App again as a new version.";
-
-/**
- * Whether `code`, a release's revision compiled again, is the release's
- * own server code: the same modules, byte for byte, but for the names
- * of their packages' files, which are the package builder's.
- */
-const sameAsSealed = (
-  release: Pick<Release, "modules" | "packages">,
-  code: Pick<Awaited<ReturnType<typeof checkedCode>>, "modules" | "packages">
-): boolean => {
-  const names = [...release.packages, ...code.packages].map(({ name }) => name);
-  const plain = (text: string): string => {
-    let made = text;
-    for (const name of names) {
-      made = made.replaceAll(name, "\u0000package");
-    }
-    return made;
-  };
-  const sealed = Object.keys(release.modules).toSorted();
-  const now = Object.keys(code.modules).toSorted();
-  return (
-    sealed.length === now.length &&
-    sealed.every(
-      (name, at) =>
-        name === now[at] &&
-        plain(release.modules[name] ?? "") === plain(code.modules[name] ?? "")
-    )
-  );
-};
+const unsealedTestsMessage =
+  "this version was sealed before its tests were sealed with it, so they can't run against it: publish the App again as a new version.";
 
 /**
  * Runs the App tests in `files` (release `release`'s version) and says
@@ -2273,28 +2221,14 @@ export const appTestFailures = async (
     throw error;
   }
   const limits = limitsOf(env);
-  // The release's revision compiled again, its server code and its tests
-  // from the same files, so both take one set of packages, of one
-  // request to the package builder as it is now: the set the builder
-  // holds to its cap, whatever builder the release was sealed with. On
-  // the sandbox, asked for again while the App's builds hold its part of
-  // the builder's share past what one build waits (platform-sandbox.ts):
-  // a refused build ran nothing, and is never read as failing tests.
-  const source = await sealedSourceOf(env, app, release, files);
-  const buildBoth = async (): Promise<Built> => {
-    const tests = await buildAppTests(env, source, app);
-    return tests.ok
-      ? { tests, code: await checkedCode(env, source, app, "production") }
-      : { failed: tests.diagnostics };
-  };
-  const built = await (sandboxHost === undefined
-    ? buildBoth()
-    : askingForPlace(buildBoth, {
-        leftMs: limits.runMs,
-        askMs: platformPlaceWaitMs,
-      }));
-  if ("failed" in built) {
-    return built.failed
+  // Its tests as the release sealed them, with its server code and of the
+  // same packages: never built again, so what they check is what it runs.
+  const sealed = await sealedTests(env, release);
+  if (sealed === undefined) {
+    return [`tests: ${unsealedTestsMessage}`];
+  }
+  if ("diagnostics" in sealed) {
+    return sealed.diagnostics
       .slice(0, maxFailures)
       .map(({ file, line, message }) =>
         `${file ?? "tests"}${line === undefined ? "" : `:${line}`}: ${message}`.slice(
@@ -2303,36 +2237,9 @@ export const appTestFailures = async (
         )
       );
   }
-  const { tests, code } = built;
-  // What runs is what was sealed: the same modules, but for the names of
-  // their packages' files. Code compiled otherwise now runs no test.
-  if (!sameAsSealed(release, code)) {
-    return [`tests: ${notAsSealedMessage}`];
-  }
   // The files of the approved packages its server code and its tests
-  // import, one set, where the builder keeps them.
-  const packages = [
-    ...new Map(
-      [...code.packages, ...serverPackagesOf(tests.packages)].map((file) => [
-        file.name,
-        file,
-      ])
-    ).values(),
-  ];
-  if (
-    [
-      ...new Map(packages.map((file) => [file.sha256, file.bytes])).values(),
-    ].reduce((sum, bytes) => sum + bytes, 0) > serverPackageBytes
-  ) {
-    return [`tests: ${tooLargeTogetherSentence("server")}`];
-  }
-  const codeFiles = packageFilesReader(env, code.packagesManifest);
-  const testFiles = packageFilesReader(env, tests.packagesManifest);
-  const ofCode = new Set(code.packages.map(({ sha256 }) => sha256));
-  const readPackages: PackageReader = async (sha256, bytes) =>
-    ofCode.has(sha256)
-      ? await codeFiles(sha256, bytes)
-      : await testFiles(sha256, bytes);
+  // load, as the release keeps them.
+  const packages = [...release.packages, ...release.testPackages];
   const sdk = await workflowSdkModules(env.ASSETS);
   const ids = release.store === null ? {} : await releaseIdsOf(env, release);
   // The platform's modules last: no App module takes one's name. The
@@ -2340,8 +2247,8 @@ export const appTestFailures = async (
   // defined with is the one the harness reads it by (imports.ts,
   // `sdkImports`).
   const modules = {
-    ...tests.modules,
-    ...code.modules,
+    ...sealed.modules,
+    ...release.modules,
     ...release.sdk,
     ...sdk.modules,
   };
@@ -2350,7 +2257,12 @@ export const appTestFailures = async (
   const loaded = async (): Promise<PackageLoad> => {
     const room = deadline(packageRoomWaitMs);
     try {
-      return await loadPackages(readPackages, packages, app, room.signal);
+      return await loadPackages(
+        release.readPackages,
+        packages,
+        app,
+        room.signal
+      );
     } finally {
       room.clear();
     }
@@ -2378,19 +2290,15 @@ export const appTestFailures = async (
             { started: false }
           );
         }
-        return await withPackagesKept(
+        return await suiteFailures(
           env,
-          async () =>
-            await suiteFailures(
-              env,
-              sandboxHost,
-              release,
-              files,
-              ids,
-              path,
-              { modules, packages: loaded },
-              { ...limits, runEndsAt: started + limits.runMs }
-            )
+          sandboxHost,
+          release,
+          files,
+          ids,
+          path,
+          { modules, packages: loaded },
+          { ...limits, runEndsAt: started + limits.runMs }
         );
       };
       failures.push(

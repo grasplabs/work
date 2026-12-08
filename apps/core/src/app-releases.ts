@@ -1,5 +1,6 @@
 import {
   compilerVersion,
+  isAppTestSuite,
   isPageFile,
   kitFiles,
   serverSdkModules,
@@ -47,6 +48,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { lazyPromise } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { packageFileOf } from "@grasp-os/shared/packages";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { dataErrors } from "@grasp-os/shared/stores";
@@ -95,7 +97,12 @@ import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
 import { forgetManifests } from "./packages/build.ts";
 import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import type { SealedCode } from "./page-frame.ts";
-import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
+import {
+  buildAppCode,
+  buildAppTests,
+  pageArtifact,
+  versionPages,
+} from "./pages.ts";
 import type { BuildProfile, BuiltPage } from "./pages.ts";
 import {
   artifactKey,
@@ -225,7 +232,12 @@ export interface Release {
   readonly packages: readonly ServerPackage[];
   /** The approved graph its packages are of, if it has any: what a revocation of it stops. */
   readonly packageGraph: string | null;
-  /** Reads a file of `packages` where the release keeps it: its artifacts, or a draft's from the builder's files. */
+  /**
+   * The files of its approved packages only its tests load (`sealedTests`),
+   * as `packages` names its server code's: never loaded by its server code.
+   */
+  readonly testPackages: readonly ServerPackage[];
+  /** Reads a file of `packages` or `testPackages` where the release keeps it: its artifacts, or a draft's from the builder's files. */
   readonly readPackages: PackageReader;
   /**
    * The SDK's modules it was inspected with, by flat name, sealed with it
@@ -360,28 +372,33 @@ const storedPackages = (env: Env, manifest: ReleaseManifest): PackageReader => {
 
 /**
  * Where a release keeps the files of its approved packages its server
- * code loads (`packages/<graph>/<address>.js`) and those its pages load
- * (`page-packages/…`): their graph in their path, which the manifest's
- * hash covers.
+ * code loads (`packages/<graph>/<address>.js`), those its pages load
+ * (`page-packages/…`) and those only its tests load (`test-packages/…`):
+ * their graph in their path, which the manifest's hash covers.
  */
 const packagePattern =
-  /^(?<kind>packages|page-packages)\/(?<graph>[0-9a-f]{64})\/(?<name>[0-9a-f]{64}\.js)$/u;
+  /^(?<kind>packages|page-packages|test-packages)\/(?<graph>[0-9a-f]{64})\/(?<name>[0-9a-f]{64}\.js)$/u;
+
+/** What a release's package files are loaded by. */
+type PackageKind = "packages" | "page-packages" | "test-packages";
 
 /** The artifact path of the file of an approved package of `graph` named `name` (`<address>.js`), for `kind`. */
 const packageArtifactPath = (
-  kind: "packages" | "page-packages",
+  kind: PackageKind,
   graph: string,
   name: string
 ): string => `${kind}/${graph}/${name}`;
 
 /**
  * Of `manifest`, the files of its approved packages its server code
- * loads, and the graph they are of (the pages' where it has none).
+ * loads, those only its tests load, and the graph they are of (the
+ * pages' or the tests' where its server code has none).
  */
 const packagesOfManifest = (
   manifest: ReleaseManifest
-): Pick<Release, "packages" | "packageGraph"> => {
+): Pick<Release, "packages" | "packageGraph" | "testPackages"> => {
   const packages: ServerPackage[] = [];
+  const testPackages: ServerPackage[] = [];
   let packageGraph: string | null = null;
   for (const { path, sha256, bytes } of manifest.artifacts) {
     const found = packagePattern.exec(path)?.groups;
@@ -392,10 +409,13 @@ const packagesOfManifest = (
       packages.push({ name: found.name, sha256, bytes });
       ({ graph: packageGraph } = found);
     } else {
+      if (found.kind === "test-packages") {
+        testPackages.push({ name: found.name, sha256, bytes });
+      }
       packageGraph ??= found.graph;
     }
   }
-  return { packages, packageGraph };
+  return { packages, packageGraph, testPackages };
 };
 
 /**
@@ -539,14 +559,42 @@ const sealedPagesSchema = z.strictObject({
 /** Where a release's sealed SDK modules are among its artifacts. */
 const sdkArtifactDir = "sdk/";
 
+/**
+ * Where a release keeps its tests as its seal built them (`sealedTests`):
+ * read only when they run, and by a read-back.
+ */
+const testsPath = "tests.json";
+
+/**
+ * A release's tests as its seal built them, with its server code and of
+ * the same packages: their modules but for those of its server code, or
+ * why they don't build.
+ */
+const sealedTestsSchema = z.union([
+  z.strictObject({ modules: z.record(z.string(), z.string()) }),
+  z.strictObject({
+    diagnostics: z.array(
+      z.strictObject({
+        file: z.string().optional(),
+        line: z.int().optional(),
+        message: z.string(),
+      })
+    ),
+  }),
+]);
+
+/** A release's tests as sealed (`sealedTestsSchema`). */
+export type SealedTests = z.infer<typeof sealedTestsSchema>;
+
 /** A manifest's whole release, every artifact read back and checked. */
 const verifiedRelease = async (
   read: ArtifactReader,
   manifest: ReleaseManifest,
   /**
-   * Whether the sealed pages are read too. A load to run the App's code
-   * leaves them: they are read, and checked against their hashes, when a
-   * page opens (`sealedPages`), and by a read-back (`readBackRelease`).
+   * Whether the sealed pages and tests are read too. A load to run the
+   * App's code leaves them: they are read, and checked against their
+   * hashes, when a page opens (`sealedPages`) or the tests run
+   * (`sealedTests`), and by a read-back (`readBackRelease`).
    */
   { pages }: { pages: boolean }
 ): Promise<VerifiedRelease> => {
@@ -556,7 +604,7 @@ const verifiedRelease = async (
     // its server code's (server-packages.ts), a frame stages its pages'.
     if (
       packagePattern.test(entry.path) ||
-      (!pages && isPagesPath(entry.path))
+      (!pages && (isPagesPath(entry.path) || entry.path === testsPath))
     ) {
       continue;
     }
@@ -1014,6 +1062,28 @@ export const readBackRelease = async (
 };
 
 /**
+ * `release`'s tests as its seal built them, read and checked against the
+ * hash its manifest names: undefined for a release sealed without them,
+ * `version.artifact_corrupt` for bytes missing or changed.
+ */
+export const sealedTests = async (
+  env: Env,
+  release: Pick<Release, "manifest">
+): Promise<SealedTests | undefined> => {
+  const { manifest } = release;
+  const entry = manifest.artifacts.find(({ path }) => path === testsPath);
+  if (entry === undefined) {
+    return undefined;
+  }
+  const text = await artifactText(await storedArtifacts(env, manifest), entry);
+  try {
+    return sealedTestsSchema.parse(JSON.parse(text));
+  } catch {
+    throw corruptArtifact(entry);
+  }
+};
+
+/**
  * The sealed pages of `app`'s `version`, not read yet: the build they
  * are (`artifact`), as the release's manifest names them, how to read
  * that build (`read`) and each kit file it loads (`kitFile`): the very
@@ -1386,39 +1456,6 @@ const sealedSource = (
   ...definitionSources(definition),
 });
 
-/** The paths of the modules a seal generates for a release (`generateModules`), each among its artifacts. */
-const generatedArtifactPaths: ReadonlySet<string> = new Set(
-  Object.values(generatedPaths)
-);
-
-/**
- * What `release`'s server code was compiled from as it was sealed: its
- * version's `files` with its definition's sources (`sealedSource`), and
- * the modules generated for it as they were sealed among its artifacts,
- * each checked against its hash. Compiled again, it is the release's
- * code byte for byte, but for the names of its packages' files, which
- * are the package builder's (app-tests.ts).
- */
-export const sealedSourceOf = async (
-  env: Env,
-  app: AppId,
-  release: Pick<Release, "manifest">,
-  files: Readonly<Record<string, string>>
-): Promise<Record<string, string>> => {
-  const { manifest } = release;
-  const row = await findVersion(env, app, manifest.resourceVersion);
-  const { definition } = await readStored(row);
-  const read = await storedArtifacts(env, manifest);
-  const generated: Record<string, string> = {};
-  for (const entry of manifest.artifacts) {
-    if (generatedArtifactPaths.has(entry.path)) {
-      // oxlint-disable-next-line no-await-in-loop -- a few small files, one after the other
-      generated[entry.path] = await artifactText(read, entry);
-    }
-  }
-  return { ...sealedSource(files, definition), ...generated };
-};
-
 /**
  * `files`, an App's code for release `key`, built and inspected as a seal
  * does (see the header): inspected with symbolic references, then built
@@ -1570,7 +1607,7 @@ interface PackageCopy {
 
 /** `packages` (a build's, by address, read by manifest `manifest`) as copies of `kind`'s, of graph `graph`. */
 const copiesOf = (
-  kind: "packages" | "page-packages",
+  kind: PackageKind,
   graph: string | null | undefined,
   packages: Readonly<Record<string, { sha256: string; size: number }>>,
   manifest: string | null
@@ -1585,6 +1622,84 @@ const copiesOf = (
         },
         manifest,
       }));
+
+/** A version's tests as its seal builds them (`testsForSeal`). */
+interface TestsForSeal {
+  /** Their artifact's text (`sealedTestsSchema`). */
+  readonly text: string;
+  /** The files of the approved packages only they load. */
+  readonly copies: readonly PackageCopy[];
+  /** The approved graph those are of. */
+  readonly graph: string | null;
+}
+
+/**
+ * The tests of `files` (of `key.version` of an App), built with the
+ * modules generated for it (`built.generated`) and of the same packages
+ * as its server code (`built`): what its tests run as it is published,
+ * never built again (app-tests.ts). Their modules but for its server
+ * code's, which the release holds already, and the files of the packages
+ * only they load; or why they don't build. Null for a version with no
+ * suite. Built with the server code's own manifest of packages, or
+ * `dependency.unchecked` should the builder have answered another
+ * meanwhile, so what they import by name is what the release holds.
+ */
+const testsForSeal = async (
+  env: Env,
+  key: { app: AppId; version: number },
+  files: Readonly<Record<string, string>>,
+  built: InspectedRelease
+): Promise<TestsForSeal | null> => {
+  if (!Object.keys(files).some((path) => isAppTestSuite(path))) {
+    return null;
+  }
+  const tests = await buildAppTests(
+    env,
+    { ...files, ...built.generated },
+    key.app
+  );
+  if (!tests.ok) {
+    return {
+      text: canonicalText({
+        diagnostics: tests.diagnostics.map(({ file, line, message }) => ({
+          ...(file === undefined ? {} : { file }),
+          ...(line === undefined ? {} : { line }),
+          message,
+        })),
+      }),
+      copies: [],
+      graph: null,
+    };
+  }
+  if (
+    tests.packagesManifest !== built.packagesManifest &&
+    tests.packagesManifest !== null &&
+    built.packagesManifest !== null
+  ) {
+    throw dependencyErrors.create("dependency.unchecked");
+  }
+  const own = new Set(built.packages.map(({ name }) => name));
+  return {
+    text: canonicalText({
+      modules: Object.fromEntries(
+        Object.entries(tests.modules).filter(
+          ([name]) => !Object.hasOwn(built.final, name)
+        )
+      ),
+    }),
+    copies: copiesOf(
+      "test-packages",
+      tests.packageGraph,
+      Object.fromEntries(
+        Object.entries(tests.packages).filter(
+          ([address]) => !own.has(packageFileOf(address))
+        )
+      ),
+      tests.packagesManifest
+    ),
+    graph: tests.packageGraph ?? null,
+  };
+};
 
 /** A release as sealed: its artifacts, and its canonical manifest and hash. */
 interface PackagedRelease {
@@ -1613,12 +1728,15 @@ const packaged = async (
     definition,
     store,
     pages = null,
+    tests = null,
   }: {
     tree: string;
     definition: string;
     store: DataStoreBinding | null;
     /** The pages, built, sealed beside the code (`builtPages`). */
     pages?: BuiltPage | null;
+    /** The tests, built, sealed beside the code (`testsForSeal`). */
+    tests?: TestsForSeal | null;
   }
 ): Promise<PackagedRelease> => {
   const {
@@ -1670,6 +1788,7 @@ const packaged = async (
       async ([name, code]) => await artifactOf(`${sdkArtifactDir}${name}`, code)
     ),
     ...(pages === null ? [] : pagesArtifacts(pages)),
+    ...(tests === null ? [] : [artifactOf(testsPath, tests.text)]),
     artifactOf(checkEvidencePath, report),
   ]);
   const copies = [
@@ -1692,6 +1811,7 @@ const packaged = async (
           pages.code.packages,
           pages.packagesManifest
         )),
+    ...(tests?.copies ?? []),
   ];
   const named = [
     ...artifacts.map(({ entry }) => entry),
@@ -1907,11 +2027,15 @@ export const sealRelease = async (
   // Every page built and sealed with the release, so none is compiled
   // when it opens.
   const pages = await builtPages(env, { app, version }, files, built.generated);
+  // Its tests built and sealed with it too, so what they run as it is
+  // published is what it was sealed with, whatever is approved or built
+  // since.
+  const tests = await testsForSeal(env, { app, version }, files, built);
   const { artifacts, copies, releaseManifest, text, hash } = await packaged(
     env,
     { app, version },
     built,
-    { tree: row.tree, definition, store, pages }
+    { tree: row.tree, definition, store, pages, tests }
   );
   const { manifest, final, sdk, schema } = built;
 
@@ -1931,13 +2055,15 @@ export const sealRelease = async (
       db.insert(sdkReleaseManifests).values({
         appId: app,
         version,
-        // Every approved graph it bundles, its pages' too: what keeps a
-        // replaced approval in force (packages/approvals.ts).
+        // Every approved graph it bundles, its pages' and its tests' too:
+        // what keeps a replaced approval in force (packages/approvals.ts).
         packageGraphs: [
           ...new Set(
-            [built.packageGraph, pages?.code.packageGraph ?? null].filter(
-              (graph): graph is string => graph !== null
-            )
+            [
+              built.packageGraph,
+              pages?.code.packageGraph ?? null,
+              tests?.graph ?? null,
+            ].filter((graph): graph is string => graph !== null)
           ),
         ],
         // The hash only while the seal references every artifact the

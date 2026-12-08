@@ -10,7 +10,6 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { filesManifest } from "../src/app-inspection.ts";
-import { notAsSealedMessage } from "../src/app-tests.ts";
 import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
@@ -2091,7 +2090,7 @@ export default appTest(schema, {
     expect(published.version).toBe(1);
   });
 
-  it("pass the App's own tests once the package builder changed since the version was sealed, its server code and tests loading 5.5 MiB of package files then and 5.6 MiB now: its code built again with the builder as it is now, one set of files for its code and its tests", async () => {
+  it("pass the App's own tests once the package builder changed since the version was sealed, its server code and tests loading 5.5 MiB of package files then and 5.6 MiB now: its tests run as they were sealed, with the files they were sealed with", async () => {
     const server = await maths();
     // Every server build answered with files of these sizes, other bytes
     // under each builder.
@@ -2137,41 +2136,43 @@ export default appTest(schema, {
     expect(published.version).toBe(1);
   });
 
-  it("refuse to publish a version whose code builds otherwise now than as it was sealed: its tests never run against other code than it runs", async () => {
-    const [page, server] = [await chart(), await maths()];
+  it("pass the App's own tests once another version of a package it imports was approved since the version was sealed: its tests run with the package as it was sealed", async () => {
+    const page = await chart();
+    const server = named("words");
+    const wordsOf = async (version: string, word: string): Promise<void> => {
+      await publish({
+        name: server,
+        version,
+        manifest: { type: "module", main: "index.js", license: "MIT" },
+        files: {
+          "index.js": `export const double = (n) => n * 2;\nexport const reach = async () => "";\nexport const word = ${JSON.stringify(word)};`,
+        },
+      });
+    };
+    await wordsOf("1.0.0", "sealed");
     const files = withFiles(appFiles(page, server), {
-      "tests/maths.test.ts": doublingSuite,
+      "tests/words.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+import { expect } from "vitest";
+import { word } from ${JSON.stringify(server)};
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "says the word it was sealed with": async () => {
+    expect(word).toBe("sealed");
+  },
+});
+`,
     });
     const fixture = await appWith(files, "Charts");
     await approved(fixture, [page, server]);
     await seal(fixture);
-    // Its version's files after the seal as another compiler would build
-    // them: the server code the same in what it does, not in its bytes.
-    const { version: other } = await commitDefined(
-      env,
-      fixture.owner,
-      fixture.app,
-      withFiles(files, {
-        "server/points.ts": `${files.files["server/points.ts"] ?? ""}\nexport const unused = 1;\n`,
-      })
-    );
-    await env.DB.prepare(
-      "UPDATE app_versions SET tree = (SELECT tree FROM app_versions WHERE app_id = ?1 AND version = ?2) WHERE app_id = ?1 AND version = 1"
-    )
-      .bind(fixture.app, other)
-      .run();
+    // Another version of it published and approved since.
+    await wordsOf("1.1.0", "approved since");
+    await approved(fixture, [page, server]);
 
-    let refused: unknown = "published";
-    try {
-      await makeLive(env, fixture.owner, fixture.app, 1);
-    } catch (error) {
-      refused = error;
-    }
+    const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
-    expect(refused).toMatchObject({
-      code: "version.tests_failed",
-      details: { failures: [`tests: ${notAsSealedMessage}`] },
-    });
+    expect(published.version).toBe(1);
   });
 
   it("load in its server code only the package files its own imports reach, none of a package only its tests import", async () => {
