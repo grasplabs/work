@@ -300,6 +300,7 @@ const areaCodes: [string, string][] = [
     "package.too_large": true,
     "package.malware_unchecked": true,
     "package.advisories_unchecked": false,
+    "package.integrity_mismatch": false,
     "package.unsupported_source": false,
     "package.unresolvable": true,
     "package.conflict": true,

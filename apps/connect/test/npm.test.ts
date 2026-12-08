@@ -13,9 +13,10 @@ import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
 
 // The npm registry through connect (src/npm.ts), from its threat model:
-// being sent elsewhere by a redirect, answers too large or that lie about
-// their size, names that would build another URL, and credentials or
-// package text going where they shouldn't. The registry is a strict fake of npm's (npm-registry-fake.ts):
+// being sent elsewhere by a redirect, other bytes than the integrity hash
+// names, answers too large or that lie about their size, names that would
+// build another URL, and credentials or package text going where they
+// shouldn't. The registry is a strict fake of npm's (npm-registry-fake.ts):
 // real gzipped tarballs, real SHA-512 integrity, JSON 404s.
 
 /**
@@ -339,23 +340,50 @@ describe("a package's metadata", () => {
 
   it("fails as unavailable when the registry's answer breaks off mid-body", async () => {
     await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
     registry.override("/left-pad", broken);
-    await expect(outcome(connect.npmMetadata("left-pad"))).resolves.toBe(
-      "package.registry_unavailable"
-    );
+    registry.override(registry.tarballPath("left-pad", "1.3.0"), broken);
+    expect([
+      await outcome(connect.npmMetadata("left-pad")),
+      await outcome(
+        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
+      ),
+    ]).toStrictEqual([
+      "package.registry_unavailable",
+      "package.registry_unavailable",
+    ]);
   });
 
   it("stops pulling a streamed answer once it passes the limit, and cancels the rest", async () => {
     await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
     const chunk = 1024 * 1024;
     const metadata = streamed(registryLimits.metadataBytes / chunk + 40, chunk);
+    const tarball = streamed(registryLimits.archiveBytes / chunk + 40, chunk);
     registry.override("/left-pad", metadata.respond);
-    const outcomes = [await outcome(connect.npmMetadata("left-pad"))];
-    expect({ outcomes, metadata: metadata.state }).toStrictEqual({
-      outcomes: ["package.too_large"],
+    registry.override(
+      registry.tarballPath("left-pad", "1.3.0"),
+      tarball.respond
+    );
+    const outcomes = [
+      await outcome(connect.npmMetadata("left-pad")),
+      await outcome(
+        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
+      ),
+    ];
+    expect({
+      outcomes,
+      metadata: metadata.state,
+      tarball: tarball.state,
+    }).toStrictEqual({
+      outcomes: ["package.too_large", "package.too_large"],
       // The chunk that crossed the limit is the last one read.
       metadata: {
         pulled: registryLimits.metadataBytes / chunk + 1,
+        cancelled: true,
+      },
+      tarball: {
+        pulled: registryLimits.archiveBytes / chunk + 1,
         cancelled: true,
       },
     });
@@ -502,6 +530,126 @@ describe("redirects", () => {
     expect(registry.asked.filter(({ path }) => path === "/loop")).toHaveLength(
       registryLimits.redirects + 1
     );
+  });
+
+  it("refuses a tarball's redirect to another host", async () => {
+    await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    registry.override(
+      registry.tarballPath("left-pad", "1.3.0"),
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://cdn.evil.example/left-pad.tgz" },
+        })
+    );
+    await expect(
+      outcome(
+        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
+      )
+    ).resolves.toBe("package.redirect_refused");
+    expect(elsewhere).toStrictEqual([]);
+  });
+});
+
+describe("a tarball", () => {
+  it("is passed on when its SHA-512 is the integrity asked for", async () => {
+    await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    const bytes = await connect.npmTarball({
+      name: "left-pad",
+      version: "1.3.0",
+      integrity,
+    });
+    // A gzip stream.
+    expect([...bytes.subarray(0, 2)]).toStrictEqual([0x1f, 0x8b]);
+    expect(registry.asked.map(({ path }) => path)).toStrictEqual([
+      "/left-pad/-/left-pad-1.3.0.tgz",
+    ]);
+  });
+
+  it("is fetched from the registry's own path for it, never the URL the metadata names", async () => {
+    await registry.publish({ ...leftPad, name: "@acme/pad" });
+    const integrity = registry.integrityOf("@acme/pad", "1.3.0") ?? "";
+    await connect.npmTarball({
+      name: "@acme/pad",
+      version: "1.3.0",
+      integrity,
+    });
+    expect(registry.asked.map(({ path }) => path)).toStrictEqual([
+      "/@acme/pad/-/pad-1.3.0.tgz",
+    ]);
+  });
+
+  it("is refused when the registry sends other bytes", async () => {
+    await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    registry.override(
+      registry.tarballPath("left-pad", "1.3.0"),
+      () => new Response(new Uint8Array([0x1f, 0x8b, 8, 0, 0, 0]))
+    );
+    await expect(
+      outcome(
+        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
+      )
+    ).resolves.toBe("package.integrity_mismatch");
+  });
+
+  it("is refused when the metadata named other bytes than the registry has", async () => {
+    await registry.publish({
+      ...leftPad,
+      integrity: `sha512-${"B".repeat(86)}==`,
+    });
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    await expect(
+      outcome(
+        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
+      )
+    ).resolves.toBe("package.integrity_mismatch");
+  });
+
+  it("is asked for by SHA-512 only, an exact version and an npm name", async () => {
+    await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    const asks = [
+      { name: "left-pad", version: "1.3.0", integrity: "sha1-abc" },
+      { name: "left-pad", version: "^1.3.0", integrity },
+      { name: "left-pad", version: "latest", integrity },
+      { name: "../left-pad", version: "1.3.0", integrity },
+      { name: "left-pad", version: "1.3.0", integrity, url: "https://x" },
+    ];
+    const outcomes = await Promise.all(
+      asks.map(async (ask) => await outcome(connect.npmTarball(ask)))
+    );
+    expect(new Set(outcomes)).toStrictEqual(new Set(["package.invalid"]));
+    expect(registry.asked).toStrictEqual([]);
+  });
+
+  it("is cut off past its limit, whatever Content-Length says", async () => {
+    await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    registry.override(
+      registry.tarballPath("left-pad", "1.3.0"),
+      () =>
+        new Response(new Uint8Array(registryLimits.archiveBytes + 1), {
+          headers: { "content-length": "1024" },
+        })
+    );
+    await expect(
+      outcome(
+        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
+      )
+    ).resolves.toBe("package.too_large");
+  });
+
+  it("is not found for a version the registry doesn't have", async () => {
+    await registry.publish(leftPad);
+    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+    await expect(
+      outcome(
+        connect.npmTarball({ name: "left-pad", version: "9.9.9", integrity })
+      )
+    ).resolves.toBe("package.not_found");
   });
 });
 
