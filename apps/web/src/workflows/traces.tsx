@@ -324,7 +324,6 @@ export const Traces = ({
               count={
                 activity.state === "ready" ? activity.data.length : undefined
               }
-              of="activity"
             />
           </TabsTrigger>
         </TabsList>

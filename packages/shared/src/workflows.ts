@@ -10,12 +10,9 @@ import type { AppId, RunId, WorkflowId, WorkflowResourceId } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { permissionActionSchema } from "./permissions.ts";
 import { platformLimits } from "./platform-limits.ts";
-import {
-  maxEventIdLength,
-  maxEventPayloadLength,
-  maxPollEvents,
-} from "./poll-limits.ts";
+import { maxEventPayloadLength, maxPollEvents } from "./poll-limits.ts";
 import type { RunFilterStatus } from "./run-filter.ts";
+import { syncItemLimits } from "./sync-limits.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 
 export { runFilterStatuses } from "./run-filter.ts";
@@ -314,7 +311,7 @@ export const connectorEventSchema = z.object({
 export type ConnectorEvent = z.infer<typeof connectorEventSchema>;
 
 /** A record's ID, as a sync's page names it: the vendor's own. */
-const syncedRecordIdSchema = z.string().min(1).max(maxEventIdLength);
+const syncedRecordIdSchema = z.string().min(1).max(syncItemLimits.idLength);
 
 /**
  * The payload of the event a sync's page is told as, `records.changed`

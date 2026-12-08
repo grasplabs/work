@@ -1,8 +1,9 @@
 import { syncContentSchema } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
 import { maxContentBytes } from "./content.ts";
-import { maxEventIdLength, utf8Bytes } from "./protocol.ts";
+import { utf8Bytes } from "./protocol.ts";
 
 // What connect takes as a sync of Brain items' content (brain-item.ts,
 // event.ts `ContentDeclaration`): with Zod, which a connector's isolate
@@ -12,7 +13,7 @@ import { maxEventIdLength, utf8Bytes } from "./protocol.ts";
 const recordIdSchema = z
   .string()
   .min(1)
-  .max(maxEventIdLength)
+  .max(syncItemLimits.idLength)
   .refine((id) => id.isWellFormed(), "Not well-formed text");
 
 /**

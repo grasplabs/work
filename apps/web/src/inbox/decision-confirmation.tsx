@@ -18,7 +18,7 @@ import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { font } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
@@ -199,9 +199,16 @@ export const DecisionConfirmDialog = ({
   source,
   onConfirm,
   onCancel,
+  afterConfirm,
 }: {
   pending: PendingConfirmation | undefined;
   source: AnswerSource;
+  /**
+   * Where focus goes once Confirm closes it, if not back to what opened it
+   * (the kit's): a card whose answer buttons are off while the answer is
+   * on its way keeps it on its own heading (decision-card.tsx).
+   */
+  afterConfirm?: () => HTMLElement | undefined;
   /** Called with the question confirmed: only that one is answered. */
   onConfirm: (pending: PendingConfirmation) => void;
   /** Called with the question cancelled. */
@@ -210,6 +217,16 @@ export const DecisionConfirmDialog = ({
   const { t } = useLingui();
   const cancelId = useId();
   const [ready, setReady] = useState<PendingConfirmation>();
+  // Whether the question shown last was confirmed: Cancel and Escape
+  // aren't. The kit reads where focus goes (`finalFocus`) as the dialog
+  // closes and once more on a 0 ms timer after it, so it holds until the
+  // next question opens, and is put back as that one shows.
+  const confirmed = useRef(false);
+  useLayoutEffect(() => {
+    if (pending !== undefined) {
+      confirmed.current = false;
+    }
+  }, [pending]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setReady(pending);
@@ -255,6 +272,7 @@ export const DecisionConfirmDialog = ({
       open={pending !== undefined}
     >
       <DialogContent
+        finalFocus={() => (confirmed.current ? afterConfirm?.() : undefined)}
         initialFocus={`#${CSS.escape(cancelId)}`}
         showCloseButton={false}
       >
@@ -288,6 +306,7 @@ export const DecisionConfirmDialog = ({
             disabled={ready !== pending}
             onClick={() => {
               if (pending !== undefined) {
+                confirmed.current = true;
                 onConfirm(pending);
               }
             }}

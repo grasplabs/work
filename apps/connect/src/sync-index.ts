@@ -380,7 +380,10 @@ export type Refusal = "stale" | "listing";
  * page's before it; and what core is to be told of it, the ids it adds or
  * changes and the ids it deletes. For the last page of a listing that saw
  * no record, while the index holds records it doesn't delete, how many:
- * its commit keeps them all (`emptyListing`). Or why nothing was staged: a
+ * its commit keeps them all (`emptyListing`). For the last page of a
+ * listing or relist that saw every record of its place, and some, that
+ * it does (`complete`): its commit deletes what the listing didn't see
+ * (`endsComplete`). Or why nothing was staged: a
  * `Refusal`, a listing's page leading back to a checkpoint the listing
  * already reached (`cycle`), or a page of a source erased here (`erased`).
  */
@@ -392,6 +395,7 @@ export type StageOutcome =
       changed: string[];
       deleted: string[];
       emptyListing?: number;
+      complete?: true;
     }
   | { outcome: Refusal | "cycle" | "erased" };
 
@@ -841,11 +845,23 @@ const keepGone = (tx: Tx): void => {
 };
 
 /**
+ * Whether the last `page` of a listing or relist, which saw `seen`
+ * records, ends one that saw every record of its place: what it didn't
+ * see is gone. Not one that saw nothing, nor a relist a page of which
+ * left out a record it couldn't name (`cutBefore` for one before this,
+ * [empty]).
+ */
+const endsComplete = (
+  page: { stream: IndexStream; whole: boolean },
+  cutBefore: boolean,
+  seen: number
+): boolean =>
+  seen > 0 && !(page.stream === "relist" && (!page.whole || cutBefore));
+
+/**
  * Ends a listing or relist with its last `page`, of `generation`, which
- * saw `seen` records: tombstones what it didn't see, but for one that saw
- * nothing, or a relist a page of which left out a record it couldn't
- * name (`cutBefore` for one before this, [empty]); and empties what it
- * reached.
+ * saw `seen` records: tombstones what it didn't see, where it ends one
+ * that saw every record (`endsComplete`); and empties what it reached.
  */
 const finishFull = (
   tx: Tx,
@@ -853,8 +869,7 @@ const finishFull = (
   cutBefore: boolean,
   { generation, seen }: { generation: number; seen: number }
 ): void => {
-  const cut = page.stream === "relist" && (!page.whole || cutBefore);
-  if (seen > 0 && !cut) {
+  if (endsComplete(page, cutBefore, seen)) {
     tombstoneUnseen(tx, generation);
   }
   tx.delete(listingCheckpoints).run();
@@ -914,6 +929,38 @@ const commitRecords = (
     .where(eq(state.id, 1))
     .run();
   return finishes && page.stream === "listing" ? "finished" : "committed";
+};
+
+/**
+ * What the staged `page` ends, if it is a listing's or relist's last, as
+ * its commit will end it (`commitRecords`, `finishFull`): one that saw no
+ * record ([empty]), how many records the index holds that it keeps
+ * (`emptyListing`); one that saw every record of its place, and some,
+ * that it does (`complete`). What this counts is what the commit keeps:
+ * nothing else moves the index's records but a commit, and one since, or
+ * an abandoned listing or an erase, makes this page stale.
+ */
+const stagedEnd = (
+  tx: Tx,
+  page: {
+    stream: IndexStream;
+    from: string | null;
+    hasMore: boolean;
+    whole: boolean;
+  }
+): { emptyListing?: number; complete?: true } => {
+  if (page.stream === "changes" || page.hasMore) {
+    return {};
+  }
+  const current = stateOf(tx);
+  const seen = (page.from === null ? 0 : current.seen) + stagedCount(tx);
+  const kept = seen === 0 ? keptCount(tx) : 0;
+  return {
+    ...(kept > 0 ? { emptyListing: kept } : {}),
+    ...(endsComplete(page, page.from !== null && current.relistCut, seen)
+      ? { complete: true as const }
+      : {}),
+  };
 };
 
 /** One sync source's index of what core has of it. */
@@ -1091,24 +1138,13 @@ export class SyncIndex extends DurableObject<Env> {
           ORDER BY s.id`
         )
         .map(({ id }) => id);
-      // A listing or relist that saw no record ([empty]), as its commit
-      // counts what it saw (`commitRecords`). What this counts is what the
-      // commit keeps: nothing else moves the index's records but a commit,
-      // and one since, or an abandoned listing or an erase, makes this
-      // page stale.
-      const kept =
-        valid.stream !== "changes" &&
-        !valid.hasMore &&
-        (valid.from === null ? 0 : stateOf(tx).seen) + stagedCount(tx) === 0
-          ? keptCount(tx)
-          : 0;
       return {
         outcome: "staged",
         pageId,
         sequence,
         changed,
         deleted,
-        ...(kept > 0 ? { emptyListing: kept } : {}),
+        ...stagedEnd(tx, valid),
       };
     });
   }
