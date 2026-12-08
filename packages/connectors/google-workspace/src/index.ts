@@ -9,6 +9,7 @@ import { sharedDriveItems } from "./drive-items.ts";
 import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
+import { gmailItems } from "./gmail-items.ts";
 import { gmailSync } from "./gmail-sync.ts";
 import { gmailTools } from "./gmail.ts";
 import { apisHost, gmailHost, googleScope, sheetsHost } from "./google.ts";
@@ -271,6 +272,9 @@ export default withNativeSyncs(
       // The person's own calendar on the declared sync, beside its native
       // sync of the same name until GRA-2311's cutover (calendar-items.ts).
       calendar: calendarItems,
+      // The person's own mailbox on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (gmail-items.ts).
+      gmail: gmailItems,
       // The picked shared drives on the declared sync, beside their native
       // sync until GRA-2311's cutover (drive-items.ts).
       "shared-drives-declared": sharedDriveItems,

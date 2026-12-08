@@ -201,6 +201,7 @@ export {
   syncModeMetaKey,
   contentItemParameter,
   contentRowsOf,
+  itemIdPartNames,
   pathParameters,
   syncContentMethod,
   syncModes,

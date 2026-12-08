@@ -1,4 +1,8 @@
-import { contentRowsOf, manifestMethod } from "@grasp-os/runtime/connector";
+import {
+  contentRowsOf,
+  itemIdPartNames,
+  manifestMethod,
+} from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
   EventManifest,
@@ -444,6 +448,7 @@ export const contentServer = async (
       joint: {
         routes: declared.content?.routes ?? [],
         rows: contentRowsOf(declared.content?.itemId ?? [], ids),
+        parts: itemIdPartNames(declared.content?.itemId ?? []),
         ...(declared.content?.free === undefined
           ? {}
           : { free: declared.content.free }),
