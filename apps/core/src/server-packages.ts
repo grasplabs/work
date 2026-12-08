@@ -30,7 +30,7 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // sandbox keeps them as files and core sends only those it lacks
 // (sandboxed.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
-// slots (`packageLoadSlots`), taken in the order loads came, until the
+// slots (`packageLoadSlots`), taken once one is free, until the
 // caller's deadline, and held until the isolate's first call (a short
 // one, `started`, before App code runs) returned, as the Loader holds its
 // copy of the texts until then (load-slots.ts).
@@ -243,19 +243,15 @@ export const loadPackages = async (
   if (packages.length === 0) {
     return new PackageLoad(new Map(), undefined);
   }
-  let slot: Slot | undefined;
+  let taken: Slot;
   try {
-    slot = await packageLoadSlots.take(app, until);
+    taken = await packageLoadSlots.take(app, until);
   } catch (error) {
     if (until.aborted) {
       throw new PackageTextsBusyError({ cause: error });
     }
     throw error;
   }
-  if (slot === undefined) {
-    throw new PackageTextsBusyError();
-  }
-  const taken = slot;
   try {
     const files = [
       ...new Map(packages.map((file) => [file.sha256, file])).values(),

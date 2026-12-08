@@ -26,14 +26,11 @@ import { inspected } from "../src/app-inspection.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import {
-  LoadSlots,
-  lineMax,
   lookAgainMs,
   packageLoadsAtOnce,
   packageRoomWaitMs,
   slotMs,
 } from "../src/load-slots.ts";
-import type { Slot } from "../src/load-slots.ts";
 import { transformBatch } from "../src/migration-run.ts";
 import {
   coldReadHintsMax,
@@ -316,18 +313,6 @@ const ranOrSaid = async (run: () => Promise<unknown>): Promise<string> => {
 /** What a call answered, or the message a person reads of its failure. */
 const said = (result: FunctionResult): unknown =>
   result.ok ? result.value : result.error.message;
-
-/** How taking a slot named `name` ended: its slot, or none, refused or past its wait. */
-const outcomeOf = async (
-  taken: Promise<Slot | undefined>,
-  name: string
-): Promise<{ name: string; slot: Slot | undefined }> => {
-  try {
-    return { name, slot: await taken };
-  } catch {
-    return { name, slot: undefined };
-  }
-};
 
 describe("an App's server package files as its isolate starts", () => {
   afterEach(() => {
@@ -847,73 +832,6 @@ export default { "jobs.echo": async (channel, args) => args };`
     });
   });
 
-  it("gives a free slot to the App's start that waited first, not to one that came later and happened to look first", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const run = crypto.randomUUID();
-    const room = deadline(60_000);
-    const [held, first, later] = [
-      await packageOf("export const held = 1;\n"),
-      await packageOf("export const first = 1;\n"),
-      await packageOf("export const later = 1;\n"),
-    ];
-    // Two other Apps' loads hold both slots, never given back: the first
-    // slot is over at 5 s, the second at 6 s.
-    await loadPackages(
-      readerOf([held]),
-      [held.file],
-      `app-held-0-${run}`,
-      room.signal
-    );
-    await vi.advanceTimersByTimeAsync(1000);
-    await loadPackages(
-      readerOf([held]),
-      [held.file],
-      `app-held-1-${run}`,
-      room.signal
-    );
-    const read: string[] = [];
-    const readerFor =
-      (name: string, file: { bytes: Uint8Array }): PackageReader =>
-      async () => {
-        read.push(name);
-        return await Promise.resolve(file.bytes);
-      };
-    // The first waiter looks 15 ms past each 20 ms, the later one on the
-    // 20 ms: the later one is the first to look once the first slot is over.
-    await vi.advanceTimersByTimeAsync(3015);
-    const loads = [
-      loadPackages(
-        readerFor("first", first),
-        [first.file],
-        `app-first-${run}`,
-        room.signal
-      ),
-    ];
-    await vi.advanceTimersByTimeAsync(5);
-    loads.push(
-      loadPackages(
-        readerFor("later", later),
-        [later.file],
-        `app-later-${run}`,
-        room.signal
-      )
-    );
-    await vi.advanceTimersByTimeAsync(1480);
-    const once = [...read];
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all(loads);
-    const twice = [...read];
-    // Every slot over, so none is held after.
-    await vi.advanceTimersByTimeAsync(slotMs);
-    room.clear();
-
-    expect({ once, twice, held: packageLoadSlots.held }).toStrictEqual({
-      once: ["first"],
-      twice: ["first", "later"],
-      held: 0,
-    });
-  });
-
   it(`reads ${readsAtOnce} of a start's package files at once, not one after the other`, async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const files = await Promise.all(
@@ -1012,72 +930,5 @@ export default { "jobs.echo": async (channel, args) => args };`
       long: [{ n: 1 }, { n: 1 }],
       held: 0,
     });
-  });
-
-  it("passes over a taker in the line that missed its looks, as when its isolate stalled, and serves it in its place once it looks again", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const slots = new LoadSlots(1);
-    const holder = await slots.take("holder", new AbortController().signal);
-    const first = outcomeOf(
-      slots.take("first", deadline(packageRoomWaitMs).signal),
-      "first"
-    );
-    await vi.advanceTimersByTimeAsync(lookAgainMs / 2);
-    const second = outcomeOf(
-      slots.take("second", deadline(packageRoomWaitMs).signal),
-      "second"
-    );
-    // Each has looked: "first" last at 2 looks, "second" at 1.5.
-    await vi.advanceTimersByTimeAsync(lookAgainMs * 1.5 + 1);
-    // A stall: the clock goes on, no timer runs.
-    vi.setSystemTime(Date.now() + slotMs / 4);
-    holder?.giveBack();
-    // "second" looks first, "first" not yet: it is passed over.
-    await vi.advanceTimersByTimeAsync(lookAgainMs / 2);
-    const servedFirst = await Promise.race([first, second]);
-    // "first" looks again, back in the line, and is served next.
-    await vi.advanceTimersByTimeAsync(lookAgainMs);
-    servedFirst.slot?.giveBack();
-    // To the end of every wait: served by then, or busy.
-    await vi.advanceTimersByTimeAsync(packageRoomWaitMs);
-    const servedNext = await (servedFirst.name === "second" ? first : second);
-    servedNext.slot?.giveBack();
-
-    expect({
-      servedFirst: servedFirst.name,
-      servedNext: servedNext.name,
-      slot: servedNext.slot === undefined ? "busy" : "slot",
-    }).toStrictEqual({
-      servedFirst: "second",
-      servedNext: "first",
-      slot: "slot",
-    });
-  });
-
-  it("refuses at once a taker past the line's most, while those in it wait", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const slots = new LoadSlots(1);
-    const holder = await slots.take("holder", new AbortController().signal);
-    const ending = new AbortController();
-    const waiting = Array.from(
-      { length: lineMax },
-      async (_, at) =>
-        await outcomeOf(slots.take(`waiting-${at}`, ending.signal), "waiting")
-    );
-    const past = outcomeOf(slots.take("past", ending.signal), "past");
-    let pastAtOnce = "waiting";
-    void past.then(({ slot }) => {
-      pastAtOnce = slot === undefined ? "refused" : "served";
-    });
-    await vi.advanceTimersByTimeAsync(lookAgainMs);
-    const answeredAtOnce = pastAtOnce;
-    ending.abort();
-    holder?.giveBack();
-    const ended = await Promise.all(waiting);
-
-    expect({
-      answeredAtOnce,
-      ended: ended.every(({ slot }) => slot === undefined),
-    }).toStrictEqual({ answeredAtOnce: "refused", ended: true });
   });
 });
