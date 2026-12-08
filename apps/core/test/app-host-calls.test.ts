@@ -558,7 +558,6 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
           // What their page asks for the frame, over their connection.
           page: await Promise.all([
             outcome(member.api.pages.open(opened.app)),
-            outcome(member.api.pages.delivery(opened.app, build)),
             outcome(
               member.api.pages.saveFile(opened.app, build, "notes", "f1")
             ),
@@ -577,7 +576,7 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
           socket: 4429,
           stream: { status: 429, code: "page.rate_limited" },
           file: { status: 429, code: "page.rate_limited" },
-          page: Array.from({ length: 4 }, () => "page.rate_limited"),
+          page: Array.from({ length: 3 }, () => "page.rate_limited"),
           forget: { status: 429 },
         });
       } finally {

@@ -460,10 +460,15 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
 
   async delivery(app: string, build: PageBuild): Promise<PageDelivery> {
     return await withPerson(this.#open("pages.delivery"), async (by) => {
-      // Counted first, then the person's role in the App, as every call's:
-      // someone who lost it hears that, never how the App's build stands.
-      // Nobody's frame of an archived App is delivered anything.
-      const id = await admitted(this.#env, by, app);
+      // The person's role in the App first, as every call's: someone who
+      // lost it hears that, never how the App's build stands. Nobody's
+      // frame of an archived App is delivered anything. Not counted: the
+      // page asks only on core's own push of the App's version, or once
+      // for a request of the frame's core refused, which was counted, so
+      // the frame can't make it ask more than it asks itself. Counted too,
+      // a page that follows a few versions in two tabs is refused its
+      // next open.
+      const { id } = await usableApp(this.#env, by, app);
       const named = pageErrors.parse("page.invalid", pageBuildSchema, build);
       return deliveryOf(await standingOf(this.#env, id, named));
     });

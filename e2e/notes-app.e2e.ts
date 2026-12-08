@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { expect } from "@playwright/test";
 import type { FrameLocator, Page } from "@playwright/test";
 
@@ -368,9 +369,11 @@ test("a file whose page lost the App's data shows the refusal, and isn't read ag
   // person is left with is the page's, not the page's own, which shows
   // only until then.
   await revokeNewestRelease(app);
+  // A read of a file (its description, its preview), never the upload
+  // below, which may be what brings the refusal.
   let reads = 0;
   page.on("request", (request) => {
-    if (request.url().includes("/files/files/")) {
+    if (request.url().includes(`${appFilesPath}/files/files/`)) {
       reads += 1;
     }
   });
