@@ -2128,8 +2128,8 @@ msgid "A type the App's code declares"
 msgstr "Ein Typ, den der Code der App festlegt"
 
 #: src/workflows/version-source.tsx
-msgid "A version's definition and source"
-msgstr "Definition und Quelltext einer Version"
+msgid "A version's source"
+msgstr "Quelltext einer Version"
 
 #: src/onboarding/document-visitors.tsx
 msgid "A work instruction, maybe?"
@@ -16571,10 +16571,6 @@ msgstr "Ausgeblendete Ebenen anzeigen"
 msgid "Show in the brain"
 msgstr "Im Gehirn zeigen"
 
-#: src/workflows/version-source.tsx
-msgid "Show its definition"
-msgstr "Seine Definition anzeigen"
-
 #: src/settings/add-connection/words.ts
 msgid "Show key"
 msgstr "Schlüssel anzeigen"
@@ -18512,10 +18508,6 @@ msgstr "Der Standard"
 msgid "The default model's provider was removed. Choose a new default."
 msgstr "Der Anbieter des Standardmodells wurde entfernt. Wählen Sie ein neues Standardmodell."
 
-#: src/workflows/version-source.tsx
-msgid "The definition of version {shownVersion}"
-msgstr "Die Definition von Version {shownVersion}"
-
 #: src/workflows/traces.tsx
 msgid "The details of this run were removed when its retention ended."
 msgstr "Die Details dieses Laufs wurden entfernt, als seine Aufbewahrungsfrist endete."
@@ -18944,10 +18936,6 @@ msgstr "Die Zahlen der Woche"
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
 msgstr "die ganze Verbindung"
-
-#: src/workflows/canvas/workflow-canvas.tsx
-msgid "The workflow as a document"
-msgstr "Der Workflow als Dokument"
 
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."

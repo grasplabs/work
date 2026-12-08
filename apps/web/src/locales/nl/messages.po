@@ -2128,8 +2128,8 @@ msgid "A type the App's code declares"
 msgstr "Een type dat de code van de App vastlegt"
 
 #: src/workflows/version-source.tsx
-msgid "A version's definition and source"
-msgstr "Definitie en broncode van een versie"
+msgid "A version's source"
+msgstr "Broncode van een versie"
 
 #: src/onboarding/document-visitors.tsx
 msgid "A work instruction, maybe?"
@@ -16571,10 +16571,6 @@ msgstr "Verborgen niveaus tonen"
 msgid "Show in the brain"
 msgstr "Toon in het brein"
 
-#: src/workflows/version-source.tsx
-msgid "Show its definition"
-msgstr "Zijn definitie tonen"
-
 #: src/settings/add-connection/words.ts
 msgid "Show key"
 msgstr "Sleutel tonen"
@@ -18512,10 +18508,6 @@ msgstr "De standaard"
 msgid "The default model's provider was removed. Choose a new default."
 msgstr "De provider van het standaardmodel is verwijderd. Kies een nieuw standaardmodel."
 
-#: src/workflows/version-source.tsx
-msgid "The definition of version {shownVersion}"
-msgstr "De definitie van versie {shownVersion}"
-
 #: src/workflows/traces.tsx
 msgid "The details of this run were removed when its retention ended."
 msgstr "De details van deze run zijn verwijderd toen de bewaartermijn afliep."
@@ -18944,10 +18936,6 @@ msgstr "De cijfers van de week"
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
 msgstr "de hele koppeling"
-
-#: src/workflows/canvas/workflow-canvas.tsx
-msgid "The workflow as a document"
-msgstr "De workflow als document"
 
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."

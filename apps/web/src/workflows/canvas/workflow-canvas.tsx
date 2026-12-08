@@ -7,14 +7,8 @@ import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@grasp-os/ui/components/popover";
-import {
   CalendarIcon,
   CircleCheckIcon,
-  CodeIcon,
   HourglassIcon,
   Icon,
   InboxIcon,
@@ -62,10 +56,8 @@ import type { StepApp, StepAppOf, StepCatalog } from "./step-app.tsx";
 // name, its kind and what it does in a quiet line: the app's name) joined by curved lines from port to port, top to bottom; a
 // step's ways side by side under it, each named on its line (Yes, No, For
 // each item, When it fails); a `try`'s steps when it fails in a lane
-// beside it. On the dotted ground, the canvas's tools over its top left
-// corner (the workflow as a document, for its builders) and its zoom, then
-// Run, on a bar at its foot; a step pressed opens its panel, docked at the
-// end edge.
+// beside it. On the dotted ground, its zoom, then Run, on a bar at its
+// foot; a step pressed opens its panel, docked at the end edge.
 // It pans and zooms on the UI SDK (canvas-behaviour.ts).
 //
 // For a screen reader it is a list: the steps in the order the workflow
@@ -254,24 +246,6 @@ const styles = stylex.create({
     pointerEvents: "none",
     whiteSpace: "nowrap",
   },
-  // The canvas's tools over its top left corner.
-  corner: {
-    position: "absolute",
-    zIndex: 5,
-    insetBlockStart: space["4"],
-    insetInlineStart: space["4"],
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    padding: space["1"],
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: shadow.lg,
-    outlineWidth: { default: null, [FORCED]: 1 },
-    outlineStyle: { default: null, [FORCED]: "solid" },
-    outlineColor: { default: null, [FORCED]: "CanvasText" },
-  },
   // Its zoom and Run, on a bar at its foot, in the middle.
   foot: {
     position: "absolute",
@@ -316,15 +290,6 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     fontVariantNumeric: "tabular-nums",
     color: colors.mutedForeground,
-  },
-  code: {
-    margin: 0,
-    maxHeight: "28rem",
-    overflow: "auto",
-    fontFamily: font.mono,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    whiteSpace: "pre",
   },
   // A step's panel, docked at the canvas's end edge.
   panel: {
@@ -849,27 +814,6 @@ const ZoomFigure = ({
   );
 };
 
-/** The workflow as a document, as its draft holds it: for its builders. */
-const Document = ({ source }: { source: string }) => {
-  const { t } = useLingui();
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          aria-label={t`The workflow as a document`}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={CodeIcon} />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" side="bottom">
-        <pre {...stylex.props(styles.code)}>{source}</pre>
-      </PopoverContent>
-    </Popover>
-  );
-};
-
 /** The padding round the drawing's box, in canvas units: room for the pills and the ways' names. */
 const ROOM = 32;
 
@@ -877,9 +821,8 @@ const ROOM = 32;
  * `diagram` on the canvas, read only, named `label`. `onStep` opens a
  * step and `chosen` is the one open, whose `panel` stands docked at the
  * canvas's end edge. `trigger` is what starts it, its first trigger's kind
- * (null: by hand), unset where the reader isn't told; `source`, for its
- * builders, the workflow as its draft holds it. `catalog` names the apps
- * steps act in and has their logos (none while it isn't read).
+ * (null: by hand), unset where the reader isn't told. `catalog` names the
+ * apps steps act in and has their logos (none while it isn't read).
  */
 export const WorkflowCanvas = ({
   diagram,
@@ -887,7 +830,6 @@ export const WorkflowCanvas = ({
   chosen,
   onStep,
   trigger,
-  source,
   panel,
   run,
   catalog,
@@ -898,7 +840,6 @@ export const WorkflowCanvas = ({
   chosen: string | null;
   onStep: (task: DiagramTask) => void;
   trigger?: TriggerKind | null;
-  source?: string;
   /** The open step's panel, and how it closes: Escape in it or on its step, or its own close. */
   panel?: { content: ReactNode; onClose: () => void };
   /** Run, which starts the workflow by hand, at the end of the bar at its foot, after its separator. */
@@ -1038,15 +979,10 @@ export const WorkflowCanvas = ({
         {t`Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around.`}
       </p>
       {frame}
-      {/* Right after the steps, so Tab reaches it before the tools. */}
+      {/* Right after the steps, so Tab reaches it before the bar at its foot. */}
       {panel === undefined ? null : (
         <div ref={panelBox} {...stylex.props(styles.panel)}>
           {panel.content}
-        </div>
-      )}
-      {source === undefined ? null : (
-        <div {...stylex.props(styles.corner)}>
-          <Document source={source} />
         </div>
       )}
       <div {...stylex.props(styles.foot)}>

@@ -496,7 +496,6 @@ export const WorkflowFlow = ({
                 }
           }
           run={run?.("icon")}
-          source={draft.source}
           trigger={trigger}
         />
       )}
