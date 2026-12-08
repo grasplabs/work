@@ -20,11 +20,11 @@
 // the page reads no focus or activation of its own for it, which reach it
 // by another way and may come later. Acts are counted by order, never by
 // time: the latest act stays unspent until it is spent, or dropped by
-// input that reaches Grasp's own page after it, or by the frame's
-// `false`. It is spent once for a new entry of the
-// page's history (`entry`; a move without one takes the place of the
-// entry the page is at) and once for a save or a link (`gesture`), each
-// on its own.
+// input that reaches Grasp's own page after it, by the page going out of
+// sight (another tab, the window minimised), or by the frame's `false`.
+// It is spent once for a new entry of the page's history (`entry`; a move
+// without one takes the place of the entry the page is at) and once for a
+// save or a link (`gesture`), each on its own.
 
 /**
  * The events by which input reaches Grasp's own page (a click or a key
@@ -42,6 +42,11 @@ const pageInputEvents = [
   "auxclick",
 ] as const;
 
+/** Grasp's own page's window: its input, and whether it is out of sight. */
+export interface PageWindow extends EventTarget {
+  readonly document: { readonly hidden: boolean };
+}
+
 /** The acts of one start of a frame, read from its bridge's `port`. */
 export interface FrameActs {
   /** Spends the person's latest act for a new entry of the page's history. */
@@ -54,10 +59,10 @@ export interface FrameActs {
 
 /**
  * Listens on the bridge's `port` for the frame's acts, before the bridge
- * does, and on the page's window (`page`) for the page's own input,
- * which drops them.
+ * does, and on the page's window (`page`) for the page's own input and
+ * its going out of sight, which drop them.
  */
-export const frameActs = (port: MessagePort, page: EventTarget): FrameActs => {
+export const frameActs = (port: MessagePort, page: PageWindow): FrameActs => {
   let entry = false;
   let gesture = false;
   const acted = (event: MessageEvent<unknown>): void => {
@@ -72,11 +77,17 @@ export const frameActs = (port: MessagePort, page: EventTarget): FrameActs => {
     entry = false;
     gesture = false;
   };
+  const hidden = (): void => {
+    if (page.document.hidden) {
+      dropped();
+    }
+  };
   port.addEventListener("message", acted);
   port.start();
   for (const type of pageInputEvents) {
     page.addEventListener(type, dropped, { capture: true });
   }
+  page.addEventListener("visibilitychange", hidden, { capture: true });
   return {
     entry: () => {
       const unspent = entry;
@@ -93,6 +104,7 @@ export const frameActs = (port: MessagePort, page: EventTarget): FrameActs => {
       for (const type of pageInputEvents) {
         page.removeEventListener(type, dropped, { capture: true });
       }
+      page.removeEventListener("visibilitychange", hidden, { capture: true });
     },
   };
 };

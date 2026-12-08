@@ -1392,11 +1392,12 @@ export const pageModuleResponse = async (
 // task: a label's click and the click it passes on to its control are
 // one, the second dropped until the next press or a message of this
 // script's own channel says the task is over (a task, not a microtask,
-// which runs between the two). None while a key repeats: from a `keydown` that is a repeat
-// until that key's `keyup` (or the next press), the clicks a held Enter
-// makes are none. Every trusted `pointerdown` and `keydown`, of any
-// button or key, posts `false`, which drops an act not yet spent: an old
-// act never outlives new input, and a click's own press goes before it.
+// which runs between the two). None for a key's repeat: a held Enter
+// clicks in the task of each repeating `keydown`, which takes that task's
+// click as a click does. Every trusted `pointerdown` and `keydown`, of
+// any button or key, posts `false`, which drops an act not yet spent: an
+// old act never outlives new input, and a click's own press goes before
+// it.
 // What the frame sends once its own activation has ended (which this
 // script reads with the getter taken at start, in the frame's own order)
 // goes after `false` too: a save or a link asked long after its click
@@ -1652,9 +1653,12 @@ const enforced = (() => {
 })();
 // Descriptors with no prototype: \`Object.defineProperty\` reads \`get\`,
 // \`set\` and \`writable\` through one, which the page's code can fill.
+// Taken now, as the other intrinsics: \`relayed\` locks after the start.
+const define = Object.defineProperty;
+const describe = Object.getOwnPropertyDescriptor;
 const lock = (target, name, descriptor) => {
-  if (Object.getOwnPropertyDescriptor(target, name)?.configurable !== false) {
-    Object.defineProperty(target, name, { __proto__: null, ...descriptor, enumerable: false, configurable: false });
+  if (describe(target, name)?.configurable !== false) {
+    define(target, name, { __proto__: null, ...descriptor, enumerable: false, configurable: false });
   }
 };
 for (const name of ${JSON.stringify(pagePeerInterfaces)}) {
@@ -1841,7 +1845,6 @@ const unlisten = EventTarget.prototype.removeEventListener;
 const preventDefault = Event.prototype.preventDefault;
 const getData = DataTransfer.prototype.getData;
 const clipboardOf = Object.getOwnPropertyDescriptor(ClipboardEvent.prototype, "clipboardData").get;
-const define = Object.defineProperty;
 const weakAdd = WeakSet.prototype.add;
 const weakHas = WeakSet.prototype.has;
 // Cancels the browser's own handling of a paste or drop, and shows the
@@ -2073,7 +2076,6 @@ const post = MessagePort.prototype.postMessage;
 const startPort = MessagePort.prototype.start;
 const Channel = MessageChannel;
 const repeatOf = getter(KeyboardEvent.prototype, "repeat");
-const keyNameOf = getter(KeyboardEvent.prototype, "key");
 const buttonOf = getter(MouseEvent.prototype, "button");
 const activation = navigator.userActivation;
 const activeNowOf = getter(UserActivation.prototype, "isActive");
@@ -2178,53 +2180,43 @@ const entering = (key) =>
     }
   });
 // The person's acts, on \`port\`: \`true\` for a trusted click of the
-// primary button, at most one a task and none while a key repeats;
-// \`false\` for every trusted press, which drops an act not yet spent.
+// primary button, at most one a task; \`false\` for every trusted press,
+// which drops an act not yet spent.
 const reportActs = (port) => {
-  // Clicked in this task already: a label's click and the click it
-  // passes on to its control are one act. Cleared by the next press,
-  // another task's, or a message of this script's own channel, a task
-  // later, after both (a browser may run input before that message).
-  let clicked = false;
+  // This task's click is taken: by a click already (a label's click and
+  // the click it passes on to its control are one act), or by a key's
+  // repeat (a held Enter clicks in its repeat's task). Cleared by the
+  // next press, another task's, or a message of this script's own
+  // channel, a task later (a browser may run input before that message).
+  let taken = false;
   const { port1: taskEnd, port2: taskEnded } = new Channel();
   apply(listen, taskEnded, ["message", () => {
-    clicked = false;
+    taken = false;
   }]);
   apply(startPort, taskEnded, []);
-  // The key repeating now, which clicks a button on each repeat.
-  let held = null;
+  const endTask = () => {
+    taken = true;
+    apply(post, taskEnd, [null]);
+  };
   const pressed = (event) => {
     if (event.isTrusted !== true) {
       return;
     }
-    clicked = false;
-    held =
-      apply(typeOf, event, []) === "keydown" && apply(repeatOf, event, []) === true
-        ? apply(keyNameOf, event, [])
-        : null;
+    taken = false;
     apply(post, port, [false]);
-  };
-  const released = (event) => {
-    if (event.isTrusted === true && apply(keyNameOf, event, []) === held) {
-      held = null;
+    if (apply(typeOf, event, []) === "keydown" && apply(repeatOf, event, []) === true) {
+      endTask();
     }
   };
   const clicks = (event) => {
-    if (
-      event.isTrusted !== true ||
-      clicked ||
-      held !== null ||
-      apply(buttonOf, event, []) !== 0
-    ) {
+    if (event.isTrusted !== true || taken || apply(buttonOf, event, []) !== 0) {
       return;
     }
-    clicked = true;
     apply(post, port, [true]);
-    apply(post, taskEnd, [null]);
+    endTask();
   };
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", pressed, true]);
-  apply(listen, window, ["keyup", released, true]);
   apply(listen, window, ["click", clicks, true]);
 };
 // The port the page's code gets for the bridge on \`port\`, the page's:
@@ -2295,8 +2287,8 @@ const start = (event) => {
     return;
   }
   // Nothing after this listener hears the start, which carries the key:
-  // not one a frame of the same address beside it (a draft's card
-  // picture beside its preview) put on this window.
+  // not one another frame of this address beside it on the page put on
+  // this window.
   apply(stopNow, event, []);
   apply(unlisten, window, ["message", start, true]);
   if (pictured) {
@@ -2312,7 +2304,7 @@ const start = (event) => {
   after(
     entering(data.key),
     () =>
-      import(bundle.runtime).then((runtime) =>
+      after(import(bundle.runtime), (runtime) =>
         runtime.runPage(
           relayed(ports[0], !pictured),
           bundle.entry,

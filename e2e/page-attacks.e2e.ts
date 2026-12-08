@@ -1739,11 +1739,20 @@ test("Enter held on Save saves once, however often the browser repeats its click
 
   const log = await saveLog(appPage);
   const files = await savedFiles(saves, 1);
+  // The browser did click again on the repeats, and each was refused.
   expect({
+    clicked: log.length > 1,
+    refused: log.includes("file.gesture_required"),
     saved: log.filter((outcome) => outcome === "saved").length,
     files: files.length,
     followed: followed(),
-  }).toStrictEqual({ saved: 1, files: 1, followed: 1 });
+  }).toStrictEqual({
+    clicked: true,
+    refused: true,
+    saved: 1,
+    files: 1,
+    followed: 1,
+  });
 });
 
 test("a click left unspent buys nothing once the person presses anything else: Escape, a modifier, a shortcut, the right button, a key that types", async ({

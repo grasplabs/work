@@ -14,7 +14,9 @@ import { frameActs } from "./frame-acts.ts";
  */
 const framed = () => {
   const { port1, port2 } = new MessageChannel();
-  const page = new EventTarget();
+  const page = Object.assign(new EventTarget(), {
+    document: { hidden: false },
+  });
   const acts = frameActs(port1, page);
   const bridge = portTransport(port1);
   /**
@@ -112,6 +114,23 @@ describe("a person's acts in a page's frame", () => {
       });
     }
   );
+
+  it("count no act once Grasp's page goes out of sight, and stay through its coming back", async () => {
+    const { acts, page, act, close } = framed();
+    await act();
+    page.document.hidden = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+    const away = [acts.entry(), acts.gesture()];
+    await act();
+    page.document.hidden = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+    const back = [acts.entry(), acts.gesture()];
+    close();
+    expect({ away, back }).toStrictEqual({
+      away: [false, false],
+      back: [true, true],
+    });
+  });
 
   it("reach the page before the ask the frame made after them, which is all the bridge reads", async () => {
     const { acts, posted, close } = framed();
