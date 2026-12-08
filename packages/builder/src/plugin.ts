@@ -65,6 +65,49 @@ const isOptional = (manifest: unknown, name: string): boolean => {
   );
 };
 
+/** Whether `mapped`, a target a package.json maps to, is a path rather than a name. */
+const isPath = (mapped: string): boolean =>
+  !isBare(mapped) || path.isAbsolute(mapped);
+
+/**
+ * Every path `manifest` (a package.json) maps something of its package
+ * to: its `main` and `module`, its `browser` field (a file, or each file
+ * or name it maps), and every target of its `exports` and `imports`, in
+ * every condition. A name it maps to (a browser field's or an import
+ * map's bare name) is not a path, and leaves it to the lock.
+ */
+const manifestPaths = (manifest: unknown): string[] => {
+  if (typeof manifest !== "object" || manifest === null) {
+    return [];
+  }
+  const field = (key: string): unknown => Reflect.get(manifest, key);
+  /** Each string of `value`, through objects and arrays: an `exports` or `imports` target, in every condition. */
+  const targetsOf = (value: unknown): string[] => {
+    if (typeof value === "string") {
+      return [value];
+    }
+    if (typeof value !== "object" || value === null) {
+      return [];
+    }
+    return Object.values(value).flatMap(targetsOf);
+  };
+  const browser = field("browser");
+  return [
+    ...[field("main"), field("module")].filter(
+      (mapped): mapped is string => typeof mapped === "string"
+    ),
+    ...(typeof browser === "string" ? [browser] : []),
+    ...(typeof browser === "object" && browser !== null
+      ? Object.values(browser).filter(
+          (mapped): mapped is string =>
+            typeof mapped === "string" && isPath(mapped)
+        )
+      : []),
+    ...targetsOf(field("exports")),
+    ...targetsOf(field("imports")).filter(isPath),
+  ];
+};
+
 /** The names in folder `dir`, none if there is no such folder. */
 const namesIn = (dir: string): string[] => {
   try {
@@ -207,6 +250,45 @@ export const graspPlugin = (
     return at !== from.root && !at.startsWith(from.root + path.sep);
   };
   /**
+   * Whether the package.json of the package at `root` maps anything out
+   * of it (`manifestPaths`): an absolute path, a `file:` URL, or one that
+   * climbs out of its folder. Told from the package.json alone, before
+   * anything resolves through it, so no answer says whether a file it
+   * names outside the packages exists, and no fallback builds instead.
+   */
+  const mapsOut = (root: string): boolean =>
+    manifestPaths(manifestOf(root)).some((mapped) => {
+      if (path.isAbsolute(mapped) || mapped.startsWith("file:")) {
+        return true;
+      }
+      const at = path.resolve(root, mapped);
+      return at !== root && !at.startsWith(root + path.sep);
+    });
+  /**
+   * The packages whose package.json decides where `source`, imported from
+   * `from` (or by the App's entries), resolves: its own, for its own files,
+   * its import map and its browser field; and for a name, the package that
+   * name leads to through its own lock edge.
+   */
+  const deciders = (
+    source: string,
+    from: ReturnType<typeof versionOf>
+  ): string[] => {
+    const own = from === undefined ? [] : [from.root];
+    if (!isBare(source)) {
+      return own;
+    }
+    const name = entryPackage(source);
+    const edge =
+      name === from?.name
+        ? undefined
+        : edgeOf(
+            from?.modules ?? path.join(lockDir, "app", "node_modules"),
+            name
+          );
+    return edge === undefined ? own : [...own, edge];
+  };
+  /**
    * Whether `resolved` for `source` is the kit's React on a page: external,
    * or, for a CommonJS require of it, exactly the module Rolldown's
    * external-require plugin stands in with for that name; never a file.
@@ -313,7 +395,10 @@ export const graspPlugin = (
         if (outright !== undefined) {
           return refuse(outright);
         }
-        if (leaves(source, importer, from)) {
+        if (
+          leaves(source, importer, from) ||
+          deciders(source, from).some(mapsOut)
+        ) {
           return refuse(outside(who, source));
         }
         const resolved = await this.resolve(source, importer, {

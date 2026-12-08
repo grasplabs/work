@@ -561,9 +561,9 @@ const withB = (
   code: "",
 });
 
-/** Why package `subject` is refused `source`, which resolves to no file it may reach. */
-const notIn = (source: string): string[] => [
-  `subject@1.0.0 imports ${source}, which isn't in its package or the packages it depends on.`,
+/** Why package `subject` is refused `source`, which a package.json maps out of its package: told from the package.json alone. */
+const leavesBy = (source: string): string[] => [
+  `subject@1.0.0 imports ${source}, which is outside its package and the packages it depends on.`,
 ];
 
 /** `app` asked of a builder held to `limits`: its status, what it says (a build's manifest), and how its record is found. */
@@ -1343,20 +1343,50 @@ describe("the package builder", () => {
         refused[map] = [there.refused.subject, nowhere.refused.subject];
       }
 
+      // A package whose own package.json maps out of it is refused as the
+      // App imports it, before anything of it resolves.
+      const appImports = [
+        "The App imports subject, which is outside its package and the packages it depends on.",
+      ];
       expect(refused).toStrictEqual({
-        "its own import map": [notIn("#value"), notIn("#value")],
-        "its browser field, for a file of its own": [
-          notIn("./other.js"),
-          notIn("./other.js"),
-        ],
-        "its browser field, for a name": [
-          ["subject@1.0.0 imports c, which it doesn't depend on in the lock."],
-          ["subject@1.0.0 imports c, which it doesn't depend on in the lock."],
-        ],
-        "a dependency's exports": [notIn("b/value"), notIn("b/value")],
-        "a dependency's browser field": [notIn("b"), notIn("b")],
+        "its own import map": [appImports, appImports],
+        "its browser field, for a file of its own": [appImports, appImports],
+        "its browser field, for a name": [appImports, appImports],
+        "a dependency's exports": [leavesBy("b/value"), leavesBy("b/value")],
+        "a dependency's browser field": [leavesBy("b"), leavesBy("b")],
       });
     });
+
+    it.each([
+      ["main", `${upToWorkDir}there.js`, `${upToWorkDir}nowhere.js`],
+      ["module", `${upToWorkDir}there.js`, `${upToWorkDir}nowhere.js`],
+      ["browser", `${upToWorkDir}there.js`, `${upToWorkDir}nowhere.js`],
+      [
+        "exports",
+        { ".": `${upToWorkDir}there.js` },
+        { ".": `${upToWorkDir}nowhere.js` },
+      ],
+    ])(
+      "refuses a dependency whose package.json %s leads out of its package, in the same words whether the file there exists or not: never building it from a fallback",
+      async (key, there, nowhere) => {
+        const workDir = mkdtempSync(path.join(work, "builds-"));
+        writeFileSync(
+          path.join(workDir, "there.js"),
+          "export const value = 1;"
+        );
+        const refused = [];
+        for (const target of [there, nowhere]) {
+          // oxlint-disable-next-line no-await-in-loop -- one package served at a time
+          const answer = await built(
+            withB('export { value } from "b";', { [key]: target }),
+            builder({}, workDir)
+          );
+          refused.push(answer.refused.subject);
+        }
+
+        expect(refused).toStrictEqual([leavesBy("b"), leavesBy("b")]);
+      }
+    );
 
     it("tells a CommonJS module of a package without a package.json by its own syntax, never by a package.json above the packages' folder", async () => {
       const workDir = mkdtempSync(path.join(work, "builds-"));
