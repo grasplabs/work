@@ -525,16 +525,16 @@ export const stateOf = (url: URL): string =>
   url.searchParams.get("state") ?? "";
 
 /**
- * Connects an account end to end, as `person`'s browser and core would:
- * start, consent at the provider as `account`, come back with the code.
+ * Finishes the flow `person` started at `url`, as their browser and core
+ * would once `account` consented at the provider.
  */
-export const connectAccount = async (
+export const finishFlow = async (
   providers: ReturnType<typeof fakeProviders>,
   person: ConnectionPerson,
+  url: URL,
   account: Account,
-  options: StartOptions = {}
+  options: Pick<StartOptions, "classes" | "sharedMailbox"> = {}
 ): Promise<string> => {
-  const url = await startAs(person, { provider: account.provider, ...options });
   // As core sends them back: what the consent started with.
   const { connectionId } = await exports.default.finishConnection({
     person,
@@ -545,6 +545,24 @@ export const connectAccount = async (
   });
   return connectionId;
 };
+
+/**
+ * Connects an account end to end, as `person`'s browser and core would:
+ * start, consent at the provider as `account`, come back with the code.
+ */
+export const connectAccount = async (
+  providers: ReturnType<typeof fakeProviders>,
+  person: ConnectionPerson,
+  account: Account,
+  options: StartOptions = {}
+): Promise<string> =>
+  await finishFlow(
+    providers,
+    person,
+    await startAs(person, { provider: account.provider, ...options }),
+    account,
+    options
+  );
 
 /**
  * Connect's audit outbox, emptied before each test of the file: `events()`

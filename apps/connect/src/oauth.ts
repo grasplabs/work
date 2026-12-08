@@ -1285,8 +1285,9 @@ const openOf = (
 
 /**
  * The flow as its tokens are held to it: for any organization, the one
- * they name. None named, or not one of the provider's kind: no account is
- * in "", so the account check refuses them (`connection.wrong_account`).
+ * they name. None named, or not one the provider takes (`isTenant`): held
+ * to "", where the account check finds no account, whatever the token's
+ * claims say (`connection.wrong_account`).
  */
 const heldTo = <Flow extends Pick<FlowRow, "tenant">>(
   open: OAuthProviderConfig["openTenant"],
@@ -1446,7 +1447,12 @@ const finishFlow = async (
   // A flow for any organization: exchanged where it signed in, then held,
   // as a pinned flow is, to the organization its tokens name.
   const open = openOf(provider, flow);
-  if (open === null) {
+  // A pinned flow's tenant, checked again: one the release now refuses,
+  // since the flow started, redeems no code.
+  if (
+    open === null ||
+    (open === undefined && !provider.isTenant(flow.tenant))
+  ) {
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }

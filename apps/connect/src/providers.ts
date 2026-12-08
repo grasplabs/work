@@ -126,7 +126,11 @@ export interface OAuthProviderConfig {
    * provider (the suites). An app has none: its tenant is always `""`.
    */
   pinned: boolean;
-  /** Whether `tenant` is a tenant of this provider's kind. */
+  /**
+   * Whether `tenant` is a tenant of this provider's kind, and none it
+   * refuses (`refusedTenants`): what a pinned flow may name, and what a
+   * flow for any organization may be held to.
+   */
   isTenant: (tenant: string) => boolean;
   authorizationEndpoint: (tenant: string) => string;
   tokenEndpoint: (tenant: string) => string;
@@ -652,7 +656,7 @@ export const appProvider = ({
         : {}),
     };
   }
-  const { account, idToken, tenant } = signIn;
+  const { account, idToken, tenant, refusedTenants = [] } = signIn;
   const userinfoUrl = idToken?.userinfo;
   const userinfo =
     idToken === undefined || userinfoUrl === undefined
@@ -665,13 +669,16 @@ export const appProvider = ({
             each,
             accountId
           );
+  const isTenant = (each: string): boolean =>
+    tenant === undefined
+      ? each === ""
+      : tenantKinds[tenant].test(each) && !refusedTenants.includes(each);
   return {
     kind: "oauth",
     id: provider,
     server,
     pinned: tenant !== undefined,
-    isTenant: (each) =>
-      tenant === undefined ? each === "" : tenantKinds[tenant].test(each),
+    isTenant,
     // Only a tenant `isTenant` takes fills them (sign-in.ts).
     authorizationEndpoint: (each) =>
       withTenant(signIn.authorizationEndpoint, each),
@@ -729,13 +736,18 @@ export const appProvider = ({
               : undefined;
             return typeof id === "string" && id !== "" ? id : undefined;
           },
+          // No account is in a tenant that isn't one: not in "", which a
+          // flow for any organization is held to when its token names
+          // none, though a claim may say "" too; nor in a refused one.
           account: async (
             { idToken: token }: TokenSet,
             each: string,
             clientId: string
           ) =>
             await Promise.resolve(
-              idTokenAccount(idToken, token, each, clientId)
+              isTenant(each)
+                ? idTokenAccount(idToken, token, each, clientId)
+                : null
             ),
           ...(userinfo === undefined
             ? {}
@@ -769,20 +781,20 @@ export const appProvider = ({
 };
 
 /**
- * The organization the claim `name` of `idToken` names, when it is a
- * tenant of the `kind` its provider has: what a directory's flow for any
+ * The organization the claim `name` of `idToken` names, when it is one
+ * a pinned flow could name (`isTenant`): what a directory's flow for any
  * organization is then held to (`openTenant`). The account check reads the
  * rest of the token as for a pinned flow.
  */
 const tenantClaim = (
   idToken: string | undefined,
   name: string,
-  kind: keyof typeof tenantKinds
+  isTenant: (tenant: string) => boolean
 ): string | null => {
   const claims = idTokenClaims(idToken);
   const value = isRecord(claims) ? claimOf(claims, name) : undefined;
   const tenant = typeof value === "string" ? value.toLowerCase() : undefined;
-  return tenant !== undefined && tenantKinds[kind].test(tenant) ? tenant : null;
+  return tenant !== undefined && isTenant(tenant) ? tenant : null;
 };
 
 /**
@@ -836,7 +848,7 @@ const extraGrantProvider = (
   if (grant === undefined) {
     return undefined;
   }
-  const { tenant: kind, scopeAliases = {}, scopePrefix } = signIn;
+  const { scopeAliases = {}, scopePrefix } = signIn;
   const { anyTenant } = grant;
   // What the suite's consent asks for at a renewal is the suite's alone.
   const { renewalRequires: _suites, accountWideGrant, ...suiteConfig } = config;
@@ -875,7 +887,7 @@ const extraGrantProvider = (
           openTenant: {
             at: anyTenant.at,
             of: ({ idToken }: TokenSet) =>
-              tenantClaim(idToken, anyTenant.claim, kind),
+              tenantClaim(idToken, anyTenant.claim, config.isTenant),
           },
         }),
     client: (env) =>
