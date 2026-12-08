@@ -41,6 +41,7 @@ export const nativeToolClasses: Readonly<
     "me.chats.messages.list": "read-others",
     "me.drive.items.content.download": "read-own",
     "me.drive.root.content.upload": "change-own",
+    "me.mailFolders.messages.list": "read-own",
     "me.onenote.pages.get": "read-own",
     "me.onenote.sections.list": "read-own",
     "me.onenote.sections.pages.create": "change-own",
@@ -122,6 +123,7 @@ export const nativeMailTools: Readonly<
     "gmail.users.messages.send": {"mailbox":"userId","recipients":["to","cc","bcc"]},
   },
   "microsoft": {
+    "me.mailFolders.messages.list": {"mailbox":"folder","recipients":[]},
     "users.mailFolders.messages.list": {"mailbox":"mailbox","recipients":[]},
     "users.messages.attachments.get": {"mailbox":"mailbox","recipients":[]},
     "users.messages.create": {"mailbox":"mailbox","recipients":["toRecipients","ccRecipients","bccRecipients"]},

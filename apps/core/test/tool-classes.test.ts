@@ -408,6 +408,7 @@ describe("the native tools on by default", () => {
         "microsoft me.calendarView.list",
         "microsoft me.drive.items.content.download",
         "microsoft me.drive.root.content.upload",
+        "microsoft me.mailFolders.messages.list",
         "microsoft me.onenote.pages.get",
         "microsoft me.onenote.sections.list",
         "microsoft me.onenote.sections.pages.create",

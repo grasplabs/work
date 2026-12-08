@@ -170,6 +170,12 @@ export interface ConnectorCatalog {
       readonly output: { id: string; name: string; size?: number | null; webUrl?: string | null };
     };
   };
+  readonly "microsoft-365.me.mailFolders.messages@1": {
+    readonly list: {
+      readonly input: { flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; folder: string; isRead?: boolean; next?: string; receivedDateTime?: string; search?: string; top?: number };
+      readonly output: { items: Array<{ bodyPreview?: string | null; ccRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; conversationId?: string | null; flag?: { flagStatus?: string | null } | null; from?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; hasAttachments?: boolean | null; id: string; importance?: string | null; internetMessageId?: string | null; isDraft?: boolean | null; isRead?: boolean | null; parentFolderId?: string | null; receivedDateTime?: string | null; sentDateTime?: string | null; subject?: string | null; toRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; webLink?: string | null }>; next: string | null };
+    };
+  };
   readonly "microsoft-365.me.onenote.pages@1": {
     readonly get: {
       readonly input: { page: string };
