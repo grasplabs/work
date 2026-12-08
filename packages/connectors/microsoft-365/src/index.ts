@@ -11,6 +11,7 @@ import { graphBase, graphErrors, graphHost } from "./graph.ts";
 import { libraryItems } from "./library-items.ts";
 import { librarySync } from "./library-sync.ts";
 import { listTools } from "./lists.ts";
+import { mailItems } from "./mail-items.ts";
 import { mailReplyTools } from "./mail-replies.ts";
 import { mailSortingTools } from "./mail-sorting.ts";
 import { mailSync } from "./mail-sync.ts";
@@ -84,6 +85,9 @@ export default withNativeSyncs(
       // library-sync.ts until GRA-2311 deletes that and renames this
       // `libraries` (library-items.ts).
       "libraries-declared": libraryItems,
+      // The person's own mail as the Brain's items, beside mail-sync.ts
+      // until GRA-2311 deletes that and renames this `mail` (mail-items.ts).
+      "mail-declared": mailItems,
     },
   }),
   [onedriveSync, mailSync, calendarSync, librarySync]

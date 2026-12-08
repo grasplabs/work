@@ -140,6 +140,10 @@ describe("the Microsoft 365 connector's scoping", () => {
                   path.startsWith(
                     "/v1.0/drives/{drive}/items/{workbook}/workbook/tables/{table}/"
                   )) ||
+                // The declared mail sync's read: one folder of the person's
+                // own mailbox, its folder bound (mail-items.ts).
+                (resource === "folder" &&
+                  path.startsWith("/v1.0/me/mailFolders/{folder}/")) ||
                 (method === "GET" && path === "/v1.0/me") ||
                 (resource === null &&
                   underMe.some(
@@ -154,7 +158,8 @@ describe("the Microsoft 365 connector's scoping", () => {
     // Only the tools that work in the person's own mailbox, OneDrive or To
     // Do go to /me: the person's own calendar view, chats (whose messages
     // also ask whose the token is) and meetings, me.drive.root.content.upload
-    // to write its draft, and the To Do tools for the person's own lists.
+    // to write its draft, the To Do tools for the person's own lists, and
+    // me.mailFolders.messages.list for one folder of their own mailbox.
     // users.messages.update asks whose the token is, as it categorises only
     // in the person's own mailbox.
     const askWho = Object.entries(manifest.actions)
@@ -167,6 +172,7 @@ describe("the Microsoft 365 connector's scoping", () => {
       "me.chats.list conversations",
       "me.chats.messages.list conversations",
       "me.drive.root.content.upload own",
+      "me.mailFolders.messages.list own",
       "me.onenote.pages.get own",
       "me.onenote.sections.list own",
       "me.onenote.sections.pages.create own",
@@ -192,6 +198,8 @@ describe("the Microsoft 365 connector's scoping", () => {
         "me.chats.list",
         "me.chats.messages.list",
         "me.drive.root.content.upload",
+        // Scoped in outlook-mail-declared-sync.test.ts: /me alone.
+        "me.mailFolders.messages.list",
         "me.onenote.pages.get",
         "me.onenote.sections.list",
         "me.onenote.sections.pages.create",
