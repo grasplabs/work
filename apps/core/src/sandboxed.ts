@@ -459,7 +459,8 @@ export const callSandboxed = async (
           ],
           mainModule,
           // The Loader's own copy: answered to it, the texts are its, and
-          // the load lets go of its own (`handOver`).
+          // the load lets go of its own (`handOver`), keeping its slot
+          // until the call returned (`giveBack`).
           modules: {
             ...(load === undefined ? modules : load.modulesWith(modules)),
           },
@@ -471,6 +472,6 @@ export const callSandboxed = async (
       .getEntrypoint(entrypoint);
     return await callStub(stub, method);
   } finally {
-    load?.handOver();
+    load?.giveBack();
   }
 };

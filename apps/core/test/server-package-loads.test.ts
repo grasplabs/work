@@ -35,6 +35,7 @@ import {
   loadPackages,
   packageLoadSlots,
   packageRoomWaitMs,
+  readsAtOnce,
 } from "../src/server-packages.ts";
 import type { PackageReader, ServerPackage } from "../src/server-packages.ts";
 import { callRuntimeStandIn } from "./workerd/call-runtime-stand-in.ts";
@@ -753,7 +754,7 @@ export default {};`
     });
   });
 
-  it("lets go of a load's texts as it is handed over: the modules it made hold none of them after, it makes none again, and its slot is free, as after a read that fails or bytes that aren't what was sealed", async () => {
+  it("lets go of a load's texts as it is handed over: the modules it made hold none of them after, it makes none again, and its slot is held until given back, as a read that fails or bytes that aren't what was sealed free it", async () => {
     const small = await packageOf("export const four = 4;\n");
     const outcome = async (read: PackageReader): Promise<string> => {
       const room = deadline(packageRoomWaitMs);
@@ -767,13 +768,15 @@ export default {};`
         const modules = load.modulesWith({ "app.js": "export {};" });
         const before = Object.keys(modules).length;
         load.handOver();
+        const handedOver = packageLoadSlots.held;
         let again = "made";
         try {
           load.modulesWith({});
         } catch (error) {
           again = error instanceof Error ? error.message : "refused";
         }
-        return `${before} ${Object.keys(modules).join(",")} ${again}`;
+        load.giveBack();
+        return `${before} ${Object.keys(modules).join(",")} ${handedOver} ${again}`;
       } catch (error) {
         return error instanceof Error ? error.message : "failed";
       } finally {
@@ -791,12 +794,174 @@ export default {};`
 
     expect({ outcomes, held: packageLoadSlots.held }).toStrictEqual({
       outcomes: [
-        `2 app.js ${functionErrors.create("function.sandbox_busy").message}`,
+        `2 app.js 1 ${functionErrors.create("function.sandbox_busy").message}`,
         "unread",
         versionErrors.create("version.artifact_corrupt", {
           path: small.file.name,
         }).message,
       ],
+      held: 0,
+    });
+  });
+
+  it("gives a free slot to the App's start that waited first, not to one that came later and happened to look first", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const run = crypto.randomUUID();
+    const room = deadline(60_000);
+    const [held, first, later] = [
+      await packageOf("export const held = 1;\n"),
+      await packageOf("export const first = 1;\n"),
+      await packageOf("export const later = 1;\n"),
+    ];
+    // Two other Apps' loads hold both slots, never given back: the first
+    // slot is over at 5 s, the second at 6 s.
+    await loadPackages(
+      readerOf([held]),
+      [held.file],
+      `app-held-0-${run}`,
+      room.signal
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    await loadPackages(
+      readerOf([held]),
+      [held.file],
+      `app-held-1-${run}`,
+      room.signal
+    );
+    const read: string[] = [];
+    const readerFor =
+      (name: string, file: { bytes: Uint8Array }): PackageReader =>
+      async () => {
+        read.push(name);
+        return await Promise.resolve(file.bytes);
+      };
+    // The first waiter looks 15 ms past each 20 ms, the later one on the
+    // 20 ms: the later one is the first to look once the first slot is over.
+    await vi.advanceTimersByTimeAsync(3015);
+    const loads = [
+      loadPackages(
+        readerFor("first", first),
+        [first.file],
+        `app-first-${run}`,
+        room.signal
+      ),
+    ];
+    await vi.advanceTimersByTimeAsync(5);
+    loads.push(
+      loadPackages(
+        readerFor("later", later),
+        [later.file],
+        `app-later-${run}`,
+        room.signal
+      )
+    );
+    await vi.advanceTimersByTimeAsync(1480);
+    const once = [...read];
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all(loads);
+    const twice = [...read];
+    // Every slot over, so none is held after.
+    await vi.advanceTimersByTimeAsync(slotMs);
+    room.clear();
+
+    expect({ once, twice, held: packageLoadSlots.held }).toStrictEqual({
+      once: ["first"],
+      twice: ["first", "later"],
+      held: 0,
+    });
+  });
+
+  it(`reads ${readsAtOnce} of a start's package files at once, not one after the other`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const files = await Promise.all(
+      Array.from(
+        { length: readsAtOnce + 2 },
+        async (_, at) => await packageOf(`export const file = ${at};\n`)
+      )
+    );
+    const { promise: answered, resolve: answer } =
+      Promise.withResolvers<null>();
+    const { promise: firstRead, resolve: readStarted } =
+      Promise.withResolvers<null>();
+    let reading = 0;
+    let most = 0;
+    const read: PackageReader = async (sha256) => {
+      reading += 1;
+      most = Math.max(most, reading);
+      readStarted(null);
+      await answered;
+      reading -= 1;
+      return files.find(({ file }) => file.sha256 === sha256)?.bytes;
+    };
+    const room = deadline(60_000);
+    const loading = loadPackages(
+      read,
+      files.map(({ file }) => file),
+      `app-reads-${crypto.randomUUID()}`,
+      room.signal
+    );
+    await firstRead;
+    const atOnce = reading;
+    answer(null);
+    const load = await loading;
+    const modules = Object.keys(load.modulesWith({}));
+    load.handOver();
+    await vi.advanceTimersByTimeAsync(slotMs);
+    room.clear();
+
+    expect({
+      atOnce,
+      most,
+      modules: modules.length,
+      held: packageLoadSlots.held,
+    }).toStrictEqual({
+      atOnce: readsAtOnce,
+      most: readsAtOnce,
+      modules: readsAtOnce + 2,
+      held: 0,
+    });
+  });
+
+  it("holds a start's slot until its first call returned, so a third App's start waits and is told the App is busy, then runs once the slots are over", async () => {
+    const run = crypto.randomUUID();
+    const small = await packageOf("export const small = 1;\n");
+    const { promise: nested, resolve: letGo } = Promise.withResolvers<null>();
+    let running = 0;
+    const { promise: bothRunning, resolve: bothRan } =
+      Promise.withResolvers<null>();
+    // Two Apps' first calls run on, their isolates started, until let go.
+    const longCalls = [0, 1].map(
+      async (at) =>
+        await called(
+          appOf(`app-long-${run}-${at}`, [small.file], readerOf([small])),
+          "jobs.callsLeaf",
+          {
+            nested,
+            reached: () => {
+              running += 1;
+              if (running === 2) {
+                bothRan(null);
+              }
+            },
+          }
+        )
+    );
+    await bothRunning;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const third = appOf(`app-third-${run}`, [small.file], readerOf([small]));
+    const waiting = called(third, "jobs.echo", { within: 30_000 });
+    await vi.advanceTimersByTimeAsync(packageRoomWaitMs + lookAgainMs);
+    const busy = said(await waiting);
+    await vi.advanceTimersByTimeAsync(slotMs);
+    const ran = said(await called(third, "jobs.echo", { within: 30_000 }));
+    letGo(null);
+    const longAnswers = await Promise.all(longCalls);
+    const long = longAnswers.map(said);
+
+    expect({ busy, ran, long, held: packageLoadSlots.held }).toStrictEqual({
+      busy: functionErrors.create("function.sandbox_busy").message,
+      ran: { n: 1 },
+      long: [{ n: 1 }, { n: 1 }],
       held: 0,
     });
   });

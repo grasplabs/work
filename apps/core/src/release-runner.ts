@@ -837,6 +837,9 @@ const inLoader = async (
     hops: number
   ): Promise<unknown> => {
     let failed: { failure: unknown } | undefined;
+    // Its packages' texts, should this call start the isolate: their slot
+    // held until the call returned, as the Loader holds its copy until then.
+    let load: PackageLoad | undefined;
     const entrypoint = quietLoader(env.LOADER)
       .kept(
         name,
@@ -844,7 +847,6 @@ const inLoader = async (
         functionSandbox,
         async () => {
           const coldStart = deadline(coldStartWaitMs);
-          let load: PackageLoad | undefined;
           try {
             load = await loadPackages(
               release.readPackages,
@@ -853,7 +855,8 @@ const inLoader = async (
               coldStart.signal
             );
             // The Loader's own copy: answered to it, the texts are its,
-            // and the load lets go of its own (`handOver`).
+            // and the load lets go of its own (`handOver`), keeping its
+            // slot until the call returned (`giveBack`).
             return {
               mainModule: runModule,
               modules: { ...load.modulesWith(modules) },
@@ -877,6 +880,8 @@ const inLoader = async (
       // its isolate (a neighbour's memory or CPU, an eviction), which the
       // host runs once more where it may.
       throw new IsolateLostError(error);
+    } finally {
+      load?.giveBack();
     }
     const unloaded = unloadedOf(answer);
     if (unloaded === undefined) {

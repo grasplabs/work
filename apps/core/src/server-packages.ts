@@ -26,10 +26,11 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // sandbox keeps them as files and core sends only those it lacks
 // (sandboxed.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
-// slots (`packageLoadSlots`), taken at once or looked for until the
-// caller's deadline, for as long as the texts are being read and handed
-// over (load-slots.ts), and its texts are held in one place
-// (`PackageLoad`), emptied as they are handed over.
+// slots (`packageLoadSlots`), taken in the order loads came, until the
+// caller's deadline, and held until the isolate's first call returned,
+// as the Loader holds its copy of the texts until then (load-slots.ts).
+// Its texts are held in one place (`PackageLoad`), emptied as they are
+// handed over.
 
 /** A package file an App's server code loads: its name in the isolate, and its bytes' SHA-256 and size. */
 export interface ServerPackage {
@@ -108,8 +109,8 @@ export const packageLoadSlots = new LoadSlots(packageLoadsAtOnce);
  * no deadline nearer: an isolate's start, an inspection, a migration's
  * transform, a suite of the App's tests. Past it, the App is busy. Half
  * a slot's most (load-slots.ts `slotMs`): a load holds its slot about
- * half a second, so a wait this long means others' loads held every
- * slot meanwhile.
+ * half a second and its isolate's first call, so a wait this long means
+ * others' loads held every slot meanwhile.
  */
 export const packageRoomWaitMs = slotMs / 2;
 
@@ -133,14 +134,19 @@ export class PackageTextsBusyError extends SandboxUnavailableError {
 
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+/** How many package files one load reads at once. */
+export const readsAtOnce = 6;
+
 /**
  * Package file `file`'s text, read by `read`: checked against its size and
  * SHA-256 and decoded as UTF-8, `version.artifact_corrupt` for one missing,
- * changed or not text, which never runs.
+ * changed or not text, which never runs. Never decoded once `slot` is
+ * over: the load is busy then.
  */
 const textOf = async (
   read: PackageReader,
-  file: ServerPackage
+  file: ServerPackage,
+  slot: Slot
 ): Promise<string> => {
   const found = await read(file.sha256, file.bytes);
   if (
@@ -154,6 +160,9 @@ const textOf = async (
     });
     throw versionErrors.create("version.artifact_corrupt", { path: file.name });
   }
+  if (slot.over()) {
+    throw new PackageTextsBusyError();
+  }
   try {
     return decoder.decode(found);
   } catch {
@@ -166,9 +175,11 @@ const textOf = async (
  * (`packageLoadSlots`), until handed over where they run: the one place
  * their texts are held. `modulesWith` makes the isolate's modules with
  * them, a record only it keeps; `handOver` deletes every text from that
- * record and from itself and gives the slot back, so nothing here holds
- * them once they have gone. A load never handed over (its holder's
- * request ended) holds its slot no longer than the slot lasts.
+ * record and from itself, so nothing here holds them once they have gone.
+ * Its slot is given back (`giveBack`) only once what took them has read
+ * them: the Loader, by the time the isolate's first call returns. A load
+ * never given back (its holder's request ended) holds its slot no longer
+ * than the slot lasts.
  */
 export class PackageLoad {
   #texts: Map<string, string> | undefined;
@@ -208,17 +219,22 @@ export class PackageLoad {
         }
       }
     }
+  }
+
+  /** That what took the texts has read them: its slot is free. */
+  giveBack(): void {
+    this.handOver();
     this.#slot?.giveBack();
   }
 }
 
 /**
- * `packages`, each read by `read`, checked and decoded, one after the
- * other, in a slot App `app` takes before any is read, looked for until
+ * `packages`, each read by `read`, checked and decoded, `readsAtOnce` at
+ * a time, in a slot App `app` takes before any is read, looked for until
  * `until` aborts (`PackageTextsBusyError`). A slot that runs out before
- * the last file is read fails the load as busy, nothing kept. A read
- * that fails, or finds the bytes changed, fails this load alone, its
- * slot given back. None takes no slot.
+ * the last file is decoded fails the load as busy, nothing kept. A read
+ * that fails, or finds the bytes changed, fails this load alone, no
+ * other file read after, its slot given back. None takes no slot.
  */
 export const loadPackages = async (
   read: PackageReader,
@@ -239,16 +255,32 @@ export const loadPackages = async (
     throw error;
   }
   try {
+    const files = [
+      ...new Map(packages.map((file) => [file.sha256, file])).values(),
+    ];
     const bySha = new Map<string, string>();
-    for (const file of packages) {
-      if (!bySha.has(file.sha256)) {
-        // oxlint-disable-next-line no-await-in-loop -- one file after another, what a failure stops is the rest
-        bySha.set(file.sha256, await textOf(read, file));
-        if (slot.over()) {
-          throw new PackageTextsBusyError();
+    let next = 0;
+    let failed = false;
+    /** Reads the files no other reader took yet, one after the other, until one fails. */
+    const reader = async (): Promise<void> => {
+      for (
+        let file = files[next];
+        file !== undefined && !failed;
+        file = files[next]
+      ) {
+        next += 1;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one file after another for each reader
+          bySha.set(file.sha256, await textOf(read, file, slot));
+        } catch (error) {
+          failed = true;
+          throw error;
         }
       }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(readsAtOnce, files.length) }, reader)
+    );
     return new PackageLoad(
       new Map(
         packages.map(({ name, sha256 }) => [name, bySha.get(sha256) ?? ""])

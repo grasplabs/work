@@ -1,15 +1,17 @@
 // Slots for loading package files: at most `packageLoadsAtOnce` loads in
 // a core isolate at once, one of them an App's at most. Every load is
 // counted as one at the cap, so no load waits longer for being large,
-// and an App with many calls never holds more than one slot. Taking
-// succeeds at once or not at all; there is no line. A slot ends when its
-// holder gives it back, or by itself once `slotMs` has passed: a holder
-// whose request ended never runs its own clean-up, and nothing of it may
-// hold a slot after. A taker that finds none free looks again on a timer
-// of its own (`lookAgainMs`) until its own deadline: one whose request
-// ended simply stops looking. None is woken by another's give back,
-// which in workerd would run the taker's code in the giver's object,
-// where its own I/O is refused.
+// and an App with many calls never holds more than one slot. Takers wait
+// in one line, in the order they came: a free slot goes to the first in
+// it whose App holds none, never to one who came later. A slot ends when
+// its holder gives it back, or by itself once `slotMs` has passed: a
+// holder whose request ended never runs its own clean-up, and nothing of
+// it may hold a slot after. A taker in the line looks again on a timer of
+// its own (`lookAgainMs`) until its own deadline; one whose request ended
+// stops looking, and leaves the line once it hasn't looked for
+// `lineLapseMs`. None is woken by another's give back, which in workerd
+// would run the taker's code in the giver's object, where its own I/O is
+// refused.
 
 import { serverPackageBytes } from "@grasp-os/shared/packages";
 
@@ -54,6 +56,13 @@ export const lookAgainMs = 20;
  */
 export const slotMs = 5000;
 
+/**
+ * How long a taker in the line may go without looking before it leaves
+ * it: fifty of its looks, so only one whose request ended (its timers
+ * gone with it) ever does.
+ */
+export const lineLapseMs = 50 * lookAgainMs;
+
 /** A slot taken: whether it is over, and what gives it back. */
 export interface Slot {
   /** Whether it ended: given back, or past `slotMs`. */
@@ -81,11 +90,19 @@ const lookedAgain = async (signal: AbortSignal): Promise<void> => {
   }
 };
 
-/** `capacity` slots, one an App's at most, each until given back or past `slotMs`. */
+/** A taker in the line: its App, and when it last looked. */
+interface Waiter {
+  readonly app: string;
+  lookedAt: number;
+}
+
+/** `capacity` slots, one an App's at most, each until given back or past `slotMs`, taken in the order takers came. */
 export class LoadSlots {
   readonly capacity: number;
   /** When each holder's slot ends, by the App holding it. */
   readonly #held = new Map<string, { readonly endsAt: number }>();
+  /** The takers waiting, in the order they came. */
+  readonly #line: Waiter[] = [];
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -103,26 +120,49 @@ export class LoadSlots {
   }
 
   /**
-   * A slot for App `app`, once one is free and `app` holds none, looked
-   * for until `until` aborts (rejecting with its reason).
+   * A slot for App `app`, once one is free, `app` holds none and no taker
+   * before it in the line may take one, looked for until `until` aborts
+   * (rejecting with its reason).
    */
   async take(app: string, until: AbortSignal): Promise<Slot> {
-    for (;;) {
-      until.throwIfAborted();
-      if (this.held < this.capacity && !this.#held.has(app)) {
-        const mine = { endsAt: Date.now() + slotMs };
-        this.#held.set(app, mine);
-        return {
-          over: () => this.#held.get(app) !== mine || mine.endsAt <= Date.now(),
-          giveBack: () => {
-            if (this.#held.get(app) === mine) {
-              this.#held.delete(app);
-            }
-          },
-        };
+    const me: Waiter = { app, lookedAt: Date.now() };
+    this.#line.push(me);
+    try {
+      for (;;) {
+        until.throwIfAborted();
+        me.lookedAt = Date.now();
+        if (this.held < this.capacity && this.#next() === me) {
+          const mine = { endsAt: Date.now() + slotMs };
+          this.#held.set(app, mine);
+          return {
+            over: () =>
+              this.#held.get(app) !== mine || mine.endsAt <= Date.now(),
+            giveBack: () => {
+              if (this.#held.get(app) === mine) {
+                this.#held.delete(app);
+              }
+            },
+          };
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one look after another, until it is its turn
+        await lookedAgain(until);
       }
-      // oxlint-disable-next-line no-await-in-loop -- one look after another, until one is free
-      await lookedAgain(until);
+    } finally {
+      const at = this.#line.indexOf(me);
+      if (at !== -1) {
+        this.#line.splice(at, 1);
+      }
     }
+  }
+
+  /** The first in the line whose App holds no slot: those that stopped looking leave it. */
+  #next(): Waiter | undefined {
+    const now = Date.now();
+    for (let at = this.#line.length - 1; at >= 0; at -= 1) {
+      if ((this.#line[at]?.lookedAt ?? now) + lineLapseMs <= now) {
+        this.#line.splice(at, 1);
+      }
+    }
+    return this.#line.find(({ app }) => !this.#held.has(app));
   }
 }

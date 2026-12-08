@@ -312,6 +312,9 @@ const testsMain = (
 import { runAppSuite } from ${JSON.stringify(kitModuleName("@grasp-os/runtime/testing"))};
 import suite from ${JSON.stringify(appModuleName(path))};
 export class AppTests extends WorkerEntrypoint {
+  async started() {
+    return null;
+  }
   async run(host) {
     try {
       return { ok: true, value: JSON.parse(JSON.stringify(await runAppSuite(suite, host, { testTimeoutMs: ${testMs} }))) };
@@ -372,6 +375,8 @@ export class AppTests extends WorkerEntrypoint {
 `;
 
 interface AppTestsEntrypoint extends Rpc.WorkerEntrypointBranded {
+  /** Answers once its isolate started: the Loader has read its modules. */
+  started: () => Promise<null>;
   run: (host: FixtureHost) => Promise<unknown>;
 }
 
@@ -2078,31 +2083,43 @@ const suiteFailures = async (
   let answer: unknown;
   try {
     if (sandboxHost === undefined) {
-      // Its packages' texts loaded only as the Loader starts its isolate,
-      // and let go of once they are the Loader's: its own copy.
-      const entry = quietLoader(env.LOADER)
-        .get(null, async () => {
-          const load = await packages.load();
-          try {
-            return {
-              ...testSandbox,
-              limits: { cpuMs },
-              mainModule,
-              modules: {
-                ...load.modulesWith({
-                  ...modules,
-                  [mainModule]: testsMain(path, testMs),
-                }),
-              },
-              env: {},
-            };
-          } finally {
-            load.handOver();
-          }
-        })
-        .getEntrypoint<AppTestsEntrypoint>("AppTests");
-      const { ms, overran } = suiteDeadline({ suiteMs, runMs, runEndsAt });
-      answer = await within(entry.run(host), ms, overran);
+      // Its packages' texts loaded before the Loader is asked, so a busy
+      // load is told as such, let go of once they are the Loader's (its
+      // own copy), their slot held until its isolate started: its first
+      // call (`started`), before the suite, whose tests start the App's
+      // own server code, which needs the App's slot.
+      const load = await packages.load();
+      try {
+        const entry = quietLoader(env.LOADER)
+          .get(null, () => {
+            try {
+              return {
+                ...testSandbox,
+                limits: { cpuMs },
+                mainModule,
+                modules: {
+                  ...load.modulesWith({
+                    ...modules,
+                    [mainModule]: testsMain(path, testMs),
+                  }),
+                },
+                env: {},
+              };
+            } finally {
+              load.handOver();
+            }
+          })
+          .getEntrypoint<AppTestsEntrypoint>("AppTests");
+        const { ms, overran } = suiteDeadline({ suiteMs, runMs, runEndsAt });
+        const suite = async (): Promise<unknown> => {
+          await entry.started();
+          load.giveBack();
+          return entry.run(host);
+        };
+        answer = await within(suite(), ms, overran);
+      } finally {
+        load.giveBack();
+      }
     } else {
       answer = await runInSuiteSession(sandboxHost, host, {
         owner: appTestOwnerOf(release.manifest.resourceId),
